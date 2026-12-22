@@ -64,9 +64,13 @@ writing any features.
 - All code follows SOLID, KISS and DRY. Where they pull apart, prefer the simpler
   code: no interface or abstraction before something needs it.
 - Every graphical interface (desktop, browser, phone and tablet clients, and the
-  admin console) looks professional, in the spirit of Jony Ive's work: simple,
-  calm and precise, with nothing on screen that doesn't earn its place.
-- That look never costs accessibility or clear error messages.
+  admin console) is professional and designed with the care and vision Jony Ive
+  brought to his work: every detail considered, and nothing on screen that doesn't
+  earn its place. This is about that care, not about copying Apple's look.
+- Native clients feel native on each system. They follow its conventions for
+  controls, menus, keyboard shortcuts, windows, fonts, and light and dark mode, so
+  the Windows, macOS, Linux, phone and tablet clients need not look the same.
+- Design never costs accessibility or clear error messages.
 
 ## GPU acceleration inside the session (proposed acceptance test)
 In a virtual session with no monitor attached, on NVIDIA, AMD and Intel:
