@@ -9,3 +9,8 @@ repository.workspace = true
 [[bin]]
 name = "fae"
 path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+fae-server.workspace = true
+serde_json.workspace = true

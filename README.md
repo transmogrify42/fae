@@ -6,7 +6,7 @@ that run on a server, use its GPU, and are reached from a desktop client or a
 browser.
 
 **Fae is at an early stage and is not usable yet.** This repository currently
-holds the plan and an empty code skeleton. Everything below is a goal, not a
+holds the plan and the first tool, `fae probe`. Everything below is a goal, not a
 working feature.
 
 ## Goals
@@ -40,10 +40,12 @@ With a current stable [Rust toolchain](https://rustup.rs):
 
 ```sh
 cargo build
-cargo run -p fae-cli
+cargo run -p fae-cli -- probe
 ```
 
-For now, the `fae` command only prints its version and a notice.
+For now, the only working command is `fae probe`, which reports what this
+machine's GPUs claim they can render and encode. Add `--json` for machine-readable
+output. The Linux side has not been run on real GPUs yet.
 
 ## License
 
