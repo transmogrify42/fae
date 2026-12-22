@@ -60,6 +60,14 @@ writing any features.
   local login.
 - Clear errors that say what is missing and how to fix it.
 
+## Code and design standards
+- All code follows SOLID, KISS and DRY. Where they pull apart, prefer the simpler
+  code: no interface or abstraction before something needs it.
+- Every graphical interface (desktop, browser, phone and tablet clients, and the
+  admin console) looks professional, in the spirit of Jony Ive's work: simple,
+  calm and precise, with nothing on screen that doesn't earn its place.
+- That look never costs accessibility or clear error messages.
+
 ## GPU acceleration inside the session (proposed acceptance test)
 In a virtual session with no monitor attached, on NVIDIA, AMD and Intel:
 - chrome://gpu shows hardware acceleration for compositing, rasterization
