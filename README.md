@@ -47,9 +47,10 @@ For now, the only working command is `fae probe`, which reports what this
 machine's GPUs claim they can render and encode. Add `--json` for machine-readable
 output.
 
-The Linux side is tested on Ubuntu 24.04 and Rocky Linux 8 without a GPU. It has not
-been run on a real NVIDIA, AMD or Intel GPU yet, so don't rely on what it says about
-one. A binary built on a newer distribution does not start on RHEL 8: build it there.
+The Linux side is tested on Ubuntu 24.04 and Rocky Linux 8 without a GPU, and on one
+real GPU: an NVIDIA Tesla T4 on Rocky Linux 8, where every format it claimed, including
+4:4:4, passed the check below ([results](docs/results/nvidia-t4-rocky8.json)). It has
+not been run on a real AMD or Intel GPU yet, so don't rely on what it says about one. A binary built on a newer distribution does not start on RHEL 8: build it there.
 
 On a Linux machine with a GPU, this encodes one second of video for every format the
 probe lists, decodes it and checks that 4:4:4 and 10-bit are real. It needs FFmpeg
