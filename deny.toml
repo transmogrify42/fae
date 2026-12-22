@@ -1,0 +1,35 @@
+# https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+all-features = true
+
+[licenses]
+# Permissive licenses only, for every crate. Anything else needs an explicit
+# exception below, so GPL or LGPL code cannot slip into fae-protocol unnoticed.
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+exceptions = [
+    { crate = "fae-server", allow = ["GPL-3.0-or-later"] },
+    { crate = "fae-client", allow = ["GPL-3.0-or-later"] },
+    { crate = "fae-cli", allow = ["GPL-3.0-or-later"] },
+]
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[advisories]
+yanked = "deny"
+unmaintained = "workspace"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

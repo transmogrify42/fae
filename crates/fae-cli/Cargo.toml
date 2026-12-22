@@ -1,0 +1,11 @@
+[package]
+name = "fae-cli"
+description = "The fae command for the Fae virtual desktop system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "fae"
+path = "src/main.rs"
