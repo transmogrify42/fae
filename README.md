@@ -45,7 +45,26 @@ cargo run -p fae-cli -- probe
 
 For now, the only working command is `fae probe`, which reports what this
 machine's GPUs claim they can render and encode. Add `--json` for machine-readable
-output. The Linux side has not been run on real GPUs yet.
+output.
+
+The Linux side is tested on Ubuntu 24.04 and Rocky Linux 8 without a GPU. It has not
+been run on a real NVIDIA, AMD or Intel GPU yet, so don't rely on what it says about
+one. A binary built on a newer distribution does not start on RHEL 8: build it there.
+
+On a Linux machine with a GPU, this encodes one second of video for every format the
+probe lists, decodes it and checks that 4:4:4 and 10-bit are real. It needs FFmpeg
+(6.0 or later for 4:4:4 on AMD and Intel):
+
+```sh
+cargo build --release
+scripts/check-encoders.py --json results.json
+```
+
+To repeat the Rocky Linux 8 tests with Docker:
+
+```sh
+docker run --rm -v "$PWD:/src:ro" rockylinux/rockylinux:8 /src/scripts/test-rocky8.sh
+```
 
 ## License
 

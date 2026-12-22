@@ -1,6 +1,8 @@
 //! The `fae` command.
 
 use clap::{Parser, Subcommand};
+use std::io::{self, Write};
+use std::process::ExitCode;
 
 /// Fae virtual desktops. Early development: only `fae probe` works so far.
 #[derive(Parser)]
@@ -20,17 +22,30 @@ enum Command {
     },
 }
 
-fn main() {
+fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Probe { json } => {
             let report = fae_server::probe::run();
             if json {
                 let text = serde_json::to_string_pretty(&report)
                     .expect("the report contains only plain data");
-                println!("{text}");
+                print(&format!("{text}\n"))
             } else {
-                print!("{report}");
+                print(&report.to_string())
             }
         }
+    }
+}
+
+/// Writes to standard output. A reader that stops early, such as `head`, is not an
+/// error.
+fn print(text: &str) -> ExitCode {
+    let mut out = io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
+            eprintln!("fae: could not write the report: {error}");
+            ExitCode::FAILURE
+        }
+        _ => ExitCode::SUCCESS,
     }
 }

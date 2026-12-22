@@ -76,6 +76,7 @@ pub fn run() -> Report {
                 renderer: name.clone(),
             },
             encoders: encoders(),
+            encoders_unknown: None,
             name,
         });
     } else {

@@ -39,6 +39,10 @@ pub struct Gpu {
     pub render_node: Option<String>,
     pub rendering: Rendering,
     pub encoders: Vec<Encoder>,
+    /// Why the encoders could not be checked. If this is set, an empty `encoders`
+    /// says nothing about what the GPU can do.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encoders_unknown: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -109,6 +113,15 @@ impl Problem {
 }
 
 impl Gpu {
+    /// The name, with the PCI address if there is one, because two GPUs can share a
+    /// name.
+    pub fn label(&self) -> String {
+        match &self.pci_address {
+            Some(address) => format!("{} at {address}", self.name),
+            None => self.name.clone(),
+        }
+    }
+
     /// Whether any encoder claims full 4:4:4 color.
     pub fn encodes_444(&self) -> bool {
         self.encoders
@@ -168,6 +181,9 @@ impl fmt::Display for Report {
         writeln!(f)?;
         for gpu in &self.gpus {
             writeln!(f, "\nGPU        {}", gpu.name)?;
+            if let Some(address) = &gpu.pci_address {
+                writeln!(f, "  PCI        {address}")?;
+            }
             if let Some(driver) = &gpu.driver {
                 writeln!(f, "  Driver     {driver}")?;
             }
@@ -185,7 +201,9 @@ impl fmt::Display for Report {
                     writeln!(f, "  Rendering  unavailable: {reason}")?
                 }
             }
-            if gpu.encoders.is_empty() {
+            if let Some(reason) = &gpu.encoders_unknown {
+                writeln!(f, "  Encoding   not checked: {reason}")?;
+            } else if gpu.encoders.is_empty() {
                 writeln!(f, "  Encoding   no hardware encoder found")?;
             }
             for encoder in &gpu.encoders {
@@ -204,6 +222,8 @@ impl fmt::Display for Report {
             }
             let full_color = if gpu.encodes_444() {
                 "claimed by the hardware encoder"
+            } else if gpu.encoders_unknown.is_some() {
+                "unknown, because the encoders could not be checked"
             } else {
                 "not offered by a hardware encoder"
             };
@@ -242,6 +262,7 @@ mod tests {
                 modes: vec![Mode { chroma, bits: 8 }],
                 max_size: Some((8192, 4352)),
             }],
+            encoders_unknown: None,
         }
     }
 
@@ -266,6 +287,18 @@ mod tests {
         assert!(text.contains("It broke\n    Fix: Mend it"));
         let text = report(Chroma::Yuv444).to_string();
         assert!(text.contains("claimed by the hardware encoder"));
+    }
+
+    #[test]
+    fn unchecked_encoders_are_never_reported_as_missing() {
+        let mut report = report(Chroma::Yuv420);
+        report.gpus[0].encoders.clear();
+        report.gpus[0].encoders_unknown = Some("no access".into());
+        let text = report.to_string();
+        assert!(text.contains("Encoding   not checked: no access"));
+        assert!(text.contains("4:4:4      unknown"));
+        assert!(!text.contains("no hardware encoder found"));
+        assert!(!text.contains("not offered"));
     }
 
     #[test]
