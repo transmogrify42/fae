@@ -68,7 +68,7 @@ In a virtual session with no monitor attached, on NVIDIA, AMD and Intel:
 - It works from the normal Chrome launcher, with no special flags or wrapper.
 - Chrome's sandbox stays on.
 - Two users can do this at once on one GPU.
-Stretch goals: WebGPU, and hardware video decoding inside Chrome.
+- WebGPU and hardware video decoding work inside Chrome.
 
 ## Multi-user
 Both of these are required:
@@ -99,7 +99,7 @@ Control and view-only access:
 - The server enforces this, not the client. Input from a view-only client is
   dropped in the session process.
 - Clipboard, file transfer, microphone and device access are separate
-  permissions, all off for view-only people by default.
+  permissions, all off for view-only people by default. See Policies.
 - The owner is warned that anyone with control
   acts as the owner, with the owner's files and logins.
 
@@ -155,8 +155,8 @@ Design:
 
 ## Single sign-on
 - Support OpenID Connect first, so Fae works with providers such as Keycloak,
-  Okta, Microsoft Entra ID and Google. Then SAML, and Kerberos or Active
-  Directory.
+  Okta, Microsoft Entra ID and Google. SAML, and Kerberos or Active Directory,
+  are supported too.
 - Use the provider's own login page, including its multi-factor login. Fae
   never sees the user's SSO password.
 - The desktop client signs in through the system browser.
@@ -169,6 +169,77 @@ Proposed acceptance test: a user signs in through a test identity provider,
 such as Keycloak, from both clients and lands in their own desktop, running as
 the right OS user, without typing a second password. Removing their access at
 the provider stops new logins.
+
+## Policies
+Permissions are decided by policies written in Cedar, an open-source policy
+language with a Rust library (`cedar-policy`, Apache-2.0). Simple installs never
+need to write one: Fae ships default policies, and the clients offer ordinary
+switches for common choices.
+
+How it works:
+- Each action is separate: join, view, control, clipboard copy out, clipboard
+  paste in, file upload, file download, audio out, microphone, webcam, printing,
+  screenshot, recording, reading or writing each shared local folder, and each
+  kind of device.
+- Policies can require proof that the person's computer is managed and up to date.
+  The proof comes from a device manager or the sign-in provider, because a modified
+  client could lie. Policies can also require that the client blocks screen
+  capture, which refuses clients that can't, such as browsers.
+- Policies can use the user, their groups, their role in the session (owner,
+  control or view-only), the desktop, the client type and the network they
+  connect from.
+- Administrators write the server's policies. Owners can restrict their own
+  desktop further, but can't allow what an administrator forbids.
+- The server decides and enforces. Clients only show what is allowed.
+- Anything not allowed is denied, and forbid beats permit. Cedar skips a policy
+  that fails while being evaluated, so a broken forbid could let something
+  through. Fae therefore denies the action if any policy reports an error.
+- Policies are checked against a published schema when loaded. If a new version
+  is invalid, Fae keeps the last good one and says what is wrong.
+- Changes apply to connected sessions without a reconnect.
+- `fae policy check` validates policies. `fae policy test` shows whether a given
+  person could do something, and which policy decided it.
+
+Clipboard bridge:
+- The clipboard is shared between the person's own computer and the Fae desktop,
+  when policy allows it.
+- Copying out of the desktop and pasting into it are separate actions, so one can
+  be allowed without the other.
+- Policies can also limit the content type (text, rich text, image or files) and
+  the size.
+- Default: the owner can use both directions. Other people with control get
+  neither until allowed. View-only people get neither.
+- In a shared desktop, each person's clipboard is checked separately. One
+  person's local clipboard is never sent to the others automatically, but
+  anything pasted into the desktop can be seen by everyone who can use it.
+- When something is blocked, the client says so and why. The audit log records
+  the action, type and size, never the content.
+- The browser client is more limited. Browsers require a secure page, and Firefox
+  and Safari require a user action for each paste, so syncing can't be fully
+  automatic there.
+- Policies control Fae's clipboard, not every way data can leave. Someone who can
+  see the screen can still photograph or retype it.
+
+Example: engineers who own their desktop can paste anything in, but copy out only
+text up to 1 MiB.
+
+```cedar
+permit (
+  principal in Fae::Group::"engineering",
+  action in [Fae::Action::"clipboardCopyOut", Fae::Action::"clipboardPasteIn"],
+  resource
+) when { context.role == "owner" };
+
+forbid (
+  principal,
+  action == Fae::Action::"clipboardCopyOut",
+  resource
+) when { context.contentType != "text" || context.sizeBytes > 1048576 };
+```
+
+Proposed acceptance test, in both clients: with this example loaded, text copies
+out, an image doesn't, and an image pastes in. A modified client can't get around
+it. Changing the policy takes effect without reconnecting.
 
 ## 4:4:4 color
 Proposed acceptance test, on NVIDIA, AMD and Intel hosts, in both clients:
@@ -205,11 +276,50 @@ user can choose 4:2:0 to save bandwidth, but Fae never drops to it silently.
 - USB, smart card and WebAuthn redirection
 - Shared sessions with per-user permissions
 - TLS encryption and pluggable authentication
-
-## Ideas for going further (proposed)
 - Sharpening to fully lossless when the screen is still
+- A gateway: one address in front of many servers
+- Time zone, web link and printer-settings redirection
+- Surround sound, and audio kept in sync with video
+- Connection files, and an extension SDK
+
+## Going further than DCV
+- Multiple monitors in shared desktops, which DCV turns off while collaborating
+- A live quality panel: delay, encoder, color mode and what is limiting quality
+- Single-app windows: a remote app appears as a normal local window
+- HDR, watermarks, and phone and tablet clients
+- Moving a desktop between devices without losing anything open
+- Upscaling on the client's GPU, so slow links can send a smaller picture that
+  still looks sharp. Fae shows when it is on, and it never replaces 4:4:4 silently.
 - Some device support in the browser client, through WebUSB and WebHID
-- Session recording
+- Session recording, with optional time travel: scroll back through a session and
+  search the text that was on screen. It is off until turned on, and everyone
+  connected sees when it is on.
+- Following someone's view and drawing on a shared screen
+- AI agents that join as named participants, limited by Cedar policies, shown in
+  the list of connected people, and stopped by the owner at any time
+- Folders from the person's own computer inside the desktop, with Cedar rules per
+  folder
+- Picking up the desktop already open on a physical Linux machine
+- Desktop pools, templates, roaming profiles, containers and Kubernetes, and a web
+  admin console
+
+## Running it safely
+- Audit log: who joined, who had control, which files moved and which actions a
+  policy blocked.
+- Limits: idle timeouts, plus CPU, memory and GPU limits per user where the OS
+  and drivers allow.
+- Updates: signed packages, and a way to update without losing desktops.
+- Accessibility: screen readers, scaling and full keyboard use in both clients.
+
+## Release scope
+Everything in this plan is in the first release. Nothing is put off to a later
+version. That includes all four host systems, all three GPU vendors, both clients,
+phone and tablet clients, the gateway, every sign-in method, device redirection,
+recording, single-app windows, HDR and watermarks.
+
+The phases below are about what depends on what, not about what matters more.
+Development builds are published along the way so people can test, and are clearly
+marked as unfinished.
 
 ## Encoders
 - Formats: H.264, H.265 and AV1. Negotiate format and color mode per client,
@@ -240,12 +350,25 @@ can change mid-session and a shared session can have both kinds of client at onc
   last.
 - The user can override this with a preset (automatic, lowest delay, best
   quality, low bandwidth) and a bandwidth limit.
-- Test every build step on simulated links as well as a LAN: added delay, packet
+- Test every phase on simulated links as well as a LAN: added delay, packet
   loss, limited bandwidth and a mid-session change. Set number targets for
-  input-to-screen latency on each before step 3.
+  input-to-screen latency on each before Phase 3.
 
-Open: how people reach a server behind NAT or a firewall (direct port, VPN or a
-Fae gateway).
+People reach a server behind NAT or a firewall through the Fae gateway, SSH, a
+direct port or their own VPN.
+
+SSH tunnel:
+- The same Fae protocol can run inside an SSH connection. `fae connect ssh://host`
+  uses the SSH already installed, so existing keys, settings and jump hosts work
+  and no Fae port needs to be open.
+- The SSH login proves which OS account is connecting, so there is no second
+  sign-in and the owner goes straight to their desktop.
+- Browsers can't use SSH themselves. `fae tunnel` opens the connection and gives
+  the browser a local address.
+- SSH runs over TCP, so it is slower on lossy links. QUIC stays the default, and
+  the client shows when SSH is in use.
+- SSH could bypass SSO, so Cedar policies can refuse it. Fae asks the administrator
+  to decide when SSO is turned on.
 
 ## Architecture
 - A small privileged service handles login and starts sessions. A separate
@@ -259,11 +382,11 @@ Fae gateway).
 - Linux: one headless compositor of our own that accepts GPU buffers (DMA-BUF).
   X11 desktops run inside it through full-screen Xwayland. This gives one capture
   path and avoids relying on DRI3 in a virtual X server, which KasmVNC's
-  documentation says NVIDIA's closed driver lacks. This is unproven until step 2
-  passes on all three vendors. The fallback is headless Xorg.
+  documentation says NVIDIA's closed driver lacks. This is unproven until
+  Phase 2 passes on all three vendors. The fallback is headless Xorg.
 - GNOME and KDE on Wayland are compositors themselves, so they need a separate
   backend that captures through PipeWire and sends input through their own
-  interfaces. This comes after X11 desktops work.
+  interfaces.
 - Windows: virtual display driver plus Desktop Duplication.
 - macOS: ScreenCaptureKit plus VideoToolbox.
 - Desktop client: Rust, for Windows, macOS and Linux, with hardware decoding.
@@ -305,47 +428,222 @@ Fae gateway).
   "GPL 2.0 only" and proprietary code. Never ship an FFmpeg build made with
   `--enable-nonfree`. Keep GPL and LGPL code out of `fae-protocol`. Run
   `cargo deny` in CI.
+- Selkies 2.0 now has a headless Wayland backend and 4:4:4. Recheck what Fae
+  offers beyond it before building the streaming.
+- One large first release means a long time before anyone can rely on Fae, and
+  design mistakes found late cost more. Development builds and the Phase 2 test are
+  there to catch them early.
+- Windows display drivers and macOS apps need paid signing accounts. Check the
+  requirements and cost early.
 - H.264 and H.265 have patent considerations, separate from the code license.
   Raise this before we publish binaries.
 
-## Suggested build order (after the repo exists and we've reviewed the plan)
-1. `fae probe`: reports a machine's GPU rendering and encoding support,
-   including 4:4:4.
-2. A small throwaway test of the Linux design: our headless compositor with an
-   X11 desktop in full-screen Xwayland, where Chrome passes the GPU test above
-   for a single user. Do this on all three vendors before building the
-   streaming. If it fails on any of them, test headless Xorg.
-3. Stream that session with keyboard and mouse to a minimal desktop client,
-   with local login and TLS. Start with 4:2:0 H.264 to prove the pipeline,
-   then pass the 4:4:4 test on all three vendors. Design the protocol for
-   4:4:4, several clients per session, per-client permissions, keyboard layouts
-   and input methods from the start. Include basic text clipboard and network
-   adaptation. Measure
-   input-to-screen latency from the start too.
-4. Multi-user: two people on separate desktops sharing one GPU, then two
-   people working in the same desktop, with control and view-only access, the
-   list of connected people and the desktop password. One
-   client on a LAN and one on a simulated WAN must not affect each other. Sessions
-   survive a disconnect. This
-   must pass on NVIDIA, AMD and Intel before moving on.
-5. The browser client, including the 4:4:4 and multi-user tests.
-6. SSO with OpenID Connect, passing the SSO test in both clients.
-7. GNOME and KDE on Wayland, more encoders, audio, full clipboard, files and
-   multiple monitors.
-8. Session management API, SAML and Kerberos, recording, device redirection.
-9. Windows hosts, then macOS hosts.
+## Build phases
+All phases are in the first release. Each ends only when its tests pass.
+
+### Rules for every phase
+
+- A phase ends only when all its tests pass on every GPU vendor, host and client
+  it covers. Failures and skipped tests are listed, never hidden.
+- Every pull request runs unit tests, format, clippy, `cargo deny` and
+  software-rendered end-to-end tests.
+- NVIDIA, AMD and Intel machines run the GPU tests nightly. Results record the
+  GPU, driver and OS version.
+- Earlier phases' tests keep running, so a later phase can't break them.
+- Test links: LAN (1 ms), WAN (80 ms, 1% loss, 20 Mbps), poor (200 ms, 3% loss,
+  5 Mbps). Numbers here are proposals.
+- Anything that parses network data is fuzz tested. Login, permissions and the
+  privileged service get a security review in the phase that adds them.
+
+### Phase 1: `fae probe` and the test lab
+
+- Build: GPU, encoder, 4:4:4 and session-limit report; automated runs on the
+  three GPU machines.
+- Test: compare each report with vendor tools and a real one-second encode per
+  claimed format.
+- Test: no GPU, missing driver, two GPUs and no permission each give a clear
+  message, not a crash.
+- Done when: the report matches reality on all three vendors, including on RHEL
+  8.
+
+### Phase 2: Prove the Linux GPU desktop
+
+- Build: throwaway headless compositor with an X11 desktop in full-screen
+  Xwayland.
+- Test: script Chrome to check the real GPU is used for WebGL, WebGPU and video
+  decoding, with the sandbox on and no flags.
+- Test: two desktops on one GPU for 8 hours, with no crash, software fallback or
+  steady memory growth.
+- Done when: it passes on all three vendors. If not, test headless Xorg and
+  bring you the choice.
+
+### Phase 3: First complete desktop
+
+- Build: protocol, shared interfaces, Cedar schema, local login, TLS, desktop
+  client, keyboard and mouse, reconnecting.
+- Build: SSH as a third way to connect, next to QUIC and TCP. `fae connect
+  ssh://host` uses the system's own SSH, so existing keys, settings and jump
+  hosts work, and no Fae port needs to be open.
+- Build: the SSH login proves which OS account it is, so there is no second
+  sign-in. Cedar policies can see that a connection came over SSH and refuse it,
+  for example where SSO is required.
+- Test: automatic input-to-screen timing. Target: at most 50 ms above network
+  delay at 1080p60 on the LAN link.
+- Test: kill the client, network and encoder in turn. The desktop and its open
+  apps survive.
+- Test: wrong passwords, expired tokens, malformed messages and another user's
+  session are all refused.
+- Test: SSH with keys, an agent, a password and a jump host, with every Fae port
+  blocked. The user lands in their own desktop and can't reach anyone else's.
+- Test: SSH on all three links, compared with QUIC. The client shows it is using
+  SSH and that a lossy link will be slower.
+- Test: a dropped SSH connection leaves the desktop running, and no tunnel
+  process is left behind.
+- Test: non-US keyboard layouts and an input method type the right characters.
+- Done when: a person can work in it for a full day, and the security review has
+  no serious open findings.
+
+### Phase 4: Color, encoders and network
+
+- Build: every encoder, native and two-stream 4:4:4, lossless when still, HDR,
+  upscaling, LAN and WAN adaptation.
+- Test: one-pixel color lines and small colored text, compared pixel by pixel
+  after decoding, for each encoder and vendor.
+- Test: a still screen becomes bit-exact. The two halves of a 4:4:4 frame never
+  appear apart, even with packet loss.
+- Test: all three links, plus switching between them mid-session. Input stays
+  responsive and quality recovers.
+- Test: use up the encoder limit. Fae falls back and says so.
+- Done when: every combination passes or is documented as impossible on that
+  hardware, with your agreement.
+
+### Phase 5: Browser client
+
+- Build: WebCodecs decoding, WebTransport with fallback, first-run certificates.
+- Test: repeat the Phase 3 and 4 tests in Chrome, Edge, Firefox and Safari, on
+  Windows, macOS and Linux.
+- Test: `fae tunnel` opens the browser client through SSH from a local address
+  that other users of that computer can't use.
+- Test: a new user gets from install to a browser desktop with one command and
+  no certificate warning.
+- Done when: all four browsers pass, or you accept a documented browser limit.
+
+### Phase 6: Sharing, sign-in and policies
+
+- Build: control and view-only, list of connected people, desktop password,
+  OpenID Connect, SAML, Kerberos, Cedar policies, text clipboard, audit log.
+- Build: follow someone's view and draw on the shared screen; device checks;
+  blocking screen capture on the client.
+- Test: a modified client tries to type while view-only, claim to be the owner,
+  skip the password and copy blocked data. All fail and are logged.
+- Test: four people in one desktop, one on the poor link. The others see no
+  slowdown.
+- Test: Keycloak, Entra ID, Okta, Google and Active Directory sign-ins land in
+  the right OS account. Removed users can't return.
+- Test: every policy action in both directions, live policy changes, invalid
+  policies and rules that error (which must deny).
+- Test: drawings line up at different window sizes, disappear when cleared, and
+  never reach the apps underneath.
+- Test: unmanaged, outdated and falsely reporting computers are refused. Checks
+  rely on proof from a device manager or sign-in provider, not the client's
+  word.
+- Test: screen capture shows black on Windows and macOS clients. Where it can't
+  be blocked, such as a browser, policy can refuse the connection.
+- Done when: all pass in both clients, and an independent security review is
+  complete.
+
+### Phase 7: Data and devices
+
+- Build: folders from the person's own computer inside the desktop, with Cedar
+  rules per folder for read, write, file type and size.
+- Build: full clipboard, files, audio, microphone, webcam, printing, touch,
+  stylus, gamepad, USB, smart card, WebAuthn, other redirection.
+- Test: each device with real hardware, per client, including unplugging it
+  mid-use.
+- Test: large and interrupted file transfers arrive intact and never slow input.
+  Audio stays within 50 ms of video.
+- Test: open, edit, rename and save in a local folder on all three links, and
+  drop the connection mid-save. No file is damaged.
+- Test: links and paths that point outside the shared folder are refused. Other
+  people in a shared desktop can't use the folder unless allowed.
+- Test: each feature is blocked when its policy says no.
+- Done when: the client and feature matrix is filled in from real runs.
+
+### Phase 8: All hosts and clients
+
+- Build: pick up the desktop already open on a physical Linux machine, X11 or
+  Wayland, including waking the machine over the network.
+- Build: GNOME and KDE on Wayland, Windows and macOS hosts, phone and tablet
+  clients, several monitors, single-app windows, moving between devices.
+- Test: rerun the tests from Phases 3 to 7 on each new host and client.
+- Test: move from the monitor to remote and back with apps open. The physical
+  screen locks or blanks while remote, and local input can't take over.
+- Test: add, remove, rotate and rescale monitors live, including in a shared
+  desktop.
+- Done when: each host passes everything its OS allows, with the limits written
+  down.
+
+### Phase 9: Running many desktops
+
+- Build: gateway, session management API, web admin console, desktop pools,
+  templates, roaming profiles, containers and Kubernetes, per-user limits.
+- Test: 200 simulated users sign in within five minutes. Pools place them by
+  CPU, memory, GPU and encoder load, and start and stop machines as set.
+- Test: lose a server, the gateway and the database in turn. Desktops on healthy
+  servers keep running.
+- Test: a new desktop from a template matches it, holds no leftover keys or user
+  data, and can be rolled back.
+- Test: a profile follows its user across servers. Two servers open at once and
+  a full disk don't corrupt it.
+- Test: a container desktop uses the GPU on all three vendors without a
+  privileged container.
+- Test: everything in the admin console respects administrator roles, is logged,
+  and works by keyboard.
+- Done when: one administrator can run a ten-server test cluster from the
+  console, with all failure tests passing.
+
+### Phase 10: Recording, time travel and AI agents
+
+- Build: recording; time travel (off by default) to scroll back and search
+  on-screen text; watermarks; AI agents as named participants; extension SDK.
+- Test: nothing is recorded until it is turned on, and everyone connected sees
+  that it is on. Policy decides who can record, watch and search.
+- Test: recordings are encrypted, expire on time, and deleted ones can't be
+  recovered or found by search.
+- Test: search finds known text at the right moment, and recording adds no more
+  than 5 ms of delay.
+- Test: an agent can do only what its Cedar policy allows, shows in the
+  connected list, is fully logged, and stops at once when the owner says so.
+- Test: hostile text on screen tries to trick the agent. Policy still blocks
+  what it isn't allowed to do.
+- Done when: all pass, and a privacy and security review has no serious open
+  findings.
+
+### Phase 11: Release
+
+- Build: signed packages, updates, quality panel, accessibility, documentation.
+- Test: clean install, update and removal on every supported OS. Updating keeps
+  desktops running.
+- Test: full load for 72 hours, with one heavy user on a shared GPU.
+- Test: screen reader and keyboard-only use of both clients, with people who
+  rely on them.
+- Test: outside penetration test, license and codec patent review, and a public
+  beta.
+- Done when: every earlier test passes on the release build, with no serious bug
+  open.
 
 ## Open questions
-1. Which NVIDIA, AMD and Intel machines are available for testing?
+1. Which AMD and Intel machines are available for testing? NVIDIA on Rocky Linux 8
+   is planned on EC2.
 2. Should RHEL 8 be a compatibility check rather than the first target?
    Recommended: yes, because Google's Chrome requirements don't list RHEL.
-3. Which desktops must work first? Recommended: Xfce on X11.
+3. Which X11 desktop should the Phase 2 test use? Recommended: Xfce.
 4. Can one user have several desktops at once? Recommended: one by default.
 5. Can people without a Fae account join as guests using only the desktop
    password? Recommended: no by default, with an administrator setting to allow
    it.
-6. Which browsers must pass the 4:4:4 test? Recommended: Chrome and Edge first,
-   then test Safari and Firefox.
+6. Must Safari and Firefox pass the 4:4:4 test, or only Chrome and Edge?
+   Recommended: require it in all four, unless testing shows one can't do it.
 
 ## How to work with me
 - Create the repo right away, as described above. After that, don't write
