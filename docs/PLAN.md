@@ -461,8 +461,8 @@ SSH tunnel:
 - Linux: one headless compositor of our own that accepts GPU buffers (DMA-BUF).
   X11 desktops run inside it through full-screen Xwayland. This gives one capture
   path and avoids relying on DRI3 in a virtual X server, which KasmVNC's
-  documentation says NVIDIA's closed driver lacks. This is unproven until
-  Phase 2 passes on all three vendors. The fallback is headless Xorg.
+  documentation says NVIDIA's closed driver lacks. It works on
+  NVIDIA (see `docs/results/desktop-t4-rocky8.md`) and is unproven on AMD and Intel. The fallback is headless Xorg.
 - Wayland desktops should run the same way: as one full-screen window inside our
   compositor, with no code for any particular desktop. Sway does this today. KDE and
   GNOME are unproven. Only a desktop that can't do it gets a separate backend, using
@@ -485,6 +485,8 @@ SSH tunnel:
 - Hardware 4:4:4 decoding varies by client GPU, OS and browser. Test it.
 - The two-stream 4:4:4 method uses extra encoder capacity, and both halves of
   a frame must be shown together. Measure the cost and check for artifacts.
+- Window managers that rely on GLX features NVIDIA leaves out under Xwayland can
+  crash. Xfce's does unless started with `--vblank=off`. Report it to Xfce.
 - Chrome may fall back to software rendering inside Xwayland, or have trouble
   with its GPU sandbox. Test this on each vendor before settling the Linux
   design.
