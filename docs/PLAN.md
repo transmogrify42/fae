@@ -89,6 +89,11 @@ Both are required, and both run the same desktop process.
 Your own desktop, as easy as vncserver:
 - `fae start` starts a desktop as the person who ran it and prints how to connect.
   `fae list` shows their desktops and `fae stop` ends one.
+- A desktop can have a name: `fae start --name work`, then `fae stop work`. Names belong
+  to a person, so `work` is short for `jdf/work` and two people can both have one. The
+  full name is for reaching someone else's desktop, where that is allowed. With the
+  managed service, `fae` asks it which desktop a name means; without it, `fae` looks at
+  the person's own desktops. `fae myserver:work` connects by name.
 - `fae start :32`, or just `32`, picks the display number. If a desktop is already open
   there, such as the main one on `:0`, Fae shares it. Otherwise it creates one. It
   prints which it did.

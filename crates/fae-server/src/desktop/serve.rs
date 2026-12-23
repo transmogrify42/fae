@@ -68,11 +68,17 @@ fn answer(answer: &std::result::Result<Desktop, String>) {
 
 fn prepare() -> Result<(Running, Desktop, Option<PathBuf>)> {
     let options: Options = serde_json::from_reader(std::io::stdin())?;
+    let mut claims = Vec::new();
+    if let Some(name) = &options.name {
+        let claim = Record::new(name)?.claim()?;
+        claims.push(claim.ok_or_else(|| format!("You already have a desktop called {name}"))?);
+    }
     let (display, record, claim) = choose_display(options.display)?;
+    claims.push(claim);
     let log = record.folder.join("log");
     rustix::stdio::dup2_stderr(record.create("log")?)?;
 
-    let (mut running, mut desktop) = Running::start(&options, display, &record, claim)
+    let (mut running, mut desktop) = Running::start(&options, display, &record, claims)
         .map_err(|reason| format!("{reason}. The log is {}", log.display()))?;
     // A desktop that can't run usually ends at once. Better to say so than to leave the
     // person looking for it.
@@ -80,7 +86,7 @@ fn prepare() -> Result<(Running, Desktop, Option<PathBuf>)> {
     if running.has_ended() {
         return Err(format!(
             "{} stopped right away. The log is {}",
-            desktop.name,
+            desktop.program,
             log.display()
         )
         .into());
@@ -135,7 +141,7 @@ struct Running {
     compositor: Compositor,
     /// Set when the desktop is asked to end.
     stopping: Arc<AtomicBool>,
-    _claim: Claim,
+    _claims: Vec<Claim>,
 }
 
 impl Running {
@@ -143,7 +149,7 @@ impl Running {
         options: &Options,
         display: u32,
         record: &Record,
-        claim: Claim,
+        claims: Vec<Claim>,
     ) -> Result<(Self, Desktop)> {
         let events: EventLoop<Compositor> = EventLoop::try_new()?;
         // Blocking these instead would also block them in the person's programs.
@@ -186,7 +192,7 @@ impl Running {
         let key = Key::create(display, record)?;
         let mut xwayland = start_xwayland(display, &key.file, theirs)?;
         let ready = when_ready(&mut xwayland);
-        let (name, mut command) = choose_program(&options.command)?;
+        let (program, mut command) = choose_program(&options.command)?;
         prepare_program(&mut command, display, &key.file);
         if is_nvidia {
             command.env("XDG_CONFIG_DIRS", nvidia_settings(&record.folder)?);
@@ -212,11 +218,12 @@ impl Running {
             events,
             compositor,
             stopping,
-            _claim: claim,
+            _claims: claims,
         };
         let description = Desktop {
             display,
-            name,
+            name: options.name.clone(),
+            program,
             size: options.size,
             renderer,
             drawing: Drawing::OnCpu,

@@ -5,25 +5,26 @@
 //! system lets go of the lock when the process ends, however it ends.
 
 use super::Desktop;
+use std::fmt::Display;
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
-/// One desktop's folder.
+/// A folder for one desktop, or for a name in use.
 pub struct Record {
     pub folder: PathBuf,
 }
 
-/// Holds a display number for as long as it exists.
+/// Holds a display number or a name for as long as it exists.
 pub struct Claim(#[expect(dead_code, reason = "dropping it unlocks it")] File);
 
 impl Record {
-    pub fn new(display: u32) -> Result<Self, String> {
-        let folder = all()?.join(display.to_string());
+    pub fn new(display_or_name: impl Display) -> Result<Self, String> {
+        let folder = all()?.join(display_or_name.to_string());
         Ok(Self { folder })
     }
 
-    /// Takes this display number, unless another of this person's desktops has it.
+    /// Takes this number or name, unless another of this person's desktops has it.
     pub fn claim(&self) -> Result<Option<Claim>, String> {
         let problem = |reason| format!("Can't write in {}: {reason}", self.folder.display());
         let mut folders = DirBuilder::new();

@@ -1,7 +1,7 @@
 //! `fae start`, `fae list` and `fae stop`.
 
 use clap::Subcommand;
-use fae_server::desktop::{self, Desktop, Drawing, Options, Size};
+use fae_server::desktop::{self, Desktop, Drawing, Name, Options, Size, Which};
 use std::ffi::OsString;
 use std::fmt::Write;
 use std::path::PathBuf;
@@ -16,6 +16,9 @@ pub enum Command {
         /// The display number, such as 32 or :32 [default: the next free one]
         #[arg(value_parser = display)]
         display: Option<u32>,
+        /// What to call it, such as work
+        #[arg(long)]
+        name: Option<Name>,
         /// Width and height in pixels
         #[arg(long, default_value = "1920x1080")]
         size: Size,
@@ -34,9 +37,9 @@ pub enum Command {
     List,
     /// End one of your desktops, and the apps in it
     Stop {
-        /// The display number, such as 32 or :32 [default: your only desktop]
-        #[arg(value_parser = display)]
-        display: Option<u32>,
+        /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
+        #[arg(value_parser = which)]
+        desktop: Option<Which>,
     },
     #[command(name = SERVE, hide = true)]
     Serve,
@@ -55,12 +58,22 @@ fn display(text: &str) -> Result<u32, String> {
         .map_err(|_| "write a number, such as 32 or :32".into())
 }
 
+fn which(text: &str) -> Result<Which, String> {
+    match text.parse() {
+        Ok(name) => Ok(Which::Name(name)),
+        Err(_) => display(text)
+            .map(Which::Display)
+            .map_err(|_| "write a name, such as work, or a number, such as 32".into()),
+    }
+}
+
 impl Command {
     /// Returns what to print.
     pub fn run(self) -> Result<String, String> {
         match self {
             Self::Start {
                 display,
+                name,
                 size,
                 gpu,
                 screenshot,
@@ -76,6 +89,7 @@ impl Command {
                     .map_err(|reason| format!("Can't save a picture there: {reason}"))?;
                 let options = Options {
                     display,
+                    name,
                     size,
                     gpu,
                     command,
@@ -84,8 +98,8 @@ impl Command {
                 desktop::start(&options, fae).map(|desktop| started(&desktop))
             }
             Self::List => desktop::list().map(|desktops| table(&desktops)),
-            Self::Stop { display } => desktop::stop(display)
-                .map(|desktop| format!("Stopped desktop :{}\n", desktop.display)),
+            Self::Stop { desktop } => desktop::stop(desktop.as_ref())
+                .map(|desktop| format!("Stopped desktop {}\n", title(&desktop))),
             Self::Serve => {
                 desktop::serve();
                 Ok(String::new())
@@ -94,13 +108,23 @@ impl Command {
     }
 }
 
+/// A desktop's number, and its name if it has one.
+fn title(desktop: &Desktop) -> String {
+    match &desktop.name {
+        Some(name) => format!("{name} (:{})", desktop.display),
+        None => format!(":{}", desktop.display),
+    }
+}
+
 fn started(desktop: &Desktop) -> String {
     let Desktop {
         display,
-        name,
+        program,
         renderer,
         ..
     } = desktop;
+    let (title, stop) = (title(desktop), desktop.name.as_ref());
+    let stop = stop.map_or_else(|| display.to_string(), ToString::to_string);
     let drawing = match desktop.drawing {
         Drawing::OnGpu => format!("It draws on the GPU: {renderer}"),
         Drawing::OnCpu => {
@@ -113,8 +137,8 @@ fn started(desktop: &Desktop) -> String {
         ),
     };
     format!(
-        "Started desktop :{display}, running {name}\n{drawing}\n\
-         Fae can't show it to you yet. End it with `fae stop {display}`\n"
+        "Started desktop {title}, running {program}\n{drawing}\n\
+         Fae can't show it to you yet. End it with `fae stop {stop}`\n"
     )
 }
 
@@ -122,6 +146,13 @@ fn table(desktops: &[Desktop]) -> String {
     if desktops.is_empty() {
         return "You have no desktops on this computer\n".into();
     }
+    let name = |desktop: &Desktop| desktop.name.as_ref().map_or(String::new(), Name::to_string);
+    let longest = desktops.iter().map(|desktop| name(desktop).chars().count());
+    // Two spaces after the longest name, and no empty column if there are none.
+    let width_of_names = longest
+        .max()
+        .filter(|&longest| longest > 0)
+        .map_or(0, |longest| longest + 2);
     let mut text = String::new();
     for desktop in desktops {
         let Size { width, height } = desktop.size;
@@ -132,8 +163,13 @@ fn table(desktops: &[Desktop]) -> String {
         } else {
             "CPU"
         };
-        writeln!(text, "{display:<5} {size:<11} {drawing}  {}", desktop.name)
-            .expect("writing to a string can't fail");
+        let name = name(desktop);
+        writeln!(
+            text,
+            "{display:<5} {name:<width_of_names$}{size:<11} {drawing}  {}",
+            desktop.program
+        )
+        .expect("writing to a string can't fail");
     }
     text
 }

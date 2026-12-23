@@ -51,8 +51,9 @@ On Linux, with Xwayland and an X11 desktop such as Xfce installed:
 ```sh
 fae start         # a desktop on the next free display number
 fae start 32      # or on :32
+fae start --name work
 fae list
-fae stop 32
+fae stop work     # or its number
 ```
 
 A desktop runs as you, needs no root, and keeps running after you close the terminal.

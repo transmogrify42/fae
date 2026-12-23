@@ -18,7 +18,7 @@ fn fae(arguments: &[&str]) -> (bool, String) {
 fn someone_without_desktops_is_told_so() {
     let (worked, text) = fae(&["list"]);
     assert!(worked && text.contains("no desktops"), "{text}");
-    for arguments in [&["stop"][..], &["stop", ":32"]] {
+    for arguments in [&["stop"][..], &["stop", ":32"], &["stop", "work"]] {
         let (worked, text) = fae(arguments);
         assert!(!worked && text.contains("You have no desktop"), "{text}");
     }
@@ -29,6 +29,7 @@ fn wrong_requests_are_refused() {
     for arguments in [
         &["start", "computer:5"][..],
         &["start", "five"],
+        &["start", "--name", "jdf/work"],
         &["start", "--size", "0x0"],
         &["start", "--gpu", "/no/such/gpu"],
     ] {

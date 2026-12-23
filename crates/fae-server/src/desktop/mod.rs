@@ -18,6 +18,7 @@ use records::Record;
 use rustix::process::{Pid, Signal, kill_process};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
+use std::fmt::{self, Display, Formatter};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -29,6 +30,7 @@ use std::time::{Duration, Instant};
 pub struct Options {
     /// The display number, or the next free one.
     pub display: Option<u32>,
+    pub name: Option<Name>,
     pub size: Size,
     /// The GPU to draw on, such as `/dev/dri/renderD128`.
     pub gpu: Option<PathBuf>,
@@ -36,6 +38,57 @@ pub struct Options {
     pub command: Vec<OsString>,
     /// Where to save a picture of the desktop when it ends.
     pub screenshot: Option<PathBuf>,
+}
+
+/// What a person calls a desktop, such as `work`. Two people can use the same name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Name(String);
+
+impl FromStr for Name {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        let allowed = |letter: char| letter.is_alphanumeric() || "-_".contains(letter);
+        // A slash will separate a person from their desktop, as in `jdf/work`.
+        if text.is_empty() || text.len() > 64 || !text.chars().all(allowed) {
+            return Err("use up to 64 letters, digits, - and _".into());
+        }
+        if text.starts_with('-') || text.chars().all(|letter| letter.is_ascii_digit()) {
+            return Err("it can't start with - or be a number, which means a display".into());
+        }
+        Ok(Self(text.to_owned()))
+    }
+}
+
+impl Display for Name {
+    fn fmt(&self, text: &mut Formatter) -> fmt::Result {
+        text.write_str(&self.0)
+    }
+}
+
+/// A person's way to say which desktop they mean.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Which {
+    Display(u32),
+    Name(Name),
+}
+
+impl Which {
+    fn is(&self, desktop: &Desktop) -> bool {
+        match self {
+            Self::Display(display) => desktop.display == *display,
+            Self::Name(name) => desktop.name.as_ref() == Some(name),
+        }
+    }
+}
+
+impl Display for Which {
+    fn fmt(&self, text: &mut Formatter) -> fmt::Result {
+        match self {
+            Self::Display(display) => write!(text, ":{display}"),
+            Self::Name(name) => write!(text, "{name}"),
+        }
+    }
 }
 
 /// A desktop's width and height in pixels.
@@ -61,8 +114,9 @@ impl FromStr for Size {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Desktop {
     pub display: u32,
+    pub name: Option<Name>,
     /// What it runs, such as `Xfce Session`.
-    pub name: String,
+    pub program: String,
     pub size: Size,
     /// The GPU's name, or that of the software that draws without one.
     pub renderer: String,
@@ -108,13 +162,13 @@ pub fn list() -> Result<Vec<Desktop>, String> {
     records::running()
 }
 
-/// Ends a desktop, or the only one if `display` is not given.
-pub fn stop(display: Option<u32>) -> Result<Desktop, String> {
+/// Ends a desktop, or the only one if `which` is not given.
+pub fn stop(which: Option<&Which>) -> Result<Desktop, String> {
     let mut running = list()?;
-    if let Some(display) = display {
-        running.retain(|desktop| desktop.display == display);
+    if let Some(which) = which {
+        running.retain(|desktop| which.is(desktop));
     }
-    let desktop = match (running.pop(), running.is_empty(), display) {
+    let desktop = match (running.pop(), running.is_empty(), which) {
         (Some(desktop), true, _) => desktop,
         (Some(_), false, _) => {
             return Err(
@@ -123,8 +177,8 @@ pub fn stop(display: Option<u32>) -> Result<Desktop, String> {
                     .into(),
             );
         }
-        (None, _, Some(display)) => {
-            return Err(format!("You have no desktop :{display} on this computer"));
+        (None, _, Some(which)) => {
+            return Err(format!("You have no desktop {which} on this computer"));
         }
         (None, _, None) => return Err("You have no desktops on this computer".into()),
     };
@@ -146,6 +200,16 @@ pub fn stop(display: Option<u32>) -> Result<Desktop, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_are_checked() {
+        for right in ["work", "gpu-2", "büro", "3d"] {
+            assert!(right.parse::<Name>().is_ok(), "{right}");
+        }
+        for wrong in ["", "32", ":32", "jdf/work", "..", "-x", "a b"] {
+            assert!(wrong.parse::<Name>().is_err(), "{wrong}");
+        }
+    }
 
     #[test]
     fn sizes_are_checked() {
