@@ -103,9 +103,13 @@ fae people work --control Zoë       # or --watch, or --remove
 ```
 
 Everyone sees where the others point. The faces at the top of the browser's page show who is there.
-Click them to ask for control, to give it, or to draw over the desktop for the others.
+Click them to ask for control, to give it, to draw over the desktop for the others, or to chat.
+Ctrl+Alt+Period opens the same list, or Ctrl+Cmd+Period on a Mac.
 A spotlight shows everyone where to look. If the desktop is too large for someone's window, Fae
 asks you whether to resize it to fit everyone.
+
+The chat is only for the people who are connected, and is gone when the desktop ends. Guests who join
+later don't see earlier messages unless you allow it in the chat.
 
 Your picture there is the one from your sign-in provider, or else the one that your account has on
 the login screen, such as `~/.face`. Guests have their initials.
@@ -115,8 +119,8 @@ up to 1 MiB. Your text only goes to the desktop once something there pastes it. 
 paste with Ctrl+V: a menu in the desktop doesn't know yet what you copied elsewhere. Guests
 can't use the clipboard in either direction, also with control.
 
-Policies can change who may connect, have control, draw, copy out, paste in and capture the screen. They are written in
-[Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
+Policies can change who may connect, have control, draw, chat, copy out, paste in and capture
+the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:
 
@@ -127,8 +131,8 @@ fae policy check my.cedar
 fae policy test Zoë control --role control --address 10.1.2.3
 ```
 
-Fae notes who connected, who had control, what was denied and how much text was copied, but
-never the text, in `audit.jsonl` in a folder for each computer in `~/.local/state/fae`.
+Fae notes who connected, who had control, who wrote in the chat, what was denied and how much text
+was copied, but never any of that text, in `audit.jsonl` in a folder for each computer in `~/.local/state/fae`.
 
 Without SSH, use the link that `fae start` prints, or make another with `fae url work`.
 A link lets one person in, once, within a day. If the connection drops, the window comes

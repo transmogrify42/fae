@@ -25,6 +25,9 @@ when { context.role == "owner" };
 @id("draw")
 permit (principal, action == Fae::Action::"draw", resource);
 
+@id("chat")
+permit (principal, action == Fae::Action::"chat", resource);
+
 // Nobody has to use a client that blocks it. Files without something like this only let in clients
 // that can, and browsers can't.
 @id("capture-screen")

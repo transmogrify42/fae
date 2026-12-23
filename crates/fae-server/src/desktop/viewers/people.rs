@@ -1,5 +1,6 @@
 //! Who everyone is to the others, and what each of them may do.
 
+use super::chat::Pace;
 use super::{List, Viewer, Viewers};
 use crate::desktop::client::Client;
 use crate::desktop::keys::Grant;
@@ -35,6 +36,9 @@ pub(super) struct Member {
     /// Whether the policies let them have control, if the owner does.
     pub may_control: bool,
     pub may_draw: bool,
+    pub may_chat: bool,
+    /// How much they have written in the chat lately.
+    pub pace: Pace,
     pub may_capture: bool,
     /// Whether they ask the owner for control.
     pub asks: bool,
@@ -50,6 +54,8 @@ impl Member {
             token,
             may_control: false,
             may_draw: false,
+            may_chat: false,
+            pace: Pace::default(),
             may_capture: false,
             asks: false,
             denied: HashSet::new(),
@@ -89,7 +95,7 @@ fn denied(action: Action, why: &[String]) -> Value {
 
 impl Viewer {
     /// Whether this is the one with that number, or came with the same token.
-    fn is_same(&self, id: u64, token: Option<Secret>) -> bool {
+    pub(super) fn is_same(&self, id: u64, token: Option<Secret>) -> bool {
         self.id == id || (token.is_some() && self.member.token == token)
     }
 
@@ -223,7 +229,10 @@ impl Viewers {
         let mut list = self.list();
         let mut has_changed = false;
         let mut sent_away = Vec::new();
-        for viewer in &mut list.viewers {
+        let List {
+            viewers, written, ..
+        } = &mut *list;
+        for viewer in viewers {
             let member = &mut viewer.member;
             let subject = Subject::new(&member.who, member.client);
             let may = |action| self.policies.decide(&subject, action, 0).is_allowed;
@@ -238,9 +247,14 @@ impl Viewers {
             }
             let could_capture = std::mem::replace(&mut member.may_capture, may_capture);
             let may_control = may(Action::Control);
+            let may_chat = may(Action::Chat);
             member.may_draw = may(Action::Draw);
             member.denied.clear();
             has_changed |= std::mem::replace(&mut member.may_control, may_control) != may_control;
+            let could_chat = std::mem::replace(&mut member.may_chat, may_chat);
+            if could_chat != may_chat {
+                viewer.tell(&written.rules(viewer));
+            }
             if could_capture != may_capture {
                 viewer.tell(&ToClient::BlockCapture(!may_capture));
             }
@@ -385,6 +399,11 @@ impl Viewers {
         }
     }
 
+    /// Writes down what someone has done.
+    pub(super) fn note(&self, viewer: &Viewer, event: &str, more: Value) {
+        self.audit.write(event, with(viewer.member.about(), more));
+    }
+
     fn note_denied(&self, viewer: &mut Viewer, action: Action, why: &[String]) {
         if viewer.member.denied.insert(action) {
             self.audit
@@ -436,8 +455,7 @@ impl Viewers {
 
     fn note_copied(&self, viewer: &Viewer, action: Action, bytes: usize) {
         let what = json!({ "action": action.name(), "type": "text", "bytes": bytes });
-        self.audit
-            .write("copied", with(viewer.member.about(), what));
+        self.note(viewer, "copied", what);
     }
 
     /// Whether this person may bring text along. If not, this tells them.

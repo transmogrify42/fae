@@ -161,6 +161,10 @@ pub enum ToServer<'a> {
     FitEveryone(bool),
     /// Asks for `ToClient::Quality`.
     AskForQuality,
+    /// In the chat.
+    Say(&'a str),
+    /// Whether guests see what was written before they came. Only the owner decides this.
+    ShowEarlier(bool),
     /// Only from the managed service, before `ComesFrom`: the person's computer is managed.
     ManagedDevice,
     /// Between the two parts of the managed service, after `ComesFrom`: what a browser has
@@ -247,6 +251,27 @@ pub struct Quality {
     pub limit: Limit,
     /// Whether a GPU encodes it.
     pub on_gpu: bool,
+}
+
+/// What someone may do with the chat.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Chat {
+    pub is_allowed: bool,
+    /// Whether guests see what was written before they came.
+    pub shows_earlier: bool,
+}
+
+/// What someone has written in the chat.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Said<'a> {
+    /// Later ones are higher.
+    pub number: u64,
+    pub person: u64,
+    pub name: Cow<'a, str>,
+    pub text: Cow<'a, str>,
+    /// In seconds since 1970.
+    pub time: u64,
+    pub is_you: bool,
 }
 
 /// Everything but a circle is darker.
@@ -487,6 +512,9 @@ pub enum ToClient<'a> {
     /// The answer to `ToServer::AreYouThere`.
     Here,
     Quality(Quality),
+    Chat(Chat),
+    /// What someone has written in the chat, or what was written before this person came.
+    Said(Vec<Said<'a>>),
     /// Everyone who is connected.
     People(Vec<Person<'a>>),
     /// What was copied in the desktop.
@@ -756,6 +784,8 @@ impl Received {
             Which::PointAs(look) => ToServer::PointAs(look.into()),
             Which::FitEveryone(is_on) => ToServer::FitEveryone(is_on),
             Which::AskForQuality(()) => ToServer::AskForQuality,
+            Which::Say(text) => ToServer::Say(text?.to_str()?),
+            Which::ShowEarlier(is_on) => ToServer::ShowEarlier(is_on),
             Which::ManagedDevice(()) => ToServer::ManagedDevice,
             Which::SamlForm(form) => ToServer::SamlForm(form?),
             Which::Resize(size) => {
@@ -864,6 +894,26 @@ impl Received {
                     limit: quality.get_limit().into(),
                     on_gpu: quality.get_on_gpu(),
                 })
+            }
+            Which::Chat(chat) => {
+                let chat = chat?;
+                ToClient::Chat(Chat {
+                    is_allowed: chat.get_is_allowed(),
+                    shows_earlier: chat.get_shows_earlier(),
+                })
+            }
+            Which::Said(said) => {
+                let said = said?.iter().map(|one| {
+                    Ok(Said {
+                        number: one.get_number(),
+                        person: one.get_person(),
+                        name: one.get_name()?.to_str()?.into(),
+                        text: one.get_text()?.to_str()?.into(),
+                        time: one.get_time(),
+                        is_you: one.get_is_you(),
+                    })
+                });
+                ToClient::Said(said.collect::<Result<_, Error>>()?)
             }
             Which::BlockCapture(is_on) => ToClient::BlockCapture(is_on),
             Which::Fit(fit) => {
@@ -1059,6 +1109,8 @@ impl ToServer<'_> {
             Self::PointAs(look) => message.set_point_as(look.into()),
             Self::FitEveryone(is_on) => message.set_fit_everyone(is_on),
             Self::AskForQuality => message.set_ask_for_quality(()),
+            Self::Say(text) => message.set_say(text),
+            Self::ShowEarlier(is_on) => message.set_show_earlier(is_on),
             Self::ManagedDevice => message.set_managed_device(()),
             Self::SamlForm(form) => message.set_saml_form(form),
             Self::Resize { width, height } => {
@@ -1080,6 +1132,7 @@ impl ToClient<'_> {
             | Self::OpenedDesktop(_)
             | Self::Fit(_)
             | Self::Quality(_)
+            | Self::Chat(_)
             | Self::BlockCapture(_) => 0,
             Self::Refused(text)
             | Self::Ended(text)
@@ -1100,6 +1153,10 @@ impl ToClient<'_> {
             Self::People(people) => people
                 .iter()
                 .map(|person| person.name.len() + person.picture.len() + 64)
+                .sum(),
+            Self::Said(said) => said
+                .iter()
+                .map(|one| one.name.len() + one.text.len() + 64)
                 .sum(),
             Self::Shown(shown) => shown.bytes(),
             Self::Question { text, .. } => text.len(),
@@ -1184,6 +1241,23 @@ impl ToClient<'_> {
                 to.set_kilobits_per_second(quality.kilobits_per_second);
                 to.set_limit(quality.limit.into());
                 to.set_on_gpu(quality.on_gpu);
+            }
+            Self::Chat(chat) => {
+                let mut to = message.init_chat();
+                to.set_is_allowed(chat.is_allowed);
+                to.set_shows_earlier(chat.shows_earlier);
+            }
+            Self::Said(ref said) => {
+                let mut list = message.init_said(said.len() as u32);
+                for (index, one) in (0..).zip(said) {
+                    let mut to = list.reborrow().get(index);
+                    to.set_number(one.number);
+                    to.set_person(one.person);
+                    to.set_name(&*one.name);
+                    to.set_text(&*one.text);
+                    to.set_time(one.time);
+                    to.set_is_you(one.is_you);
+                }
             }
             Self::BlockCapture(is_on) => message.set_block_capture(is_on),
             Self::Fit(fit) => {
@@ -1304,6 +1378,8 @@ mod tests {
             ToServer::PointAs(Look::Dot),
             ToServer::FitEveryone(true),
             ToServer::AskForQuality,
+            ToServer::Say("Look at this"),
+            ToServer::ShowEarlier(true),
             ToServer::ManagedDevice,
             ToServer::SamlForm(b"RelayState=a&SAMLResponse=b"),
             ToServer::OpenDesktop(32),
@@ -1383,6 +1459,21 @@ mod tests {
             ToClient::OpenedDesktop(32),
             ToClient::SignInAt("https://id.example.com/"),
             ToClient::BlockCapture(true),
+            ToClient::Chat(Chat {
+                is_allowed: true,
+                shows_earlier: false,
+            }),
+            ToClient::Said(vec![
+                Said {
+                    number: 7,
+                    person: 2,
+                    name: "Zoë".into(),
+                    text: "one\ntwo".into(),
+                    time: 1_800_000_000,
+                    is_you: true,
+                };
+                100
+            ]),
             ToClient::Quality(Quality {
                 kilobits_per_second: 5000,
                 limit: Limit::Person,

@@ -1,5 +1,6 @@
 //! Everyone who is connected to a desktop, and what each of them may be sent next.
 
+mod chat;
 mod fitting;
 mod people;
 mod showing;
@@ -12,6 +13,7 @@ use super::policies::Policies;
 use super::rate::Rate;
 use super::timing::Timing;
 use calloop::ping::Ping;
+use chat::Written;
 use fae_protocol::link::Secret;
 use fae_protocol::{Fit, Limit, Look, Picture, Point, Quality, ToClient};
 use fitting::Window;
@@ -66,6 +68,7 @@ struct List {
     /// The number of whoever typed or clicked last. Zero for nobody.
     typist: u64,
     drawings: Drawings,
+    written: Written,
     /// How large the desktop may be, once the owner wants it to suit everyone.
     most: Option<Window>,
     /// Of the owner. Empty if there is none.
@@ -227,6 +230,7 @@ impl Viewers {
             cursor: None,
             typist: 0,
             drawings: Drawings::default(),
+            written: Written::default(),
             most: None,
             portrait: Vec::new(),
         }));
@@ -302,6 +306,11 @@ impl Viewers {
         if !self.apply_policies() {
             self.list().announce();
         }
+        let list = self.list();
+        if let Some(viewer) = list.find(id) {
+            list.written.catch_up(viewer);
+        }
+        drop(list);
         self.wake();
         let viewers = self.clone();
         (Joined { id, viewers }, to_send)
@@ -538,7 +547,7 @@ mod tests {
     /// Without what everyone gets first: whether to block capturing, and the list of people.
     fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
-        for _ in 0..2 {
+        for _ in 0..3 {
             messages.try_recv().unwrap();
         }
         (joined, messages)
@@ -563,7 +572,7 @@ mod tests {
         }
     }
 
-    fn nobody() -> Viewers {
+    pub(super) fn nobody() -> Viewers {
         nobody_with(Policies::standard())
     }
 

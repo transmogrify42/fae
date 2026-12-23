@@ -30,12 +30,13 @@ namespace Fae {
     managedDevice: Bool,
   };
 
-  // Drawing is only for the other people. Apps in the desktop never see it.
+  // Drawing and chatting are only for the other people. Apps in the desktop never see either.
+  // Without "chat", someone can't read it, and can't write.
   //
   // Without "captureScreen", their client keeps other programs from capturing its window. Clients
   // that can't, such as browsers, can't connect then. This stops what people do by mistake, but not
   // someone with a changed client or a camera.
-  action "join", "control", "draw", "captureScreen" appliesTo {
+  action "join", "control", "draw", "chat", "captureScreen" appliesTo {
     principal: [Person, Guest],
     resource: Desktop,
     context: Connection,

@@ -26,7 +26,11 @@ export type Input =
   /** In kilobits per second. Zero for none. */
   | { does: "limit"; rate: number }
   | { does: "use less data"; isOn: boolean }
-  | { does: "ask for quality" };
+  | { does: "ask for quality" }
+  /** In the chat. */
+  | { does: "say"; text: string }
+  /** Only the owner can do this. */
+  | { does: "show earlier"; isOn: boolean };
 
 /** Someone who is connected. */
 export type Person = {
@@ -37,6 +41,21 @@ export type Person = {
   asksForControl: boolean;
   /** A JPEG. Empty if there is none. */
   picture: Uint8Array;
+};
+
+/** What this person can do in the chat. */
+export type Rules = { isAllowed: boolean; showsEarlier: boolean };
+
+/** What someone has written there. */
+export type Said = {
+  /** Later ones are higher. */
+  number: bigint;
+  person: bigint;
+  name: string;
+  text: string;
+  /** In seconds since 1970. */
+  time: number;
+  isYou: boolean;
 };
 
 /** In pixels of the desktop. */
@@ -136,6 +155,8 @@ export type ToPage =
   | { tells: "shown"; shown: Shown }
   | { tells: "fit"; fit: Fit }
   | { tells: "quality"; quality: Quality }
+  | { tells: "chat"; rules: Rules }
+  | { tells: "said"; said: Said[] }
   /** In the desktop. */
   | { tells: "copied"; text: string }
   /** Something this person tried isn't allowed. */

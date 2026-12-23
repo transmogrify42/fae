@@ -2,6 +2,7 @@
 
 import type { Look, Person, Place, Press, Proof, SignIn, ToPage, ToWorker } from "./between.ts";
 import { Account } from "./account.ts";
+import { Chat } from "./chat.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
 import { Form, type Other } from "./form.ts";
 import * as island from "./island.ts";
@@ -81,7 +82,10 @@ const overlay = new Overlay();
 /** What someone can do about the others is there while there are any. */
 const hanging = document.querySelector<HTMLElement>("#island")!;
 const faces = island.find<HTMLButtonElement>("#faces");
-let isListOpen = false;
+/** What someone has opened there. */
+let open: "list" | "chat" | undefined;
+/** Until when it shows what someone has just written. */
+let preview: number | undefined;
 /** The part of the window above the desktop that it doesn't get. */
 let strip = 0;
 
@@ -91,18 +95,27 @@ function shape(change = (): void => {}): void {
     change();
     // Someone alone only sees it when they look for it.
     hanging.hidden = !people.hasOthers && !(isActive() && island.isWanted());
-    isListOpen &&= people.hasOthers && !pen.isUp;
-    faces.ariaExpanded = String(isListOpen);
+    if (!people.hasOthers || pen.isUp || (open === "chat" && !chat.isAllowed)) {
+      open = undefined;
+    }
+    faces.ariaExpanded = String(open === "list");
     if (!people.hasOthers) {
       island.setShape("alone");
-    } else if (isListOpen) {
-      island.setShape("list");
+    } else if (open) {
+      island.setShape(open);
     } else if (people.hasQuestion) {
       island.setShape("question");
+    } else if (preview !== undefined && !pen.isUp) {
+      island.setShape("said");
     } else {
       island.setShape(pen.isUp ? "pen" : island.isAway() ? "line" : "faces");
     }
   });
+  open === "chat" ? chat.open(people.isOwner) : chat.close();
+  // Its style shows the number.
+  chat.unread > 0 ? (faces.dataset.unread = String(chat.unread)) : delete faces.dataset.unread;
+  toChat.hidden = !chat.isAllowed;
+  toChat.textContent = chat.unread > 0 ? `Chat (${chat.unread})` : "Chat";
   if (strip !== island.strip()) {
     strip = island.strip();
     place();
@@ -110,10 +123,10 @@ function shape(change = (): void => {}): void {
   }
 }
 
-function openList(isOpen: boolean): void {
-  if (isOpen !== isListOpen) {
-    shape(() => (isListOpen = isOpen));
-    if (!isOpen && isActive()) {
+function show(what: typeof open): void {
+  if (what !== open) {
+    shape(() => (open = what));
+    if (!what && isActive()) {
       writing.focus();
     }
   }
@@ -122,14 +135,14 @@ function openList(isOpen: boolean): void {
 island.setUp((hasChosen) => {
   // Someone who hides it wants to see that.
   if (hasChosen && island.isHidden()) {
-    openList(false);
+    show(undefined);
   }
   shape();
 });
-faces.addEventListener("click", () => openList(!isListOpen));
+faces.addEventListener("click", () => show(open ? undefined : "list"));
 hanging.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
-    openList(false);
+    show(undefined);
     pen.putDown();
   }
   undoes(event);
@@ -147,6 +160,32 @@ function undoes(event: KeyboardEvent): boolean {
 }
 
 const people = new People(island.find, tell);
+const toChat = island.find("#to-chat");
+const chat = new Chat(
+  island.find,
+  (person, name) => people.faceOf(person, name),
+  tell,
+  () => show(undefined),
+);
+for (const button of [toChat, island.find("#said")]) {
+  button.addEventListener("click", () => {
+    // The desktop doesn't hear when these go up.
+    letGo();
+    show("chat");
+  });
+}
+
+/** Shows what someone has just written, for a moment. */
+function showSaid(): void {
+  island.showNews(shape);
+  clearTimeout(preview);
+  preview = setTimeout(() => {
+    preview = undefined;
+    shape();
+  }, NOTICE);
+  shape();
+}
+
 const settings = new Settings(IS_MAC ? "Control-Command-F" : "Ctrl+Alt+Enter", tell);
 settings.onResize = () => {
   people.stopFitting();
@@ -162,7 +201,7 @@ settings.onClose = () => {
 function openSettings(): void {
   // The desktop doesn't hear when these go up.
   letGo();
-  openList(false);
+  show(undefined);
   settings.open();
 }
 people.onSettings = openSettings;
@@ -322,6 +361,12 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "quality":
       settings.show(data.quality);
       break;
+    case "chat":
+      shape(() => chat.setRules(data.rules));
+      break;
+    case "said":
+      chat.add(data.said) ? showSaid() : shape();
+      break;
     case "shown":
       shape(() => overlay.show(data.shown));
       if (data.shown.light) {
@@ -413,6 +458,7 @@ function say(text: string): void {
 function showCover(): void {
   held.clear();
   settings.close();
+  chat.clear();
   showPeople([]);
   document.title = "Fae";
   cover.classList.remove("quiet");
@@ -606,6 +652,12 @@ function isSettingsShortcut(event: KeyboardEvent): boolean {
   return ctrlKey && (IS_MAC ? metaKey : altKey) && code === "Comma";
 }
 
+/** The key next to it opens the list of people, and Tab goes on from there. */
+function isPeopleShortcut(event: KeyboardEvent): boolean {
+  const { ctrlKey, metaKey, altKey, code } = event;
+  return ctrlKey && (IS_MAC ? metaKey : altKey) && code === "Period";
+}
+
 async function switchFullScreen(): Promise<void> {
   if (document.fullscreenElement) {
     await document.exitFullscreen();
@@ -652,6 +704,13 @@ addEventListener("keydown", (event) => {
   }
   if (isSettingsShortcut(event)) {
     openSettings();
+    return;
+  }
+  if (isPeopleShortcut(event) && people.hasOthers) {
+    letGo();
+    pen.putDown();
+    show("list");
+    faces.closest("div")!.querySelector<HTMLElement>("#list button")?.focus();
     return;
   }
   const code = KEYS[event.code];
@@ -734,7 +793,10 @@ for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
     }
     event.preventDefault();
     void clipboard.write();
-    openList(false);
+    // The chat stays, because people talk about what they do.
+    if (open === "list") {
+      show(undefined);
+    }
     if (pen.isUp) {
       if (event.button === 0) {
         down ? pen.start(find(event)) : pen.stop();

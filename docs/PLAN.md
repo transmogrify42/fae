@@ -1127,6 +1127,10 @@ The native clients and the browser get their own screens:
   reader, and signing in with the browser from this window.
 - Build: chat for the people in a desktop, next to the list of who is there. Someone who joins
   later sees what was written before only if the owner allows it.
+  The first version is done in the browser: messages as plain text, a preview when someone writes, a
+  count of what is unread, and earlier messages for late guests if the owner allows them. The
+  policies call it `chat`. The desktop keeps the last 500 messages in memory, so they are gone when
+  it ends. Not there yet: the native client.
 - Build: a whiteboard, an empty page to draw and write on together, on the drawing that is there
   already. It can be saved as a picture.
 - Test: everything in both works by keyboard and with a screen reader, in light and dark mode.

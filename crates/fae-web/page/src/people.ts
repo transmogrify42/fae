@@ -181,7 +181,7 @@ export class People {
   }
 
   /** Their picture, or their initials. */
-  #face({ number, name, picture }: Person): HTMLElement {
+  #face({ number, name, picture }: Pick<Person, "number" | "name" | "picture">): HTMLElement {
     const face = document.createElement("i");
     face.style.setProperty("--color", colorOf(number));
     face.ariaHidden = "true";
@@ -200,6 +200,12 @@ export class People {
     image.alt = "";
     face.append(image);
     return face;
+  }
+
+  /** Of someone who may be gone. */
+  faceOf(number: bigint, name: string): HTMLElement {
+    const person = this.#people.find((one) => one.number === number);
+    return this.#face(person ?? { number, name, picture: new Uint8Array() });
   }
 
   #ask(person: Person): HTMLElement[] {

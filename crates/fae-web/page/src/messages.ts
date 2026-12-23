@@ -189,7 +189,17 @@ export const ToServer_Which = {
 * The answer is `quality`.
 *
 */
-  ASK_FOR_QUALITY: 38
+  ASK_FOR_QUALITY: 38,
+  /**
+* In the chat, for everyone who may use it. Plain text.
+*
+*/
+  SAY: 39,
+  /**
+* The same as in `Chat`. Only the owner decides this.
+*
+*/
+  SHOW_EARLIER: 40
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -232,6 +242,8 @@ export class ToServer extends $.Struct {
   static readonly MANAGED_DEVICE = ToServer_Which.MANAGED_DEVICE;
   static readonly SAML_FORM = ToServer_Which.SAML_FORM;
   static readonly ASK_FOR_QUALITY = ToServer_Which.ASK_FOR_QUALITY;
+  static readonly SAY = ToServer_Which.SAY;
+  static readonly SHOW_EARLIER = ToServer_Which.SHOW_EARLIER;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -943,6 +955,36 @@ export class ToServer extends $.Struct {
   set askForQuality(_: true) {
     $.utils.setUint16(0, 38, this);
   }
+  /**
+* In the chat, for everyone who may use it. Plain text.
+*
+*/
+  get say(): string {
+    $.utils.testWhich("say", $.utils.getUint16(0, this), 39, this);
+    return $.utils.getText(0, this);
+  }
+  get _isSay(): boolean {
+    return $.utils.getUint16(0, this) === 39;
+  }
+  set say(value: string) {
+    $.utils.setUint16(0, 39, this);
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The same as in `Chat`. Only the owner decides this.
+*
+*/
+  get showEarlier(): boolean {
+    $.utils.testWhich("showEarlier", $.utils.getUint16(0, this), 40, this);
+    return $.utils.getBit(64, this);
+  }
+  get _isShowEarlier(): boolean {
+    return $.utils.getUint16(0, this) === 40;
+  }
+  set showEarlier(value: boolean) {
+    $.utils.setUint16(0, 40, this);
+    $.utils.setBit(64, value, this);
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1031,7 +1073,17 @@ export const ToClient_Which = {
 *
 */
   BLOCK_CAPTURE: 18,
-  QUALITY: 19
+  QUALITY: 19,
+  /**
+* At the start if this person may use it, and whenever it changes.
+*
+*/
+  CHAT: 20,
+  /**
+* What someone has written in the chat, or what was written before this person came.
+*
+*/
+  SAID: 21
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1055,12 +1107,15 @@ export class ToClient extends $.Struct {
   static readonly FIT = ToClient_Which.FIT;
   static readonly BLOCK_CAPTURE = ToClient_Which.BLOCK_CAPTURE;
   static readonly QUALITY = ToClient_Which.QUALITY;
+  static readonly CHAT = ToClient_Which.CHAT;
+  static readonly SAID = ToClient_Which.SAID;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
     size: new $.ObjectSize(8, 1),
   };
   static _People: $.ListCtor<Person>;
+  static _Said: $.ListCtor<Said>;
   _adoptWelcome(value: $.Orphan<Welcome>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -1464,6 +1519,64 @@ export class ToClient extends $.Struct {
   }
   set quality(value: Quality) {
     $.utils.setUint16(0, 19, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptChat(value: $.Orphan<Chat>): void {
+    $.utils.setUint16(0, 20, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownChat(): $.Orphan<Chat> {
+    return $.utils.disown(this.chat);
+  }
+  /**
+* At the start if this person may use it, and whenever it changes.
+*
+*/
+  get chat(): Chat {
+    $.utils.testWhich("chat", $.utils.getUint16(0, this), 20, this);
+    return $.utils.getStruct(0, Chat, this);
+  }
+  _hasChat(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initChat(): Chat {
+    $.utils.setUint16(0, 20, this);
+    return $.utils.initStructAt(0, Chat, this);
+  }
+  get _isChat(): boolean {
+    return $.utils.getUint16(0, this) === 20;
+  }
+  set chat(value: Chat) {
+    $.utils.setUint16(0, 20, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptSaid(value: $.Orphan<$.List<Said>>): void {
+    $.utils.setUint16(0, 21, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSaid(): $.Orphan<$.List<Said>> {
+    return $.utils.disown(this.said);
+  }
+  /**
+* What someone has written in the chat, or what was written before this person came.
+*
+*/
+  get said(): $.List<Said> {
+    $.utils.testWhich("said", $.utils.getUint16(0, this), 21, this);
+    return $.utils.getList(0, ToClient._Said, this);
+  }
+  _hasSaid(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSaid(length: number): $.List<Said> {
+    $.utils.setUint16(0, 21, this);
+    return $.utils.initList(0, ToClient._Said, length, this);
+  }
+  get _isSaid(): boolean {
+    return $.utils.getUint16(0, this) === 21;
+  }
+  set said(value: $.List<Said>) {
+    $.utils.setUint16(0, 21, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
@@ -2652,6 +2765,94 @@ export const Limit = {
   PERSON: 2
 } as const;
 export type Limit = (typeof Limit)[keyof typeof Limit];
+export class Chat extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Chat",
+    id: "c704b69d5fbc32d2",
+    size: new $.ObjectSize(8, 0),
+  };
+  /**
+* Whether this person may read and write it.
+*
+*/
+  get isAllowed(): boolean {
+    return $.utils.getBit(0, this);
+  }
+  set isAllowed(value: boolean) {
+    $.utils.setBit(0, value, this);
+  }
+  /**
+* Whether guests see what was written before they came.
+*
+*/
+  get showsEarlier(): boolean {
+    return $.utils.getBit(1, this);
+  }
+  set showsEarlier(value: boolean) {
+    $.utils.setBit(1, value, this);
+  }
+  toString(): string { return "Chat_" + super.toString(); }
+}
+export class Said extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Said",
+    id: "e3e60b5c0d442ce4",
+    size: new $.ObjectSize(32, 2),
+  };
+  /**
+* Later ones are higher. Clients leave out those they have already.
+*
+*/
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* They may be gone.
+*
+*/
+  get person(): bigint {
+    return $.utils.getUint64(8, this);
+  }
+  set person(value: bigint) {
+    $.utils.setUint64(8, value, this);
+  }
+  get name(): string {
+    return $.utils.getText(0, this);
+  }
+  set name(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* Plain text with line breaks. Never markup.
+*
+*/
+  get text(): string {
+    return $.utils.getText(1, this);
+  }
+  set text(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  /**
+* In seconds since 1970.
+*
+*/
+  get time(): bigint {
+    return $.utils.getUint64(16, this);
+  }
+  set time(value: bigint) {
+    $.utils.setUint64(16, value, this);
+  }
+  get isYou(): boolean {
+    return $.utils.getBit(192, this);
+  }
+  set isYou(value: boolean) {
+    $.utils.setBit(192, value, this);
+  }
+  toString(): string { return "Said_" + super.toString(); }
+}
 /**
 * Everything but a circle is darker, to show others where to look. There is one at most.
 *
@@ -2818,6 +3019,7 @@ export class Pointer extends $.Struct {
 }
 ToServer._Characters = $.CompositeList(Character);
 ToClient._People = $.CompositeList(Person);
+ToClient._Said = $.CompositeList(Said);
 SignedIn._Desktops = $.CompositeList(Desktop);
 Picture._Strips = $.CompositeList(Strip);
 Shown._Lines = $.CompositeList(Line);

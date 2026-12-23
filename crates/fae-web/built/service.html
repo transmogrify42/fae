@@ -23,6 +23,7 @@
         <footer>
           <button type="button" id="draw">Draw on screen</button>
           <button type="button" class="clear" hidden>Clear</button>
+          <button type="button" id="to-chat">Chat</button>
         </footer>
         <fieldset id="looks">
           <legend>Your pointer, as others see it</legend>
@@ -40,6 +41,23 @@
             <label title="As a line at the edge until you point at it"><input type="radio" name="place" value="hide">Hide</label>
           </div>
         </fieldset>
+      </div>
+      <button type="button" id="said" aria-live="polite"></button>
+      <div id="chat" role="group" aria-label="Chat">
+        <header>
+          <h2>Chat</h2>
+          <button type="button" class="close" aria-label="Close" title="Close"></button>
+        </header>
+        <div>
+          <label id="earlier">People who join later see earlier messages
+            <input type="checkbox" role="switch" name="earlier">
+          </label>
+          <ol role="log" aria-label="Messages"></ol>
+        </div>
+        <footer>
+          <textarea rows="1" maxlength="2000" placeholder="Message" aria-label="Message"></textarea>
+          <button type="button" class="send main" aria-label="Send" title="Send"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4.500M5 9l5-5 5 5"/></svg></button>
+        </footer>
       </div>
       <div id="pen">
         <fieldset aria-label="Tools">

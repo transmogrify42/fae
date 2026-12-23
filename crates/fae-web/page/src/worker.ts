@@ -148,6 +148,12 @@ function write(input: Input, message: ToServer): void {
     case "ask for quality":
       message.askForQuality = true;
       break;
+    case "say":
+      message.say = input.text;
+      break;
+    case "show earlier":
+      message.showEarlier = input.isOn;
+      break;
     case "point as":
       message.pointAs = LOOKS.indexOf(input.look) as LookMessage;
       break;
@@ -283,6 +289,24 @@ async function connect(
         tell({ tells: "fit", fit: { width, height, isOn } });
         break;
       }
+      case ToClient.CHAT: {
+        const { isAllowed, showsEarlier } = message.chat;
+        tell({ tells: "chat", rules: { isAllowed, showsEarlier } });
+        break;
+      }
+      case ToClient.SAID:
+        tell({
+          tells: "said",
+          said: message.said.map(({ number, person, name, text, time, isYou }) => ({
+            number,
+            person,
+            name,
+            text,
+            time: Number(time),
+            isYou,
+          })),
+        });
+        break;
       case ToClient.QUALITY: {
         const now = performance.now();
         const { limit, onGpu } = message.quality;

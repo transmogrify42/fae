@@ -582,6 +582,12 @@ async fn listen(
             ToServer::UndoDrawing => viewers.undo_drawing(id),
             ToServer::Light(light) => viewers.light(id, light),
             ToServer::PointAs(look) => viewers.point_as(id, look),
+            ToServer::Say(text) => viewers.say(id, text),
+            ToServer::ShowEarlier(is_on) => {
+                if viewers.is_owner(id) {
+                    viewers.show_earlier(is_on);
+                }
+            }
             ToServer::FitEveryone(is_on) => {
                 if viewers.is_owner(id) {
                     viewers.fit_everyone(is_on);

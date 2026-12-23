@@ -373,8 +373,10 @@ impl Session {
                         | ToClient::Question { .. }
                         | ToClient::Banner(_)
                         | ToClient::OpenedDesktop(_)
-                        // There is nothing to choose it with yet.
+                        // There is nothing to choose it with yet, or to chat with.
                         | ToClient::Fit(_)
+                        | ToClient::Chat(_)
+                        | ToClient::Said(_)
                         | ToClient::SignInAt(_)
                         | ToClient::SignedIn { .. },
                     )

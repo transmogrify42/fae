@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Message } from "capnp-es";
 import { chosen, runs } from "../src/blocks.ts";
+import { begins, unknown } from "../src/chat.ts";
 import { Joiner } from "../src/connection.ts";
 import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
@@ -196,4 +197,21 @@ test("the settings say what lowers the quality", () => {
   assert.equal(state("nothing", true, false), "Using less data");
   assert.equal(state("connection", true, false), "Your connection is lowering the quality");
   assert.equal(state("person", true, false), "Your speed limit is lowering the quality");
+});
+
+test("messages in the chat come once, and those of one person are together", () => {
+  const said = (number: number, person: number, time: number) => ({
+    number: BigInt(number),
+    person: BigInt(person),
+    name: "Zoë",
+    text: "Hello",
+    time,
+    isYou: false,
+  });
+  const known = [said(1, 1, 0), said(2, 1, 10)];
+  assert.deepEqual(unknown(known, [said(2, 1, 10), said(3, 2, 20)]), [said(3, 2, 20)]);
+  assert.equal(begins(undefined, known[0]!), true);
+  assert.equal(begins(known[0], known[1]!), false);
+  assert.equal(begins(known[1], said(3, 2, 20)), true);
+  assert.equal(begins(known[1], said(3, 1, 1000)), true);
 });

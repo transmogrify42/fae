@@ -77,6 +77,8 @@ struct ToServer {
     # Between the two parts of the managed service, after `comesFrom`: what a browser has brought
     # from the organization's SAML provider. The answer is `signInAt`, for that browser.
     askForQuality @38 :Void;   # The answer is `quality`.
+    say @39 :Text;             # In the chat, for everyone who may use it. Plain text.
+    showEarlier @40 :Bool;     # The same as in `Chat`. Only the owner decides this.
   }
 }
 
@@ -109,6 +111,9 @@ struct ToClient {
     # Whether other programs may not capture the window. Comes before the first picture, and
     # whenever it changes.
     quality @19 :Quality;
+    chat @20 :Chat;            # At the start if this person may use it, and whenever it changes.
+    said @21 :List(Said);
+    # What someone has written in the chat, or what was written before this person came.
   }
 }
 
@@ -299,6 +304,20 @@ enum Limit {
   nothing @0;
   connection @1;
   person @2;                   # What they said with `limit`.
+}
+
+struct Chat {
+  isAllowed @0 :Bool;          # Whether this person may read and write it.
+  showsEarlier @1 :Bool;       # Whether guests see what was written before they came.
+}
+
+struct Said {
+  number @0 :UInt64;           # Later ones are higher. Clients leave out those they have already.
+  person @1 :UInt64;           # They may be gone.
+  name @2 :Text;
+  text @3 :Text;               # Plain text with line breaks. Never markup.
+  time @4 :UInt64;             # In seconds since 1970.
+  isYou @5 :Bool;
 }
 
 struct Light {
