@@ -80,6 +80,8 @@ pub enum ToServer<'a> {
     LayoutInKeymap(u8),
     /// Whether to leave out what gives each pixel its own color and makes it exact.
     LessData(bool),
+    /// The most that pictures may take, in kilobits per second. Zero for no limit.
+    Limit(u32),
 }
 
 /// How to reach a desktop over the network.
@@ -249,6 +251,7 @@ impl Received {
             Which::Keymap(keymap) => ToServer::Keymap(keymap?.to_str()?),
             Which::LayoutInKeymap(number) => ToServer::LayoutInKeymap(number),
             Which::LessData(less) => ToServer::LessData(less),
+            Which::Limit(limit) => ToServer::Limit(limit),
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -395,6 +398,7 @@ impl ToServer<'_> {
             Self::Keymap(keymap) => message.set_keymap(keymap),
             Self::LayoutInKeymap(number) => message.set_layout_in_keymap(number),
             Self::LessData(less) => message.set_less_data(less),
+            Self::Limit(limit) => message.set_limit(limit),
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -513,6 +517,7 @@ mod tests {
             ToServer::Keymap(&"xkb_keymap {".repeat(6000)),
             ToServer::LayoutInKeymap(3),
             ToServer::LessData(true),
+            ToServer::Limit(5000),
         ];
         let stream: Vec<u8> = messages.iter().flat_map(ToServer::to_bytes).collect();
         let mut stream = &stream[..];

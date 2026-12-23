@@ -337,6 +337,9 @@ impl ApplicationHandler<Event> for App {
                 self.only_ssh = false;
                 self.sent_layout = None;
                 self.send_layout();
+                if let Some(limit) = self.options.limit {
+                    self.remote.send(ToServer::Limit(limit));
+                }
                 if self.options.less_data {
                     self.remote.send(ToServer::LessData(true));
                 }

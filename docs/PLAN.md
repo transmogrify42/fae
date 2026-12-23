@@ -767,6 +767,11 @@ All phases are in the first release. Each ends only when its tests pass.
   the 3D app 2.6 dB. Scrolling text takes 12% less data at the same quality setting, and typing
   19%. Frame rate and delay stay the same. So does CPU use for those, but
   playing a 1080p video in Chrome takes 14% more.
+- Done: `fae connect --limit 5` keeps pictures to 5 Mbit/s, for this person alone. Scrolling
+  colored text at 1080p stayed at 56 fps with limits of 5, 2 and 1 Mbit/s, and used 5.0, 2.1
+  and 1.1.
+- Not built: presets for lowest delay and best quality. Fae already aims for both by itself,
+  so they would change nothing. `--less-data` and `--limit` are the ones for low bandwidth.
 - Built: `fae start` and `fae list` say when the CPU encodes although there is a GPU, and why.
   Fae tries the GPU's encoder again when the desktop's size changes, unless it failed while
   it was in use.
@@ -780,6 +785,10 @@ All phases are in the first release. Each ends only when its tests pass.
   The slow one gets about 40 fps. With one video for both, its picture stopped for one or two
   seconds at a time. The second video takes a third more CPU.
 - Test: use up the encoder limit of a real GPU. Fae falls back and says so.
+- Left, and what it needs: NVENC with full color, exact stills, a real encoder limit and
+  native 4:4:4 in H.264 and H.265 need the NVIDIA machine. HDR needs a GPU and an HDR screen.
+  VA-API, AMD's AMF and Intel need those GPUs, and come later. macOS and Windows clients that
+  decode in hardware need such computers.
 - Done when: every combination passes or is documented as impossible on that
   hardware, with your agreement.
 

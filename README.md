@@ -63,6 +63,8 @@ fae stop work     # or its number
 
 On a slow connection, `fae connect --less-data` leaves out some color detail and the original
 pixels of still pictures. The window's title then says "reduced color".
+`--limit 5` keeps the picture to 5 megabits per second. Others who watch the same desktop
+aren't affected by either.
 
 Ctrl+Alt+Enter switches to full screen and back. On a Mac it is Ctrl+Cmd+F. In full screen on
 Linux, shortcuts such as Alt+Tab go to the desktop instead of your own computer.

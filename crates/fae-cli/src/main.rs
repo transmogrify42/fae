@@ -43,6 +43,9 @@ enum Command {
         /// look less sharp, and still pictures are close to the original but not exact
         #[arg(long)]
         less_data: bool,
+        /// Never use more than this many megabits per second for the picture
+        #[arg(long, value_name = "MBIT/S", value_parser = clap::value_parser!(u32).range(1..=1000))]
+        limit: Option<u32>,
     },
     #[cfg(target_os = "linux")]
     #[command(flatten)]
@@ -61,8 +64,18 @@ fn main() -> ExitCode {
                 print(&report.to_string())
             }
         }
-        Command::Connect { desktop, less_data } => {
-            let shown = connect(desktop, Options { less_data });
+        Command::Connect {
+            desktop,
+            less_data,
+            limit,
+        } => {
+            let shown = connect(
+                desktop,
+                Options {
+                    less_data,
+                    limit: limit.map(|limit| limit * 1000),
+                },
+            );
             finish(shown.map(|()| String::new()))
         }
         #[cfg(target_os = "linux")]

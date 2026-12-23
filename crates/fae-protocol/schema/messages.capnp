@@ -31,6 +31,8 @@ struct ToServer {
     lessData @12 :Bool;
     # Whether to leave out everything in pictures but `data`. Someone else who watches the
     # same desktop still gets it.
+    limit @13 :UInt32;
+    # The most that pictures may take, in kilobits per second. Zero for no limit.
   }
 }
 

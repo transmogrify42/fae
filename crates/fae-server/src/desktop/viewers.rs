@@ -61,6 +61,8 @@ struct Viewer {
     needs_whole: bool,
     /// Gets only `Picture::data`.
     wants_less: bool,
+    /// The most that this person allows, in kilobits per second. Zero for no limit.
+    limit: u32,
 }
 
 struct Sent {
@@ -85,6 +87,15 @@ impl Viewer {
         oldest.is_none_or(|sent| !self.rate.is_late(now.duration_since(sent.at)))
     }
 
+    fn kilobits_per_second(&self) -> u32 {
+        let rate = self.rate.kilobits_per_second;
+        if self.limit > 0 {
+            rate.min(self.limit)
+        } else {
+            rate
+        }
+    }
+
     fn join(&mut self, group: Group) {
         self.group = group;
         self.is_next = false;
@@ -96,15 +107,24 @@ impl List {
     /// The rate of the best connection in the main group.
     fn best(&self) -> Option<f64> {
         let main = self.viewers.iter().filter(|v| v.group == Group::Main);
-        main.map(|viewer| viewer.rate.kilobits_per_second.into())
+        main.map(|viewer| viewer.kilobits_per_second().into())
             .reduce(f64::max)
     }
 
-    /// Brings slow viewers back whose connection is as good as the others now.
-    fn bring_back(&mut self) {
-        let needed = self.best().map_or(0.0, |best| best * GOOD);
+    /// Brings slow viewers back whose connection is as good as the others now, and takes
+    /// those away who don't allow as much as the others get.
+    fn sort(&mut self) {
+        let best = self.best().unwrap_or(0.0);
         for viewer in &mut self.viewers {
-            if viewer.group == Group::Slow && f64::from(viewer.rate.kilobits_per_second) >= needed {
+            let is_limited = viewer.limit > 0 && f64::from(viewer.limit) < best;
+            if is_limited {
+                if viewer.group == Group::Main {
+                    viewer.join(Group::Slow);
+                }
+                continue;
+            }
+            let needed = best * GOOD;
+            if viewer.group == Group::Slow && f64::from(viewer.kilobits_per_second()) >= needed {
                 viewer.join(Group::Main);
             }
         }
@@ -176,6 +196,7 @@ impl Viewers {
             is_next: false,
             needs_whole: true,
             wants_less: false,
+            limit: 0,
         });
         drop(list);
         self.wake();
@@ -187,7 +208,7 @@ impl Viewers {
     /// that of others.
     pub fn have_slow(&self) -> bool {
         let mut list = self.list();
-        list.bring_back();
+        list.sort();
         list.viewers.iter().any(|v| v.group == Group::Slow)
     }
 
@@ -211,7 +232,10 @@ impl Viewers {
         }
         let next = |viewer: &&Viewer| viewer.group == group && viewer.is_next;
         let next = || list.viewers.iter().filter(next);
-        let rate = next().map(|viewer| viewer.rate.kilobits_per_second).max()?;
+        let rate = next().map(Viewer::kilobits_per_second).max()?;
+        // In the main group nobody has a limit below that.
+        let limits = next().map(|viewer| viewer.limit).filter(|&limit| limit > 0);
+        let rate = limits.fold(rate, u32::min);
         let next = Next {
             whole: next().any(|viewer| viewer.needs_whole),
             kilobits_per_second: rate,
@@ -260,7 +284,7 @@ impl Viewers {
             if viewer.group != group {
                 return true;
             }
-            let rate = f64::from(viewer.rate.kilobits_per_second);
+            let rate = f64::from(viewer.kilobits_per_second());
             if group == Group::Main && !viewer.is_next && rate <= too_slow {
                 viewer.join(Group::Slow);
                 return true;
@@ -330,6 +354,13 @@ impl Viewers {
         viewer.needs_whole = true;
         drop(list);
         self.wake();
+    }
+
+    pub fn limit(&self, id: u64, kilobits_per_second: u32) {
+        let mut list = self.list();
+        if let Some(viewer) = list.viewers.iter_mut().find(|v| v.id == id) {
+            viewer.limit = kilobits_per_second;
+        }
     }
 
     /// Tells everyone that the desktop has ended, and removes them.
@@ -442,6 +473,22 @@ mod tests {
         assert!(viewers.have_slow());
         drop(fast);
         assert!(!viewers.have_slow());
+    }
+
+    #[test]
+    fn limits_hold_and_only_for_who_wants_them() {
+        let viewers = nobody();
+        let (limited, _messages) = viewers.join();
+        viewers.limit(limited.id, 2_000);
+        let rate = |group| viewers.choose(group).unwrap().kilobits_per_second;
+        assert!(!viewers.have_slow());
+        assert_eq!(rate(Group::Main), 2_000);
+        let (other, _other_messages) = viewers.join();
+        assert!(viewers.have_slow());
+        assert_eq!((rate(Group::Slow), rate(Group::Main)), (2_000, 5_000));
+        drop(other);
+        assert!(!viewers.have_slow());
+        assert_eq!(rate(Group::Main), 2_000);
     }
 
     #[test]

@@ -21,6 +21,8 @@ use fae_protocol::names::Which;
 pub struct Options {
     /// Never get a color for each pixel or exact pictures.
     pub less_data: bool,
+    /// The most that pictures may take, in kilobits per second.
+    pub limit: Option<u32>,
 }
 
 /// Shows a desktop on this computer in a window, until the person closes it or the
