@@ -189,20 +189,14 @@ Design:
 - This is separate from smart card redirection, which lets apps inside the desktop
   use the card.
 
-## Linux sessions and screen locking
+## Linux sessions
 - Fae opens each session through PAM and systemd-logind, so it gets its own runtime
   folder, user services and clean shutdown. Fae doesn't need GDM, which can keep
   running for a physical monitor. Start with one Fae session per user.
 - Each session has its own X access key, so other local users can't connect to it.
-- Fae never changes a user's desktop settings. Screen savers, idle timers, lock
-  screens, themes and extensions work as the user set them.
-- Fae protects the connection separately: after a disconnect, coming back means
-  signing in to Fae or using a sign-in that is still valid.
-- A fresh sign-in by the session's owner also unlocks the desktop, through logind's
-  standard unlock signal. This lets SSO users with no local password back in. A
-  remembered sign-in or a guest never unlocks it.
-- GNOME's lock screen needs GDM running to check a password. Fae reports when it is
-  missing and doesn't work around it.
+- Fae starts the desktop, shows it and passes input to it. Everything inside,
+  including screen savers and lock screens, belongs to the desktop and the user.
+- Fae's own sign-in controls who can connect, and nothing else.
 
 Proposed acceptance test for sign-in: a user signs in through a test identity provider,
 such as Keycloak, from both clients and lands in their own desktop, running as
@@ -460,7 +454,7 @@ SSH tunnel:
 - One heavy user can slow down everyone else on a shared GPU. Find out what
   per-session limits each vendor's driver supports.
 - With SSO, the OS never receives the user's password. That can leave desktop
-  keyrings locked and break network home folders that need a Kerberos ticket.
+  keyrings locked, leave users unable to unlock their own lock screen, and break network home folders that need a Kerberos ticket.
   Find out how to handle this on each host OS.
 - Linux binaries must run on RHEL 8 (glibc 2.28). Check that current Chrome
   still supports RHEL 8 too.
