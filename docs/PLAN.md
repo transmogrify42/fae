@@ -665,20 +665,29 @@ All phases are in the first release. Each ends only when its tests pass.
   without a GPU, and there was no real screen, which adds up to one of its frames.
 - Tested: the desktop and its open apps survive when the client is killed, the network
   is cut, and the encoder fails, also ten times in a row. The failures of the encoder
-  were made up, on the CPU. Moving from a GPU's encoder to the CPU is not tested yet.
-- Built, not tested on a GPU yet: `fae start` sets up Chrome and Xfce for NVIDIA by
+  were made up, on the CPU. With a GPU whose memory was full, a desktop moved to the CPU's
+  encoder at its next change of size, and back later.
+- Tested on a T4: `fae start` sets up Chrome and Xfce for NVIDIA by
   itself. Fae brings the video driver and libva, and starts Chrome with them through
-  scripts that come first in the desktop's PATH and menu. The user changes nothing.
+  scripts that come first in the desktop's PATH and menu. The user changes nothing. Chrome
+  then has WebGL and H.264 decoding on the GPU in Xfce. Where the window manager lets windows
+  be see-through, such as in GNOME, video is decoded on the CPU, because Chrome would lose the
+  GPU otherwise. VP9 is decoded on the CPU everywhere.
 - Build: a CPU encoder first, using x264 and splitting each frame across cores. It works
   on every computer.
-- Built, not tested on a GPU yet: NVENC. The picture stays on the GPU from drawing to
-  encoding. Without NVENC, or for a size it refuses, the CPU encodes.
+- Tested on a T4: NVENC. The picture stays on the GPU from drawing to
+  encoding. Without NVENC, or for a size it refuses, the CPU encodes. At 1080p, scrolling text
+  has 60 frames/s and a key press takes 13.8 ms to the decoded picture
+  ([results](results/streaming-t4.md)).
+- Test: 4K with a viewer on another computer, or with a hardware decoder. With both on 4 CPUs it
+  has 23 frames/s, and encoding a frame takes 19 ms, which already is too long for 60.
 - Tested: on a computer with no GPU and 4 CPUs, a 1080p desktop reaches 60 fps while
   scrolling text and while Chrome plays a 1080p60 video. Fae uses 0.67 of one CPU for the
   video.
 - Test: in an X11 desktop on NVIDIA, Chrome has WebGPU and video decoding together. So
-  far it gets one or the other. Chrome's code allows WebGPU next to OpenGL only when it runs
-  as a Wayland app, and there it has both. If no flags help, Fae could show Wayland apps as
+  far it gets one or the other, also with nine combinations of flags on a T4: Vulkan, which
+  WebGPU needs, turns video decoding off. Chrome's code allows WebGPU next to OpenGL only when it runs
+  as a Wayland app, and there it has both. So Fae could show Wayland apps as
   windows in X11 desktops. That is a larger piece of work.
 - Done: `fae` as a single executable of 24 MB, from `scripts/build-release.sh`. It runs on
   Rocky 8, 9 and 10 and on Ubuntu 24.04. It uses the computer's own Xwayland, because
@@ -770,7 +779,7 @@ All phases are in the first release. Each ends only when its tests pass.
   none had the brightness of one with the color of the other. Before that, some did on the
   poor link, because there was no room to encode the new color well. Fae now lets four pixels
   share a color until there is, which also makes scrolling there faster, at 48 fps.
-- Built, not tested on a GPU yet: both with NVENC. NVENC encodes the first video, and x264
+- Tested on a T4, for a still picture: both with NVENC. NVENC encodes the first video, and x264
   the second, which needs little. The GPU finds out which blocks have changed. Only when
   color or original pixels are due does Fae copy those rows from the GPU.
 - Tested with software OpenGL and x264 in place of the GPU and NVENC: in 227 pictures of
@@ -804,8 +813,9 @@ All phases are in the first release. Each ends only when its tests pass.
   keeps 55 fps while colored text scrolls, and 11 ms from a key press to the decoded picture.
   The slow one gets about 40 fps. With one video for both, its picture stopped for one or two
   seconds at a time. The second video takes a third more CPU.
-- Test: use up the encoder limit of a real GPU. Fae falls back and says so.
-- Left, and what it needs: NVENC with full color, exact stills, a real encoder limit and
+- Test: use up the encoder limit of a real GPU. Fae falls back and says so. A T4 has none
+  below 32, so this needs another GPU.
+- Left, and what it needs: NVENC with full color for moving pictures, a real encoder limit and
   native 4:4:4 in H.264 and H.265 need the NVIDIA machine. HDR needs a GPU and an HDR screen.
   VA-API, AMD's AMF and Intel need those GPUs, and come later. macOS and Windows clients that
   decode in hardware need such computers.
@@ -859,7 +869,9 @@ All phases are in the first release. Each ends only when its tests pass.
   and takes 0.7 of a CPU core in the browser, instead of 29 frames/s and 1.1 with emulated
   WebGL. A picture that changes everywhere takes 14 to 27 ms, so full-screen film won't reach
   60 frames/s this way.
-- Left: trying a real GPU and the other browsers.
+- Tested: Chrome with a real GPU, a T4. The page draws with WebGL at about 60 frames/s, and a
+  still picture is exact.
+- Left: trying the other browsers.
 - Measured: the 55 frames/s without a GPU came from the test, whose text changed only 56
   times per second. With faster text it is 59.5, and one whole CPU core in the browser. Other
   results of 55 for scrolling text have the same cause.

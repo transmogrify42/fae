@@ -4,11 +4,9 @@ The GPU machine starts once, when the code for every test below is written. New 
 on this list, so that they don't start it by themselves. The code for all of these is
 ready, and `scripts/test-gpu.sh` runs them in one go.
 
-1. NVENC encodes a live desktop at 1080p60. The desktop's log says which encoder it uses.
-2. `fae start` sets up Chrome by itself: WebGL and video decoding are on the GPU.
-3. Chrome has WebGPU and video decoding together in an X11 desktop. Chrome's own code rules
-   out the obvious way: next to OpenGL it only allows WebGPU in Wayland. The script tries
-   three others.
-4. Two desktops encode at the same time on one GPU.
-5. A still picture in Chrome becomes exact while NVENC encodes. The GPU finds the blocks that
-   changed, and Fae copies the original pixels from it for full color and for the strips.
+All of the first list ran on December 23, 2026 ([results](results/streaming-t4.md)). Next:
+
+1. A slow and lossy connection to a GPU desktop, and a second person on a fast one.
+2. 4K with the viewer on another computer, to see what Fae itself can do.
+3. One-pixel color lines and small colored text with NVENC while something moves.
+4. Everything in `scripts/test-gpu.sh` again after larger changes to drawing or encoding.
