@@ -21,7 +21,7 @@ pub struct Claim(#[expect(dead_code, reason = "dropping it unlocks it")] File);
 
 impl Record {
     pub fn new(display_or_name: impl Display) -> Result<Self, String> {
-        let folder = all()?.join(display_or_name.to_string());
+        let folder = folder()?.join(display_or_name.to_string());
         Ok(Self { folder })
     }
 
@@ -76,7 +76,7 @@ fn private_file() -> OpenOptions {
 
 pub fn running() -> Result<Vec<Desktop>, String> {
     // No folder means that no desktop has run here.
-    let Ok(folders) = fs::read_dir(all()?) else {
+    let Ok(folders) = fs::read_dir(folder()?) else {
         return Ok(Vec::new());
     };
     let mut desktops: Vec<Desktop> = folders
@@ -92,7 +92,7 @@ pub fn running() -> Result<Vec<Desktop>, String> {
 }
 
 /// The folder for this computer. Several computers can share one home.
-fn all() -> Result<PathBuf, String> {
+pub fn folder() -> Result<PathBuf, String> {
     let absolute = |name| {
         let path = std::env::var_os(name).map(PathBuf::from);
         path.filter(|path| path.is_absolute())

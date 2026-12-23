@@ -1,21 +1,28 @@
 //! Talks to the people who connect to a desktop.
 
-use super::certificates::{Certificates, hash};
-use super::keys::Keys;
-use super::network::{self, Port};
+use super::certificates::Certificates;
+use super::client::Client;
+use super::clipboard::Clipboard;
+use super::keys::{Grant, Keys, Password};
+use super::network::Port;
+use super::policies::Action;
 use super::records::Record;
-use super::strangers::{Origin, Place, Places};
+use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
+use super::strangers::{Origin, Place};
 use super::viewers::Viewers;
-use super::web_transport::{self, HTTP3};
 use super::{Desktop, input::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
-use fae_protocol::{Direct, STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, send};
-use quinn::crypto::rustls::HandshakeData;
-use quinn::{Endpoint, Incoming};
+use fae_protocol::{
+    Access, Character, Direct, Person, Point, Received, STILL_DOWN, ToClient, ToServer, VERSION,
+    receive, receive_first, receive_from_client, send,
+};
+use fae_web::DESKTOP;
+use std::borrow::Cow;
 use std::collections::HashSet;
-use std::error::Error;
 use std::io;
+use std::mem::discriminant;
+use std::net::IpAddr;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -24,20 +31,16 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::{TcpListener, TcpStream, UnixListener};
+use tokio::net::UnixListener;
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
-use tokio_rustls::TlsAcceptor;
 use tokio_util::task::TaskTracker;
 
-/// How long someone has to say hello after connecting.
-const PATIENCE: Duration = Duration::from_secs(10);
+/// How often to look for changes to the policies.
+const LOOK: Duration = Duration::from_secs(2);
 
 /// How long keys and buttons stay down without word from the client.
 const LET_GO: Duration = STILL_DOWN.saturating_mul(5);
-
-/// How long someone gets to receive the last messages when the desktop ends.
-const FAREWELL: Duration = Duration::from_secs(1);
 
 /// What a connection needs to know about the desktop.
 #[derive(Clone)]
@@ -45,26 +48,34 @@ struct Shared {
     title: Arc<str>,
     viewers: Viewers,
     input: Sender<Input>,
-    /// None if they come through the desktop's folder, which only its owner can open. That is
-    /// proof enough.
-    origin: Option<Origin>,
+    clipboard: Clipboard,
+    keys: Arc<Keys>,
     /// None if the desktop isn't open to the network.
-    door: Option<Arc<Door>>,
+    door: Option<Door>,
 }
 
 impl Shared {
-    /// The same for someone who connects over the network.
-    fn from(&self, origin: Origin) -> Self {
-        Self {
-            origin: Some(origin),
-            ..self.clone()
+    /// Does what an owner wants with someone else.
+    fn obey(&self, order: Order) {
+        let kept = match order {
+            Order::SetAccess(person, access) => {
+                let token = self.viewers.set_access(person, access);
+                token.map_or(Ok(()), |token| self.keys.change(&token, access))
+            }
+            Order::Remove(person) => {
+                let token = self.viewers.remove(person);
+                token.map_or(Ok(()), |token| self.keys.revoke(&token))
+            }
+        };
+        if let Err(reason) = kept {
+            log!("{reason}");
         }
     }
 }
 
 /// What strangers have to get through.
+#[derive(Clone, Copy)]
 struct Door {
-    keys: Keys,
     port: u16,
     /// The desktop's own certificate.
     certificate: Fingerprint,
@@ -86,12 +97,12 @@ impl Connections {
         network: Option<(Port, Arc<Certificates>)>,
         viewers: Viewers,
         input: Sender<Input>,
+        clipboard: Clipboard,
     ) -> Result<Self, String> {
         let problem = |reason: io::Error| format!("Can't accept connections: {reason}");
         let keys = Keys::new(record.clone());
         keys.forget_all()?;
         let door = desktop.network.as_ref().map(|network| Door {
-            keys,
             port: network.port,
             certificate: network.fingerprint,
         });
@@ -99,8 +110,9 @@ impl Connections {
             title: desktop.title().into(),
             viewers,
             input,
-            origin: None,
-            door: door.map(Arc::new),
+            clipboard,
+            keys: keys.into(),
+            door,
         };
         let _ = std::fs::remove_file(record.folder.join("socket"));
         let short = ShortPath::new(record)?;
@@ -113,7 +125,9 @@ impl Connections {
         let remote = {
             let _running = runtime.enter();
             network
-                .map(|(port, certificates)| Remote::listen(port, certificates, shared.clone()))
+                .map(|(port, certificates)| {
+                    Remote::listen(port, certificates, None, shared.clone())
+                })
                 .transpose()
                 .map_err(|reason| format!("Can't accept connections: {reason}"))?
         };
@@ -124,12 +138,20 @@ impl Connections {
                 runtime.block_on(async {
                     let listener =
                         UnixListener::from_std(listener).expect("the runtime is running");
-                    tokio::spawn(accept_local(listener, shared));
-                    let finish = remote.map(Remote::accept);
+                    tokio::spawn(watch_policies(shared.viewers.clone()));
+                    tokio::spawn(shared.viewers.clone().keep_showing());
+                    let local = TaskTracker::new();
+                    tokio::spawn(accept_local(listener, shared, local.clone()));
+                    let remote = remote.map(Remote::accept);
                     let _ = ending.await;
-                    if let Some(finish) = finish {
-                        let _ = timeout(FAREWELL, finish).await;
-                    }
+                    local.close();
+                    let finish = async {
+                        local.wait().await;
+                        if let Some(remote) = remote {
+                            remote.await;
+                        }
+                    };
+                    let _ = timeout(FAREWELL, finish).await;
                 });
             })
             .map_err(problem)?;
@@ -150,15 +172,28 @@ impl Drop for Connections {
     }
 }
 
-async fn accept_local(listener: UnixListener, shared: Shared) {
+/// Applies changes to the policies while people are connected.
+async fn watch_policies(viewers: Viewers) {
+    loop {
+        tokio::time::sleep(LOOK).await;
+        let looking = viewers.clone();
+        // The files can be on another computer that is slow or gone.
+        let changed = tokio::task::spawn_blocking(move || looking.update_policies()).await;
+        if changed.is_err() {
+            return;
+        }
+    }
+}
+
+async fn accept_local(listener: UnixListener, shared: Shared, running: TaskTracker) {
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
                 let (mut from, mut to) = stream.into_split();
                 let shared = shared.clone();
-                tokio::spawn(async move {
-                    if greet(&mut from, &mut to, &shared).await.is_some() {
-                        talk(&mut from, &mut to, &shared).await;
+                running.spawn(async move {
+                    if let Some(admitted) = greet(&mut from, &mut to, &shared, None).await {
+                        talk(&mut from, &mut to, &shared, admitted).await;
                     }
                 });
             }
@@ -170,174 +205,50 @@ async fn accept_local(listener: UnixListener, shared: Shared) {
     }
 }
 
-/// The port that is open to the network.
-struct Remote {
-    quic: Endpoint,
-    tcp: TcpListener,
-    tls: TlsAcceptor,
-    certificates: Arc<Certificates>,
-    shared: Shared,
-}
-
-impl Remote {
-    fn listen(
-        port: Port,
-        certificates: Arc<Certificates>,
-        shared: Shared,
-    ) -> Result<Self, Box<dyn Error>> {
-        port.tcp.set_nonblocking(true)?;
-        Ok(Self {
-            quic: network::quic(port.udp, &certificates)?,
-            tcp: TcpListener::from_std(port.tcp)?,
-            tls: network::https(&certificates)?,
-            certificates,
-            shared,
-        })
+impl Host for Shared {
+    fn page(&self, _: &Stranger) -> Cow<'static, str> {
+        DESKTOP.into()
     }
 
-    /// Lets people in from now on. The result waits until all connections have ended.
-    fn accept(self) -> impl Future<Output = ()> {
-        let Self {
-            quic,
-            tcp,
-            tls,
-            certificates,
-            shared,
-        } = self;
-        tokio::spawn(certificates.clone().renew());
-        let places = Places::default();
-        let over_tcp = TaskTracker::new();
-        tokio::spawn(accept_quic(quic.clone(), shared.clone(), places.clone()));
-        tokio::spawn(accept_https(
-            tcp,
-            tls,
-            certificates,
-            shared,
-            places,
-            over_tcp.clone(),
-        ));
-        async move {
-            over_tcp.close();
-            tokio::join!(quic.wait_idle(), over_tcp.wait());
+    async fn serve(
+        &self,
+        from: &mut (impl AsyncRead + Unpin + Send),
+        to: &mut (impl AsyncWrite + Unpin + Send),
+        person: Stranger,
+        place: Place,
+    ) -> Option<Place> {
+        let Some(admitted) = greet(from, to, self, Some(person.origin)).await else {
+            return Some(place);
+        };
+        drop(place);
+        let token = admitted.token;
+        talk(from, to, self, admitted).await;
+        if let Some(token) = token {
+            self.keys.renew(&token);
         }
+        None
     }
 }
 
-async fn accept_quic(endpoint: Endpoint, shared: Shared, places: Places) {
-    while let Some(incoming) = endpoint.accept().await {
-        // It is easy to send a packet with someone else's address on it.
-        if places.are_scarce() && !incoming.remote_address_validated() {
-            let _ = incoming.retry();
-            continue;
+/// Asks a desktop on this computer who is connected, or for a change to that.
+pub async fn ask(record: &Record, message: ToServer<'_>) -> Result<Vec<Person<'static>>, String> {
+    let lost = |reason: io::Error| format!("The desktop didn't answer: {reason}");
+    let desktop = connect_local(record)?;
+    desktop.set_nonblocking(true).map_err(lost)?;
+    let mut desktop = tokio::net::UnixStream::from_std(desktop).map_err(lost)?;
+    send(&mut desktop, &message.to_bytes())
+        .await
+        .map_err(lost)?;
+    let answer = timeout(PATIENCE, receive(&mut desktop)).await;
+    let answer = answer.map_err(|late| lost(late.into()))?.map_err(lost)?;
+    match answer.as_ref().map(Received::to_client) {
+        Some(Ok(Some(ToClient::People(people)))) => {
+            Ok(people.into_iter().map(Person::into_owned).collect())
         }
-        let origin = incoming.remote_address().ip().into();
-        match places.take(origin) {
-            Some(place) => {
-                tokio::spawn(serve_quic(incoming, shared.from(origin), place));
-            }
-            None => incoming.refuse(),
-        }
+        Some(Ok(Some(ToClient::Refused(reason)))) => Err(reason.to_owned()),
+        // For example one from before this was built.
+        _ => Err("This desktop runs a version of Fae that doesn't know this".into()),
     }
-}
-
-async fn accept_https(
-    listener: TcpListener,
-    tls: TlsAcceptor,
-    certificates: Arc<Certificates>,
-    shared: Shared,
-    places: Places,
-    running: TaskTracker,
-) {
-    loop {
-        match listener.accept().await {
-            Ok((stream, address)) => {
-                let origin = address.ip().into();
-                // Closes the connection if there is no place.
-                if let Some(place) = places.take(origin) {
-                    let hash = certificates.short_lived().map(|made| hash(&made));
-                    let shared = shared.from(origin);
-                    running.spawn(serve_https(stream, tls.clone(), hash, shared, place));
-                }
-            }
-            Err(reason) => {
-                log!("Can't accept a connection: {reason}");
-                tokio::time::sleep(Duration::from_secs(1)).await;
-            }
-        }
-    }
-}
-
-async fn serve_quic(incoming: Incoming, shared: Shared, place: Place) {
-    let connect = async {
-        let connection = incoming.await.ok()?;
-        let about = connection.handshake_data()?.downcast::<HandshakeData>();
-        if about.ok()?.protocol.as_deref() == Some(HTTP3) {
-            let (session, to, from) = web_transport::accept(&connection).await.ok()?;
-            return Some((connection, Some(session), from, to));
-        }
-        let (to, from) = connection.accept_bi().await.ok()?;
-        Some((connection, None, from, to))
-    };
-    let Ok(Some((connection, session, mut from, mut to))) = timeout(PATIENCE, connect).await else {
-        return;
-    };
-    let _place = serve_remote(&mut from, &mut to, &shared, place).await;
-    // Closing it at once would lose what is still on the way.
-    if to.finish().is_ok() {
-        let _ = timeout(FAREWELL, to.stopped()).await;
-    }
-    if session.is_some() {
-        // A browser can have all of it without having given it to the page yet.
-        let _ = timeout(FAREWELL, connection.closed()).await;
-    }
-    connection.close(0_u32.into(), &[]);
-}
-
-async fn serve_https(
-    stream: TcpStream,
-    tls: TlsAcceptor,
-    certificate: Option<Fingerprint>,
-    shared: Shared,
-    place: Place,
-) {
-    let connect = async {
-        // Otherwise the end of a message can wait for the client to confirm its start.
-        stream.set_nodelay(true).ok()?;
-        // What Linux usually does hardly moves anything where data often gets lost. This only
-        // works if the system has it and lets everyone use it.
-        let _ = rustix::net::sockopt::set_tcp_congestion(&stream, "bbr");
-        let stream = tls.accept(stream).await.ok()?;
-        fae_web::answer(stream, certificate.as_ref()).await.ok()?
-    };
-    let Ok(Some(socket)) = timeout(PATIENCE, connect).await else {
-        return;
-    };
-    let (stream, passing) = socket.open();
-    let serving = async {
-        let (mut from, mut to) = tokio::io::split(stream);
-        serve_remote(&mut from, &mut to, &shared, place).await
-    };
-    let _place = tokio::join!(serving, passing);
-}
-
-/// Serves someone who has to prove that they may connect. Until then they take one of the
-/// places for strangers. If they never do, this returns it, to keep until the connection has
-/// ended.
-async fn serve_remote(
-    from: &mut (impl AsyncRead + Unpin),
-    to: &mut (impl AsyncWrite + Unpin),
-    shared: &Shared,
-    place: Place,
-) -> Option<Place> {
-    let Some(admitted) = greet(from, to, shared).await else {
-        return Some(place);
-    };
-    drop(place);
-    talk(from, to, shared).await;
-    if let (Some(door), Some(token)) = (&shared.door, admitted.token) {
-        door.keys.renew(&token);
-    }
-    None
 }
 
 /// Connects to one of this person's desktops on this computer.
@@ -364,9 +275,16 @@ impl ShortPath {
     }
 }
 
+/// What an owner decides about someone else.
+enum Order {
+    SetAccess(u64, Access),
+    Remove(u64),
+}
+
 /// Someone who may use the desktop.
-#[derive(Default)]
 struct Admitted {
+    who: Grant,
+    client: Client,
     /// What they can come back with, if they need anything for that.
     token: Option<Secret>,
     /// Where, if they asked.
@@ -375,11 +293,21 @@ struct Admitted {
 
 /// Serves one connection until it ends.
 async fn talk(
-    from: &mut (impl AsyncRead + Unpin),
-    to: &mut (impl AsyncWrite + Unpin),
+    from: &mut (impl AsyncRead + Unpin + Send),
+    to: &mut (impl AsyncWrite + Unpin + Send),
     shared: &Shared,
+    Admitted {
+        who, client, token, ..
+    }: Admitted,
 ) {
-    let (joined, mut messages) = shared.viewers.join();
+    let (joined, mut messages) = shared.viewers.join(who, client, token);
+    // The owner may have decided something about them since they said hello.
+    if let Some(token) = token {
+        match shared.keys.granted(&token) {
+            Some(grant) => drop(shared.viewers.set_access(joined.id, grant.access)),
+            None => drop(shared.viewers.remove(joined.id)),
+        }
+    }
     let sending = async {
         // It ends when the viewer is removed from the list.
         while let Some(message) = messages.recv().await {
@@ -388,10 +316,10 @@ async fn talk(
             }
         }
     };
-    let mut held = Held::new(shared.input.clone());
+    let mut held = Held::new(joined.id, shared);
     tokio::select! {
         () = sending => {}
-        result = listen(from, &shared.viewers, joined.id, &mut held) => {
+        result = listen(from, shared, &mut held) => {
             if let Err(reason) = result {
                 log!("A connection ended: {reason}");
             }
@@ -399,14 +327,17 @@ async fn talk(
     }
 }
 
-/// Lets the other side in, or tells it why not.
+/// Lets the other side in, or tells it why not. It has no origin if it comes through the
+/// desktop's folder, which only the desktop's owner can open. That is proof enough.
 async fn greet(
-    from: &mut (impl AsyncRead + Unpin),
-    to: &mut (impl AsyncWrite + Unpin),
+    from: &mut (impl AsyncRead + Unpin + Send),
+    to: &mut (impl AsyncWrite + Unpin + Send),
     shared: &Shared,
+    origin: Option<Origin>,
 ) -> Option<Admitted> {
-    match timeout(PATIENCE, admit(from, to, shared)).await {
-        Ok(Ok(admitted)) => {
+    match timeout(PATIENCE, admit(from, to, shared, origin)).await {
+        Ok(Ok(None)) => None,
+        Ok(Ok(Some(admitted))) => {
             let size = shared.viewers.size();
             let welcome = ToClient::Welcome {
                 version: VERSION,
@@ -430,118 +361,172 @@ async fn greet(
     }
 }
 
+async fn receive_whole(from: &mut (impl AsyncRead + Unpin + Send)) -> Result<Received, String> {
+    let received = receive_first(from).await;
+    let received = received.map_err(|reason| reason.to_string())?;
+    received.ok_or_else(|| "Nothing was sent".into())
+}
+
 /// Checks that the other side is a Fae client that this version can talk to, and may
-/// connect.
+/// connect. None if they only wanted something done, and have their answer.
 async fn admit(
-    from: &mut (impl AsyncRead + Unpin),
-    to: &mut (impl AsyncWrite + Unpin),
+    from: &mut (impl AsyncRead + Unpin + Send),
+    to: &mut (impl AsyncWrite + Unpin + Send),
     shared: &Shared,
-) -> Result<Admitted, String> {
-    let first = receive_first(from).await;
-    let first = first
-        .map_err(|reason| reason.to_string())?
-        .ok_or("Nothing was sent")?;
-    let Ok(Some(ToServer::Hello {
-        version,
-        secret,
-        password,
-        wants_direct,
-        plain_password,
-    })) = first.to_server()
-    else {
-        return Err("The client did not say hello".into());
-    };
+    mut origin: Option<Origin>,
+) -> Result<Option<Admitted>, String> {
+    let is_local = origin.is_none();
+    let mut first = receive_whole(from).await?;
+    let is_managed = is_local && matches!(first.to_server(), Ok(Some(ToServer::ManagedDevice)));
+    if is_managed {
+        first = receive_whole(from).await?;
+    }
+    if is_local && let Ok(Some(ToServer::ComesFrom(address))) = first.to_server() {
+        let address: IpAddr = address.parse().map_err(|_| "That is no IP address")?;
+        origin = Some(address.into());
+        first = receive_whole(from).await?;
+    }
+    let (version, secret, password, wants_direct, plain_password, blocks_capture) =
+        match first.to_server() {
+            Ok(Some(ToServer::Hello {
+                version,
+                secret,
+                password,
+                wants_direct,
+                plain_password,
+                blocks_capture,
+            })) => (
+                version,
+                secret,
+                password,
+                wants_direct,
+                plain_password,
+                blocks_capture,
+            ),
+            Ok(Some(message)) if is_local && let Some(order) = order(&message) => {
+                shared.obey(order);
+                let _ = send(to, &shared.viewers.people()).await;
+                return Ok(None);
+            }
+            Ok(Some(ToServer::AskForPeople)) if is_local => {
+                let _ = send(to, &shared.viewers.people()).await;
+                return Ok(None);
+            }
+            _ => return Err("The client did not say hello".into()),
+        };
     if version != VERSION {
         return Err(format!(
             "This desktop speaks version {VERSION} of Fae's protocol and the client \
              version {version}. Install the same version of Fae on both"
         ));
     }
-    let Some(door) = &shared.door else {
-        return Ok(Admitted::default());
+    let client = Client {
+        origin,
+        is_managed,
+        blocks_capture,
     };
-    let Some(origin) = shared.origin else {
-        if !wants_direct {
-            return Ok(Admitted::default());
-        }
-        return Ok(Admitted {
-            token: door.keys.new_token(),
-            direct: Some(Direct {
+    if is_local {
+        let who = Grant::owner();
+        shared.viewers.may_join(&who, client)?;
+        let door = shared.door.filter(|_| wants_direct);
+        let token = door.and_then(|_| shared.keys.new_token(&who).ok());
+        return Ok(Some(Admitted {
+            who,
+            client,
+            token,
+            direct: door.map(|door| Direct {
                 port: door.port,
                 certificate: door.certificate,
             }),
-        });
+        }));
+    }
+    let (Some(door), Some(origin)) = (shared.door, origin) else {
+        return Err("The network can't reach this desktop".into());
     };
-    if !password.is_empty() {
-        return check_password(password, from, to, door, origin).await;
-    }
-    if !plain_password.is_empty() {
-        return check_plain_password(plain_password.to_owned(), door, origin).await;
-    }
-    let token = door.keys.admit(secret).ok_or(
-        "This link has been used already or is too old. `fae link` on that computer makes \
-         a new one",
-    )?;
-    Ok(Admitted {
+    let keys = &shared.keys;
+    let found = if !password.is_empty() {
+        check_password(password, from, to, keys, &door.certificate, origin).await
+    } else if !plain_password.is_empty() {
+        check_plain_password(plain_password.to_owned(), keys, origin).await
+    } else {
+        keys.admit(secret).ok_or_else(|| {
+            "This link has been used already or is too old. `fae url` or `fae share` on that computer \
+             makes a new one"
+                .into()
+        })
+    };
+    let (token, who) =
+        found.inspect_err(|reason: &String| shared.viewers.refused(origin, reason))?;
+    shared.viewers.may_join(&who, client)?;
+    shared.viewers.have_room(&who, &token)?;
+    Ok(Some(Admitted {
+        who,
+        client,
         token: Some(token),
         direct: None,
-    })
+    }))
+}
+
+fn order(message: &ToServer) -> Option<Order> {
+    match *message {
+        ToServer::SetAccess { person, access } => Some(Order::SetAccess(person, access)),
+        ToServer::Remove(person) => Some(Order::Remove(person)),
+        _ => None,
+    }
 }
 
 async fn check_password(
     first: &[u8],
-    from: &mut (impl AsyncRead + Unpin),
-    to: &mut (impl AsyncWrite + Unpin),
-    door: &Door,
+    from: &mut (impl AsyncRead + Unpin + Send),
+    to: &mut (impl AsyncWrite + Unpin + Send),
+    keys: &Keys,
+    certificate: &Fingerprint,
     origin: Origin,
-) -> Result<Admitted, String> {
-    let checked = door.keys.check_password(first, &door.certificate, origin);
-    let (check, answer) = checked?;
+) -> Result<(Secret, Grant), String> {
+    let checked = keys.check_password(first, certificate, origin);
+    let (check, password, answer) = checked?;
     let lost = |reason: io::Error| reason.to_string();
     let answer = ToClient::PasswordAnswer(&answer).to_bytes();
     send(to, &answer).await.map_err(lost)?;
     let proof = receive_first(from).await.map_err(lost)?;
     let is_right = proof.is_some_and(|proof| match proof.to_server() {
-        Ok(Some(ToServer::PasswordProof(proof))) => check.is_right(proof, &door.certificate),
+        Ok(Some(ToServer::PasswordProof(proof))) => check.is_right(proof, certificate),
         _ => false,
     });
-    admit_with_password(is_right, door, origin)
+    admit_with_password(is_right.then_some(password), keys, origin)
 }
 
 async fn check_plain_password(
     password: String,
-    door: &Arc<Door>,
+    keys: &Arc<Keys>,
     origin: Origin,
-) -> Result<Admitted, String> {
-    let keys = Arc::clone(door);
+) -> Result<(Secret, Grant), String> {
+    let checking = Arc::clone(keys);
     // Others are served meanwhile.
     let checked =
-        tokio::task::spawn_blocking(move || keys.keys.is_password(&password, origin)).await;
-    let is_right = checked.map_err(|reason| reason.to_string())??;
-    admit_with_password(is_right, door, origin)
+        tokio::task::spawn_blocking(move || checking.is_password(&password, origin)).await;
+    let right = checked.map_err(|reason| reason.to_string())??;
+    admit_with_password(right, keys, origin)
 }
 
-fn admit_with_password(is_right: bool, door: &Door, origin: Origin) -> Result<Admitted, String> {
-    if !is_right {
-        return Err("The password is wrong".into());
-    }
-    let token = door.keys.admit_with_password(origin);
-    Ok(Admitted {
-        token: Some(token.ok_or("The desktop can't write in its folder")?),
-        direct: None,
-    })
+fn admit_with_password(
+    right: Option<Password>,
+    keys: &Keys,
+    origin: Origin,
+) -> Result<(Secret, Grant), String> {
+    keys.admit_with_password(&right.ok_or("Incorrect password")?, origin)
 }
 
 async fn listen(
-    from: &mut (impl AsyncRead + Unpin),
-    viewers: &Viewers,
-    id: u64,
+    from: &mut (impl AsyncRead + Unpin + Send),
+    shared: &Shared,
     held: &mut Held,
 ) -> io::Result<()> {
+    let (viewers, id) = (&shared.viewers, held.id);
     let mut confirmed = Instant::now();
     loop {
         let message = {
-            let mut next = pin!(receive(from));
+            let mut next = pin!(receive_from_client(from));
             loop {
                 if held.pressed.is_empty() {
                     break next.await?;
@@ -556,34 +541,97 @@ async fn listen(
             return Ok(());
         };
         let message = message.to_server().map_err(io::Error::other)?;
+        let Some(message) = message else {
+            // A newer client may send things that this version doesn't know.
+            continue;
+        };
+        if let Some(order) = order(&message) {
+            if viewers.is_owner(id) {
+                shared.obey(order);
+            } else {
+                viewers.deny(
+                    id,
+                    Action::Control,
+                    &["only the owner decides about others".into()],
+                );
+            }
+            continue;
+        }
         match message {
-            Some(ToServer::Received { picture }) => viewers.received(id, picture),
-            Some(ToServer::StartOver) => viewers.start_over(id),
-            Some(ToServer::LessData(less)) => viewers.want_less_data(id, less),
-            Some(ToServer::Limit(limit)) => viewers.limit(id, limit),
-            Some(ToServer::Key { code, down }) => {
+            ToServer::Received { picture } => viewers.received(id, picture),
+            ToServer::StartOver => viewers.start_over(id),
+            ToServer::LessData(less) => viewers.want_less_data(id, less),
+            ToServer::Limit(limit) => viewers.limit(id, limit),
+            ToServer::Key { code, down } => {
                 held.press(Pressed::Key(code), down);
                 confirmed = Instant::now();
             }
-            Some(ToServer::Button { code, down }) => {
+            ToServer::Button { code, down } => {
                 held.press(Pressed::Button(code), down);
                 confirmed = Instant::now();
             }
-            Some(ToServer::Pointer { x, y }) => held.pass_on(Input::Pointer { x, y }),
-            Some(ToServer::Resize { width, height }) => {
-                held.pass_on(Input::Resize { width, height });
+            ToServer::Pointer { x, y } => {
+                // Everyone can show the others where to look.
+                viewers.point(id, Point { x, y });
+                if held.may_control() {
+                    held.pass_on(Input::Pointer { x, y });
+                }
             }
-            Some(ToServer::Scroll { x, y }) => held.pass_on(Input::Scroll { x, y }),
-            Some(ToServer::Layout(layout)) => held.pass_on(Input::Layout(layout.to_owned())),
-            Some(ToServer::Keymap(keymap)) => held.pass_on(Input::Keymap(keymap.to_owned())),
-            Some(ToServer::LayoutInKeymap(number)) => {
-                held.pass_on(Input::LayoutInKeymap(number));
+            ToServer::Draw(line) => viewers.draw(id, line),
+            ToServer::ClearDrawings => viewers.clear_drawings(id),
+            ToServer::UndoDrawing => viewers.undo_drawing(id),
+            ToServer::Light(light) => viewers.light(id, light),
+            ToServer::PointAs(look) => viewers.point_as(id, look),
+            ToServer::FitEveryone(is_on) => {
+                if viewers.is_owner(id) {
+                    viewers.fit_everyone(is_on);
+                }
             }
-            Some(ToServer::AreYouThere) => viewers.answer(id),
-            Some(ToServer::Characters(new)) => held.pass_on(Input::Characters(new)),
-            Some(ToServer::Text(text)) => held.pass_on(Input::Text(text.to_owned())),
-            // A newer client may send things that this version doesn't know.
-            Some(ToServer::Hello { .. } | ToServer::PasswordProof(_)) | None => {}
+            ToServer::AskForControl => viewers.ask_for_control(id),
+            ToServer::Resize { width, height } => {
+                let (width, height) = viewers.has_window(id, (width, height));
+                // Guests don't decide how large the owner's windows are. Clients always say
+                // this, so it isn't an attempt to do something forbidden.
+                if held.may_control() && (viewers.is_owner(id) || !viewers.has_owner()) {
+                    held.pass_on(Input::Resize { width, height });
+                }
+            }
+            ToServer::Scroll { x, y } => held.pass_on(Input::Scroll { x, y }),
+            ToServer::Layout(layout) => held.set_layout(Input::Layout(layout.to_owned())),
+            ToServer::Keymap(keymap) => held.set_layout(Input::Keymap(keymap.to_owned())),
+            ToServer::LayoutInKeymap(number) => held.set_layout(Input::LayoutInKeymap(number)),
+            ToServer::Characters(new) => held.set_layout(Input::Characters(new)),
+            ToServer::Text(text) => held.pass_on(Input::Text(text.to_owned())),
+            ToServer::OfferText => {
+                if viewers.may_paste(id, 0) {
+                    shared.clipboard.offer(id).await;
+                }
+            }
+            ToServer::Paste(text) => {
+                if viewers.may_paste(id, text.len()) {
+                    shared.clipboard.paste(text).await;
+                }
+            }
+            ToServer::Clipboard(text) => {
+                if viewers.may_paste(id, text.len()) {
+                    shared.clipboard.answer(id, text).await;
+                }
+            }
+            ToServer::AreYouThere => viewers.answer(id),
+            // These have no meaning now, or were looked at before.
+            ToServer::Hello { .. }
+            | ToServer::PasswordProof(_)
+            | ToServer::SetAccess { .. }
+            | ToServer::Remove(_)
+            | ToServer::AskForPeople
+            | ToServer::SignIn { .. }
+            | ToServer::Answer(_)
+            | ToServer::OpenDesktop(_)
+            | ToServer::StartDesktop { .. }
+            | ToServer::ComesFrom(_)
+            | ToServer::ManagedDevice
+            | ToServer::SamlForm(_)
+            | ToServer::Certificates(_) => {}
         }
     }
 }
@@ -603,22 +651,51 @@ impl Pressed {
     }
 }
 
-/// What one viewer holds down. It lets go of everything when the connection ends, so that
-/// no key stays stuck.
+/// More than all keys can type, each with and without Shift and AltGr.
+const MOST_CHARACTERS: usize = 1000;
+
+/// What one viewer does with the desktop, if they may, and what they hold down. It lets go of
+/// everything when the connection ends, so that no key stays stuck.
 struct Held {
+    id: u64,
     pressed: HashSet<Pressed>,
+    /// What they said about their keyboard. It counts whenever they type, because someone else
+    /// may have another one.
+    layout: Vec<Input>,
+    viewers: Viewers,
     input: Sender<Input>,
 }
 
 impl Held {
-    fn new(input: Sender<Input>) -> Self {
+    fn new(id: u64, shared: &Shared) -> Self {
         Self {
+            id,
             pressed: HashSet::new(),
-            input,
+            layout: Vec::new(),
+            viewers: shared.viewers.clone(),
+            input: shared.input.clone(),
         }
     }
 
+    fn may_control(&self) -> bool {
+        self.viewers.may_control(self.id)
+    }
+
+    /// The same for something that they do now. If they had control until a moment ago, they
+    /// let go of everything.
+    fn is_allowed(&mut self) -> bool {
+        let is_allowed = self.may_control();
+        if !is_allowed {
+            self.let_go();
+            self.viewers.deny_control(self.id);
+        }
+        is_allowed
+    }
+
     fn press(&mut self, what: Pressed, down: bool) {
+        if !self.is_allowed() {
+            return;
+        }
         let changed = if down {
             self.pressed.insert(what)
         } else {
@@ -631,11 +708,63 @@ impl Held {
 
     fn let_go(&mut self) {
         for what in std::mem::take(&mut self.pressed) {
-            self.pass_on(what.input(false));
+            let _ = self.input.send(what.input(false));
         }
     }
 
-    fn pass_on(&self, input: Input) {
+    fn set_layout(&mut self, mut input: Input) {
+        if let Input::Characters(characters) = &mut input {
+            // Comparing more than that would take long, and hold up everyone else.
+            characters.truncate(MOST_CHARACTERS);
+        }
+        self.remember(input.clone());
+        // Nobody else is typing, so programs can know it early.
+        if self.may_control() && self.viewers.is_typist(self.id) {
+            let _ = self.input.send(input);
+        }
+    }
+
+    /// Keeps at most one of each kind.
+    fn remember(&mut self, input: Input) {
+        let is_same_kind = |old: &Input| discriminant(old) == discriminant(&input);
+        let old = self.layout.iter().position(is_same_kind);
+        match (input, old) {
+            (Input::Characters(new), Some(old)) => {
+                if let Input::Characters(all) = &mut self.layout[old] {
+                    let is_new =
+                        |c: &Character| new.iter().all(|n| (n.code, n.level) != (c.code, c.level));
+                    all.retain(is_new);
+                    all.extend(new);
+                    all.truncate(MOST_CHARACTERS);
+                }
+            }
+            (input @ (Input::Characters(_) | Input::LayoutInKeymap(_)), old) => {
+                if let Some(old) = old {
+                    self.layout.remove(old);
+                }
+                self.layout.push(input);
+            }
+            // The others replace everything.
+            (input, _) => self.layout = vec![input],
+        }
+    }
+
+    /// Gives it to the desktop, unless they may only watch.
+    fn pass_on(&mut self, input: Input) {
+        if !self.is_allowed() {
+            return;
+        }
+        let is_new = match input {
+            Input::Key { .. } | Input::Text(_) | Input::Button { .. } => {
+                self.viewers.types(self.id)
+            }
+            _ => false,
+        };
+        if is_new {
+            for layout in &self.layout {
+                let _ = self.input.send(layout.clone());
+            }
+        }
         // This only fails while the desktop is ending.
         let _ = self.input.send(input);
     }

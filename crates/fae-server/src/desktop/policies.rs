@@ -1,0 +1,672 @@
+//! Decides who may do what, with policies written in Cedar.
+//!
+//! There can be two files. The administrator's takes the place of what Fae comes with. The
+//! owner's can only forbid more. Something is allowed if both allow it.
+
+use super::account::account;
+use super::client::Client;
+use super::keys::Grant;
+use cedar_policy::{
+    Authorizer, Context, Decision, Entities, Entity, EntityUid, ParseError, ParseErrors, Policy,
+    PolicyId, PolicySet, Request, RestrictedExpression, Schema, ValidationMode, Validator,
+};
+use fae_protocol::Access;
+use miette::Diagnostic;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::fmt::Display;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, RwLock};
+
+pub const SCHEMA: &str = include_str!("policies/schema.cedarschema");
+pub const DEFAULT: &str = include_str!("policies/default.cedar");
+
+/// The administrator's policies.
+const ADMINISTRATOR: &str = "/etc/fae/policy.cedar";
+
+static CHECKED_SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
+    let (schema, _) = Schema::from_cedarschema_str(SCHEMA).expect("a test checks it");
+    schema
+});
+
+/// What policies call starting a desktop.
+const START: &str = "start";
+
+/// What someone wants to do with a desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Action {
+    Join,
+    Control,
+    CopyOut,
+    PasteIn,
+    Draw,
+    CaptureScreen,
+}
+
+impl Action {
+    pub const ALL: [Self; 6] = [
+        Self::Join,
+        Self::Control,
+        Self::CopyOut,
+        Self::PasteIn,
+        Self::Draw,
+        Self::CaptureScreen,
+    ];
+
+    /// As policies call it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Join => "join",
+            Self::Control => "control",
+            Self::CopyOut => "clipboardCopyOut",
+            Self::PasteIn => "clipboardPasteIn",
+            Self::Draw => "draw",
+            Self::CaptureScreen => "captureScreen",
+        }
+    }
+}
+
+/// What policies and the audit log call it.
+pub fn role(access: Access) -> &'static str {
+    match access {
+        Access::Owner => "owner",
+        Access::Control => "control",
+        Access::Watching => "watching",
+    }
+}
+
+/// Someone, as far as policies care.
+pub struct Subject<'a> {
+    pub who: &'a Grant,
+    pub client: Client,
+    /// Of the account. Guests have none.
+    pub groups: &'a [String],
+}
+
+impl<'a> Subject<'a> {
+    pub fn new(who: &'a Grant, client: Client) -> Self {
+        let groups = &account().groups;
+        Self {
+            who,
+            client,
+            groups: if who.access == Access::Owner {
+                groups
+            } else {
+                &[]
+            },
+        }
+    }
+}
+
+/// What the policies say, and which of them decided it.
+#[derive(Debug, PartialEq)]
+pub struct Verdict {
+    pub is_allowed: bool,
+    /// Empty if nothing allows it.
+    pub because: Vec<String>,
+    /// What the policies' author wants people to read about this.
+    pub message: Option<String>,
+}
+
+/// How many desktops there are already, without the one that someone wants to start.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Counts {
+    pub on_computer: usize,
+    pub own: usize,
+}
+
+/// One set of policies, and the file that it comes from.
+struct Source {
+    file: Option<PathBuf>,
+    /// What the file had when this last looked. None if there was none.
+    seen: Option<String>,
+    set: PolicySet,
+    /// Reads what a file has.
+    parse: fn(&str) -> Result<PolicySet, String>,
+}
+
+impl Source {
+    /// Fails for a file that is there but wrong. Going on without it would allow too much.
+    fn load(
+        file: Option<PathBuf>,
+        parse: fn(&str) -> Result<PolicySet, String>,
+        without: &str,
+    ) -> Result<Self, String> {
+        let seen = file.as_deref().map(read).transpose()?.flatten();
+        let set = match (&seen, &file) {
+            (Some(text), Some(file)) => parse(text).map_err(|reason| wrong(file, reason))?,
+            _ => parse(without)?,
+        };
+        Ok(Self {
+            file,
+            seen,
+            set,
+            parse,
+        })
+    }
+
+    /// Returns whether there is something new. If that is wrong, or the file is gone, the last
+    /// good one stays.
+    fn update(&mut self) -> bool {
+        let Some(file) = &self.file else { return false };
+        let result = match read(file) {
+            Ok(now) if now == self.seen => return false,
+            Ok(now) => {
+                let set = now.as_deref().map(self.parse);
+                self.seen = now;
+                set.unwrap_or_else(|| Err("it is gone".into()))
+                    .map_err(|reason| wrong(file, reason))
+            }
+            Err(reason) => Err(reason),
+        };
+        match result {
+            Ok(set) => {
+                log!("The policies in {} apply now", file.display());
+                self.set = set;
+                true
+            }
+            Err(reason) => {
+                log!("{reason}. The last ones still apply");
+                false
+            }
+        }
+    }
+}
+
+/// None if there is no such file.
+fn read(file: &Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => Ok(Some(text)),
+        Err(reason) if reason.kind() == ErrorKind::NotFound => Ok(None),
+        Err(reason) => Err(wrong(file, reason)),
+    }
+}
+
+fn wrong(file: &Path, reason: impl Display) -> String {
+    format!("Can't use the policies in {}: {reason}", file.display())
+}
+
+/// Everything that decides about one desktop.
+pub struct Policies {
+    administrator: RwLock<Source>,
+    owner: RwLock<Source>,
+    desktop: Entity,
+}
+
+impl Policies {
+    /// Reads the administrator's file and the owner's. Either may be missing.
+    pub fn load(display: u32, name: Option<&str>) -> Result<Self, String> {
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")));
+        let owner = config.map(|config| config.join("fae/policy.cedar"));
+        let account = &account().name;
+        Self::from_files(Some(ADMINISTRATOR.into()), owner, account, display, name)
+    }
+
+    /// Reads only the administrator's file, about someone else's desktop.
+    pub fn of_administrator(owner: &str, display: u32, name: Option<&str>) -> Result<Self, String> {
+        Self::from_files(Some(ADMINISTRATOR.into()), None, owner, display, name)
+    }
+
+    /// The same, with this file in place of the administrator's.
+    pub fn from_file(file: PathBuf) -> Result<Self, String> {
+        if read(&file)?.is_none() {
+            return Err(wrong(&file, "it isn't there"));
+        }
+        Self::from_files(Some(file), None, &account().name, 1, None)
+    }
+
+    fn from_files(
+        administrator: Option<PathBuf>,
+        owner: Option<PathBuf>,
+        account: &str,
+        display: u32,
+        name: Option<&str>,
+    ) -> Result<Self, String> {
+        let mut about = HashMap::from([
+            (
+                "owner".to_owned(),
+                RestrictedExpression::new_entity_uid(id("Person", account)),
+            ),
+            (
+                "display".to_owned(),
+                RestrictedExpression::new_long(display.into()),
+            ),
+        ]);
+        if let Some(name) = name {
+            let name = RestrictedExpression::new_string(name.to_owned());
+            about.insert("name".to_owned(), name);
+        }
+        let desktop = Entity::new(id("Desktop", &format!(":{display}")), about, HashSet::new());
+        Ok(Self {
+            administrator: Source::load(administrator, check, DEFAULT)?.into(),
+            owner: Source::load(owner, check_more, "")?.into(),
+            desktop: desktop.map_err(|reason| reason.to_string())?,
+        })
+    }
+
+    /// The files that decide, and whether they are there.
+    pub fn files(&self) -> Vec<(PathBuf, bool)> {
+        let file = |source: &RwLock<Source>| {
+            let source = source.read().expect("nothing panics");
+            Some((source.file.clone()?, source.seen.is_some()))
+        };
+        [&self.administrator, &self.owner]
+            .into_iter()
+            .filter_map(file)
+            .collect()
+    }
+
+    /// Looks for changes, and returns whether there are any.
+    pub fn update(&self) -> bool {
+        let update = |source: &RwLock<Source>| source.write().expect("nothing panics").update();
+        // Both, always.
+        update(&self.administrator) | update(&self.owner)
+    }
+
+    /// `bytes` is the size of what is copied.
+    pub fn decide(&self, subject: &Subject, action: Action, bytes: usize) -> Verdict {
+        let mut context = json!({ "role": role(subject.who.access) });
+        if matches!(action, Action::CopyOut | Action::PasteIn) {
+            context["contentType"] = "text".into();
+            context["sizeBytes"] = bytes.into();
+        }
+        self.ask(subject, action.name(), self.desktop.clone(), context)
+    }
+
+    /// Whether someone may start another desktop with the managed service.
+    pub fn may_start(&self, subject: &Subject, counts: Counts) -> Verdict {
+        let computer = rustix::system::uname();
+        let computer = id("Computer", &computer.nodename().to_string_lossy());
+        let computer = Entity::new_no_attrs(computer, HashSet::new());
+        let context = json!({
+            "desktopsOnComputer": counts.on_computer,
+            "ownDesktops": counts.own,
+        });
+        self.ask(subject, START, computer, context)
+    }
+
+    fn ask(&self, subject: &Subject, action: &str, resource: Entity, context: Value) -> Verdict {
+        let (request, entities) = match make_request(subject, action, resource, context) {
+            Ok(asked) => asked,
+            Err(reason) => {
+                log!("Can't ask the policies: {reason}");
+                return Verdict {
+                    is_allowed: false,
+                    because: vec![reason],
+                    message: None,
+                };
+            }
+        };
+        let decide = |source: &RwLock<Source>| {
+            let set = &source.read().expect("nothing panics").set;
+            verdict(set, &request, &entities)
+        };
+        let administrator = decide(&self.administrator);
+        if !administrator.is_allowed {
+            return administrator;
+        }
+        let owner = decide(&self.owner);
+        if owner.is_allowed {
+            administrator
+        } else {
+            owner
+        }
+    }
+}
+
+fn make_request(
+    subject: &Subject,
+    action: &str,
+    resource: Entity,
+    mut context: Value,
+) -> Result<(Request, Entities), String> {
+    let Subject {
+        who,
+        client,
+        groups,
+    } = subject;
+    context["managedDevice"] = client.is_managed.into();
+    if let Some(origin) = client.origin {
+        context["address"] = json!({ "__extn": { "fn": "ip", "arg": origin.to_string() } });
+    }
+    let action = id("Action", action);
+    let schema = &*CHECKED_SCHEMA;
+    let context = Context::from_json_value(context, Some((schema, &action)))
+        .map_err(|reason| reason.to_string())?;
+    let kind = if who.access == Access::Owner {
+        "Person"
+    } else {
+        "Guest"
+    };
+    let principal = id(kind, &who.name);
+    let groups: HashSet<_> = groups.iter().map(|group| id("Group", group)).collect();
+    let person = Entity::new_no_attrs(principal.clone(), groups.clone());
+    let about = resource.uid();
+    let entities = groups
+        .into_iter()
+        .map(|group| Entity::new_no_attrs(group, HashSet::new()))
+        .chain([person, resource]);
+    let entities = Entities::from_entities(entities, Some(schema));
+    Ok((
+        Request::new(principal, action, about, context, Some(schema))
+            .map_err(|reason| reason.to_string())?,
+        entities.map_err(|reason| reason.to_string())?,
+    ))
+}
+
+fn verdict(set: &PolicySet, request: &Request, entities: &Entities) -> Verdict {
+    let answer = Authorizer::new().is_authorized(request, set, entities);
+    // Cedar leaves out a policy that fails, which could have been the one that forbids this.
+    let failed: Vec<_> = answer
+        .diagnostics()
+        .errors()
+        .map(ToString::to_string)
+        .collect();
+    if !failed.is_empty() {
+        return Verdict {
+            is_allowed: false,
+            because: failed,
+            message: None,
+        };
+    }
+    let name = |id: &PolicyId| {
+        set.annotation(id, "id")
+            .map_or_else(|| id.to_string(), Into::into)
+    };
+    let reasons = answer.diagnostics().reason();
+    let message = reasons
+        .filter_map(|id| set.annotation(id, "message"))
+        .next()
+        .map(Into::into);
+    let mut because: Vec<String> = answer.diagnostics().reason().map(name).collect();
+    because.sort_unstable();
+    Verdict {
+        is_allowed: answer.decision() == Decision::Allow,
+        because,
+        message,
+    }
+}
+
+fn id(kind: &str, name: &str) -> EntityUid {
+    let kind = format!("Fae::{kind}").parse().expect("it is a safe name");
+    EntityUid::from_type_name_and_id(kind, cedar_policy::EntityId::new(name))
+}
+
+/// Says what is wrong with the text of policies, and in which lines.
+fn explain(errors: &ParseErrors, text: &str) -> String {
+    let explain = |error: &ParseError| {
+        let place = error.labels().and_then(|mut labels| labels.next());
+        let before = place.and_then(|place| text.get(..place.offset()));
+        before.map_or_else(
+            || error.to_string(),
+            |before| format!("line {}: {error}", before.matches('\n').count() + 1),
+        )
+    };
+    errors.iter().map(explain).collect::<Vec<_>>().join("\n")
+}
+
+/// Reads policies, if everything in them makes sense.
+fn check(text: &str) -> Result<PolicySet, String> {
+    let set: PolicySet = text.parse().map_err(|errors| explain(&errors, text))?;
+    if set.templates().next().is_some() {
+        return Err(
+            "it has a template, with ?principal or ?resource, which would do nothing".into(),
+        );
+    }
+    let result = Validator::new(CHECKED_SCHEMA.clone()).validate(&set, ValidationMode::Strict);
+    let problems: Vec<_> = result
+        .validation_errors()
+        .map(ToString::to_string)
+        .collect();
+    if problems.is_empty() {
+        Ok(set)
+    } else {
+        Err(problems.join("\n"))
+    }
+}
+
+/// The same for an owner. What they don't forbid is up to the administrator.
+fn check_more(text: &str) -> Result<PolicySet, String> {
+    let mut set = check(text)?;
+    let everything = Some(PolicyId::new("everything else"));
+    let everything = Policy::parse(everything, "permit (principal, action, resource);");
+    set.add(everything.expect("it is right"))
+        .map_err(|reason| reason.to_string())?;
+    Ok(set)
+}
+
+#[cfg(test)]
+impl Policies {
+    /// What Fae comes with.
+    pub fn standard() -> Self {
+        Self::from_files(None, None, "jdf", 1, None).unwrap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::IpAddr;
+
+    struct Files(PathBuf);
+
+    impl Files {
+        fn new(test: &str) -> Self {
+            let name = format!("fae-policies-{test}-{}", std::process::id());
+            let folder = std::env::temp_dir().join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            Self(folder)
+        }
+
+        fn write(&self, name: &str, text: &str) -> PathBuf {
+            let file = self.0.join(name);
+            std::fs::write(&file, text).unwrap();
+            file
+        }
+    }
+
+    impl Drop for Files {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn someone(access: Access) -> Grant {
+        Grant {
+            name: "Zo\u{eb}".into(),
+            access,
+        }
+    }
+
+    fn may(policies: &Policies, access: Access, action: Action, bytes: usize) -> bool {
+        let groups = ["engineering".to_owned()];
+        let subject = Subject {
+            who: &someone(access),
+            client: Client {
+                origin: Some(IpAddr::from([10, 1, 2, 3]).into()),
+                ..Client::default()
+            },
+            groups: if access == Access::Owner {
+                &groups
+            } else {
+                &[]
+            },
+        };
+        policies.decide(&subject, action, bytes).is_allowed
+    }
+
+    #[test]
+    fn without_files_only_owners_use_the_clipboard() {
+        let policies = Policies::standard();
+        for (access, allowed) in [
+            (Access::Owner, [true, true, true, true, true, true]),
+            (Access::Control, [true, true, false, false, true, true]),
+            (Access::Watching, [true, false, false, false, true, true]),
+        ] {
+            assert_eq!(Action::ALL.map(|a| may(&policies, access, a, 5)), allowed);
+        }
+    }
+
+    #[test]
+    fn the_example_from_the_plan_works_and_changes_apply() {
+        let files = Files::new("example");
+        let example = r#"
+            permit (principal, action == Fae::Action::"join", resource);
+            permit (
+              principal in Fae::Group::"engineering",
+              action in [Fae::Action::"clipboardCopyOut", Fae::Action::"clipboardPasteIn"],
+              resource
+            ) when { context.role == "owner" };
+            @id("small")
+            forbid (principal, action == Fae::Action::"clipboardCopyOut", resource)
+            when { context.contentType != "text" || context.sizeBytes > 1048576 };"#;
+        let file = files.write("policy", example);
+        let own = files.0.join("own");
+        let policies =
+            Policies::from_files(Some(file), Some(own), "jdf", 32, Some("work")).unwrap();
+        let owner = |action, bytes| may(&policies, Access::Owner, action, bytes);
+        assert!(owner(Action::CopyOut, 1 << 20) && !owner(Action::CopyOut, (1 << 20) + 1));
+        assert!(owner(Action::PasteIn, 1 << 30) && !owner(Action::Control, 0));
+        assert!(!policies.update());
+
+        // The owner can forbid more, but not allow anything.
+        let forbid = r#"forbid (principal, action == Fae::Action::"clipboardPasteIn", resource);
+            permit (principal, action == Fae::Action::"control", resource);"#;
+        files.write("own", forbid);
+        assert!(policies.update() && !policies.update());
+        assert!(owner(Action::CopyOut, 5) && !owner(Action::PasteIn, 5));
+        assert!(!owner(Action::Control, 0));
+
+        // What is wrong or gone changes nothing.
+        for wrong in [
+            "permit (",
+            r#"forbid (principal, action == Fae::Action::"fly", resource);"#,
+            "forbid (principal, action, resource) when { context.size > 5 };",
+            "forbid (principal == ?principal, action, resource);",
+        ] {
+            files.write("policy", wrong);
+            assert!(!policies.update(), "{wrong}");
+            assert!(owner(Action::CopyOut, 5) && !owner(Action::Control, 0));
+            assert!(Policies::from_file(files.0.join("policy")).is_err());
+        }
+        std::fs::remove_file(files.0.join("policy")).unwrap();
+        assert!(!policies.update() && !owner(Action::Control, 0));
+    }
+
+    #[test]
+    fn administrators_can_limit_how_many_desktops_run() {
+        let files = Files::new("limits");
+        let text = r#"permit (principal, action, resource);
+            @id("full") @message("Ten desktops are enough")
+            forbid (principal, action == Fae::Action::"start", resource)
+            when { context.desktopsOnComputer >= 10 };
+            forbid (principal, action == Fae::Action::"start", resource)
+            when { context.ownDesktops >= 1 }
+            unless { principal in Fae::Group::"engineering" };"#;
+        let policies = Policies::from_file(files.write("policy", text)).unwrap();
+        let who = someone(Access::Owner);
+        let start = |groups: &[String], on_computer, own| {
+            let subject = Subject {
+                who: &who,
+                client: Client::default(),
+                groups,
+            };
+            policies.may_start(&subject, Counts { on_computer, own })
+        };
+        let engineer = ["engineering".to_owned()];
+        assert!(start(&[], 9, 0).is_allowed && start(&engineer, 9, 9).is_allowed);
+        assert!(!start(&[], 9, 1).is_allowed);
+        let full = start(&engineer, 10, 0);
+        assert!(!full.is_allowed);
+        assert_eq!(full.message.unwrap(), "Ten desktops are enough");
+        let standard = Policies::standard();
+        let counts = Counts {
+            on_computer: 500,
+            own: 100,
+        };
+        assert!(
+            standard
+                .may_start(
+                    &Subject {
+                        who: &who,
+                        client: Client::default(),
+                        groups: &[]
+                    },
+                    counts
+                )
+                .is_allowed
+        );
+    }
+
+    #[test]
+    fn mistakes_come_with_their_line() {
+        let reason = check("permit (principal, action, resource);\nforbid (").unwrap_err();
+        assert!(reason.starts_with("line 2: "), "{reason}");
+    }
+
+    #[test]
+    fn a_policy_that_fails_denies_everything_it_is_about() {
+        let files = Files::new("fails");
+        // Adding one to the largest number isn't possible.
+        let text = r#"permit (principal, action, resource);
+            forbid (principal, action == Fae::Action::"clipboardPasteIn", resource)
+            when { context.sizeBytes + 9223372036854775807 > 5 };"#;
+        let policies = Policies::from_file(files.write("policy", text)).unwrap();
+        assert!(!may(&policies, Access::Owner, Action::PasteIn, 1));
+        assert!(may(&policies, Access::Owner, Action::CopyOut, 1));
+    }
+
+    #[test]
+    fn policies_know_where_someone_is_and_what_kind_of_name_they_have() {
+        let files = Files::new("where");
+        let text = r#"permit (principal, action, resource);
+            @id("office") forbid (principal, action == Fae::Action::"join", resource)
+            unless { context has address && context.address.isInRange(ip("10.1.0.0/16")) };
+            forbid (principal is Fae::Guest, action == Fae::Action::"control", resource);"#;
+        let policies = Policies::from_file(files.write("policy", text)).unwrap();
+        assert!(may(&policies, Access::Owner, Action::Join, 0));
+        assert!(may(&policies, Access::Owner, Action::Control, 0));
+        assert!(!may(&policies, Access::Control, Action::Control, 0));
+        let who = someone(Access::Owner);
+        for origin in [None, Some(IpAddr::from([192, 168, 0, 1]).into())] {
+            let subject = Subject::new(
+                &who,
+                Client {
+                    origin,
+                    ..Client::default()
+                },
+            );
+            let verdict = policies.decide(&subject, Action::Join, 0);
+            assert_eq!(
+                (verdict.is_allowed, &verdict.because[..]),
+                (false, &["office".into()][..])
+            );
+        }
+
+        let text = r#"permit (principal, action, resource);
+            forbid (principal, action, resource) unless { context.managedDevice };"#;
+        let policies = Policies::from_file(files.write("managed", text)).unwrap();
+        for is_managed in [false, true] {
+            let client = Client {
+                is_managed,
+                ..Client::default()
+            };
+            let subject = Subject::new(&who, client);
+            let counts = Counts {
+                on_computer: 0,
+                own: 0,
+            };
+            for verdict in [
+                policies.decide(&subject, Action::Join, 0),
+                policies.decide(&subject, Action::CopyOut, 5),
+                policies.may_start(&subject, counts),
+            ] {
+                assert_eq!(verdict.is_allowed, is_managed);
+            }
+        }
+    }
+}

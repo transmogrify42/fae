@@ -1,7 +1,7 @@
 // Puts the page together, for the desktop to serve. The result is kept in the repository,
 // so that building Fae doesn't need any of this.
 
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { build } from "esbuild";
 
 const license = await readFile("node_modules/capnp-es/LICENSE", "utf8");
@@ -13,6 +13,12 @@ await build({
   target: "es2024",
   loader: { ".html": "copy" },
   banner: { js: `/* Part of this is capnp-es:\n\n${license}*/` },
+  // The server has the picture and the typeface.
+  external: ["*.webp", "*.woff2"],
   outdir: "../built",
   logLevel: "info",
 });
+
+// The managed service's page is the same, but asks for an account.
+const page = await readFile("src/index.html", "utf8");
+await writeFile("../built/service.html", page.replace("<html", "<html data-service"));

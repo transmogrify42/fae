@@ -42,6 +42,40 @@ struct ToServer {
     text @16 :Text;
     # What someone has written without a key for each character, for example with an input
     # method. The desktop types it.
+    setAccess @17 :Change;     # Only the desktop's owner can do this and the next.
+    remove @18 :UInt64;        # Ends the connection of the person with this number.
+    askForPeople @19 :Void;
+    # Instead of hello, from the owner's own programs on the same computer. The answer is
+    # `people`, also to the two above, and then the connection ends.
+    offerText @20 :Void;
+    # This person has copied text. The desktop asks for it once something there wants it.
+    paste @21 :Text;           # The same, with the text itself, from clients that can't be asked.
+    clipboard @22 :Text;       # The answer to `wantClipboard`.
+    # The next four are for the managed service. Someone signs in there, picks a desktop, and
+    # then says hello to that desktop over the same connection.
+    signIn @23 :SignIn;        # Always first.
+    answer @24 :Text;          # To `question`.
+    openDesktop @25 :UInt32;   # The display number of one from `signedIn`.
+    startDesktop @26 :NewDesktop;
+    comesFrom @27 :Text;
+    # The IP address of the person, before hello. Only from programs on the desktop's own
+    # computer, which pass a connection on.
+    certificates @28 :List(Data);
+    # Between the two parts of the managed service, after `comesFrom`: the certificate whose key
+    # the person has, and those that vouch for it.
+    askForControl @29 :Void;   # The owner sees that this person asks, in the list of people.
+    draw @30 :Line;            # Over the desktop, for everyone else. The person is always this one.
+    clearDrawings @31 :Void;   # This person's own, or everyone's if the desktop's owner asks.
+    undoDrawing @32 :Void;     # This person's last one.
+    light @33 :Light;
+    pointAs @34 :Look;         # How the others see this person's pointer from now on.
+    fitEveryone @35 :Bool;
+    # Whether the desktop may only be as large as `Fit` says. Only the owner decides this.
+    managedDevice @36 :Void;
+    # Only from the managed service, before `comesFrom`: the person's computer is managed.
+    samlForm @37 :Data;
+    # Between the two parts of the managed service, after `comesFrom`: what a browser has brought
+    # from the organization's SAML provider. The answer is `signInAt`, for that browser.
   }
 }
 
@@ -54,6 +88,25 @@ struct ToClient {
     ended @4 :Text;            # The desktop has ended, and why.
     passwordAnswer @5 :Data;   # OPAQUE's second message, if hello had the first one.
     here @6 :Void;             # The answer to areYouThere.
+    people @7 :List(Person);
+    # Everyone who is connected, at the start and whenever that changes.
+    clipboard @8 :Text;        # What was copied in the desktop.
+    wantClipboard @9 :Void;    # Something in the desktop pastes what this person offered.
+    blocked @10 :Text;         # Something this person tried isn't allowed, and why.
+    question @11 :Question;    # Something that signing in needs. There can be several.
+    signedIn @12 :SignedIn;
+    banner @13 :Text;
+    # What the administrator wants people to read before they sign in, in Markdown. The managed
+    # service's page for browsers already has it.
+    openedDesktop @14 :UInt32; # The answer to `openDesktop` and `startDesktop`, unless refused.
+    signInAt @15 :Text;
+    # The provider's page, for the person's browser. What comes back from there goes into a new
+    # `signIn`, over another connection.
+    shown @16 :Shown;
+    fit @17 :Fit;              # Only for the owner.
+    blockCapture @18 :Bool;
+    # Whether other programs may not capture the window. Comes before the first picture, and
+    # whenever it changes.
   }
 }
 
@@ -65,6 +118,8 @@ struct Hello {
   plainPassword @4 :Text;
   # The password itself, only from the page that the desktop gives to browsers. OPAQUE would
   # protect it from someone who pretends to be the desktop, but they would send their own page.
+  blocksCapture @5 :Bool;
+  # Whether this client can keep other programs from capturing its window. Only its word for it.
 }
 
 struct Welcome {
@@ -75,6 +130,62 @@ struct Welcome {
   token @4 :Data;              # The secret for coming back, if the client needs one.
   port @5 :UInt16;             # Where to come back, if the client asked. Zero for nowhere.
   certificate @6 :Data;        # The SHA-256 hash of the certificate there.
+}
+
+struct SignIn {
+  version @0 :UInt16;
+  account @1 :Text;            # On the server. It asks if this is empty.
+  token @2 :Data;              # From an earlier `signedIn`, instead of an account and questions.
+  returnTo @3 :Text;
+  # The service's own page, where the organization's provider can send the person's browser after
+  # they have signed in there. Someone who gives an account does that only if passwords aren't allowed.
+  response @4 :Text;           # What the provider added to that address after the question mark.
+  usesCertificate @5 :Bool;    # They are who their certificate for this connection says.
+  ticket @6 :Data;             # From Kerberos, for the service `HTTP` on the server.
+  clientPort @7 :UInt16;
+  # Where Fae's own client waits for the browser, on the person's computer. The page there sends it
+  # on after asking them. Zero for browsers.
+}
+
+struct Question {
+  text @0 :Text;               # For a person to read. It can have several lines.
+  isSecret @1 :Bool;           # Whether to hide the answer while it is typed.
+}
+
+struct SignedIn {
+  token @0 :Data;              # For coming back without signing in, for a while.
+  desktops @1 :List(Desktop);  # This person's own.
+}
+
+struct Desktop {
+  display @0 :UInt32;
+  name @1 :Text;               # Empty if it has none.
+  program @2 :Text;            # What it runs, such as `Xfce Session`.
+}
+
+struct NewDesktop {
+  size @0 :Extent;
+  name @1 :Text;               # Empty for none.
+}
+
+enum Access {
+  watching @0;                 # The desktop ignores this person's mouse, keyboard and size.
+  control @1;
+  owner @2;                    # The same, and decides about the others.
+}
+
+struct Person {
+  number @0 :UInt64;           # A connection's own. It is never used again for another.
+  name @1 :Text;               # From the desktop's owner, never from the person.
+  access @2 :Access;
+  isYou @3 :Bool;
+  asksForControl @4 :Bool;
+  picture @5 :Data;            # Of the person, as a small square JPEG. Empty if there is none.
+}
+
+struct Change {
+  person @0 :UInt64;
+  access @1 :Access;
 }
 
 struct Key {
@@ -156,4 +267,55 @@ struct Cursor {
   hotspotX @2 :UInt16;
   hotspotY @3 :UInt16;
   pixels @4 :Data;             # RGBA rows from the top. Color is multiplied by alpha.
+}
+
+struct Shown {
+  # What the others show, whenever it changes. In this order.
+  cleared @0 :List(UInt64);    # Whose drawings are gone. Zero for everyone's.
+  lines @1 :List(Line);
+  pointers @2 :List(Pointer);
+  undone @3 :List(UInt64);     # Whose last drawing is gone. This counts after `cleared`.
+  light @4 :Light;             # Only if it has changed.
+}
+
+struct Fit {
+  # The largest desktop that nobody has to shrink. All zero if nobody else is there.
+  width @0 :UInt16;
+  height @1 :UInt16;
+  isOn @2 :Bool;               # When this changes, clients send `resize` again.
+}
+
+struct Light {
+  # Everything but a circle is darker, to show others where to look. There is one at most.
+  person @0 :UInt64;           # The desktop fills this in.
+  place @1 :Point;
+  radius @2 :UInt16;           # In pixels of the desktop. Zero is for no light.
+}
+
+enum Tool {
+  pen @0;
+  marker @1;                   # Wide, and what is below shows through.
+  # The next three go from the first point to the last. Those between don't count.
+  arrow @2;
+  rectangle @3;
+  oval @4;
+}
+
+enum Look {
+  name @0;                     # Only the name, with a corner that points.
+  arrow @1;
+  dot @2;
+}
+
+struct Line {
+  person @0 :UInt64;
+  starts @1 :Bool;             # Otherwise this continues the person's last one.
+  points @2 :List(Point);
+  tool @3 :Tool;               # Counts where it starts.
+}
+
+struct Pointer {
+  person @0 :UInt64;
+  place @1 :Point;
+  look @2 :Look;
 }

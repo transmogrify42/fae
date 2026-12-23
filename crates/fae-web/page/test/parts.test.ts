@@ -5,7 +5,9 @@ import { chosen, runs } from "../src/blocks.ts";
 import { Joiner } from "../src/connection.ts";
 import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
+import { initials, isTooLarge, summary } from "../src/people.ts";
 import { convert } from "../src/plain.ts";
+import { outline } from "../src/shapes.ts";
 import { type Planes, codec } from "../src/video.ts";
 
 test("messages come back from parts of any size", () => {
@@ -136,4 +138,38 @@ test("colors are what the shader makes of them", () => {
       }
     }
   }
+});
+
+test("the list of people says who else is there", () => {
+  const people = ["me", "Zoë", "Ana", "Bo"].map((name, i) => {
+    return { number: BigInt(i), name, access: "watching", isYou: i === 0 } as const;
+  });
+  assert.equal(summary(people.slice(0, 2)), "With Zoë");
+  assert.equal(summary(people.slice(0, 3)), "With Zoë and Ana");
+  assert.equal(summary(people), "With 3 others");
+});
+
+test("people without a picture have initials", () => {
+  const names = ["Zoë Müller", "ana maria de souza", "jdf", "bo.lee@example.com", "李 小龍", ""];
+  assert.deepEqual(names.map(initials), ["ZM", "AS", "J", "BC", "李小", ""]);
+});
+
+test("shapes go from the first point to the last, and a pen ends at the hand", () => {
+  const points = [[0, 0], [500, 500], [100, 50]].map(([x, y]) => ({ x: x!, y: y! }));
+  const [shaft, head] = outline("arrow", points);
+  assert.deepEqual(shaft, [points[0], points[2]]);
+  assert.deepEqual(head![1], points[2]);
+  assert(outline("oval", points)[0]!.every(({ x, y }) => x > -0.1 && x < 100.1 && y < 50.1));
+  for (const count of [1, 2, 3]) {
+    const line = outline("pen", points.slice(0, count))[0]!;
+    assert.deepEqual([line[0], line.at(-1)], [points[0], points[count - 1]]);
+  }
+  assert.deepEqual(outline("pen", []), []);
+});
+
+test("only much smaller windows make the desktop too large", () => {
+  const desktop = { width: 1920, height: 1000 };
+  assert(isTooLarge(desktop, { width: 1280, height: 1000 }));
+  assert(!isTooLarge(desktop, { width: 1900, height: 960 }));
+  assert(!isTooLarge(desktop, { width: 0, height: 0 }));
 });

@@ -72,6 +72,42 @@ pub enum Address {
     Link(Link),
     /// Over the network with a password, such as `fae://server:8032`.
     WithPassword(Place),
+    /// Through the managed service there, such as `fae://jdf@server/work`. Its port can be left
+    /// out. With one, the account can't, because a desktop could have that port.
+    Service {
+        account: Option<String>,
+        place: Place,
+        desktop: Option<Which>,
+    },
+}
+
+/// Where the managed service answers, unless someone says otherwise.
+const SERVICE_PORT: u16 = 443;
+
+fn service(text: &str) -> Option<Address> {
+    let text = text.strip_prefix(link::START)?;
+    let (server, desktop) = text.split_once('/').unwrap_or((text, ""));
+    // Accounts from some directories have an @ in their name.
+    let (account, computer) = match server.rsplit_once('@') {
+        Some((account, computer)) => (Some(account.to_owned()), computer),
+        None => (None, server),
+    };
+    let start = link::START;
+    let place = format!("{start}{computer}").parse();
+    let place: Place = place
+        .or_else(|_| format!("{start}{computer}:{SERVICE_PORT}").parse())
+        .ok()?;
+    if account.as_deref() == Some("") {
+        return None;
+    }
+    Some(Address::Service {
+        account,
+        place,
+        desktop: match desktop {
+            "" => None,
+            desktop => Some(desktop.parse().ok()?),
+        },
+    })
 }
 
 impl FromStr for Address {
@@ -82,7 +118,9 @@ impl FromStr for Address {
             return if text.contains('#') {
                 text.parse().map(Self::Link)
             } else {
-                text.parse().map(Self::WithPassword)
+                text.parse()
+                    .map(Self::WithPassword)
+                    .or_else(|reason| service(text).ok_or(reason))
             };
         }
         let (computer, desktop) = text.rsplit_once(':').unwrap_or(("", text));
@@ -139,12 +177,48 @@ mod tests {
             };
             assert_eq!(text.parse(), Ok(address), "{text}");
         }
+        for (text, account, computer, port, desktop) in [
+            ("fae://server", None, "server", 443, None),
+            (
+                "fae://jdf@server/work",
+                Some("jdf"),
+                "server",
+                443,
+                name("work"),
+            ),
+            (
+                "fae://a@b.c@server:8443/3",
+                Some("a@b.c"),
+                "server",
+                8443,
+                Some(Which::Display(3)),
+            ),
+            ("fae://jdf@[fe80::1]/", Some("jdf"), "fe80::1", 443, None),
+        ] {
+            let address = Address::Service {
+                account: account.map(str::to_owned),
+                place: Place {
+                    computer: computer.into(),
+                    port,
+                },
+                desktop,
+            };
+            assert_eq!(text.parse(), Ok(address), "{text}");
+        }
+        let place = "fae://server:8032".parse().unwrap();
+        assert_eq!(
+            "fae://server:8032".parse(),
+            Ok(Address::WithPassword(place))
+        );
         for wrong in [
             "-oProxyCommand=x:32",
             "a b:32",
             "server:a;b",
             "server:$(x)",
-            "fae://a",
+            "fae://",
+            "fae://@a",
+            "fae://a b",
+            "fae://a/b/c",
             "fae://a:1/#short",
         ] {
             assert!(wrong.parse::<Address>().is_err(), "{wrong}");

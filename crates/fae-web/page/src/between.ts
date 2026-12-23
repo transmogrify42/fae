@@ -11,9 +11,87 @@ export type Input =
   | { does: "learn"; characters: Character[] }
   | { does: "write"; text: string }
   | { does: "point" | "scroll"; x: number; y: number }
-  | { does: "resize"; width: number; height: number };
+  | { does: "resize"; width: number; height: number }
+  /** Only the owner can do these. */
+  | { does: "allow"; person: bigint; control: boolean }
+  | { does: "remove"; person: bigint }
+  | { does: "paste"; text: string }
+  | { does: "ask for control" }
+  | { does: "clear drawings" }
+  | { does: "undo drawing" }
+  | { does: "draw"; starts: boolean; tool: Tool; points: Place[] }
+  | { does: "light"; place: Place; radius: number }
+  | { does: "point as"; look: Look }
+  | { does: "fit everyone"; isOn: boolean };
+
+/** Someone who is connected. */
+export type Person = {
+  number: bigint;
+  name: string;
+  access: "watching" | "control" | "owner";
+  isYou: boolean;
+  asksForControl: boolean;
+  /** A JPEG. Empty if there is none. */
+  picture: Uint8Array;
+};
+
+/** In pixels of the desktop. */
+export type Place = { x: number; y: number };
+
+/** In the order that the schema has. */
+export const TOOLS = ["pen", "marker", "arrow", "rectangle", "oval"] as const;
+export type Tool = (typeof TOOLS)[number];
+
+/** How the others see someone's pointer, also in the schema's order. */
+export const LOOKS = ["name", "arrow", "dot"] as const;
+export type Look = (typeof LOOKS)[number];
+
+/** A part of what someone draws over the desktop. */
+export type Line = { person: bigint; starts: boolean; tool: Tool; points: Place[] };
+
+/** The largest desktop that nobody has to shrink. All zero if nobody else is there. */
+export type Fit = { width: number; height: number; isOn: boolean };
+
+/** Everything but a circle is darker. Without a radius there is no light. */
+export type Light = { person: bigint; place: Place; radius: number };
+
+/** The schema says what these mean. */
+export type Shown = {
+  cleared: bigint[];
+  lines: Line[];
+  undone: bigint[];
+  pointers: { person: bigint; place: Place; look: Look }[];
+  light: Light | undefined;
+};
 
 export type Proof = Uint8Array | string;
+
+/** One that the managed service has. */
+export type OwnDesktop = { display: number; name: string; program: string };
+
+/** How someone signs in to the managed service. */
+export type SignIn = {
+  account: string;
+  password: string;
+  /** Instead of those, from before. */
+  token: Uint8Array;
+  /** The page's address, to sign in with the organization's provider. */
+  returnTo?: string;
+  /** What the provider has added to it. */
+  response?: string;
+  /** They are who their certificate says. */
+  usesCertificate?: boolean;
+  /** From Kerberos. */
+  ticket?: Uint8Array;
+  /** The desktop to open without asking, if it is still there. */
+  display?: number;
+};
+
+/** For the managed service: an answer to its question, and the desktop to open or start. */
+export type Choice =
+  | { does: "answer"; text: string }
+  | { does: "open"; display: number }
+  | { does: "begin"; width: number; height: number };
 
 export type ToWorker =
   | {
@@ -22,15 +100,38 @@ export type ToWorker =
       address: string;
       /** What may let this page in, in the order to try. A text is a password. */
       proofs: Proof[];
+      /** Instead of proofs, if this is the managed service. */
+      signIn?: SignIn;
+      /** Whether the browser's certificate matters. It only sends one over a WebSocket. */
+      showsCertificate: boolean;
       /** Whether to connect again by itself. */
       comesBack: boolean;
     }
+  | Choice
   | Input;
 
 export type ToPage =
   | { tells: "connected"; title: string; token: Uint8Array }
   | { tells: "size"; width: number; height: number }
   | { tells: "color"; isFull: boolean }
+  | { tells: "people"; people: Person[] }
+  | { tells: "shown"; shown: Shown }
+  | { tells: "fit"; fit: Fit }
+  /** In the desktop. */
+  | { tells: "copied"; text: string }
+  /** Something this person tried isn't allowed. */
+  | { tells: "blocked"; reason: string }
+  /** The next three are from the managed service. */
+  | { tells: "question"; text: string; isSecret: boolean }
+  | {
+      tells: "signed in";
+      token: Uint8Array;
+      desktops: OwnDesktop[];
+      /** The one that the person had isn't there anymore. */
+      hasEnded: boolean;
+    }
+  | { tells: "opened"; display: number }
+  | { tells: "sign in at"; address: string }
   /** None hides it. */
   | { tells: "cursor"; image: Blob | undefined; x: number; y: number }
   /** It connects again by itself. */

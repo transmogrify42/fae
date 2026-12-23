@@ -2,13 +2,20 @@
 
 #[cfg(target_os = "linux")]
 mod desktops;
+#[cfg(target_os = "linux")]
+mod policy;
+#[cfg(target_os = "linux")]
+mod service;
 
 use clap::{Parser, Subcommand};
 use fae_client::Options;
+use fae_client::identity::{Identity, Proof};
 use fae_protocol::names::Address;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 /// Fae virtual desktops. Early development.
 ///
@@ -36,8 +43,9 @@ enum Command {
     /// Show a desktop in a window
     Connect {
         /// Its name or number, such as work or 32. For one on another computer, put what
-        /// you would give to ssh in front, such as server:32. A link from `fae link` works
-        /// too, and so does fae://server:8032 if the desktop has a password [default: your only desktop]
+        /// you would give to ssh in front, such as server:32. A link from `fae url` works
+        /// too, and so does fae://server:8032 if the desktop has a password. fae://me@server signs in to
+        /// the managed service there, and fae://me@server/work opens one of several desktops [default: your only desktop]
         desktop: Option<Address>,
         /// Send less data over a slow connection: thin colored lines and small colored text
         /// look less sharp, and still pictures are close to the original but not exact
@@ -46,6 +54,8 @@ enum Command {
         /// Never use more than this many megabits per second for the picture
         #[arg(long, value_name = "MBIT/S", value_parser = clap::value_parser!(u32).range(1..=1000))]
         limit: Option<u32>,
+        #[command(flatten)]
+        instead: Instead,
     },
     /// Show a desktop on another computer in your browser, through SSH
     Tunnel {
@@ -53,6 +63,14 @@ enum Command {
         /// server:work or server:32
         desktop: Address,
     },
+    /// Check and test the policies that say who may do what
+    #[cfg(target_os = "linux")]
+    #[command(subcommand)]
+    Policy(policy::Command),
+    /// Give many people desktops on this computer, for administrators
+    #[cfg(target_os = "linux")]
+    #[command(subcommand)]
+    Service(service::Command),
     #[cfg(target_os = "linux")]
     #[command(flatten)]
     Desktops(desktops::Command),
@@ -74,9 +92,11 @@ fn main() -> ExitCode {
             desktop,
             less_data,
             limit,
+            instead,
         } => {
             let shown = connect(
                 desktop,
+                instead,
                 Options {
                     less_data,
                     limit: limit.map(|limit| limit * 1000),
@@ -85,6 +105,10 @@ fn main() -> ExitCode {
             finish(shown.map(|()| String::new()))
         }
         Command::Tunnel { desktop } => finish(tunnel(&desktop).map(|()| String::new())),
+        #[cfg(target_os = "linux")]
+        Command::Policy(command) => finish(command.run()),
+        #[cfg(target_os = "linux")]
+        Command::Service(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
         Command::Desktops(command) => finish(command.run()),
     }
@@ -101,8 +125,66 @@ fn arguments(given: impl Iterator<Item = OsString>) -> Vec<OsString> {
     arguments
 }
 
-fn connect(address: Option<Address>, options: Options) -> Result<(), String> {
-    match address.unwrap_or(Address::Here(None)) {
+/// What people can sign in with instead of a password.
+#[derive(clap::Args)]
+struct Instead {
+    /// Sign in to the managed service with the certificate in this PEM file
+    #[arg(long, value_name = "FILE")]
+    certificate: Option<PathBuf>,
+    /// The certificate's key, if another file has it
+    #[arg(long, value_name = "FILE", requires = "certificate")]
+    key: Option<PathBuf>,
+    /// Sign in to the managed service with your smart card. If yours isn't found, say which
+    /// PKCS #11 library knows it
+    #[arg(
+        long,
+        value_name = "LIBRARY",
+        num_args = 0..=1,
+        require_equals = true,
+        conflicts_with = "certificate"
+    )]
+    smart_card: Option<Option<PathBuf>>,
+    /// Sign in to the managed service with your Kerberos ticket
+    #[arg(long, conflicts_with_all = ["certificate", "smart_card"])]
+    kerberos: bool,
+    /// Show the managed service that this computer is managed, with the certificate and key in
+    /// this PEM file from your device manager
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with_all = ["certificate", "smart_card"]
+    )]
+    device_certificate: Option<PathBuf>,
+}
+
+impl Instead {
+    fn is_used(&self) -> bool {
+        self.certificate.is_some()
+            || self.smart_card.is_some()
+            || self.kerberos
+            || self.device_certificate.is_some()
+    }
+
+    fn proof(self) -> Result<Option<Proof>, String> {
+        let identity = if let Some(certificate) = self.certificate {
+            Identity::from_files(&certificate, self.key.as_deref())?
+        } else if let Some(library) = self.smart_card {
+            Identity::from_card(library, &mut Terminal)?
+        } else {
+            return Ok(self.kerberos.then_some(Proof::Kerberos));
+        };
+        Ok(Some(Proof::Certificate(Arc::new(identity))))
+    }
+}
+
+fn connect(address: Option<Address>, instead: Instead, options: Options) -> Result<(), String> {
+    let address = address.unwrap_or(Address::Here(None));
+    if instead.is_used() && !matches!(address, Address::Service { .. }) {
+        return Err(
+            "Certificates and Kerberos are for the managed service, such as fae://server".into(),
+        );
+    }
+    match address {
         Address::Link(link) => fae_client::show_link(link, options),
         Address::WithPassword(place) => {
             let answer = ask_password(&format!("Password or link for {place}: "))?;
@@ -111,6 +193,25 @@ fn connect(address: Option<Address>, options: Options) -> Result<(), String> {
                 Ok(Address::Link(link)) => fae_client::show_link(link, options),
                 _ => fae_client::show_with_password(place, answer, options),
             }
+        }
+        Address::Service {
+            account,
+            place,
+            desktop,
+        } => {
+            let desktop = desktop.as_ref();
+            let device = instead.device_certificate.as_deref();
+            let device = device.map(|file| Identity::from_files(file, None));
+            let device = device.transpose()?;
+            fae_client::show_from_service(
+                place,
+                account.as_deref(),
+                desktop,
+                instead.proof()?,
+                device,
+                &mut Terminal,
+                options,
+            )
         }
         Address::OverSsh { computer, desktop } => {
             fae_client::show_over_ssh(&computer, desktop.as_ref(), options)
@@ -131,10 +232,30 @@ fn tunnel(address: &Address) -> Result<(), String> {
         return Err("Say on which computer, such as server:32".into());
     };
     fae_client::tunnel::run(computer, desktop.as_ref(), |address| {
-        print(&format!(
+        let _ = print(&format!(
             "Open this in your browser:\n\n  {address}\n\nIt works until you end this with Ctrl+C\n"
         ));
     })
+}
+
+struct Terminal;
+
+impl fae_client::service::Terminal for Terminal {
+    fn tell(&mut self, text: &str) {
+        let _ = print(&format!("{}\n", printable(text)));
+    }
+
+    fn ask(&mut self, question: &str, is_secret: bool) -> Result<String, String> {
+        let question = printable(question);
+        if is_secret || !io::stdin().is_terminal() {
+            return ask_password(&question);
+        }
+        let _ = print(&question);
+        let mut line = String::new();
+        let read = io::stdin().read_line(&mut line);
+        read.map_err(|reason| format!("Can't read the answer: {reason}"))?;
+        Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+    }
 }
 
 /// Asks in the terminal without showing what is typed. Scripts can pass it through standard
@@ -155,14 +276,17 @@ fn finish(result: Result<String, String>) -> ExitCode {
     match result {
         Ok(text) => print(&text),
         Err(reason) => {
-            // Part of it can come from a server that nobody has checked yet. Control
-            // characters could make the terminal show something false.
-            let is_safe = |c: &char| !c.is_control() || *c == '\n';
-            let reason: String = reason.chars().filter(is_safe).collect();
-            eprintln!("fae: {reason}");
+            eprintln!("fae: {}", printable(&reason));
             ExitCode::FAILURE
         }
     }
+}
+
+/// Leaves out control characters, which could make the terminal show something false. Some texts
+/// come from a server that nobody has checked yet.
+fn printable(text: &str) -> String {
+    let is_safe = |c: &char| !c.is_control() || *c == '\n';
+    text.chars().filter(is_safe).collect()
 }
 
 /// Writes to standard output. A reader that stops early, such as `head`, is not an

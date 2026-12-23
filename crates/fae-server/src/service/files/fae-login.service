@@ -1,0 +1,10 @@
+# Made by `fae service setup`, which replaces it. `systemctl edit fae-login` changes it for good.
+[Unit]
+Description=Fae: checks who people are, and starts desktops as them
+Documentation=https://github.com/transmogrify42/fae
+
+[Service]
+ExecStart=@FAE@ service login
+Restart=on-failure
+# Desktops keep running when this restarts, for example for an update.
+KillMode=process

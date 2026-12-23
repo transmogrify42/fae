@@ -1,19 +1,24 @@
-//! `fae start`, `fae link`, `fae list`, `fae stop` and hidden ones.
+//! `fae start`, `fae share`, `fae url`, `fae people`, `fae list`, `fae stop` and hidden ones.
 
 use crate::ask_password;
 use clap::Subcommand;
-use fae_server::desktop::{self, Desktop, Drawing, Files, Name, Options, Size, Which};
+use fae_server::desktop::{
+    self, Access, Desktop, Drawing, Files, Grant, Name, Options, Person, Size, Which,
+};
 use std::ffi::OsString;
 use std::fmt::Write;
 use std::fs::File;
 use std::io::{self, Read};
+use std::net::IpAddr;
 use std::net::Shutdown;
 use std::num::NonZeroU16;
 use std::os::fd::AsFd;
 use std::path::PathBuf;
 
 /// The hidden command that runs a desktop in the background.
-const SERVE: &str = "serve-desktop";
+pub const SERVE: &str = "serve-desktop";
+/// Passes a connection to a desktop on.
+pub const RELAY: &str = "relay";
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -52,16 +57,37 @@ pub enum Command {
         #[arg(last = true)]
         command: Vec<OsString>,
     },
-    /// Make a link to a desktop, for connecting without SSH. It lets one person in, once,
-    /// within a day
-    Link {
+    /// Let someone else into a desktop. Prints a link for them, which works once, within a day
+    Share {
+        /// Their name, which everyone connected sees
+        person: String,
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
         desktop: Option<Which>,
-        /// Make one that opens in a browser, where nothing has to be installed
+        /// Let them use the mouse and keyboard, not just watch. They can then do everything
+        /// that you can, with your files and wherever you are signed in
+        #[arg(long)]
+        control: bool,
+        /// Print a link that opens in a browser, where nothing has to be installed
         #[arg(long)]
         browser: bool,
     },
-    /// Set a password for a desktop, for connecting without SSH. It works until the desktop
+    /// Print the address of a desktop, for opening it yourself without SSH. It works once,
+    /// within a day, and lets its user do everything, so don't pass it on
+    Url {
+        /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
+        desktop: Option<Which>,
+        /// Print one that opens in a browser, where nothing has to be installed
+        #[arg(long)]
+        browser: bool,
+    },
+    /// Show who is connected to a desktop, change what they may do, or end their connection
+    People {
+        /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
+        desktop: Option<Which>,
+        #[command(flatten)]
+        change: Change,
+    },
+    /// Set a password for a desktop, for connecting without SSH. Whoever uses it can watch. It works until the desktop
     /// ends, or until you change it. Then whoever is connected stays, but needs the new one
     /// to come back
     Password {
@@ -70,9 +96,17 @@ pub enum Command {
         /// Remove the password
         #[arg(long)]
         remove: bool,
+        /// Let everyone who uses it have the mouse and keyboard too. They can then do
+        /// everything that you can, with your files and wherever you are signed in
+        #[arg(long, conflicts_with = "remove")]
+        control: bool,
     },
     /// List your desktops on this computer
-    List,
+    List {
+        /// Print the list as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// End one of your desktops, and the apps in it
     Stop {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
@@ -80,8 +114,16 @@ pub enum Command {
     },
     /// Pass a desktop's connection through standard input and output. `fae connect` runs
     /// this on the other computer
-    #[command(hide = true)]
-    Relay { desktop: Option<Which> },
+    #[command(name = RELAY, hide = true)]
+    Relay {
+        desktop: Option<Which>,
+        /// Where the connection comes from, if this is part of the managed service
+        #[arg(long)]
+        from: Option<IpAddr>,
+        /// The computer there is managed
+        #[arg(long, requires = "from")]
+        managed: bool,
+    },
     #[command(name = SERVE, hide = true)]
     Serve,
     /// Fails if windows can be see-through. Fae's scripts for browsers ask this
@@ -100,6 +142,21 @@ fn display(text: &str) -> Result<u32, String> {
     number
         .parse()
         .map_err(|_| "write a number, such as 32 or :32".into())
+}
+
+#[derive(clap::Args)]
+#[group(multiple = false)]
+pub struct Change {
+    /// Let someone use the mouse and keyboard, given by name or number. They can then do
+    /// everything that you can, with your files and wherever you are signed in
+    #[arg(long, value_name = "PERSON")]
+    control: Option<String>,
+    /// Let someone only watch
+    #[arg(long, value_name = "PERSON")]
+    watch: Option<String>,
+    /// End someone's connection. Their link doesn't let them come back
+    #[arg(long, value_name = "PERSON")]
+    remove: Option<String>,
 }
 
 impl Command {
@@ -144,21 +201,43 @@ impl Command {
                     port: (!local).then_some(port.map_or(0, NonZeroU16::get)),
                     command,
                     screenshot,
+                    is_managed: false,
+                    owner: None,
                 };
                 desktop::start(&options, fae).and_then(|desktop| started(&desktop))
             }
-            Self::Link { desktop, browser } => desktop::link(desktop.as_ref()).map(|link| {
-                if browser {
-                    format!("{}\n", link.for_browser())
+            Self::Share {
+                person,
+                desktop,
+                control,
+                browser,
+            } => {
+                let guest = Grant::guest(&person, guest_access(control))?;
+                link(desktop.as_ref(), &guest, browser)
+            }
+            Self::Url { desktop, browser } => link(desktop.as_ref(), &Grant::owner(), browser),
+            Self::People { desktop, change } => people(desktop.as_ref(), &change),
+            Self::Password {
+                desktop,
+                remove,
+                control,
+            } => password(desktop.as_ref(), remove, guest_access(control)),
+            Self::List { json } => {
+                let desktops = desktop::list()?;
+                if json {
+                    let text = serde_json::to_string_pretty(&desktops);
+                    Ok(text.map_err(|reason| reason.to_string())? + "\n")
                 } else {
-                    format!("{link}\n")
+                    Ok(table(&desktops))
                 }
-            }),
-            Self::Password { desktop, remove } => password(desktop.as_ref(), remove),
-            Self::List => desktop::list().map(|desktops| table(&desktops)),
+            }
             Self::Stop { desktop } => desktop::stop(desktop.as_ref())
                 .map(|desktop| format!("Stopped desktop {}\n", desktop.title())),
-            Self::Relay { desktop } => relay(desktop.as_ref()).map(|()| String::new()),
+            Self::Relay {
+                desktop,
+                from,
+                managed,
+            } => relay(desktop.as_ref(), from, managed).map(|()| String::new()),
             Self::Serve => {
                 desktop::serve();
                 Ok(String::new())
@@ -168,28 +247,121 @@ impl Command {
     }
 }
 
-const OLD_LINKS: &str = "Links from before no longer work. `fae link` makes a new one";
+const OLD_LINKS: &str = "Links from before no longer work. `fae url` and `fae share` make new ones";
 
-fn password(desktop: Option<&Which>, remove: bool) -> Result<String, String> {
+fn link(desktop: Option<&Which>, grant: &Grant, browser: bool) -> Result<String, String> {
+    let link = desktop::link(desktop, grant)?;
+    Ok(if browser {
+        format!("{}\n", link.for_browser())
+    } else {
+        format!("{link}\n")
+    })
+}
+
+fn guest_access(control: bool) -> Access {
+    if control {
+        Access::Control
+    } else {
+        Access::Watching
+    }
+}
+
+fn people(desktop: Option<&Which>, change: &Change) -> Result<String, String> {
+    let people = desktop::people(desktop)?;
+    let set = |who, access| desktop::set_access(desktop, find_guest(&people, who)?.number, access);
+    let people = match change {
+        Change {
+            control: Some(who), ..
+        } => set(who, Access::Control)?,
+        Change {
+            watch: Some(who), ..
+        } => set(who, Access::Watching)?,
+        Change {
+            remove: Some(who), ..
+        } => desktop::remove(desktop, find_person(&people, who)?.number)?,
+        _ => people,
+    };
+    Ok(table_of_people(&people))
+}
+
+fn find_guest<'a>(people: &'a [Person], who: &str) -> Result<&'a Person<'a>, String> {
+    let person = find_person(people, who)?;
+    if person.access == Access::Owner {
+        return Err(format!("{who} is the owner, who always has control"));
+    }
+    Ok(person)
+}
+
+/// Finds someone by number, or by name if only one has it.
+fn find_person<'a>(people: &'a [Person], who: &str) -> Result<&'a Person<'a>, String> {
+    let number = who.parse().ok();
+    if let Some(person) = people.iter().find(|person| Some(person.number) == number) {
+        return Ok(person);
+    }
+    let mut named = people.iter().filter(|person| person.name == who);
+    match (named.next(), named.next()) {
+        (Some(person), None) => Ok(person),
+        (Some(_), Some(_)) => Err(format!(
+            "Several people are called {who}. Use the number that `fae people` shows"
+        )),
+        (None, _) => Err(format!("Nobody called {who} is connected")),
+    }
+}
+
+fn table_of_people(people: &[Person]) -> String {
+    if people.is_empty() {
+        return "Nobody is connected\n".into();
+    }
+    let mut text = String::new();
+    for person in people {
+        let access = match person.access {
+            Access::Owner => "owner",
+            Access::Control => "control",
+            Access::Watching => "watching",
+        };
+        let asks = if person.asks_for_control {
+            " (requesting control)"
+        } else {
+            ""
+        };
+        writeln!(
+            text,
+            "{:<4} {access:<9} {}{asks}",
+            person.number, person.name
+        )
+        .expect("writing to a string can't fail");
+    }
+    text
+}
+
+fn password(desktop: Option<&Which>, remove: bool, access: Access) -> Result<String, String> {
     if remove {
-        desktop::set_password(desktop, None)?;
+        desktop::set_password(desktop, None, access)?;
         return Ok(format!("Removed the password. {OLD_LINKS}\n"));
     }
     let password = ask_password("New password: ")?;
     if ask_password("The same again: ")? != password {
         return Err("The two passwords are different".into());
     }
-    let place = desktop::set_password(desktop, Some(&password))?;
+    let place = desktop::set_password(desktop, Some(&password), access)?;
+    let may = if access == Access::Control {
+        "use the desktop as you can"
+    } else {
+        "watch. With --control they could use it too"
+    };
     Ok(format!(
-        "Connect with this password from another computer:\n\n  fae connect {place}\n\n\
+        "Whoever has this password can {may}.\n\nConnect with this password from another computer:\n\n  fae connect {place}\n\n\
          Or open this in a browser there:\n\n  {}\n\n{OLD_LINKS}\n",
         place.for_browser()
     ))
 }
 
-fn relay(desktop: Option<&Which>) -> Result<(), String> {
+fn relay(desktop: Option<&Which>, from: Option<IpAddr>, is_managed: bool) -> Result<(), String> {
     let mut from_desktop = desktop::connect(desktop)?;
     let failed = |reason| format!("Can't pass the connection on: {reason}");
+    if let Some(from) = from {
+        desktop::introduce(&mut from_desktop, from, is_managed).map_err(failed)?;
+    }
     let mut to_desktop = from_desktop.try_clone().map_err(failed)?;
     // As files, because Rust's own standard output waits for the end of a line.
     let [mut input, mut output] = [
@@ -234,9 +406,10 @@ fn started(desktop: &Desktop) -> Result<String, String> {
     let (title, stop) = (desktop.title(), desktop.name.as_ref());
     let stop = stop.map_or_else(|| display.to_string(), ToString::to_string);
     let link = if desktop.network.is_some() {
-        let link = desktop::link(Some(&Which::Display(*display)))?;
+        let link = desktop::link(Some(&Which::Display(*display)), &Grant::owner())?;
         format!(
-            "From another computer, connect over SSH, or with this link, which works once:\n\n  \
+            "From another computer, connect over SSH, or with this link. It is\n\
+             only for you, and works once:\n\n  \
              fae connect '{link}'\n\n"
         )
     } else {

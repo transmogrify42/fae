@@ -1,11 +1,16 @@
 //! The desktop's own process.
 
+use super::account;
+use super::audit::Audit;
 use super::certificates::{Certificates, Files};
+use super::clipboard::Clipboard;
 use super::compositor::{ClientState, Compositor, FRAMES_PER_SECOND};
 use super::connections::Connections;
 use super::encoding::Encoding;
 use super::gpu::Gpu;
 use super::network::{self, Port};
+use super::policies::Policies;
+use super::portrait;
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
 use super::sessions::Session;
@@ -60,6 +65,9 @@ fn answer(answer: std::result::Result<&Desktop, &str>) {
 
 fn prepare() -> Result<(Running, Record, Desktop, Option<PathBuf>)> {
     let options: Options = serde_json::from_reader(std::io::stdin())?;
+    if let Some(owner) = &options.owner {
+        account::runs_for(owner.clone());
+    }
     programs::check()?;
     let mut claims = Vec::new();
     if let Some(name) = &options.name {
@@ -73,11 +81,18 @@ fn prepare() -> Result<(Running, Record, Desktop, Option<PathBuf>)> {
         .map(|port| open_network(port, display, options.certificate.clone()));
     let network = network.transpose()?;
     claims.push(claim);
+    let audit = if options.is_managed {
+        let service = rustix::stdio::stderr().try_clone_to_owned()?;
+        Audit::to_service(service.into(), display)
+    } else {
+        Audit::new(display)?
+    };
     let log = record.folder.join("log");
     rustix::stdio::dup2_stderr(record.create("log")?)?;
 
-    let (mut running, mut desktop) = Running::start(&options, display, &record, claims, network)
-        .map_err(|reason| format!("{reason}. The log is {}", log.display()))?;
+    let (mut running, mut desktop) =
+        Running::start(&options, display, &record, claims, network, audit)
+            .map_err(|reason| format!("{reason}. The log is {}", log.display()))?;
     // A desktop that can't run usually ends at once. Better to say so than to leave the
     // person looking for it.
     running.run_for(Duration::from_secs(1))?;
@@ -187,6 +202,7 @@ impl Running {
         record: &Record,
         claims: Vec<Claim>,
         network: Option<(Port, Arc<Certificates>)>,
+        audit: Audit,
     ) -> Result<(Self, Desktop)> {
         let events: EventLoop<Compositor> = EventLoop::try_new()?;
         // Blocking these instead would also block them in the person's programs.
@@ -204,7 +220,10 @@ impl Running {
         let (wake, woken) = calloop::ping::make_ping()?;
         // Being woken is enough: the desktop then looks at what it can do.
         events.handle().insert_source(woken, |(), &mut (), _| {})?;
-        let viewers = Viewers::new(options.size, wake);
+        let name = options.name.as_ref().map(ToString::to_string);
+        let policies = Policies::load(display, name.as_deref())?;
+        let viewers = Viewers::new(options.size, wake, policies, audit);
+        portrait::find(viewers.clone());
         let encoding = Encoding::start(
             options.size,
             FRAMES_PER_SECOND as u16,
@@ -266,9 +285,12 @@ impl Running {
             drawing: Drawing::OnCpu,
             on_cpu_because: None,
             network: network.as_ref().map(describe).transpose()?,
+            owner: options.owner.as_ref().map(|owner| owner.name.clone()),
             pid: rustix::process::getpid().as_raw_nonzero().get(),
         };
-        let connections = Connections::start(record, &description, network, viewers, input)?;
+        let clipboard = Clipboard::start(display, key.secret, viewers.clone())?;
+        let connections =
+            Connections::start(record, &description, network, viewers, input, clipboard)?;
         let running = Self {
             connections: Some(connections),
             desktop,
@@ -311,7 +333,7 @@ impl Running {
                 }
             }
         }
-        let goodbye = ToClient::Ended("The desktop has ended").to_bytes();
+        let goodbye = ToClient::Ended("The desktop was closed").to_bytes();
         self.compositor.viewers.end(goodbye.into());
         drop(self.connections.take());
         log!(
@@ -424,6 +446,7 @@ fn prepare_program(command: &mut Command, display: u32, key: &Path) {
 /// The secret that apps need to open windows on this display.
 struct Key {
     display: u32,
+    secret: [u8; 16],
     file: PathBuf,
 }
 
@@ -444,10 +467,11 @@ impl Key {
 
         // Also give it to the person's own terminals, as vncserver does, so that
         // `DISPLAY=:1 xterm` works there.
-        let secret: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
-        tell_xauth(&format!("add :{display} . {secret}\n"));
+        let text: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
+        tell_xauth(&format!("add :{display} . {text}\n"));
         Ok(Self {
             display,
+            secret,
             file: record.folder.join("Xauthority"),
         })
     }

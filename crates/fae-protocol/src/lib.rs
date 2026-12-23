@@ -17,6 +17,7 @@ use crate::link::Fingerprint;
 use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
 use capnp::{Error, Word};
 use messages_capnp::{to_client, to_server};
+use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::io;
 use std::time::Duration;
@@ -35,6 +36,12 @@ pub const STILL_DOWN: Duration = Duration::from_millis(200);
 /// The largest message that either side accepts, in bytes.
 const LARGEST: usize = 64 << 20;
 
+/// The same from clients. The largest that they need is a copied text.
+const LARGEST_FROM_CLIENT: usize = 2 * LARGEST_TEXT;
+
+/// The same from strangers. Some providers answer a sign-in with a few kilobytes.
+const LARGEST_FIRST: usize = 64 << 10;
+
 /// A message from a client.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToServer<'a> {
@@ -47,6 +54,8 @@ pub enum ToServer<'a> {
         wants_direct: bool,
         /// The password itself, only from a browser.
         plain_password: &'a str,
+        /// Whether it can keep other programs from capturing its window.
+        blocks_capture: bool,
     },
     Key {
         code: u16,
@@ -88,6 +97,342 @@ pub enum ToServer<'a> {
     AreYouThere,
     /// What someone has written without a key for each character.
     Text(&'a str),
+    /// From the owner: what the person with this number may do from now on.
+    SetAccess {
+        person: u64,
+        access: Access,
+    },
+    /// From the owner: ends the connection of the person with this number.
+    Remove(u64),
+    /// Instead of hello, from the owner's own programs on the same computer.
+    AskForPeople,
+    /// This person has copied text, which the desktop can ask for.
+    OfferText,
+    /// The same, with the text itself.
+    Paste(&'a str),
+    /// The answer to `ToClient::WantClipboard`.
+    Clipboard(&'a str),
+    /// Instead of hello, to the managed service. Someone who has a token needs no account.
+    SignIn {
+        version: u16,
+        account: &'a str,
+        token: &'a [u8],
+        /// Where the organization's provider can send the person's browser. Empty if they want
+        /// to use their account's password.
+        return_to: &'a str,
+        /// What came back from the provider.
+        response: &'a str,
+        uses_certificate: bool,
+        /// From Kerberos.
+        ticket: &'a [u8],
+        /// Where Fae's own client waits for the browser, on the person's computer. Zero for
+        /// browsers.
+        client_port: u16,
+    },
+    /// To `ToClient::Question`.
+    Answer(&'a str),
+    /// The display number of one of this person's desktops. The next message is for that
+    /// desktop.
+    OpenDesktop(u32),
+    /// The same with a new one. An empty name is for none.
+    StartDesktop {
+        width: u16,
+        height: u16,
+        name: &'a str,
+    },
+    /// Before hello, from a program on the same computer: the address of the person whose
+    /// connection it passes on.
+    ComesFrom(&'a str),
+    /// The certificate whose key the person has, and those that vouch for it. Only between the two
+    /// parts of the managed service.
+    Certificates(Vec<&'a [u8]>),
+    /// The owner sees that this person asks.
+    AskForControl,
+    /// Over the desktop, for everyone else.
+    Draw(Line),
+    /// This person's own, or everyone's if the desktop's owner asks.
+    ClearDrawings,
+    /// Removes this person's last drawing.
+    UndoDrawing,
+    Light(Light),
+    /// How the others see this person's pointer.
+    PointAs(Look),
+    /// Whether the desktop has to suit everyone's window. Only the owner decides this.
+    FitEveryone(bool),
+    /// Only from the managed service, before `ComesFrom`: the person's computer is managed.
+    ManagedDevice,
+    /// Between the two parts of the managed service, after `ComesFrom`: what a browser has
+    /// brought from the organization's SAML provider. The answer is `SignInAt`.
+    SamlForm(&'a [u8]),
+}
+
+/// The largest text that the clipboard carries, in bytes. Pictures wait while it is on its way.
+pub const LARGEST_TEXT: usize = 1 << 20;
+
+/// What someone may do in a desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Access {
+    Watching,
+    Control,
+    /// Has control, and decides about the others.
+    Owner,
+}
+
+impl From<Result<messages_capnp::Access, capnp::NotInSchema>> for Access {
+    fn from(access: Result<messages_capnp::Access, capnp::NotInSchema>) -> Self {
+        match access {
+            Ok(messages_capnp::Access::Owner) => Self::Owner,
+            Ok(messages_capnp::Access::Control) => Self::Control,
+            // Something new must not allow more than this version knows of.
+            Ok(messages_capnp::Access::Watching) | Err(_) => Self::Watching,
+        }
+    }
+}
+
+impl From<Access> for messages_capnp::Access {
+    fn from(access: Access) -> Self {
+        match access {
+            Access::Watching => Self::Watching,
+            Access::Control => Self::Control,
+            Access::Owner => Self::Owner,
+        }
+    }
+}
+
+/// Someone who is connected to a desktop.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Person<'a> {
+    pub number: u64,
+    pub name: Cow<'a, str>,
+    pub access: Access,
+    pub is_you: bool,
+    pub asks_for_control: bool,
+    pub picture: Cow<'a, [u8]>,
+}
+
+/// In pixels from the top left of the desktop.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// A part of what someone draws over the desktop.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    /// The desktop fills this in.
+    pub person: u64,
+    /// Otherwise this continues the person's last one.
+    pub starts: bool,
+    pub tool: Tool,
+    pub points: Vec<Point>,
+}
+
+/// The largest desktop that nobody has to shrink. All zero if nobody else is there.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Fit {
+    pub width: u16,
+    pub height: u16,
+    /// Whether the desktop is at most as large as this was then.
+    pub is_on: bool,
+}
+
+/// Everything but a circle is darker.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Light {
+    /// The desktop fills this in.
+    pub person: u64,
+    pub place: Point,
+    /// Zero is for no light.
+    pub radius: u16,
+}
+
+/// Where someone points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pointer {
+    pub person: u64,
+    pub place: Point,
+    pub look: Look,
+}
+
+/// An enum that the schema has too. Something from a newer version becomes the first of them.
+macro_rules! shared_enum {
+    ($(#[$about:meta])* $name:ident { $first:ident, $($other:ident),+ }) => {
+        $(#[$about])*
+        #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+        pub enum $name {
+            #[default]
+            $first,
+            $($other),+
+        }
+
+        impl From<Result<messages_capnp::$name, capnp::NotInSchema>> for $name {
+            fn from(from: Result<messages_capnp::$name, capnp::NotInSchema>) -> Self {
+                match from {
+                    $(Ok(messages_capnp::$name::$other) => Self::$other,)+
+                    Ok(messages_capnp::$name::$first) | Err(_) => Self::$first,
+                }
+            }
+        }
+
+        impl From<$name> for messages_capnp::$name {
+            fn from(from: $name) -> Self {
+                match from {
+                    $name::$first => Self::$first,
+                    $($name::$other => Self::$other),+
+                }
+            }
+        }
+    };
+}
+
+shared_enum!(
+    /// What someone draws with. The last three go from the first point to the last.
+    Tool { Pen, Marker, Arrow, Rectangle, Oval }
+);
+shared_enum!(
+    /// How others see someone's pointer.
+    Look { Name, Arrow, Dot }
+);
+
+/// What others show, whenever it changes. It counts in this order.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Shown {
+    /// Whose drawings are gone. Zero for everyone's.
+    pub cleared: Vec<u64>,
+    /// Whose last drawing is gone.
+    pub undone: Vec<u64>,
+    pub lines: Vec<Line>,
+    pub pointers: Vec<Pointer>,
+    /// Only if it has changed.
+    pub light: Option<Light>,
+}
+
+impl Line {
+    fn read(from: messages_capnp::line::Reader) -> Result<Self, Error> {
+        Ok(Self {
+            person: from.get_person(),
+            starts: from.get_starts(),
+            tool: from.get_tool().into(),
+            points: from.get_points()?.iter().map(Point::read).collect(),
+        })
+    }
+
+    fn write(&self, mut to: messages_capnp::line::Builder) {
+        to.set_person(self.person);
+        to.set_starts(self.starts);
+        to.set_tool(self.tool.into());
+        let mut points = to.init_points(self.points.len() as u32);
+        for (index, point) in (0..).zip(&self.points) {
+            point.write(points.reborrow().get(index));
+        }
+    }
+
+    /// How much of a message it takes.
+    fn bytes(&self) -> usize {
+        self.points.len() * size_of::<Point>() + 40
+    }
+}
+
+impl Light {
+    fn read(from: messages_capnp::light::Reader) -> Result<Self, Error> {
+        Ok(Self {
+            person: from.get_person(),
+            place: Point::read(from.get_place()?),
+            radius: from.get_radius(),
+        })
+    }
+
+    fn write(self, mut to: messages_capnp::light::Builder) {
+        to.set_person(self.person);
+        to.set_radius(self.radius);
+        self.place.write(to.init_place());
+    }
+}
+
+impl Pointer {
+    fn read(from: messages_capnp::pointer::Reader) -> Result<Self, Error> {
+        Ok(Self {
+            person: from.get_person(),
+            place: Point::read(from.get_place()?),
+            look: from.get_look().into(),
+        })
+    }
+
+    fn write(self, mut to: messages_capnp::pointer::Builder) {
+        to.set_person(self.person);
+        to.set_look(self.look.into());
+        self.place.write(to.init_place());
+    }
+}
+
+impl Point {
+    fn read(from: messages_capnp::point::Reader) -> Self {
+        Self {
+            x: from.get_x(),
+            y: from.get_y(),
+        }
+    }
+
+    fn write(self, mut to: messages_capnp::point::Builder) {
+        to.set_x(self.x);
+        to.set_y(self.y);
+    }
+}
+
+impl Shown {
+    fn read(from: messages_capnp::shown::Reader) -> Result<Self, Error> {
+        let lines = from.get_lines()?.iter().map(Line::read);
+        let pointers = from.get_pointers()?.iter().map(Pointer::read);
+        let light = from.has_light().then(|| Light::read(from.get_light()?));
+        Ok(Self {
+            cleared: from.get_cleared()?.iter().collect(),
+            undone: from.get_undone()?.iter().collect(),
+            lines: lines.collect::<Result<_, Error>>()?,
+            pointers: pointers.collect::<Result<_, Error>>()?,
+            light: light.transpose()?,
+        })
+    }
+
+    fn write(&self, mut to: messages_capnp::shown::Builder) {
+        let mut cleared = to.reborrow().init_cleared(self.cleared.len() as u32);
+        for (index, person) in (0..).zip(&self.cleared) {
+            cleared.set(index, *person);
+        }
+        let mut undone = to.reborrow().init_undone(self.undone.len() as u32);
+        for (index, person) in (0..).zip(&self.undone) {
+            undone.set(index, *person);
+        }
+        if let Some(light) = self.light {
+            light.write(to.reborrow().init_light());
+        }
+        let mut lines = to.reborrow().init_lines(self.lines.len() as u32);
+        for (index, line) in (0..).zip(&self.lines) {
+            line.write(lines.reborrow().get(index));
+        }
+        let mut pointers = to.init_pointers(self.pointers.len() as u32);
+        for (index, pointer) in (0..).zip(&self.pointers) {
+            pointer.write(pointers.reborrow().get(index));
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        let lines: usize = self.lines.iter().map(Line::bytes).sum();
+        (self.cleared.len() + self.undone.len()) * 8 + lines + self.pointers.len() * 40 + 40
+    }
+}
+
+impl Person<'_> {
+    pub fn into_owned(self) -> Person<'static> {
+        Person {
+            number: self.number,
+            name: self.name.into_owned().into(),
+            access: self.access,
+            is_you: self.is_you,
+            asks_for_control: self.asks_for_control,
+            picture: self.picture.into_owned().into(),
+        }
+    }
 }
 
 /// The schema says what these mean.
@@ -125,6 +470,58 @@ pub enum ToClient<'a> {
     PasswordAnswer(&'a [u8]),
     /// The answer to `ToServer::AreYouThere`.
     Here,
+    /// Everyone who is connected.
+    People(Vec<Person<'a>>),
+    /// What was copied in the desktop.
+    Clipboard(&'a str),
+    /// Something in the desktop pastes what this person offered.
+    WantClipboard,
+    /// Something this person tried isn't allowed, and why.
+    Blocked(&'a str),
+    /// Something that signing in needs.
+    Question {
+        text: &'a str,
+        /// Whether to hide the answer while it is typed.
+        is_secret: bool,
+    },
+    /// What the administrator wants people to read before they sign in, in Markdown.
+    Banner(&'a str),
+    /// The display number of the desktop that this connection leads to from now on.
+    OpenedDesktop(u32),
+    /// Where the person signs in with their browser. What comes back from there goes into a new
+    /// `SignIn`, over another connection.
+    SignInAt(&'a str),
+    /// What the others show.
+    Shown(Shown),
+    /// Only for the owner.
+    Fit(Fit),
+    /// Whether other programs may not capture the client's window.
+    BlockCapture(bool),
+    SignedIn {
+        /// For coming back without signing in.
+        token: &'a [u8],
+        desktops: Vec<OwnDesktop<'a>>,
+    },
+}
+
+/// One of the desktops of someone who has signed in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnDesktop<'a> {
+    pub display: u32,
+    /// Empty if it has none.
+    pub name: Cow<'a, str>,
+    /// What it runs, such as `Xfce Session`.
+    pub program: Cow<'a, str>,
+}
+
+impl OwnDesktop<'_> {
+    pub fn into_owned(self) -> OwnDesktop<'static> {
+        OwnDesktop {
+            display: self.display,
+            name: self.name.into_owned().into(),
+            program: self.program.into_owned().into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -176,10 +573,17 @@ pub async fn receive(from: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<R
     receive_up_to(LARGEST, from).await
 }
 
+/// The same from a client, which may belong to someone who can only watch.
+pub async fn receive_from_client(
+    from: &mut (impl AsyncRead + Unpin),
+) -> io::Result<Option<Received>> {
+    receive_up_to(LARGEST_FROM_CLIENT, from).await
+}
+
 /// Waits for the first message, from someone who may be a stranger. It has to be small, so
 /// that they can't make this program use much memory.
 pub async fn receive_first(from: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<Received>> {
-    receive_up_to(4096, from).await
+    receive_up_to(LARGEST_FIRST, from).await
 }
 
 async fn receive_up_to(
@@ -215,6 +619,13 @@ pub async fn send(to: &mut (impl AsyncWrite + Unpin), message: &[u8]) -> io::Res
 }
 
 impl Received {
+    /// The message as it arrived, for passing it on.
+    pub fn into_bytes(self) -> Vec<u8> {
+        let OnePiece(words) = self.0.into_segments();
+        let size = u32::try_from(words.len()).expect("it has arrived");
+        [&[0; 4], &size.to_le_bytes(), Word::words_to_bytes(&words)].concat()
+    }
+
     /// None if this version doesn't know the message, which it should then ignore.
     pub fn to_server(&self) -> Result<Option<ToServer<'_>>, Error> {
         use to_server::Which;
@@ -231,6 +642,7 @@ impl Received {
                     password: hello.get_password()?,
                     wants_direct: hello.get_wants_direct(),
                     plain_password: hello.get_plain_password()?.to_str()?,
+                    blocks_capture: hello.get_blocks_capture(),
                 }
             }
             Which::Key(key) => {
@@ -279,6 +691,55 @@ impl Received {
                 });
                 ToServer::Characters(characters.collect())
             }
+            Which::SetAccess(change) => {
+                let change = change?;
+                ToServer::SetAccess {
+                    person: change.get_person(),
+                    access: change.get_access().into(),
+                }
+            }
+            Which::Remove(person) => ToServer::Remove(person),
+            Which::AskForPeople(()) => ToServer::AskForPeople,
+            Which::OfferText(()) => ToServer::OfferText,
+            Which::Paste(text) => ToServer::Paste(text?.to_str()?),
+            Which::Clipboard(text) => ToServer::Clipboard(text?.to_str()?),
+            Which::SignIn(sign_in) => {
+                let sign_in = sign_in?;
+                ToServer::SignIn {
+                    version: sign_in.get_version(),
+                    account: sign_in.get_account()?.to_str()?,
+                    token: sign_in.get_token()?,
+                    return_to: sign_in.get_return_to()?.to_str()?,
+                    response: sign_in.get_response()?.to_str()?,
+                    uses_certificate: sign_in.get_uses_certificate(),
+                    ticket: sign_in.get_ticket()?,
+                    client_port: sign_in.get_client_port(),
+                }
+            }
+            Which::Answer(text) => ToServer::Answer(text?.to_str()?),
+            Which::OpenDesktop(display) => ToServer::OpenDesktop(display),
+            Which::StartDesktop(desktop) => {
+                let desktop = desktop?;
+                let size = desktop.get_size()?;
+                ToServer::StartDesktop {
+                    width: size.get_width(),
+                    height: size.get_height(),
+                    name: desktop.get_name()?.to_str()?,
+                }
+            }
+            Which::ComesFrom(address) => ToServer::ComesFrom(address?.to_str()?),
+            Which::Certificates(chain) => {
+                ToServer::Certificates(chain?.iter().collect::<Result<_, Error>>()?)
+            }
+            Which::AskForControl(()) => ToServer::AskForControl,
+            Which::Draw(line) => ToServer::Draw(Line::read(line?)?),
+            Which::ClearDrawings(()) => ToServer::ClearDrawings,
+            Which::UndoDrawing(()) => ToServer::UndoDrawing,
+            Which::Light(light) => ToServer::Light(Light::read(light?)?),
+            Which::PointAs(look) => ToServer::PointAs(look.into()),
+            Which::FitEveryone(is_on) => ToServer::FitEveryone(is_on),
+            Which::ManagedDevice(()) => ToServer::ManagedDevice,
+            Which::SamlForm(form) => ToServer::SamlForm(form?),
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -357,7 +818,57 @@ impl Received {
             }
             Which::Ended(reason) => ToClient::Ended(reason?.to_str()?),
             Which::Here(()) => ToClient::Here,
+            Which::Clipboard(text) => ToClient::Clipboard(text?.to_str()?),
+            Which::WantClipboard(()) => ToClient::WantClipboard,
+            Which::Blocked(reason) => ToClient::Blocked(reason?.to_str()?),
+            Which::People(people) => {
+                let people = people?.iter().map(|person| {
+                    Ok(Person {
+                        number: person.get_number(),
+                        name: person.get_name()?.to_str()?.into(),
+                        access: person.get_access().into(),
+                        is_you: person.get_is_you(),
+                        asks_for_control: person.get_asks_for_control(),
+                        picture: person.get_picture()?.into(),
+                    })
+                });
+                ToClient::People(people.collect::<Result<_, Error>>()?)
+            }
             Which::PasswordAnswer(answer) => ToClient::PasswordAnswer(answer?),
+            Which::Banner(text) => ToClient::Banner(text?.to_str()?),
+            Which::OpenedDesktop(display) => ToClient::OpenedDesktop(display),
+            Which::SignInAt(address) => ToClient::SignInAt(address?.to_str()?),
+            Which::Shown(shown) => ToClient::Shown(Shown::read(shown?)?),
+            Which::BlockCapture(is_on) => ToClient::BlockCapture(is_on),
+            Which::Fit(fit) => {
+                let fit = fit?;
+                ToClient::Fit(Fit {
+                    width: fit.get_width(),
+                    height: fit.get_height(),
+                    is_on: fit.get_is_on(),
+                })
+            }
+            Which::Question(question) => {
+                let question = question?;
+                ToClient::Question {
+                    text: question.get_text()?.to_str()?,
+                    is_secret: question.get_is_secret(),
+                }
+            }
+            Which::SignedIn(signed_in) => {
+                let signed_in = signed_in?;
+                let desktops = signed_in.get_desktops()?.iter().map(|desktop| {
+                    Ok(OwnDesktop {
+                        display: desktop.get_display(),
+                        name: desktop.get_name()?.to_str()?.into(),
+                        program: desktop.get_program()?.to_str()?.into(),
+                    })
+                });
+                ToClient::SignedIn {
+                    token: signed_in.get_token()?,
+                    desktops: desktops.collect::<Result<_, Error>>()?,
+                }
+            }
         }))
     }
 }
@@ -385,7 +896,25 @@ impl ToServer<'_> {
                 ..
             } => secret.len() + password.len() + plain_password.len(),
             Self::PasswordProof(proof) => proof.len(),
-            Self::Layout(text) | Self::Keymap(text) | Self::Text(text) => text.len(),
+            Self::Layout(text)
+            | Self::Keymap(text)
+            | Self::Text(text)
+            | Self::Paste(text)
+            | Self::Clipboard(text)
+            | Self::Answer(text)
+            | Self::ComesFrom(text) => text.len(),
+            Self::SamlForm(form) => form.len(),
+            Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
+            Self::Draw(line) => line.bytes(),
+            Self::SignIn {
+                account,
+                token,
+                return_to,
+                response,
+                ticket,
+                ..
+            } => account.len() + token.len() + return_to.len() + response.len() + ticket.len(),
+            Self::StartDesktop { name, .. } => name.len(),
             Self::Characters(characters) => characters.len() * size_of::<Character>() + 8,
             _ => 0,
         });
@@ -397,6 +926,7 @@ impl ToServer<'_> {
                 password,
                 wants_direct,
                 plain_password,
+                blocks_capture,
             } => {
                 let mut hello = message.init_hello();
                 hello.set_version(version);
@@ -404,6 +934,7 @@ impl ToServer<'_> {
                 hello.set_password(password);
                 hello.set_wants_direct(wants_direct);
                 hello.set_plain_password(plain_password);
+                hello.set_blocks_capture(blocks_capture);
             }
             Self::Key { code, down } => {
                 let mut key = message.init_key();
@@ -444,6 +975,65 @@ impl ToServer<'_> {
                     item.set_character(character.character);
                 }
             }
+            Self::SetAccess { person, access } => {
+                let mut change = message.init_set_access();
+                change.set_person(person);
+                change.set_access(access.into());
+            }
+            Self::Remove(person) => message.set_remove(person),
+            Self::AskForPeople => message.set_ask_for_people(()),
+            Self::OfferText => message.set_offer_text(()),
+            Self::Paste(text) => message.set_paste(text),
+            Self::Clipboard(text) => message.set_clipboard(text),
+            Self::SignIn {
+                version,
+                account,
+                token,
+                return_to,
+                response,
+                uses_certificate,
+                ticket,
+                client_port,
+            } => {
+                let mut sign_in = message.init_sign_in();
+                sign_in.set_version(version);
+                sign_in.set_account(account);
+                sign_in.set_token(token);
+                sign_in.set_return_to(return_to);
+                sign_in.set_response(response);
+                sign_in.set_uses_certificate(uses_certificate);
+                sign_in.set_ticket(ticket);
+                sign_in.set_client_port(client_port);
+            }
+            Self::Answer(text) => message.set_answer(text),
+            Self::OpenDesktop(display) => message.set_open_desktop(display),
+            Self::StartDesktop {
+                width,
+                height,
+                name,
+            } => {
+                let mut desktop = message.init_start_desktop();
+                desktop.set_name(name);
+                let mut size = desktop.init_size();
+                size.set_width(width);
+                size.set_height(height);
+            }
+            Self::ComesFrom(address) => message.set_comes_from(address),
+            Self::Certificates(ref chain) => {
+                let mut list = message.init_certificates(chain.len() as u32);
+                for (index, one) in (0..).zip(chain) {
+                    list.set(index, one);
+                }
+            }
+            Self::AskForControl => message.set_ask_for_control(()),
+            Self::Draw(ref line) => line.write(message.init_draw()),
+            Self::ClearDrawings => message.set_clear_drawings(()),
+            Self::UndoDrawing => message.set_undo_drawing(()),
+            Self::Light(light) => light.write(message.init_light()),
+            Self::PointAs(look) => message.set_point_as(look.into()),
+            Self::FitEveryone(is_on) => message.set_fit_everyone(is_on),
+            Self::ManagedDevice => message.set_managed_device(()),
+            Self::SamlForm(form) => message.set_saml_form(form),
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -458,8 +1048,17 @@ impl ToClient<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
             Self::Welcome { title, token, .. } => title.len() + token.len(),
-            Self::Here => 0,
-            Self::Refused(text) | Self::Ended(text) => text.len(),
+            Self::Here
+            | Self::WantClipboard
+            | Self::OpenedDesktop(_)
+            | Self::Fit(_)
+            | Self::BlockCapture(_) => 0,
+            Self::Refused(text)
+            | Self::Ended(text)
+            | Self::Clipboard(text)
+            | Self::Blocked(text)
+            | Self::SignInAt(text)
+            | Self::Banner(text) => text.len(),
             Self::Picture(picture) => {
                 let strips = picture.strips.iter();
                 // Each has numbers and pointers too, and fills its last words up.
@@ -469,6 +1068,18 @@ impl ToClient<'_> {
             }
             Self::Cursor(cursor) => cursor.pixels.len(),
             Self::PasswordAnswer(answer) => answer.len(),
+            // Each has numbers and a pointer too.
+            Self::People(people) => people
+                .iter()
+                .map(|person| person.name.len() + person.picture.len() + 64)
+                .sum(),
+            Self::Shown(shown) => shown.bytes(),
+            Self::Question { text, .. } => text.len(),
+            Self::SignedIn { token, desktops } => {
+                let desktops = desktops.iter();
+                let desktops = desktops.map(|one| one.name.len() + one.program.len() + 56);
+                token.len() + desktops.sum::<usize>()
+            }
         });
         let mut message = builder.init_root::<to_client::Builder>();
         match *self {
@@ -520,7 +1131,52 @@ impl ToClient<'_> {
             }
             Self::Ended(reason) => message.set_ended(reason),
             Self::Here => message.set_here(()),
+            Self::Clipboard(text) => message.set_clipboard(text),
+            Self::WantClipboard => message.set_want_clipboard(()),
+            Self::Blocked(reason) => message.set_blocked(reason),
+            Self::People(ref people) => {
+                let mut list = message.init_people(people.len() as u32);
+                for (index, person) in (0..).zip(people) {
+                    let mut to = list.reborrow().get(index);
+                    to.set_number(person.number);
+                    to.set_name(&*person.name);
+                    to.set_access(person.access.into());
+                    to.set_is_you(person.is_you);
+                    to.set_asks_for_control(person.asks_for_control);
+                    to.set_picture(&person.picture);
+                }
+            }
             Self::PasswordAnswer(answer) => message.set_password_answer(answer),
+            Self::Banner(text) => message.set_banner(text),
+            Self::OpenedDesktop(display) => message.set_opened_desktop(display),
+            Self::SignInAt(address) => message.set_sign_in_at(address),
+            Self::Shown(ref shown) => shown.write(message.init_shown()),
+            Self::BlockCapture(is_on) => message.set_block_capture(is_on),
+            Self::Fit(fit) => {
+                let mut to = message.init_fit();
+                to.set_width(fit.width);
+                to.set_height(fit.height);
+                to.set_is_on(fit.is_on);
+            }
+            Self::Question { text, is_secret } => {
+                let mut question = message.init_question();
+                question.set_text(text);
+                question.set_is_secret(is_secret);
+            }
+            Self::SignedIn {
+                token,
+                ref desktops,
+            } => {
+                let mut signed_in = message.init_signed_in();
+                signed_in.set_token(token);
+                let mut list = signed_in.init_desktops(desktops.len() as u32);
+                for (index, desktop) in (0..).zip(desktops) {
+                    let mut to = list.reborrow().get(index);
+                    to.set_display(desktop.display);
+                    to.set_name(&*desktop.name);
+                    to.set_program(&*desktop.program);
+                }
+            }
         }
         finish(&builder)
     }
@@ -529,6 +1185,23 @@ impl ToClient<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn line() -> Line {
+        Line {
+            person: 3,
+            starts: true,
+            tool: Tool::Oval,
+            points: vec![Point { x: -5, y: 1 << 20 }; 500],
+        }
+    }
+
+    fn light() -> Light {
+        Light {
+            person: 5,
+            place: Point { x: 9, y: -9 },
+            radius: 300,
+        }
+    }
 
     async fn read(bytes: &[u8]) -> io::Result<Option<Received>> {
         receive(&mut &bytes[..]).await
@@ -543,6 +1216,7 @@ mod tests {
                 password: &[8; 90],
                 wants_direct: true,
                 plain_password: "a password",
+                blocks_capture: true,
             },
             ToServer::Key {
                 code: 30,
@@ -568,6 +1242,43 @@ mod tests {
             ToServer::Limit(5000),
             ToServer::AreYouThere,
             ToServer::Text("\u{65e5}\u{672c}"),
+            ToServer::SetAccess {
+                person: 5,
+                access: Access::Control,
+            },
+            ToServer::Remove(u64::MAX),
+            ToServer::AskForPeople,
+            ToServer::OfferText,
+            ToServer::Paste(&"text ".repeat(100_000)),
+            ToServer::Clipboard(""),
+            ToServer::SignIn {
+                version: VERSION,
+                account: "jdf",
+                token: &[4; 32],
+                return_to: "http://localhost:4000/",
+                response: "code=1&state=2",
+                uses_certificate: true,
+                ticket: &[5; 9000],
+                client_port: 4321,
+            },
+            ToServer::Answer("a password"),
+            ToServer::AskForControl,
+            ToServer::Draw(line()),
+            ToServer::ClearDrawings,
+            ToServer::UndoDrawing,
+            ToServer::Light(light()),
+            ToServer::PointAs(Look::Dot),
+            ToServer::FitEveryone(true),
+            ToServer::ManagedDevice,
+            ToServer::SamlForm(b"RelayState=a&SAMLResponse=b"),
+            ToServer::OpenDesktop(32),
+            ToServer::StartDesktop {
+                width: 1280,
+                height: 720,
+                name: "work",
+            },
+            ToServer::ComesFrom("10.0.0.7"),
+            ToServer::Certificates(vec![&[5; 9], &[6; 700]]),
             ToServer::Characters(vec![
                 Character {
                     code: 39,
@@ -581,7 +1292,9 @@ mod tests {
         let mut stream = &stream[..];
         for message in messages {
             let received = receive(&mut stream).await.unwrap().unwrap();
+            let bytes = message.to_bytes();
             assert_eq!(received.to_server().unwrap(), Some(message));
+            assert_eq!(received.into_bytes(), bytes);
         }
         assert!(receive(&mut stream).await.unwrap().is_none());
     }
@@ -629,6 +1342,58 @@ mod tests {
             }),
             ToClient::Ended("it was stopped"),
             ToClient::Here,
+            ToClient::Clipboard(&"text ".repeat(100_000)),
+            ToClient::WantClipboard,
+            ToClient::Blocked("not here"),
+            ToClient::OpenedDesktop(32),
+            ToClient::SignInAt("https://id.example.com/"),
+            ToClient::BlockCapture(true),
+            ToClient::Fit(Fit {
+                width: 1280,
+                height: 720,
+                is_on: true,
+            }),
+            ToClient::Shown(Shown {
+                cleared: vec![0; 300],
+                lines: vec![line(); 100],
+                undone: vec![2; 300],
+                pointers: vec![
+                    Pointer {
+                        person: 7,
+                        place: Point { x: 1, y: 2 },
+                        look: Look::Arrow,
+                    };
+                    100
+                ],
+                light: Some(light()),
+            }),
+            ToClient::Banner("# Notice\n\nBe *kind*."),
+            ToClient::Question {
+                text: "Password:",
+                is_secret: true,
+            },
+            ToClient::SignedIn {
+                token: &[4; 32],
+                desktops: vec![
+                    OwnDesktop {
+                        display: 32,
+                        name: "work".into(),
+                        program: "Xfce Session".into(),
+                    };
+                    50
+                ],
+            },
+            ToClient::People(vec![
+                Person {
+                    number: 7,
+                    name: "Zoë".into(),
+                    access: Access::Owner,
+                    is_you: true,
+                    asks_for_control: true,
+                    picture: [5; 5001].as_slice().into(),
+                };
+                100
+            ]),
         ];
         for message in messages {
             let received = read(&message.to_bytes()).await.unwrap().unwrap();

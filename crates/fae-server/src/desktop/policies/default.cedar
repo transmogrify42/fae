@@ -1,0 +1,31 @@
+// What Fae allows unless /etc/fae/policy.cedar says something else.
+
+// Everyone who can sign in to the managed service.
+@id("start")
+permit (principal, action == Fae::Action::"start", resource);
+
+// Everyone who has a link or the password, and people for their own desktops.
+@id("join")
+permit (principal, action == Fae::Action::"join", resource);
+
+// Those to whom the owner gave it.
+@id("control")
+permit (principal, action == Fae::Action::"control", resource)
+when { context.role != "watching" };
+
+@id("clipboard-for-owners")
+permit (
+  principal,
+  action in [Fae::Action::"clipboardCopyOut", Fae::Action::"clipboardPasteIn"],
+  resource
+)
+when { context.role == "owner" };
+
+// Everyone who is connected can show the others something.
+@id("draw")
+permit (principal, action == Fae::Action::"draw", resource);
+
+// Nobody has to use a client that blocks it. Files without something like this only let in clients
+// that can, and browsers can't.
+@id("capture-screen")
+permit (principal, action == Fae::Action::"captureScreen", resource);

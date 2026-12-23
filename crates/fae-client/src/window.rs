@@ -1,14 +1,18 @@
 //! The window that shows a desktop.
 
 use crate::Options;
+use crate::capture;
+use crate::clipboard::{self, Change};
 use crate::keys;
 use crate::layout::{Known, Layout};
+use crate::overlay::Overlay;
 use crate::picture::Painter;
 use crate::session::{self, CursorImage, Event, Remote, Route};
 use crate::shortcuts::Shortcuts;
-use fae_protocol::{STILL_DOWN, ToServer};
+use fae_protocol::{Access, Person, STILL_DOWN, ToServer};
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -31,6 +35,8 @@ pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), 
     .map_err(|reason| format!("Can't start a session: {reason}"))?;
     let mut app = App {
         remote: session.remote.clone(),
+        clipboard: clipboard::start(session.remote.clone()),
+        notice: None,
         options,
         only_ssh: false,
         full_color: true,
@@ -38,6 +44,10 @@ pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), 
         sent_layout: None,
         shown: None,
         title: String::new(),
+        others: String::new(),
+        asking: HashSet::new(),
+        overlay: Overlay::default(),
+        can_control: true,
         composing: String::new(),
         fit_at: None,
         desktop: (0, 0),
@@ -45,6 +55,7 @@ pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), 
         confirm_at: Instant::now(),
         scrolled: (0.0, 0.0),
         pointer: PhysicalPosition::default(),
+        blocks_capture: false,
         result: Ok(()),
     };
     let ran = events.run_app(&mut app);
@@ -57,8 +68,14 @@ pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), 
 /// an edge, the picture is only scaled.
 const SETTLED: Duration = Duration::from_millis(150);
 
+/// How long the title says what isn't allowed.
+const NOTICE: Duration = Duration::from_secs(6);
+
 struct App {
     remote: Remote,
+    clipboard: Sender<Change>,
+    /// What isn't allowed, and until when to show it.
+    notice: Option<(String, Instant)>,
     options: Options,
     layout: Layout,
     /// The keyboard layout that the desktop knows about.
@@ -66,6 +83,13 @@ struct App {
     /// The window opens once there is a desktop to show.
     shown: Option<Shown>,
     title: String,
+    /// Who else is connected, for the title.
+    others: String,
+    /// The numbers of those who ask for control, if this person can give it.
+    asking: HashSet<u64>,
+    overlay: Overlay,
+    /// Otherwise this person can only watch. The desktop makes sure of it.
+    can_control: bool,
     /// What someone is writing with an input method, until it is done.
     composing: String,
     only_ssh: bool,
@@ -83,6 +107,8 @@ struct App {
     scrolled: (f64, f64),
     /// Where the pointer is in the window.
     pointer: PhysicalPosition<f64>,
+    /// Whether other programs may not capture the window.
+    blocks_capture: bool,
     result: Result<(), String>,
 }
 
@@ -131,6 +157,7 @@ impl App {
             .map_err(|reason| format!("Can't open a window: {reason}"))?;
         // Without this, input methods stay off.
         window.set_ime_allowed(true);
+        capture::block(&window, self.blocks_capture)?;
         let window = Arc::new(window);
         let painter = Painter::new(Arc::clone(&window), events.owned_display_handle())?;
         self.shown = Some(Shown {
@@ -144,9 +171,16 @@ impl App {
 
     /// Also says what is worse than usual.
     fn full_title(&self) -> String {
+        if let Some((notice, _)) = &self.notice {
+            return format!("{notice} - {}", self.title);
+        }
         let mut title = self.title.clone();
         if !self.composing.is_empty() {
             title = format!("{} - {title}", self.composing);
+        }
+        title.push_str(&self.others);
+        if !self.can_control {
+            title.push_str(" (watching)");
         }
         if self.only_ssh {
             title.push_str(" (over SSH)");
@@ -255,7 +289,7 @@ impl App {
     fn press(&mut self, what: Held, down: bool) {
         // The desktop repeats keys that are held by itself.
         let changed = if down {
-            self.held.insert(what)
+            self.can_control && self.held.insert(what)
         } else {
             self.held.remove(&what)
         };
@@ -275,7 +309,9 @@ impl App {
         let composing = match event {
             Ime::Preedit(text, _) => text,
             Ime::Commit(text) => {
-                self.remote.send(ToServer::Text(&text));
+                if self.can_control {
+                    self.remote.send(ToServer::Text(&text));
+                }
                 String::new()
             }
             Ime::Enabled | Ime::Disabled => String::new(),
@@ -301,7 +337,9 @@ impl App {
 
     fn point(&self, position: PhysicalPosition<f64>) {
         let area = self.shown.as_ref().and_then(|shown| shown.painter.area());
-        let Some(area) = area else { return };
+        let Some(area) = area.filter(|_| self.can_control || !self.others.is_empty()) else {
+            return;
+        };
         let (x, y) = (
             (position.x - f64::from(area.x)) / f64::from(area.width),
             (position.y - f64::from(area.y)) / f64::from(area.height),
@@ -314,6 +352,9 @@ impl App {
     }
 
     fn scroll(&mut self, delta: MouseScrollDelta) {
+        if !self.can_control {
+            return;
+        }
         let (x, y) = match delta {
             MouseScrollDelta::LineDelta(x, y) => (f64::from(x) * 120.0, f64::from(y) * 120.0),
             // A step of a wheel is about 15 pixels.
@@ -332,6 +373,52 @@ impl App {
                 y: y as i32,
             });
         }
+    }
+
+    fn tell_clipboard(&self, change: Change) {
+        // This only fails if this computer has no clipboard.
+        let _ = self.clipboard.send(change);
+    }
+
+    /// Says something for a moment.
+    fn tell(&mut self, notice: String) {
+        self.notice = Some((notice, Instant::now() + NOTICE));
+        self.show_title();
+    }
+
+    fn redraw(&self) {
+        if let Some(shown) = &self.shown {
+            shown.window.request_redraw();
+        }
+    }
+
+    fn set_people(&mut self, people: &[Person]) {
+        let you = people.iter().find(|person| person.is_you);
+        self.can_control = you.is_none_or(|you| you.access > Access::Watching);
+        let is_owner = you.is_some_and(|you| you.access == Access::Owner);
+        let asking = people
+            .iter()
+            .filter(|person| is_owner && person.asks_for_control);
+        let new = asking
+            .clone()
+            .find(|person| !self.asking.contains(&person.number));
+        if let Some(person) = new {
+            self.tell(format!("{} is requesting control", person.name));
+        }
+        self.asking = asking.map(|person| person.number).collect();
+        self.overlay.keep(people);
+        if !self.can_control {
+            self.held.clear();
+        }
+        let others = people.iter().filter(|person| !person.is_you);
+        let others: Vec<&str> = others.map(|person| &*person.name).collect();
+        self.others = match others[..] {
+            [] => String::new(),
+            [one] => format!(" (with {one})"),
+            [one, two] => format!(" (with {one} and {two})"),
+            _ => format!(" (with {} others)", others.len()),
+        };
+        self.show_title();
     }
 
     fn set_cursor(&self, events: &ActiveEventLoop, cursor: CursorImage) {
@@ -360,8 +447,26 @@ impl ApplicationHandler<Event> for App {
                 self.remote.send(what.message(true));
             }
         }
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|(_, until)| *until <= Instant::now())
+        {
+            self.notice = None;
+            self.show_title();
+        }
         let confirm_at = (!self.held.is_empty()).then_some(self.confirm_at);
-        let next = self.fit_at.into_iter().chain(confirm_at).min();
+        let notice_until = self.notice.as_ref().map(|(_, until)| *until);
+        if self.overlay.fade() {
+            self.redraw();
+        }
+        let next = [
+            self.fit_at,
+            confirm_at,
+            notice_until,
+            self.overlay.next_fade(),
+        ];
+        let next = next.into_iter().flatten().min();
         events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
@@ -376,6 +481,7 @@ impl ApplicationHandler<Event> for App {
                 self.only_ssh = false;
                 self.sent_layout = None;
                 self.send_layout();
+                self.tell_clipboard(Change::Connected);
                 if let Some(limit) = self.options.limit {
                     self.remote.send(ToServer::Limit(limit));
                 }
@@ -412,6 +518,24 @@ impl ApplicationHandler<Event> for App {
                 }
             }
             Event::Cursor(cursor) => self.set_cursor(events, cursor),
+            Event::People(people) => self.set_people(&people),
+            Event::Copied(text) => self.tell_clipboard(Change::Copied(text)),
+            Event::ClipboardWanted => self.tell_clipboard(Change::Wanted),
+            Event::Shown(shown) => {
+                self.overlay.add(shown);
+                self.redraw();
+            }
+            Event::Blocked(reason) => self.tell(reason),
+            Event::BlockCapture(is_on) => {
+                self.blocks_capture = is_on;
+                let blocked = self
+                    .shown
+                    .as_ref()
+                    .map(|shown| capture::block(&shown.window, is_on));
+                if let Some(Err(reason)) = blocked {
+                    self.finish(events, Err(reason));
+                }
+            }
             Event::Ended(reason) => self.finish(events, Err(reason)),
         }
     }
@@ -430,14 +554,16 @@ impl ApplicationHandler<Event> for App {
             }
             WindowEvent::RedrawRequested => {
                 if let Some(shown) = &mut self.shown
-                    && shown.painter.paint(&shown.window)
+                    && shown.painter.paint(&shown.window, &self.overlay)
                 {
                     shown.window.request_redraw();
                 }
             }
             WindowEvent::Focused(has_focus) => {
                 self.share_shortcuts(has_focus);
-                if !has_focus {
+                if has_focus {
+                    self.tell_clipboard(Change::Returned);
+                } else {
                     self.let_go();
                 }
             }

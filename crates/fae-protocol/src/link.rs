@@ -43,6 +43,12 @@ fn for_browser(address: &impl Display) -> String {
     address.to_string().replacen(START, "https://", 1)
 }
 
+/// Whether this can be a computer's name or address.
+fn is_computer(text: &str) -> bool {
+    let is_right = |letter: char| letter.is_alphanumeric() || "-._:%".contains(letter);
+    !text.is_empty() && text.chars().all(is_right)
+}
+
 impl FromStr for Place {
     type Err = String;
 
@@ -54,7 +60,7 @@ impl FromStr for Place {
             let computer = computer.strip_prefix('[').unwrap_or(computer);
             let computer = computer.strip_suffix(']').unwrap_or(computer);
             Some(Self {
-                computer: (!computer.is_empty()).then(|| computer.to_owned())?,
+                computer: is_computer(computer).then(|| computer.to_owned())?,
                 port: port.parse().ok()?,
             })
         };

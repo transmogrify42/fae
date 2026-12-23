@@ -6,8 +6,8 @@ that run on a server, use its GPU, and are reached from a desktop client or a
 browser.
 
 **Fae is at an early stage.** It can run desktops on Linux and show them in a window,
-on the same computer, over SSH or straight over the network. Video is encoded on the CPU for now, and there is no
-sound or clipboard yet. Everything under Goals is a goal, not a working feature.
+on the same computer, over SSH or straight over the network. The clipboard only carries text, and there is no
+sound yet. Everything under Goals is a goal, not a working feature.
 
 ## Goals
 
@@ -86,13 +86,50 @@ back after an interruption. Otherwise it stays on SSH.
 
 The desktop takes the size of the window.
 
-Without SSH, use the link that `fae start` prints, or make another with `fae link work`.
+To share a desktop, make a link for each person. They can watch, and with `--control` also use
+the mouse and keyboard. That includes your files and everything you are signed in to:
+
+```sh
+fae share Zoë                       # add --control, or --browser for a link for browsers
+fae people work                     # who is connected, and what they may do
+fae people work --control Zoë       # or --watch, or --remove
+```
+
+Everyone sees where the others point. The faces at the top of the browser's page show who is there.
+Click them to ask for control, to give it, or to draw over the desktop for the others.
+A spotlight shows everyone where to look. If the desktop is too large for someone's window, Fae
+asks you whether to resize it to fit everyone.
+
+Your picture there is the one from your sign-in provider, or else the one that your account has on
+the login screen, such as `~/.face`. Guests have their initials.
+
+Text that you copy in the desktop can be pasted on your own computer, and the other way around,
+up to 1 MiB. Your text only goes to the desktop once something there pastes it. In a browser,
+paste with Ctrl+V: a menu in the desktop doesn't know yet what you copied elsewhere. Guests
+can't use the clipboard in either direction, also with control.
+
+Policies can change who may connect, have control, draw, copy out, paste in and capture the screen. They are written in
+[Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
+`~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
+seconds, also to those who are connected:
+
+```sh
+fae policy default                  # what Fae allows without a file, to start from
+fae policy schema                   # everything that policies can be about
+fae policy check my.cedar
+fae policy test Zoë control --role control --address 10.1.2.3
+```
+
+Fae notes who connected, who had control, what was denied and how much text was copied, but
+never the text, in `audit.jsonl` in a folder for each computer in `~/.local/state/fae`.
+
+Without SSH, use the link that `fae start` prints, or make another with `fae url work`.
 A link lets one person in, once, within a day. If the connection drops, the window comes
 back by itself. If you close the window, the same link brings you back for another day, as
 long as your computer has a keychain. It works nowhere else after that.
 
 To use a browser instead, where nothing has to be installed, open the link that
-`fae link --browser` makes. The browser warns about the certificate, because the desktop made
+`fae url --browser` prints. The browser warns about the certificate, because the desktop made
 it itself. Only Chrome has been tried so far.
 
 There is no warning if you give Fae a certificate that your browsers trust, for example from
@@ -116,7 +153,7 @@ fae tunnel server:32      # shows a link for your browser, and works until you e
 Or give the desktop a password, and connect with that as often as you like:
 
 ```sh
-fae password work           # on the server
+fae password work --control # on the server. Without --control, the password only allows watching
 fae connect fae://server:8032
 ```
 
@@ -142,6 +179,225 @@ properly, for example over SSH, and not through `sudo` or `su`.
 
 `scripts/benchmark.sh` measures frame rate, delay and CPU use on your computer
 ([results without a GPU](docs/results/streaming-cpu.md)).
+
+## For many people
+
+An administrator can let everyone with an account on a computer sign in over the network, with
+Fae's client or a browser. They sign in as the computer already checks them, through PAM.
+
+```sh
+sudo install target/release/fae /usr/local/bin/fae
+sudo fae service setup              # again after an update; `fae service remove` undoes it
+```
+
+People then open `https://server`, or use the client:
+
+```sh
+fae connect fae://zoe@server        # opens Zoë's desktop, or starts one
+fae connect fae://zoe@server/work   # opens one of several
+```
+
+| File | What it is for |
+| --- | --- |
+| `/etc/fae/service.env` | `FAE_CERTIFICATE` and `FAE_KEY`: files with a certificate that browsers trust. The account `fae` has to be able to read them |
+| `/etc/fae/banner.md` | What people read before they sign in, such as a legal notice, in Markdown |
+| `/etc/fae/page.toml` | What the sign-in page looks like: `theme = "foxglove"`, `"sunrise"`, `"coast"`, `"mist"`, `"lake"`, `"sunset"`, `"shore"` or `"mountain"`. People can pick another in their browser |
+| `/etc/fae/policy.cedar` | Who may do what, and how many desktops can run |
+| `/etc/fae/openid.toml` | Signing in with your organization's provider. See below |
+| `/etc/fae/saml.toml` | The same with a SAML provider. See below |
+| `/etc/fae/certificates.toml` | Signing in with a certificate or a smart card. See below |
+| `/etc/fae/kerberos.toml` | Signing in with a Kerberos ticket. See below |
+| `/etc/fae/devices.toml` | How Fae knows which computers your organization manages. See below |
+| `/etc/pam.d/fae` | How people sign in with their password, and who may at all |
+| `/var/log/fae/audit.jsonl` | The audit log, which only root can read and change |
+
+This policy allows ten desktops on the computer. People read the message:
+
+```
+@message("All desktops are taken. Try again later")
+forbid (principal, action == Fae::Action::"start", resource)
+when { context.desktopsOnComputer >= 10 };
+```
+
+### Single sign-on
+
+People can sign in on the page of an OpenID Connect provider, such as Keycloak, Okta, Entra ID or
+Google. Register Fae there as a client with the redirect address `https://server/`. It has to be the
+address that people use, also with Fae's own client.
+
+Then write `/etc/fae/openid.toml`. Changes count right away:
+
+```toml
+name = "Example Corp"                       # on the button: "Sign in with Example Corp"
+issuer = "https://id.example.com/realms/example"
+client = "fae"
+secret-file = "/etc/fae/openid.secret"      # only root should be able to read it
+
+# The rest is optional.
+passwords = false                           # people can't use their account's password
+scopes = ["profile", "email"]               # what Fae asks for
+person-claim = "preferred_username"         # what says who someone is
+groups-claim = "groups"                     # what says which groups they are in
+domain = "example.com"                      # zoe@example.com is zoe here
+```
+
+People need an account on the computer, and get the one with their name. Choose a claim that
+people can't change themselves at the provider. Accounts of programs, with a number below 1000, are
+never used this way.
+
+Fae's own client opens the browser, which asks whether both show the same number. If you haven't
+just started the client yourself, don't continue.
+
+Without accounts for everyone, these rules say who uses which. The first one that fits counts,
+and nobody else gets in:
+
+```toml
+[[accounts]]
+person = "zoe"
+account = "admin"
+
+[[accounts]]
+group = "engineers"
+account = "ec2-user"
+```
+
+People who share an account have their own desktops, and the audit log has their own names. They
+still share the account's files and can reach each other's programs.
+
+### SAML
+
+If your provider only speaks SAML, use this instead of OpenID Connect. Register Fae there with
+`https://server.example.com/saml` as both its entity ID and the address for answers, which some
+call the ACS URL. Sign with SHA-256 or better, and turn encryption off, because HTTPS already
+protects the answers. Save the provider's metadata as a file and write `/etc/fae/saml.toml`:
+
+```toml
+name = "Example Corp"                       # on the button: "Sign in with Example Corp"
+address = "https://server.example.com"      # what people open in their browser
+metadata = "/etc/fae/saml-metadata.xml"     # from the provider
+
+# The rest is optional, and works as above.
+person-attribute = "uid"                    # usually the NameID says who someone is
+groups-attribute = "groups"
+entity = "fae"                              # if the provider needs another entity ID
+domain = "example.com"
+passwords = false
+```
+
+Changes count right away. Get the metadata again when the provider changes its certificate. People
+start at Fae's sign-in page. Starting from the provider's list of apps doesn't work.
+
+### Certificates and smart cards
+
+People can sign in with a personal certificate from an authority that you trust. Write
+`/etc/fae/certificates.toml`:
+
+```toml
+authorities = "/etc/fae/people-ca.pem"      # who vouches for people
+revoked = ["/etc/fae/revoked.pem"]          # lists of certificates that don't count any more
+
+# The rest is optional, and works as above. Groups are the certificate's organizational units.
+person = "common-name"                      # or "email", or "principal-name" from Active Directory
+domain = "example.com"
+passwords = false
+```
+
+The account `fae` has to be able to read the authorities. Restart it with `systemctl restart fae`
+after changing them. New lists of revoked certificates count right away. Keep them current,
+because nobody gets in with a certificate once a list is too old.
+
+Browsers offer the certificates that they or the system know, also from smart cards. Fae's own
+client takes a PEM file or a smart card:
+
+```sh
+fae connect --certificate zoe.pem fae://server
+fae connect --smart-card fae://server
+```
+
+Smart cards need [OpenSC](https://github.com/OpenSC/OpenSC), or the PKCS #11 library of the card's
+maker: `--smart-card=/usr/lib/library.so`.
+
+### Kerberos
+
+People who have signed in to Active Directory, FreeIPA or another Kerberos realm don't have to type
+anything. Write `/etc/fae/kerberos.toml`:
+
+```toml
+realm = "EXAMPLE.COM"
+
+# The rest is optional.
+keytab = "/etc/fae/fae.keytab"              # usually /etc/krb5.keytab
+passwords = false
+
+[[accounts]]                                # without any, zoe@EXAMPLE.COM gets the account zoe
+person = "zoe@EXAMPLE.COM"
+account = "ec2-user"
+```
+
+The computer needs a key for the service `HTTP/` and its full name. People have to use that name in
+the address:
+
+```sh
+fae connect --kerberos fae://server.example.com
+```
+
+Browsers only send tickets to computers that their settings allow. In Chrome that is the policy
+`AuthServerAllowlist`, and in Firefox it is `network.negotiate-auth.trusted-uris`.
+
+### Managed computers
+
+A policy can ask that people use a computer that your organization manages. Fae doesn't ask the
+computer itself, because a changed client could lie. It relies on a certificate that your device
+manager gives to managed computers, or on what your sign-in provider says. Write
+`/etc/fae/devices.toml` with either or both:
+
+```toml
+authorities = "/etc/fae/devices-ca.pem"     # who gives certificates only to managed computers
+revoked = ["/etc/fae/devices-revoked.pem"]  # optional: lists of certificates that don't count any more
+
+claim = "managed"                           # part of the provider's ID token, or a SAML attribute
+values = ["true"]                           # optional: any of these counts
+```
+
+Then require it in `/etc/fae/policy.cedar`:
+
+```
+@id("managed-only")
+@message("Use a computer that Example Corp manages.")
+forbid (principal, action in [Fae::Action::"start", Fae::Action::"join"], resource)
+unless { context.managedDevice };
+```
+
+Browsers offer the certificate if the system knows it. Fae's own client takes a PEM file with the
+certificate and its key:
+
+```sh
+fae connect --device-certificate laptop.pem fae://server
+```
+
+- The certificate is checked each time that someone connects. To shut out a computer, revoke it.
+- What the provider says lasts until the person signs in again, at most 24 hours.
+- A connection has one certificate. If people also sign in with one, it has to be from an authority
+  in both files.
+- Only the managed service can tell. Links from `fae share`, and SSH, never count as managed.
+- The account `fae` has to be able to read the authorities. Restart it with `systemctl restart fae`
+  after changing them.
+
+### Removing people
+
+Someone who is removed at the provider, or whose certificate is revoked, can come back for up to 24
+hours after they signed in. This stops it now:
+
+```sh
+sudo fae service sign-out zoe       # their name at the provider, or their account
+```
+
+Someone who signed in with a password has to sign in again after 24 hours without using it, after 7
+days in any case, and as soon as the password changes or is locked. For accounts from a directory
+such as Active Directory, Fae can't see that, so use `sign-out` too.
+
+Neither ends their desktops, or closes connections that are open. `loginctl terminate-user zoe` ends
+everything that runs in the account.
 
 ## Checking a GPU
 

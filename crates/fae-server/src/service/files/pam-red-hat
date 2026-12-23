@@ -1,0 +1,11 @@
+# How people sign in to Fae's managed service. Made by `fae service setup`, which leaves it
+# alone from then on.
+auth      substack  password-auth
+account   required  pam_nologin.so
+account   required  pam_shells.so
+account   include   password-auth
+password  include   password-auth
+session   optional  pam_loginuid.so
+session   optional  pam_keyinit.so force revoke
+session   include   password-auth
+session   required  pam_env.so

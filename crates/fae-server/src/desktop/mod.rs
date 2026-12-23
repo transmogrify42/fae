@@ -4,16 +4,11 @@
 //! the desktop: it draws it, and runs Xwayland and the person's programs. It writes down
 //! what it is doing in a folder of its own, which is how [`list`] and [`stop`] find it.
 
-/// Writes a line to the desktop's log. `eprintln!` would end the desktop when that fails, for
-/// example because the disk is full.
-macro_rules! log {
-    ($($text:tt)*) => {{
-        use std::io::Write;
-        let _ = writeln!(std::io::stderr(), $($text)*);
-    }};
-}
-
-mod certificates;
+pub(crate) mod account;
+pub(crate) mod audit;
+pub(crate) mod certificates;
+mod client;
+mod clipboard;
 mod compositor;
 mod connections;
 mod converting;
@@ -26,36 +21,50 @@ mod gpu;
 mod input;
 mod keymap;
 mod keys;
-mod network;
+pub(crate) mod network;
 mod nvidia;
 mod nvidia_apps;
+pub(crate) mod policies;
+mod portrait;
 mod programs;
 mod rate;
 mod records;
+pub(crate) mod remote;
 mod serve;
 mod sessions;
 mod shader;
-mod strangers;
+pub(crate) mod strangers;
 mod timing;
 mod typing;
 mod viewers;
 mod web_transport;
 
+pub use account::{Account, account};
 pub use certificates::Files;
+pub use certificates::Files as CertificateFiles;
+pub use client::Client;
 pub use fae_protocol::names::{Name, Which};
+pub use fae_protocol::{Access, Person};
+pub use keys::Grant;
 pub use nvidia_apps::{CHECK, check_windows};
+pub use policies::{Action, Counts, DEFAULT, Policies, SCHEMA, Subject, Verdict};
 pub use serve::serve;
+pub use strangers::Origin;
 
+use audit::Audit;
+use fae_protocol::ToServer;
 use fae_protocol::link::{Fingerprint, Link, Place};
 use keys::Keys;
 use records::Record;
 use rustix::process::{Pid, Signal, kill_process};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::ffi::OsString;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::IpAddr;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
@@ -77,6 +86,13 @@ pub struct Options {
     pub command: Vec<OsString>,
     /// Where to save a picture of the desktop when it ends.
     pub screenshot: Option<PathBuf>,
+    /// Whether the managed service starts it, and reads what is for the audit log from its
+    /// standard error.
+    #[serde(default)]
+    pub is_managed: bool,
+    /// Who owns it, if they signed in with a provider. Others can use the same account.
+    #[serde(default)]
+    pub owner: Option<Account>,
 }
 
 /// A desktop's width and height in pixels.
@@ -112,7 +128,7 @@ impl Size {
     }
 
     /// The nearest size that a desktop can have while it runs.
-    fn nearest(width: u32, height: u32) -> Self {
+    pub(crate) fn nearest(width: u32, height: u32) -> Self {
         // Xwayland's own limit is 320 by 200. H.264 decoders rarely go beyond 8192.
         Self {
             width: width.clamp(320, 8192) as u16 & !1,
@@ -137,6 +153,9 @@ pub struct Desktop {
     pub on_cpu_because: Option<String>,
     /// How to reach it over the network. None if it only accepts local connections.
     pub network: Option<Network>,
+    /// The person's name, if others can use the same account.
+    #[serde(default)]
+    pub owner: Option<String>,
     pid: i32,
 }
 
@@ -178,13 +197,21 @@ pub enum Drawing {
     NvidiaNeedsModeset,
 }
 
+/// The most that a login shell can say before the desktop answers.
+const LONGEST_ANSWER: u64 = 1 << 20;
+
 /// Starts a desktop in the background and waits until it is ready.
 pub fn start(options: &Options, mut fae: Command) -> Result<Desktop, String> {
+    // It opens its own log, and reports anything before that in its answer.
+    fae.stderr(Stdio::null());
+    launch(options, &mut fae).map(|(desktop, _)| desktop)
+}
+
+/// The same, and also returns its process.
+pub(crate) fn launch(options: &Options, fae: &mut Command) -> Result<(Desktop, Child), String> {
     let mut child = fae
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        // It opens its own log, and reports anything before that in its answer.
-        .stderr(Stdio::null())
         .spawn()
         .map_err(|reason| format!("Can't start a desktop: {reason}"))?;
     let options = serde_json::to_vec(options).map_err(|reason| reason.to_string())?;
@@ -193,11 +220,14 @@ pub fn start(options: &Options, mut fae: Command) -> Result<Desktop, String> {
     let _ = input.write_all(&options);
     drop(input);
 
-    let mut answer = String::new();
     let output = child.stdout.take().expect("the output is piped");
-    let _ = BufReader::new(output).read_line(&mut answer);
-    serde_json::from_str(&answer)
-        .unwrap_or_else(|_| Err("The desktop stopped before it was ready".into()))
+    // A login shell can say something else before.
+    let answer: Result<Desktop, String> = BufReader::new(output.take(LONGEST_ANSWER))
+        .lines()
+        .map_while(Result::ok)
+        .find_map(|line| serde_json::from_str(&line).ok())
+        .unwrap_or_else(|| Err("The desktop stopped before it was ready".into()));
+    answer.map(|desktop| (desktop, child))
 }
 
 /// Lists this person's desktops on this computer.
@@ -223,6 +253,19 @@ fn find(which: Option<&Which>) -> Result<Desktop, String> {
     }
 }
 
+/// Says where a connection to one of this person's desktops comes from, and whether the computer
+/// there is managed.
+pub fn introduce(
+    desktop: &mut UnixStream,
+    address: IpAddr,
+    is_managed: bool,
+) -> std::io::Result<()> {
+    if is_managed {
+        desktop.write_all(&ToServer::ManagedDevice.to_bytes())?;
+    }
+    desktop.write_all(&ToServer::ComesFrom(&address.to_string()).to_bytes())
+}
+
 /// Connects to a desktop, or the only one if `which` is not given.
 pub fn connect(which: Option<&Which>) -> Result<UnixStream, String> {
     let desktop = find(which)?;
@@ -231,32 +274,73 @@ pub fn connect(which: Option<&Which>) -> Result<UnixStream, String> {
 
 /// Makes a link to a desktop that lets one person in, once. Uses the only desktop if
 /// `which` is not given.
-pub fn link(which: Option<&Which>) -> Result<Link, String> {
-    let (network, keys) = find_door(which)?;
+pub fn link(which: Option<&Which>, grant: &Grant) -> Result<Link, String> {
+    let (desktop, network, keys) = find_door(which)?;
+    let secret = keys.new_link(grant)?;
+    let about = json!({ "person": grant.name, "role": policies::role(grant.access) });
+    Audit::new(desktop)?.write("link made", about);
     Ok(Link {
         place: network.place(),
-        secret: keys.new_link()?,
+        secret,
         fingerprint: network.fingerprint,
     })
 }
 
 /// Changes the password of a desktop, or of the only one if `which` is not given. None
-/// removes it. Returns where to connect with it.
-pub fn set_password(which: Option<&Which>, password: Option<&str>) -> Result<Place, String> {
-    let (network, keys) = find_door(which)?;
-    keys.set_password(password)?;
+/// removes it. Returns where to connect with it. Whoever does gets this access.
+pub fn set_password(
+    which: Option<&Which>,
+    password: Option<&str>,
+    access: Access,
+) -> Result<Place, String> {
+    let (desktop, network, keys) = find_door(which)?;
+    keys.set_password(password, access)?;
+    let audit = Audit::new(desktop)?;
+    if password.is_some() {
+        audit.write("password set", json!({ "role": policies::role(access) }));
+    } else {
+        audit.write("password removed", json!({}));
+    }
     Ok(network.place())
 }
 
-/// How to reach a desktop over the network, and what lets people in.
-fn find_door(which: Option<&Which>) -> Result<(Network, Keys), String> {
+/// Lists who is connected to a desktop, or to the only one if `which` is not given.
+pub fn people(which: Option<&Which>) -> Result<Vec<Person<'static>>, String> {
+    ask(which, ToServer::AskForPeople)
+}
+
+/// Changes what someone may do in a desktop. Returns who is connected then.
+pub fn set_access(
+    which: Option<&Which>,
+    person: u64,
+    access: Access,
+) -> Result<Vec<Person<'static>>, String> {
+    ask(which, ToServer::SetAccess { person, access })
+}
+
+/// Ends someone's connection to a desktop. Returns who is connected then.
+pub fn remove(which: Option<&Which>, person: u64) -> Result<Vec<Person<'static>>, String> {
+    ask(which, ToServer::Remove(person))
+}
+
+fn ask(which: Option<&Which>, message: ToServer) -> Result<Vec<Person<'static>>, String> {
+    let record = Record::new(find(which)?.display)?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|reason| format!("Can't ask the desktop: {reason}"))?
+        .block_on(connections::ask(&record, message))
+}
+
+/// A desktop's display number, how to reach it over the network, and what lets people in.
+fn find_door(which: Option<&Which>) -> Result<(u32, Network, Keys), String> {
     let desktop = find(which)?;
     let title = desktop.title();
     let keys = Keys::new(Record::new(desktop.display)?);
     let network = desktop.network.ok_or_else(|| {
         format!("Desktop {title} was started with --local, so the network can't reach it")
     })?;
-    Ok((network, keys))
+    Ok((desktop.display, network, keys))
 }
 
 /// Ends a desktop, or the only one if `which` is not given.

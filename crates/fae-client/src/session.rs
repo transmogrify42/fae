@@ -1,10 +1,13 @@
 //! A connection to a desktop: decodes what arrives, and sends what the person does.
 
+use crate::capture;
 use crate::exact::{Exact, Row};
 use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::Fingerprint;
 use fae_protocol::password::Login;
-use fae_protocol::{Cursor, Direct, Picture, ToClient, ToServer, VERSION, receive, send};
+use fae_protocol::{
+    Cursor, Direct, Person, Picture, Shown, ToClient, ToServer, VERSION, receive, send,
+};
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
 use std::collections::VecDeque;
@@ -29,6 +32,18 @@ pub enum Event {
     },
     Frame(Frame),
     Cursor(CursorImage),
+    /// Everyone who is connected, whenever that changes.
+    People(Vec<Person<'static>>),
+    /// What the others point at and draw.
+    Shown(Shown),
+    /// Text was copied in the desktop.
+    Copied(String),
+    /// Something in the desktop pastes what this person offered.
+    ClipboardWanted,
+    /// Something this person tried isn't allowed, and why.
+    Blocked(String),
+    /// Whether other programs may not capture the window. This comes before the first picture.
+    BlockCapture(bool),
     /// The desktop can only be reached over SSH, which is slower when data gets lost.
     OnlySsh,
     /// The connection is lost, and the session is trying to come back.
@@ -326,10 +341,34 @@ impl Session {
                 Ok(Some(ToClient::Cursor(cursor))) => {
                     on_event(Event::Cursor(read_cursor(&cursor)));
                 }
+                Ok(Some(ToClient::People(people))) => {
+                    let people = people.into_iter().map(Person::into_owned);
+                    on_event(Event::People(people.collect()));
+                }
+                Ok(Some(ToClient::Shown(shown))) => on_event(Event::Shown(shown)),
+                Ok(Some(ToClient::Clipboard(text))) => on_event(Event::Copied(text.to_owned())),
+                Ok(Some(ToClient::WantClipboard)) => on_event(Event::ClipboardWanted),
+                Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
+                Ok(Some(ToClient::Blocked(reason))) => {
+                    on_event(Event::Blocked(reason.to_owned()));
+                }
                 Ok(Some(ToClient::Refused(reason))) => return End::Refused(reason.to_owned()),
                 Ok(Some(ToClient::Ended(reason))) => return End::Final(reason.to_owned()),
                 // A newer server may send things that this version doesn't know.
-                Ok(Some(ToClient::PasswordAnswer(_) | ToClient::Here) | None) => {}
+                Ok(
+                    Some(
+                        ToClient::PasswordAnswer(_)
+                        | ToClient::Here
+                        | ToClient::Question { .. }
+                        | ToClient::Banner(_)
+                        | ToClient::OpenedDesktop(_)
+                        // There is nothing to choose it with yet.
+                        | ToClient::Fit(_)
+                        | ToClient::SignInAt(_)
+                        | ToClient::SignedIn { .. },
+                    )
+                    | None,
+                ) => {}
                 Err(reason) => {
                     return End::Final(format!("The server sent something damaged: {reason}"));
                 }
@@ -354,6 +393,7 @@ async fn say_hello<R: Route>(
                 password: &[],
                 wants_direct: R::WANTS_DIRECT,
                 plain_password: "",
+                blocks_capture: capture::CAN_BLOCK,
             };
             return send(to, &hello.to_bytes()).await.map_err(lost);
         }
@@ -369,6 +409,7 @@ async fn say_hello<R: Route>(
         password: &first,
         wants_direct: false,
         plain_password: "",
+        blocks_capture: capture::CAN_BLOCK,
     };
     send(to, &hello.to_bytes()).await.map_err(lost)?;
     let answer = receive(from).await.map_err(lost)?;
@@ -378,7 +419,7 @@ async fn say_hello<R: Route>(
         Ok(Some(ToClient::Refused(reason))) => return Err(End::Refused(reason.to_owned())),
         _ => return Err(failed("the server sent something unexpected".into())),
     };
-    let proof = proof.ok_or_else(|| End::Refused("The password is wrong".into()))?;
+    let proof = proof.ok_or_else(|| End::Refused("Incorrect password".into()))?;
     let proof = ToServer::PasswordProof(&proof).to_bytes();
     send(to, &proof).await.map_err(lost)
 }

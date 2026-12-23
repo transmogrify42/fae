@@ -69,14 +69,16 @@ type Listener = {
 };
 
 /** Set when a WebSocket has worked where WebTransport hasn't, so that nobody waits again. */
+const SILENT = "The server isn't responding. Check your connection, then reload this page.";
+
 let needsSocket = !("WebTransport" in globalThis);
 
 /** After that, a failure says more about the network at that moment. */
 let transportHasWorked = false;
 
-async function open(address: string, listener: Listener): Promise<Way> {
+async function open(address: string, onlySocket: boolean, listener: Listener): Promise<Way> {
   // Without encryption this is `fae tunnel`, which has only TCP.
-  if (needsSocket || !address.startsWith("https:")) {
+  if (onlySocket || needsSocket || !address.startsWith("https:")) {
     return openSocket(address, listener);
   }
   try {
@@ -147,7 +149,7 @@ function openSocket(address: string, { onPart, onEnd }: Listener): Promise<Way> 
   return new Promise((resolve, reject) => {
     // Browsers would wait for minutes.
     const giveUp = setTimeout(() => {
-      reject(new Error("The desktop doesn't answer"));
+      reject(new Error(SILENT));
       socket.close();
     }, SILENCE);
     socket.onopen = () => {
@@ -159,7 +161,7 @@ function openSocket(address: string, { onPart, onEnd }: Listener): Promise<Way> 
     };
     socket.onclose = () => {
       clearTimeout(giveUp);
-      reject(new Error("The desktop doesn't answer"));
+      reject(new Error(SILENT));
       onEnd();
     };
   });
@@ -176,6 +178,7 @@ export class Connection {
   /** `onEnd` is called once, whatever happens. */
   constructor(
     address: string,
+    onlySocket: boolean,
     onOpen: () => void,
     onMessage: (message: ToClient) => void,
     onEnd: () => void,
@@ -192,7 +195,7 @@ export class Connection {
       // Until it is open, another way may still work.
       onEnd: () => this.#way && this.close(),
     };
-    open(address, listener).then(
+    open(address, onlySocket, listener).then(
       (way) => {
         this.#way = way;
         if (this.#hasEnded) {

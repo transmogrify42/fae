@@ -11,29 +11,42 @@ repository.workspace = true
 serde.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 calloop.workspace = true
+cedar-policy = { version = "4.16", default-features = false, features = ["ipaddr"] }
+fae-kerberos.workspace = true
 fae-protocol.workspace = true
 fae-nvenc.workspace = true
 fae-vaapi.workspace = true
 fae-web.workspace = true
 fae-x264.workspace = true
+flate2 = "1"
+image.workspace = true
 libloading.workspace = true
+miette = { version = "7", default-features = false }
+openidconnect = { version = "4.1", default-features = false }
 png.workspace = true
 quinn.workspace = true
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 aws-lc-rs.workspace = true
 rustls.workspace = true
-rustls-webpki = { version = "0.103", default-features = false }
-rustix = { workspace = true, features = ["net"] }
+rustls-native-certs = "0.8"
+rustls-webpki = { version = "0.103", default-features = false, features = ["std"] }
+rustix = { workspace = true, features = ["net", "thread"] }
 serde_json.workspace = true
 signal-hook.workspace = true
 smithay.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+time = { version = "0.3", features = ["formatting", "parsing"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-rustls.workspace = true
 tokio-util.workspace = true
+toml = { version = "1", default-features = false, features = ["parse", "serde"] }
+ua-cryptography-xml-c14n = "0.1.6"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider"] }
 wayland-scanner.workspace = true
 web-transport-proto = "0.7"
-x11rb.workspace = true
+x11rb = { workspace = true, features = ["xfixes"] }
+x509-parser = { version = "0.18", default-features = false }
 yuv.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

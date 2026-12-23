@@ -1,21 +1,29 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
-//! `wait MS`, `move X Y`, `click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`. Prints what it measured.
+//! `wait MS`, `move X Y`, `click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
+//! `text TEXT`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`,
+//! `ask`, `draw X Y X Y...`, `clear`, `paste TEXT`, `paste-bytes COUNT`, `offer TEXT`, `silent-offer`, `answer TEXT`. Prints what it measured.
 //!
 //! viewer SOCKET-OR-ADDRESS < commands
 
+use fae_client::identity::{Identity, Proof};
 use fae_client::local::Local;
 use fae_client::network::Network;
-use fae_client::session::{self, Event, Frame};
+use fae_client::service;
+use fae_client::session::{self, Event, Frame, Remote};
 use fae_client::ssh::Ssh;
-use fae_protocol::ToServer;
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Address;
+use fae_protocol::{Access, Light, Line, Person, Point, ToServer, Tool};
 use std::io::BufRead;
 use std::os::unix::net::UnixStream;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 struct Seen {
+    remote: Remote,
+    /// What to answer when the desktop wants the clipboard.
+    offered: Option<String>,
     events: Receiver<(Instant, Event)>,
     frames: Vec<Instant>,
     last: Option<Frame>,
@@ -43,6 +51,28 @@ impl Seen {
                     self.cursors += 1;
                     println!("cursor {}x{}", cursor.width, cursor.height);
                 }
+                Event::People(people) => {
+                    let show = |p: &Person| {
+                        let you = if p.is_you { " (you)" } else { "" };
+                        let asks = if p.asks_for_control { " asks" } else { "" };
+                        format!("{} {:?} {}{you}{asks}", p.number, p.access, p.name)
+                    };
+                    let people: Vec<_> = people.iter().map(show).collect();
+                    println!("people: {}", people.join(", "));
+                }
+                Event::Copied(text) => {
+                    let start: String = text.chars().take(20).collect();
+                    println!("copied {} bytes: {start}", text.len());
+                }
+                Event::ClipboardWanted => {
+                    println!("asked for the clipboard");
+                    if let Some(text) = &self.offered {
+                        self.remote.send(ToServer::Clipboard(text));
+                    }
+                }
+                Event::Shown(shown) => println!("shown: {shown:?}"),
+                Event::Blocked(reason) => println!("blocked: {reason}"),
+                Event::BlockCapture(is_on) => println!("blocks capture: {is_on}"),
                 Event::OnlySsh => println!("only over SSH"),
                 Event::Lost => println!("lost"),
                 Event::Ended(reason) => {
@@ -54,6 +84,24 @@ impl Seen {
     }
 }
 
+/// Signs in with what is in PASSWORD, and trusts every computer.
+struct Answers;
+
+impl service::Terminal for Answers {
+    fn tell(&mut self, text: &str) {
+        println!("told: {text}");
+    }
+
+    fn ask(&mut self, question: &str, is_secret: bool) -> Result<String, String> {
+        println!("asked: {question}");
+        Ok(if is_secret {
+            std::env::var("PASSWORD").expect("the password in PASSWORD")
+        } else {
+            "yes".into()
+        })
+    }
+}
+
 fn main() {
     let place = std::env::args()
         .nth(1)
@@ -62,6 +110,7 @@ fn main() {
     let on_event = move |event| {
         let _ = send.send((Instant::now(), event));
     };
+    let runtime = tokio::runtime::Runtime::new().unwrap();
     let session = if let Ok(link) = place.parse::<Link>() {
         session::start(Network::new(link), on_event)
     } else if let Ok(place) = place.parse::<Place>() {
@@ -69,6 +118,45 @@ fn main() {
         session::start(Network::with_password(place, password), on_event)
     } else if let Ok(Address::OverSsh { computer, desktop }) = place.parse() {
         session::start(Ssh::new(&computer, desktop.as_ref()), on_event)
+    } else if let Ok(Address::Service {
+        account,
+        place,
+        desktop,
+    }) = place.parse()
+    {
+        let mut answers = Answers;
+        let identity = if let Ok(file) = std::env::var("CERTIFICATE") {
+            Some(Identity::from_files(file.as_ref(), None))
+        } else if let Ok(library) = std::env::var("SMART_CARD") {
+            Some(Identity::from_card(Some(library.into()), &mut answers))
+        } else {
+            None
+        };
+        let device = std::env::var("DEVICE").ok().map(|file| {
+            let device = Identity::from_files(file.as_ref(), None);
+            Arc::new(device.expect("DEVICE is a certificate with its key"))
+        });
+        let proof = match identity.transpose() {
+            Ok(Some(identity)) => Some(Proof::Certificate(Arc::new(identity))),
+            Ok(None) => std::env::var("KERBEROS").ok().map(|_| Proof::Kerberos),
+            Err(reason) => {
+                println!("refused: {reason}");
+                std::process::exit(1);
+            }
+        };
+        let sign_in = service::sign_in(
+            place,
+            account.as_deref(),
+            desktop.as_ref(),
+            proof,
+            device,
+            &mut answers,
+        );
+        let service = runtime.block_on(sign_in).unwrap_or_else(|reason| {
+            println!("refused: {reason}");
+            std::process::exit(1);
+        });
+        session::start(service, on_event)
     } else {
         let socket = UnixStream::connect(place).expect("the desktop is running");
         session::start(Local(Some(socket)), on_event)
@@ -76,6 +164,8 @@ fn main() {
     .unwrap();
     let remote = session.remote.clone();
     let mut seen = Seen {
+        remote: remote.clone(),
+        offered: None,
         events,
         frames: Vec::new(),
         last: None,
@@ -111,6 +201,66 @@ fn main() {
             }),
             ["layout", layout] => remote.send(ToServer::Layout(layout)),
             ["limit", _] => remote.send(ToServer::Limit(number(1) as u32)),
+            ["control", _] | ["watch", _] => remote.send(ToServer::SetAccess {
+                person: number(1) as u64,
+                access: if words[0] == "control" {
+                    Access::Control
+                } else {
+                    Access::Watching
+                },
+            }),
+            ["own", _] => remote.send(ToServer::SetAccess {
+                person: number(1) as u64,
+                access: Access::Owner,
+            }),
+            ["ask"] => remote.send(ToServer::AskForControl),
+            [
+                "draw" | "marker" | "arrow" | "rectangle" | "oval",
+                ref numbers @ ..,
+            ] => {
+                let tool = match words[0] {
+                    "marker" => Tool::Marker,
+                    "arrow" => Tool::Arrow,
+                    "rectangle" => Tool::Rectangle,
+                    "oval" => Tool::Oval,
+                    _ => Tool::Pen,
+                };
+                let numbers = numbers.iter().map(|n| n.parse().unwrap());
+                let numbers: Vec<i32> = numbers.collect();
+                remote.send(ToServer::Draw(Line {
+                    person: 0,
+                    starts: true,
+                    tool,
+                    points: numbers
+                        .chunks(2)
+                        .map(|p| Point { x: p[0], y: p[1] })
+                        .collect(),
+                }));
+            }
+            ["clear"] => remote.send(ToServer::ClearDrawings),
+            ["undo"] => remote.send(ToServer::UndoDrawing),
+            ["light", _, _, _] => remote.send(ToServer::Light(Light {
+                person: 0,
+                place: Point {
+                    x: number(1),
+                    y: number(2),
+                },
+                radius: number(3) as u16,
+            })),
+            ["remove", _] => remote.send(ToServer::Remove(number(1) as u64)),
+            ["paste", text] => remote.send(ToServer::Paste(text)),
+            ["paste-bytes", _] => {
+                let text = "x".repeat(number(1) as usize);
+                remote.send(ToServer::Paste(&text));
+            }
+            ["offer", text] => {
+                seen.offered = Some(text.to_owned());
+                remote.send(ToServer::OfferText);
+            }
+            ["silent-offer"] => remote.send(ToServer::OfferText),
+            // Without having been asked.
+            ["answer", text] => remote.send(ToServer::Clipboard(text)),
+            ["text", text] => remote.send(ToServer::Text(text)),
             ["less"] => remote.send(ToServer::LessData(true)),
             ["size"] => {
                 let frame = seen.last.as_ref().expect("a frame");

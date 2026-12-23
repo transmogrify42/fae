@@ -5,6 +5,7 @@ use crate::ssh;
 use fae_protocol::link::Secret;
 use fae_protocol::names::Which;
 use fae_protocol::{ToClient, ToServer, receive, receive_first, send};
+use fae_web::{Asked, DESKTOP};
 use std::error::Error;
 use std::io;
 use std::net::Ipv4Addr;
@@ -51,7 +52,9 @@ async fn serve(
     command: Command,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     stream.set_nodelay(true)?;
-    let Some(socket) = timeout(PATIENCE, fae_web::answer(stream, None)).await?? else {
+    let Some(Asked::Socket(socket)) =
+        timeout(PATIENCE, fae_web::answer(stream, DESKTOP, None)).await??
+    else {
         return Ok(());
     };
     let (mut browser, passing) = socket.open();
@@ -95,13 +98,14 @@ async fn pass_on(
     let from = ssh.stdout.take().expect("the output is piped");
     let to = ssh.stdin.take().expect("the input is piped");
     let mut desktop = tokio::io::join(from, to);
-    // SSH has shown already who this is.
+    // SSH has shown already who this is. Browsers can't block capturing.
     let hello = ToServer::Hello {
         version: fae_protocol::VERSION,
         secret: &[],
         password: &[],
         wants_direct: false,
         plain_password: "",
+        blocks_capture: false,
     };
     let answer = match send(&mut desktop, &hello.to_bytes()).await {
         Ok(()) => receive(&mut desktop).await,

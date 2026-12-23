@@ -2,12 +2,13 @@
 //! who can.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::net::{IpAddr, Ipv6Addr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How many can be connecting at the same time. This keeps them from using up memory.
-const PLACES: usize = 64;
+const PLACES: usize = 128;
 
 /// How many of those can come from the same place, so that one computer can't take them all.
 const PLACES_EACH: usize = 8;
@@ -29,37 +30,60 @@ impl From<IpAddr> for Origin {
     }
 }
 
+impl Origin {
+    /// What whoever has this address can probably use too. Homes and companies often get this
+    /// many IPv6 addresses, and limits shouldn't depend on which one someone takes.
+    fn network(self) -> IpAddr {
+        match self.0 {
+            IpAddr::V6(address) => {
+                let network = u128::MAX << 80;
+                Ipv6Addr::from_bits(address.to_bits() & network).into()
+            }
+            address @ IpAddr::V4(_) => address,
+        }
+    }
+}
+
+impl fmt::Display for Origin {
+    fn fmt(&self, to: &mut fmt::Formatter) -> fmt::Result {
+        self.0.fmt(to)
+    }
+}
+
 /// The places of those who are connecting.
 #[derive(Clone, Default)]
-pub struct Places(Arc<Mutex<HashMap<Origin, usize>>>);
+pub struct Places(Arc<Mutex<HashMap<IpAddr, usize>>>);
 
 /// Is given back when dropped.
 pub struct Place {
     places: Places,
-    origin: Origin,
+    network: IpAddr,
 }
 
 impl Places {
     /// None if there are too many already.
     pub fn take(&self, origin: Origin) -> Option<Place> {
+        let network = origin.network();
         let mut taken = self.list();
-        let from_there = taken.get(&origin).copied().unwrap_or(0);
+        let from_there = taken.get(&network).copied().unwrap_or(0);
         if taken.values().sum::<usize>() >= PLACES || from_there >= PLACES_EACH {
             return None;
         }
-        taken.insert(origin, from_there + 1);
+        taken.insert(network, from_there + 1);
         Some(Place {
             places: self.clone(),
-            origin,
+            network,
         })
     }
 
     /// If so, it is worth checking that people really are where they say.
-    pub fn are_scarce(&self) -> bool {
-        self.list().values().sum::<usize>() >= PLACES / 4
+    pub fn are_scarce(&self, origin: Origin) -> bool {
+        let taken = self.list();
+        // Otherwise a stranger could use up someone else's.
+        taken.contains_key(&origin.network()) || taken.values().sum::<usize>() >= PLACES / 4
     }
 
-    fn list(&self) -> MutexGuard<'_, HashMap<Origin, usize>> {
+    fn list(&self) -> MutexGuard<'_, HashMap<IpAddr, usize>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -67,69 +91,84 @@ impl Places {
 impl Drop for Place {
     fn drop(&mut self) {
         let mut taken = self.places.list();
-        match taken.get_mut(&self.origin) {
+        match taken.get_mut(&self.network) {
             Some(count) if *count > 1 => *count -= 1,
             _ => {
-                taken.remove(&self.origin);
+                taken.remove(&self.network);
             }
         }
     }
 }
 
-/// How many wrong passwords are still allowed.
+/// How many wrong passwords, or other attempts, are still allowed.
 pub struct Guesses {
-    everyone: Allowance,
-    each: HashMap<Origin, Allowance>,
+    /// None if each network only counts for itself.
+    everyone: Option<Allowance>,
+    limit: Limit,
+    each: HashMap<IpAddr, Allowance>,
 }
 
 impl Default for Guesses {
     fn default() -> Self {
         Self {
-            everyone: Allowance::new(EVERYONE),
-            each: HashMap::new(),
+            everyone: Some(Allowance::new(EVERYONE)),
+            ..Self::of_each(EACH)
         }
     }
 }
 
 /// A few at once, and then one each time that the pause has passed.
-type Limit = (f64, Duration);
+pub type Limit = (f64, Duration);
 
 /// Enough for someone who isn't sure which password it was.
-const EACH: Limit = (10.0, Duration::from_secs(30));
+pub const EACH: Limit = (10.0, Duration::from_secs(30));
 
 /// Someone with many addresses can't guess more often than this. It is higher, so that one
 /// computer that keeps guessing doesn't keep the others out.
 const EVERYONE: Limit = (50.0, Duration::from_secs(10));
 
 impl Guesses {
+    /// Without a limit for everyone together, because a few strangers could use that up to keep
+    /// all others out.
+    pub fn of_each(limit: Limit) -> Self {
+        Self {
+            everyone: None,
+            limit,
+            each: HashMap::new(),
+        }
+    }
+
     /// Returns whether another one is allowed, which it then counts as wrong.
     pub fn take(&mut self, origin: Origin) -> bool {
-        self.each.retain(|_, allowance| !allowance.is_full(EACH));
-        let new = || Allowance::new(EACH);
-        let each = self.each.entry(origin).or_insert_with(new);
-        each.has_one(EACH) && self.everyone.has_one(EVERYONE) && {
-            each.left -= 1.0;
-            self.everyone.left -= 1.0;
-            true
-        }
+        let limit = self.limit;
+        self.each.retain(|_, allowance| !allowance.is_full(limit));
+        let new = || Allowance::new(limit);
+        let each = self.each.entry(origin.network()).or_insert_with(new);
+        let everyone = self.everyone.as_mut();
+        each.has(1.0, limit)
+            && everyone.is_none_or(|everyone| everyone.take(1.0, EVERYONE))
+            && each.take(1.0, limit)
     }
 
     /// The last one was right.
     pub fn give_back(&mut self, origin: Origin) {
-        self.everyone.left += 1.0;
-        if let Some(each) = self.each.get_mut(&origin) {
+        if let Some(everyone) = &mut self.everyone {
+            everyone.left += 1.0;
+        }
+        if let Some(each) = self.each.get_mut(&origin.network()) {
             each.left += 1.0;
         }
     }
 }
 
-struct Allowance {
+/// Something that is used up and slowly comes back.
+pub struct Allowance {
     left: f64,
     counted: Instant,
 }
 
 impl Allowance {
-    fn new((most, _): Limit) -> Self {
+    pub fn new((most, _): Limit) -> Self {
         Self {
             left: most,
             counted: Instant::now(),
@@ -143,8 +182,17 @@ impl Allowance {
         self.left
     }
 
-    fn has_one(&mut self, limit: Limit) -> bool {
-        self.count(limit) >= 1.0
+    fn has(&mut self, amount: f64, limit: Limit) -> bool {
+        self.count(limit) >= amount
+    }
+
+    /// Returns whether there is enough left, which is then used.
+    pub fn take(&mut self, amount: f64, limit: Limit) -> bool {
+        let has_enough = self.has(amount, limit);
+        if has_enough {
+            self.left -= amount;
+        }
+        has_enough
     }
 
     fn is_full(&mut self, limit: Limit) -> bool {
@@ -187,5 +235,12 @@ mod tests {
         assert!(guesses.take(origin("10.0.0.2")));
         let many = (0..200).filter(|number| guesses.take(origin(&format!("10.0.1.{number}"))));
         assert_eq!(many.count(), 39);
+
+        let mut guesses = Guesses::of_each((3.0, Duration::from_secs(60)));
+        // They all belong to the same network.
+        let one = (0..9).filter(|part| guesses.take(origin(&format!("2001:db8:1:{part}::1"))));
+        assert_eq!(one.count(), 3);
+        let many = (0..200).filter(|part| guesses.take(origin(&format!("2001:db8:2{part}::1"))));
+        assert_eq!(many.count(), 200);
     }
 }

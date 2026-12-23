@@ -831,7 +831,7 @@ All phases are in the first release. Each ends only when its tests pass.
   that other users of that computer can't use.
 - Test: a new user gets from install to a browser desktop with one command and
   no certificate warning.
-- Built: the desktop's own port serves the page, and `fae link --browser` makes a link to it.
+- Built: the desktop's own port serves the page, and `fae url --browser` prints a link to it.
   It connects with a WebSocket, decodes both videos with WebCodecs in a worker, and draws
   with WebGL. Mouse, keyboard, wheel, pointer shapes, full screen and resizing work, and it
   comes back after a reload or an interruption.
@@ -886,12 +886,188 @@ All phases are in the first release. Each ends only when its tests pass.
 
 ### Phase 6: Sharing, sign-in and policies
 
-- Build: the optional managed service, with local (PAM) login.
 - Build: control and view-only, list of connected people, desktop password,
   OpenID Connect, SAML, Kerberos, certificate and smart card sign-in, Cedar policies,
   text clipboard, audit log.
-- Build: follow someone's view and draw on the shared screen; device checks;
-  blocking screen capture on the client.
+- Done: links for other people, with a name that the owner chooses. They can watch, or have
+  control with `--control`. A password lets people watch too, unless the owner says otherwise.
+  Everyone sees who is connected: in the browser a small list at the top edge, which is only
+  there while someone else is, and in the native window's title. The owner changes access and
+  removes people in that list or with `fae people`, while they are connected. It lasts when
+  they come back. The native window gets its own list with the panel after this phase.
+- Done: the desktop drops everything that people without control send, and logs the first try
+  of each connection. Tested with a client that ignores the rules: it couldn't type, click,
+  resize, make itself the owner, give itself control or remove someone.
+- Done: each person's keyboard layout counts when they type, and only the owner's window
+  decides the desktop's size while an owner is connected. Tested with a German and an
+  American keyboard that took turns on the same key.
+- Measured without a GPU, with scrolling text at 1920x1080: the owner gets 56 fps alone and
+  58 with someone else on the poor link, who gets 44. Four people together get 51, and 44 with
+  one of them on the poor link. All four ran on the desktop's own four CPUs, which were full,
+  so the test with four has to be repeated with viewers on other computers.
+- Done: the text clipboard in both directions, up to 1 MiB, for the owner. Without policies
+  nobody else can use it. The desktop decides that, and tells them why. What someone copies at
+  home is only fetched when an app in the desktop pastes it. Browsers can't be asked, so the
+  page sends it when the person presses Ctrl+V, Ctrl+Shift+V or Shift+Insert. Tested with the
+  native client on X11, with Chrome, and with a client that sends what it wasn't asked for.
+  Not tested: Wayland, macOS, Windows, Firefox and Safari.
+- Done: Cedar policies for joining, control, copying out and pasting in. The administrator's
+  file replaces what Fae comes with, and the owner's can only forbid more. Changes reach
+  connected people within seconds. A file that is wrong keeps the last good one, but stops a
+  desktop from starting. A policy that fails denies. `fae policy` checks and tests them.
+- Done: the audit log. It has who joined, left, was refused, removed or given other access,
+  links and passwords that were made, what was denied and by which policy, and the size of
+  copied text, never the text. The owner can change their own file, but not the managed
+  service's.
+- Done: the managed service, `fae service`. The part that the network can reach has an account
+  of its own that can do nothing else. A second part runs as root and only talks to the first.
+  It checks people through PAM, asks the policies, and starts their desktops with a session of
+  their own. Pictures and keys never go through anything that runs as root.
+- Done: signing in with the browser and with `fae connect fae://person@server`. PAM can ask more
+  than a password, such as for a code. Coming back needs no password for 24 hours after the last
+  use, for at most 7 days, and until the password changes or is locked. The browser forgets it with
+  its tab.
+- Done: OpenID Connect for the managed service, from the browser and from Fae's client, which opens
+  the person's own browser. People get the account with their name, or the one that the
+  administrator's rules give to them or their group. People who share an account each see only
+  their own desktops, and policies, limits and the audit log know their own names. The library
+  `openidconnect` checks what the provider says.
+- Tested against Keycloak 26, over TLS too: signing in, cancelling, coming back, no account, no
+  group that fits, a system account, two people in one account, a wrong secret, a provider that is
+  down and one with an unknown certificate. An answer from the provider works once, and only in
+  the browser that asked for it.
+- Fae's own client comes back through the service's page, which asks whether both show the same
+  number. So someone else's client can't get a person to sign it in, and providers only need one
+  address.
+- Not tested: Zitadel, Okta, Entra ID and Google.
+- Done: certificates for the managed service, from the browser, a PEM file or a smart card. The part
+  that the network can reach only checks that someone has the certificate's key. The part that
+  signs people in checks who vouches for it, its dates and purpose, and lists of revoked ones.
+  Accounts come from the same rules as with a provider. Pages of other sites can't use
+  someone's certificate, because Fae only answers its own page.
+- Tested: Chrome with a certificate of its own, and Fae's client with files and with software smart
+  cards (SoftHSM), each with RSA, P-256 and P-384. Refused: a revoked and an expired one, one from an
+  unknown authority, one for servers, one without an account, and a wrong PIN.
+- Not tested: real smart cards, their readers, OpenSC, and Active Directory's certificates.
+- Limits: someone who breaks into the part that the network can reach could sign in as people whose
+  certificates they know, because only that part sees the proof. Lists of revoked certificates are
+  files that the administrator keeps current; Fae doesn't fetch them or ask over OCSP. Fae's client
+  doesn't use the certificate stores of macOS and Windows yet. That comes with Phase 8. Browsers
+  that sign in with a certificate use a WebSocket until they connect again.
+- Done: Kerberos tickets for the managed service, from the browser and from Fae's client on Linux. The
+  system's library is opened only if someone uses it. Active Directory and FreeIPA should both
+  work, because they speak Kerberos.
+- Tested with MIT Kerberos and two realms that trust each other: someone's own account, a person of
+  the same name from the other realm, one without an account, no ticket, one used twice, and the
+  computer's number in place of its name. The page was tested with tickets that curl got.
+- Not tested: a browser that gets the ticket itself, because the one on the test machine can't load
+  the Kerberos library. Also Active Directory and FreeIPA.
+- Limits: people get no Kerberos ticket inside their desktop, which home folders on NFS can need.
+  Tickets don't say which groups someone is in. Fae's client can't use tickets on macOS and
+  Windows yet. That comes with Phase 8.
+- Done: SAML for the managed service, from the browser and from Fae's client. Fae checks the
+  signatures itself, with a small library that brings XML into its signed form. The other libraries
+  need C code that would read what strangers send as root, or were rewritten days before. Fae reads
+  only the exact text that was signed, takes few forms, and only takes the answer to a question
+  from here, once. Tested with Keycloak, an answer that comes twice or late, and forged ones: changed,
+  unsigned, signed by someone else, and with a second person hidden beside or inside the signed one.
+  Not tested: other providers. Limits: no encrypted answers, no signed questions, and people can't
+  start at the provider.
+- Limits: someone removed at the provider can come back for up to 24 hours after signing in, unless
+  the administrator uses `fae service sign-out`. With
+  another port than 443, Fae's client needs a name in the address, such as
+  `fae://me@server:8443`, and then only uses the provider if passwords are off.
+- Done: limits on how many desktops run, as Cedar policies with a message for people. Two requests
+  at once can't both get the last place.
+- Done: an administrator's banner in Markdown. Browsers show it formatted and the native client
+  as text. HTML in it is shown as text.
+- Tested: both parts restarted while someone was connected, who came back by themselves, and the
+  count of desktops stayed right. A desktop that ends says so, and none starts by itself instead.
+  Another account can't reach the part that runs as root.
+- Tested: an expired password, which people replace while they sign in, and a code from an
+  authenticator app after the password, with `pam_oath` and the browser.
+- Tested under systemd on Rocky Linux 8: `fae service setup`, signing in, a login session of its own
+  for each desktop, a restart of the service with a desktop open, and `fae service remove`.
+- Not tested: directories such as Active Directory, Duo, SELinux, and an administrator's
+  own certificate for the service.
+- Limits: owners run their desktops, so they can still get around policies with their own programs.
+  Policies hold for guests and for what Fae itself does. Desktops from `fae start` don't count.
+  Links and passwords that owners make aren't in the administrator's log, but who joins with them
+  is. The browser's sign-in opens someone's only desktop without offering a second one.
+- Done: `fae share NAME` makes a link for someone else, and `fae url` one for yourself.
+- Limits: someone who tries to connect very often could push old lines out of the audit log,
+  which keeps 100 MB. A removed person who knows the password can come back until it is
+  changed. Several owners' windows still change the size in turn.
+- Done: people who may only watch can ask for control, and the owner answers in the list of people.
+  Everyone sees where the others point, and can draw over the desktop for them. Apps never get any
+  of that. Policies can turn drawing off. In the browser there are buttons for all of it. Fae's
+  own window shows pointers, drawings and who asks. Its buttons, and names next to the pointers,
+  come with the screens after this phase.
+- Tested: four people in one desktop, two in Chrome, one in Fae's window and one without a window.
+  Drawings line up at different window sizes and after the desktop's size changes, go away when
+  cleared, and nothing of them was typed or clicked in the desktop. Pointers and drawings go out
+  together 30 times a second, so nobody can fill the connections of others with them.
+- Done: in the browser, one small capsule at the top has the faces of who is there. It changes its
+  shape for an answer to someone, the list of people, and drawing. Owners have their own picture:
+  the OpenID Connect claim `picture`, or `~/.face` or the one from AccountsService. The desktop
+  gets it as the owner, never as root, only over HTTPS, and makes it a square of 128 pixels
+  without anything else that the file has. Guests have initials, because only the owner says who
+  they are.
+- Fixed: the others weren't told when someone joined who may only watch.
+- Tested: the pictures from `~/.face` in Chrome, and getting one over HTTPS. Not tested: one from a
+  real provider from start to end.
+- The sign-in page has eight themes, each a large photo that fades into the plain dark color where the
+  form is: a foxglove, a forest at sunrise, a coast, a forest in mist, a lake, a sunset, a
+  shore and a mountain. The administrator picks one in
+  `/etc/fae/page.toml`, and people can pick another in their browser. The page of a single
+  desktop starts with the foxglove. Panels over a desktop look the same in all, and are solid.
+- The typeface is Atkinson Hyperlegible Next, where a 1 can't be taken for an l. It is a part of the
+  program. Letters it lacks, such as Cyrillic ones, come from the computer's own typefaces.
+- Before the release: name the photos' authors and pages in `THIRD-PARTY.md`.
+- The capsule with the others can be dragged along the top, or moved with the arrow keys. In its
+  panel people choose between Float, Dock (a strip above the desktop, so that it covers nothing) and
+  Hide. A thin line stays then, so that nobody is watched without a sign. Pointing at the line,
+  someone who joins and a request for control bring it back. Tested in Chrome, with the mouse and
+  the keyboard. Not tested: a touch screen.
+- People draw with a pen, a highlighter, arrows, rectangles and ovals, in their own color. What a
+  hand draws becomes a smooth curve. They can undo, also with Ctrl+Z. A spotlight makes everything
+  dark but a circle, which follows the pointer or stays where they click. The wheel changes its
+  size. There is one at most, and whoever asks last has it. Only pages have these buttons yet, and
+  the native client shows what others do.
+- People choose whether others see their pointer as a name, an arrow or a dot, from pictures of
+  them in their own color. The native client shows dots only until it can write names.
+- The owner's window decides how large the desktop is. If that is too large for someone else's
+  window, the capsule asks the owner whether to resize it to fit everyone, down to 1024 by 640. A
+  yes lasts until the owner changes their window's size or the others have left. Only pages ask yet.
+- Following someone's view has no use yet, because everyone always sees the whole desktop. It
+  comes when views can differ, such as with several monitors.
+- Policies can block capturing the screen, with `captureScreen`. It is allowed unless they say
+  something else. Still to test: the Windows client on a real computer.
+- Done: device checks. `/etc/fae/devices.toml` names the authority that gives certificates only to
+  managed computers, a claim from the sign-in provider, or both, and policies ask for it with
+  `context.managedDevice`. The certificate is checked on each connection. A claim lasts as long as
+  the sign-in, so a copied session would keep it until then. Tested in Chromium and with Fae's
+  client: no certificate, and revoked, expired and unknown ones, are refused, and so is someone whose
+  token from Keycloak lacks the claim. Not tested: a real device manager, and other providers.
+- Done: an independent security review, by two AI models that hadn't worked on the code, one for the
+  managed service and one for a single desktop and its clients. Neither found a way in for a stranger
+  where everyone has a password, or a way for people who only watch to type or copy. What they found
+  is fixed:
+  - Someone with an account on the same computer could have finished a sign-in with a provider that
+    another person started there.
+  - Accounts without a password got in. Tokens outlived a change of the password.
+  - A few strangers could keep everyone from signing in, or fill the service's folder.
+  - Someone who only watches could freeze a desktop, throw its owner out, crash other people's
+    clients with drawings, or make the video worse for everyone.
+  - Someone who knew an old password could still use a login that they had started before it changed.
+  - A changed server could read what someone copied in their other programs.
+  - An owner could push what others did out of the administrator's audit log.
+- Limits after the review: strangers with very many networks can still keep newcomers out while they
+  try. Large companies behind one address can get ten wrong passwords at once, and then one each 30
+  seconds. A desktop that someone else controls gets what is in the clipboard when a person goes to
+  its window. The reviews didn't cover the GPU's code, macOS or Windows.
+- The native client reads the computer's certificate from a file. Reading the certificate stores of
+  Windows and macOS, where device managers put them, comes with those clients in Phase 8.
 - Test: a modified client tries to type while view-only, claim to be the owner,
   skip the password and copy blocked data. All fail and are logged.
 - Test: four people in one desktop, one on the poor link. The others see no
@@ -909,8 +1085,9 @@ All phases are in the first release. Each ends only when its tests pass.
 - Test: unmanaged, outdated and falsely reporting computers are refused. Checks
   rely on proof from a device manager or sign-in provider, not the client's
   word.
-- Test: screen capture shows black on Windows and macOS clients. Where it can't
-  be blocked, such as a browser, policy can refuse the connection.
+- Test: if a policy blocks screen capture, a capture on Windows doesn't show the desktop, and
+  clients that can't do that, such as browsers, are refused. macOS is one of them: since version 15
+  its way to capture ignores the setting for this. This only stops honest clients, and no camera.
 - Done when: all pass in both clients, and an independent security review is
   complete.
 
@@ -918,11 +1095,20 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
 
 - Build: one small panel, opened from the desktop's window, for settings and quality. It has
   the few choices that matter, such as less data, a limit for the connection, full screen and
-  the keyboard, next to what is happening now: delay, frames per second, encoder, color mode
+  the keyboard, and a list of resolutions. Without a choice there, the desktop follows the window
+  as it does now. The panel with the people stays small, so none of this goes there. Next to it is what is happening now: delay, frames per second, encoder, color mode
   and what limits quality. It follows each system's own style.
+- Build: a small gear opens it, in the panel with the people, to the right of the person's own
+  name. That panel only shows while others are connected, so someone alone needs a way too.
 - Build: a start window, so that nobody needs a terminal. It lists recent desktops and takes
   an address. Command-line options stay.
+- Build: chat for the people in a desktop, next to the list of who is there. Someone who joins
+  later sees what was written before only if the owner allows it.
+- Build: a whiteboard, an empty page to draw and write on together, on the drawing that is there
+  already. It can be saved as a picture.
 - Test: everything in both works by keyboard and with a screen reader, in light and dark mode.
+- Test: chat and the whiteboard have their own policies, and neither reaches the apps in the
+  desktop. Text in the chat can't be markup.
 
 ### Phase 7: Data and devices
 
@@ -941,6 +1127,14 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
 - Test: each feature is blocked when its policy says no.
 - Done when: the client and feature matrix is filled in from real runs.
 
+After Phase 7, which brings the microphone and camera, and before Phase 8:
+
+- Build: calls between the people in a desktop, with voice, and video for those who want it.
+  Nobody's microphone or camera is on before they turn it on.
+- Test: eight people talk without echo, and with less than 200 ms of delay on a good connection.
+  The desktop stays as quick as without a call.
+- Test: policies can turn off voice and video separately, and everyone sees who can hear them.
+
 ### Phase 8: All hosts and clients
 
 - Build: pick up the desktop already open on a physical Linux machine, X11 or
@@ -957,6 +1151,8 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
 
 ### Phase 9: Running many desktops
 
+- Build: chat rooms for teams, which stay when a desktop ends. Until then a chat belongs to
+  one desktop.
 - Build: gateway, session management API, web admin console, desktop pools,
   templates, roaming profiles, containers and Kubernetes, per-user limits.
 - Build: history in the admin console: how much desktops are used, connection quality, and CPU,
@@ -1005,7 +1201,12 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
 
 ### Phase 12: Release
 
-- Build: signed packages, updates, accessibility, documentation.
+- Build: signed packages, updates, accessibility.
+- Build: documentation, as a site made with Starlight that gets users and administrators
+  going. It is concise, in correct English, and never writes about software as if it were a
+  person. It has examples that work when copied, and screenshots where they help.
+- Test: someone who has never used Fae installs it, shares a desktop and sets up sign-in with
+  nothing but the documentation. Every example is run, and no link is broken.
 - Test: clean install, update and removal on every supported OS. Updating keeps
   desktops running.
 - Test: full load for 72 hours, with one heavy user on a shared GPU.

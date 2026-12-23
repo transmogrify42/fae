@@ -81,7 +81,110 @@ export const ToServer_Which = {
 * method. The desktop types it.
 *
 */
-  TEXT: 16
+  TEXT: 16,
+  /**
+* Only the desktop's owner can do this and the next.
+*
+*/
+  SET_ACCESS: 17,
+  /**
+* Ends the connection of the person with this number.
+*
+*/
+  REMOVE: 18,
+  /**
+* Instead of hello, from the owner's own programs on the same computer. The answer is
+* `people`, also to the two above, and then the connection ends.
+*
+*/
+  ASK_FOR_PEOPLE: 19,
+  /**
+* This person has copied text. The desktop asks for it once something there wants it.
+*
+*/
+  OFFER_TEXT: 20,
+  /**
+* The same, with the text itself, from clients that can't be asked.
+*
+*/
+  PASTE: 21,
+  /**
+* The answer to `wantClipboard`.
+* The next four are for the managed service. Someone signs in there, picks a desktop, and
+* then says hello to that desktop over the same connection.
+*
+*/
+  CLIPBOARD: 22,
+  /**
+* Always first.
+*
+*/
+  SIGN_IN: 23,
+  /**
+* To `question`.
+*
+*/
+  ANSWER: 24,
+  /**
+* The display number of one from `signedIn`.
+*
+*/
+  OPEN_DESKTOP: 25,
+  START_DESKTOP: 26,
+  /**
+* The IP address of the person, before hello. Only from programs on the desktop's own
+* computer, which pass a connection on.
+*
+*/
+  COMES_FROM: 27,
+  /**
+* Between the two parts of the managed service, after `comesFrom`: the certificate whose key
+* the person has, and those that vouch for it.
+*
+*/
+  CERTIFICATES: 28,
+  /**
+* The owner sees that this person asks, in the list of people.
+*
+*/
+  ASK_FOR_CONTROL: 29,
+  /**
+* Over the desktop, for everyone else. The person is always this one.
+*
+*/
+  DRAW: 30,
+  /**
+* This person's own, or everyone's if the desktop's owner asks.
+*
+*/
+  CLEAR_DRAWINGS: 31,
+  /**
+* This person's last one.
+*
+*/
+  UNDO_DRAWING: 32,
+  LIGHT: 33,
+  /**
+* How the others see this person's pointer from now on.
+*
+*/
+  POINT_AS: 34,
+  /**
+* Whether the desktop may only be as large as `Fit` says. Only the owner decides this.
+*
+*/
+  FIT_EVERYONE: 35,
+  /**
+* Only from the managed service, before `comesFrom`: the person's computer is managed.
+*
+*/
+  MANAGED_DEVICE: 36,
+  /**
+* Between the two parts of the managed service, after `comesFrom`: what a browser has brought
+* from the organization's SAML provider. The answer is `signInAt`, for that browser.
+*
+*/
+  SAML_FORM: 37
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -102,6 +205,27 @@ export class ToServer extends $.Struct {
   static readonly CHARACTERS = ToServer_Which.CHARACTERS;
   static readonly ARE_YOU_THERE = ToServer_Which.ARE_YOU_THERE;
   static readonly TEXT = ToServer_Which.TEXT;
+  static readonly SET_ACCESS = ToServer_Which.SET_ACCESS;
+  static readonly REMOVE = ToServer_Which.REMOVE;
+  static readonly ASK_FOR_PEOPLE = ToServer_Which.ASK_FOR_PEOPLE;
+  static readonly OFFER_TEXT = ToServer_Which.OFFER_TEXT;
+  static readonly PASTE = ToServer_Which.PASTE;
+  static readonly CLIPBOARD = ToServer_Which.CLIPBOARD;
+  static readonly SIGN_IN = ToServer_Which.SIGN_IN;
+  static readonly ANSWER = ToServer_Which.ANSWER;
+  static readonly OPEN_DESKTOP = ToServer_Which.OPEN_DESKTOP;
+  static readonly START_DESKTOP = ToServer_Which.START_DESKTOP;
+  static readonly COMES_FROM = ToServer_Which.COMES_FROM;
+  static readonly CERTIFICATES = ToServer_Which.CERTIFICATES;
+  static readonly ASK_FOR_CONTROL = ToServer_Which.ASK_FOR_CONTROL;
+  static readonly DRAW = ToServer_Which.DRAW;
+  static readonly CLEAR_DRAWINGS = ToServer_Which.CLEAR_DRAWINGS;
+  static readonly UNDO_DRAWING = ToServer_Which.UNDO_DRAWING;
+  static readonly LIGHT = ToServer_Which.LIGHT;
+  static readonly POINT_AS = ToServer_Which.POINT_AS;
+  static readonly FIT_EVERYONE = ToServer_Which.FIT_EVERYONE;
+  static readonly MANAGED_DEVICE = ToServer_Which.MANAGED_DEVICE;
+  static readonly SAML_FORM = ToServer_Which.SAML_FORM;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -451,6 +575,362 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 16, this);
     $.utils.setText(0, value, this);
   }
+  _adoptSetAccess(value: $.Orphan<Change>): void {
+    $.utils.setUint16(0, 17, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSetAccess(): $.Orphan<Change> {
+    return $.utils.disown(this.setAccess);
+  }
+  /**
+* Only the desktop's owner can do this and the next.
+*
+*/
+  get setAccess(): Change {
+    $.utils.testWhich("setAccess", $.utils.getUint16(0, this), 17, this);
+    return $.utils.getStruct(0, Change, this);
+  }
+  _hasSetAccess(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSetAccess(): Change {
+    $.utils.setUint16(0, 17, this);
+    return $.utils.initStructAt(0, Change, this);
+  }
+  get _isSetAccess(): boolean {
+    return $.utils.getUint16(0, this) === 17;
+  }
+  set setAccess(value: Change) {
+    $.utils.setUint16(0, 17, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Ends the connection of the person with this number.
+*
+*/
+  get remove(): bigint {
+    $.utils.testWhich("remove", $.utils.getUint16(0, this), 18, this);
+    return $.utils.getUint64(8, this);
+  }
+  get _isRemove(): boolean {
+    return $.utils.getUint16(0, this) === 18;
+  }
+  set remove(value: bigint) {
+    $.utils.setUint16(0, 18, this);
+    $.utils.setUint64(8, value, this);
+  }
+  get _isAskForPeople(): boolean {
+    return $.utils.getUint16(0, this) === 19;
+  }
+  set askForPeople(_: true) {
+    $.utils.setUint16(0, 19, this);
+  }
+  get _isOfferText(): boolean {
+    return $.utils.getUint16(0, this) === 20;
+  }
+  set offerText(_: true) {
+    $.utils.setUint16(0, 20, this);
+  }
+  /**
+* The same, with the text itself, from clients that can't be asked.
+*
+*/
+  get paste(): string {
+    $.utils.testWhich("paste", $.utils.getUint16(0, this), 21, this);
+    return $.utils.getText(0, this);
+  }
+  get _isPaste(): boolean {
+    return $.utils.getUint16(0, this) === 21;
+  }
+  set paste(value: string) {
+    $.utils.setUint16(0, 21, this);
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The answer to `wantClipboard`.
+* The next four are for the managed service. Someone signs in there, picks a desktop, and
+* then says hello to that desktop over the same connection.
+*
+*/
+  get clipboard(): string {
+    $.utils.testWhich("clipboard", $.utils.getUint16(0, this), 22, this);
+    return $.utils.getText(0, this);
+  }
+  get _isClipboard(): boolean {
+    return $.utils.getUint16(0, this) === 22;
+  }
+  set clipboard(value: string) {
+    $.utils.setUint16(0, 22, this);
+    $.utils.setText(0, value, this);
+  }
+  _adoptSignIn(value: $.Orphan<SignIn>): void {
+    $.utils.setUint16(0, 23, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSignIn(): $.Orphan<SignIn> {
+    return $.utils.disown(this.signIn);
+  }
+  /**
+* Always first.
+*
+*/
+  get signIn(): SignIn {
+    $.utils.testWhich("signIn", $.utils.getUint16(0, this), 23, this);
+    return $.utils.getStruct(0, SignIn, this);
+  }
+  _hasSignIn(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSignIn(): SignIn {
+    $.utils.setUint16(0, 23, this);
+    return $.utils.initStructAt(0, SignIn, this);
+  }
+  get _isSignIn(): boolean {
+    return $.utils.getUint16(0, this) === 23;
+  }
+  set signIn(value: SignIn) {
+    $.utils.setUint16(0, 23, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* To `question`.
+*
+*/
+  get answer(): string {
+    $.utils.testWhich("answer", $.utils.getUint16(0, this), 24, this);
+    return $.utils.getText(0, this);
+  }
+  get _isAnswer(): boolean {
+    return $.utils.getUint16(0, this) === 24;
+  }
+  set answer(value: string) {
+    $.utils.setUint16(0, 24, this);
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The display number of one from `signedIn`.
+*
+*/
+  get openDesktop(): number {
+    $.utils.testWhich("openDesktop", $.utils.getUint16(0, this), 25, this);
+    return $.utils.getUint32(8, this);
+  }
+  get _isOpenDesktop(): boolean {
+    return $.utils.getUint16(0, this) === 25;
+  }
+  set openDesktop(value: number) {
+    $.utils.setUint16(0, 25, this);
+    $.utils.setUint32(8, value, this);
+  }
+  _adoptStartDesktop(value: $.Orphan<NewDesktop>): void {
+    $.utils.setUint16(0, 26, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownStartDesktop(): $.Orphan<NewDesktop> {
+    return $.utils.disown(this.startDesktop);
+  }
+  get startDesktop(): NewDesktop {
+    $.utils.testWhich("startDesktop", $.utils.getUint16(0, this), 26, this);
+    return $.utils.getStruct(0, NewDesktop, this);
+  }
+  _hasStartDesktop(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initStartDesktop(): NewDesktop {
+    $.utils.setUint16(0, 26, this);
+    return $.utils.initStructAt(0, NewDesktop, this);
+  }
+  get _isStartDesktop(): boolean {
+    return $.utils.getUint16(0, this) === 26;
+  }
+  set startDesktop(value: NewDesktop) {
+    $.utils.setUint16(0, 26, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* The IP address of the person, before hello. Only from programs on the desktop's own
+* computer, which pass a connection on.
+*
+*/
+  get comesFrom(): string {
+    $.utils.testWhich("comesFrom", $.utils.getUint16(0, this), 27, this);
+    return $.utils.getText(0, this);
+  }
+  get _isComesFrom(): boolean {
+    return $.utils.getUint16(0, this) === 27;
+  }
+  set comesFrom(value: string) {
+    $.utils.setUint16(0, 27, this);
+    $.utils.setText(0, value, this);
+  }
+  _adoptCertificates(value: $.Orphan<$.List<$.Data>>): void {
+    $.utils.setUint16(0, 28, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCertificates(): $.Orphan<$.List<$.Data>> {
+    return $.utils.disown(this.certificates);
+  }
+  /**
+* Between the two parts of the managed service, after `comesFrom`: the certificate whose key
+* the person has, and those that vouch for it.
+*
+*/
+  get certificates(): $.List<$.Data> {
+    $.utils.testWhich("certificates", $.utils.getUint16(0, this), 28, this);
+    return $.utils.getList(0, $.DataList, this);
+  }
+  _hasCertificates(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCertificates(length: number): $.List<$.Data> {
+    $.utils.setUint16(0, 28, this);
+    return $.utils.initList(0, $.DataList, length, this);
+  }
+  get _isCertificates(): boolean {
+    return $.utils.getUint16(0, this) === 28;
+  }
+  set certificates(value: $.List<$.Data>) {
+    $.utils.setUint16(0, 28, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get _isAskForControl(): boolean {
+    return $.utils.getUint16(0, this) === 29;
+  }
+  set askForControl(_: true) {
+    $.utils.setUint16(0, 29, this);
+  }
+  _adoptDraw(value: $.Orphan<Line>): void {
+    $.utils.setUint16(0, 30, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownDraw(): $.Orphan<Line> {
+    return $.utils.disown(this.draw);
+  }
+  /**
+* Over the desktop, for everyone else. The person is always this one.
+*
+*/
+  get draw(): Line {
+    $.utils.testWhich("draw", $.utils.getUint16(0, this), 30, this);
+    return $.utils.getStruct(0, Line, this);
+  }
+  _hasDraw(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initDraw(): Line {
+    $.utils.setUint16(0, 30, this);
+    return $.utils.initStructAt(0, Line, this);
+  }
+  get _isDraw(): boolean {
+    return $.utils.getUint16(0, this) === 30;
+  }
+  set draw(value: Line) {
+    $.utils.setUint16(0, 30, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get _isClearDrawings(): boolean {
+    return $.utils.getUint16(0, this) === 31;
+  }
+  set clearDrawings(_: true) {
+    $.utils.setUint16(0, 31, this);
+  }
+  get _isUndoDrawing(): boolean {
+    return $.utils.getUint16(0, this) === 32;
+  }
+  set undoDrawing(_: true) {
+    $.utils.setUint16(0, 32, this);
+  }
+  _adoptLight(value: $.Orphan<Light>): void {
+    $.utils.setUint16(0, 33, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownLight(): $.Orphan<Light> {
+    return $.utils.disown(this.light);
+  }
+  get light(): Light {
+    $.utils.testWhich("light", $.utils.getUint16(0, this), 33, this);
+    return $.utils.getStruct(0, Light, this);
+  }
+  _hasLight(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initLight(): Light {
+    $.utils.setUint16(0, 33, this);
+    return $.utils.initStructAt(0, Light, this);
+  }
+  get _isLight(): boolean {
+    return $.utils.getUint16(0, this) === 33;
+  }
+  set light(value: Light) {
+    $.utils.setUint16(0, 33, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* How the others see this person's pointer from now on.
+*
+*/
+  get pointAs(): Look {
+    $.utils.testWhich("pointAs", $.utils.getUint16(0, this), 34, this);
+    return $.utils.getUint16(8, this) as Look;
+  }
+  get _isPointAs(): boolean {
+    return $.utils.getUint16(0, this) === 34;
+  }
+  set pointAs(value: Look) {
+    $.utils.setUint16(0, 34, this);
+    $.utils.setUint16(8, value, this);
+  }
+  /**
+* Whether the desktop may only be as large as `Fit` says. Only the owner decides this.
+*
+*/
+  get fitEveryone(): boolean {
+    $.utils.testWhich("fitEveryone", $.utils.getUint16(0, this), 35, this);
+    return $.utils.getBit(64, this);
+  }
+  get _isFitEveryone(): boolean {
+    return $.utils.getUint16(0, this) === 35;
+  }
+  set fitEveryone(value: boolean) {
+    $.utils.setUint16(0, 35, this);
+    $.utils.setBit(64, value, this);
+  }
+  get _isManagedDevice(): boolean {
+    return $.utils.getUint16(0, this) === 36;
+  }
+  set managedDevice(_: true) {
+    $.utils.setUint16(0, 36, this);
+  }
+  _adoptSamlForm(value: $.Orphan<$.Data>): void {
+    $.utils.setUint16(0, 37, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSamlForm(): $.Orphan<$.Data> {
+    return $.utils.disown(this.samlForm);
+  }
+  /**
+* Between the two parts of the managed service, after `comesFrom`: what a browser has brought
+* from the organization's SAML provider. The answer is `signInAt`, for that browser.
+*
+*/
+  get samlForm(): $.Data {
+    $.utils.testWhich("samlForm", $.utils.getUint16(0, this), 37, this);
+    return $.utils.getData(0, this);
+  }
+  _hasSamlForm(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSamlForm(length: number): $.Data {
+    $.utils.setUint16(0, 37, this);
+    return $.utils.initData(0, length, this);
+  }
+  get _isSamlForm(): boolean {
+    return $.utils.getUint16(0, this) === 37;
+  }
+  set samlForm(value: $.Data) {
+    $.utils.setUint16(0, 37, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -483,7 +963,62 @@ export const ToClient_Which = {
 * The answer to areYouThere.
 *
 */
-  HERE: 6
+  HERE: 6,
+  /**
+* Everyone who is connected, at the start and whenever that changes.
+*
+*/
+  PEOPLE: 7,
+  /**
+* What was copied in the desktop.
+*
+*/
+  CLIPBOARD: 8,
+  /**
+* Something in the desktop pastes what this person offered.
+*
+*/
+  WANT_CLIPBOARD: 9,
+  /**
+* Something this person tried isn't allowed, and why.
+*
+*/
+  BLOCKED: 10,
+  /**
+* Something that signing in needs. There can be several.
+*
+*/
+  QUESTION: 11,
+  SIGNED_IN: 12,
+  /**
+* What the administrator wants people to read before they sign in, in Markdown. The managed
+* service's page for browsers already has it.
+*
+*/
+  BANNER: 13,
+  /**
+* The answer to `openDesktop` and `startDesktop`, unless refused.
+*
+*/
+  OPENED_DESKTOP: 14,
+  /**
+* The provider's page, for the person's browser. What comes back from there goes into a new
+* `signIn`, over another connection.
+*
+*/
+  SIGN_IN_AT: 15,
+  SHOWN: 16,
+  /**
+* Only for the owner.
+*
+*/
+  FIT: 17,
+  /**
+* Whether other programs may not capture the window. Comes before the first picture, and
+* whenever it changes.
+*
+*/
+  BLOCK_CAPTURE: 18
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -494,11 +1029,24 @@ export class ToClient extends $.Struct {
   static readonly ENDED = ToClient_Which.ENDED;
   static readonly PASSWORD_ANSWER = ToClient_Which.PASSWORD_ANSWER;
   static readonly HERE = ToClient_Which.HERE;
+  static readonly PEOPLE = ToClient_Which.PEOPLE;
+  static readonly CLIPBOARD = ToClient_Which.CLIPBOARD;
+  static readonly WANT_CLIPBOARD = ToClient_Which.WANT_CLIPBOARD;
+  static readonly BLOCKED = ToClient_Which.BLOCKED;
+  static readonly QUESTION = ToClient_Which.QUESTION;
+  static readonly SIGNED_IN = ToClient_Which.SIGNED_IN;
+  static readonly BANNER = ToClient_Which.BANNER;
+  static readonly OPENED_DESKTOP = ToClient_Which.OPENED_DESKTOP;
+  static readonly SIGN_IN_AT = ToClient_Which.SIGN_IN_AT;
+  static readonly SHOWN = ToClient_Which.SHOWN;
+  static readonly FIT = ToClient_Which.FIT;
+  static readonly BLOCK_CAPTURE = ToClient_Which.BLOCK_CAPTURE;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
     size: new $.ObjectSize(8, 1),
   };
+  static _People: $.ListCtor<Person>;
   _adoptWelcome(value: $.Orphan<Welcome>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -643,6 +1191,242 @@ export class ToClient extends $.Struct {
   set here(_: true) {
     $.utils.setUint16(0, 6, this);
   }
+  _adoptPeople(value: $.Orphan<$.List<Person>>): void {
+    $.utils.setUint16(0, 7, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPeople(): $.Orphan<$.List<Person>> {
+    return $.utils.disown(this.people);
+  }
+  /**
+* Everyone who is connected, at the start and whenever that changes.
+*
+*/
+  get people(): $.List<Person> {
+    $.utils.testWhich("people", $.utils.getUint16(0, this), 7, this);
+    return $.utils.getList(0, ToClient._People, this);
+  }
+  _hasPeople(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPeople(length: number): $.List<Person> {
+    $.utils.setUint16(0, 7, this);
+    return $.utils.initList(0, ToClient._People, length, this);
+  }
+  get _isPeople(): boolean {
+    return $.utils.getUint16(0, this) === 7;
+  }
+  set people(value: $.List<Person>) {
+    $.utils.setUint16(0, 7, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* What was copied in the desktop.
+*
+*/
+  get clipboard(): string {
+    $.utils.testWhich("clipboard", $.utils.getUint16(0, this), 8, this);
+    return $.utils.getText(0, this);
+  }
+  get _isClipboard(): boolean {
+    return $.utils.getUint16(0, this) === 8;
+  }
+  set clipboard(value: string) {
+    $.utils.setUint16(0, 8, this);
+    $.utils.setText(0, value, this);
+  }
+  get _isWantClipboard(): boolean {
+    return $.utils.getUint16(0, this) === 9;
+  }
+  set wantClipboard(_: true) {
+    $.utils.setUint16(0, 9, this);
+  }
+  /**
+* Something this person tried isn't allowed, and why.
+*
+*/
+  get blocked(): string {
+    $.utils.testWhich("blocked", $.utils.getUint16(0, this), 10, this);
+    return $.utils.getText(0, this);
+  }
+  get _isBlocked(): boolean {
+    return $.utils.getUint16(0, this) === 10;
+  }
+  set blocked(value: string) {
+    $.utils.setUint16(0, 10, this);
+    $.utils.setText(0, value, this);
+  }
+  _adoptQuestion(value: $.Orphan<Question>): void {
+    $.utils.setUint16(0, 11, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownQuestion(): $.Orphan<Question> {
+    return $.utils.disown(this.question);
+  }
+  /**
+* Something that signing in needs. There can be several.
+*
+*/
+  get question(): Question {
+    $.utils.testWhich("question", $.utils.getUint16(0, this), 11, this);
+    return $.utils.getStruct(0, Question, this);
+  }
+  _hasQuestion(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initQuestion(): Question {
+    $.utils.setUint16(0, 11, this);
+    return $.utils.initStructAt(0, Question, this);
+  }
+  get _isQuestion(): boolean {
+    return $.utils.getUint16(0, this) === 11;
+  }
+  set question(value: Question) {
+    $.utils.setUint16(0, 11, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptSignedIn(value: $.Orphan<SignedIn>): void {
+    $.utils.setUint16(0, 12, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSignedIn(): $.Orphan<SignedIn> {
+    return $.utils.disown(this.signedIn);
+  }
+  get signedIn(): SignedIn {
+    $.utils.testWhich("signedIn", $.utils.getUint16(0, this), 12, this);
+    return $.utils.getStruct(0, SignedIn, this);
+  }
+  _hasSignedIn(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSignedIn(): SignedIn {
+    $.utils.setUint16(0, 12, this);
+    return $.utils.initStructAt(0, SignedIn, this);
+  }
+  get _isSignedIn(): boolean {
+    return $.utils.getUint16(0, this) === 12;
+  }
+  set signedIn(value: SignedIn) {
+    $.utils.setUint16(0, 12, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* What the administrator wants people to read before they sign in, in Markdown. The managed
+* service's page for browsers already has it.
+*
+*/
+  get banner(): string {
+    $.utils.testWhich("banner", $.utils.getUint16(0, this), 13, this);
+    return $.utils.getText(0, this);
+  }
+  get _isBanner(): boolean {
+    return $.utils.getUint16(0, this) === 13;
+  }
+  set banner(value: string) {
+    $.utils.setUint16(0, 13, this);
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The answer to `openDesktop` and `startDesktop`, unless refused.
+*
+*/
+  get openedDesktop(): number {
+    $.utils.testWhich("openedDesktop", $.utils.getUint16(0, this), 14, this);
+    return $.utils.getUint32(4, this);
+  }
+  get _isOpenedDesktop(): boolean {
+    return $.utils.getUint16(0, this) === 14;
+  }
+  set openedDesktop(value: number) {
+    $.utils.setUint16(0, 14, this);
+    $.utils.setUint32(4, value, this);
+  }
+  /**
+* The provider's page, for the person's browser. What comes back from there goes into a new
+* `signIn`, over another connection.
+*
+*/
+  get signInAt(): string {
+    $.utils.testWhich("signInAt", $.utils.getUint16(0, this), 15, this);
+    return $.utils.getText(0, this);
+  }
+  get _isSignInAt(): boolean {
+    return $.utils.getUint16(0, this) === 15;
+  }
+  set signInAt(value: string) {
+    $.utils.setUint16(0, 15, this);
+    $.utils.setText(0, value, this);
+  }
+  _adoptShown(value: $.Orphan<Shown>): void {
+    $.utils.setUint16(0, 16, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownShown(): $.Orphan<Shown> {
+    return $.utils.disown(this.shown);
+  }
+  get shown(): Shown {
+    $.utils.testWhich("shown", $.utils.getUint16(0, this), 16, this);
+    return $.utils.getStruct(0, Shown, this);
+  }
+  _hasShown(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initShown(): Shown {
+    $.utils.setUint16(0, 16, this);
+    return $.utils.initStructAt(0, Shown, this);
+  }
+  get _isShown(): boolean {
+    return $.utils.getUint16(0, this) === 16;
+  }
+  set shown(value: Shown) {
+    $.utils.setUint16(0, 16, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptFit(value: $.Orphan<Fit>): void {
+    $.utils.setUint16(0, 17, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFit(): $.Orphan<Fit> {
+    return $.utils.disown(this.fit);
+  }
+  /**
+* Only for the owner.
+*
+*/
+  get fit(): Fit {
+    $.utils.testWhich("fit", $.utils.getUint16(0, this), 17, this);
+    return $.utils.getStruct(0, Fit, this);
+  }
+  _hasFit(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFit(): Fit {
+    $.utils.setUint16(0, 17, this);
+    return $.utils.initStructAt(0, Fit, this);
+  }
+  get _isFit(): boolean {
+    return $.utils.getUint16(0, this) === 17;
+  }
+  set fit(value: Fit) {
+    $.utils.setUint16(0, 17, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Whether other programs may not capture the window. Comes before the first picture, and
+* whenever it changes.
+*
+*/
+  get blockCapture(): boolean {
+    $.utils.testWhich("blockCapture", $.utils.getUint16(0, this), 18, this);
+    return $.utils.getBit(32, this);
+  }
+  get _isBlockCapture(): boolean {
+    return $.utils.getUint16(0, this) === 18;
+  }
+  set blockCapture(value: boolean) {
+    $.utils.setUint16(0, 18, this);
+    $.utils.setBit(32, value, this);
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
@@ -724,6 +1508,16 @@ export class Hello extends $.Struct {
   }
   set plainPassword(value: string) {
     $.utils.setText(2, value, this);
+  }
+  /**
+* Whether this client can keep other programs from capturing its window. Only its word for it.
+*
+*/
+  get blocksCapture(): boolean {
+    return $.utils.getBit(17, this);
+  }
+  set blocksCapture(value: boolean) {
+    $.utils.setBit(17, value, this);
   }
   toString(): string { return "Hello_" + super.toString(); }
 }
@@ -812,6 +1606,369 @@ export class Welcome extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(2, this));
   }
   toString(): string { return "Welcome_" + super.toString(); }
+}
+export class SignIn extends $.Struct {
+  static readonly _capnp = {
+    displayName: "SignIn",
+    id: "fcae479d90f90597",
+    size: new $.ObjectSize(8, 5),
+  };
+  get version(): number {
+    return $.utils.getUint16(0, this);
+  }
+  set version(value: number) {
+    $.utils.setUint16(0, value, this);
+  }
+  /**
+* On the server. It asks if this is empty.
+*
+*/
+  get account(): string {
+    return $.utils.getText(0, this);
+  }
+  set account(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  _adoptToken(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownToken(): $.Orphan<$.Data> {
+    return $.utils.disown(this.token);
+  }
+  /**
+* From an earlier `signedIn`, instead of an account and questions.
+*
+*/
+  get token(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasToken(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initToken(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set token(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  /**
+* The service's own page, where the organization's provider can send the person's browser after
+* they have signed in there. Someone who gives an account does that only if passwords aren't allowed.
+*
+*/
+  get returnTo(): string {
+    return $.utils.getText(2, this);
+  }
+  set returnTo(value: string) {
+    $.utils.setText(2, value, this);
+  }
+  /**
+* What the provider added to that address after the question mark.
+*
+*/
+  get response(): string {
+    return $.utils.getText(3, this);
+  }
+  set response(value: string) {
+    $.utils.setText(3, value, this);
+  }
+  /**
+* They are who their certificate for this connection says.
+*
+*/
+  get usesCertificate(): boolean {
+    return $.utils.getBit(16, this);
+  }
+  set usesCertificate(value: boolean) {
+    $.utils.setBit(16, value, this);
+  }
+  _adoptTicket(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(4, this));
+  }
+  _disownTicket(): $.Orphan<$.Data> {
+    return $.utils.disown(this.ticket);
+  }
+  /**
+* From Kerberos, for the service `HTTP` on the server.
+*
+*/
+  get ticket(): $.Data {
+    return $.utils.getData(4, this);
+  }
+  _hasTicket(): boolean {
+    return !$.utils.isNull($.utils.getPointer(4, this));
+  }
+  _initTicket(length: number): $.Data {
+    return $.utils.initData(4, length, this);
+  }
+  set ticket(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(4, this));
+  }
+  /**
+* Where Fae's own client waits for the browser, on the person's computer. The page there sends it
+* on after asking them. Zero for browsers.
+*
+*/
+  get clientPort(): number {
+    return $.utils.getUint16(4, this);
+  }
+  set clientPort(value: number) {
+    $.utils.setUint16(4, value, this);
+  }
+  toString(): string { return "SignIn_" + super.toString(); }
+}
+export class Question extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Question",
+    id: "a6b83d2391b12c8d",
+    size: new $.ObjectSize(8, 1),
+  };
+  /**
+* For a person to read. It can have several lines.
+*
+*/
+  get text(): string {
+    return $.utils.getText(0, this);
+  }
+  set text(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* Whether to hide the answer while it is typed.
+*
+*/
+  get isSecret(): boolean {
+    return $.utils.getBit(0, this);
+  }
+  set isSecret(value: boolean) {
+    $.utils.setBit(0, value, this);
+  }
+  toString(): string { return "Question_" + super.toString(); }
+}
+export class SignedIn extends $.Struct {
+  static readonly _capnp = {
+    displayName: "SignedIn",
+    id: "c163ee9be92b6924",
+    size: new $.ObjectSize(0, 2),
+  };
+  static _Desktops: $.ListCtor<Desktop>;
+  _adoptToken(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownToken(): $.Orphan<$.Data> {
+    return $.utils.disown(this.token);
+  }
+  /**
+* For coming back without signing in, for a while.
+*
+*/
+  get token(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasToken(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initToken(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set token(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptDesktops(value: $.Orphan<$.List<Desktop>>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownDesktops(): $.Orphan<$.List<Desktop>> {
+    return $.utils.disown(this.desktops);
+  }
+  /**
+* This person's own.
+*
+*/
+  get desktops(): $.List<Desktop> {
+    return $.utils.getList(1, SignedIn._Desktops, this);
+  }
+  _hasDesktops(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initDesktops(length: number): $.List<Desktop> {
+    return $.utils.initList(1, SignedIn._Desktops, length, this);
+  }
+  set desktops(value: $.List<Desktop>) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "SignedIn_" + super.toString(); }
+}
+export class Desktop extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Desktop",
+    id: "c758540562af97d5",
+    size: new $.ObjectSize(8, 2),
+  };
+  get display(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set display(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* Empty if it has none.
+*
+*/
+  get name(): string {
+    return $.utils.getText(0, this);
+  }
+  set name(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* What it runs, such as `Xfce Session`.
+*
+*/
+  get program(): string {
+    return $.utils.getText(1, this);
+  }
+  set program(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  toString(): string { return "Desktop_" + super.toString(); }
+}
+export class NewDesktop extends $.Struct {
+  static readonly _capnp = {
+    displayName: "NewDesktop",
+    id: "ca4d4a0d10edae57",
+    size: new $.ObjectSize(0, 2),
+  };
+  _adoptSize(value: $.Orphan<Extent>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSize(): $.Orphan<Extent> {
+    return $.utils.disown(this.size);
+  }
+  get size(): Extent {
+    return $.utils.getStruct(0, Extent, this);
+  }
+  _hasSize(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSize(): Extent {
+    return $.utils.initStructAt(0, Extent, this);
+  }
+  set size(value: Extent) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Empty for none.
+*
+*/
+  get name(): string {
+    return $.utils.getText(1, this);
+  }
+  set name(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  toString(): string { return "NewDesktop_" + super.toString(); }
+}
+export const Access = {
+  /**
+* The desktop ignores this person's mouse, keyboard and size.
+*
+*/
+  WATCHING: 0,
+  CONTROL: 1,
+  /**
+* The same, and decides about the others.
+*
+*/
+  OWNER: 2
+} as const;
+export type Access = (typeof Access)[keyof typeof Access];
+export class Person extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Person",
+    id: "a67a7b91f4d77184",
+    size: new $.ObjectSize(16, 2),
+  };
+  /**
+* A connection's own. It is never used again for another.
+*
+*/
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* From the desktop's owner, never from the person.
+*
+*/
+  get name(): string {
+    return $.utils.getText(0, this);
+  }
+  set name(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get access(): Access {
+    return $.utils.getUint16(8, this) as Access;
+  }
+  set access(value: Access) {
+    $.utils.setUint16(8, value, this);
+  }
+  get isYou(): boolean {
+    return $.utils.getBit(80, this);
+  }
+  set isYou(value: boolean) {
+    $.utils.setBit(80, value, this);
+  }
+  get asksForControl(): boolean {
+    return $.utils.getBit(81, this);
+  }
+  set asksForControl(value: boolean) {
+    $.utils.setBit(81, value, this);
+  }
+  _adoptPicture(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownPicture(): $.Orphan<$.Data> {
+    return $.utils.disown(this.picture);
+  }
+  /**
+* Of the person, as a small square JPEG. Empty if there is none.
+*
+*/
+  get picture(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasPicture(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initPicture(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set picture(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "Person_" + super.toString(); }
+}
+export class Change extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Change",
+    id: "8eb3b2e5970caf31",
+    size: new $.ObjectSize(16, 0),
+  };
+  get person(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set person(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  get access(): Access {
+    return $.utils.getUint16(8, this) as Access;
+  }
+  set access(value: Access) {
+    $.utils.setUint16(8, value, this);
+  }
+  toString(): string { return "Change_" + super.toString(); }
 }
 export class Key extends $.Struct {
   static readonly _capnp = {
@@ -1254,5 +2411,324 @@ export class Cursor extends $.Struct {
   }
   toString(): string { return "Cursor_" + super.toString(); }
 }
+/**
+* What the others show, whenever it changes. In this order.
+*
+*/
+export class Shown extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Shown",
+    id: "be305439e5420cd5",
+    size: new $.ObjectSize(0, 5),
+  };
+  static _Lines: $.ListCtor<Line>;
+  static _Pointers: $.ListCtor<Pointer>;
+  _adoptCleared(value: $.Orphan<$.List<bigint>>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCleared(): $.Orphan<$.List<bigint>> {
+    return $.utils.disown(this.cleared);
+  }
+  /**
+* Whose drawings are gone. Zero for everyone's.
+*
+*/
+  get cleared(): $.List<bigint> {
+    return $.utils.getList(0, $.Uint64List, this);
+  }
+  _hasCleared(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCleared(length: number): $.List<bigint> {
+    return $.utils.initList(0, $.Uint64List, length, this);
+  }
+  set cleared(value: $.List<bigint>) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptLines(value: $.Orphan<$.List<Line>>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownLines(): $.Orphan<$.List<Line>> {
+    return $.utils.disown(this.lines);
+  }
+  get lines(): $.List<Line> {
+    return $.utils.getList(1, Shown._Lines, this);
+  }
+  _hasLines(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initLines(length: number): $.List<Line> {
+    return $.utils.initList(1, Shown._Lines, length, this);
+  }
+  set lines(value: $.List<Line>) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  _adoptPointers(value: $.Orphan<$.List<Pointer>>): void {
+    $.utils.adopt(value, $.utils.getPointer(2, this));
+  }
+  _disownPointers(): $.Orphan<$.List<Pointer>> {
+    return $.utils.disown(this.pointers);
+  }
+  get pointers(): $.List<Pointer> {
+    return $.utils.getList(2, Shown._Pointers, this);
+  }
+  _hasPointers(): boolean {
+    return !$.utils.isNull($.utils.getPointer(2, this));
+  }
+  _initPointers(length: number): $.List<Pointer> {
+    return $.utils.initList(2, Shown._Pointers, length, this);
+  }
+  set pointers(value: $.List<Pointer>) {
+    $.utils.copyFrom(value, $.utils.getPointer(2, this));
+  }
+  _adoptUndone(value: $.Orphan<$.List<bigint>>): void {
+    $.utils.adopt(value, $.utils.getPointer(3, this));
+  }
+  _disownUndone(): $.Orphan<$.List<bigint>> {
+    return $.utils.disown(this.undone);
+  }
+  /**
+* Whose last drawing is gone. This counts after `cleared`.
+*
+*/
+  get undone(): $.List<bigint> {
+    return $.utils.getList(3, $.Uint64List, this);
+  }
+  _hasUndone(): boolean {
+    return !$.utils.isNull($.utils.getPointer(3, this));
+  }
+  _initUndone(length: number): $.List<bigint> {
+    return $.utils.initList(3, $.Uint64List, length, this);
+  }
+  set undone(value: $.List<bigint>) {
+    $.utils.copyFrom(value, $.utils.getPointer(3, this));
+  }
+  _adoptLight(value: $.Orphan<Light>): void {
+    $.utils.adopt(value, $.utils.getPointer(4, this));
+  }
+  _disownLight(): $.Orphan<Light> {
+    return $.utils.disown(this.light);
+  }
+  /**
+* Only if it has changed.
+*
+*/
+  get light(): Light {
+    return $.utils.getStruct(4, Light, this);
+  }
+  _hasLight(): boolean {
+    return !$.utils.isNull($.utils.getPointer(4, this));
+  }
+  _initLight(): Light {
+    return $.utils.initStructAt(4, Light, this);
+  }
+  set light(value: Light) {
+    $.utils.copyFrom(value, $.utils.getPointer(4, this));
+  }
+  toString(): string { return "Shown_" + super.toString(); }
+}
+/**
+* The largest desktop that nobody has to shrink. All zero if nobody else is there.
+*
+*/
+export class Fit extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Fit",
+    id: "974c9c782129c433",
+    size: new $.ObjectSize(8, 0),
+  };
+  get width(): number {
+    return $.utils.getUint16(0, this);
+  }
+  set width(value: number) {
+    $.utils.setUint16(0, value, this);
+  }
+  get height(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set height(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  /**
+* When this changes, clients send `resize` again.
+*
+*/
+  get isOn(): boolean {
+    return $.utils.getBit(32, this);
+  }
+  set isOn(value: boolean) {
+    $.utils.setBit(32, value, this);
+  }
+  toString(): string { return "Fit_" + super.toString(); }
+}
+/**
+* Everything but a circle is darker, to show others where to look. There is one at most.
+*
+*/
+export class Light extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Light",
+    id: "a5da98435467657e",
+    size: new $.ObjectSize(16, 1),
+  };
+  /**
+* The desktop fills this in.
+*
+*/
+  get person(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set person(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  _adoptPlace(value: $.Orphan<Point>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPlace(): $.Orphan<Point> {
+    return $.utils.disown(this.place);
+  }
+  get place(): Point {
+    return $.utils.getStruct(0, Point, this);
+  }
+  _hasPlace(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPlace(): Point {
+    return $.utils.initStructAt(0, Point, this);
+  }
+  set place(value: Point) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* In pixels of the desktop. Zero is for no light.
+*
+*/
+  get radius(): number {
+    return $.utils.getUint16(8, this);
+  }
+  set radius(value: number) {
+    $.utils.setUint16(8, value, this);
+  }
+  toString(): string { return "Light_" + super.toString(); }
+}
+export const Tool = {
+  PEN: 0,
+  /**
+* Wide, and what is below shows through.
+* The next three go from the first point to the last. Those between don't count.
+*
+*/
+  MARKER: 1,
+  ARROW: 2,
+  RECTANGLE: 3,
+  OVAL: 4
+} as const;
+export type Tool = (typeof Tool)[keyof typeof Tool];
+export const Look = {
+  /**
+* Only the name, with a corner that points.
+*
+*/
+  NAME: 0,
+  ARROW: 1,
+  DOT: 2
+} as const;
+export type Look = (typeof Look)[keyof typeof Look];
+export class Line extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Line",
+    id: "b9d071034293dc4f",
+    size: new $.ObjectSize(16, 1),
+  };
+  static _Points: $.ListCtor<Point>;
+  get person(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set person(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* Otherwise this continues the person's last one.
+*
+*/
+  get starts(): boolean {
+    return $.utils.getBit(64, this);
+  }
+  set starts(value: boolean) {
+    $.utils.setBit(64, value, this);
+  }
+  _adoptPoints(value: $.Orphan<$.List<Point>>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPoints(): $.Orphan<$.List<Point>> {
+    return $.utils.disown(this.points);
+  }
+  get points(): $.List<Point> {
+    return $.utils.getList(0, Line._Points, this);
+  }
+  _hasPoints(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPoints(length: number): $.List<Point> {
+    return $.utils.initList(0, Line._Points, length, this);
+  }
+  set points(value: $.List<Point>) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Counts where it starts.
+*
+*/
+  get tool(): Tool {
+    return $.utils.getUint16(10, this) as Tool;
+  }
+  set tool(value: Tool) {
+    $.utils.setUint16(10, value, this);
+  }
+  toString(): string { return "Line_" + super.toString(); }
+}
+export class Pointer extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Pointer",
+    id: "9f86c947055b9c96",
+    size: new $.ObjectSize(16, 1),
+  };
+  get person(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set person(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  _adoptPlace(value: $.Orphan<Point>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPlace(): $.Orphan<Point> {
+    return $.utils.disown(this.place);
+  }
+  get place(): Point {
+    return $.utils.getStruct(0, Point, this);
+  }
+  _hasPlace(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPlace(): Point {
+    return $.utils.initStructAt(0, Point, this);
+  }
+  set place(value: Point) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get look(): Look {
+    return $.utils.getUint16(8, this) as Look;
+  }
+  set look(value: Look) {
+    $.utils.setUint16(8, value, this);
+  }
+  toString(): string { return "Pointer_" + super.toString(); }
+}
 ToServer._Characters = $.CompositeList(Character);
+ToClient._People = $.CompositeList(Person);
+SignedIn._Desktops = $.CompositeList(Desktop);
 Picture._Strips = $.CompositeList(Strip);
+Shown._Lines = $.CompositeList(Line);
+Shown._Pointers = $.CompositeList(Pointer);
+Line._Points = $.CompositeList(Point);

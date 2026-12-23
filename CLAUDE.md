@@ -19,6 +19,7 @@ is done, tested and left. Read the current phase there first.
 - `crates/fae-client`: the native client for Linux, macOS and Windows.
 - `crates/fae-web`: the page for browsers, in TypeScript, and what serves it.
 - `crates/fae-cli`: the `fae` command.
+- `crates/fae-kerberos`: Kerberos tickets.
 - `crates/fae-x264` and `crates/fae-nvenc`: encoders on the CPU and on NVIDIA GPUs.
 - `crates/fae-vaapi`: video decoding for Chrome on NVIDIA GPUs.
 
@@ -35,8 +36,8 @@ is done, tested and left. Read the current phase there first.
 - Test what matters, without going overboard.
 
 ## Working rules
-- Commit and push finished work often, to `fae-probe` and never to `main`. No pull requests
-  unless asked.
+- Each phase has its own branch, such as `phase-6`, and one pull request into `main`. Commit
+  and push finished work there often, never to `main`. The owner merges.
 - Commit messages have no `Co-Authored-By` and no session links.
 - Make ordinary decisions, report them, and keep going. Ask before using EC2, and stop
   machines as soon as they aren't needed.

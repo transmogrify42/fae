@@ -1,13 +1,32 @@
 // Talks to the desktop and shows its pictures, apart from the page, so that neither waits
 // for the other.
 
-import type { Input, Proof, ToPage, ToWorker } from "./between.ts";
+import {
+  type Choice,
+  type Input,
+  LOOKS,
+  type Place,
+  type Proof,
+  type Shown,
+  TOOLS,
+  type ToPage,
+  type ToWorker,
+} from "./between.ts";
 import { Connection } from "./connection.ts";
-import { type Cursor, ToClient, type ToServer } from "./messages.ts";
+import {
+  Access,
+  type Cursor,
+  type Look as LookMessage,
+  type Point,
+  type Shown as ShownMessage,
+  ToClient,
+  type ToServer,
+  type Tool as ToolMessage,
+} from "./messages.ts";
 import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
-
-const VERSION = 1;
+import { Service } from "./service.ts";
+import { VERSION } from "./version.ts";
 
 /** How long to wait between two attempts to come back. */
 const PAUSE = 1000;
@@ -25,6 +44,9 @@ type Final = {
 
 let current: Connection | undefined;
 
+/** None if this is a single desktop. */
+let service: Service | undefined;
+
 function tell(message: ToPage): void {
   self.postMessage(message);
 }
@@ -35,10 +57,16 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       ({ reason, why }) => tell({ tells: "ended", reason, isRefused: why === "refused" }),
       (reason: Error) => tell({ tells: "ended", reason: reason.message, isRefused: false }),
     );
-  } else {
+  } else if (isInput(data)) {
     current?.send((message) => write(data, message));
+  } else {
+    service?.hear(data);
   }
 };
+
+function isInput(data: Choice | Input): data is Input {
+  return !["answer", "open", "begin"].includes(data.does);
+}
 
 function write(input: Input, message: ToServer): void {
   switch (input.does) {
@@ -73,25 +101,75 @@ function write(input: Input, message: ToServer): void {
       const size = message._initResize();
       size.width = input.width;
       size.height = input.height;
+      break;
     }
+    case "allow": {
+      const change = message._initSetAccess();
+      change.person = input.person;
+      change.access = input.control ? Access.CONTROL : Access.WATCHING;
+      break;
+    }
+    case "remove":
+      message.remove = input.person;
+      break;
+    case "ask for control":
+      message.askForControl = true;
+      break;
+    case "clear drawings":
+      message.clearDrawings = true;
+      break;
+    case "undo drawing":
+      message.undoDrawing = true;
+      break;
+    case "light": {
+      const light = message._initLight();
+      const place = light._initPlace();
+      place.x = input.place.x;
+      place.y = input.place.y;
+      light.radius = input.radius;
+      break;
+    }
+    case "fit everyone":
+      message.fitEveryone = input.isOn;
+      break;
+    case "point as":
+      message.pointAs = LOOKS.indexOf(input.look) as LookMessage;
+      break;
+    case "draw": {
+      const line = message._initDraw();
+      line.starts = input.starts;
+      line.tool = TOOLS.indexOf(input.tool) as ToolMessage;
+      const points = line._initPoints(input.points.length);
+      input.points.forEach(({ x, y }, i) => {
+        const point = points.get(i);
+        point.x = x;
+        point.y = y;
+      });
+      break;
+    }
+    case "paste":
+      message.paste = input.text;
   }
 }
 
 /** Returns why it ended. */
-async function run({ canvas, address, proofs, comesBack }: Start): Promise<Final> {
+async function run(start: Start): Promise<Final> {
+  const { canvas, address, signIn, showsCertificate, comesBack } = start;
+  let { proofs } = start;
   const painter = createPainter(canvas);
+  service = signIn && new Service(signIn, tell);
   let wasConnected = false;
   while (true) {
-    const end = await connect(address, proofs[0]!, painter, (token) => {
+    const end = await connect(address, showsCertificate, proofs[0], painter, (token) => {
       proofs = [token];
       wasConnected = true;
     });
     if (end.why === "lost") {
       if (!wasConnected) {
-        return { why: "final", reason: "Can't reach the desktop. It has probably ended." };
+        return { why: "final", reason: "Can't connect. The desktop may be closed, or the server may be offline." };
       }
       if (!comesBack) {
-        const reason = "The connection has ended. Load this page again to connect again.";
+        const reason = "Connection lost. Reload the page to reconnect.";
         return { why: "final", reason };
       }
       tell({ tells: "lost" });
@@ -107,7 +185,9 @@ async function run({ canvas, address, proofs, comesBack }: Start): Promise<Final
 /** Uses one connection until it ends. */
 async function connect(
   address: string,
-  proof: Proof,
+  showsCertificate: boolean,
+  /** None for the managed service. */
+  proof: Proof | undefined,
   painter: Painter,
   onToken: (token: Uint8Array) => void,
 ): Promise<End> {
@@ -115,7 +195,25 @@ async function connect(
   let size = "";
   let hasColor: boolean | undefined;
 
+  function sayHello(): void {
+    connection.send((message) => {
+      const hello = message._initHello();
+      hello.version = VERSION;
+      if (typeof proof === "string") {
+        hello.plainPassword = proof;
+      } else if (proof) {
+        hello._initSecret(proof.length).copyBuffer(proof);
+      }
+    });
+  }
+
   async function handle(message: ToClient): Promise<End | undefined> {
+    if (service?.handle(message)) {
+      if (message.which() === ToClient.OPENED_DESKTOP) {
+        sayHello();
+      }
+      return undefined;
+    }
     switch (message.which()) {
       case ToClient.WELCOME: {
         const { title, token } = message.welcome;
@@ -146,6 +244,35 @@ async function connect(
       case ToClient.CURSOR:
         tell(await readCursor(message.cursor));
         break;
+      case ToClient.PEOPLE:
+        tell({
+          tells: "people",
+          people: message.people.map(({ number, name, access, isYou, asksForControl, picture }) => ({
+            number,
+            name,
+            access:
+              access === Access.OWNER ? "owner" : access === Access.CONTROL ? "control" : "watching",
+            isYou,
+            asksForControl,
+            // The message itself is gone after this.
+            picture: picture.toUint8Array().slice(),
+          })),
+        });
+        break;
+      case ToClient.FIT: {
+        const { width, height, isOn } = message.fit;
+        tell({ tells: "fit", fit: { width, height, isOn } });
+        break;
+      }
+      case ToClient.SHOWN:
+        tell({ tells: "shown", shown: readShown(message.shown) });
+        break;
+      case ToClient.CLIPBOARD:
+        tell({ tells: "copied", text: message.clipboard });
+        break;
+      case ToClient.BLOCKED:
+        tell({ tells: "blocked", reason: message.blocked });
+        break;
       case ToClient.REFUSED:
         return { why: "refused", reason: message.refused };
       case ToClient.ENDED:
@@ -161,16 +288,8 @@ async function connect(
   let last = Promise.resolve();
   const connection = new Connection(
     address,
-    () =>
-      connection.send((message) => {
-        const hello = message._initHello();
-        hello.version = VERSION;
-        if (typeof proof === "string") {
-          hello.plainPassword = proof;
-        } else {
-          hello._initSecret(proof.length).copyBuffer(proof);
-        }
-      }),
+    showsCertificate,
+    () => (service ? service.begin((write) => connection.send(write)) : sayHello()),
     (message) => {
       last = last
         .then(() => handle(message))
@@ -187,6 +306,34 @@ async function connect(
   connection.close();
   pictures.close();
   return end;
+}
+
+function readShown(shown: ShownMessage): Shown {
+  const { cleared, undone, lines, pointers } = shown;
+  const place = ({ x, y }: Point): Place => ({ x, y });
+  return {
+    cleared: cleared.map((person) => person),
+    undone: undone.map((person) => person),
+    // Something from a newer version is like the first.
+    lines: lines.map(({ person, starts, tool, points }) => ({
+      person,
+      starts,
+      tool: TOOLS[tool] ?? "pen",
+      points: points.map(place),
+    })),
+    pointers: pointers.map((pointer) => ({
+      person: pointer.person,
+      place: place(pointer.place),
+      look: LOOKS[pointer.look] ?? "name",
+    })),
+    light: shown._hasLight()
+      ? {
+          person: shown.light.person,
+          place: place(shown.light.place),
+          radius: shown.light.radius,
+        }
+      : undefined,
+  };
 }
 
 async function readCursor(cursor: Cursor): Promise<ToPage> {

@@ -1,0 +1,70 @@
+// What policies can be about.
+namespace Fae {
+  entity Group;
+
+  // Someone with an account on the desktop's computer, by its name.
+  entity Person in [Group];
+
+  // Someone who came with a link or a password, by the name that everyone sees. The desktop's
+  // owner chose it, so it doesn't prove who they are.
+  entity Guest;
+
+  entity Desktop {
+    owner: Person,
+    display: Long,
+    name?: String,
+  };
+
+  // The computer that the desktops run on, by its name for itself.
+  entity Computer;
+
+  type Connection = {
+    // "owner", "control" or "watching", as the desktop's owner decided.
+    role: String,
+    // Where they connect from. None for SSH and the desktop's own computer. Only the first half
+    // of an IPv6 address counts, and the rest is zero.
+    address?: ipaddr,
+    // Whether a certificate from a device manager, or the provider where they signed in, says that
+    // their computer is managed. /etc/fae/devices.toml sets this up. Only the managed service
+    // knows it, so it is false for everyone else.
+    managedDevice: Bool,
+  };
+
+  // Drawing is only for the other people. Apps in the desktop never see it.
+  //
+  // Without "captureScreen", their client keeps other programs from capturing its window. Clients
+  // that can't, such as browsers, can't connect then. This stops what people do by mistake, but not
+  // someone with a changed client or a camera.
+  action "join", "control", "draw", "captureScreen" appliesTo {
+    principal: [Person, Guest],
+    resource: Desktop,
+    context: Connection,
+  };
+
+  // Starting a desktop with the managed service.
+  action "start" appliesTo {
+    principal: Person,
+    resource: Computer,
+    context: {
+      address?: ipaddr,
+      managedDevice: Bool,
+      // How many there are already. Only those that the managed service has started count.
+      desktopsOnComputer: Long,
+      ownDesktops: Long,
+    },
+  };
+
+  action "clipboardCopyOut", "clipboardPasteIn" appliesTo {
+    principal: [Person, Guest],
+    resource: Desktop,
+    context: {
+      role: String,
+      address?: ipaddr,
+      managedDevice: Bool,
+      // Only "text" so far.
+      contentType: String,
+      // Zero when someone has only said that they copied something.
+      sizeBytes: Long,
+    },
+  };
+}

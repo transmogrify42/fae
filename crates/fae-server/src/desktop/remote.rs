@@ -1,0 +1,232 @@
+//! Accepts connections from the network, whatever is behind them.
+
+use super::certificates::{Certificates, hash};
+use super::network::{self, OfPeople, Port};
+use super::strangers::{Origin, Place, Places};
+use super::web_transport::{self, HTTP3};
+use fae_protocol::link::Fingerprint;
+use fae_web::Asked;
+use quinn::crypto::rustls::HandshakeData;
+use quinn::{Endpoint, Incoming};
+use rustls::pki_types::CertificateDer;
+use std::borrow::Cow;
+use std::error::Error;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::timeout;
+use tokio_rustls::TlsAcceptor;
+use tokio_util::task::TaskTracker;
+
+/// How long someone has to say something after connecting.
+pub const PATIENCE: Duration = Duration::from_secs(10);
+
+/// How long someone gets to receive the last messages.
+pub const FAREWELL: Duration = Duration::from_secs(1);
+
+/// Someone who has connected.
+pub struct Stranger {
+    pub origin: Origin,
+    /// The certificate whose key they have, and those that should vouch for it. Nobody has
+    /// checked those. Empty if they have none.
+    pub certificates: Vec<CertificateDer<'static>>,
+}
+
+/// What people connect to.
+pub trait Host: Clone + Send + Sync + 'static {
+    /// The page that browsers get.
+    fn page(&self, person: &Stranger) -> Cow<'static, str>;
+
+    /// Serves someone who has to prove that they may connect. Until then they take one of the
+    /// places for strangers. If they never do, this returns it, to keep until the connection has
+    /// ended.
+    fn serve(
+        &self,
+        from: &mut (impl AsyncRead + Unpin + Send),
+        to: &mut (impl AsyncWrite + Unpin + Send),
+        person: Stranger,
+        place: Place,
+    ) -> impl Future<Output = Option<Place>> + Send;
+
+    /// Where to send the browser that has brought this form from a SAML provider. None if this
+    /// has no provider.
+    fn receive_form(
+        &self,
+        _form: &[u8],
+        _person: &Stranger,
+    ) -> impl Future<Output = Option<String>> + Send {
+        std::future::ready(None)
+    }
+}
+
+/// The port that is open to the network.
+pub struct Remote<H> {
+    quic: Endpoint,
+    tcp: TcpListener,
+    tls: TlsAcceptor,
+    certificates: Arc<Certificates>,
+    host: H,
+}
+
+impl<H: Host> Remote<H> {
+    pub fn listen(
+        port: Port,
+        certificates: Arc<Certificates>,
+        of_people: Option<OfPeople>,
+        host: H,
+    ) -> Result<Self, Box<dyn Error>> {
+        port.tcp.set_nonblocking(true)?;
+        Ok(Self {
+            quic: network::quic(port.udp, &certificates, of_people.clone())?,
+            tcp: TcpListener::from_std(port.tcp)?,
+            tls: network::https(&certificates, of_people)?,
+            certificates,
+            host,
+        })
+    }
+
+    /// Lets people in from now on. The result waits until all connections have ended.
+    pub fn accept(self) -> impl Future<Output = ()> {
+        let Self {
+            quic,
+            tcp,
+            tls,
+            certificates,
+            host,
+        } = self;
+        tokio::spawn(certificates.clone().renew());
+        let places = Places::default();
+        let over_tcp = TaskTracker::new();
+        tokio::spawn(accept_quic(quic.clone(), host.clone(), places.clone()));
+        tokio::spawn(accept_https(
+            tcp,
+            tls,
+            certificates,
+            host,
+            places,
+            over_tcp.clone(),
+        ));
+        async move {
+            over_tcp.close();
+            tokio::join!(quic.wait_idle(), over_tcp.wait());
+        }
+    }
+}
+
+async fn accept_quic(endpoint: Endpoint, host: impl Host, places: Places) {
+    while let Some(incoming) = endpoint.accept().await {
+        // It is easy to send a packet with someone else's address on it.
+        let origin = incoming.remote_address().ip().into();
+        if places.are_scarce(origin) && !incoming.remote_address_validated() {
+            let _ = incoming.retry();
+            continue;
+        }
+        match places.take(origin) {
+            Some(place) => {
+                tokio::spawn(serve_quic(incoming, origin, host.clone(), place));
+            }
+            None => incoming.refuse(),
+        }
+    }
+}
+
+async fn accept_https(
+    listener: TcpListener,
+    tls: TlsAcceptor,
+    certificates: Arc<Certificates>,
+    host: impl Host,
+    places: Places,
+    running: TaskTracker,
+) {
+    loop {
+        match listener.accept().await {
+            Ok((stream, address)) => {
+                let origin = address.ip().into();
+                // Closes the connection if there is no place.
+                if let Some(place) = places.take(origin) {
+                    let (tls, host) = (tls.clone(), host.clone());
+                    let hash = certificates.short_lived().map(|made| hash(&made));
+                    running.spawn(serve_https(stream, tls, hash, origin, host, place));
+                }
+            }
+            Err(reason) => {
+                log!("Can't accept a connection: {reason}");
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        }
+    }
+}
+
+async fn serve_quic(incoming: Incoming, origin: Origin, host: impl Host, place: Place) {
+    let connect = async {
+        let connection = incoming.await.ok()?;
+        let about = connection.handshake_data()?.downcast::<HandshakeData>();
+        if about.ok()?.protocol.as_deref() == Some(HTTP3) {
+            let (session, to, from) = web_transport::accept(&connection).await.ok()?;
+            return Some((connection, Some(session), from, to));
+        }
+        let (to, from) = connection.accept_bi().await.ok()?;
+        Some((connection, None, from, to))
+    };
+    let Ok(Some((connection, session, mut from, mut to))) = timeout(PATIENCE, connect).await else {
+        return;
+    };
+    let chain = connection.peer_identity();
+    let chain = chain.and_then(|chain| chain.downcast::<Vec<CertificateDer>>().ok());
+    let person = Stranger {
+        origin,
+        certificates: chain.map_or(Vec::new(), |chain| *chain),
+    };
+    let _place = host.serve(&mut from, &mut to, person, place).await;
+    // Closing it at once would lose what is still on the way.
+    if to.finish().is_ok() {
+        let _ = timeout(FAREWELL, to.stopped()).await;
+    }
+    if session.is_some() {
+        // A browser can have all of it without having given it to the page yet.
+        let _ = timeout(FAREWELL, connection.closed()).await;
+    }
+    connection.close(0_u32.into(), &[]);
+}
+
+async fn serve_https<H: Host>(
+    stream: TcpStream,
+    tls: TlsAcceptor,
+    certificate: Option<Fingerprint>,
+    origin: Origin,
+    host: H,
+    place: Place,
+) {
+    let connect = async {
+        // Otherwise the end of a message can wait for the client to confirm its start.
+        stream.set_nodelay(true).ok()?;
+        // What Linux usually does hardly moves anything where data often gets lost. This only
+        // works if the system has it and lets everyone use it.
+        let _ = rustix::net::sockopt::set_tcp_congestion(&stream, "bbr");
+        let stream = tls.accept(stream).await.ok()?;
+        let chain = stream.get_ref().1.peer_certificates();
+        let person = Stranger {
+            origin,
+            certificates: chain.map_or(Vec::new(), <[_]>::to_vec),
+        };
+        let asked = fae_web::answer(stream, &host.page(&person), certificate.as_ref()).await;
+        match asked.ok()?? {
+            Asked::Socket(socket) => Some((socket, person)),
+            Asked::Form(form) => {
+                let address = host.receive_form(&form.text, &person).await;
+                let _ = form.answer(address.as_deref()).await;
+                None
+            }
+        }
+    };
+    let Ok(Some((socket, person))) = timeout(PATIENCE, connect).await else {
+        return;
+    };
+    let (stream, passing) = socket.open();
+    let serving = async {
+        let (mut from, mut to) = tokio::io::split(stream);
+        host.serve(&mut from, &mut to, person, place).await
+    };
+    let _place = tokio::join!(serving, passing);
+}

@@ -1,15 +1,27 @@
 //! Everyone who is connected to a desktop, and what each of them may be sent next.
 
+mod fitting;
+mod people;
+mod showing;
+
 use super::Size;
+use super::audit::Audit;
+use super::client::Client;
+use super::keys::Grant;
+use super::policies::Policies;
 use super::rate::Rate;
 use super::timing::Timing;
 use calloop::ping::Ping;
-use fae_protocol::{Picture, ToClient};
+use fae_protocol::link::Secret;
+use fae_protocol::{Fit, Look, Picture, Point, ToClient};
+use fitting::Window;
+use people::Member;
+use showing::Drawings;
 use std::cell::LazyCell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
-use tokio::sync::mpsc;
+use std::time::{Duration, Instant};
+use tokio::sync::{Notify, mpsc};
 
 /// How many messages may wait for a connection. One that falls further behind is stuck.
 const WAITING: usize = 256;
@@ -33,7 +45,11 @@ const GOOD: f64 = 0.75;
 #[derive(Clone)]
 pub struct Viewers {
     list: Arc<Mutex<List>>,
+    policies: Arc<Policies>,
+    audit: Arc<Audit>,
     wake: Ping,
+    /// Someone shows the others something new.
+    shows: Arc<Notify>,
 }
 
 struct List {
@@ -45,10 +61,22 @@ struct List {
     viewers: Vec<Viewer>,
     /// The current cursor, for people who join later.
     cursor: Option<Arc<[u8]>>,
+    /// The number of whoever typed or clicked last. Zero for nobody.
+    typist: u64,
+    drawings: Drawings,
+    /// How large the desktop may be, once the owner wants it to suit everyone.
+    most: Option<Window>,
+    /// Of the owner. Empty if there is none.
+    portrait: Vec<u8>,
 }
+
+/// Someone gets a whole picture at most this often because they ask. Whole ones are large, and the
+/// others get them too.
+const WHOLE_PAUSE: Duration = Duration::from_secs(1);
 
 struct Viewer {
     id: u64,
+    member: Member,
     group: Group,
     messages: mpsc::Sender<Arc<[u8]>>,
     /// Pictures on their way, oldest first.
@@ -59,10 +87,23 @@ struct Viewer {
     is_next: bool,
     /// Has missed a picture, so the next one must be whole.
     needs_whole: bool,
+    /// When they last asked for one, and whether they have again since.
+    asked_whole: Option<Instant>,
+    asks_again: bool,
     /// Gets only `Picture::data`.
     wants_less: bool,
+    /// The same from the next whole one that they have asked for.
+    wants_less_next: bool,
     /// The most that this person allows, in kilobits per second. Zero for no limit.
     limit: u32,
+    /// Where they point, until the others know it.
+    moved_to: Option<Point>,
+    /// How the others see their pointer.
+    look: Look,
+    /// How large theirs is, for a desktop.
+    window: Option<Window>,
+    /// What this owner was told last.
+    knows_fit: Fit,
 }
 
 struct Sent {
@@ -104,6 +145,23 @@ impl Viewer {
 }
 
 impl List {
+    fn find(&self, id: u64) -> Option<&Viewer> {
+        self.viewers.iter().find(|viewer| viewer.id == id)
+    }
+
+    fn find_mut(&mut self, id: u64) -> Option<&mut Viewer> {
+        self.viewers.iter_mut().find(|viewer| viewer.id == id)
+    }
+
+    /// Removes those who are stuck, for whom this returns false.
+    fn keep(&mut self, is_fine: impl FnMut(&mut Viewer) -> bool) {
+        let before = self.viewers.len();
+        self.viewers.retain_mut(is_fine);
+        if self.viewers.len() < before {
+            self.announce();
+        }
+    }
+
     /// The rate of the best connection in the main group.
     fn best(&self) -> Option<f64> {
         let main = self.viewers.iter().filter(|v| v.group == Group::Main);
@@ -140,25 +198,42 @@ pub struct Joined {
 impl Drop for Joined {
     fn drop(&mut self) {
         let mut list = self.viewers.list();
-        for viewer in list.viewers.extract_if(.., |viewer| viewer.id == self.id) {
+        let left = list.viewers.extract_if(.., |viewer| viewer.id == self.id);
+        // They can also have been removed before.
+        if let Some(viewer) = left.last() {
             let rate = viewer.rate.kilobits_per_second / 1000;
             log!("Sending and confirming: {}", viewer.arriving);
             log!("The connection carried up to {rate} Mbit/s");
+            self.viewers.has_left(&viewer.member);
+            list.announce();
         }
+        list.drawings.clear(0, self.id);
+        self.viewers.shows.notify_one();
     }
 }
 
 impl Viewers {
     /// `wake` is used when someone may be able to take a picture again.
-    pub fn new(size: Size, wake: Ping) -> Self {
+    pub fn new(size: Size, wake: Ping, policies: Policies, audit: Audit) -> Self {
         let list = Arc::new(Mutex::new(List {
             size,
-            next: 0,
+            // Zero is nobody.
+            next: 1,
             number: 0,
             viewers: Vec::new(),
             cursor: None,
+            typist: 0,
+            drawings: Drawings::default(),
+            most: None,
+            portrait: Vec::new(),
         }));
-        Self { list, wake }
+        Self {
+            list,
+            policies: policies.into(),
+            audit: audit.into(),
+            wake,
+            shows: Arc::default(),
+        }
     }
 
     pub fn size(&self) -> Size {
@@ -178,16 +253,28 @@ impl Viewers {
     }
 
     /// Adds someone, and returns the messages to send them.
-    pub fn join(&self) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
+    pub fn join(
+        &self,
+        who: Grant,
+        client: Client,
+        token: Option<Secret>,
+    ) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (messages, to_send) = mpsc::channel(WAITING);
         let mut list = self.list();
         let id = list.next;
         list.next += 1;
+        let mut member = Member::new(who, client, token);
+        member.may_capture = self.may_capture(&member);
+        // Before anything that can be captured.
+        let block = ToClient::BlockCapture(!member.may_capture);
+        let _ = messages.try_send(block.to_bytes().into());
         if let Some(cursor) = &list.cursor {
             let _ = messages.try_send(Arc::clone(cursor));
         }
+        self.has_joined(&member);
         list.viewers.push(Viewer {
             id,
+            member,
             group: Group::Main,
             messages,
             on_the_way: VecDeque::new(),
@@ -195,10 +282,23 @@ impl Viewers {
             arriving: Timing::default(),
             is_next: false,
             needs_whole: true,
+            asked_whole: None,
+            asks_again: false,
             wants_less: false,
+            wants_less_next: false,
             limit: 0,
+            moved_to: None,
+            look: Look::default(),
+            window: None,
+            knows_fit: Fit::default(),
         });
+        if let (Some(shown), Some(viewer)) = (list.shown(), list.find(id)) {
+            viewer.tell(&shown);
+        }
         drop(list);
+        if !self.apply_policies() {
+            self.list().announce();
+        }
         self.wake();
         let viewers = self.clone();
         (Joined { id, viewers }, to_send)
@@ -280,7 +380,7 @@ impl Viewers {
         let now = Instant::now();
         let mut list = self.list();
         let too_slow = list.best().map_or(0.0, |best| best * SLOW);
-        list.viewers.retain_mut(|viewer| {
+        list.keep(|viewer| {
             if viewer.group != group {
                 return true;
             }
@@ -313,15 +413,14 @@ impl Viewers {
 
     pub fn send_cursor(&self, message: Arc<[u8]>) {
         let mut list = self.list();
-        list.viewers
-            .retain(|viewer| viewer.messages.try_send(Arc::clone(&message)).is_ok());
+        list.keep(|viewer| viewer.messages.try_send(Arc::clone(&message)).is_ok());
         list.cursor = Some(message);
     }
 
     /// Notes that a viewer has this picture and all before it.
     pub fn received(&self, id: u64, number: u64) {
         let mut list = self.list();
-        let Some(viewer) = list.viewers.iter_mut().find(|v| v.id == id) else {
+        let Some(viewer) = list.find_mut(id) else {
             return;
         };
         let now = Instant::now();
@@ -336,37 +435,58 @@ impl Viewers {
 
     pub fn start_over(&self, id: u64) {
         let mut list = self.list();
-        if let Some(viewer) = list.viewers.iter_mut().find(|v| v.id == id) {
-            viewer.needs_whole = true;
+        let Some(viewer) = list.find_mut(id).filter(|viewer| !viewer.asks_again) else {
+            return;
+        };
+        let wait = viewer
+            .asked_whole
+            .and_then(|asked| WHOLE_PAUSE.checked_sub(asked.elapsed()));
+        if let Some(wait) = wait {
+            viewer.asks_again = true;
+            let viewers = self.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(wait).await;
+                viewers.start_over_now(id);
+            });
+            return;
         }
         drop(list);
+        self.start_over_now(id);
+    }
+
+    fn start_over_now(&self, id: u64) {
+        if let Some(viewer) = self.list().find_mut(id) {
+            viewer.asked_whole = Some(Instant::now());
+            viewer.asks_again = false;
+            viewer.wants_less = viewer.wants_less_next;
+            viewer.needs_whole = true;
+        }
         self.wake();
     }
 
     pub fn want_less_data(&self, id: u64, less: bool) {
         let mut list = self.list();
-        let viewer = list.viewers.iter_mut().find(|v| v.id == id);
-        let Some(viewer) = viewer.filter(|viewer| viewer.wants_less != less) else {
+        let viewer = list.find_mut(id);
+        let Some(viewer) = viewer.filter(|viewer| viewer.wants_less_next != less) else {
             return;
         };
-        viewer.wants_less = less;
-        // It has to forget, or get, everything else.
-        viewer.needs_whole = true;
+        viewer.wants_less_next = less;
         drop(list);
-        self.wake();
+        // It has to forget, or get, everything else.
+        self.start_over(id);
     }
 
     /// Shows someone that the connection still works. If too much is waiting already, that will
     /// show it.
     pub fn answer(&self, id: u64) {
-        if let Some(viewer) = self.list().viewers.iter().find(|v| v.id == id) {
+        if let Some(viewer) = self.list().find(id) {
             let _ = viewer.messages.try_send(ToClient::Here.to_bytes().into());
         }
     }
 
     pub fn limit(&self, id: u64, kilobits_per_second: u32) {
         let mut list = self.list();
-        if let Some(viewer) = list.viewers.iter_mut().find(|v| v.id == id) {
+        if let Some(viewer) = list.find_mut(id) {
             viewer.limit = kilobits_per_second;
         }
     }
@@ -383,6 +503,15 @@ impl Viewers {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    /// Without what everyone gets first: whether to block capturing, and the list of people.
+    fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
+        let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
+        for _ in 0..2 {
+            messages.try_recv().unwrap();
+        }
+        (joined, messages)
+    }
 
     fn send(viewers: &Viewers, number: u64, whole: bool) {
         viewers.choose(Group::Main).unwrap();
@@ -404,8 +533,14 @@ mod tests {
     }
 
     fn nobody() -> Viewers {
+        nobody_with(Policies::standard())
+    }
+
+    pub(super) fn nobody_with(policies: Policies) -> Viewers {
         let size = "640x480".parse().unwrap();
-        Viewers::new(size, calloop::ping::make_ping().unwrap().0)
+        let wake = calloop::ping::make_ping().unwrap().0;
+        let audit = Audit::in_file("/dev/null".into(), None, "jdf");
+        Viewers::new(size, wake, policies, audit)
     }
 
     fn message() -> Arc<[u8]> {
@@ -416,7 +551,7 @@ mod tests {
     fn someone_new_gets_a_whole_picture_first() {
         let viewers = nobody();
         assert_eq!(viewers.whole_needed(Group::Main), None);
-        let (_joined, mut sent) = viewers.join();
+        let (_joined, mut sent) = join(&viewers);
         assert_eq!(viewers.whole_needed(Group::Main), Some(true));
         send(&viewers, 1, false);
         assert!(sent.try_recv().is_err());
@@ -428,8 +563,8 @@ mod tests {
     #[test]
     fn a_slow_viewer_holds_up_nobody_and_catches_up() {
         let viewers = nobody();
-        let (slow, _slow_messages) = viewers.join();
-        let (fast, _fast_messages) = viewers.join();
+        let (slow, _slow_messages) = join(&viewers);
+        let (fast, _fast_messages) = join(&viewers);
         send(&viewers, 1, true);
         viewers.received(fast.id, 1);
         std::thread::sleep(Duration::from_millis(70));
@@ -444,11 +579,13 @@ mod tests {
     #[test]
     fn a_much_worse_connection_gets_its_own_video_until_it_is_better() {
         let viewers = nobody();
-        let (slow, mut to_slow) = viewers.join();
-        let (fast, mut to_fast) = viewers.join();
+        let (slow, mut to_slow) = join(&viewers);
+        let (fast, mut to_fast) = join(&viewers);
+        // The new list of people.
+        let _ = to_slow.try_recv();
         let set_rate = |id, rate| {
             let mut list = viewers.list();
-            let viewer = list.viewers.iter_mut().find(|v| v.id == id).unwrap();
+            let viewer = list.find_mut(id).unwrap();
             viewer.rate.kilobits_per_second = rate;
         };
         set_rate(fast.id, 50_000);
@@ -486,12 +623,12 @@ mod tests {
     #[test]
     fn limits_hold_and_only_for_who_wants_them() {
         let viewers = nobody();
-        let (limited, _messages) = viewers.join();
+        let (limited, _messages) = join(&viewers);
         viewers.limit(limited.id, 2_000);
         let rate = |group| viewers.choose(group).unwrap().kilobits_per_second;
         assert!(!viewers.have_slow());
         assert_eq!(rate(Group::Main), 2_000);
-        let (other, _other_messages) = viewers.join();
+        let (other, _other_messages) = join(&viewers);
         assert!(viewers.have_slow());
         assert_eq!((rate(Group::Slow), rate(Group::Main)), (2_000, 5_000));
         drop(other);
@@ -499,13 +636,15 @@ mod tests {
         assert_eq!(rate(Group::Main), 2_000);
     }
 
-    #[test]
-    fn someone_can_have_less_data_than_others() {
+    #[tokio::test]
+    async fn someone_can_have_less_data_than_others() {
         let viewers = nobody();
-        let (less, mut to_less) = viewers.join();
+        let (less, mut to_less) = join(&viewers);
         viewers.want_less_data(less.id, true);
         assert!(viewers.choose(Group::Main).unwrap().only_data);
-        let (_all, mut to_all) = viewers.join();
+        let (_all, mut to_all) = join(&viewers);
+        // The new list of people.
+        let _ = to_less.try_recv();
         assert!(!viewers.choose(Group::Main).unwrap().only_data);
         send(&viewers, 1, true);
         assert!(to_less.try_recv().unwrap().len() < 500);
@@ -517,18 +656,22 @@ mod tests {
         assert!(to_less.try_recv().is_err() && to_all.try_recv().is_ok());
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
 
+        // Asking all the time doesn't make the video worse for the others.
         viewers.want_less_data(less.id, false);
+        assert_eq!(viewers.whole_needed(Group::Main), Some(false));
+        tokio::time::sleep(WHOLE_PAUSE).await;
+        viewers.received(less.id, 2);
         assert_eq!(viewers.whole_needed(Group::Main), Some(true));
     }
 
     #[test]
     fn leaving_and_getting_stuck_both_remove_someone() {
         let viewers = nobody();
-        let (joined, _messages) = viewers.join();
+        let (joined, _messages) = join(&viewers);
         drop(joined);
         assert_eq!(viewers.whole_needed(Group::Main), None);
 
-        let (_stuck, _messages) = viewers.join();
+        let (_stuck, _messages) = join(&viewers);
         for _ in 0..=WAITING {
             viewers.send_cursor(message());
         }
