@@ -1,0 +1,17 @@
+# Code from other projects
+
+Fae's own code is under Apache-2.0. The repository also carries code from these projects,
+each under its own license:
+
+| Project | Where | License |
+| --- | --- | --- |
+| x264 | `crates/fae-x264/x264` | GPL-2.0-or-later |
+| libva | `crates/fae-vaapi/libva` | MIT |
+| nvidia-vaapi-driver | `crates/fae-vaapi/nvidia-vaapi-driver` | MIT |
+| EGL, KHR, DRM and FFmpeg's NVIDIA headers | `crates/fae-vaapi/headers` | Apache-2.0 and MIT |
+| NVIDIA's encoder interface | `crates/fae-nvenc/src/sys` | MIT |
+
+The `fae` program contains x264, so the program as a whole is distributed under the GPL,
+version 3 or later. Apache-2.0 doesn't fit version 2.
+
+The licenses of Rust packages are checked with `cargo deny check licenses`.

@@ -1,8 +1,7 @@
 //! Wire protocol shared by the Fae server and clients. `schema/messages.capnp` describes
 //! the messages, and this turns them into ordinary Rust values.
 //!
-//! This crate is licensed under Apache-2.0, unlike the rest of the workspace, so
-//! that anyone can build a compatible client. Do not add GPL or LGPL code or
+//! Anyone can build a compatible client with this crate, so don't add GPL or LGPL code or
 //! dependencies to it.
 
 pub mod color;

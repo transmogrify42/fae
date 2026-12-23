@@ -5,7 +5,7 @@ all-features = true
 
 [licenses]
 # Permissive licenses only, for every crate. Anything else needs an explicit
-# exception below, so GPL or LGPL code cannot slip into fae-protocol unnoticed.
+# exception below, so GPL or LGPL code cannot slip in unnoticed.
 allow = [
     "Apache-2.0",
     "BSD-2-Clause",
@@ -16,13 +16,8 @@ allow = [
     "Zlib",
 ]
 exceptions = [
-    { crate = "fae-server", allow = ["GPL-3.0-or-later"] },
-    { crate = "fae-client", allow = ["GPL-3.0-or-later"] },
-    { crate = "fae-nvenc", allow = ["GPL-3.0-or-later"] },
-    { crate = "fae-vaapi", allow = ["GPL-3.0-or-later"] },
-    { crate = "fae-x264", allow = ["GPL-3.0-or-later"] },
-    { crate = "fae-web", allow = ["GPL-3.0-or-later"] },
-    { crate = "fae-cli", allow = ["GPL-3.0-or-later"] },
+    # Contains x264. See THIRD-PARTY.md.
+    { crate = "fae-x264", allow = ["GPL-2.0-or-later"] },
 ]
 unused-allowed-license = "allow"
 

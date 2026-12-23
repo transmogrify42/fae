@@ -14,7 +14,7 @@ up.
 The first commit should contain:
 - `README.md`: what Fae is, its goals, and that it's at an early stage and not
   usable yet
-- `LICENSE`: the full GPL-3.0 text
+- `LICENSE`: the full Apache 2.0 text
 - `docs/PLAN.md`: this plan
 - A Cargo workspace with `fae-server`, `fae-client`, `fae-protocol` and
   `fae-cli` as minimal crates that compile. `fae-cli` builds the `fae` command.
@@ -31,8 +31,8 @@ writing any features.
   `fae-protocol`, `fae-cli`.
 - Repo: github.com/transmogrify42/fae
 - Language: Rust.
-- License: GPL-3.0-or-later, except `fae-protocol`, which is Apache 2.0 so
-  anyone can build a compatible client.
+- License: Apache 2.0. The `fae` program contains x264, so as a whole it is distributed
+  under GPL-3.0-or-later. `THIRD-PARTY.md` lists the code from other projects.
 - Written from scratch. Selkies can inspire the design, but don't copy its code.
 - Real virtual desktops, not just screen streaming.
 - A native client is required, not only a browser. Browsers keep some keys for
@@ -572,7 +572,7 @@ SSH tunnel:
   Find out how to handle this on each host OS.
 - Linux binaries must run on RHEL 8 (glibc 2.28). Check that current Chrome
   still supports RHEL 8 too.
-- Licenses: dependencies must be compatible with GPL-3.0-or-later. Flag
+- Licenses: dependencies must be permissive, except x264. Flag GPL, LGPL,
   "GPL 2.0 only" and proprietary code. Never ship an FFmpeg build made with
   `--enable-nonfree`. Keep GPL and LGPL code out of `fae-protocol`. Run
   `cargo deny` in CI.

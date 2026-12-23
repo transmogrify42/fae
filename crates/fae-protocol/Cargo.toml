@@ -3,7 +3,7 @@ name = "fae-protocol"
 description = "Wire protocol for the Fae virtual desktop system"
 version.workspace = true
 edition.workspace = true
-license = "Apache-2.0"
+license.workspace = true
 repository.workspace = true
 
 [dependencies]

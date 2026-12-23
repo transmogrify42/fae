@@ -174,6 +174,4 @@ docker run --rm -v "$PWD:/src:ro" rockylinux/rockylinux:8 /src/scripts/test-rock
 
 ## License
 
-Fae is licensed under [GPL-3.0-or-later](LICENSE), except for `fae-protocol`,
-which is licensed under [Apache-2.0](crates/fae-protocol/LICENSE) so that anyone
-can build a compatible client.
+Fae is licensed under [Apache-2.0](LICENSE).

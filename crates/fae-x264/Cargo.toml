@@ -3,7 +3,8 @@ name = "fae-x264"
 description = "Encodes the Fae virtual desktop system's video on the CPU with x264"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+# The second one is for x264 itself.
+license = "Apache-2.0 AND GPL-2.0-or-later"
 repository.workspace = true
 links = "x264"
 

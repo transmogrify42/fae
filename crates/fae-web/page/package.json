@@ -3,7 +3,7 @@
   "description": "Browser client for the Fae virtual desktop system",
   "private": true,
   "type": "module",
-  "license": "GPL-3.0-or-later",
+  "license": "Apache-2.0",
   "scripts": {
     "schema": "cd src && capnp compile -o- --src-prefix=../../../fae-protocol/schema ../../../fae-protocol/schema/messages.capnp | capnpc-ts",
     "test": "node --test test/*.test.ts",
