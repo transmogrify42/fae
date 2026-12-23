@@ -64,6 +64,8 @@ Your own desktop, as easy as vncserver:
 - `fae start host:32` does the same on another computer. It uses the managed service
   there if one answers, and SSH otherwise, and prints which. `ssh://host` always uses
   SSH. `connect`, `list` and `stop` take the same names.
+- `fae host` and `fae host:32` connect, as `ssh host` does. `fae connect` is the long
+  form, for a computer whose name is also a Fae command.
 - Fae switches to SSH only when no service answers. If the service refuses the person,
   or its certificate is wrong, Fae stops and shows the error.
 - `fae stop` ends a desktop that Fae created. For one it only shares, it ends the
