@@ -11,5 +11,11 @@ cargo run --release -- --screenshot desktop.png --seconds 20 -- dbus-run-session
 It needs Xwayland and the development files for Wayland, xkbcommon, GBM, libdrm and
 udev. It refuses to draw in software unless given `--allow-software`.
 
+To check that Chrome really uses the GPU in it, with its sandbox on:
+
+```sh
+cargo run --release -- -- dbus-run-session ./check-chrome.py
+```
+
 There is no input, streaming or sign-in yet, and any local user can connect to the
 display, so don't run it on a shared machine.
