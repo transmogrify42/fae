@@ -12,6 +12,7 @@ mod accounts;
 mod certificates;
 mod front;
 mod kept;
+mod kerberos;
 mod limits;
 mod login;
 mod openid;
@@ -34,12 +35,27 @@ const STATE: &str = "/run/fae/private";
 
 const AUDIT: &str = "/var/log/fae/audit.jsonl";
 
-/// Whether people can use the password of their account. Each other way to sign in can turn that
-/// off.
-fn allows_passwords(
-    provider: Option<&openid::Settings>,
-    certificates: Option<&certificates::Settings>,
-) -> bool {
-    provider.is_none_or(|provider| provider.passwords)
-        && certificates.is_none_or(|certificates| certificates.passwords)
+/// How people can sign in, apart from passwords.
+#[derive(Default)]
+struct Ways {
+    provider: Option<openid::Settings>,
+    certificates: Option<certificates::Settings>,
+    kerberos: Option<kerberos::Settings>,
+}
+
+impl Ways {
+    fn load() -> Result<Self, String> {
+        Ok(Self {
+            provider: openid::Settings::load()?,
+            certificates: certificates::Settings::load()?,
+            kerberos: kerberos::Settings::load()?,
+        })
+    }
+
+    /// Whether people can use the password of their account. Each other way can turn that off.
+    fn has_passwords(&self) -> bool {
+        self.provider.as_ref().is_none_or(|way| way.passwords)
+            && self.certificates.as_ref().is_none_or(|way| way.passwords)
+            && self.kerberos.as_ref().is_none_or(|way| way.passwords)
+    }
 }

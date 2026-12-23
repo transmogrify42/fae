@@ -37,7 +37,7 @@ pub const STILL_DOWN: Duration = Duration::from_millis(200);
 const LARGEST: usize = 64 << 20;
 
 /// The same from strangers. Some providers answer a sign-in with a few kilobytes.
-const LARGEST_FIRST: usize = 16 << 10;
+const LARGEST_FIRST: usize = 64 << 10;
 
 /// A message from a client.
 #[derive(Debug, Clone, PartialEq)]
@@ -118,6 +118,8 @@ pub enum ToServer<'a> {
         /// What came back from the provider.
         response: &'a str,
         uses_certificate: bool,
+        /// From Kerberos.
+        ticket: &'a [u8],
     },
     /// To `ToClient::Question`.
     Answer(&'a str),
@@ -454,6 +456,7 @@ impl Received {
                     return_to: sign_in.get_return_to()?.to_str()?,
                     response: sign_in.get_response()?.to_str()?,
                     uses_certificate: sign_in.get_uses_certificate(),
+                    ticket: sign_in.get_ticket()?,
                 }
             }
             Which::Answer(text) => ToServer::Answer(text?.to_str()?),
@@ -628,8 +631,9 @@ impl ToServer<'_> {
                 token,
                 return_to,
                 response,
+                ticket,
                 ..
-            } => account.len() + token.len() + return_to.len() + response.len(),
+            } => account.len() + token.len() + return_to.len() + response.len() + ticket.len(),
             Self::StartDesktop { name, .. } => name.len(),
             Self::Characters(characters) => characters.len() * size_of::<Character>() + 8,
             _ => 0,
@@ -706,6 +710,7 @@ impl ToServer<'_> {
                 return_to,
                 response,
                 uses_certificate,
+                ticket,
             } => {
                 let mut sign_in = message.init_sign_in();
                 sign_in.set_version(version);
@@ -714,6 +719,7 @@ impl ToServer<'_> {
                 sign_in.set_return_to(return_to);
                 sign_in.set_response(response);
                 sign_in.set_uses_certificate(uses_certificate);
+                sign_in.set_ticket(ticket);
             }
             Self::Answer(text) => message.set_answer(text),
             Self::OpenDesktop(display) => message.set_open_desktop(display),
@@ -923,6 +929,7 @@ mod tests {
                 return_to: "http://localhost:4000/",
                 response: "code=1&state=2",
                 uses_certificate: true,
+                ticket: &[5; 9000],
             },
             ToServer::Answer("a password"),
             ToServer::OpenDesktop(32),

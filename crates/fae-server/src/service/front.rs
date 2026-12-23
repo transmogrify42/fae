@@ -1,13 +1,13 @@
 //! The part that the network can reach. It encrypts, and passes everything on to where people
 //! sign in.
 
-use super::{SOCKET, allows_passwords, certificates, openid};
+use super::{SOCKET, Ways, certificates};
 use crate::desktop::certificates::{Certificates, Files};
 use crate::desktop::network;
 use crate::desktop::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
 use crate::desktop::strangers::{Guesses, Place};
 use fae_protocol::{ToClient, ToServer, VERSION, receive, receive_first, send};
-use fae_web::{Certificate, Ways};
+use fae_web::Certificate;
 use std::borrow::Cow;
 use std::io;
 use std::io::Read;
@@ -90,16 +90,19 @@ struct Front {
 impl Host for Front {
     fn page(&self, person: &Stranger) -> Cow<'static, str> {
         // The part that signs people in has it in its log if these are wrong.
-        let provider = openid::Settings::load().ok().flatten();
-        let certificates = certificates::Settings::load().ok().flatten();
-        let ways = Ways {
-            provider: provider.as_ref().map(|provider| provider.name.as_str()),
-            certificate: match &certificates {
+        let here = Ways::load().unwrap_or_default();
+        let ways = fae_web::Ways {
+            provider: here
+                .provider
+                .as_ref()
+                .map(|provider| provider.name.as_str()),
+            certificate: match &here.certificates {
                 Some(_) if person.certificates.is_empty() => Certificate::Missing,
                 Some(_) => Certificate::Here,
                 None => Certificate::NotUsed,
             },
-            has_passwords: allows_passwords(provider.as_ref(), certificates.as_ref()),
+            has_kerberos: here.kerberos.is_some(),
+            has_passwords: here.has_passwords(),
         };
         fae_web::service_page(banner().as_deref(), &ways).into()
     }

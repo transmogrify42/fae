@@ -196,6 +196,7 @@ fae connect fae://zoe@server/work   # opens one of several
 | `/etc/fae/policy.cedar` | Who may do what, and how many desktops can run |
 | `/etc/fae/openid.toml` | Signing in with your organization's provider. See below |
 | `/etc/fae/certificates.toml` | Signing in with a certificate or a smart card. See below |
+| `/etc/fae/kerberos.toml` | Signing in with a Kerberos ticket. See below |
 | `/etc/pam.d/fae` | How people sign in with their password, and who may at all |
 | `/var/log/fae/audit.jsonl` | The audit log, which only root can read and change |
 
@@ -279,6 +280,33 @@ fae connect --smart-card fae://server
 
 Smart cards need [OpenSC](https://github.com/OpenSC/OpenSC), or the PKCS #11 library of the card's
 maker: `--smart-card=/usr/lib/library.so`.
+
+### Kerberos
+
+People who have signed in to Active Directory, FreeIPA or another Kerberos realm don't have to type
+anything. Write `/etc/fae/kerberos.toml`:
+
+```toml
+realm = "EXAMPLE.COM"
+
+# The rest is optional.
+keytab = "/etc/fae/fae.keytab"              # usually /etc/krb5.keytab
+passwords = false
+
+[[accounts]]                                # without any, zoe@EXAMPLE.COM gets the account zoe
+person = "zoe@EXAMPLE.COM"
+account = "ec2-user"
+```
+
+The computer needs a key for the service `HTTP/` and its full name. People have to use that name in
+the address:
+
+```sh
+fae connect --kerberos fae://server.example.com
+```
+
+Browsers only send tickets to computers that their settings allow. In Chrome that is the policy
+`AuthServerAllowlist`, and in Firefox it is `network.negotiate-auth.trusted-uris`.
 
 ### Removing people
 

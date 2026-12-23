@@ -121,6 +121,7 @@ struct SignIn {
   # there. Someone who gives an account does that only if passwords aren't allowed.
   response @4 :Text;           # What the provider added to that address after the question mark.
   usesCertificate @5 :Bool;    # They are who their certificate for this connection says.
+  ticket @6 :Data;             # From Kerberos, for the service `HTTP` on the server.
 }
 
 struct Question {

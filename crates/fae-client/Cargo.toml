@@ -8,9 +8,11 @@ publish = false
 repository.workspace = true
 
 [dependencies]
+fae-kerberos.workspace = true
 fae-protocol.workspace = true
 fae-web.workspace = true
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+cryptoki = "0.12"
 keyring = "4.2"
 openh264 = "0.9"
 pollster = "0.4"
@@ -23,7 +25,6 @@ tokio-rustls.workspace = true
 url = "2.5"
 wgpu = "31"
 winit = "0.30"
-cryptoki = "0.12"
 x509-parser = { version = "0.18", default-features = false }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]

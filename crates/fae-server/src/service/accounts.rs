@@ -22,6 +22,12 @@ pub struct Rule {
     account: String,
 }
 
+impl Rule {
+    pub fn has_group(&self) -> bool {
+        self.group.is_some()
+    }
+}
+
 /// Reads settings that the administrator has written. None if there are none.
 pub fn load<T: DeserializeOwned>(
     file: &Path,

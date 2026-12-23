@@ -1327,7 +1327,7 @@ export class SignIn extends $.Struct {
   static readonly _capnp = {
     displayName: "SignIn",
     id: "fcae479d90f90597",
-    size: new $.ObjectSize(8, 4),
+    size: new $.ObjectSize(8, 5),
   };
   get version(): number {
     return $.utils.getUint16(0, this);
@@ -1397,6 +1397,28 @@ export class SignIn extends $.Struct {
   }
   set usesCertificate(value: boolean) {
     $.utils.setBit(16, value, this);
+  }
+  _adoptTicket(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(4, this));
+  }
+  _disownTicket(): $.Orphan<$.Data> {
+    return $.utils.disown(this.ticket);
+  }
+  /**
+* From Kerberos, for the service `HTTP` on the server.
+*
+*/
+  get ticket(): $.Data {
+    return $.utils.getData(4, this);
+  }
+  _hasTicket(): boolean {
+    return !$.utils.isNull($.utils.getPointer(4, this));
+  }
+  _initTicket(length: number): $.Data {
+    return $.utils.initData(4, length, this);
+  }
+  set ticket(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(4, this));
   }
   toString(): string { return "SignIn_" + super.toString(); }
 }

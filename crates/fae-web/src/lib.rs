@@ -10,8 +10,8 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::timeout;
 
-/// The largest request that gets an answer.
-const LARGEST: usize = 16 << 10;
+/// The largest request that gets an answer. Kerberos tickets can be long.
+const LARGEST: usize = 64 << 10;
 
 const MOST_HEADERS: usize = 64;
 
@@ -46,6 +46,9 @@ pub fn service_page(banner: Option<&str>, ways: &Ways) -> String {
         Certificate::Missing => " data-certificate=\"missing\"",
         Certificate::Here => " data-certificate=\"here\"",
     };
+    if ways.has_kerberos {
+        html += " data-kerberos";
+    }
     if !ways.has_passwords {
         html += " data-no-passwords";
     }
@@ -57,6 +60,7 @@ pub struct Ways<'a> {
     /// The name of the organization's provider, if there is one.
     pub provider: Option<&'a str>,
     pub certificate: Certificate,
+    pub has_kerberos: bool,
     pub has_passwords: bool,
 }
 
@@ -81,15 +85,24 @@ fn render(markdown: &str) -> String {
     html
 }
 
-/// The type of a file and what is in it.
-fn file<'a>(
-    path: &str,
-    page: &'a str,
-    certificate: Option<&'a Fingerprint>,
-) -> Option<(&'static str, &'a [u8])> {
+/// What a request gets.
+struct Answer<'a> {
+    /// It can have headers after it.
+    status: &'static str,
+    kind: &'static str,
+    body: &'a [u8],
+}
+
+const NOT_FOUND: Answer = Answer {
+    status: "404 Not Found",
+    kind: "text/plain",
+    body: b"Not found\n",
+};
+
+fn file<'a>(path: &str, page: &'a str, certificate: Option<&'a Fingerprint>) -> Option<Answer<'a>> {
     // What follows the question mark is for the page itself.
     let path = path.split('?').next()?;
-    Some(match path {
+    let (kind, body): (_, &[u8]) = match path {
         "/" => ("text/html", page.as_bytes()),
         "/page.css" => ("text/css", include_bytes!("../built/page.css")),
         "/page.js" => ("text/javascript", include_bytes!("../built/page.js")),
@@ -98,8 +111,39 @@ fn file<'a>(
         "/bold.woff2" => ("font/woff2", include_bytes!("../fonts/bold.woff2")),
         "/certificate" => ("application/octet-stream", certificate?),
         _ => return None,
+    };
+    Some(Answer {
+        status: "200 OK",
+        kind,
+        body,
     })
 }
+
+/// A page can't ask the browser for a Kerberos ticket, but a server can. This gives it back to
+/// the page, which signs in with it. Pages from elsewhere can't read the answer.
+fn ticket<'a>(headers: &[httparse::Header<'a>]) -> Answer<'a> {
+    let mut found = headers.iter();
+    let header = found.find(|header| header.name.eq_ignore_ascii_case("authorization"));
+    let ticket = header.and_then(|header| {
+        let (kind, ticket) = header.value.split_at_checked(NEGOTIATE.len())?;
+        kind.eq_ignore_ascii_case(NEGOTIATE)
+            .then(|| ticket.trim_ascii())
+    });
+    match ticket {
+        Some(ticket) => Answer {
+            status: "200 OK",
+            kind: "text/plain",
+            body: ticket,
+        },
+        None => Answer {
+            status: "401 Unauthorized\r\nWWW-Authenticate: Negotiate",
+            kind: "text/plain",
+            body: b"No ticket\n",
+        },
+    }
+}
+
+const NEGOTIATE: &[u8] = b"negotiate ";
 
 /// Where a browser finds the page over HTTP, on this computer only. Browsers allow what the page
 /// needs there without a certificate.
@@ -130,7 +174,7 @@ pub async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
             .any(|header| header.name.eq_ignore_ascii_case("upgrade"));
         if wants_socket && is_from_elsewhere(request.headers) {
             // Browsers use someone's certificate no matter which page asks.
-            send(&mut stream, None).await?;
+            send(&mut stream, NOT_FOUND).await?;
             return Ok(None);
         }
         if wants_socket {
@@ -143,8 +187,11 @@ pub async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
         let found = request
             .path
             .filter(|_| request.method == Some("GET"))
-            .and_then(|path| file(path, page, certificate));
-        send(&mut stream, found).await?;
+            .and_then(|path| match path {
+                "/ticket" => Some(ticket(request.headers)),
+                path => file(path, page, certificate),
+            });
+        send(&mut stream, found.unwrap_or(NOT_FOUND)).await?;
         received.drain(..length);
         // A new connection takes several round trips, so it is worth waiting for the next one.
         let more = timeout(PAUSE, receive_request(&mut stream, &mut received)).await;
@@ -154,14 +201,8 @@ pub async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
     Ok(None)
 }
 
-async fn send(
-    stream: &mut (impl AsyncWrite + Unpin),
-    file: Option<(&str, &[u8])>,
-) -> io::Result<()> {
-    let (status, (kind, body)) = match file {
-        Some(file) => ("200 OK", file),
-        None => ("404 Not Found", ("text/plain", &b"Not found\n"[..])),
-    };
+async fn send(stream: &mut (impl AsyncWrite + Unpin), answer: Answer<'_>) -> io::Result<()> {
+    let Answer { status, kind, body } = answer;
     let head = format!(
         "HTTP/1.1 {status}\r\n\
          Content-Type: {kind}; charset=utf-8\r\n\
@@ -252,17 +293,20 @@ mod tests {
             &Ways {
                 provider: Some("\"><b>"),
                 certificate: Certificate::Here,
+                has_kerberos: true,
                 has_passwords: false,
             },
         );
         assert!(page.contains(
-            "data-provider=\"&quot;&gt;&lt;b&gt;\" data-certificate=\"here\" data-no-passwords"
+            "data-provider=\"&quot;&gt;&lt;b&gt;\" data-certificate=\"here\" \
+             data-kerberos data-no-passwords"
         ));
         assert!(page.contains("<article><h1>Notice</h1>\n<p>Be <em>kind</em> &lt;script&gt;x()"));
         assert!(!page.contains("<b>") && !page.contains(BANNER));
         let plain = Ways {
             provider: None,
             certificate: Certificate::NotUsed,
+            has_kerberos: false,
             has_passwords: true,
         };
         assert!(!service_page(None, &plain).contains("<article>"));
@@ -272,6 +316,18 @@ mod tests {
     async fn a_connection_can_get_several_files() {
         let request = "GET /page.css?x=1 HTTP/1.1\r\n\r\nGET /page.js HTTP/1.1\r\n\r\n";
         assert_eq!(ask(request).await.matches("HTTP/1.1 200 OK\r\n").count(), 2);
+    }
+
+    #[tokio::test]
+    async fn pages_get_the_ticket_of_the_browser() {
+        let asks = async |header: &str| ask(&format!("GET /ticket HTTP/1.1\r\n{header}\r\n")).await;
+        let without = asks("").await;
+        assert!(
+            without.starts_with("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Negotiate\r\n")
+        );
+        assert_eq!(asks("Authorization: Basic abc=\r\n").await, without);
+        let with = asks("Authorization: Negotiate YIIabc=\r\n").await;
+        assert!(with.starts_with("HTTP/1.1 200 OK\r\n") && with.ends_with("\r\n\r\nYIIabc="));
     }
 
     #[tokio::test]

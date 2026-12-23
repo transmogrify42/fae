@@ -31,6 +31,13 @@ const MODULES: &[&str] = if cfg!(target_os = "macos") {
     &["p11-kit-proxy.so", "opensc-pkcs11.so"]
 };
 
+/// What someone signs in with instead of a password.
+pub enum Proof {
+    Certificate(Identity),
+    /// A ticket, if they have signed in to Kerberos on this computer.
+    Kerberos,
+}
+
 /// The certificates that someone could use. The server says which authorities it trusts.
 #[derive(Debug)]
 pub struct Identity(Vec<Arc<CertifiedKey>>);

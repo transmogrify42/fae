@@ -5,7 +5,7 @@
 //!
 //! viewer SOCKET-OR-ADDRESS < commands
 
-use fae_client::identity::Identity;
+use fae_client::identity::{Identity, Proof};
 use fae_client::local::Local;
 use fae_client::network::Network;
 use fae_client::service;
@@ -16,7 +16,6 @@ use fae_protocol::names::Address;
 use fae_protocol::{Access, Person, ToServer};
 use std::io::BufRead;
 use std::os::unix::net::UnixStream;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -129,17 +128,19 @@ fn main() {
         } else {
             None
         };
-        let identity = identity.map(|identity| {
-            identity.map(Arc::new).unwrap_or_else(|reason| {
+        let proof = match identity.transpose() {
+            Ok(Some(identity)) => Some(Proof::Certificate(identity)),
+            Ok(None) => std::env::var("KERBEROS").ok().map(|_| Proof::Kerberos),
+            Err(reason) => {
                 println!("refused: {reason}");
                 std::process::exit(1);
-            })
-        });
+            }
+        };
         let sign_in = service::sign_in(
             place,
             account.as_deref(),
             desktop.as_ref(),
-            identity,
+            proof,
             &mut answers,
         );
         let service = runtime.block_on(sign_in).unwrap_or_else(|reason| {

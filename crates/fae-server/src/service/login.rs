@@ -4,7 +4,7 @@ use super::accounts::Identity;
 use super::kept::{Kept, make_secret};
 use super::pam::Pam;
 use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people};
-use super::{allows_passwords, certificates, openid};
+use super::{Ways, openid};
 use crate::desktop::account::{Account, Person};
 use crate::desktop::audit::Audit;
 use crate::desktop::policies::{Action, Policies, Subject, Verdict};
@@ -74,12 +74,12 @@ pub fn login(arguments: &[&str]) -> Result<(), String> {
     fs::set_permissions(SOCKET, Permissions::from_mode(0o660)).map_err(problem(SOCKET))?;
     let fae = std::env::current_exe().map_err(problem("the fae command"))?;
     // Better now than when someone wants to sign in.
-    let checked = certificates::Settings::load()
-        .and_then(|settings| settings.map_or(Ok(()), |settings| settings.check_files()));
-    for problem in [openid::Settings::load().map(|_| ()), checked] {
-        if let Err(reason) = problem {
-            log!("{reason}");
-        }
+    let checked = Ways::load().and_then(|ways| {
+        ways.certificates
+            .map_or(Ok(()), |settings| settings.check_files())
+    });
+    if let Err(reason) = checked {
+        log!("{reason}");
     }
     log!("People can sign in");
     for stream in listener.incoming() {
@@ -239,22 +239,23 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         return_to,
         response,
         uses_certificate,
+        ticket,
         ..
     })) = next.to_server()
     else {
         return Err("The client didn't sign in".into());
     };
-    let provider = openid::Settings::load().map_err(broken)?;
-    let certificates = certificates::Settings::load().map_err(broken)?;
-    let has_passwords = allows_passwords(provider.as_ref(), certificates.as_ref());
+    let ways = Ways::load().map_err(broken)?;
+    let has_passwords = ways.has_passwords();
+    let has_proof = uses_certificate
+        || [token, ticket].iter().any(|proof| !proof.is_empty())
+        || !response.is_empty();
     let started = Kept::new(Path::new(STATE).join("sign-ins"), SIGNING_IN)?;
-    if let Some(provider) = &provider
+    if let Some(provider) = &ways.provider
         && !return_to.is_empty()
         // Someone who gives a name wants to use its password.
         && (account.is_empty() || !has_passwords)
-        && token.is_empty()
-        && response.is_empty()
-        && !uses_certificate
+        && !has_proof
     {
         let (page, state, sign_in) = provider.start(return_to).map_err(broken)?;
         started.keep(state.secret().as_bytes(), &sign_in)?;
@@ -263,8 +264,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     }
 
     let mut account = account.to_owned();
-    let uses_password = token.is_empty() && response.is_empty() && !uses_certificate;
-    if uses_password && account.is_empty() {
+    if !has_proof && account.is_empty() {
         let answer = line.borrow_mut().ask("Username: ", false);
         account = answer.ok_or("They left")?;
     }
@@ -272,15 +272,23 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     let proof = if !token.is_empty() {
         Ok(Proof::Token(token))
     } else if !response.is_empty() {
-        come_back(provider.as_ref(), &started, response).map(Proof::Identity)
+        come_back(ways.provider.as_ref(), &started, response).map(Proof::Identity)
     } else if uses_certificate {
-        let certificates = certificates.ok_or("This computer doesn't use certificates")?;
+        let certificates = ways
+            .certificates
+            .ok_or("This computer doesn't use certificates")?;
         let identity = certificates.identify(&chain).map_err(broken)?;
         identity.map(Proof::Identity)
+    } else if !ticket.is_empty() {
+        let kerberos = ways.kerberos.ok_or("This computer doesn't use Kerberos")?;
+        kerberos.identify(ticket).map(Proof::Identity)
     } else if !has_passwords {
-        let provider = provider.map(|provider| provider.name);
-        let certificate = certificates.map(|_| "your certificate".into());
-        let instead: Vec<_> = provider.into_iter().chain(certificate).collect();
+        let instead: [Option<String>; 3] = [
+            ways.provider.map(|provider| provider.name),
+            ways.certificates.map(|_| "your certificate".into()),
+            ways.kerberos.map(|_| "a Kerberos ticket".into()),
+        ];
+        let instead: Vec<_> = instead.into_iter().flatten().collect();
         let instead = instead.join(" or ");
         Err(format!(
             "Passwords don't work here. Sign in with {instead}."

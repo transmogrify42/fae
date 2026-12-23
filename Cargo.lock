@@ -1662,6 +1662,7 @@ dependencies = [
  "arboard",
  "aws-lc-rs",
  "cryptoki",
+ "fae-kerberos",
  "fae-protocol",
  "fae-web",
  "fae-x264",
@@ -1683,6 +1684,13 @@ dependencies = [
  "x11-dl",
  "x11rb",
  "x509-parser",
+]
+
+[[package]]
+name = "fae-kerberos"
+version = "0.0.0"
+dependencies = [
+ "libloading 0.9.1",
 ]
 
 [[package]]
@@ -1716,6 +1724,7 @@ dependencies = [
  "base64 0.22.1",
  "calloop 0.14.5",
  "cedar-policy",
+ "fae-kerberos",
  "fae-nvenc",
  "fae-protocol",
  "fae-vaapi",

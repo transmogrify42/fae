@@ -23,7 +23,14 @@ export class Service {
   /** Starts on a new connection. */
   begin(send: Send): void {
     this.#send = send;
-    const { account, token, returnTo = "", response = "", usesCertificate = false } = this.#signIn;
+    const {
+      account,
+      token,
+      returnTo = "",
+      response = "",
+      usesCertificate = false,
+      ticket = new Uint8Array(),
+    } = this.#signIn;
     send((message) => {
       const signIn = message._initSignIn();
       signIn.version = VERSION;
@@ -32,6 +39,7 @@ export class Service {
       signIn.returnTo = returnTo;
       signIn.response = response;
       signIn.usesCertificate = usesCertificate;
+      signIn._initTicket(ticket.length).copyBuffer(ticket);
     });
   }
 

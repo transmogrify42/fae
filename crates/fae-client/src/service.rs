@@ -1,7 +1,7 @@
 //! Signs in to the managed service on another computer, and reaches a desktop through it.
 
 use crate::browser::{self, Browser};
-use crate::identity::Identity;
+use crate::identity::Proof;
 use crate::network::{Connected, From, To, connect};
 use crate::session::Route;
 use fae_protocol::link::{Fingerprint, Place};
@@ -43,14 +43,19 @@ pub struct Service {
 
 /// Signs in and opens a desktop. Without a name or number that is the only one, or a new one if
 /// there is none. Without an account the server asks for one, or for the organization's own
-/// sign-in. With an identity, that says who they are.
+/// sign-in. With a proof, that says who they are.
 pub async fn sign_in(
     place: Place,
     account: Option<&str>,
     desktop: Option<&Which>,
-    identity: Option<Arc<Identity>>,
+    proof: Option<Proof>,
     terminal: &mut impl Terminal,
 ) -> Result<Service, String> {
+    let (identity, uses_kerberos) = match proof {
+        Some(Proof::Certificate(identity)) => (Some(Arc::new(identity)), false),
+        Some(Proof::Kerberos) => (None, true),
+        None => (None, false),
+    };
     let known = Known::new(&place)?;
     let expected = known.certificate()?;
     let connected = connect(&place, expected, identity.as_ref())
@@ -92,6 +97,12 @@ pub async fn sign_in(
     let mut line = Line { from, to };
     let mut endpoint = endpoint;
     let browser = Browser::new().await?;
+    let ticket = if uses_kerberos {
+        fae_kerberos::ticket_for(&place.computer)
+            .map_err(|reason| format!("There is no Kerberos ticket: {reason}. Try kinit first"))?
+    } else {
+        Vec::new()
+    };
     line.send(&ToServer::SignIn {
         version: VERSION,
         account: account.unwrap_or(""),
@@ -99,6 +110,7 @@ pub async fn sign_in(
         return_to: &browser.address,
         response: "",
         uses_certificate: identity.is_some(),
+        ticket: &ticket,
     })
     .await?;
     let (token, desktops) = loop {
@@ -129,6 +141,7 @@ pub async fn sign_in(
                     return_to: "",
                     response: &response,
                     uses_certificate: false,
+                    ticket: &[],
                 })
                 .await?;
             }
@@ -247,6 +260,7 @@ impl Route for Service {
             return_to: "",
             response: "",
             uses_certificate: false,
+            ticket: &[],
         })
         .await?;
         line.open(&ToServer::OpenDesktop(self.display)).await?;

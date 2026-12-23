@@ -260,9 +260,21 @@ function showBanner(isShown: boolean): void {
 /** So that a wrong password doesn't mean writing this again. */
 let lastAccount = "";
 
+/** Only a server can ask the browser for a Kerberos ticket. Fae's gives it back. */
+async function askTicket(): Promise<Uint8Array> {
+  const answer = await fetch("/ticket", { cache: "no-store" });
+  if (!answer.ok) {
+    throw new Error(
+      "Your browser has no Kerberos ticket for this computer, or isn't set up to use it. Ask " +
+        "your administrator.",
+    );
+  }
+  return Uint8Array.from(atob(await answer.text()), (letter) => letter.charCodeAt(0));
+}
+
 function askAccount(): void {
   Account.forget();
-  const { provider, certificate, noPasswords } = document.documentElement.dataset;
+  const { provider, certificate, kerberos, noPasswords } = document.documentElement.dataset;
   const nothing = { account: "", password: "", token: new Uint8Array() };
   const returnTo = `${location.origin}/`;
   const others: Other[] = [];
@@ -270,6 +282,21 @@ function askAccount(): void {
     others.push({
       text: `Sign in with ${provider}`,
       done: () => start([], { ...nothing, returnTo }),
+    });
+  }
+  if (kerberos !== undefined) {
+    others.push({
+      text: "Sign in with Kerberos",
+      done: () => {
+        status.textContent = "Signing in…";
+        askTicket().then(
+          (ticket) => start([], { ...nothing, ticket }),
+          (reason: Error) => {
+            status.textContent = reason.message;
+            askAccount();
+          },
+        );
+      },
     });
   }
   if (certificate === "here") {

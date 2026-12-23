@@ -952,6 +952,17 @@ All phases are in the first release. Each ends only when its tests pass.
   files that the administrator keeps current; Fae doesn't fetch them or ask over OCSP. Fae's client
   doesn't use the certificate stores of macOS and Windows yet. That comes with Phase 8. Browsers
   that sign in with a certificate use a WebSocket until they connect again.
+- Done: Kerberos tickets for the managed service, from the browser and from Fae's client on Linux. The
+  system's library is opened only if someone uses it. Active Directory and FreeIPA should both
+  work, because they speak Kerberos.
+- Tested with MIT Kerberos and two realms that trust each other: someone's own account, a person of
+  the same name from the other realm, one without an account, no ticket, one used twice, and the
+  computer's number in place of its name. The page was tested with tickets that curl got.
+- Not tested: a browser that gets the ticket itself, because the one on the test machine can't load
+  the Kerberos library. Also Active Directory and FreeIPA.
+- Limits: people get no Kerberos ticket inside their desktop, which home folders on NFS can need.
+  Tickets don't say which groups someone is in. Fae's client can't use tickets on macOS and
+  Windows yet. That comes with Phase 8.
 - SAML waits until the end of this phase. The Rust library for it was rewritten in December 2026,
   and nobody has reviewed that yet. The version before needs C libraries that would read what
   strangers send as root. Organizations with only SAML can put Keycloak in between.
