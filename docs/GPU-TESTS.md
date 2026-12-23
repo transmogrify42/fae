@@ -10,5 +10,5 @@ All of the first list ran on December 23, 2026 ([results](results/streaming-t4.m
 2. 4K with the viewer on another computer, to see what Fae itself can do.
 3. One-pixel color lines and small colored text with NVENC while something moves.
 4. Everything in `scripts/test-gpu.sh` again after larger changes to drawing or encoding.
-- Four people in one desktop, one on the poor link, with the viewers on another computer: the
-  others keep their frame rate.
+5. Four people in one desktop, one on the poor link, with the viewers on another computer: the
+   others keep their frame rate.
