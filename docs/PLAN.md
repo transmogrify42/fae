@@ -511,6 +511,10 @@ SSH tunnel:
   It carries what browsers can't, such as full USB and smart card redirection,
   system keyboard shortcuts and better multi-monitor support.
 - Browser client: WebCodecs decoding in a worker, drawn with WebGPU or WebGL.
+- Messages use Cap'n Proto, for control and video alike. Its libraries for Rust and
+  TypeScript read each other's messages, and a 500 KB frame sent in one piece can be
+  read without copying it. The TypeScript one, `capnp-es`, is young (0.0.17), so pin its
+  version and test it against the Rust one.
 - Both clients share `fae-protocol`. Use QUIC for the desktop client and
   WebTransport for the browser. Where UDP is blocked, both fall back to real HTTPS
   carrying a WebSocket, so firewalls and company proxies treat it as web traffic.

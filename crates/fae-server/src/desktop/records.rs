@@ -1,0 +1,105 @@
+//! What each desktop writes down about itself, so other `fae` commands can find it.
+//!
+//! Each desktop has a folder in the person's home, because `/tmp` and `/run` can be
+//! cleaned up while it runs. A desktop locks a file there for as long as it runs. The
+//! system lets go of the lock when the process ends, however it ends.
+
+use super::Desktop;
+use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::PathBuf;
+
+/// One desktop's folder.
+pub struct Record {
+    pub folder: PathBuf,
+}
+
+/// Holds a display number for as long as it exists.
+pub struct Claim(#[expect(dead_code, reason = "dropping it unlocks it")] File);
+
+impl Record {
+    pub fn new(display: u32) -> Result<Self, String> {
+        let folder = all()?.join(display.to_string());
+        Ok(Self { folder })
+    }
+
+    /// Takes this display number, unless another of this person's desktops has it.
+    pub fn claim(&self) -> Result<Option<Claim>, String> {
+        let problem = |reason| format!("Can't write in {}: {reason}", self.folder.display());
+        let mut folders = DirBuilder::new();
+        folders.recursive(true).mode(0o700);
+        folders.create(&self.folder).map_err(problem)?;
+        let lock = private_file()
+            .open(self.folder.join("lock"))
+            .map_err(problem)?;
+        match lock.try_lock() {
+            Ok(()) => Ok(Some(Claim(lock))),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(reason)) => Err(problem(reason)),
+        }
+    }
+
+    pub fn is_running(&self) -> bool {
+        File::open(self.folder.join("lock")).is_ok_and(|lock| {
+            // A shared lock, so that two commands looking at once don't mislead each other.
+            matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock))
+        })
+    }
+
+    /// Creates a file that only this person can read, replacing any older one.
+    pub fn create(&self, name: &str) -> Result<File, String> {
+        let path = self.folder.join(name);
+        private_file()
+            .truncate(true)
+            .open(&path)
+            .map_err(|reason| format!("Can't write {}: {reason}", path.display()))
+    }
+
+    pub fn save(&self, desktop: &Desktop) -> Result<(), String> {
+        let file = self.create("desktop.json")?;
+        serde_json::to_writer(file, desktop).map_err(|reason| reason.to_string())
+    }
+
+    fn load(&self) -> Option<Desktop> {
+        let text = fs::read(self.folder.join("desktop.json")).ok()?;
+        serde_json::from_slice(&text).ok()
+    }
+}
+
+fn private_file() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).mode(0o600);
+    options
+}
+
+pub fn running() -> Result<Vec<Desktop>, String> {
+    // No folder means that no desktop has run here.
+    let Ok(folders) = fs::read_dir(all()?) else {
+        return Ok(Vec::new());
+    };
+    let mut desktops: Vec<Desktop> = folders
+        .flatten()
+        .map(|entry| Record {
+            folder: entry.path(),
+        })
+        .filter(Record::is_running)
+        .filter_map(|record| record.load())
+        .collect();
+    desktops.sort_by_key(|desktop| desktop.display);
+    Ok(desktops)
+}
+
+/// The folder for this computer. Several computers can share one home.
+fn all() -> Result<PathBuf, String> {
+    let absolute = |name| {
+        let path = std::env::var_os(name).map(PathBuf::from);
+        path.filter(|path| path.is_absolute())
+    };
+    let state = absolute("XDG_STATE_HOME")
+        .or_else(|| Some(absolute("HOME")?.join(".local/state")))
+        .ok_or("$HOME is not set, so Fae has nowhere to keep track of desktops")?;
+    let computer = rustix::system::uname();
+    Ok(state
+        .join("fae")
+        .join(computer.nodename().to_string_lossy().as_ref()))
+}

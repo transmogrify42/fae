@@ -27,22 +27,18 @@ pub struct Gpu {
 }
 
 impl Gpu {
-    /// Uses the GPU behind `wanted`, or the first one. Never falls back to software
-    /// unless told that it may.
-    pub fn open(
-        wanted: Option<&Path>,
-        allow_software: bool,
-        size: Size<i32, Physical>,
-    ) -> Result<Self, Box<dyn Error>> {
+    /// Uses the GPU behind `wanted`, and fails without it. When none is asked for, uses
+    /// the first one, or the CPU if there is none.
+    pub fn open(wanted: Option<&Path>, size: Size<i32, Physical>) -> Result<Self, Box<dyn Error>> {
         let mut devices: Vec<_> = EGLDevice::enumerate()?.collect();
         devices.sort_by_key(EGLDevice::is_software);
         let device = devices
             .into_iter()
             .find(|device| match wanted {
                 Some(node) => device.render_device_path().is_ok_and(|path| path == node),
-                None => allow_software || !device.is_software(),
+                None => true,
             })
-            .ok_or("EGL offers no such GPU. Run `fae probe` to see why")?;
+            .ok_or("Fae can't draw on that GPU. `fae probe` lists the ones here")?;
         let render_node = device
             .render_device_path()
             .ok()

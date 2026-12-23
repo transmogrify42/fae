@@ -5,9 +5,9 @@ It aims to be an alternative to Amazon DCV (formerly NICE DCV): full desktops
 that run on a server, use its GPU, and are reached from a desktop client or a
 browser.
 
-**Fae is at an early stage and is not usable yet.** This repository currently
-holds the plan and the first tool, `fae probe`. Everything below is a goal, not a
-working feature.
+**Fae is at an early stage and is not usable yet.** It can run desktops on Linux, but
+nothing can connect to one so far. Everything under Goals is a goal, not a working
+feature.
 
 ## Goals
 
@@ -36,16 +36,36 @@ See [docs/PLAN.md](docs/PLAN.md) for the full plan.
 
 ## Building
 
-With a current stable [Rust toolchain](https://rustup.rs):
+With a current stable [Rust toolchain](https://rustup.rs), and on Linux a C compiler and
+the development files for xkbcommon (`libxkbcommon-devel` or `libxkbcommon-dev`):
 
 ```sh
 cargo build
 cargo run -p fae-cli -- probe
 ```
 
-For now, the only working command is `fae probe`, which reports what this
-machine's GPUs claim they can render and encode. Add `--json` for machine-readable
-output.
+## Desktops
+
+On Linux, with Xwayland and an X11 desktop such as Xfce installed:
+
+```sh
+fae start         # a desktop on the next free display number
+fae start 32      # or on :32
+fae list
+fae stop 32
+```
+
+A desktop runs as you, needs no root, and keeps running after you close the terminal.
+Your own terminals can open apps in it with `DISPLAY=:32` if `xauth` is installed.
+Other users can't open the display. `fae start --help` lists the options.
+
+Without a usable GPU it draws on the CPU, and says so. On NVIDIA, the driver's
+`nvidia-drm` module must be loaded with `modeset=1`.
+
+## Checking a GPU
+
+`fae probe` reports what this machine's GPUs claim they can render and encode. Add
+`--json` for machine-readable output.
 
 The Linux side is tested on Ubuntu 24.04 and Rocky Linux 8 without a GPU, and on one
 real GPU: an NVIDIA Tesla T4 on Rocky Linux 8, where every format it claimed, including

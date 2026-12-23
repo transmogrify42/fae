@@ -1,0 +1,151 @@
+//! Virtual desktops that run in the background as the person who started them.
+//!
+//! [`start`] launches a copy of the `fae` command that calls [`serve`]. That process is
+//! the desktop: it draws it, and runs Xwayland and the person's programs. It writes down
+//! what it is doing in a folder of its own, which is how [`list`] and [`stop`] find it.
+
+mod compositor;
+mod drm;
+mod gpu;
+mod programs;
+mod records;
+mod serve;
+mod sessions;
+
+pub use serve::serve;
+
+use records::Record;
+use rustix::process::{Pid, Signal, kill_process};
+use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::str::FromStr;
+use std::time::{Duration, Instant};
+
+/// How to start a desktop.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Options {
+    /// The display number, or the next free one.
+    pub display: Option<u32>,
+    pub size: Size,
+    /// The GPU to draw on, such as `/dev/dri/renderD128`.
+    pub gpu: Option<PathBuf>,
+    /// What to run in it. Empty means a desktop that is installed here.
+    pub command: Vec<OsString>,
+    /// Where to save a picture of the desktop when it ends.
+    pub screenshot: Option<PathBuf>,
+}
+
+/// A desktop's width and height in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Size {
+    pub width: u16,
+    pub height: u16,
+}
+
+impl FromStr for Size {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        let (width, height) = text.split_once('x').ok_or("write it as 1920x1080")?;
+        match (width.parse(), height.parse()) {
+            (Ok(width @ 1..=16384), Ok(height @ 1..=16384)) => Ok(Self { width, height }),
+            _ => Err("each side must be from 1 to 16384".into()),
+        }
+    }
+}
+
+/// A desktop that is running.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Desktop {
+    pub display: u32,
+    /// What it runs, such as `Xfce Session`.
+    pub name: String,
+    pub size: Size,
+    /// The GPU's name, or that of the software that draws without one.
+    pub renderer: String,
+    /// Whether a GPU draws it, and not the CPU.
+    pub on_gpu: bool,
+    pid: i32,
+}
+
+/// Starts a desktop in the background and waits until it is ready.
+pub fn start(options: &Options, mut fae: Command) -> Result<Desktop, String> {
+    let mut child = fae
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        // It opens its own log, and reports anything before that in its answer.
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|reason| format!("Can't start a desktop: {reason}"))?;
+    let options = serde_json::to_vec(options).map_err(|reason| reason.to_string())?;
+    let mut input = child.stdin.take().expect("the input is piped");
+    // If this fails the process has ended, which the answer below shows.
+    let _ = input.write_all(&options);
+    drop(input);
+
+    let mut answer = String::new();
+    let output = child.stdout.take().expect("the output is piped");
+    let _ = BufReader::new(output).read_line(&mut answer);
+    serde_json::from_str(&answer)
+        .unwrap_or_else(|_| Err("The desktop stopped before it was ready".into()))
+}
+
+/// Lists this person's desktops on this computer.
+pub fn list() -> Result<Vec<Desktop>, String> {
+    records::running()
+}
+
+/// Ends a desktop, or the only one if `display` is not given.
+pub fn stop(display: Option<u32>) -> Result<Desktop, String> {
+    let mut running = list()?;
+    if let Some(display) = display {
+        running.retain(|desktop| desktop.display == display);
+    }
+    let desktop = match (running.pop(), running.is_empty(), display) {
+        (Some(desktop), true, _) => desktop,
+        (Some(_), false, _) => {
+            return Err(
+                "You have several desktops. Say which one, as in `fae stop 1`. \
+                        `fae list` shows them"
+                    .into(),
+            );
+        }
+        (None, _, Some(display)) => {
+            return Err(format!("You have no desktop :{display} on this computer"));
+        }
+        (None, _, None) => return Err("You have no desktops on this computer".into()),
+    };
+
+    let pid = Pid::from_raw(desktop.pid).ok_or("The desktop's record is damaged")?;
+    kill_process(pid, Signal::TERM)
+        .map_err(|reason| format!("Can't stop desktop :{}: {reason}", desktop.display))?;
+    let record = Record::new(desktop.display)?;
+    let started = Instant::now();
+    while record.is_running() {
+        if started.elapsed() > Duration::from_secs(15) {
+            return Err(format!("Desktop :{} has not stopped yet", desktop.display));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(desktop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_are_checked() {
+        let size = Size {
+            width: 1920,
+            height: 1080,
+        };
+        assert_eq!("1920x1080".parse(), Ok(size));
+        for wrong in ["", "1920", "0x1080", "1920x", "99999x1", "-1x5"] {
+            assert!(wrong.parse::<Size>().is_err(), "{wrong}");
+        }
+    }
+}

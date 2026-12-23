@@ -1,7 +1,7 @@
 //! The Wayland side: just enough for a full-screen Xwayland to run on.
 
-use crate::drm;
-use crate::gpu::Gpu;
+use super::drm;
+use super::gpu::Gpu;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;

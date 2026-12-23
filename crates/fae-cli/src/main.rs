@@ -1,10 +1,14 @@
 //! The `fae` command.
 
+#[cfg(target_os = "linux")]
+mod desktops;
+
 use clap::{Parser, Subcommand};
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-/// Fae virtual desktops. Early development: only `fae probe` works so far.
+/// Fae virtual desktops. Early development: desktops run, but nothing can connect to
+/// them yet.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -25,6 +29,9 @@ enum Command {
         #[arg(long)]
         sessions: bool,
     },
+    #[cfg(target_os = "linux")]
+    #[command(flatten)]
+    Desktops(desktops::Command),
 }
 
 fn main() -> ExitCode {
@@ -39,6 +46,14 @@ fn main() -> ExitCode {
                 print(&report.to_string())
             }
         }
+        #[cfg(target_os = "linux")]
+        Command::Desktops(command) => match command.run() {
+            Ok(text) => print(&text),
+            Err(reason) => {
+                eprintln!("fae: {reason}");
+                ExitCode::FAILURE
+            }
+        },
     }
 }
 

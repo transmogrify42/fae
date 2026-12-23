@@ -10,7 +10,14 @@ repository.workspace = true
 serde.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+calloop.workspace = true
 libloading.workspace = true
+png.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+signal-hook.workspace = true
+smithay.workspace = true
+wayland-scanner.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-metal.workspace = true

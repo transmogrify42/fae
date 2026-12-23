@@ -3,7 +3,7 @@
 //! Xwayland 23 and older draw in software without it. Mesa's drivers can provide it, but
 //! NVIDIA's can't, so Fae does it for every vendor.
 
-use crate::compositor::Compositor;
+use super::compositor::Compositor;
 use smithay::backend::allocator::dmabuf::{Dmabuf, DmabufFlags};
 use smithay::backend::allocator::{Fourcc, Modifier};
 use smithay::backend::renderer::ImportDma;
