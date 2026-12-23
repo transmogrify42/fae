@@ -9,9 +9,8 @@ use super::viewers::Viewers;
 use fae_protocol::Picture;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use std::error::Error;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -40,6 +39,16 @@ impl Frame {
     }
 }
 
+/// Why the encoder has failed. None once there is another one.
+#[derive(Clone, Default)]
+struct Problem(Arc<Mutex<Option<String>>>);
+
+impl Problem {
+    fn get(&self) -> MutexGuard<'_, Option<String>> {
+        self.0.lock().expect("nothing panics while it holds this")
+    }
+}
+
 /// Hands frames to the thread that encodes them.
 pub struct Encoding {
     /// Buffers that are free. While the encoder works on the only one, there is none.
@@ -47,8 +56,7 @@ pub struct Encoding {
     /// The buffer that is being filled. It stays here if that fails.
     buffer: Option<Frame>,
     frames_per_second: u16,
-    /// The encoder has failed, and needs another one in its place.
-    is_broken: Arc<AtomicBool>,
+    problem: Problem,
     /// Both are None only while it ends.
     frames: Option<SyncSender<Frame>>,
     thread: Option<JoinHandle<()>>,
@@ -77,9 +85,9 @@ impl Encoding {
         give_back
             .send(Frame::new(size, frames_per_second, gpu)?)
             .map_err(|reason| reason.to_string())?;
-        let is_broken = Arc::new(AtomicBool::new(false));
+        let problem = Problem::default();
         let work = Work {
-            is_broken: Arc::clone(&is_broken),
+            problem: problem.clone(),
             size,
             encoder: None,
             is_new: true,
@@ -103,7 +111,7 @@ impl Encoding {
             free,
             buffer: None,
             frames_per_second,
-            is_broken,
+            problem,
             frames: Some(frames),
             thread: Some(thread),
         })
@@ -111,7 +119,7 @@ impl Encoding {
 
     /// If so, the picture has to be offered again, even if it hasn't changed.
     pub fn is_broken(&self) -> bool {
-        self.is_broken.load(Relaxed)
+        self.problem.get().is_some()
     }
 
     /// Encodes a picture of these windows. Returns whether it was taken. It is not while
@@ -130,18 +138,19 @@ impl Encoding {
                 Err(TryRecvError::Disconnected) => panic!("the encoding thread has crashed"),
             };
         }
-        let is_broken = self.is_broken();
+        let problem = self.problem.get().clone();
         if let Some(buffer) = &mut self.buffer {
-            if is_broken {
-                gpu.give_up_encoding();
+            let is_broken = problem.is_some();
+            if let Some(reason) = problem {
+                gpu.give_up_encoding(reason);
             }
             if buffer.size != size || is_broken {
                 *buffer = Frame::new(size, self.frames_per_second, gpu)?;
-                self.is_broken.store(false, Relaxed);
+                *self.problem.get() = None;
             }
             let drawn = drawing.measure(|| gpu.picture(windows, &mut buffer.pixels));
-            if drawn.is_err() {
-                self.is_broken.store(true, Relaxed);
+            if let Err(reason) = &drawn {
+                *self.problem.get() = Some(reason.to_string());
             }
             drawn?;
         }
@@ -167,7 +176,7 @@ impl Drop for Work {
 }
 
 struct Work {
-    is_broken: Arc<AtomicBool>,
+    problem: Problem,
     size: Size,
     /// None until the first frame.
     encoder: Option<Encoder>,
@@ -284,7 +293,7 @@ impl Work {
         log!("The video encoder failed: {reason}");
         self.encoder = None;
         self.is_finished = true;
-        self.is_broken.store(true, Relaxed);
+        *self.problem.get() = Some(reason.into());
         // If the next one fails too, this must not keep the computer busy.
         std::thread::sleep(Duration::from_millis(100));
         self.viewers.wake();

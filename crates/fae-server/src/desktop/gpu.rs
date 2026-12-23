@@ -33,6 +33,8 @@ pub struct Gpu {
     pub is_nvidia: bool,
     /// None when drawing in software.
     pub render_node: Option<PathBuf>,
+    /// Why the CPU encodes the video although there is a GPU.
+    pub on_cpu_because: Option<String>,
     screen: GlesTexture,
     size: Size<i32, Physical>,
 }
@@ -78,10 +80,18 @@ impl Gpu {
         };
         let name = text(ffi::RENDERER)?;
         let is_nvidia = text(ffi::VENDOR)?.contains("NVIDIA");
-        let nvidia = render_node.as_ref().filter(|_| is_nvidia).and_then(|node| {
-            let opened = Nvidia::open(node);
-            opened.map_err(on_cpu_instead).ok()
+        let nvidia = render_node.as_ref().map(|node| {
+            if is_nvidia {
+                Nvidia::open(node)
+            } else {
+                Err("so far, Fae can only use NVIDIA's encoders".into())
+            }
         });
+        let (nvidia, on_cpu_because) = match nvidia {
+            Some(Ok(nvidia)) => (Some(nvidia), None),
+            Some(Err(reason)) => (None, Some(reason)),
+            None => (None, None),
+        };
         let screen = renderer.create_buffer(Fourcc::Argb8888, (size.w, size.h).into())?;
         Ok(Self {
             renderer,
@@ -89,6 +99,7 @@ impl Gpu {
             is_nvidia,
             render_node,
             nvidia,
+            on_cpu_because,
             screen,
             size,
         })
@@ -108,20 +119,26 @@ impl Gpu {
             match nvidia.start(&mut self.renderer, size, frames_per_second) {
                 Ok((pixels, data)) => {
                     log!("The GPU encodes the video");
+                    self.on_cpu_because = None;
                     let encoder = Encoder::new(size, frames_per_second, data)?;
                     return Ok((Pixels::OnNvidia(pixels), encoder));
                 }
-                Err(reason) => on_cpu_instead(reason),
+                // It may work again for the next size.
+                Err(reason) => self.on_cpu_because = Some(reason),
             }
+        }
+        if let Some(reason) = &self.on_cpu_because {
+            log!("The CPU encodes the video: {reason}");
         }
         let (pixels, data) = X264::new(size, frames_per_second)?;
         Ok((pixels, Encoder::new(size, frames_per_second, data)?))
     }
 
     /// Uses the CPU from the next `encoder` on.
-    pub fn give_up_encoding(&mut self) {
+    pub fn give_up_encoding(&mut self, reason: String) {
         if let Some(mut nvidia) = self.nvidia.take() {
             nvidia.stop(&mut self.renderer);
+            self.on_cpu_because = Some(reason);
         }
     }
 
@@ -223,10 +240,6 @@ impl Gpu {
         image.write_header()?.write_image_data(&pixels)?;
         Ok(())
     }
-}
-
-fn on_cpu_instead(reason: String) {
-    log!("The CPU encodes the video: {reason}");
 }
 
 /// A picture that an app has put in memory it shares with the desktop. Each pixel is blue,

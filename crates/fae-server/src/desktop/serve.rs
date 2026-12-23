@@ -94,6 +94,9 @@ fn prepare() -> Result<(Running, Record, Desktop, Option<PathBuf>)> {
         (Some(_), 0) => Drawing::AppsOnCpu,
         _ => Drawing::OnGpu,
     };
+    desktop
+        .on_cpu_because
+        .clone_from(&compositor.gpu.on_cpu_because);
     record.save(&desktop)?;
     Ok((running, record, desktop, options.screenshot))
 }
@@ -249,6 +252,7 @@ impl Running {
             size: options.size,
             renderer,
             drawing: Drawing::OnCpu,
+            on_cpu_because: None,
             network: network.as_ref().map(describe).transpose()?,
             pid: rustix::process::getpid().as_raw_nonzero().get(),
         };
@@ -285,11 +289,13 @@ impl Running {
         while !self.has_ended() {
             update(&mut self.events, &mut self.compositor, &mut self.clients)?;
             let size = self.compositor.viewers.size();
-            if size != desktop.size {
+            let on_cpu_because = &self.compositor.gpu.on_cpu_because;
+            if size != desktop.size || *on_cpu_because != desktop.on_cpu_because {
                 desktop.size = size;
-                // On a full disk, `fae list` shows the old size. The apps matter more.
+                desktop.on_cpu_because.clone_from(on_cpu_because);
+                // On a full disk, `fae list` shows the old state. The apps matter more.
                 if let Err(reason) = record.save(desktop) {
-                    log!("Can't write down the desktop's new size: {reason}");
+                    log!("Can't write down the desktop's new state: {reason}");
                 }
             }
         }

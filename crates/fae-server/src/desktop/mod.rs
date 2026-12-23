@@ -124,6 +124,9 @@ pub struct Desktop {
     /// The GPU's name, or that of the software that draws without one.
     pub renderer: String,
     pub drawing: Drawing,
+    /// Why the CPU encodes its video although there is a GPU.
+    #[serde(default)]
+    pub on_cpu_because: Option<String>,
     /// How to reach it over the network. None if it only accepts local connections.
     pub network: Option<Network>,
     pid: i32,

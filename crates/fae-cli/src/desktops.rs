@@ -222,10 +222,17 @@ fn started(desktop: &Desktop) -> Result<String, String> {
              needs nvidia-drm.modeset=1 for this, and a restart"
         ),
     };
+    let encoding = encoding(desktop).map_or(String::new(), |text| text + "\n");
     Ok(format!(
-        "Started desktop {title}, running {program}\n{drawing}\n\
+        "Started desktop {title}, running {program}\n{drawing}\n{encoding}\
          See it with `fae connect {stop}`. End it with `fae stop {stop}`\n{link}"
     ))
+}
+
+/// Says so if only the CPU can encode the video. When it draws too, that is no surprise.
+fn encoding(desktop: &Desktop) -> Option<String> {
+    let reason = desktop.on_cpu_because.as_ref()?;
+    Some(format!("The CPU encodes its video: {reason}"))
 }
 
 fn table(desktops: &[Desktop]) -> String {
@@ -256,6 +263,9 @@ fn table(desktops: &[Desktop]) -> String {
             desktop.program
         )
         .expect("writing to a string can't fail");
+        if let Some(encoding) = encoding(desktop) {
+            writeln!(text, "      {encoding}").expect("writing to a string can't fail");
+        }
     }
     text
 }

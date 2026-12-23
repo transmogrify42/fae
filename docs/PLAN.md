@@ -760,7 +760,12 @@ All phases are in the first release. Each ends only when its tests pass.
   after decoding, for each encoder.
 - Test: all three links, plus switching between them mid-session. Input stays
   responsive and quality recovers.
-- Test: use up the encoder limit. Fae falls back and says so.
+- Built: `fae start` and `fae list` say when the CPU encodes although there is a GPU, and why.
+  Fae tries the GPU's encoder again when the desktop's size changes, unless it failed while
+  it was in use.
+- Tested with a made-up GPU encoder that fails during a session: the picture stops for
+  0.17 seconds, and then goes on from the CPU.
+- Test: use up the encoder limit of a real GPU. Fae falls back and says so.
 - Done when: every combination passes or is documented as impossible on that
   hardware, with your agreement.
 
