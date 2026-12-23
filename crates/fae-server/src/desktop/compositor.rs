@@ -184,7 +184,7 @@ impl Compositor {
         let Some(whole) = self.viewers.whole_needed() else {
             return Ok(());
         };
-        if self.changed || whole {
+        if self.changed || whole || self.encoding.is_broken() {
             let windows = self.windows();
             let size = self.viewers.size();
             let (gpu, timing) = (&mut self.gpu, &mut self.drawing);

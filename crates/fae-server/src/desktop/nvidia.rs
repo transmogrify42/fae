@@ -79,7 +79,8 @@ impl Nvidia {
         copied.map_err(|reason| reason.to_string())?
     }
 
-    fn stop(&mut self, renderer: &mut GlesRenderer) {
+    /// Frees what `start` made. OpenGL would otherwise keep it.
+    pub fn stop(&mut self, renderer: &mut GlesRenderer) {
         if let Some((planes, texture)) = self.planes.take() {
             let _ = renderer.with_context(|gl| {
                 drop(texture);

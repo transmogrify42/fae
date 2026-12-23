@@ -9,6 +9,8 @@ use super::viewers::Viewers;
 use fae_protocol::{Picture as Message, ToClient};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use std::error::Error;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -45,6 +47,8 @@ pub struct Encoding {
     /// The buffer that is being filled. It stays here if that fails.
     buffer: Option<Frame>,
     frames_per_second: u16,
+    /// The encoder has failed, and needs another one in its place.
+    is_broken: Arc<AtomicBool>,
     /// Both are None only while it ends.
     frames: Option<SyncSender<Frame>>,
     thread: Option<JoinHandle<()>>,
@@ -73,7 +77,9 @@ impl Encoding {
         give_back
             .send(Frame::new(size, frames_per_second, gpu)?)
             .map_err(|reason| reason.to_string())?;
+        let is_broken = Arc::new(AtomicBool::new(false));
         let work = Work {
+            is_broken: Arc::clone(&is_broken),
             size,
             encoder: None,
             is_new: true,
@@ -95,9 +101,15 @@ impl Encoding {
             free,
             buffer: None,
             frames_per_second,
+            is_broken,
             frames: Some(frames),
             thread: Some(thread),
         })
+    }
+
+    /// If so, the picture has to be offered again, even if it hasn't changed.
+    pub fn is_broken(&self) -> bool {
+        self.is_broken.load(Relaxed)
     }
 
     /// Encodes a picture of these windows. Returns whether it was taken. It is not while
@@ -116,11 +128,20 @@ impl Encoding {
                 Err(TryRecvError::Disconnected) => panic!("the encoding thread has crashed"),
             };
         }
+        let is_broken = self.is_broken();
         if let Some(buffer) = &mut self.buffer {
-            if buffer.size != size {
-                *buffer = Frame::new(size, self.frames_per_second, gpu)?;
+            if is_broken {
+                gpu.give_up_encoding();
             }
-            drawing.measure(|| gpu.picture(windows, &mut buffer.pixels))?;
+            if buffer.size != size || is_broken {
+                *buffer = Frame::new(size, self.frames_per_second, gpu)?;
+                self.is_broken.store(false, Relaxed);
+            }
+            let drawn = drawing.measure(|| gpu.picture(windows, &mut buffer.pixels));
+            if drawn.is_err() {
+                self.is_broken.store(true, Relaxed);
+            }
+            drawn?;
         }
         let frames = self.frames.as_ref().expect("it has not ended");
         if let Some(buffer) = self.buffer.take() {
@@ -143,6 +164,7 @@ impl Drop for Work {
 }
 
 struct Work {
+    is_broken: Arc<AtomicBool>,
     size: Size,
     /// None until the first frame.
     encoder: Option<Box<dyn Encoder>>,
@@ -178,11 +200,11 @@ impl Work {
                     }
                     if let Some(encoder) = &mut self.encoder {
                         let loaded = self.loading.measure(|| encoder.load(&frame.pixels));
-                        if let Err(reason) = loaded {
-                            eprintln!("The video encoder didn't take a frame: {reason}");
+                        match loaded {
+                            Ok(()) => self.show(),
+                            Err(reason) => self.give_up(&reason),
                         }
                     }
-                    self.show();
                     wait = STILL;
                     if give_back.send(frame).is_err() {
                         return;
@@ -233,6 +255,18 @@ impl Work {
         }
     }
 
+    /// Asks for another encoder.
+    fn give_up(&mut self, reason: &str) {
+        eprintln!("The video encoder failed: {reason}");
+        self.encoder = None;
+        // Nothing to sharpen.
+        self.sharp_rows = self.size.height;
+        self.is_broken.store(true, Relaxed);
+        // If the next one fails too, this must not keep the computer busy.
+        std::thread::sleep(Duration::from_millis(100));
+        self.viewers.wake();
+    }
+
     /// Sends the frame that `encode` makes to those that were chosen. Returns its size.
     fn send(
         &mut self,
@@ -243,7 +277,7 @@ impl Work {
         let data = match self.encoding.measure(|| encode(encoder.as_mut())) {
             Ok(data) => data,
             Err(reason) => {
-                eprintln!("The video encoder failed on a frame: {reason}");
+                self.give_up(&reason);
                 return None;
             }
         };

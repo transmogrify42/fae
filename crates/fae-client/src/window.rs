@@ -13,7 +13,7 @@ use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
-use winit::window::{CustomCursor, Window, WindowId};
+use winit::window::{CustomCursor, Fullscreen, Window, WindowId};
 
 /// Shows the desktop that `route` leads to, until the person closes the window or the
 /// session ends. Must be called on the program's main thread.
@@ -168,8 +168,34 @@ impl App {
         let Some(code) = keys::key(code) else {
             return;
         };
+        if down && self.is_full_screen_shortcut(code) {
+            if !event.repeat {
+                self.switch_full_screen();
+            }
+            return;
+        }
         self.send_layout();
         self.press(Held::Key(code), down);
+    }
+
+    /// Control, Command and F on a Mac, as in its own apps. Elsewhere Control, Alt and Enter,
+    /// because apps in the desktop use F11 themselves.
+    fn is_full_screen_shortcut(&self, code: u16) -> bool {
+        let holds = |keys: &[u16]| keys.iter().any(|key| self.held.contains(&Held::Key(*key)));
+        let (command, last): (&[u16], &[u16]) = if cfg!(target_os = "macos") {
+            (&[keys::LEFT_SUPER, keys::RIGHT_SUPER], &[keys::F])
+        } else {
+            // The right one is often AltGr, which types characters.
+            (&[keys::LEFT_ALT], &[keys::ENTER, keys::KEYPAD_ENTER])
+        };
+        holds(&[keys::LEFT_CONTROL, keys::RIGHT_CONTROL]) && holds(command) && last.contains(&code)
+    }
+
+    fn switch_full_screen(&self) {
+        let Some(shown) = &self.shown else { return };
+        let is_full = shown.window.fullscreen().is_some();
+        let wanted = (!is_full).then_some(Fullscreen::Borderless(None));
+        shown.window.set_fullscreen(wanted);
     }
 
     fn press(&mut self, what: Held, down: bool) {

@@ -287,7 +287,10 @@ impl Running {
             let size = self.compositor.viewers.size();
             if size != desktop.size {
                 desktop.size = size;
-                record.save(desktop)?;
+                // On a full disk, `fae list` shows the old size. The apps matter more.
+                if let Err(reason) = record.save(desktop) {
+                    eprintln!("Can't write down the desktop's new size: {reason}");
+                }
             }
         }
         let goodbye = ToClient::Ended("The desktop has ended").to_bytes();

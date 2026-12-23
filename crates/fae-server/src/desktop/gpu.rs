@@ -120,6 +120,13 @@ impl Gpu {
         Ok((pixels, Box::new(encoder)))
     }
 
+    /// Uses the CPU from the next `encoder` on.
+    pub fn give_up_encoding(&mut self) {
+        if let Some(mut nvidia) = self.nvidia.take() {
+            nvidia.stop(&mut self.renderer);
+        }
+    }
+
     /// Takes a picture of the windows, last on top.
     pub fn picture(
         &mut self,

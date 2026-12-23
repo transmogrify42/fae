@@ -3,6 +3,15 @@
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
+pub const ENTER: u16 = 28;
+pub const LEFT_CONTROL: u16 = 29;
+pub const F: u16 = 33;
+pub const LEFT_ALT: u16 = 56;
+pub const KEYPAD_ENTER: u16 = 96;
+pub const RIGHT_CONTROL: u16 = 97;
+pub const LEFT_SUPER: u16 = 125;
+pub const RIGHT_SUPER: u16 = 126;
+
 /// None for keys that Linux desktops have no number for.
 pub fn key(code: KeyCode) -> Option<u16> {
     Some(match code {
@@ -33,12 +42,12 @@ pub fn key(code: KeyCode) -> Option<u16> {
         KeyCode::KeyP => 25,
         KeyCode::BracketLeft => 26,
         KeyCode::BracketRight => 27,
-        KeyCode::Enter => 28,
-        KeyCode::ControlLeft => 29,
+        KeyCode::Enter => ENTER,
+        KeyCode::ControlLeft => LEFT_CONTROL,
         KeyCode::KeyA => 30,
         KeyCode::KeyS => 31,
         KeyCode::KeyD => 32,
-        KeyCode::KeyF => 33,
+        KeyCode::KeyF => F,
         KeyCode::KeyG => 34,
         KeyCode::KeyH => 35,
         KeyCode::KeyJ => 36,
@@ -61,7 +70,7 @@ pub fn key(code: KeyCode) -> Option<u16> {
         KeyCode::Slash => 53,
         KeyCode::ShiftRight => 54,
         KeyCode::NumpadMultiply => 55,
-        KeyCode::AltLeft => 56,
+        KeyCode::AltLeft => LEFT_ALT,
         KeyCode::Space => 57,
         KeyCode::CapsLock => 58,
         KeyCode::F1 => 59,
@@ -99,8 +108,8 @@ pub fn key(code: KeyCode) -> Option<u16> {
         KeyCode::Convert => 92,
         KeyCode::KanaMode => 93,
         KeyCode::NonConvert => 94,
-        KeyCode::NumpadEnter => 96,
-        KeyCode::ControlRight => 97,
+        KeyCode::NumpadEnter => KEYPAD_ENTER,
+        KeyCode::ControlRight => RIGHT_CONTROL,
         KeyCode::NumpadDivide => 98,
         KeyCode::PrintScreen => 99,
         KeyCode::AltRight => 100,
@@ -124,8 +133,8 @@ pub fn key(code: KeyCode) -> Option<u16> {
         KeyCode::Lang1 => 122,
         KeyCode::Lang2 => 123,
         KeyCode::IntlYen => 124,
-        KeyCode::SuperLeft => 125,
-        KeyCode::SuperRight => 126,
+        KeyCode::SuperLeft => LEFT_SUPER,
+        KeyCode::SuperRight => RIGHT_SUPER,
         KeyCode::ContextMenu => 127,
         KeyCode::BrowserStop => 128,
         KeyCode::Again => 129,

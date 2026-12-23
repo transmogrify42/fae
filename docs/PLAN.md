@@ -504,7 +504,10 @@ SSH tunnel:
   several clients. `fae start` runs it directly.
 - The optional managed service is a small privileged program that handles login and
   starts that same process as the right user.
-- Encoding runs in its own process, so a driver crash doesn't end the desktop.
+- Encoding runs in the desktop's process. When an encoder reports a failure, the CPU takes
+  over. A process of its own would also survive a crash inside the encoder's library, but
+  the desktop draws with the same driver, so it would still depend on it. If crashes
+  happen in practice, look at this again.
 - Authentication is a pluggable part of the login service, with local (PAM)
   login and OpenID Connect as the first two options.
 - Session creation, capture and input are separate interfaces. Each OS backend
@@ -656,8 +659,9 @@ All phases are in the first release. Each ends only when its tests pass.
   for example where SSO is required.
 - Test: automatic input-to-screen timing. Target: at most 50 ms above network
   delay at 1080p60 on the LAN link.
-- Test: kill the client, network and encoder in turn. The desktop and its open
-  apps survive.
+- Tested: the desktop and its open apps survive when the client is killed, the network
+  is cut, and the encoder fails, also ten times in a row. The failures of the encoder
+  were made up, on the CPU. Moving from a GPU's encoder to the CPU is not tested yet.
 - Built, not tested on a GPU yet: `fae start` sets up Chrome and Xfce for NVIDIA by
   itself. Fae brings the video driver and libva, and starts Chrome with them through
   scripts that come first in the desktop's PATH and menu. The user changes nothing.
@@ -680,14 +684,19 @@ All phases are in the first release. Each ends only when its tests pass.
   working desktop with `fae start` and `fae connect`.
 - Test: wrong passwords, expired tokens, malformed messages and another user's
   session are all refused.
-- Test: SSH with keys, an agent, a password and a jump host, with every Fae port
-  blocked. Keys, an agent and a jump host work. A password is not tested yet. The user lands in their own desktop and can't reach anyone else's.
-- Test: SSH on all three links, compared with QUIC. The client shows it is using
-  SSH and that a lossy link will be slower.
+- Tested: SSH with keys, an agent, a password and a jump host, with every Fae port
+  closed. The user lands in their own desktop. That they can't reach anyone else's needs
+  a test with two users.
+- Tested: SSH on the three simulated links. Typing takes 16, 98 and 217 ms, as with QUIC.
+  The window's title says when only SSH works. Real lossy links will be slower over SSH
+  than the simulation, which leaves out how TCP slows down after a loss.
 - Tested: a dropped SSH connection leaves the desktop running, and no tunnel process is
   left behind. The same when the client is killed.
-- Test: Ctrl+W, Ctrl+N, Ctrl+T, Ctrl+Q and Alt shortcuts reach Emacs from the desktop
-  client, in a window and in full screen. They reach a terminal from a window on Linux.
+- Done: full screen, with Ctrl+Alt+Enter, or Ctrl+Cmd+F on a Mac.
+- Tested: Ctrl+W, Ctrl+N, Ctrl+T, Ctrl+Q and Alt shortcuts reach Emacs from a Linux client,
+  in a window and in full screen.
+- Build: in full screen, shortcuts of the client's own system, such as Alt+Tab and the
+  Windows key, also go to the desktop.
 - Done: the desktop takes over the client's keyboard layout, also when the person switches
   to another one, and options such as Caps Lock as Ctrl. If they choose another layout in
   the desktop's own settings, that one stays until the client's changes. With several
