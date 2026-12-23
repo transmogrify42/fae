@@ -58,8 +58,13 @@ Both are required, and both run the same desktop process.
 Your own desktop, as easy as vncserver:
 - `fae start` starts a desktop as the person who ran it and prints how to connect.
   `fae list` shows their desktops and `fae stop` ends one.
-- `fae start :0` shares the desktop already open on display `:0` instead of creating
-  one. `fae stop :0` ends the sharing and leaves that desktop running.
+- `fae start :32`, or just `32`, picks the display number. If a desktop is already open
+  there, such as the main one on `:0`, Fae shares it. Otherwise it creates one. It
+  prints which it did.
+- `fae start host:32` does the same on another computer, through SSH. `connect`, `list`
+  and `stop` take the same names.
+- `fae stop` ends a desktop that Fae created. For one it only shares, it ends the
+  sharing and leaves the desktop running.
 - It needs no root, no service, no login setup and no administrator. The user picks
   the desktop command, size and GPU, in options or their own settings file.
 - It keeps running after they disconnect or log out, where the machine allows that.
