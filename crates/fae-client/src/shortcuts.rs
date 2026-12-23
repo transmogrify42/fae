@@ -1,29 +1,34 @@
 //! Lets the desktop have shortcuts that this computer would otherwise keep, such as Alt+Tab.
 //!
-//! Only on Linux so far. Elsewhere, this does nothing.
+//! On Linux and Windows so far. On macOS, this does nothing.
 
 use winit::window::Window;
 
+#[cfg(all(unix, not(target_os = "macos")))]
+use linux::Taken;
+#[cfg(windows)]
+use windows::Taken;
+
 #[derive(Default)]
 pub struct Shortcuts {
-    #[cfg(all(unix, not(target_os = "macos")))]
-    taken: Option<linux::Taken>,
+    #[cfg(not(target_os = "macos"))]
+    taken: Option<Taken>,
 }
 
 impl Shortcuts {
     /// Takes them for this window, or gives them back. Must be called again whenever the
     /// answer to `wanted` may have changed.
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(not(target_os = "macos"))]
     pub fn take(&mut self, window: &Window, wanted: bool) {
         if !wanted {
             self.taken = None;
         } else if self.taken.is_none() {
             // Without them, the desktop still gets all other keys.
-            self.taken = linux::Taken::new(window);
+            self.taken = Taken::new(window);
         }
     }
 
-    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    #[cfg(target_os = "macos")]
     pub fn take(&mut self, _: &Window, _: bool) {}
 }
 
@@ -165,6 +170,119 @@ mod linux {
             _: &Connection,
             _: &QueueHandle<Self>,
         ) {
+        }
+    }
+}
+
+#[cfg(windows)]
+mod windows {
+    use std::cell::RefCell;
+    use std::collections::BTreeSet;
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_F4, VK_LWIN, VK_MENU, VK_RWIN, VK_TAB,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_UP, PostMessageW,
+        SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
+    };
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use winit::window::Window;
+
+    /// Gives them back when dropped.
+    pub struct Taken(HHOOK);
+
+    /// What the hook needs. Windows calls it on the thread that made it, which is the window's.
+    struct Target {
+        window: HWND,
+        /// The keys that are down and that Windows doesn't know about.
+        down: BTreeSet<u32>,
+    }
+
+    thread_local! {
+        static TARGET: RefCell<Option<Target>> = const { RefCell::new(None) };
+    }
+
+    impl Taken {
+        pub fn new(window: &Window) -> Option<Self> {
+            let RawWindowHandle::Win32(window) = window.window_handle().ok()?.as_raw() else {
+                return None;
+            };
+            // SAFETY: the function has the right type and stays there. This thread handles
+            // messages, as such a hook needs.
+            let hook = unsafe {
+                let program = GetModuleHandleW(std::ptr::null());
+                SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), program, 0)
+            };
+            if hook.is_null() {
+                return None;
+            }
+            TARGET.set(Some(Target {
+                window: window.hwnd.get() as HWND,
+                down: BTreeSet::new(),
+            }));
+            Some(Self(hook))
+        }
+    }
+
+    impl Drop for Taken {
+        fn drop(&mut self) {
+            // SAFETY: it is still there.
+            unsafe { UnhookWindowsHookEx(self.0) };
+            TARGET.set(None);
+        }
+    }
+
+    /// Windows calls this for each key before anyone else gets it.
+    unsafe extern "system" fn on_key(code: i32, message: WPARAM, details: LPARAM) -> LRESULT {
+        if code == HC_ACTION as i32 {
+            // SAFETY: Windows promises it for this code.
+            let key = unsafe { &*(details as *const KBDLLHOOKSTRUCT) };
+            if TARGET.with_borrow_mut(|target| target.as_mut().is_some_and(|it| it.takes(key))) {
+                return 1;
+            }
+        }
+        // SAFETY: these are what Windows gave. It doesn't use the first one.
+        unsafe { CallNextHookEx(null_mut(), code, message, details) }
+    }
+
+    impl Target {
+        /// Gives a key to the window instead of Windows, if it is part of a shortcut that
+        /// Windows would keep.
+        fn takes(&mut self, key: &KBDLLHOOKSTRUCT) -> bool {
+            let is_up = key.flags & LLKHF_UP != 0;
+            if is_up {
+                // If Windows saw it go down, it also has to see it go up.
+                if !self.down.remove(&key.vkCode) {
+                    return false;
+                }
+            } else if is_shortcut(key) {
+                self.down.insert(key.vkCode);
+            } else {
+                return false;
+            }
+            let extended = u32::from(key.flags & LLKHF_EXTENDED != 0);
+            let mut details = 1 | (key.scanCode & 0xff) << 16 | extended << 24;
+            if is_up {
+                details |= 0b11 << 30;
+            }
+            let message = if is_up { WM_KEYUP } else { WM_KEYDOWN };
+            // SAFETY: nothing in it is a pointer. It fails if the window has just closed.
+            unsafe { PostMessageW(self.window, message, key.vkCode as usize, details as isize) };
+            true
+        }
+    }
+
+    fn is_shortcut(key: &KBDLLHOOKSTRUCT) -> bool {
+        // SAFETY: it only reads the keyboard's state.
+        let is_down = |key: u16| unsafe { GetAsyncKeyState(key.into()) } < 0;
+        match key.vkCode as u16 {
+            VK_LWIN | VK_RWIN => true,
+            VK_TAB | VK_F4 => is_down(VK_MENU),
+            VK_ESCAPE => is_down(VK_MENU) || is_down(VK_CONTROL),
+            _ => false,
         }
     }
 }

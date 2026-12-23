@@ -709,7 +709,10 @@ All phases are in the first release. Each ends only when its tests pass.
 - Done: in full screen, shortcuts of the client's own system, such as Alt+Tab and the
   Windows key, also go to the desktop. This works on Linux, tested with Openbox and Sway.
   GNOME may ask the person once whether to allow it, which is not tested.
-- Build: the same on macOS and Windows.
+- Done: the same on Windows, also for Alt+F4. Tested only in Wine, which has no Windows key
+  shortcuts of its own. Windows always keeps Ctrl+Alt+Delete, and may keep Win+L.
+- Build: the same on macOS, once there is a Mac to try it on. It needs the person's
+  permission there.
 - Tested: the desktop keeps running when the disk is full.
 - Done: the desktop takes over the client's keyboard layout, also when the person switches
   to another one, and options such as Caps Lock as Ctrl. If they choose another layout in
