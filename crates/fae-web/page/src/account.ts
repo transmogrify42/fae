@@ -42,7 +42,9 @@ export class Account {
   static leaveFor(address: string): void {
     const { protocol, searchParams } = new URL(address);
     if (protocol === "https:" || protocol === "http:") {
-      sessionStorage.setItem(LEFT, searchParams.get("state") ?? "");
+      // With SAML it has another name on the way there.
+      const state = searchParams.get("state") ?? searchParams.get("RelayState");
+      sessionStorage.setItem(LEFT, state ?? "");
       location.assign(address);
     }
   }

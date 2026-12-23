@@ -14,6 +14,9 @@ use tokio::time::timeout;
 /// The largest request that gets an answer. Kerberos tickets can be long.
 const LARGEST: usize = 64 << 10;
 
+/// The service's part that reads it doesn't take longer first messages.
+const LARGEST_FORM: usize = 60 << 10;
+
 const MOST_HEADERS: usize = 64;
 
 /// The page can only load and reach what comes from the same desktop, and no other page can
@@ -119,7 +122,7 @@ fn render(markdown: &str) -> String {
 /// What a request gets.
 struct Answer<'a> {
     /// It can have headers after it.
-    status: &'static str,
+    status: &'a str,
     kind: &'static str,
     body: &'a [u8],
 }
@@ -190,14 +193,40 @@ pub fn address(place: &str, secret: &Secret) -> String {
     format!("http://{place}/#{}", link::encode(secret))
 }
 
-/// Answers requests for files until one asks for a WebSocket. None if the browser closes the
+/// What a browser wants apart from files.
+pub enum Asked<Socket, Stream> {
+    Socket(Socket),
+    Form(Form<Stream>),
+}
+
+/// What an organization's SAML provider has made a browser send.
+pub struct Form<Stream> {
+    stream: Stream,
+    pub text: Vec<u8>,
+}
+
+impl<S: AsyncWrite + Unpin> Form<S> {
+    /// Sends the browser to another address. None if this isn't a place for forms.
+    pub async fn answer(mut self, address: Option<&str>) -> io::Result<()> {
+        let status = address.map(|address| format!("303 See Other\r\nLocation: {address}"));
+        let answer = status.as_deref().map(|status| Answer {
+            status,
+            kind: "text/plain",
+            body: b"",
+        });
+        send(&mut self.stream, answer.unwrap_or(NOT_FOUND)).await?;
+        self.stream.shutdown().await
+    }
+}
+
+/// Answers requests for files until one asks for something else. None if the browser closes the
 /// connection before. `certificate` is the hash of the one for WebTransport, if the page can use
 /// that.
 pub async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
     mut stream: S,
     page: &str,
     certificate: Option<&Fingerprint>,
-) -> io::Result<Option<WebSocket<impl AsyncRead + AsyncWrite + Unpin + use<S>>>> {
+) -> io::Result<Option<Asked<WebSocket<impl AsyncRead + AsyncWrite + Unpin + use<S>>, S>>> {
     let mut received = Vec::new();
     let mut next = receive_request(&mut stream, &mut received).await?;
     while let Some(length) = next {
@@ -221,7 +250,19 @@ pub async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
             // It reads the request again.
             let stream = tokio::io::join(io::Cursor::new(received).chain(from), to);
             let socket = WebSocket::accept(stream).await;
-            return socket.map(Some).map_err(io::Error::other);
+            let socket = socket.map_err(io::Error::other)?;
+            return Ok(Some(Asked::Socket(socket)));
+        }
+        if request.method == Some("POST") && request.path == Some("/saml") {
+            let size = size_of_form(request.headers).ok_or(io::ErrorKind::InvalidData)?;
+            let mut text = received.split_off(length);
+            while text.len() < size {
+                if stream.read_buf(&mut text).await? == 0 {
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
+            }
+            text.truncate(size);
+            return Ok(Some(Asked::Form(Form { stream, text })));
         }
         let found = request
             .path
@@ -238,6 +279,14 @@ pub async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
     }
     stream.shutdown().await?;
     Ok(None)
+}
+
+/// None if it doesn't say so, or if it is too large.
+fn size_of_form(headers: &[httparse::Header]) -> Option<usize> {
+    let mut found = headers.iter();
+    let size = found.find(|header| header.name.eq_ignore_ascii_case("content-length"))?;
+    let size: usize = std::str::from_utf8(size.value).ok()?.trim().parse().ok()?;
+    (size <= LARGEST_FORM).then_some(size)
 }
 
 async fn send(stream: &mut (impl AsyncWrite + Unpin), answer: Answer<'_>) -> io::Result<()> {
@@ -361,6 +410,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn providers_can_send_forms() {
+        let post = async |size: usize, address| {
+            let (mut browser, service) = duplex(1000);
+            let request = format!("POST /saml HTTP/1.1\r\nContent-Length: {size}\r\n\r\na=1&b");
+            browser.write_all(request.as_bytes()).await.unwrap();
+            browser.shutdown().await.unwrap();
+            let Ok(Some(Asked::Form(form))) = answer(service, DESKTOP, None).await else {
+                return None;
+            };
+            assert_eq!(form.text, b"a=1");
+            form.answer(address).await.unwrap();
+            let mut text = String::new();
+            browser.read_to_string(&mut text).await.unwrap();
+            Some(text)
+        };
+        let sent = post(3, Some("/?state=a")).await.unwrap();
+        assert!(sent.starts_with("HTTP/1.1 303 See Other\r\nLocation: /?state=a\r\n"));
+        assert!(post(3, None).await.unwrap().starts_with("HTTP/1.1 404"));
+        assert_eq!(post(6, None).await, None);
+        assert_eq!(post(LARGEST_FORM + 1, None).await, None);
+    }
+
+    #[tokio::test]
     async fn pages_get_the_ticket_of_the_browser() {
         let asks = async |header: &str| ask(&format!("GET /ticket HTTP/1.1\r\n{header}\r\n")).await;
         let without = asks("").await;
@@ -381,7 +453,10 @@ mod tests {
         );
         let (mut client, passing) = client.unwrap().open();
         tokio::spawn(passing);
-        let (mut desktop, passing) = desktop.unwrap().expect("it asked for one").open();
+        let Ok(Some(Asked::Socket(desktop))) = desktop else {
+            panic!("it asked for one");
+        };
+        let (mut desktop, passing) = desktop.open();
         tokio::spawn(passing);
         client.write_all(b"hello").await.unwrap();
         let mut hello = [0; 5];

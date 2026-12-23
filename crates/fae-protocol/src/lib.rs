@@ -155,6 +155,9 @@ pub enum ToServer<'a> {
     FitEveryone(bool),
     /// Only from the managed service, before `ComesFrom`: the person's computer is managed.
     ManagedDevice,
+    /// Between the two parts of the managed service, after `ComesFrom`: what a browser has
+    /// brought from the organization's SAML provider. The answer is `SignInAt`.
+    SamlForm(&'a [u8]),
 }
 
 /// The largest text that the clipboard carries, in bytes. Pictures wait while it is on its way.
@@ -722,6 +725,7 @@ impl Received {
             Which::PointAs(look) => ToServer::PointAs(look.into()),
             Which::FitEveryone(is_on) => ToServer::FitEveryone(is_on),
             Which::ManagedDevice(()) => ToServer::ManagedDevice,
+            Which::SamlForm(form) => ToServer::SamlForm(form?),
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -885,6 +889,7 @@ impl ToServer<'_> {
             | Self::Clipboard(text)
             | Self::Answer(text)
             | Self::ComesFrom(text) => text.len(),
+            Self::SamlForm(form) => form.len(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) => line.bytes(),
             Self::SignIn {
@@ -1012,6 +1017,7 @@ impl ToServer<'_> {
             Self::PointAs(look) => message.set_point_as(look.into()),
             Self::FitEveryone(is_on) => message.set_fit_everyone(is_on),
             Self::ManagedDevice => message.set_managed_device(()),
+            Self::SamlForm(form) => message.set_saml_form(form),
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -1247,6 +1253,7 @@ mod tests {
             ToServer::PointAs(Look::Dot),
             ToServer::FitEveryone(true),
             ToServer::ManagedDevice,
+            ToServer::SamlForm(b"RelayState=a&SAMLResponse=b"),
             ToServer::OpenDesktop(32),
             ToServer::StartDesktop {
                 width: 1280,

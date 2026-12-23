@@ -632,6 +632,7 @@ async fn listen(
             | ToServer::StartDesktop { .. }
             | ToServer::ComesFrom(_)
             | ToServer::ManagedDevice
+            | ToServer::SamlForm(_)
             | ToServer::Certificates(_) => {}
         }
     }

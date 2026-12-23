@@ -1736,6 +1736,7 @@ dependencies = [
  "fae-vaapi",
  "fae-web",
  "fae-x264",
+ "flate2",
  "image",
  "libloading 0.9.1",
  "miette",
@@ -1757,6 +1758,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "toml",
+ "ua-cryptography-xml-c14n",
  "ureq",
  "wayland-scanner",
  "web-transport-proto",
@@ -4408,6 +4410,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "roxmltree"
+version = "0.21.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "rpassword"
 version = "7.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5564,6 +5575,15 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "ua-cryptography-xml-c14n"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be8d96ac901ae3a4654f5fa97e6b8391e98459c3f25e484125969c410ccec45d"
+dependencies = [
+ "roxmltree",
+]
 
 [[package]]
 name = "uds_windows"

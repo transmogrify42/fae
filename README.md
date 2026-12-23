@@ -204,6 +204,7 @@ fae connect fae://zoe@server/work   # opens one of several
 | `/etc/fae/page.toml` | What the sign-in page looks like: `theme = "foxglove"`, `"sunrise"`, `"coast"`, `"mist"`, `"lake"`, `"sunset"`, `"shore"` or `"mountain"`. People can pick another in their browser |
 | `/etc/fae/policy.cedar` | Who may do what, and how many desktops can run |
 | `/etc/fae/openid.toml` | Signing in with your organization's provider. See below |
+| `/etc/fae/saml.toml` | The same with a SAML provider. See below |
 | `/etc/fae/certificates.toml` | Signing in with a certificate or a smart card. See below |
 | `/etc/fae/kerberos.toml` | Signing in with a Kerberos ticket. See below |
 | `/etc/fae/devices.toml` | How Fae knows which computers your organization manages. See below |
@@ -260,6 +261,29 @@ account = "ec2-user"
 
 People who share an account have their own desktops, and the audit log has their own names. They
 still share the account's files and can reach each other's programs.
+
+### SAML
+
+If your provider only speaks SAML, use this instead of OpenID Connect. Register Fae there with
+`https://server.example.com/saml` as both its entity ID and the address for answers, which some
+call the ACS URL. Sign with SHA-256 or better, and turn encryption off, because HTTPS already
+protects the answers. Save the provider's metadata as a file and write `/etc/fae/saml.toml`:
+
+```toml
+name = "Example Corp"                       # on the button: "Sign in with Example Corp"
+address = "https://server.example.com"      # what people open in their browser
+metadata = "/etc/fae/saml-metadata.xml"     # from the provider
+
+# The rest is optional, and works as above.
+person-attribute = "uid"                    # usually the NameID says who someone is
+groups-attribute = "groups"
+entity = "fae"                              # if the provider needs another entity ID
+domain = "example.com"
+passwords = false
+```
+
+Changes count right away. Get the metadata again when the provider changes its certificate. People
+start at Fae's sign-in page. Starting from the provider's list of apps doesn't work.
 
 ### Certificates and smart cards
 
@@ -329,7 +353,7 @@ manager gives to managed computers, or on what your sign-in provider says. Write
 authorities = "/etc/fae/devices-ca.pem"     # who gives certificates only to managed computers
 revoked = ["/etc/fae/devices-revoked.pem"]  # optional: lists of certificates that don't count any more
 
-claim = "managed"                           # part of the provider's ID token
+claim = "managed"                           # part of the provider's ID token, or a SAML attribute
 values = ["true"]                           # optional: any of these counts
 ```
 

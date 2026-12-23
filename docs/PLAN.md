@@ -963,9 +963,14 @@ All phases are in the first release. Each ends only when its tests pass.
 - Limits: people get no Kerberos ticket inside their desktop, which home folders on NFS can need.
   Tickets don't say which groups someone is in. Fae's client can't use tickets on macOS and
   Windows yet. That comes with Phase 8.
-- SAML waits until the end of this phase. The Rust library for it was rewritten in December 2026,
-  and nobody has reviewed that yet. The version before needs C libraries that would read what
-  strangers send as root. Organizations with only SAML can put Keycloak in between.
+- Done: SAML for the managed service, from the browser and from Fae's client. Fae checks the
+  signatures itself, with a small library that brings XML into its signed form. The other libraries
+  need C code that would read what strangers send as root, or were rewritten days before. Fae reads
+  only the exact text that was signed, takes few forms, and only takes the answer to a question
+  from here, once. Tested with Keycloak, an answer that comes twice or late, and forged ones: changed,
+  unsigned, signed by someone else, and with a second person hidden beside or inside the signed one.
+  Not tested: other providers. Limits: no encrypted answers, no signed questions, and people can't
+  start at the provider.
 - Limits: someone removed at the provider can come back for up to 24 hours after signing in. With
   another port than 443, Fae's client needs a name in the address, such as
   `fae://me@server:8443`, and then only uses the provider if passwords are off.

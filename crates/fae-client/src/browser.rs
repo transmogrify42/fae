@@ -89,9 +89,10 @@ impl Browser {
     }
 }
 
+/// With SAML it has another name on the way to the provider.
 fn state_of(address: &Url) -> Option<String> {
     let mut parts = address.query_pairs();
-    let (_, state) = parts.find(|(name, _)| name == "state")?;
+    let (_, state) = parts.find(|(name, _)| name == "state" || name == "RelayState")?;
     (!state.is_empty()).then(|| state.into_owned())
 }
 

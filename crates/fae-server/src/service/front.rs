@@ -6,7 +6,7 @@ use crate::desktop::certificates::{Certificates, Files};
 use crate::desktop::network;
 use crate::desktop::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
 use crate::desktop::strangers::{Guesses, Place};
-use fae_protocol::{ToClient, ToServer, VERSION, receive, receive_first, send};
+use fae_protocol::{Received, ToClient, ToServer, VERSION, receive, receive_first, send};
 use fae_web::{Certificate, Theme};
 use serde::Deserialize;
 use std::borrow::Cow;
@@ -116,10 +116,7 @@ impl Host for Front {
         let here = Ways::load().unwrap_or_default();
         let Page { theme } = Page::load().unwrap_or_default();
         let ways = fae_web::Ways {
-            provider: here
-                .provider
-                .as_ref()
-                .map(|provider| provider.name.as_str()),
+            provider: here.provider_name(),
             certificate: match &here.certificates {
                 Some(_) if person.certificates.is_empty() => Certificate::Missing,
                 Some(_) => Certificate::Here,
@@ -134,6 +131,29 @@ impl Host for Front {
             has_passwords: here.has_passwords(),
         };
         fae_web::service_page(banner().as_deref(), theme, &ways).into()
+    }
+
+    async fn receive_form(&self, form: &[u8], person: &Stranger) -> Option<String> {
+        // The page says to try again.
+        const FAILED: &str = "/?state=";
+        if !self.guesses().take(person.origin) {
+            return Some(FAILED.into());
+        }
+        let ask = async {
+            let mut login = connect_login(person).await?;
+            send(&mut login, &ToServer::SamlForm(form).to_bytes()).await?;
+            receive(&mut login).await
+        };
+        let answer = ask
+            .await
+            .inspect_err(|reason| log!("Can't reach {SOCKET}: {reason}"));
+        let answer = answer.ok().flatten();
+        let Some(Ok(Some(ToClient::SignInAt(page)))) = answer.as_ref().map(Received::to_client)
+        else {
+            return Some(FAILED.into());
+        };
+        self.guesses().give_back(person.origin);
+        Some(page.into())
     }
 
     async fn serve(
@@ -214,9 +234,7 @@ impl Front {
             return Err("Too many attempts. Try again in a minute.".into());
         }
         let introduce = async {
-            let mut login = UnixStream::connect(SOCKET).await?;
-            let address = person.origin.to_string();
-            send(&mut login, &ToServer::ComesFrom(&address).to_bytes()).await?;
+            let mut login = connect_login(&person).await?;
             if !person.certificates.is_empty() {
                 let chain = person.certificates.iter().map(AsRef::as_ref);
                 let chain = ToServer::Certificates(chain.collect());
@@ -230,6 +248,14 @@ impl Front {
             "Sign-in is unavailable. Contact your administrator.".into()
         })
     }
+}
+
+/// Reaches the part that signs people in.
+async fn connect_login(person: &Stranger) -> io::Result<UnixStream> {
+    let mut login = UnixStream::connect(SOCKET).await?;
+    let address = person.origin.to_string();
+    send(&mut login, &ToServer::ComesFrom(&address).to_bytes()).await?;
+    Ok(login)
 }
 
 /// Passes on what both sides say, until one of them ends it. Calls `not_a_guess` once the person

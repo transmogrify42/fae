@@ -1,12 +1,12 @@
 //! Which account someone gets who doesn't sign in with its password.
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use std::io::ErrorKind;
 use std::path::Path;
 
 /// Who someone is, according to those that the administrator trusts, and what that means here.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct Identity {
     pub person: String,
     pub groups: Vec<String>,

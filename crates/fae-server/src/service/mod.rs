@@ -20,7 +20,9 @@ mod login;
 mod openid;
 mod pam;
 mod people;
+mod saml;
 mod setup;
+mod signed_xml;
 
 use authorities::Authorities;
 
@@ -43,6 +45,7 @@ const AUDIT: &str = "/var/log/fae/audit.jsonl";
 #[derive(Default)]
 struct Ways {
     provider: Option<openid::Settings>,
+    saml: Option<saml::Settings>,
     certificates: Option<certificates::Settings>,
     kerberos: Option<kerberos::Settings>,
     devices: Option<devices::Settings>,
@@ -50,12 +53,24 @@ struct Ways {
 
 impl Ways {
     fn load() -> Result<Self, String> {
-        Ok(Self {
+        let ways = Self {
             provider: openid::Settings::load()?,
+            saml: saml::Settings::load()?,
             certificates: certificates::Settings::load()?,
             kerberos: kerberos::Settings::load()?,
             devices: devices::Settings::load()?,
-        })
+        };
+        if ways.provider.is_some() && ways.saml.is_some() {
+            return Err("Use either openid.toml or saml.toml, not both".into());
+        }
+        Ok(ways)
+    }
+
+    /// What people call the provider with a page of its own.
+    fn provider_name(&self) -> Option<&str> {
+        let openid = self.provider.as_ref().map(|provider| &provider.name);
+        let name = openid.or(self.saml.as_ref().map(|provider| &provider.name));
+        name.map(String::as_str)
     }
 
     /// Everyone whose certificates mean something here.
@@ -71,6 +86,7 @@ impl Ways {
     /// Whether people can use the password of their account. Each other way can turn that off.
     fn has_passwords(&self) -> bool {
         self.provider.as_ref().is_none_or(|way| way.passwords)
+            && self.saml.as_ref().is_none_or(|way| way.passwords)
             && self.certificates.as_ref().is_none_or(|way| way.passwords)
             && self.kerberos.as_ref().is_none_or(|way| way.passwords)
     }

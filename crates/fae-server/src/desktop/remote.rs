@@ -5,6 +5,7 @@ use super::network::{self, OfPeople, Port};
 use super::strangers::{Origin, Place, Places};
 use super::web_transport::{self, HTTP3};
 use fae_protocol::link::Fingerprint;
+use fae_web::Asked;
 use quinn::crypto::rustls::HandshakeData;
 use quinn::{Endpoint, Incoming};
 use rustls::pki_types::CertificateDer;
@@ -47,6 +48,16 @@ pub trait Host: Clone + Send + Sync + 'static {
         person: Stranger,
         place: Place,
     ) -> impl Future<Output = Option<Place>> + Send;
+
+    /// Where to send the browser that has brought this form from a SAML provider. None if this
+    /// has no provider.
+    fn receive_form(
+        &self,
+        _form: &[u8],
+        _person: &Stranger,
+    ) -> impl Future<Output = Option<String>> + Send {
+        std::future::ready(None)
+    }
 }
 
 /// The port that is open to the network.
@@ -199,10 +210,15 @@ async fn serve_https<H: Host>(
             origin,
             certificates: chain.map_or(Vec::new(), <[_]>::to_vec),
         };
-        let socket = fae_web::answer(stream, &host.page(&person), certificate.as_ref())
-            .await
-            .ok()??;
-        Some((socket, person))
+        let asked = fae_web::answer(stream, &host.page(&person), certificate.as_ref()).await;
+        match asked.ok()?? {
+            Asked::Socket(socket) => Some((socket, person)),
+            Asked::Form(form) => {
+                let address = host.receive_form(&form.text, &person).await;
+                let _ = form.answer(address.as_deref()).await;
+                None
+            }
+        }
     };
     let Ok(Some((socket, person))) = timeout(PATIENCE, connect).await else {
         return;

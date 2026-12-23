@@ -178,7 +178,13 @@ export const ToServer_Which = {
 * Only from the managed service, before `comesFrom`: the person's computer is managed.
 *
 */
-  MANAGED_DEVICE: 36
+  MANAGED_DEVICE: 36,
+  /**
+* Between the two parts of the managed service, after `comesFrom`: what a browser has brought
+* from the organization's SAML provider. The answer is `signInAt`, for that browser.
+*
+*/
+  SAML_FORM: 37
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -219,6 +225,7 @@ export class ToServer extends $.Struct {
   static readonly POINT_AS = ToServer_Which.POINT_AS;
   static readonly FIT_EVERYONE = ToServer_Which.FIT_EVERYONE;
   static readonly MANAGED_DEVICE = ToServer_Which.MANAGED_DEVICE;
+  static readonly SAML_FORM = ToServer_Which.SAML_FORM;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -893,6 +900,36 @@ export class ToServer extends $.Struct {
   }
   set managedDevice(_: true) {
     $.utils.setUint16(0, 36, this);
+  }
+  _adoptSamlForm(value: $.Orphan<$.Data>): void {
+    $.utils.setUint16(0, 37, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSamlForm(): $.Orphan<$.Data> {
+    return $.utils.disown(this.samlForm);
+  }
+  /**
+* Between the two parts of the managed service, after `comesFrom`: what a browser has brought
+* from the organization's SAML provider. The answer is `signInAt`, for that browser.
+*
+*/
+  get samlForm(): $.Data {
+    $.utils.testWhich("samlForm", $.utils.getUint16(0, this), 37, this);
+    return $.utils.getData(0, this);
+  }
+  _hasSamlForm(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSamlForm(length: number): $.Data {
+    $.utils.setUint16(0, 37, this);
+    return $.utils.initData(0, length, this);
+  }
+  get _isSamlForm(): boolean {
+    return $.utils.getUint16(0, this) === 37;
+  }
+  set samlForm(value: $.Data) {
+    $.utils.setUint16(0, 37, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {

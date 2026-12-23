@@ -4,13 +4,16 @@ use super::accounts::Identity;
 use super::kept::{Kept, make_secret};
 use super::pam::Pam;
 use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people};
-use super::{Ways, openid};
+use super::{Ways, openid, saml};
 use crate::desktop::account::{Account, Person};
 use crate::desktop::audit::Audit;
 use crate::desktop::policies::{Action, Policies, Subject, Verdict};
 use crate::desktop::{self, Client, Desktop, Grant, Options, Origin, Size};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use fae_protocol::names::Name;
 use fae_protocol::{Access, OwnDesktop, Received, ToClient, ToServer, receive_first, send};
+use openidconnect::url::{Url, form_urlencoded};
 use rustls::pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -38,6 +41,13 @@ const LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// How long someone can take on the provider's page.
 const SIGNING_IN: Duration = Duration::from_secs(10 * 60);
+
+/// How long a browser can take from the provider's answer to the code for it.
+const COMING_BACK: Duration = Duration::from_secs(60);
+
+const NO_PROVIDER: &str = "This computer doesn't use single sign-on";
+
+const TOO_LATE: &str = "Your sign-in expired. Please try again.";
 
 /// What people read if the reason is none of their business. The log has it.
 const BROKEN: &str = "Sign-in is unavailable. Contact your administrator.";
@@ -77,7 +87,8 @@ pub fn login(arguments: &[&str]) -> Result<(), String> {
     // Better now than when someone wants to sign in.
     let checked = Ways::load().and_then(|ways| {
         ways.authorities()
-            .try_for_each(|authorities| authorities.check_files())
+            .try_for_each(|authorities| authorities.check_files())?;
+        ways.saml.map_or(Ok(()), |settings| settings.check_files())
     });
     if let Err(reason) = checked {
         log!("{reason}");
@@ -235,6 +246,11 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     let origin: IpAddr = address.parse().map_err(|_| "That is no IP address")?;
     let origin = Origin::from(origin);
     let mut next = line.borrow_mut().receive()?;
+    if let Ok(Some(ToServer::SamlForm(form))) = next.to_server() {
+        let page = receive_form(form)?;
+        line.borrow_mut().send(&ToClient::SignInAt(&page));
+        return Ok(());
+    }
     let mut chain = Vec::new();
     if let Ok(Some(ToServer::Certificates(certificates))) = next.to_server() {
         chain = certificates
@@ -264,15 +280,14 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         .devices
         .as_ref()
         .is_some_and(|devices| devices.vouches_for(&chain));
-    let started = Kept::new(Path::new(STATE).join("sign-ins"), SIGNING_IN)?;
-    if let Some(provider) = &ways.provider
+    let started = sign_ins()?;
+    if ways.provider_name().is_some()
         && !return_to.is_empty()
         // Someone who gives a name wants to use its password.
         && (account.is_empty() || !has_passwords)
         && !has_proof
     {
-        let (page, state, sign_in) = provider.start(return_to).map_err(broken)?;
-        started.keep(state.secret().as_bytes(), &sign_in)?;
+        let page = leave(&ways, &started, return_to)?;
         line.borrow_mut().send(&ToClient::SignInAt(page.as_str()));
         return Ok(());
     }
@@ -298,7 +313,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         kerberos.identify(ticket).map(Proof::Identity)
     } else if !has_passwords {
         let instead: [Option<String>; 3] = [
-            ways.provider.map(|provider| provider.name),
+            ways.provider_name().map(Into::into),
             ways.certificates.map(|_| "your certificate".into()),
             ways.kerberos.map(|_| "a Kerberos ticket".into()),
         ];
@@ -414,14 +429,83 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     }
 }
 
+/// Those that people have started on the provider's page.
+fn sign_ins() -> Result<Kept, String> {
+    Kept::new(Path::new(STATE).join("sign-ins"), SIGNING_IN)
+}
+
+/// Those whom a SAML provider has sent back, until they use their code.
+fn sent_back() -> Result<Kept, String> {
+    Kept::new(Path::new(STATE).join("sent-back"), COMING_BACK)
+}
+
+/// Someone whom a SAML provider has sent back.
+#[derive(Serialize, Deserialize)]
+struct SentBack {
+    state: String,
+    result: Result<Identity, String>,
+}
+
+/// Returns the address of the provider's page.
+fn leave(ways: &Ways, started: &Kept, return_to: &str) -> Result<Url, String> {
+    if let Some(provider) = &ways.provider {
+        let (page, state, sign_in) = provider.start(return_to).map_err(broken)?;
+        started.keep(state.secret().as_bytes(), &sign_in)?;
+        return Ok(page);
+    }
+    let provider = ways.saml.as_ref().ok_or(NO_PROVIDER)?;
+    if !provider.is_safe(return_to) {
+        return Err(format!("Open {} to sign in.", provider.address));
+    }
+    let state = make_code()?;
+    let (page, sign_in) = provider
+        .start(return_to, &state, &make_code()?)
+        .map_err(broken)?;
+    started.keep(state.as_bytes(), &sign_in)?;
+    Ok(page)
+}
+
+/// Returns where a browser goes that a SAML provider has sent. What is wrong is only told there,
+/// to whoever has started this.
+fn receive_form(form: &[u8]) -> Result<String, String> {
+    let ways = Ways::load().map_err(broken)?;
+    let provider = ways.saml.ok_or(NO_PROVIDER)?;
+    let form = saml::Form::read(form)?;
+    // Nothing that a stranger sends is read before this.
+    let started: saml::Started = sign_ins()?.take(form.state.as_bytes()).ok_or(TOO_LATE)?;
+    let result = provider.finish(&form, &started, ways.devices.as_ref());
+    let result = result.map_err(broken).flatten();
+    let code = make_code()?;
+    let answer = form_urlencoded::Serializer::new(String::new())
+        .append_pair("state", &form.state)
+        .append_pair("code", &code)
+        .finish();
+    let state = form.state;
+    sent_back()?.keep(code.as_bytes(), &SentBack { state, result })?;
+    Ok(format!("{}?{answer}", started.return_to))
+}
+
+fn make_code() -> Result<String, String> {
+    make_secret().map(|secret| URL_SAFE_NO_PAD.encode(secret))
+}
+
 /// Finds out who someone is that the provider has sent back.
 fn come_back(ways: &Ways, started: &Kept, response: &str) -> Result<Identity, String> {
+    if ways.saml.is_some() {
+        let mut parts = form_urlencoded::parse(response.as_bytes());
+        let mut find = |wanted| parts.find(|(name, _)| name == wanted).map(|(_, it)| it);
+        let (state, code) = find("state").zip(find("code")).ok_or(TOO_LATE)?;
+        let found: SentBack = sent_back()?.take(code.as_bytes()).ok_or(TOO_LATE)?;
+        return if found.state == state {
+            found.result
+        } else {
+            Err(TOO_LATE.into())
+        };
+    }
     let provider = ways.provider.as_ref();
-    let provider = provider.ok_or("This computer doesn't use single sign-on")?;
+    let provider = provider.ok_or(NO_PROVIDER)?;
     let response = openid::Response::read(response)?;
-    let started = started
-        .take(response.state.as_bytes())
-        .ok_or("Your sign-in expired. Please try again.")?;
+    let started = started.take(response.state.as_bytes()).ok_or(TOO_LATE)?;
     provider
         .finish(response, started, ways.devices.as_ref())
         .map_err(broken)?
