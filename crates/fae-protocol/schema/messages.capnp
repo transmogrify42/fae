@@ -83,6 +83,9 @@ struct ToClient {
     # What the administrator wants people to read before they sign in, in Markdown. The managed
     # service's page for browsers already has it.
     openedDesktop @14 :UInt32; # The answer to `openDesktop` and `startDesktop`, unless refused.
+    signInAt @15 :Text;
+    # The provider's page, for the person's browser. What comes back from there goes into a new
+    # `signIn`, over another connection.
   }
 }
 
@@ -108,8 +111,12 @@ struct Welcome {
 
 struct SignIn {
   version @0 :UInt16;
-  account @1 :Text;            # On the server.
+  account @1 :Text;            # On the server. It asks if this is empty.
   token @2 :Data;              # From an earlier `signedIn`, instead of an account and questions.
+  returnTo @3 :Text;
+  # Where the organization's provider can send the person's browser after they have signed in
+  # there. Someone who gives an account does that only if passwords aren't allowed.
+  response @4 :Text;           # What the provider added to that address after the question mark.
 }
 
 struct Question {

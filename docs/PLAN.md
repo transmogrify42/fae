@@ -927,6 +927,23 @@ All phases are in the first release. Each ends only when its tests pass.
   than a password, such as for a code. Coming back needs no password for 24 hours after the last
   use, and an account that was locked meanwhile doesn't get in. The browser forgets it with its
   tab.
+- Done: OpenID Connect for the managed service, from the browser and from Fae's client, which opens
+  the person's own browser. People get the account with their name, or the one that the
+  administrator's rules give to them or their group. People who share an account each see only
+  their own desktops, and policies, limits and the audit log know their own names. The library
+  `openidconnect` checks what the provider says.
+- Tested against Keycloak 26, over TLS too: signing in, cancelling, coming back, no account, no
+  group that fits, a system account, two people in one account, a wrong secret, a provider that is
+  down and one with an unknown certificate. An answer from the provider works once, and only in
+  the browser that asked for it.
+- Not tested: Zitadel, Okta, Entra ID and Google. Google and others may want a separate client for
+  Fae's own client, which `openid.toml` can't have yet.
+- SAML waits until the end of this phase. The Rust library for it was rewritten in December 2026,
+  and nobody has reviewed that yet. The version before needs C libraries that would read what
+  strangers send as root. Organizations with only SAML can put Keycloak in between.
+- Limits: someone removed at the provider can come back for up to 24 hours after signing in. With
+  another port than 443, Fae's client needs a name in the address, such as
+  `fae://me@server:8443`, and then only uses the provider if passwords are off.
 - Done: limits on how many desktops run, as Cedar policies with a message for people. Two requests
   at once can't both get the last place.
 - Done: an administrator's banner in Markdown. Browsers show it formatted and the native client

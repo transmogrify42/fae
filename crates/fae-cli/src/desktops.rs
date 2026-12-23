@@ -199,6 +199,7 @@ impl Command {
                     command,
                     screenshot,
                     is_managed: false,
+                    owner: None,
                 };
                 desktop::start(&options, fae).and_then(|desktop| started(&desktop))
             }

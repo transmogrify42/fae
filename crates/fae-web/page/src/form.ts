@@ -9,6 +9,14 @@ export type Field = {
   kind: "username" | "current-password" | "one-time-code";
 };
 
+/** What someone can do instead of filling in the fields. */
+export type Other = {
+  text: string;
+  /** Leads from there to the fields. */
+  between: string;
+  done: () => void;
+};
+
 export class Form {
   #form: HTMLFormElement;
   #done: ((values: string[]) => void) | undefined;
@@ -36,7 +44,7 @@ export class Form {
   }
 
   /** Calls `done` with what the person has written in each field. */
-  ask(fields: Field[], button: string, done: (values: string[]) => void): void {
+  ask(fields: Field[], button: string, done: (values: string[]) => void, other?: Other): void {
     const parts: HTMLElement[] = fields.map(({ label, isSecret, value = "", kind }) => {
       const input = document.createElement("input");
       input.type = isSecret ? "password" : "text";
@@ -52,7 +60,20 @@ export class Form {
     const submit = document.createElement("button");
     submit.type = "submit";
     submit.textContent = button;
-    this.#show([...parts, submit], done);
+    if (other) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "main";
+      button.textContent = other.text;
+      button.addEventListener("click", () => {
+        this.hide();
+        other.done();
+      });
+      const between = document.createElement("p");
+      between.textContent = other.between;
+      parts.unshift(button, ...(fields.length > 0 ? [between] : []));
+    }
+    this.#show(fields.length > 0 ? [...parts, submit] : parts, done);
   }
 
   /** Offers these, with something smaller to say about each. Calls `done` with the position of

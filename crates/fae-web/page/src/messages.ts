@@ -774,7 +774,13 @@ export const ToClient_Which = {
 * The answer to `openDesktop` and `startDesktop`, unless refused.
 *
 */
-  OPENED_DESKTOP: 14
+  OPENED_DESKTOP: 14,
+  /**
+* The provider's page, for the person's browser. What comes back from there goes into a new
+* `signIn`, over another connection.
+*
+*/
+  SIGN_IN_AT: 15
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -793,6 +799,7 @@ export class ToClient extends $.Struct {
   static readonly SIGNED_IN = ToClient_Which.SIGNED_IN;
   static readonly BANNER = ToClient_Which.BANNER;
   static readonly OPENED_DESKTOP = ToClient_Which.OPENED_DESKTOP;
+  static readonly SIGN_IN_AT = ToClient_Which.SIGN_IN_AT;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1093,6 +1100,22 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 14, this);
     $.utils.setUint32(4, value, this);
   }
+  /**
+* The provider's page, for the person's browser. What comes back from there goes into a new
+* `signIn`, over another connection.
+*
+*/
+  get signInAt(): string {
+    $.utils.testWhich("signInAt", $.utils.getUint16(0, this), 15, this);
+    return $.utils.getText(0, this);
+  }
+  get _isSignInAt(): boolean {
+    return $.utils.getUint16(0, this) === 15;
+  }
+  set signInAt(value: string) {
+    $.utils.setUint16(0, 15, this);
+    $.utils.setText(0, value, this);
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
@@ -1267,7 +1290,7 @@ export class SignIn extends $.Struct {
   static readonly _capnp = {
     displayName: "SignIn",
     id: "fcae479d90f90597",
-    size: new $.ObjectSize(8, 2),
+    size: new $.ObjectSize(8, 4),
   };
   get version(): number {
     return $.utils.getUint16(0, this);
@@ -1276,7 +1299,7 @@ export class SignIn extends $.Struct {
     $.utils.setUint16(0, value, this);
   }
   /**
-* On the server.
+* On the server. It asks if this is empty.
 *
 */
   get account(): string {
@@ -1306,6 +1329,27 @@ export class SignIn extends $.Struct {
   }
   set token(value: $.Data) {
     $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  /**
+* Where the organization's provider can send the person's browser after they have signed in
+* there. Someone who gives an account does that only if passwords aren't allowed.
+*
+*/
+  get returnTo(): string {
+    return $.utils.getText(2, this);
+  }
+  set returnTo(value: string) {
+    $.utils.setText(2, value, this);
+  }
+  /**
+* What the provider added to that address after the question mark.
+*
+*/
+  get response(): string {
+    return $.utils.getText(3, this);
+  }
+  set response(value: string) {
+    $.utils.setText(3, value, this);
   }
   toString(): string { return "SignIn_" + super.toString(); }
 }

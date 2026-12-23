@@ -36,6 +36,9 @@ pub const STILL_DOWN: Duration = Duration::from_millis(200);
 /// The largest message that either side accepts, in bytes.
 const LARGEST: usize = 64 << 20;
 
+/// The same from strangers. Some providers answer a sign-in with a few kilobytes.
+const LARGEST_FIRST: usize = 16 << 10;
+
 /// A message from a client.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToServer<'a> {
@@ -109,6 +112,11 @@ pub enum ToServer<'a> {
         version: u16,
         account: &'a str,
         token: &'a [u8],
+        /// Where the organization's provider can send the person's browser. Empty if they want
+        /// to use their account's password.
+        return_to: &'a str,
+        /// What came back from the provider.
+        response: &'a str,
     },
     /// To `ToClient::Question`.
     Answer(&'a str),
@@ -232,6 +240,9 @@ pub enum ToClient<'a> {
     Banner(&'a str),
     /// The display number of the desktop that this connection leads to from now on.
     OpenedDesktop(u32),
+    /// Where the person signs in with their browser. What comes back from there goes into a new
+    /// `SignIn`, over another connection.
+    SignInAt(&'a str),
     SignedIn {
         /// For coming back without signing in.
         token: &'a [u8],
@@ -311,7 +322,7 @@ pub async fn receive(from: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<R
 /// Waits for the first message, from someone who may be a stranger. It has to be small, so
 /// that they can't make this program use much memory.
 pub async fn receive_first(from: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<Received>> {
-    receive_up_to(4096, from).await
+    receive_up_to(LARGEST_FIRST, from).await
 }
 
 async fn receive_up_to(
@@ -436,6 +447,8 @@ impl Received {
                     version: sign_in.get_version(),
                     account: sign_in.get_account()?.to_str()?,
                     token: sign_in.get_token()?,
+                    return_to: sign_in.get_return_to()?.to_str()?,
+                    response: sign_in.get_response()?.to_str()?,
                 }
             }
             Which::Answer(text) => ToServer::Answer(text?.to_str()?),
@@ -545,6 +558,7 @@ impl Received {
             Which::PasswordAnswer(answer) => ToClient::PasswordAnswer(answer?),
             Which::Banner(text) => ToClient::Banner(text?.to_str()?),
             Which::OpenedDesktop(display) => ToClient::OpenedDesktop(display),
+            Which::SignInAt(address) => ToClient::SignInAt(address?.to_str()?),
             Which::Question(question) => {
                 let question = question?;
                 ToClient::Question {
@@ -600,7 +614,13 @@ impl ToServer<'_> {
             | Self::Clipboard(text)
             | Self::Answer(text)
             | Self::ComesFrom(text) => text.len(),
-            Self::SignIn { account, token, .. } => account.len() + token.len(),
+            Self::SignIn {
+                account,
+                token,
+                return_to,
+                response,
+                ..
+            } => account.len() + token.len() + return_to.len() + response.len(),
             Self::StartDesktop { name, .. } => name.len(),
             Self::Characters(characters) => characters.len() * size_of::<Character>() + 8,
             _ => 0,
@@ -674,11 +694,15 @@ impl ToServer<'_> {
                 version,
                 account,
                 token,
+                return_to,
+                response,
             } => {
                 let mut sign_in = message.init_sign_in();
                 sign_in.set_version(version);
                 sign_in.set_account(account);
                 sign_in.set_token(token);
+                sign_in.set_return_to(return_to);
+                sign_in.set_response(response);
             }
             Self::Answer(text) => message.set_answer(text),
             Self::OpenDesktop(display) => message.set_open_desktop(display),
@@ -713,6 +737,7 @@ impl ToClient<'_> {
             | Self::Ended(text)
             | Self::Clipboard(text)
             | Self::Blocked(text)
+            | Self::SignInAt(text)
             | Self::Banner(text) => text.len(),
             Self::Picture(picture) => {
                 let strips = picture.strips.iter();
@@ -798,6 +823,7 @@ impl ToClient<'_> {
             Self::PasswordAnswer(answer) => message.set_password_answer(answer),
             Self::Banner(text) => message.set_banner(text),
             Self::OpenedDesktop(display) => message.set_opened_desktop(display),
+            Self::SignInAt(address) => message.set_sign_in_at(address),
             Self::Question { text, is_secret } => {
                 let mut question = message.init_question();
                 question.set_text(text);
@@ -877,6 +903,8 @@ mod tests {
                 version: VERSION,
                 account: "jdf",
                 token: &[4; 32],
+                return_to: "http://localhost:4000/",
+                response: "code=1&state=2",
             },
             ToServer::Answer("a password"),
             ToServer::OpenDesktop(32),
@@ -953,6 +981,7 @@ mod tests {
             ToClient::WantClipboard,
             ToClient::Blocked("not here"),
             ToClient::OpenedDesktop(32),
+            ToClient::SignInAt("https://id.example.com/"),
             ToClient::Banner("# Notice\n\nBe *kind*."),
             ToClient::Question {
                 text: "Password:",

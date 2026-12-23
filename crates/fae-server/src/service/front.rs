@@ -1,7 +1,7 @@
 //! The part that the network can reach. It encrypts, and passes everything on to where people
 //! sign in.
 
-use super::SOCKET;
+use super::{SOCKET, openid};
 use crate::desktop::certificates::{Certificates, Files};
 use crate::desktop::network;
 use crate::desktop::remote::{FAREWELL, Host, PATIENCE, Remote};
@@ -81,7 +81,13 @@ struct Front {
 
 impl Host for Front {
     fn page(&self) -> Cow<'static, str> {
-        fae_web::service_page(banner().as_deref()).into()
+        // The part that signs people in has this in its log if it is wrong.
+        let provider = openid::Settings::load().ok().flatten();
+        let provider = provider.as_ref().map(|provider| fae_web::Provider {
+            name: &provider.name,
+            has_passwords: provider.passwords,
+        });
+        fae_web::service_page(banner().as_deref(), provider).into()
     }
 
     async fn serve(
@@ -101,12 +107,12 @@ impl Host for Front {
             Err(_) => return Some(place),
         };
         let mut place = Some(place);
-        let signed_in = || {
+        let not_a_guess = || {
             self.guesses().give_back(origin);
             place = None;
         };
         // It fails when either side has gone.
-        let _ = pass_on(from, to, login, signed_in).await;
+        let _ = pass_on(from, to, login, not_a_guess).await;
         place
     }
 }
@@ -128,8 +134,14 @@ impl Front {
             .map_err(|reason| reason.to_string())?
             .ok_or("Nothing was sent")?;
         let wants_banner = match first.to_server() {
-            Ok(Some(ToServer::SignIn { version, token, .. })) if version == VERSION => {
-                token.is_empty()
+            Ok(Some(ToServer::SignIn {
+                version,
+                token,
+                response,
+                ..
+            })) if version == VERSION => {
+                // The others have seen it before they went to the provider.
+                token.is_empty() && response.is_empty()
             }
             Ok(Some(ToServer::SignIn { version, .. })) => {
                 return Err(format!(
@@ -139,7 +151,8 @@ impl Front {
             }
             _ => {
                 return Err(
-                    "Sign in with a username and password here. Links to desktops don't work."
+                    "Sign in here with your username, such as fae://me@server. Links to desktops \
+                     don't work."
                         .into(),
                 );
             }
@@ -167,12 +180,13 @@ impl Front {
     }
 }
 
-/// Passes on what both sides say, until one of them ends it.
+/// Passes on what both sides say, until one of them ends it. Calls `not_a_guess` once the person
+/// has signed in, or goes to a provider, where they can't guess anything here.
 async fn pass_on(
     from: &mut (impl AsyncRead + Unpin),
     to: &mut (impl AsyncWrite + Unpin),
     login: UnixStream,
-    signed_in: impl FnOnce(),
+    not_a_guess: impl FnOnce(),
 ) -> io::Result<()> {
     let (mut from_login, mut to_login) = login.into_split();
     let to = AsyncMutex::new(to);
@@ -199,12 +213,12 @@ async fn pass_on(
     };
     let to_person = async {
         let begin = async {
-            let mut signed_in = Some(signed_in);
+            let mut not_a_guess = Some(not_a_guess);
             while let Some(message) = receive(&mut from_login).await? {
                 let is_desktop = match message.to_client() {
-                    Ok(Some(ToClient::SignedIn { .. })) => {
-                        if let Some(signed_in) = signed_in.take() {
-                            signed_in();
+                    Ok(Some(ToClient::SignedIn { .. } | ToClient::SignInAt(_))) => {
+                        if let Some(not_a_guess) = not_a_guess.take() {
+                            not_a_guess();
                         }
                         false
                     }

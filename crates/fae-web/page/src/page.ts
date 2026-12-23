@@ -194,6 +194,9 @@ function hear({ data }: MessageEvent<ToPage>): void {
       showBanner(false);
       account.choose(data.token, data.desktops, data.hasEnded);
       break;
+    case "sign in at":
+      Account.leaveFor(data.address);
+      break;
     case "opened":
       account.opened(data.display);
       break;
@@ -259,16 +262,27 @@ let lastAccount = "";
 
 function askAccount(): void {
   Account.forget();
+  const { provider, noPasswords } = document.documentElement.dataset;
+  const nothing = { account: "", password: "", token: new Uint8Array() };
+  const returnTo = `${location.origin}/`;
+  const other = provider && {
+    text: `Sign in with ${provider}`,
+    between: "Or use your password for this computer:",
+    done: () => start([], { ...nothing, returnTo }),
+  };
   form.ask(
-    [
-      { label: "Username", value: lastAccount, kind: "username" },
-      { label: "Password", isSecret: true, kind: "current-password" },
-    ],
+    noPasswords === undefined
+      ? [
+          { label: "Username", value: lastAccount, kind: "username" },
+          { label: "Password", isSecret: true, kind: "current-password" },
+        ]
+      : [],
     "Sign in",
     ([account, password]) => {
       lastAccount = account!.trim();
-      start([], { account: lastAccount, password: password!, token: new Uint8Array() });
+      start([], { ...nothing, account: lastAccount, password: password! });
     },
+    other || undefined,
   );
 }
 
@@ -533,9 +547,18 @@ function start(proofs: Proof[], signIn?: SignIn): void {
 document.querySelector("h1")!.textContent = isTunnel ? "Fae" : location.hostname;
 
 const kept = isService ? Account.recall() : undefined;
+/** From the organization's provider, where the person has just signed in. */
+const response = isService ? Account.comeBack() : undefined;
 const proofs = isService ? [] : secrets();
 if (!("VideoDecoder" in window)) {
   end("This browser is too old to show the desktop. Update it, or use a different one.");
+} else if (response !== undefined) {
+  showBanner(false);
+  if (response) {
+    start([], { account: "", password: "", token: new Uint8Array(), response });
+  } else {
+    end("That sign-in was started somewhere else, or a while ago. Sign in again.");
+  }
 } else if (kept) {
   showBanner(false);
   start([], { account: "", password: "", ...kept });

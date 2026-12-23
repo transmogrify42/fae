@@ -36,6 +36,10 @@ export type SignIn = {
   password: string;
   /** Instead of those, from before. */
   token: Uint8Array;
+  /** The page's address, to sign in with the organization's provider. */
+  returnTo?: string;
+  /** What the provider has added to it. */
+  response?: string;
   /** The desktop to open without asking, if it is still there. */
   display?: number;
 };
@@ -80,6 +84,7 @@ export type ToPage =
       hasEnded: boolean;
     }
   | { tells: "opened"; display: number }
+  | { tells: "sign in at"; address: string }
   /** None hides it. */
   | { tells: "cursor"; image: Blob | undefined; x: number; y: number }
   /** It connects again by itself. */

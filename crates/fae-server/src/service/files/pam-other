@@ -2,6 +2,7 @@
 # alone from then on.
 auth      substack  system-auth
 account   required  pam_nologin.so
+account   required  pam_shells.so
 account   include   system-auth
 password  include   system-auth
 session   optional  pam_loginuid.so

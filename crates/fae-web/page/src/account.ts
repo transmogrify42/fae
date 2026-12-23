@@ -7,6 +7,9 @@ import type { Form } from "./form.ts";
  * others may use this browser too. */
 const KEPT = "signed in";
 
+/** Which sign-in at the provider this tab has started. */
+const LEFT = "signing in";
+
 type Kept = { token: Uint8Array; display?: number };
 
 export class Account {
@@ -33,6 +36,30 @@ export class Account {
 
   static forget(): void {
     sessionStorage.removeItem(KEPT);
+  }
+
+  /** Goes to the page of the organization's provider. */
+  static leaveFor(address: string): void {
+    const { protocol, searchParams } = new URL(address);
+    if (protocol === "https:" || protocol === "http:") {
+      sessionStorage.setItem(LEFT, searchParams.get("state") ?? "");
+      location.assign(address);
+    }
+  }
+
+  /** What the provider has sent the person back with. Undefined if they don't come from there, and
+   * empty if this browser hasn't sent them. Then someone else could have made the link, to get
+   * them into the wrong account. */
+  static comeBack(): string | undefined {
+    const { search } = location;
+    const state = new URLSearchParams(search).get("state");
+    if (state === null) {
+      return undefined;
+    }
+    const isRight = state !== "" && state === sessionStorage.getItem(LEFT);
+    sessionStorage.removeItem(LEFT);
+    history.replaceState(null, "", location.pathname);
+    return isRight ? search.slice(1) : "";
   }
 
   /** The person has this desktop now. */

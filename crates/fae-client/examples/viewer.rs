@@ -119,9 +119,8 @@ fn main() {
         desktop,
     }) = place.parse()
     {
-        let account = account.expect("the account in the address");
         let mut answers = Answers;
-        let sign_in = service::sign_in(place, &account, desktop.as_ref(), &mut answers);
+        let sign_in = service::sign_in(place, account.as_deref(), desktop.as_ref(), &mut answers);
         let service = runtime.block_on(sign_in).unwrap_or_else(|reason| {
             println!("refused: {reason}");
             std::process::exit(1);

@@ -1,23 +1,31 @@
 //! Accounts on this computer. `id` and `getent` know those from directories too, which
 //! `/etc/passwd` doesn't have.
 
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::OnceLock;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Account {
     pub name: String,
     pub groups: Vec<String>,
 }
 
-/// The account that this program runs as.
+static ACCOUNT: OnceLock<Account> = OnceLock::new();
+
+/// Who runs this program: its account, unless [`runs_for`] knows better.
 pub fn account() -> &'static Account {
-    static ACCOUNT: OnceLock<Account> = OnceLock::new();
     ACCOUNT.get_or_init(|| Account {
         name: id(&["-un"]).pop().unwrap_or_else(|| "owner".into()),
         groups: id(&["-Gnz"]),
     })
+}
+
+/// Says who runs this program, if several people share its account. This has to come before
+/// anything asks.
+pub fn runs_for(person: Account) {
+    let _ = ACCOUNT.set(person);
 }
 
 /// What it takes to run something as someone.

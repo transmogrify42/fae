@@ -252,15 +252,27 @@ form button {
   cursor: pointer;
 }
 
+form p {
+  margin: 0.75rem 0 0;
+  color: var(--quiet);
+}
+
 form button[type="submit"] {
   margin-top: 0.5rem;
+}
+
+/* The one that most people need. */
+form button.main[type="button"],
+form:not(:has(.main)) button[type="submit"] {
+  justify-content: center;
   font-weight: 700;
   color: var(--on-accent);
   background: var(--accent);
   border-color: var(--accent);
 }
 
-form button[type="submit"]:hover {
+form button.main[type="button"]:hover,
+form:not(:has(.main)) button[type="submit"]:hover {
   background: color-mix(in srgb, var(--accent) 88%, var(--ink));
 }
 
@@ -274,7 +286,7 @@ form button[type="button"] {
   text-align: start;
 }
 
-form button[type="button"]:hover {
+form button:hover {
   border-color: var(--accent);
 }
 

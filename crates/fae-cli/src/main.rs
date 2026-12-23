@@ -134,15 +134,14 @@ fn connect(address: Option<Address>, options: Options) -> Result<(), String> {
             place,
             desktop,
         } => {
-            let account = match account {
-                Some(account) => account,
-                None => ["USER", "USERNAME"]
-                    .iter()
-                    .find_map(|name| std::env::var(name).ok())
-                    .ok_or("Write your account in front, such as fae://me@server")?,
-            };
             let desktop = desktop.as_ref();
-            fae_client::show_from_service(place, &account, desktop, &mut Terminal, options)
+            fae_client::show_from_service(
+                place,
+                account.as_deref(),
+                desktop,
+                &mut Terminal,
+                options,
+            )
         }
         Address::OverSsh { computer, desktop } => {
             fae_client::show_over_ssh(&computer, desktop.as_ref(), options)

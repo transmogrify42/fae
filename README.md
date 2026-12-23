@@ -194,7 +194,8 @@ fae connect fae://zoe@server/work   # opens one of several
 | `/etc/fae/service.env` | `FAE_CERTIFICATE` and `FAE_KEY`: files with a certificate that browsers trust. The account `fae` has to be able to read them |
 | `/etc/fae/banner.md` | What people read before they sign in, such as a legal notice, in Markdown |
 | `/etc/fae/policy.cedar` | Who may do what, and how many desktops can run |
-| `/etc/pam.d/fae` | How people sign in |
+| `/etc/fae/openid.toml` | Signing in with your organization's provider. See below |
+| `/etc/pam.d/fae` | How people sign in with their password, and who may at all |
 | `/var/log/fae/audit.jsonl` | The audit log, which only root can read and change |
 
 This policy allows ten desktops on the computer. People read the message:
@@ -204,6 +205,52 @@ This policy allows ten desktops on the computer. People read the message:
 forbid (principal, action == Fae::Action::"start", resource)
 when { context.desktopsOnComputer >= 10 };
 ```
+
+### Single sign-on
+
+People can sign in on the page of an OpenID Connect provider, such as Keycloak, Okta, Entra ID or
+Google. Register Fae there as a client with these redirect addresses:
+
+- `https://server/` for browsers. It has to be the address that people use.
+- `http://localhost/`, with any port, for Fae's own client.
+
+Then write `/etc/fae/openid.toml`. Changes count right away:
+
+```toml
+name = "Example Corp"                       # on the button: "Sign in with Example Corp"
+issuer = "https://id.example.com/realms/example"
+client = "fae"
+secret-file = "/etc/fae/openid.secret"      # only root should be able to read it
+
+# The rest is optional.
+passwords = false                           # people can't use their account's password
+scopes = ["profile", "email"]               # what Fae asks for
+person-claim = "preferred_username"         # what says who someone is
+groups-claim = "groups"                     # what says which groups they are in
+domain = "example.com"                      # zoe@example.com is zoe here
+```
+
+People need an account on the computer, and get the one with their name. Choose a claim that
+people can't change themselves at the provider.
+
+Without accounts for everyone, these rules say who uses which. The first one that fits counts,
+and nobody else gets in:
+
+```toml
+[[accounts]]
+person = "zoe"
+account = "admin"
+
+[[accounts]]
+group = "engineers"
+account = "ec2-user"
+```
+
+People who share an account have their own desktops, and the audit log has their own names. They
+still share the account's files and can reach each other's programs.
+
+Someone who is removed at the provider can come back for up to 24 hours after they signed in.
+Expire their account with `usermod --expiredate 1 zoe` to stop that now.
 
 ## Checking a GPU
 

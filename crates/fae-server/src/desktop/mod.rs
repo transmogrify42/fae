@@ -87,6 +87,9 @@ pub struct Options {
     /// standard error.
     #[serde(default)]
     pub is_managed: bool,
+    /// Who owns it, if they signed in with a provider. Others can use the same account.
+    #[serde(default)]
+    pub owner: Option<Account>,
 }
 
 /// A desktop's width and height in pixels.
@@ -147,6 +150,9 @@ pub struct Desktop {
     pub on_cpu_because: Option<String>,
     /// How to reach it over the network. None if it only accepts local connections.
     pub network: Option<Network>,
+    /// The person's name, if others can use the same account.
+    #[serde(default)]
+    pub owner: Option<String>,
     pid: i32,
 }
 

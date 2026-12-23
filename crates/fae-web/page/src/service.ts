@@ -19,12 +19,14 @@ export class Service {
   /** Starts on a new connection. */
   begin(send: Send): void {
     this.#send = send;
-    const { account, token } = this.#signIn;
+    const { account, token, returnTo = "", response = "" } = this.#signIn;
     send((message) => {
       const signIn = message._initSignIn();
       signIn.version = VERSION;
       signIn.account = account;
       signIn._initToken(token.length).copyBuffer(token);
+      signIn.returnTo = returnTo;
+      signIn.response = response;
     });
   }
 
@@ -43,6 +45,9 @@ export class Service {
         }
         return true;
       }
+      case ToClient.SIGN_IN_AT:
+        this.#tell({ tells: "sign in at", address: message.signInAt });
+        return true;
       case ToClient.SIGNED_IN: {
         const token = message.signedIn.token.toUint8Array().slice();
         const desktops = message.signedIn.desktops.map(({ display, name, program }) => ({
@@ -50,7 +55,7 @@ export class Service {
           name,
           program,
         }));
-        this.#signIn = { ...this.#signIn, account: "", password: "", token };
+        this.#signIn = { account: "", password: "", token, display: this.#signIn.display };
         const last = this.#signIn.display;
         if (desktops.some(({ display }) => display === last)) {
           this.#open(last!);

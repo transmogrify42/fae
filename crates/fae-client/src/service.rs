@@ -1,5 +1,6 @@
 //! Signs in to the managed service on another computer, and reaches a desktop through it.
 
+use crate::browser::{self, Browser};
 use crate::network::{Connected, From, To, connect};
 use crate::session::Route;
 use fae_protocol::link::{Fingerprint, Place};
@@ -39,10 +40,11 @@ pub struct Service {
 }
 
 /// Signs in and opens a desktop. Without a name or number that is the only one, or a new one if
-/// there is none.
+/// there is none. Without an account the server asks for one, or for the organization's own
+/// sign-in.
 pub async fn sign_in(
     place: Place,
-    account: &str,
+    account: Option<&str>,
     desktop: Option<&Which>,
     terminal: &mut impl Terminal,
 ) -> Result<Service, String> {
@@ -83,10 +85,14 @@ pub async fn sign_in(
         known.keep(&certificate)?;
     }
     let mut line = Line { from, to };
+    let mut endpoint = endpoint;
+    let browser = Browser::new().await?;
     line.send(&ToServer::SignIn {
         version: VERSION,
-        account,
+        account: account.unwrap_or(""),
         token: &[],
+        return_to: &browser.address,
+        response: "",
     })
     .await?;
     let (token, desktops) = loop {
@@ -96,6 +102,28 @@ pub async fn sign_in(
             Some(ToClient::Question { text, is_secret }) => {
                 let answer = terminal.ask(&format!("{text} "), is_secret)?;
                 line.send(&ToServer::Answer(&answer)).await?;
+            }
+            Some(ToClient::SignInAt(page)) => {
+                terminal.tell(&format!(
+                    "Sign in with your browser. If it doesn't open, go to this address on this \
+                     computer:\n\n  {page}\n"
+                ));
+                browser::open(page);
+                let response = browser.wait(page).await?;
+                let connected = connect(&place, Some(certificate)).await?;
+                endpoint = connected.endpoint;
+                line = Line {
+                    from: connected.from,
+                    to: connected.to,
+                };
+                line.send(&ToServer::SignIn {
+                    version: VERSION,
+                    account: "",
+                    token: &[],
+                    return_to: "",
+                    response: &response,
+                })
+                .await?;
             }
             Some(ToClient::SignedIn { token, desktops }) => {
                 let desktops: Vec<_> = desktops.into_iter().map(OwnDesktop::into_owned).collect();
@@ -209,6 +237,8 @@ impl Route for Service {
             version: VERSION,
             account: "",
             token: &self.token,
+            return_to: "",
+            response: "",
         })
         .await?;
         line.open(&ToServer::OpenDesktop(self.display)).await?;

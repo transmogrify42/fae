@@ -29,12 +29,32 @@ pub const DESKTOP: &str = include_str!("../built/index.html");
 
 /// The page of the managed service, where people sign in with their account. `banner` is what
 /// they should read before, in Markdown.
-pub fn service_page(banner: Option<&str>) -> String {
-    let page = include_str!("../built/service.html");
-    banner.map_or_else(
-        || page.to_owned(),
-        |banner| page.replacen(BANNER, &format!("<article>{}</article>", render(banner)), 1),
-    )
+pub fn service_page(banner: Option<&str>, provider: Option<Provider>) -> String {
+    let mut page = include_str!("../built/service.html").to_owned();
+    if let Some(banner) = banner {
+        page = page.replacen(BANNER, &format!("<article>{}</article>", render(banner)), 1);
+    }
+    if let Some(Provider {
+        name,
+        has_passwords,
+    }) = provider
+    {
+        let mut attribute = String::from("<html data-provider=\"");
+        pulldown_cmark_escape::escape_html(&mut attribute, name)
+            .expect("writing to a string can't fail");
+        attribute.push('"');
+        if !has_passwords {
+            attribute += " data-no-passwords";
+        }
+        page = page.replacen("<html", &attribute, 1);
+    }
+    page
+}
+
+/// Where people can sign in instead of with their account's password.
+pub struct Provider<'a> {
+    pub name: &'a str,
+    pub has_passwords: bool,
 }
 
 /// Where that goes in the page.
@@ -57,6 +77,8 @@ fn file<'a>(
     page: &'a str,
     certificate: Option<&'a Fingerprint>,
 ) -> Option<(&'static str, &'a [u8])> {
+    // What follows the question mark is for the page itself.
+    let path = path.split('?').next()?;
     Some(match path {
         "/" => ("text/html", page.as_bytes()),
         "/page.css" => ("text/css", include_bytes!("../built/page.css")),
@@ -198,17 +220,22 @@ mod tests {
 
     #[test]
     fn a_banner_is_rendered_without_its_html() {
-        let page = service_page(Some(
-            "# Notice\n\nBe *kind* <script>x()</script>\n\n<b>x</b>",
-        ));
+        let page = service_page(
+            Some("# Notice\n\nBe *kind* <script>x()</script>\n\n<b>x</b>"),
+            Some(Provider {
+                name: "\"><b>",
+                has_passwords: false,
+            }),
+        );
+        assert!(page.contains("data-provider=\"&quot;&gt;&lt;b&gt;\" data-no-passwords"));
         assert!(page.contains("<article><h1>Notice</h1>\n<p>Be <em>kind</em> &lt;script&gt;x()"));
         assert!(!page.contains("<b>") && !page.contains(BANNER));
-        assert!(!service_page(None).contains("<article>"));
+        assert!(!service_page(None, None).contains("<article>"));
     }
 
     #[tokio::test]
     async fn a_connection_can_get_several_files() {
-        let request = "GET /page.css HTTP/1.1\r\n\r\nGET /page.js HTTP/1.1\r\n\r\n";
+        let request = "GET /page.css?x=1 HTTP/1.1\r\n\r\nGET /page.js HTTP/1.1\r\n\r\n";
         assert_eq!(ask(request).await.matches("HTTP/1.1 200 OK\r\n").count(), 2);
     }
 

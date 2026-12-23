@@ -12,6 +12,7 @@ const SERVICE: &CStr = c"fae";
 // From Linux-PAM's `_pam_types.h`.
 const SUCCESS: c_int = 0;
 const BUFFER_ERROR: c_int = 5;
+const REFUSED: c_int = 7;
 const NEW_PASSWORD_NEEDED: c_int = 12;
 const CONVERSATION_ERROR: c_int = 19;
 const ASK_HIDDEN: c_int = 1;
@@ -133,10 +134,11 @@ impl Pam {
         self.call(b"pam_authenticate", 0)
     }
 
-    /// Checks that they may use this computer now. If their password is too old, they have to
-    /// choose another one.
-    pub fn check_account(&mut self) -> Result<(), String> {
+    /// Checks that they may use this computer now. If they use their password and it is too old,
+    /// they have to choose another one.
+    pub fn check_account(&mut self, has_password: bool) -> Result<(), String> {
         match self.call(b"pam_acct_mgmt", 0) {
+            Err(_) if self.last == NEW_PASSWORD_NEEDED && !has_password => Ok(()),
             Err(reason) if self.last == NEW_PASSWORD_NEEDED => {
                 // So that they know why they have to.
                 self.person.said = reason
@@ -238,7 +240,9 @@ impl Pam {
         // What modules have said is usually more helpful, such as when an account can be used
         // again.
         let said = std::mem::take(&mut self.person.said);
-        Err(if said.is_empty() {
+        Err(if said.is_empty() && result == REFUSED {
+            "This account can't sign in here. Ask your administrator.".into()
+        } else if said.is_empty() {
             reason.into()
         } else {
             said.trim_end().into()

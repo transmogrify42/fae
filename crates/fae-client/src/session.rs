@@ -353,6 +353,7 @@ impl Session {
                         | ToClient::Question { .. }
                         | ToClient::Banner(_)
                         | ToClient::OpenedDesktop(_)
+                        | ToClient::SignInAt(_)
                         | ToClient::SignedIn { .. },
                     )
                     | None,

@@ -1,14 +1,16 @@
 //! The part that runs as root: finds out who someone is, and starts desktops as them.
 
+use super::kept::{Kept, make_secret};
+use super::openid;
 use super::pam::Pam;
-use super::tokens::Tokens;
 use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people};
-use crate::desktop::account::Person;
+use crate::desktop::account::{Account, Person};
 use crate::desktop::audit::Audit;
 use crate::desktop::policies::{Action, Policies, Subject, Verdict};
 use crate::desktop::{self, Desktop, Grant, Options, Origin, Size};
 use fae_protocol::names::Name;
 use fae_protocol::{Access, OwnDesktop, Received, ToClient, ToServer, receive_first, send};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::cell::RefCell;
 use std::fs::{self, DirBuilder, Permissions};
@@ -20,12 +22,23 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
+use std::time::Duration;
 
 /// The longest line for the audit log that a desktop can send.
 const LONGEST: u64 = 16 << 10;
 
 /// The most that the list of someone's desktops can take.
 const LONGEST_LIST: u64 = 1 << 20;
+
+/// After this long without use, people have to sign in again. Those who came from a provider have
+/// to after this long in any case, because they may have been removed there.
+const LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// How long someone can take on the provider's page.
+const SIGNING_IN: Duration = Duration::from_secs(10 * 60);
+
+/// What people read if the reason is none of their business. The log has it.
+const BROKEN: &str = "Signing in doesn't work right now. Tell your administrator.";
 
 /// Why a token from before doesn't work.
 const EXPIRED: &str = "You were signed out. Sign in again.";
@@ -59,6 +72,10 @@ pub fn login(arguments: &[&str]) -> Result<(), String> {
     chown(SOCKET, Some(0), Some(front.gid)).map_err(problem(SOCKET))?;
     fs::set_permissions(SOCKET, Permissions::from_mode(0o660)).map_err(problem(SOCKET))?;
     let fae = std::env::current_exe().map_err(problem("the fae command"))?;
+    // Better now than when someone wants to sign in.
+    if let Err(reason) = openid::Settings::load() {
+        log!("{reason}");
+    }
     log!("People can sign in");
     for stream in listener.incoming() {
         let started = stream.and_then(|stream| {
@@ -164,9 +181,35 @@ impl Line {
 struct SignedIn<'a> {
     pam: Pam,
     person: Person,
-    grant: Grant,
+    who: Grant,
+    /// The account's, and those from the provider.
+    groups: Vec<String>,
+    has_provider: bool,
     origin: Origin,
     line: &'a Rc<RefCell<Line>>,
+}
+
+/// What a token stands for.
+#[derive(Serialize, Deserialize)]
+struct Session {
+    account: String,
+    /// Another account could get the same name later.
+    uid: u32,
+    /// None if they signed in with their account's password.
+    provider: Option<FromProvider>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct FromProvider {
+    person: String,
+    groups: Vec<String>,
+}
+
+/// What someone uses to sign in.
+enum Proof<'a> {
+    Password { account: &'a str },
+    Token(&'a [u8]),
+    Provider(openid::Identity),
 }
 
 fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), String> {
@@ -177,28 +220,92 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     let origin: IpAddr = address.parse().map_err(|_| "That is no IP address")?;
     let origin = Origin::from(origin);
     let second = line.borrow_mut().receive()?;
-    let Ok(Some(ToServer::SignIn { account, token, .. })) = second.to_server() else {
+    let Ok(Some(ToServer::SignIn {
+        account,
+        token,
+        return_to,
+        response,
+        ..
+    })) = second.to_server()
+    else {
         return Err("The client didn't sign in".into());
     };
-    let tokens = Tokens::new(Path::new(STATE))?;
-    let (pam, person) = check(line, &tokens, account, token, origin).inspect_err(|reason| {
-        // They may have typed their password in the wrong place, so a name that isn't an
-        // account stays out of the log.
-        let known = Person::find(account).map(|person| person.account.name);
-        let audit = Audit::in_file(AUDIT.into(), None, known.as_deref().unwrap_or(""));
+    let provider = openid::Settings::load().map_err(broken)?;
+    let started = Kept::new(Path::new(STATE).join("sign-ins"), SIGNING_IN)?;
+    if let Some(provider) = &provider
+        && !return_to.is_empty()
+        // Someone who gives a name wants to use its password.
+        && (account.is_empty() || !provider.passwords)
+        && token.is_empty()
+        && response.is_empty()
+    {
+        let (page, state, sign_in) = provider.start(return_to).map_err(broken)?;
+        started.keep(state.secret().as_bytes(), &sign_in)?;
+        line.borrow_mut().send(&ToClient::SignInAt(page.as_str()));
+        return Ok(());
+    }
+
+    let mut account = account.to_owned();
+    if account.is_empty() && token.is_empty() && response.is_empty() {
+        let answer = line.borrow_mut().ask("Username: ", false);
+        account = answer.ok_or("They left")?;
+    }
+    let tokens = Kept::new(Path::new(STATE).join("tokens"), LIFETIME)?;
+    let proof = if !token.is_empty() {
+        Ok(Proof::Token(token))
+    } else if !response.is_empty() {
+        come_back(provider.as_ref(), &started, response).map(Proof::Provider)
+    } else if let Some(provider) = provider.filter(|provider| !provider.passwords) {
+        let name = provider.name;
+        Err(format!("Passwords don't work here. Sign in with {name}."))
+    } else {
+        Ok(Proof::Password { account: &account })
+    };
+    // The provider vouches for this name. Otherwise they may have typed their password in the
+    // wrong place, so a name that isn't an account stays out of the log.
+    let name = match &proof {
+        Ok(Proof::Provider(identity)) => identity.person.clone(),
+        _ => Person::find(&account).map_or(String::new(), |person| person.account.name),
+    };
+    let checked = proof.and_then(|proof| check(line, &tokens, proof, origin));
+    let (pam, person, provider) = checked.inspect_err(|reason| {
+        let audit = Audit::in_file(AUDIT.into(), None, &name);
         let about = json!({ "address": origin.to_string(), "reason": reason });
         audit.write("sign-in refused", about);
     })?;
     let token = if token.is_empty() {
-        tokens.make(&person.account.name, person.uid)?
+        let token = make_secret()?;
+        let session = Session {
+            account: person.account.name.clone(),
+            uid: person.uid,
+            provider: provider.clone(),
+        };
+        tokens.keep(&token, &session)?;
+        token
     } else {
         token.to_vec()
     };
-    let own = Audit::in_file(AUDIT.into(), None, &person.account.name);
-    own.write("signed in", json!({ "address": origin.to_string() }));
+    let account = &person.account;
+    let mut groups = account.groups.clone();
+    let has_provider = provider.is_some();
+    let name = match provider {
+        Some(provider) => {
+            groups.extend(provider.groups);
+            provider.person
+        }
+        None => account.name.clone(),
+    };
+    let about = json!({
+        "address": origin.to_string(),
+        "account": (name != account.name).then_some(&account.name),
+    });
+    Audit::in_file(AUDIT.into(), None, &name).write("signed in", about);
 
     let fae = std::env::current_exe().map_err(|reason| reason.to_string())?;
-    let desktops = list(&person, &fae)?;
+    let mut desktops = list(&person, &fae)?;
+    // Others may use the same account.
+    let owner = |desktop: &Desktop| desktop.owner.clone();
+    desktops.retain(|desktop| *owner(desktop).as_ref().unwrap_or(&account.name) == name);
     let offered = desktops.iter().map(|desktop| OwnDesktop {
         display: desktop.display,
         name: desktop
@@ -213,14 +320,15 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         desktops: offered.collect(),
     });
     let choice = line.borrow_mut().receive()?;
-    let grant = Grant {
-        name: person.account.name.clone(),
-        access: Access::Owner,
-    };
     let signed_in = SignedIn {
         pam,
         person,
-        grant,
+        who: Grant {
+            name,
+            access: Access::Owner,
+        },
+        groups,
+        has_provider,
         origin,
         line,
     };
@@ -247,39 +355,79 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     }
 }
 
-/// Finds out who someone is.
+/// Finds out who someone is that the provider has sent back.
+fn come_back(
+    provider: Option<&openid::Settings>,
+    started: &Kept,
+    response: &str,
+) -> Result<openid::Identity, String> {
+    let provider = provider.ok_or("This computer doesn't use single sign-on")?;
+    let response = openid::Response::read(response)?;
+    let started = started
+        .take(response.state.as_bytes())
+        .ok_or("That took too long. Sign in again.")?;
+    provider.finish(response, started).map_err(broken)?
+}
+
+fn broken(reason: String) -> String {
+    log!("{reason}");
+    BROKEN.into()
+}
+
+/// Finds out who someone is, and whether they may use this computer now.
 fn check(
     line: &Rc<RefCell<Line>>,
-    tokens: &Tokens,
-    account: &str,
-    token: &[u8],
+    tokens: &Kept,
+    proof: Proof,
     origin: Origin,
-) -> Result<(Pam, Person), String> {
+) -> Result<(Pam, Person, Option<FromProvider>), String> {
     let asking = Rc::clone(line);
     let ask = Box::new(move |text: &str, is_secret| asking.borrow_mut().ask(text, is_secret));
-    let address = origin.to_string();
-    let (pam, uid) = if token.is_empty() {
-        let mut pam = Pam::start(account, Some(&address), ask)?;
-        // Which part of it is wrong is nobody's business.
-        pam.authenticate()
-            .map_err(|_| "Wrong username or password. Try again.")?;
-        pam.check_account()?;
-        (pam, None)
-    } else {
-        let (account, uid) = tokens.find(token).ok_or(EXPIRED)?;
-        let mut pam = Pam::start(&account, Some(&address), ask)?;
-        // It may be locked or have expired since.
-        pam.check_account()?;
-        (pam, Some(uid))
+    let start = |account: &str| Pam::start(account, Some(&origin.to_string()), ask);
+    let (mut pam, uid, provider) = match proof {
+        Proof::Password { account } => {
+            let mut pam = start(account)?;
+            // Which part of it is wrong is nobody's business.
+            pam.authenticate()
+                .map_err(|_| "Wrong username or password. Try again.")?;
+            (pam, None, None)
+        }
+        Proof::Token(token) => {
+            let session: Session = tokens.find(token).ok_or(EXPIRED)?;
+            if session.provider.is_none() {
+                tokens.renew(token);
+            }
+            (
+                start(&session.account)?,
+                Some(session.uid),
+                session.provider,
+            )
+        }
+        Proof::Provider(identity) => {
+            // PAM would only say that something is wrong.
+            Person::find(&identity.account).ok_or_else(|| no_account(&identity.account))?;
+            let provider = FromProvider {
+                person: identity.person,
+                groups: identity.groups,
+            };
+            (start(&identity.account)?, None, Some(provider))
+        }
     };
-    let person = Person::find(&pam.account()?).ok_or("This account doesn't exist here")?;
+    // It may be locked or have expired, also since they got their token.
+    pam.check_account(provider.is_none())?;
+    let account = pam.account()?;
+    let person = Person::find(&account).ok_or_else(|| no_account(&account))?;
     if person.uid == 0 {
         return Err("You can't sign in as root. Use your own username.".into());
     }
     if uid.is_some_and(|uid| uid != person.uid) {
         return Err(EXPIRED.into());
     }
-    Ok((pam, person))
+    Ok((pam, person, provider))
+}
+
+fn no_account(name: &str) -> String {
+    format!("You need an account on this computer. Ask your administrator for one called {name}.")
 }
 
 /// Lists someone's desktops. This runs as them, because it reads what is in their home.
@@ -302,14 +450,14 @@ fn list(person: &Person, fae: &Path) -> Result<Vec<Desktop>, String> {
 impl SignedIn<'_> {
     fn subject(&self) -> Subject<'_> {
         Subject {
-            who: &self.grant,
+            who: &self.who,
             origin: Some(self.origin),
-            groups: &self.person.account.groups,
+            groups: &self.groups,
         }
     }
 
     fn audit(&self, desktop: Option<u32>) -> Audit {
-        Audit::in_file(AUDIT.into(), desktop, &self.person.account.name)
+        Audit::in_file(AUDIT.into(), desktop, &self.who.name)
     }
 
     /// Fails if the policies don't let this person do something, and writes that down.
@@ -335,8 +483,8 @@ impl SignedIn<'_> {
     /// The desktop asks the policies too, but runs as its owner, who could change it.
     fn join(&self, desktop: &Desktop) -> Result<(), String> {
         let name = desktop.name.as_ref().map(ToString::to_string);
-        let account = &self.person.account.name;
-        let policies = Policies::of_administrator(account, desktop.display, name.as_deref())?;
+        let owner = &self.who.name;
+        let policies = Policies::of_administrator(owner, desktop.display, name.as_deref())?;
         let verdict = policies.decide(&self.subject(), Action::Join, 0);
         let reason = "Your administrator's policies don't let you open this desktop".into();
         self.obey(verdict, Some(desktop.display), Action::Join.name(), reason)
@@ -382,9 +530,8 @@ impl SignedIn<'_> {
         serve: &str,
         relay: &str,
     ) -> Result<(), String> {
-        let policies = Policies::of_administrator(&self.person.account.name, 0, None)?;
-        let account = self.person.account.name.clone();
-        let _taken = limits::take(Path::new(STATE), &account, |counts| {
+        let policies = Policies::of_administrator(&self.who.name, 0, None)?;
+        let _taken = limits::take(Path::new(STATE), &self.who.name, |counts| {
             let verdict = policies.may_start(&self.subject(), counts);
             let reason = "Your administrator's policies don't let you start another desktop".into();
             self.obey(verdict, None, "start", reason)
@@ -400,6 +547,10 @@ impl SignedIn<'_> {
             command: Vec::new(),
             screenshot: None,
             is_managed: true,
+            owner: self.has_provider.then(|| Account {
+                name: self.who.name.clone(),
+                groups: self.groups.clone(),
+            }),
         };
         let path = fae.display().to_string().replace('\'', r"'\''");
         let mut command = people::in_login_shell(&self.person, &format!("'{path}' {serve}"));

@@ -1,5 +1,6 @@
 //! Desktop client for the Fae virtual desktop system.
 
+mod browser;
 mod clipboard;
 mod exact;
 mod keychain;
@@ -60,7 +61,7 @@ pub fn show_with_password(place: Place, password: String, options: Options) -> R
 /// there.
 pub fn show_from_service(
     place: Place,
-    account: &str,
+    account: Option<&str>,
     desktop: Option<&Which>,
     terminal: &mut impl service::Terminal,
     options: Options,

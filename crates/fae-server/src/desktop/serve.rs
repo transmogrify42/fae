@@ -1,5 +1,6 @@
 //! The desktop's own process.
 
+use super::account;
 use super::audit::Audit;
 use super::certificates::{Certificates, Files};
 use super::clipboard::Clipboard;
@@ -63,6 +64,9 @@ fn answer(answer: std::result::Result<&Desktop, &str>) {
 
 fn prepare() -> Result<(Running, Record, Desktop, Option<PathBuf>)> {
     let options: Options = serde_json::from_reader(std::io::stdin())?;
+    if let Some(owner) = &options.owner {
+        account::runs_for(owner.clone());
+    }
     programs::check()?;
     let mut claims = Vec::new();
     if let Some(name) = &options.name {
@@ -279,6 +283,7 @@ impl Running {
             drawing: Drawing::OnCpu,
             on_cpu_because: None,
             network: network.as_ref().map(describe).transpose()?,
+            owner: options.owner.as_ref().map(|owner| owner.name.clone()),
             pid: rustix::process::getpid().as_raw_nonzero().get(),
         };
         let clipboard = Clipboard::start(display, key.secret, viewers.clone())?;
