@@ -17,6 +17,7 @@ struct ToServer {
     scroll @4 :Scroll;
     received @5 :UInt64;       # The number of the last picture that arrived.
     startOver @6 :Void;        # The client can't decode, and needs a whole picture.
+    resize @7 :Extent;         # Pictures show whether and when the desktop does it.
   }
 }
 
@@ -61,6 +62,11 @@ struct Button {
 struct Scroll {                # 120 is one step of a mouse wheel. Right and down are positive.
   x @0 :Int32;
   y @1 :Int32;
+}
+
+struct Extent {                # In pixels.
+  width @0 :UInt16;
+  height @1 :UInt16;
 }
 
 struct Picture {

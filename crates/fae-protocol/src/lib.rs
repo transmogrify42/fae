@@ -37,6 +37,7 @@ pub enum ToServer<'a> {
     Scroll { x: i32, y: i32 },
     Received { picture: u64 },
     StartOver,
+    Resize { width: u16, height: u16 },
 }
 
 /// A message from the server.
@@ -173,6 +174,13 @@ impl Received {
             }
             Which::Received(picture) => ToServer::Received { picture },
             Which::StartOver(()) => ToServer::StartOver,
+            Which::Resize(size) => {
+                let size = size?;
+                ToServer::Resize {
+                    width: size.get_width(),
+                    height: size.get_height(),
+                }
+            }
         }))
     }
 
@@ -272,6 +280,11 @@ impl ToServer<'_> {
             }
             Self::Received { picture } => message.set_received(picture),
             Self::StartOver => message.set_start_over(()),
+            Self::Resize { width, height } => {
+                let mut size = message.init_resize();
+                size.set_width(width);
+                size.set_height(height);
+            }
         }
         finish(&builder)
     }
@@ -349,6 +362,10 @@ mod tests {
                 down: false,
             },
             ToServer::Scroll { x: 0, y: -120 },
+            ToServer::Resize {
+                width: 1280,
+                height: 720,
+            },
             ToServer::Received { picture: u64::MAX },
             ToServer::StartOver,
         ];

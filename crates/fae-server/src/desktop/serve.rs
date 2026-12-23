@@ -48,11 +48,11 @@ const XFWM4_SETTINGS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 pub fn serve() {
     // Keep running when the terminal closes. This only fails if it is already so.
     let _ = rustix::process::setsid();
-    let result = prepare().and_then(|(mut running, desktop, screenshot)| {
-        answer(&Ok(desktop));
+    let result = prepare().and_then(|(mut running, record, mut desktop, screenshot)| {
+        answer(Ok(&desktop));
         // The answer was the last thing `start` was waiting for.
         rustix::stdio::dup2_stdout(rustix::stdio::stderr())?;
-        running.until_it_ends()?;
+        running.until_it_ends(&record, &mut desktop)?;
         if let Some(path) = screenshot {
             running.compositor.screenshot(&path)?;
         }
@@ -60,17 +60,17 @@ pub fn serve() {
     });
     if let Err(reason) = result {
         eprintln!("{reason}");
-        answer(&Err(reason.to_string()));
+        answer(Err(&reason.to_string()));
     }
 }
 
-fn answer(answer: &std::result::Result<Desktop, String>) {
-    let text = serde_json::to_string(answer).expect("the answer contains only plain data");
+fn answer(answer: std::result::Result<&Desktop, &str>) {
+    let text = serde_json::to_string(&answer).expect("the answer contains only plain data");
     // After the first answer this goes to the log, where it does no harm.
     let _ = writeln!(std::io::stdout(), "{text}");
 }
 
-fn prepare() -> Result<(Running, Desktop, Option<PathBuf>)> {
+fn prepare() -> Result<(Running, Record, Desktop, Option<PathBuf>)> {
     let options: Options = serde_json::from_reader(std::io::stdin())?;
     let mut claims = Vec::new();
     if let Some(name) = &options.name {
@@ -107,7 +107,7 @@ fn prepare() -> Result<(Running, Desktop, Option<PathBuf>)> {
         _ => Drawing::OnGpu,
     };
     record.save(&desktop)?;
-    Ok((running, desktop, options.screenshot))
+    Ok((running, record, desktop, options.screenshot))
 }
 
 /// Takes the display number asked for, or the first free one from 1. Zero is left for the
@@ -202,7 +202,7 @@ impl Running {
         let (wake, woken) = calloop::ping::make_ping()?;
         // Being woken is enough: the desktop then looks at what it can do.
         events.handle().insert_source(woken, |(), &mut (), _| {})?;
-        let viewers = Viewers::new(wake);
+        let viewers = Viewers::new(options.size, wake);
         let encoding = Encoding::start(options.size, FRAMES_PER_SECOND as u16, viewers.clone())?;
         let compositor = Compositor::new(&clients, gpu, viewers.clone(), encoding, size)?;
 
@@ -288,9 +288,14 @@ impl Running {
         Ok(())
     }
 
-    fn until_it_ends(&mut self) -> Result<()> {
+    fn until_it_ends(&mut self, record: &Record, desktop: &mut Desktop) -> Result<()> {
         while !self.has_ended() {
             update(&mut self.events, &mut self.compositor, &mut self.clients)?;
+            let size = self.compositor.viewers.size();
+            if size != desktop.size {
+                desktop.size = size;
+                record.save(desktop)?;
+            }
         }
         let goodbye = ToClient::Ended("The desktop has ended").to_bytes();
         self.compositor.viewers.end(goodbye.into());

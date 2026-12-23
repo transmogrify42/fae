@@ -1,6 +1,7 @@
 //! Encodes H.264 on the CPU with the bundled x264, tuned for the least delay.
 
 use std::ffi::c_int;
+use std::ops::Range;
 use std::ptr::NonNull;
 
 #[repr(C)]
@@ -22,7 +23,9 @@ unsafe extern "C" {
         strides: *const c_int,
         whole: c_int,
         quantizer: c_int,
-        kilobits_per_second: c_int,
+        top: c_int,
+        bottom: c_int,
+        kilobits: c_int,
         data: *mut *const u8,
     ) -> c_int;
     fn fae_x264_close(encoder: *mut Raw);
@@ -43,6 +46,16 @@ pub struct Settings {
 pub struct Picture<'a> {
     pub planes: [&'a [u8]; 3],
     pub strides: [usize; 3],
+}
+
+/// What a frame is for.
+#[derive(Debug, Clone)]
+pub enum Aim {
+    /// To show the picture, as well as that is possible with about this many bytes.
+    Size(usize),
+    /// To improve only these rows of the last picture. Blocks of 16 rows belong together.
+    /// The quantizer sets the quality, from 0 (best) to 51.
+    Rows { rows: Range<u16>, quantizer: u8 },
 }
 
 pub struct Encoder {
@@ -74,16 +87,8 @@ impl Encoder {
     }
 
     /// Encodes the next frame. A `whole` one can be decoded without those before it.
-    /// `quantizer` sets the quality, from 0 (best) to 51. Without it, x264 decides.
-    /// Moving pictures get less sharp if they need more than `kilobits_per_second`.
     /// Returns None if x264 fails.
-    pub fn encode(
-        &mut self,
-        picture: Picture,
-        whole: bool,
-        quantizer: Option<u8>,
-        kilobits_per_second: u32,
-    ) -> Option<&[u8]> {
+    pub fn encode(&mut self, picture: Picture, whole: bool, aim: &Aim) -> Option<&[u8]> {
         let shrink = if self.settings.full_color { 1 } else { 2 };
         let (width, height) = (self.settings.width.into(), self.settings.height.into());
         let sizes: [(usize, usize); 3] = [
@@ -99,6 +104,14 @@ impl Encoder {
         }
         let planes = picture.planes.map(<[u8]>::as_ptr);
         let strides = picture.strides.map(|stride| stride as c_int);
+        const NO_LIMIT: c_int = 20_000;
+        let (quantizer, top, bottom, kilobits) = match aim {
+            Aim::Size(bytes) => (-1, 0, 0, (bytes / 125).clamp(8, NO_LIMIT as usize) as c_int),
+            Aim::Rows { rows, quantizer } => {
+                let quantizer = (*quantizer).min(51).into();
+                (quantizer, rows.start.into(), rows.end.into(), NO_LIMIT)
+            }
+        };
         let mut data = std::ptr::null();
         // SAFETY: the planes were checked to hold the whole picture.
         let size = unsafe {
@@ -107,8 +120,10 @@ impl Encoder {
                 planes.as_ptr(),
                 strides.as_ptr(),
                 whole.into(),
-                quantizer.map_or(-1, |quantizer| quantizer.min(51).into()),
-                kilobits_per_second.clamp(100, 1_000_000) as c_int,
+                quantizer,
+                top,
+                bottom,
+                kilobits,
                 &mut data,
             )
         };
@@ -156,7 +171,7 @@ mod tests {
                     strides: [320; 3],
                 };
                 let whole = frame == 0 || frame == 3;
-                let kinds = kinds(encoder.encode(picture, whole, None, 20_000).unwrap());
+                let kinds = kinds(encoder.encode(picture, whole, &Aim::Size(100_000)).unwrap());
                 assert_eq!(kinds.contains(&5), whole, "{frame}: {kinds:?}");
                 assert_eq!(kinds.contains(&1), !whole, "{frame}: {kinds:?}");
             }
@@ -164,32 +179,58 @@ mod tests {
     }
 
     #[test]
-    fn the_rate_can_change_at_any_time() {
+    fn frames_stay_within_the_limit() {
         let mut encoder = Encoder::new(settings(false)).unwrap();
         // Noise that is different in every frame.
         let mut seed = 1_u32;
-        let mut average = |rate| {
-            let mut bytes = 0;
-            for frame in 0..60 {
-                let noise = (0..320 * 180).map(|_| {
-                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                    (seed >> 24) as u8
-                });
-                let luma: Vec<u8> = noise.collect();
-                let picture = Picture {
-                    planes: [&luma, &luma, &luma],
-                    strides: [320; 3],
-                };
-                bytes += encoder
-                    .encode(picture, frame == 0, None, rate)
-                    .unwrap()
-                    .len();
-            }
-            bytes * 8 / 1000
+        for (frame, limit) in [20_000, 20_000, 4_000, 4_000, 20_000, 20_000]
+            .into_iter()
+            .enumerate()
+        {
+            let noise = (0..320 * 180).map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 24) as u8
+            });
+            let luma: Vec<u8> = noise.collect();
+            let picture = Picture {
+                planes: [&luma, &luma, &luma],
+                strides: [320; 3],
+            };
+            let encoded = encoder.encode(picture, frame == 0, &Aim::Size(limit));
+            let size = encoded.unwrap().len();
+            assert!(size < limit * 5 / 4, "{frame}: {size} of {limit}");
+            assert!(size > limit / 2, "{frame}: {size} of {limit}");
+        }
+    }
+
+    #[test]
+    fn only_the_chosen_rows_get_better() {
+        let mut encoder = Encoder::new(settings(false)).unwrap();
+        let luma: Vec<u8> = (0..320 * 180_u32)
+            .map(|i| (i * i / 7 % 251) as u8)
+            .collect();
+        let picture = Picture {
+            planes: [&luma, &luma, &luma],
+            strides: [320; 3],
         };
-        let [high, low, again] = [16_000, 4_000, 16_000].map(&mut average);
-        assert!(high > 2 * low && again > 2 * low, "{high} {low} {again}");
-        assert!(low < 6_000, "{low}");
+        let mut size = |whole, aim| encoder.encode(picture, whole, &aim).unwrap().len();
+        size(true, Aim::Size(5_000));
+        let mut sharpen = |rows| {
+            size(
+                false,
+                Aim::Rows {
+                    rows,
+                    quantizer: 12,
+                },
+            )
+        };
+        let nothing = sharpen(0..0);
+        let [half, again, other_half] = [0..96, 0..96, 96..180].map(&mut sharpen);
+        assert!(
+            half > 3 * nothing && other_half > 3 * nothing,
+            "{nothing} {half}"
+        );
+        assert!(again < half / 3, "{half} {again}");
     }
 
     #[test]
@@ -211,6 +252,6 @@ mod tests {
             planes: [&[0; 100]; 3],
             strides: [320; 3],
         };
-        encoder.encode(picture, true, None, 20_000);
+        encoder.encode(picture, true, &Aim::Size(100_000));
     }
 }

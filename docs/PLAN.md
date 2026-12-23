@@ -628,9 +628,11 @@ All phases are in the first release. Each ends only when its tests pass.
 - Done: `fae connect` with a window, keyboard and mouse, on the same computer, over SSH and
   over QUIC with a link that works once. The CPU encoder and `scripts/benchmark.sh`.
   After an outage the client comes back by itself, as long as its window stays open.
-- Build next: keep the token for coming back in the system's keychain; resize the desktop
-  with the window; HTTPS for networks that block UDP; a password. `fae host:32` gets a
+- Build next: keep the token for coming back in the system's keychain; HTTPS for networks that block UDP; a password. `fae host:32` gets a
   link over SSH and then uses QUIC, if the network allows it.
+- Done: the desktop takes the size of the client's window, in the units that the client's
+  own apps use. On a high-density screen that makes the picture a little soft. Sharp text
+  there needs the desktop to draw larger, which each desktop environment sets differently.
 - Test: a key that is held when the network fails must not repeat until the desktop
   notices, which takes up to 15 seconds now.
 - Build: GNOME opens without asking for an administrator's password for a "color managed

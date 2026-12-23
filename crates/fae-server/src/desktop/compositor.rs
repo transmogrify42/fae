@@ -58,6 +58,7 @@ pub enum Input {
     Pointer { x: i32, y: i32 },
     Button { code: u16, down: bool },
     Scroll { x: i32, y: i32 },
+    Resize { width: u16, height: u16 },
 }
 
 pub struct Compositor {
@@ -82,8 +83,8 @@ pub struct Compositor {
     dmabuf: DmabufState,
     seats: SeatState<Self>,
     seat: Seat<Self>,
+    output: Output,
     // Dropping these would take them away from apps.
-    _output: Output,
     _output_manager: OutputManagerState,
     _viewporter: ViewporterState,
 }
@@ -105,12 +106,8 @@ impl Compositor {
                 model: "Virtual display".into(),
             },
         );
-        let mode = Mode {
-            size,
-            refresh: FRAMES_PER_SECOND as i32 * 1000,
-        };
-        output.change_current_state(Some(mode), Some(Transform::Normal), None, None);
-        output.set_preferred(mode);
+        output.change_current_state(Some(mode(size)), Some(Transform::Normal), None, None);
+        output.set_preferred(mode(size));
         output.create_global::<Self>(display);
 
         let mut dmabuf = DmabufState::new();
@@ -144,7 +141,7 @@ impl Compositor {
             dmabuf,
             seats,
             seat,
-            _output: output,
+            output,
             _output_manager: OutputManagerState::new_with_xdg_output::<Self>(display),
             _viewporter: ViewporterState::new::<Self>(display),
         })
@@ -182,9 +179,9 @@ impl Compositor {
         if self.changed || whole {
             let windows = self.windows();
             let (gpu, timing) = (&mut self.gpu, &mut self.drawing);
-            let taken = self
-                .encoding
-                .offer(|pixels| timing.measure(|| gpu.picture(&windows, pixels)))?;
+            let taken = self.encoding.offer(self.viewers.size(), |pixels| {
+                timing.measure(|| gpu.picture(&windows, pixels))
+            })?;
             self.changed &= !taken;
         }
         Ok(())
@@ -201,7 +198,43 @@ impl Compositor {
     }
 }
 
+fn mode(size: Size<i32, Physical>) -> Mode {
+    Mode {
+        size,
+        refresh: FRAMES_PER_SECOND as i32 * 1000,
+    }
+}
+
 impl Compositor {
+    /// Asks Xwayland for another size. Old versions can't change it, so the desktop only
+    /// has the new size when Xwayland hands over a picture that does.
+    fn ask_for_size(&mut self, size: super::Size) {
+        let size = (i32::from(size.width), i32::from(size.height));
+        self.output
+            .change_current_state(Some(mode(size.into())), None, None, None);
+        for window in self.shell.toplevel_surfaces() {
+            window.with_pending_state(|state| state.size = Some(size.into()));
+            window.send_configure();
+        }
+    }
+
+    /// Takes over the size of the picture that Xwayland has just handed over.
+    fn follow_size(&mut self, window: &WlSurface) -> Result<(), Box<dyn Error>> {
+        let picture = with_renderer_surface_state(window, |state| state.buffer_size());
+        let Some(picture) = picture.flatten() else {
+            return Ok(());
+        };
+        let new = super::Size::nearest(picture.w as u32, picture.h as u32);
+        let size = (i32::from(new.width), i32::from(new.height)).into();
+        // A desktop can also start with a size that is too small to choose later.
+        if size != self.size && (picture.w, picture.h) != (self.size.w, self.size.h) {
+            self.gpu.resize(size)?;
+            self.size = size;
+            self.viewers.set_size(new);
+        }
+        Ok(())
+    }
+
     /// Milliseconds since the desktop started, as apps expect to see the time.
     fn time(&self) -> u32 {
         self.started.elapsed().as_millis() as u32
@@ -225,6 +258,9 @@ impl Compositor {
                 });
             }
             Input::Key { .. } => {}
+            Input::Resize { width, height } => {
+                self.ask_for_size(super::Size::nearest(width.into(), height.into()));
+            }
             Input::Pointer { x, y } => {
                 let window = self.shell.toplevel_surfaces().first();
                 let focus = window.map(|w| (w.wl_surface().clone(), (0.0, 0.0).into()));
@@ -310,7 +346,7 @@ fn read_image(buffer: &WlBuffer) -> Option<(u16, u16, Vec<u8>)> {
             return None;
         }
         let mut pixels = vec![0; image.width as usize * image.height as usize * 4];
-        image.copy(&mut pixels);
+        image.copy(image.width, image.height, &mut pixels);
         pixels.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
         Some((image.width as u16, image.height as u16, pixels))
     });
@@ -354,6 +390,9 @@ impl CompositorHandler for Compositor {
             self.read_cursor(surface);
         } else {
             self.changed = true;
+            if let Err(reason) = self.follow_size(surface) {
+                eprintln!("Could not change the desktop's size: {reason}");
+            }
         }
     }
 }

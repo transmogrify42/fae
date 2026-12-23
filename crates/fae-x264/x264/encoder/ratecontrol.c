@@ -737,6 +737,12 @@ void x264_ratecontrol_init_reconfigurable( x264_t *h, int b_init )
                           && h->param.rc.i_rc_method == X264_RC_ABR
                           && h->param.rc.i_vbv_max_bitrate <= h->param.rc.i_bitrate;
         }
+        else
+        {
+            /* Changed for Fae: new limits start with a full buffer, so they apply at once. */
+            rc->buffer_fill_final =
+            rc->buffer_fill_final_min = (int64_t)rc->buffer_size * h->sps->vui.i_time_scale;
+        }
     }
 }
 

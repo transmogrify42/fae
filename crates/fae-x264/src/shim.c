@@ -8,12 +8,18 @@
 struct encoder {
     x264_t *x264;
     int64_t frame;
+    float *offsets; // To the quality of each block of 16 by 16 pixels.
 };
 
-// x264 may save up an eighth of a second of what the connection carries for one frame.
-static void set_rate(x264_param_t *p, int kilobits_per_second) {
-    p->rc.i_vbv_max_bitrate = kilobits_per_second;
-    p->rc.i_vbv_buffer_size = kilobits_per_second / 8;
+// Limits the size of each frame. x264 describes this as a buffer that every frame may empty
+// and that is full again for the next one.
+static void set_limit(x264_param_t *p, int kilobits) {
+    p->rc.i_vbv_max_bitrate = kilobits * p->i_fps_num;
+    p->rc.i_vbv_buffer_size = kilobits;
+}
+
+static size_t blocks(int pixels) {
+    return (pixels + 15) / 16;
 }
 
 struct encoder *fae_x264_open(int width, int height, int full_color, int frames_per_second,
@@ -35,7 +41,10 @@ struct encoder *fae_x264_open(int width, int height, int full_color, int frames_
     p.b_annexb = 1;
     p.rc.i_rc_method = X264_RC_CRF;
     p.rc.f_rf_constant = 23;
-    set_rate(&p, 20000);
+    set_limit(&p, 1000);
+    // Without this, `offsets` have no effect. x264 has no other use for it at this strength.
+    p.rc.i_aq_mode = X264_AQ_VARIANCE;
+    p.rc.f_aq_strength = 1e-6f;
     // BT.709, with the limited range that every decoder expects.
     p.vui.b_fullrange = 0;
     p.vui.i_colorprim = p.vui.i_transfer = p.vui.i_colmatrix = 1;
@@ -44,21 +53,28 @@ struct encoder *fae_x264_open(int width, int height, int full_color, int frames_
         return NULL;
 
     struct encoder *e = calloc(1, sizeof *e);
-    if (e && !(e->x264 = x264_encoder_open(&p))) {
+    if (!e)
+        return NULL;
+    e->offsets = malloc(blocks(width) * blocks(height) * sizeof *e->offsets);
+    e->x264 = e->offsets ? x264_encoder_open(&p) : NULL;
+    if (!e->x264) {
+        free(e->offsets);
         free(e);
-        e = NULL;
+        return NULL;
     }
     return e;
 }
 
+// A negative quantizer lets x264 choose the quality. Otherwise only the rows from `top` to
+// `bottom` are encoded with it, and the rest stays as it was in the last frame.
 // Returns the size of the frame, which x264 owns until the next call, or a negative number.
 int fae_x264_encode(struct encoder *e, const uint8_t *const planes[3], const int strides[3],
-                    int whole, int quantizer, int kilobits_per_second,
+                    int whole, int quantizer, int top, int bottom, int kilobits,
                     const uint8_t **data) {
     x264_param_t p;
     x264_encoder_parameters(e->x264, &p);
-    if (p.rc.i_vbv_max_bitrate != kilobits_per_second) {
-        set_rate(&p, kilobits_per_second);
+    if (p.rc.i_vbv_buffer_size != kilobits) {
+        set_limit(&p, kilobits);
         if (x264_encoder_reconfig(e->x264, &p) < 0)
             return -1;
     }
@@ -74,6 +90,15 @@ int fae_x264_encode(struct encoder *e, const uint8_t *const planes[3], const int
     in.i_pts = e->frame++;
     in.i_type = whole ? X264_TYPE_IDR : X264_TYPE_AUTO;
     in.i_qpplus1 = quantizer < 0 ? X264_QP_AUTO : quantizer + 1;
+    if (quantizer >= 0) {
+        size_t across = blocks(p.i_width), down = blocks(p.i_height);
+        for (size_t i = 0; i < across * down; i++) {
+            int row = i / across * 16;
+            // At the worst quality, small differences to the last frame are left out.
+            e->offsets[i] = row >= top && row < bottom ? 0 : 51 - quantizer;
+        }
+        in.prop.quant_offsets = e->offsets;
+    }
     x264_nal_t *nals;
     int count;
     int size = x264_encoder_encode(e->x264, &nals, &count, &in, &out);
@@ -83,5 +108,6 @@ int fae_x264_encode(struct encoder *e, const uint8_t *const planes[3], const int
 
 void fae_x264_close(struct encoder *e) {
     x264_encoder_close(e->x264);
+    free(e->offsets);
     free(e);
 }

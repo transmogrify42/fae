@@ -77,6 +77,17 @@ impl FromStr for Size {
     }
 }
 
+impl Size {
+    /// The nearest size that a desktop can have while it runs.
+    fn nearest(width: u32, height: u32) -> Self {
+        // Xwayland's own limit is 320 by 200. H.264 decoders rarely go beyond 8192.
+        Self {
+            width: width.clamp(320, 8192) as u16 & !1,
+            height: height.clamp(200, 8192) as u16 & !1,
+        }
+    }
+}
+
 /// A desktop that is running.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Desktop {

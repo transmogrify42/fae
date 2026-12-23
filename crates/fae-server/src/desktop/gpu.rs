@@ -77,6 +77,13 @@ impl Gpu {
         })
     }
 
+    pub fn resize(&mut self, size: Size<i32, Physical>) -> Result<(), Box<dyn Error>> {
+        let area = (size.w, size.h).into();
+        self.screen = self.renderer.create_buffer(Fourcc::Argb8888, area)?;
+        self.size = size;
+        Ok(())
+    }
+
     /// Copies a picture of the windows, last on top, as rows from the top. Each pixel is
     /// blue, green, red and an unused byte.
     pub fn picture(
@@ -102,7 +109,7 @@ impl Gpu {
     }
 
     /// Copies a window from shared memory. Returns false if it isn't just one picture
-    /// there, of the desktop's size.
+    /// there that covers the desktop.
     fn copy_window(&self, window: &WlSurface, pixels: &mut [u8]) -> bool {
         if !get_children(window).is_empty() {
             return false;
@@ -110,8 +117,8 @@ impl Gpu {
         let copied = with_renderer_surface_state(window, |state| {
             state.buffer().and_then(|buffer| {
                 let image = Image::in_shared_memory(buffer, |image| {
-                    let fits = image.width == self.size.w && image.height == self.size.h;
-                    fits.then(|| image.copy(pixels))
+                    let covers = image.width >= self.size.w && image.height >= self.size.h;
+                    covers.then(|| image.copy(self.size.w, self.size.h, pixels))
                 });
                 image.flatten()
             })
@@ -196,10 +203,11 @@ impl Image {
         result.ok().flatten()
     }
 
-    /// Copies all rows, without gaps between them.
-    pub fn copy(&self, pixels: &mut [u8]) {
-        let row = self.width as usize * 4;
-        assert_eq!(pixels.len(), row * self.height as usize);
+    /// Copies this much of it from the top left, without gaps between the rows.
+    pub fn copy(&self, width: i32, height: i32, pixels: &mut [u8]) {
+        assert!((1..=self.width).contains(&width) && (1..=self.height).contains(&height));
+        let row = width as usize * 4;
+        assert_eq!(pixels.len(), row * height as usize);
         for (y, line) in pixels.chunks_exact_mut(row).enumerate() {
             // SAFETY: the picture was checked to end inside the shared memory. The app may
             // write to it at the same time, so this never makes a reference to it.

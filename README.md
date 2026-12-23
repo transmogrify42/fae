@@ -66,6 +66,9 @@ fae connect me@server:work
 fae server:32     # the same, shorter
 ```
 
+The desktop takes the size of the window. That needs Xwayland 23.1 or later on the server;
+with an older one the picture is scaled instead.
+
 Without SSH, use the link that `fae start` prints, or make another with `fae link work`.
 A link lets one person in, once, within a day. If the connection drops, the window comes
 back by itself. Links use UDP port 8000 plus the display number, such as 8032, which the

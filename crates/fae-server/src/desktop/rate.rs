@@ -88,6 +88,40 @@ impl Rate {
     }
 }
 
+/// How much may be sent right now without exceeding a rate for long.
+pub struct Budget {
+    bytes: f64,
+    updated: Instant,
+}
+
+impl Budget {
+    /// How long it saves up. This is also how long one large picture may keep a connection
+    /// busy, so it is the most that anything else has to wait.
+    pub const SAVED: Duration = Duration::from_millis(100);
+
+    pub fn new(now: Instant) -> Self {
+        Self {
+            bytes: f64::MAX,
+            updated: now,
+        }
+    }
+
+    /// Returns how large the next picture may be.
+    pub fn next(&mut self, kilobits_per_second: u32, now: Instant) -> usize {
+        let bytes_per_second = f64::from(kilobits_per_second) * 125.0;
+        let time = now.duration_since(self.updated).as_secs_f64();
+        let most = bytes_per_second * Self::SAVED.as_secs_f64();
+        self.bytes = (self.bytes + bytes_per_second * time).min(most);
+        self.updated = now;
+        // Even after a picture that was too large, the next one has to show something.
+        self.bytes.max(bytes_per_second / 120.0) as usize
+    }
+
+    pub fn spend(&mut self, bytes: usize) {
+        self.bytes -= bytes as f64;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,6 +161,21 @@ mod tests {
         }
         let (rate, _) = simulate(1_000_000, Duration::from_millis(1), 20);
         assert_eq!(rate, HIGHEST);
+    }
+
+    #[test]
+    fn a_budget_refills_with_time() {
+        let start = Instant::now();
+        let mut budget = Budget::new(start);
+        // 8000 kbit/s are 1000 bytes per millisecond.
+        assert_eq!(budget.next(8_000, start), 100_000);
+        budget.spend(90_000);
+        assert_eq!(budget.next(8_000, start), 10_000);
+        let later = start + Duration::from_millis(50);
+        assert_eq!(budget.next(8_000, later), 60_000);
+        budget.spend(160_000);
+        assert_eq!(budget.next(8_000, later), 8_333);
+        assert_eq!(budget.next(8_000, later + Duration::from_secs(9)), 100_000);
     }
 
     #[test]

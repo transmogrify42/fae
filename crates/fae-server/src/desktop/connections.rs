@@ -37,7 +37,6 @@ const FAREWELL: Duration = Duration::from_secs(1);
 #[derive(Clone)]
 struct Shared {
     title: Arc<str>,
-    size: super::Size,
     viewers: Viewers,
     input: Sender<Input>,
     /// None if they come through the desktop's folder, which only its owner can open. That
@@ -65,7 +64,6 @@ impl Connections {
         let problem = |reason: io::Error| format!("Can't accept connections: {reason}");
         let shared = Shared {
             title: desktop.title().into(),
-            size: desktop.size,
             viewers,
             input,
             keys: None,
@@ -246,11 +244,12 @@ async fn greet(
 ) -> Option<Admitted> {
     match timeout(PATIENCE, admit(from, shared)).await {
         Ok(Ok(admitted)) => {
+            let size = shared.viewers.size();
             let welcome = ToClient::Welcome {
                 version: VERSION,
                 title: &shared.title,
-                width: shared.size.width,
-                height: shared.size.height,
+                width: size.width,
+                height: size.height,
                 token: admitted.token.as_ref().map_or(&[], |token| &token[..]),
             };
             send(to, &welcome.to_bytes()).await.ok()?;
@@ -304,6 +303,9 @@ async fn listen(
             Some(ToServer::Key { code, down }) => held.press(Pressed::Key(code), down),
             Some(ToServer::Button { code, down }) => held.press(Pressed::Button(code), down),
             Some(ToServer::Pointer { x, y }) => held.pass_on(Input::Pointer { x, y }),
+            Some(ToServer::Resize { width, height }) => {
+                held.pass_on(Input::Resize { width, height });
+            }
             Some(ToServer::Scroll { x, y }) => held.pass_on(Input::Scroll { x, y }),
             // A newer client may send things that this version doesn't know.
             Some(ToServer::Hello { .. }) | None => {}

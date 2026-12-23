@@ -1,5 +1,5 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
-//! `wait MS`, `move X Y`, `click`, `key CODE`, `delay CODE TIMES`, `save FILE`. Prints what it measured.
+//! `wait MS`, `move X Y`, `click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `delay CODE TIMES`, `save FILE`. Prints what it measured.
 //!
 //! viewer SOCKET-OR-LINK < commands
 
@@ -98,6 +98,14 @@ fn main() {
                 x: number(1),
                 y: number(2),
             }),
+            ["resize", _, _] => remote.send(ToServer::Resize {
+                width: number(1) as u16,
+                height: number(2) as u16,
+            }),
+            ["size"] => {
+                let frame = seen.last.as_ref().expect("a frame");
+                println!("{}x{}", frame.width, frame.height);
+            }
             ["click"] => {
                 for down in [true, false] {
                     remote.send(ToServer::Button { code: 0x110, down });

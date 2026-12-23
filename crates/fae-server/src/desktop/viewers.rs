@@ -1,5 +1,6 @@
 //! Everyone who is connected to a desktop, and what each of them may be sent next.
 
+use super::Size;
 use super::rate::Rate;
 use super::timing::Timing;
 use calloop::ping::Ping;
@@ -18,8 +19,9 @@ pub struct Viewers {
     wake: Ping,
 }
 
-#[derive(Default)]
 struct List {
+    /// The desktop's size.
+    size: Size,
     next: u64,
     viewers: Vec<Viewer>,
     /// The current cursor, for people who join later.
@@ -79,9 +81,22 @@ impl Drop for Joined {
 
 impl Viewers {
     /// `wake` is used when someone may be able to take a picture again.
-    pub fn new(wake: Ping) -> Self {
-        let list = Arc::default();
+    pub fn new(size: Size, wake: Ping) -> Self {
+        let list = Arc::new(Mutex::new(List {
+            size,
+            next: 0,
+            viewers: Vec::new(),
+            cursor: None,
+        }));
         Self { list, wake }
+    }
+
+    pub fn size(&self) -> Size {
+        self.list().size
+    }
+
+    pub fn set_size(&self, size: Size) {
+        self.list().size = size;
     }
 
     pub fn wake(&self) {
@@ -212,7 +227,8 @@ mod tests {
     }
 
     fn nobody() -> Viewers {
-        Viewers::new(calloop::ping::make_ping().unwrap().0)
+        let size = "640x480".parse().unwrap();
+        Viewers::new(size, calloop::ping::make_ping().unwrap().0)
     }
 
     fn message() -> Arc<[u8]> {
