@@ -1,5 +1,402 @@
-//! Wire protocol shared by the Fae server and clients. Nothing is implemented yet.
+//! Wire protocol shared by the Fae server and clients. `schema/messages.capnp` describes
+//! the messages, and this turns them into ordinary Rust values.
 //!
 //! This crate is licensed under Apache-2.0, unlike the rest of the workspace, so
 //! that anyone can build a compatible client. Do not add GPL or LGPL code or
 //! dependencies to it.
+
+#[allow(clippy::all, clippy::pedantic, unused)]
+#[rustfmt::skip]
+mod messages_capnp;
+
+use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
+use capnp::{Error, Word};
+use messages_capnp::{to_client, to_server};
+use std::io;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+/// The version that this crate speaks. It goes up when older programs would misunderstand
+/// newer ones, not when something is added.
+pub const VERSION: u16 = 1;
+
+/// The largest message that either side accepts, in bytes.
+const LARGEST: usize = 64 << 20;
+
+/// A message from a client.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ToServer<'a> {
+    Hello { version: u16, secret: &'a [u8] },
+    Key { code: u16, down: bool },
+    Pointer { x: i32, y: i32 },
+    Button { code: u16, down: bool },
+    Scroll { x: i32, y: i32 },
+    Received { picture: u64 },
+    StartOver,
+}
+
+/// A message from the server.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ToClient<'a> {
+    Welcome {
+        version: u16,
+        title: &'a str,
+        width: u16,
+        height: u16,
+    },
+    Refused(&'a str),
+    Picture(Picture<'a>),
+    Cursor(Cursor<'a>),
+    Ended(&'a str),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Picture<'a> {
+    pub number: u64,
+    pub whole: bool,
+    pub width: u16,
+    pub height: u16,
+    pub data: &'a [u8],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cursor<'a> {
+    pub width: u16,
+    pub height: u16,
+    pub hotspot: (u16, u16),
+    pub pixels: &'a [u8],
+}
+
+/// A message as it arrived. Reading it borrows its data instead of copying it.
+pub struct Received(capnp::message::Reader<OnePiece>);
+
+struct OnePiece(Vec<Word>);
+
+impl ReaderSegments for OnePiece {
+    fn get_segment(&self, index: u32) -> Option<&[u8]> {
+        (index == 0).then(|| Word::words_to_bytes(&self.0))
+    }
+}
+
+/// Waits for the next message. None if the other side has closed the connection.
+pub async fn receive(from: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<Received>> {
+    // How many pieces follow the first one, and the size of the first in words.
+    let mut start = [0; 8];
+    if from.read(&mut start[..1]).await? == 0 {
+        return Ok(None);
+    }
+    from.read_exact(&mut start[1..]).await?;
+    let [more, size] = [&start[..4], &start[4..]]
+        .map(|part| u32::from_le_bytes(part.try_into().expect("it has four bytes")));
+    let size = size as usize;
+    if more != 0 || size == 0 || size > LARGEST / size_of::<Word>() {
+        let problem = "the other side sent something that isn't a Fae message";
+        return Err(io::Error::new(io::ErrorKind::InvalidData, problem));
+    }
+    let mut words = Word::allocate_zeroed_vec(size);
+    from.read_exact(Word::words_to_bytes_mut(&mut words))
+        .await?;
+    let mut limits = ReaderOptions::new();
+    limits.traversal_limit_in_words(Some(LARGEST / size_of::<Word>()));
+    let reader = capnp::message::Reader::new(OnePiece(words), limits);
+    Ok(Some(Received(reader)))
+}
+
+/// Sends bytes from `to_bytes`.
+pub async fn send(to: &mut (impl AsyncWrite + Unpin), message: &[u8]) -> io::Result<()> {
+    to.write_all(message).await?;
+    to.flush().await
+}
+
+impl Received {
+    /// None if this version doesn't know the message, which it should then ignore.
+    pub fn to_server(&self) -> Result<Option<ToServer<'_>>, Error> {
+        use to_server::Which;
+        let message = self.0.get_root::<to_server::Reader>()?;
+        let Ok(which) = message.which() else {
+            return Ok(None);
+        };
+        Ok(Some(match which {
+            Which::Hello(hello) => {
+                let hello = hello?;
+                ToServer::Hello {
+                    version: hello.get_version(),
+                    secret: hello.get_secret()?,
+                }
+            }
+            Which::Key(key) => {
+                let key = key?;
+                ToServer::Key {
+                    code: key.get_code(),
+                    down: key.get_down(),
+                }
+            }
+            Which::Pointer(point) => {
+                let point = point?;
+                ToServer::Pointer {
+                    x: point.get_x(),
+                    y: point.get_y(),
+                }
+            }
+            Which::Button(button) => {
+                let button = button?;
+                ToServer::Button {
+                    code: button.get_code(),
+                    down: button.get_down(),
+                }
+            }
+            Which::Scroll(scroll) => {
+                let scroll = scroll?;
+                ToServer::Scroll {
+                    x: scroll.get_x(),
+                    y: scroll.get_y(),
+                }
+            }
+            Which::Received(picture) => ToServer::Received { picture },
+            Which::StartOver(()) => ToServer::StartOver,
+        }))
+    }
+
+    /// None if this version doesn't know the message, which it should then ignore.
+    pub fn to_client(&self) -> Result<Option<ToClient<'_>>, Error> {
+        use to_client::Which;
+        let message = self.0.get_root::<to_client::Reader>()?;
+        let Ok(which) = message.which() else {
+            return Ok(None);
+        };
+        Ok(Some(match which {
+            Which::Welcome(welcome) => {
+                let welcome = welcome?;
+                ToClient::Welcome {
+                    version: welcome.get_version(),
+                    title: welcome.get_title()?.to_str()?,
+                    width: welcome.get_width(),
+                    height: welcome.get_height(),
+                }
+            }
+            Which::Refused(reason) => ToClient::Refused(reason?.to_str()?),
+            Which::Picture(picture) => {
+                let picture = picture?;
+                ToClient::Picture(Picture {
+                    number: picture.get_number(),
+                    whole: picture.get_whole(),
+                    width: picture.get_width(),
+                    height: picture.get_height(),
+                    data: picture.get_data()?,
+                })
+            }
+            Which::Cursor(cursor) => {
+                let cursor = cursor?;
+                let (width, height) = (cursor.get_width(), cursor.get_height());
+                let pixels = cursor.get_pixels()?;
+                if pixels.len() != usize::from(width) * usize::from(height) * 4 {
+                    return Err(Error::failed("a cursor has the wrong size".into()));
+                }
+                ToClient::Cursor(Cursor {
+                    width,
+                    height,
+                    hotspot: (cursor.get_hotspot_x(), cursor.get_hotspot_y()),
+                    pixels,
+                })
+            }
+            Which::Ended(reason) => ToClient::Ended(reason?.to_str()?),
+        }))
+    }
+}
+
+/// Starts a message with room for this many bytes of data, so that it stays in one piece.
+fn builder(data: usize) -> Builder<HeapAllocator> {
+    let words = data / size_of::<Word>() + 32;
+    let words = words.try_into().unwrap_or(u32::MAX);
+    Builder::new(HeapAllocator::new().first_segment_words(words))
+}
+
+fn finish(message: &Builder<HeapAllocator>) -> Vec<u8> {
+    let bytes = capnp::serialize::write_message_to_words(message);
+    debug_assert_eq!(bytes[..4], [0; 4], "the message is in several pieces");
+    bytes
+}
+
+impl ToServer<'_> {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut builder = builder(match self {
+            Self::Hello { secret, .. } => secret.len(),
+            _ => 0,
+        });
+        let mut message = builder.init_root::<to_server::Builder>();
+        match *self {
+            Self::Hello { version, secret } => {
+                let mut hello = message.init_hello();
+                hello.set_version(version);
+                hello.set_secret(secret);
+            }
+            Self::Key { code, down } => {
+                let mut key = message.init_key();
+                key.set_code(code);
+                key.set_down(down);
+            }
+            Self::Pointer { x, y } => {
+                let mut point = message.init_pointer();
+                point.set_x(x);
+                point.set_y(y);
+            }
+            Self::Button { code, down } => {
+                let mut button = message.init_button();
+                button.set_code(code);
+                button.set_down(down);
+            }
+            Self::Scroll { x, y } => {
+                let mut scroll = message.init_scroll();
+                scroll.set_x(x);
+                scroll.set_y(y);
+            }
+            Self::Received { picture } => message.set_received(picture),
+            Self::StartOver => message.set_start_over(()),
+        }
+        finish(&builder)
+    }
+}
+
+impl ToClient<'_> {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut builder = builder(match self {
+            Self::Welcome { title: text, .. } | Self::Refused(text) | Self::Ended(text) => {
+                text.len()
+            }
+            Self::Picture(picture) => picture.data.len(),
+            Self::Cursor(cursor) => cursor.pixels.len(),
+        });
+        let mut message = builder.init_root::<to_client::Builder>();
+        match *self {
+            Self::Welcome {
+                version,
+                title,
+                width,
+                height,
+            } => {
+                let mut welcome = message.init_welcome();
+                welcome.set_version(version);
+                welcome.set_title(title);
+                welcome.set_width(width);
+                welcome.set_height(height);
+            }
+            Self::Refused(reason) => message.set_refused(reason),
+            Self::Picture(picture) => {
+                let mut to = message.init_picture();
+                to.set_number(picture.number);
+                to.set_whole(picture.whole);
+                to.set_width(picture.width);
+                to.set_height(picture.height);
+                to.set_data(picture.data);
+            }
+            Self::Cursor(cursor) => {
+                let mut to = message.init_cursor();
+                to.set_width(cursor.width);
+                to.set_height(cursor.height);
+                to.set_hotspot_x(cursor.hotspot.0);
+                to.set_hotspot_y(cursor.hotspot.1);
+                to.set_pixels(cursor.pixels);
+            }
+            Self::Ended(reason) => message.set_ended(reason),
+        }
+        finish(&builder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn read(bytes: &[u8]) -> io::Result<Option<Received>> {
+        receive(&mut &bytes[..]).await
+    }
+
+    #[tokio::test]
+    async fn messages_to_the_server_arrive_as_they_were_sent() {
+        let messages = [
+            ToServer::Hello {
+                version: VERSION,
+                secret: &[7; 300],
+            },
+            ToServer::Key {
+                code: 30,
+                down: true,
+            },
+            ToServer::Pointer { x: -5, y: 70_000 },
+            ToServer::Button {
+                code: 0x110,
+                down: false,
+            },
+            ToServer::Scroll { x: 0, y: -120 },
+            ToServer::Received { picture: u64::MAX },
+            ToServer::StartOver,
+        ];
+        let stream: Vec<u8> = messages.iter().flat_map(ToServer::to_bytes).collect();
+        let mut stream = &stream[..];
+        for message in messages {
+            let received = receive(&mut stream).await.unwrap().unwrap();
+            assert_eq!(received.to_server().unwrap(), Some(message));
+        }
+        assert!(receive(&mut stream).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn messages_to_the_client_arrive_as_they_were_sent() {
+        let data: Vec<u8> = (0..500_000).map(|i| (i % 251) as u8).collect();
+        let messages = [
+            ToClient::Welcome {
+                version: VERSION,
+                title: "büro",
+                width: 1920,
+                height: 1080,
+            },
+            ToClient::Refused("no"),
+            ToClient::Picture(Picture {
+                number: 9,
+                whole: true,
+                width: 1920,
+                height: 1080,
+                data: &data,
+            }),
+            ToClient::Cursor(Cursor {
+                width: 2,
+                height: 3,
+                hotspot: (1, 2),
+                pixels: &data[..24],
+            }),
+            ToClient::Ended("it was stopped"),
+        ];
+        for message in messages {
+            let received = read(&message.to_bytes()).await.unwrap().unwrap();
+            assert_eq!(received.to_client().unwrap(), Some(message));
+        }
+    }
+
+    #[tokio::test]
+    async fn damaged_messages_are_errors_and_not_crashes() {
+        let good = ToClient::Refused("a reason that is long enough").to_bytes();
+        for length in 1..good.len() {
+            assert!(read(&good[..length]).await.is_err(), "{length}");
+        }
+        for (place, change) in (0..good.len()).flat_map(|i| [(i, 1), (i, 0x80), (i, 0xff)]) {
+            let mut bad = good.clone();
+            bad[place] ^= change;
+            if let Ok(Some(received)) = read(&bad).await {
+                let _ = (received.to_client(), received.to_server());
+            }
+        }
+        // Claims to be 32 GB long.
+        assert!(read(&[0, 0, 0, 0, 255, 255, 255, 255]).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_cursor_of_the_wrong_size_is_refused() {
+        let cursor = ToClient::Cursor(Cursor {
+            width: 100,
+            height: 100,
+            hotspot: (0, 0),
+            pixels: &[0; 4],
+        });
+        let received = read(&cursor.to_bytes()).await.unwrap().unwrap();
+        assert!(received.to_client().is_err());
+    }
+}

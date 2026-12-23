@@ -1,0 +1,52 @@
+//! Builds the bundled x264 as a static library.
+
+use std::path::PathBuf;
+use std::process::Command;
+use std::{env, fs};
+
+fn main() {
+    println!("cargo:rerun-if-changed=x264");
+    println!("cargo:rerun-if-changed=src/shim.c");
+    let source = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("x264");
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("x264");
+    fs::create_dir_all(&out).unwrap();
+
+    let compiler = cc::Build::new().get_compiler();
+    let mut configure = Command::new(source.join("configure"));
+    configure
+        .args(["--enable-static", "--enable-pic", "--bit-depth=8"])
+        .args(["--disable-cli", "--disable-opencl", "--disable-interlaced"])
+        .arg(format!("--host={}", env::var("TARGET").unwrap()))
+        .env("CC", compiler.path());
+    run(configure.current_dir(&out), "configure x264");
+
+    let mut make = Command::new("make");
+    make.arg("libx264.a").current_dir(&out);
+    // The command-line tool's files are not bundled, so make must not look for them.
+    make.args(["SRCCLI=", "SRCCLI_X=", "SRCCHK_X=", "SRCEXAMPLE="]);
+    // Cargo's own job limit applies, instead of one that this script picks.
+    if let Some(jobs) = env::var_os("CARGO_MAKEFLAGS") {
+        make.env("MAKEFLAGS", jobs);
+    }
+    run(&mut make, "build x264");
+
+    cc::Build::new()
+        .file("src/shim.c")
+        .include(&source)
+        .include(&out)
+        .compile("fae_x264_shim");
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-lib=static=x264");
+}
+
+fn run(command: &mut Command, task: &str) {
+    let output = command
+        .output()
+        .unwrap_or_else(|reason| panic!("could not {task}: {reason}"));
+    assert!(
+        output.status.success(),
+        "could not {task}. It needs a C compiler, make and, on x86, nasm 2.13 or later.\n{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+}

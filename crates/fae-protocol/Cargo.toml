@@ -5,3 +5,11 @@ version.workspace = true
 edition.workspace = true
 license = "Apache-2.0"
 repository.workspace = true
+
+[dependencies]
+capnp = "0.28"
+tokio = { workspace = true, features = ["io-util"] }
+
+[dev-dependencies]
+capnpc = "0.28"
+tokio = { workspace = true, features = ["macros", "rt"] }

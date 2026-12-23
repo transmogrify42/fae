@@ -26,4 +26,5 @@ smithay = { version = "0.7", default-features = false, features = [
     "renderer_gl",
     "wayland_frontend",
 ] }
+tokio = "1"
 wayland-scanner = "0.31"

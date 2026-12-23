@@ -1,0 +1,79 @@
+@0xcf2b4cfa1ff0a4de;
+# What the server and its clients say to each other.
+#
+# Both sides send a stream of these messages, in order, over any connection that keeps
+# the order: QUIC, TLS, SSH or a local socket. Each message is in Cap'n Proto's standard
+# stream format and in one piece, so its data can be used without copying it.
+#
+# To change this without breaking older programs, only add to the end. A program ignores
+# messages that it doesn't know.
+
+struct ToServer {
+  union {
+    hello @0 :Hello;           # Always first.
+    key @1 :Key;
+    pointer @2 :Point;
+    button @3 :Button;
+    scroll @4 :Scroll;
+    received @5 :UInt64;       # The number of the last picture that arrived.
+    startOver @6 :Void;        # The client can't decode, and needs a whole picture.
+  }
+}
+
+struct ToClient {
+  union {
+    welcome @0 :Welcome;       # The answer to hello.
+    refused @1 :Text;          # Why, for a person to read. The connection ends.
+    picture @2 :Picture;
+    cursor @3 :Cursor;
+    ended @4 :Text;            # The desktop has ended, and why.
+  }
+}
+
+struct Hello {
+  version @0 :UInt16;
+  secret @1 :Data;             # From a link. Empty where the connection proves who it is.
+}
+
+struct Welcome {
+  version @0 :UInt16;
+  title @1 :Text;
+  width @2 :UInt16;
+  height @3 :UInt16;
+}
+
+struct Key {
+  code @0 :UInt16;             # Which key on the keyboard, as Linux numbers them.
+  down @1 :Bool;
+}
+
+struct Point {                 # In pixels from the top left of the desktop.
+  x @0 :Int32;
+  y @1 :Int32;
+}
+
+struct Button {
+  code @0 :UInt16;             # As Linux numbers them: 0x110 is left, 0x111 right.
+  down @1 :Bool;
+}
+
+struct Scroll {                # 120 is one step of a mouse wheel. Right and down are positive.
+  x @0 :Int32;
+  y @1 :Int32;
+}
+
+struct Picture {
+  number @0 :UInt64;
+  whole @1 :Bool;              # Whether it can be decoded without the ones before it.
+  width @2 :UInt16;
+  height @3 :UInt16;
+  data @4 :Data;               # H.264 in Annex B format, BT.709 with limited range.
+}
+
+struct Cursor {
+  width @0 :UInt16;            # Zero hides it.
+  height @1 :UInt16;
+  hotspotX @2 :UInt16;
+  hotspotY @3 :UInt16;
+  pixels @4 :Data;             # RGBA rows from the top. Color is multiplied by alpha.
+}

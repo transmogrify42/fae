@@ -525,6 +525,9 @@ SSH tunnel:
   It carries what browsers can't, such as full USB and smart card redirection,
   system keyboard shortcuts and better multi-monitor support.
 - Browser client: WebCodecs decoding in a worker, drawn with WebGPU or WebGL.
+- The first encoder is x264 and the first decoder OpenH264, both built into `fae`, because
+  H.264 works everywhere. Later options to try: AV1, whose tools for screen content suit
+  text and flat color, x265 for slow connections, and JPEG XS for wired local networks.
 - Messages use Cap'n Proto, for control and video alike. Its libraries for Rust and
   TypeScript read each other's messages, and a 500 KB frame sent in one piece can be
   read without copying it. The TypeScript one, `capnp-es`, is young (0.0.17), so pin its

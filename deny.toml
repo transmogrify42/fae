@@ -18,6 +18,7 @@ allow = [
 exceptions = [
     { crate = "fae-server", allow = ["GPL-3.0-or-later"] },
     { crate = "fae-client", allow = ["GPL-3.0-or-later"] },
+    { crate = "fae-x264", allow = ["GPL-3.0-or-later"] },
     { crate = "fae-cli", allow = ["GPL-3.0-or-later"] },
 ]
 unused-allowed-license = "allow"
