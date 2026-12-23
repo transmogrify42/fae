@@ -201,10 +201,12 @@ Design:
   use the card.
 
 ## Linux sessions
-- Fae opens each session through PAM and systemd-logind, so it gets its own runtime
-  folder, user services and clean shutdown. Fae doesn't need GDM, which can keep
-  running for a physical monitor. Start with one Fae session per
-  person signed in, even when several people share an account.
+- Fae opens each session through PAM and systemd-logind, for user services and clean
+  shutdown. Fae doesn't need GDM, which can keep running for a physical monitor.
+- Start with one Fae session per person signed in, even when several people share an
+  account. Linux gives an account one runtime folder and one set of user services, so
+  Fae must keep sessions of the same account apart. Some desktops and apps, such as
+  GNOME and Chrome, may still refuse to run twice for one account. Test this.
 - Each session has its own X access key, so other local users can't connect to it.
 - Fae starts the desktop, shows it and passes input to it. Everything inside,
   including screen savers and lock screens, belongs to the desktop and the user.
