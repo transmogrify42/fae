@@ -93,6 +93,10 @@ Your own desktop, as easy as vncserver:
 - `fae start host:32` does the same on another computer. It uses the managed service
   there if one answers, and SSH otherwise, and prints which. `ssh://host` always uses
   SSH. `connect`, `list` and `stop` take the same names.
+- The port is 10700 plus the display number, so `:32` listens on 10732. QUIC and HTTPS
+  use the same number. `--port` picks another one, for `fae start` and `fae connect`,
+  and a setting can make it permanent. If the chosen port is taken, Fae stops and says
+  so. `fae start` prints the port. The managed service listens on 443 by default.
 - `fae host` and `fae host:32` connect, as `ssh host` does. `fae connect` is the long
   form, for a computer whose name is also a Fae command.
 - Fae switches to SSH only when no service answers. If the service refuses the person,
