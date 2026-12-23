@@ -52,8 +52,10 @@ writing any features.
   including x264 and x265.
 - Goal: match DCV's features, then go further.
 
-## Your own desktop, like vncserver
-This is the main way to use Fae, and it comes first.
+## Two ways to run Fae
+Both are required, and both run the same desktop process.
+
+Your own desktop, as easy as vncserver:
 - `fae start` starts a desktop as the person who ran it and prints how to connect.
   `fae list` shows their desktops and `fae stop` ends one.
 - It needs no root, no service, no login setup and no administrator. The user picks
@@ -64,9 +66,9 @@ This is the main way to use Fae, and it comes first.
 - To connect without SSH, the desktop gets its own password, or a link that works
   once. It accepts only its owner until they choose to share it.
 
-The managed service is an optional layer on top, for administrators who want SSO,
-policies, or desktops for many people. It starts the same desktop process with the
-same options. Nothing in the first list may ever depend on it.
+Managed service, for administrators:
+- It adds SSO, policies and desktops for many people.
+- `fae start` works without it.
 
 ## Ease of use (proposed)
 - One package and one command to get a working server.
@@ -217,8 +219,8 @@ Design:
 
 ## Linux sessions
 - `fae start` runs inside the login the user already has.
-- The managed service opens each session through PAM and systemd-logind, for user services and clean
-  shutdown. Fae doesn't need GDM, which can keep running for a physical monitor.
+- The managed service opens each session through PAM and systemd-logind, for user
+  services and clean shutdown. Fae doesn't need GDM, which can keep running for a physical monitor.
 - Start with one Fae session per person signed in, even when several people share an
   account. Linux gives an account one runtime folder and one set of user services, so
   Fae must keep sessions of the same account apart. Some desktops and apps, such as
@@ -545,8 +547,8 @@ All phases are in the first release. Each ends only when its tests pass.
 
 ### Phase 3: First complete desktop
 
-- Build: `fae start`, `fae list`, `fae stop` and `fae connect`, protocol, TLS, session
-  password, desktop client, keyboard and mouse, reconnecting. No root and no service.
+- Build: `fae start`, `fae list`, `fae stop` and `fae connect`, protocol,
+  shared interfaces, Cedar schema, TLS, session password, desktop client, keyboard and mouse, reconnecting. No root and no service.
 - Build: SSH as a third way to connect, next to QUIC and TCP. `fae connect
   ssh://host` uses the system's own SSH, so existing keys, settings and jump
   hosts work, and no Fae port needs to be open.
