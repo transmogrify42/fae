@@ -1007,8 +1007,9 @@ All phases are in the first release. Each ends only when its tests pass.
 - Fixed: the others weren't told when someone joined who may only watch.
 - Tested: the pictures from `~/.face` in Chrome, and getting one over HTTPS. Not tested: one from a
   real provider from start to end.
-- The sign-in page has four themes, each a large photo that fades into the plain dark color where the
-  form is: a foxglove, a forest at sunrise, a coast, and a forest in mist. The administrator picks one in
+- The sign-in page has eight themes, each a large photo that fades into the plain dark color where the
+  form is: a foxglove, a forest at sunrise, a coast, a forest in mist, a lake, a sunset, a
+  shore and a mountain. The administrator picks one in
   `/etc/fae/page.toml`, and people can pick another in their browser. The page of a single
   desktop starts with the foxglove. Panels over a desktop look the same in all, and are solid.
 - The typeface is Atkinson Hyperlegible Next, where a 1 can't be taken for an l. It is a part of the

@@ -9,7 +9,7 @@ each under its own license:
 | libva | `crates/fae-vaapi/libva` | MIT |
 | nvidia-vaapi-driver | `crates/fae-vaapi/nvidia-vaapi-driver` | MIT |
 | EGL, KHR, DRM and FFmpeg's NVIDIA headers | `crates/fae-vaapi/headers` | Apache-2.0 and MIT |
-| Photos of a foxglove, two forests and a coast from Pexels, changed | `crates/fae-web/pictures` | Pexels License |
+| Photos of a foxglove and seven landscapes from Pexels, changed | `crates/fae-web/pictures` | Pexels License |
 | Atkinson Hyperlegible Next, a typeface | `crates/fae-web/fonts` | OFL-1.1 |
 | NVIDIA's encoder interface | `crates/fae-nvenc/src/sys` | MIT |
 

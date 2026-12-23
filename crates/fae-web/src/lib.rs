@@ -41,6 +41,10 @@ pub fn service_page(banner: Option<&str>, theme: Theme, ways: &Ways) -> String {
         Theme::Sunrise => " data-theme=\"sunrise\"",
         Theme::Coast => " data-theme=\"coast\"",
         Theme::Mist => " data-theme=\"mist\"",
+        Theme::Lake => " data-theme=\"lake\"",
+        Theme::Sunset => " data-theme=\"sunset\"",
+        Theme::Shore => " data-theme=\"shore\"",
+        Theme::Mountain => " data-theme=\"mountain\"",
     };
     if let Some(name) = ways.provider {
         html += " data-provider=\"";
@@ -71,6 +75,10 @@ pub enum Theme {
     Sunrise,
     Coast,
     Mist,
+    Lake,
+    Sunset,
+    Shore,
+    Mountain,
 }
 
 /// How people can sign in.
@@ -130,6 +138,10 @@ fn file<'a>(path: &str, page: &'a str, certificate: Option<&'a Fingerprint>) -> 
         "/foxglove.webp" => ("image/webp", include_bytes!("../pictures/foxglove.webp")),
         "/coast.webp" => ("image/webp", include_bytes!("../pictures/coast.webp")),
         "/mist.webp" => ("image/webp", include_bytes!("../pictures/mist.webp")),
+        "/lake.webp" => ("image/webp", include_bytes!("../pictures/lake.webp")),
+        "/sunset.webp" => ("image/webp", include_bytes!("../pictures/sunset.webp")),
+        "/shore.webp" => ("image/webp", include_bytes!("../pictures/shore.webp")),
+        "/mountain.webp" => ("image/webp", include_bytes!("../pictures/mountain.webp")),
         "/sunrise.webp" => ("image/webp", include_bytes!("../pictures/sunrise.webp")),
         "/certificate" => ("application/octet-stream", certificate?),
         _ => return None,
