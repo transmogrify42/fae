@@ -1352,6 +1352,7 @@ dependencies = [
  "tokio-util",
  "wayland-scanner",
  "web-transport-proto",
+ "x11rb",
  "yuv",
 ]
 

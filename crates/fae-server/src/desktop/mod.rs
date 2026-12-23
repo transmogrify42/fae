@@ -43,6 +43,7 @@ mod web_transport;
 
 pub use certificates::Files;
 pub use fae_protocol::names::{Name, Which};
+pub use nvidia_apps::{CHECK, check_windows};
 pub use serve::serve;
 
 use fae_protocol::link::{Fingerprint, Link, Place};

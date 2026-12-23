@@ -33,6 +33,7 @@ tokio-rustls.workspace = true
 tokio-util.workspace = true
 wayland-scanner.workspace = true
 web-transport-proto = "0.7"
+x11rb.workspace = true
 yuv.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

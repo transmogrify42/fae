@@ -22,6 +22,7 @@ clap = { version = "4.6", features = ["derive", "env"] }
 libloading = "0.9"
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice"] }
 png = "0.18"
+x11rb = "0.13"
 rustix = { version = "1", features = ["fs", "process", "rand", "stdio", "system"] }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }

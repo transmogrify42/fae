@@ -7,20 +7,41 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use x11rb::protocol::xproto::ConnectionExt;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// Xfce's window manager uses a GLX feature that NVIDIA's driver leaves out under
 /// Xwayland, and crashes. This turns that off in Fae's desktops only. It has to be locked:
 /// Xfce saves `auto` as the person's own setting the first time it runs.
-/// `unlocked="nobody"` means locked for everyone.
+/// `unlocked="nobody"` means locked for everyone. Browsers decode video on the GPU only
+/// without see-through windows, so those are off until the person turns them on.
 const XFWM4_SETTINGS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfwm4" version="1.0">
   <property name="general" type="empty">
     <property name="vblank_mode" type="string" value="off" unlocked="nobody"/>
+    <property name="use_compositing" type="bool" value="false"/>
   </property>
 </channel>
 "#;
+
+/// The hidden command of `fae` that calls [`check_windows`].
+pub const CHECK: &str = "check-windows";
+
+/// Fails if the window manager lets windows be see-through.
+pub fn check_windows() -> std::result::Result<(), String> {
+    let owner = || -> Result<u32> {
+        let (connection, screen) = x11rb::connect(None)?;
+        let name = format!("_NET_WM_CM_S{screen}");
+        let name = connection.intern_atom(false, name.as_bytes())?.reply()?;
+        Ok(connection.get_selection_owner(name.atom)?.reply()?.owner)
+    };
+    match owner() {
+        Ok(x11rb::NONE) => Ok(()),
+        Ok(_) => Err("Windows can be see-through here".into()),
+        Err(reason) => Err(format!("Can't ask the desktop: {reason}")),
+    }
+}
 
 /// Chrome and the browsers made from it. They only decode video on NVIDIA GPUs when told to
 /// at their start.
@@ -90,9 +111,10 @@ fn add_browsers(programs: &Path, menu: &Path, video: &Path, render_node: &Path) 
     for (name, contents) in fae_vaapi::LIBRARIES {
         fs::write(video.join(name), contents)?;
     }
+    let fae = std::env::current_exe()?;
     for (name, program) in &found {
         let script = programs.join(name);
-        fs::write(&script, start_script(program, video, render_node))?;
+        fs::write(&script, start_script(program, video, render_node, &fae))?;
         fs::set_permissions(&script, fs::Permissions::from_mode(0o700))?;
     }
 
@@ -124,11 +146,16 @@ fn add_browsers(programs: &Path, menu: &Path, video: &Path, render_node: &Path) 
 
 /// Video has to be decoded where Chrome draws. Naming the GPU makes that work in X11, and
 /// only for OpenGL through EGL.
-fn start_script(program: &Path, video: &Path, render_node: &Path) -> String {
-    let [program, video, node] = [program, video, render_node].map(quoted);
+///
+/// Where windows can be see-through, Chrome wants a kind of window that NVIDIA's EGL doesn't
+/// have, and would then draw everything on the CPU. It starts as usual there, and only
+/// decodes video on the CPU.
+fn start_script(program: &Path, video: &Path, render_node: &Path, fae: &Path) -> String {
+    let [program, video, node, fae] = [program, video, render_node, fae].map(quoted);
     format!(
         "#!/bin/sh\n\
          # Made by Fae, so that this browser decodes video on the GPU.\n\
+         {fae} {CHECK} 2>/dev/null || exec {program} \"$@\"\n\
          export LD_LIBRARY_PATH={video}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}\n\
          export LIBVA_DRIVERS_PATH={video} LIBVA_DRIVER_NAME=nvidia\n\
          exec {program} --enable-features=VaapiOnNvidiaGPUs --use-angle=gl-egl \\\n    \
@@ -201,16 +228,22 @@ mod tests {
         )
         .unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
-        let script = start_script(&program, &folder, Path::new("/dev/dri/renderD128"));
-        let output = Command::new("sh")
-            .args(["-c", &script, "sh", "a page", "--more"])
-            .output()
-            .unwrap();
+        let run = |check: &str| {
+            let node = Path::new("/dev/dri/renderD128");
+            let script = start_script(&program, &folder, node, Path::new(check));
+            let output = Command::new("sh")
+                .args(["-c", &script, "sh", "a page", "--more"])
+                .env_remove("LIBVA_DRIVERS_PATH")
+                .output()
+                .unwrap();
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let [solid, see_through] = ["true", "false"].map(run);
         fs::remove_dir_all(&folder).unwrap();
-        let text = String::from_utf8(output.stdout).unwrap();
-        let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[0], folder.to_string_lossy(), "{text}");
+        let lines: Vec<&str> = solid.lines().collect();
+        assert_eq!(lines[0], folder.to_string_lossy(), "{solid}");
         assert!(lines.contains(&"--render-node-override=/dev/dri/renderD128"));
         assert_eq!(lines[lines.len() - 2..], ["a page", "--more"]);
+        assert_eq!(see_through, "\na page\n--more\n");
     }
 }

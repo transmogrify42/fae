@@ -1,4 +1,4 @@
-//! `fae start`, `fae link`, `fae list`, `fae stop` and `fae relay`.
+//! `fae start`, `fae link`, `fae list`, `fae stop` and hidden ones.
 
 use crate::ask_password;
 use clap::Subcommand;
@@ -84,6 +84,9 @@ pub enum Command {
     Relay { desktop: Option<Which> },
     #[command(name = SERVE, hide = true)]
     Serve,
+    /// Fails if windows can be see-through. Fae's scripts for browsers ask this
+    #[command(name = desktop::CHECK, hide = true)]
+    CheckWindows,
 }
 
 fn display(text: &str) -> Result<u32, String> {
@@ -160,6 +163,7 @@ impl Command {
                 desktop::serve();
                 Ok(String::new())
             }
+            Self::CheckWindows => desktop::check_windows().map(|()| String::new()),
         }
     }
 }
