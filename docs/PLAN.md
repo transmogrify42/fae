@@ -175,6 +175,13 @@ Design:
 - SSO only proves who someone is. To have a desktop of their own, they must already
   have an account on the machine, local or from a directory such as Active Directory
   or LDAP. Fae uses that account as it is and never creates one.
+- The main case is a machine with no directory, such as a cloud server that only has
+  `ec2-user`. An administrator's rule says which people or groups may create a
+  desktop, and which existing account it runs as.
+- Several people can map to one account. Each gets their own desktop, which belongs to
+  the person who signed in, and the audit log names that person. They still share the
+  account's files and settings and can reach each other's programs, so the
+  administrator is told this when setting it up.
 - Someone who only joins another person's desktop needs no account on the machine.
 - Map each SSO identity to that account, with groups deciding who can
   log in, who can administer and who can join shared sessions.
@@ -196,7 +203,8 @@ Design:
 ## Linux sessions
 - Fae opens each session through PAM and systemd-logind, so it gets its own runtime
   folder, user services and clean shutdown. Fae doesn't need GDM, which can keep
-  running for a physical monitor. Start with one Fae session per user.
+  running for a physical monitor. Start with one Fae session per
+  person signed in, even when several people share an account.
 - Each session has its own X access key, so other local users can't connect to it.
 - Fae starts the desktop, shows it and passes input to it. Everything inside,
   including screen savers and lock screens, belongs to the desktop and the user.
