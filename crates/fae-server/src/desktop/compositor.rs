@@ -2,7 +2,11 @@
 
 use super::drm;
 use super::gpu::{Gpu, Image};
-use super::{encoding::Encoding, timing::Timing, viewers::Viewers};
+use super::{
+    encoding::Encoding,
+    timing::Timing,
+    viewers::{Group, Viewers},
+};
 use fae_protocol::{Cursor, ToClient};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
@@ -66,17 +70,33 @@ pub enum Input {
     LayoutInKeymap(u8),
 }
 
+struct Stream {
+    encoding: Encoding,
+    /// Whether the picture has changed since the encoder last got it.
+    changed: bool,
+}
+
+impl Stream {
+    fn new(encoding: Encoding) -> Self {
+        Self {
+            encoding,
+            changed: true,
+        }
+    }
+}
+
 pub struct Compositor {
     pub gpu: Gpu,
     pub viewers: Viewers,
     pub drawing: Timing,
-    encoding: Encoding,
+    /// For most viewers.
+    main: Stream,
+    /// For those with a much worse connection, while there are any.
+    slow: Option<Stream>,
     /// Where apps draw the mouse cursor, if they do.
     cursor: Option<WlSurface>,
     /// How many of the buffers that apps sent stayed on the GPU.
     pub gpu_buffers: u64,
-    /// Whether the picture has changed since the encoder last got it.
-    changed: bool,
     /// Whether an app has handed over something since the last frame.
     committed: bool,
     last_frame: Instant,
@@ -134,10 +154,10 @@ impl Compositor {
             gpu,
             viewers,
             drawing: Timing::default(),
-            encoding,
+            main: Stream::new(encoding),
+            slow: None,
             cursor: None,
             gpu_buffers: 0,
-            changed: true,
             committed: true,
             last_frame: Instant::now(),
             started: Instant::now(),
@@ -179,19 +199,39 @@ impl Compositor {
         Ok(REST)
     }
 
-    /// Sends the desktop's picture to the encoder if it changed and someone can take it.
+    /// Sends the desktop's picture to the encoders if it changed and someone can take it.
     fn send_picture(&mut self) -> Result<(), Box<dyn Error>> {
-        let Some(whole) = self.viewers.whole_needed() else {
-            return Ok(());
-        };
-        if self.changed || whole || self.encoding.is_broken() {
-            let windows = self.windows();
-            let size = self.viewers.size();
-            let (gpu, timing) = (&mut self.gpu, &mut self.drawing);
-            let taken = self.encoding.offer(size, gpu, &windows, timing)?;
-            self.changed &= !taken;
+        let size = self.viewers.size();
+        if !self.viewers.have_slow() {
+            self.slow = None;
+        } else if self.slow.is_none() {
+            let rate = FRAMES_PER_SECOND as u16;
+            let viewers = self.viewers.clone();
+            let encoding = Encoding::start(size, rate, &mut self.gpu, viewers, Group::Slow)?;
+            self.slow = Some(Stream::new(encoding));
+        }
+        let windows = self.windows();
+        let streams = [
+            (Group::Main, Some(&mut self.main)),
+            (Group::Slow, self.slow.as_mut()),
+        ];
+        for (group, stream) in streams {
+            let Some((stream, whole)) = stream.zip(self.viewers.whole_needed(group)) else {
+                continue;
+            };
+            if stream.changed || whole || stream.encoding.is_broken() {
+                let (gpu, timing) = (&mut self.gpu, &mut self.drawing);
+                let taken = stream.encoding.offer(size, gpu, &windows, timing)?;
+                stream.changed &= !taken;
+            }
         }
         Ok(())
+    }
+
+    fn picture_changed(&mut self) {
+        for stream in self.slow.iter_mut().chain([&mut self.main]) {
+            stream.changed = true;
+        }
     }
 
     pub fn screenshot(&mut self, path: &Path) -> Result<(), Box<dyn Error>> {
@@ -442,7 +482,7 @@ impl CompositorHandler for Compositor {
         if self.cursor.as_ref() == Some(surface) {
             self.read_cursor(surface);
         } else {
-            self.changed = true;
+            self.picture_changed();
             if let Err(reason) = self.follow_size(surface) {
                 log!("Could not change the desktop's size: {reason}");
             }

@@ -5,7 +5,7 @@ use super::encoders::{Encoder, Pixels, Video};
 use super::gpu::Gpu;
 use super::rate::Budget;
 use super::timing::Timing;
-use super::viewers::Viewers;
+use super::viewers::{Group, Viewers};
 use fae_protocol::Picture;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use std::error::Error;
@@ -29,8 +29,17 @@ struct Frame {
 }
 
 impl Frame {
-    fn new(size: Size, frames_per_second: u16, gpu: &mut Gpu) -> Result<Self, String> {
-        let (pixels, encoder) = gpu.encoder(frames_per_second)?;
+    fn new(
+        size: Size,
+        frames_per_second: u16,
+        gpu: &mut Gpu,
+        group: Group,
+    ) -> Result<Self, String> {
+        let (pixels, encoder) = match group {
+            Group::Main => gpu.encoder(frames_per_second)?,
+            // A GPU can encode only a few videos at once, so those are left to the others.
+            Group::Slow => gpu.encoder_on_cpu(frames_per_second)?,
+        };
         Ok(Self {
             size,
             pixels,
@@ -56,6 +65,7 @@ pub struct Encoding {
     /// The buffer that is being filled. It stays here if that fails.
     buffer: Option<Frame>,
     frames_per_second: u16,
+    group: Group,
     problem: Problem,
     /// Both are None only while it ends.
     frames: Option<SyncSender<Frame>>,
@@ -79,11 +89,12 @@ impl Encoding {
         frames_per_second: u16,
         gpu: &mut Gpu,
         viewers: Viewers,
+        group: Group,
     ) -> Result<Self, String> {
         let (frames, new_frames) = sync_channel(1);
         let (give_back, free) = sync_channel(1);
         give_back
-            .send(Frame::new(size, frames_per_second, gpu)?)
+            .send(Frame::new(size, frames_per_second, gpu, group)?)
             .map_err(|reason| reason.to_string())?;
         let problem = Problem::default();
         let work = Work {
@@ -98,7 +109,8 @@ impl Encoding {
             bytes_per_row: 0,
             budget: Budget::new(Instant::now()),
             viewers,
-            number: 0,
+            group,
+            pictures: 0,
             loading: Timing::default(),
             encoding: Timing::default(),
             bytes: 0,
@@ -111,6 +123,7 @@ impl Encoding {
             free,
             buffer: None,
             frames_per_second,
+            group,
             problem,
             frames: Some(frames),
             thread: Some(thread),
@@ -141,11 +154,11 @@ impl Encoding {
         let problem = self.problem.get().clone();
         if let Some(buffer) = &mut self.buffer {
             let is_broken = problem.is_some();
-            if let Some(reason) = problem {
+            if let Some(reason) = problem.filter(|_| self.group == Group::Main) {
                 gpu.give_up_encoding(reason);
             }
             if buffer.size != size || is_broken {
-                *buffer = Frame::new(size, self.frames_per_second, gpu)?;
+                *buffer = Frame::new(size, self.frames_per_second, gpu, self.group)?;
                 *self.problem.get() = None;
             }
             let drawn = drawing.measure(|| gpu.picture(windows, &mut buffer.pixels));
@@ -169,7 +182,7 @@ impl Drop for Work {
     fn drop(&mut self) {
         log!("Loading pictures: {}", self.loading);
         log!("Encoding: {}", self.encoding);
-        let average = self.bytes / self.number.max(1) / 1024;
+        let average = self.bytes / self.pictures.max(1) / 1024;
         let total = self.bytes / 1024;
         log!("Average video frame: {average} KB, all of them: {total} KB");
     }
@@ -192,7 +205,8 @@ struct Work {
     bytes_per_row: usize,
     budget: Budget,
     viewers: Viewers,
-    number: u64,
+    group: Group,
+    pictures: u64,
     loading: Timing,
     encoding: Timing,
     bytes: u64,
@@ -247,7 +261,7 @@ impl Work {
         self.is_finished = false;
         self.sharp_rows = 0;
         self.bytes_per_row = usize::from(self.size.width) / 2;
-        let Some(next) = self.viewers.choose() else {
+        let Some(next) = self.viewers.choose(self.group) else {
             return;
         };
         let largest = self.budget.next(next.kilobits_per_second, Instant::now());
@@ -261,7 +275,7 @@ impl Work {
     /// Improves the next strip of the last picture, first in the video, and then with the
     /// original pixels.
     fn sharpen(&mut self) {
-        let Some(next) = self.viewers.choose() else {
+        let Some(next) = self.viewers.choose(self.group) else {
             return;
         };
         if next.whole || self.is_new {
@@ -316,11 +330,11 @@ impl Work {
         };
         let bytes = video.bytes();
         self.is_new = false;
-        self.number += 1;
+        self.pictures += 1;
         self.bytes += bytes as u64;
         self.budget.spend(bytes);
         let picture = Picture {
-            number: self.number,
+            number: self.viewers.next_number(),
             whole,
             width: self.size.width,
             height: self.size.height,
@@ -330,7 +344,7 @@ impl Work {
             strips: video.strips,
             exact: video.exact,
         };
-        self.viewers.send_picture(&picture);
+        self.viewers.send_picture(self.group, &picture);
         Some(bytes)
     }
 }

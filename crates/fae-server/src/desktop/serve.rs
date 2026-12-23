@@ -8,7 +8,7 @@ use super::network::{self, Certificate, Port};
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
 use super::sessions::Session;
-use super::viewers::Viewers;
+use super::viewers::{Group, Viewers};
 use super::{Desktop, Drawing, Network, Options, nvidia_apps};
 use calloop::channel::Event;
 use calloop::generic::Generic;
@@ -199,6 +199,7 @@ impl Running {
             FRAMES_PER_SECOND as u16,
             &mut gpu,
             viewers.clone(),
+            Group::Main,
         )?;
         let compositor = Compositor::new(&clients, gpu, viewers.clone(), encoding, size)?;
 

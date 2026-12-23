@@ -765,11 +765,13 @@ All phases are in the first release. Each ends only when its tests pass.
   it was in use.
 - Tested with a made-up GPU encoder that fails during a session: the picture stops for
   0.17 seconds, and then goes on from the CPU.
+- Done: a viewer that can't keep up, and whose connection carries at most half of what the
+  best one does, gets a second video that suits it. The CPU encodes that. It joins the others
+  again when its connection is nearly as good, or when nobody else is left.
 - Tested: when someone on the poor link watches the same desktop, whoever is on the local one
-  keeps 54 fps while colored text scrolls, and 11 ms from a key press to the decoded picture.
-  The slow one gets 23 fps on average, but the picture stops for one or two seconds at a time.
-- Build: a second video for slow connections to a desktop that others watch too, so that its
-  size suits them.
+  keeps 55 fps while colored text scrolls, and 11 ms from a key press to the decoded picture.
+  The slow one gets about 40 fps. With one video for both, its picture stopped for one or two
+  seconds at a time. The second video takes a third more CPU.
 - Test: use up the encoder limit of a real GPU. Fae falls back and says so.
 - Done when: every combination passes or is documented as impossible on that
   hardware, with your agreement.

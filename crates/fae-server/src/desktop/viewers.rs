@@ -14,6 +14,21 @@ use tokio::sync::mpsc;
 /// How many messages may wait for a connection. One that falls further behind is stuck.
 const WAITING: usize = 256;
 
+/// Everyone in a group gets the same video. Its quality suits the best connection in it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Group {
+    /// Usually everyone.
+    Main,
+    /// Those whose connection is much worse than the best one. Pictures for that would hold
+    /// theirs up for seconds.
+    Slow,
+}
+
+/// A viewer that can't keep up belongs to the slow ones if its connection carries at most
+/// this share of what the best one does. With the second share it can go back.
+const SLOW: f64 = 0.5;
+const GOOD: f64 = 0.75;
+
 /// The people connected to one desktop. Copies share the same list.
 #[derive(Clone)]
 pub struct Viewers {
@@ -25,6 +40,8 @@ struct List {
     /// The desktop's size.
     size: Size,
     next: u64,
+    /// The last picture's number. The groups share these, because people can change theirs.
+    number: u64,
     viewers: Vec<Viewer>,
     /// The current cursor, for people who join later.
     cursor: Option<Arc<[u8]>>,
@@ -32,6 +49,7 @@ struct List {
 
 struct Viewer {
     id: u64,
+    group: Group,
     messages: mpsc::Sender<Arc<[u8]>>,
     /// Pictures on their way, oldest first.
     on_the_way: VecDeque<Sent>,
@@ -66,6 +84,31 @@ impl Viewer {
         let oldest = self.on_the_way.front();
         oldest.is_none_or(|sent| !self.rate.is_late(now.duration_since(sent.at)))
     }
+
+    fn join(&mut self, group: Group) {
+        self.group = group;
+        self.is_next = false;
+        self.needs_whole = true;
+    }
+}
+
+impl List {
+    /// The rate of the best connection in the main group.
+    fn best(&self) -> Option<f64> {
+        let main = self.viewers.iter().filter(|v| v.group == Group::Main);
+        main.map(|viewer| viewer.rate.kilobits_per_second.into())
+            .reduce(f64::max)
+    }
+
+    /// Brings slow viewers back whose connection is as good as the others now.
+    fn bring_back(&mut self) {
+        let needed = self.best().map_or(0.0, |best| best * GOOD);
+        for viewer in &mut self.viewers {
+            if viewer.group == Group::Slow && f64::from(viewer.rate.kilobits_per_second) >= needed {
+                viewer.join(Group::Main);
+            }
+        }
+    }
 }
 
 /// Removes a viewer from the list when dropped.
@@ -91,6 +134,7 @@ impl Viewers {
         let list = Arc::new(Mutex::new(List {
             size,
             next: 0,
+            number: 0,
             viewers: Vec::new(),
             cursor: None,
         }));
@@ -124,6 +168,7 @@ impl Viewers {
         }
         list.viewers.push(Viewer {
             id,
+            group: Group::Main,
             messages,
             on_the_way: VecDeque::new(),
             rate: Rate::new(Instant::now()),
@@ -138,36 +183,53 @@ impl Viewers {
         (Joined { id, viewers }, to_send)
     }
 
-    /// Whether someone can take a picture now, and whether one of them needs a whole one.
-    /// None if nobody can.
-    pub fn whole_needed(&self) -> Option<bool> {
+    /// Whether some need a video of their own, because their connection is much worse than
+    /// that of others.
+    pub fn have_slow(&self) -> bool {
+        let mut list = self.list();
+        list.bring_back();
+        list.viewers.iter().any(|v| v.group == Group::Slow)
+    }
+
+    /// Whether someone in the group can take a picture now, and whether one of them needs a
+    /// whole one. None if nobody can.
+    pub fn whole_needed(&self, group: Group) -> Option<bool> {
         let now = Instant::now();
         let list = self.list();
-        let mut ready = list.viewers.iter().filter(|v| v.is_ready(now)).peekable();
+        let ready = |v: &&Viewer| v.group == group && v.is_ready(now);
+        let mut ready = list.viewers.iter().filter(ready).peekable();
         ready.peek()?;
         Some(ready.any(|viewer| viewer.needs_whole))
     }
 
-    /// Decides who gets the next picture. None if nobody can take one now.
-    pub fn choose(&self) -> Option<Next> {
+    /// Decides who in the group gets the next picture. None if nobody can take one now.
+    pub fn choose(&self, group: Group) -> Option<Next> {
         let now = Instant::now();
         let mut list = self.list();
-        for viewer in &mut list.viewers {
+        for viewer in list.viewers.iter_mut().filter(|v| v.group == group) {
             viewer.is_next = viewer.is_ready(now);
         }
-        let next = || list.viewers.iter().filter(|viewer| viewer.is_next);
-        // Everyone gets the same video. Its quality suits the best connection, and the
-        // others get fewer pictures.
+        let next = |viewer: &&Viewer| viewer.group == group && viewer.is_next;
+        let next = || list.viewers.iter().filter(next);
         let rate = next().map(|viewer| viewer.rate.kilobits_per_second).max()?;
-        Some(Next {
+        let next = Next {
             whole: next().any(|viewer| viewer.needs_whole),
             kilobits_per_second: rate,
             only_data: next().all(|viewer| viewer.wants_less),
-        })
+        };
+        Some(next)
     }
 
-    /// Sends a picture to those that `choose` chose. Everyone else needs a whole one next.
-    pub fn send_picture(&self, picture: &Picture) {
+    /// The number for another picture. It is higher than all before.
+    pub fn next_number(&self) -> u64 {
+        let mut list = self.list();
+        list.number += 1;
+        list.number
+    }
+
+    /// Sends a picture to those in the group that `choose` chose. The rest of it needs a
+    /// whole one next.
+    pub fn send_picture(&self, group: Group, picture: &Picture) {
         let Picture {
             number,
             whole,
@@ -192,7 +254,17 @@ impl Viewers {
             Arc::from(ToClient::Picture(picture).to_bytes())
         });
         let now = Instant::now();
-        self.list().viewers.retain_mut(|viewer| {
+        let mut list = self.list();
+        let too_slow = list.best().map_or(0.0, |best| best * SLOW);
+        list.viewers.retain_mut(|viewer| {
+            if viewer.group != group {
+                return true;
+            }
+            let rate = f64::from(viewer.rate.kilobits_per_second);
+            if group == Group::Main && !viewer.is_next && rate <= too_slow {
+                viewer.join(Group::Slow);
+                return true;
+            }
             if !viewer.is_next || (viewer.needs_whole && !whole) {
                 viewer.needs_whole = true;
                 return true;
@@ -274,8 +346,8 @@ mod tests {
     use std::time::Duration;
 
     fn send(viewers: &Viewers, number: u64, whole: bool) {
-        viewers.choose().unwrap();
-        viewers.send_picture(&picture(number, whole, &[1, 2, 3]));
+        viewers.choose(Group::Main).unwrap();
+        viewers.send_picture(Group::Main, &picture(number, whole, &[1, 2, 3]));
     }
 
     fn picture(number: u64, whole: bool, data: &[u8]) -> Picture<'_> {
@@ -304,14 +376,14 @@ mod tests {
     #[test]
     fn someone_new_gets_a_whole_picture_first() {
         let viewers = nobody();
-        assert_eq!(viewers.whole_needed(), None);
+        assert_eq!(viewers.whole_needed(Group::Main), None);
         let (_joined, mut sent) = viewers.join();
-        assert_eq!(viewers.whole_needed(), Some(true));
+        assert_eq!(viewers.whole_needed(Group::Main), Some(true));
         send(&viewers, 1, false);
         assert!(sent.try_recv().is_err());
         send(&viewers, 2, true);
         assert!(sent.try_recv().is_ok());
-        assert_eq!(viewers.whole_needed(), Some(false));
+        assert_eq!(viewers.whole_needed(Group::Main), Some(false));
     }
 
     #[test]
@@ -323,11 +395,53 @@ mod tests {
         viewers.received(fast.id, 1);
         std::thread::sleep(Duration::from_millis(70));
 
-        assert_eq!(viewers.whole_needed(), Some(false));
+        assert_eq!(viewers.whole_needed(Group::Main), Some(false));
         send(&viewers, 2, false);
         viewers.received(fast.id, 2);
         viewers.received(slow.id, 1);
-        assert_eq!(viewers.whole_needed(), Some(true));
+        assert_eq!(viewers.whole_needed(Group::Main), Some(true));
+    }
+
+    #[test]
+    fn a_much_worse_connection_gets_its_own_video_until_it_is_better() {
+        let viewers = nobody();
+        let (slow, mut to_slow) = viewers.join();
+        let (fast, mut to_fast) = viewers.join();
+        let set_rate = |id, rate| {
+            let mut list = viewers.list();
+            let viewer = list.viewers.iter_mut().find(|v| v.id == id).unwrap();
+            viewer.rate.kilobits_per_second = rate;
+        };
+        set_rate(fast.id, 50_000);
+        send(&viewers, 1, true);
+        viewers.received(fast.id, 1);
+        assert!(!viewers.have_slow());
+        assert!(to_slow.try_recv().is_ok() && to_fast.try_recv().is_ok());
+        std::thread::sleep(Duration::from_millis(70));
+        send(&viewers, 2, false);
+        assert!(viewers.have_slow());
+
+        // The first group goes on as if nothing had happened.
+        viewers.received(slow.id, 1);
+        viewers.received(fast.id, 2);
+        assert_eq!(viewers.whole_needed(Group::Main), Some(false));
+        assert_eq!(viewers.whole_needed(Group::Slow), Some(true));
+        let next = viewers.choose(Group::Slow).unwrap();
+        assert!(next.whole && next.kilobits_per_second < 10_000);
+        assert!(to_fast.try_recv().is_ok());
+        viewers.send_picture(Group::Slow, &picture(3, true, &[1]));
+        assert!(to_slow.try_recv().is_ok() && to_fast.try_recv().is_err());
+
+        set_rate(slow.id, 40_000);
+        assert!(!viewers.have_slow());
+        assert_eq!(viewers.whole_needed(Group::Main), Some(true));
+
+        // The same happens if nobody else is left.
+        set_rate(slow.id, 5_000);
+        viewers.list().viewers[0].join(Group::Slow);
+        assert!(viewers.have_slow());
+        drop(fast);
+        assert!(!viewers.have_slow());
     }
 
     #[test]
@@ -335,21 +449,21 @@ mod tests {
         let viewers = nobody();
         let (less, mut to_less) = viewers.join();
         viewers.want_less_data(less.id, true);
-        assert!(viewers.choose().unwrap().only_data);
+        assert!(viewers.choose(Group::Main).unwrap().only_data);
         let (_all, mut to_all) = viewers.join();
-        assert!(!viewers.choose().unwrap().only_data);
+        assert!(!viewers.choose(Group::Main).unwrap().only_data);
         send(&viewers, 1, true);
         assert!(to_less.try_recv().unwrap().len() < 500);
         assert!(to_all.try_recv().unwrap().len() > 1000);
 
         // There is nothing in this for the first one, who doesn't miss it either.
-        viewers.choose().unwrap();
-        viewers.send_picture(&picture(2, false, &[]));
+        viewers.choose(Group::Main).unwrap();
+        viewers.send_picture(Group::Main, &picture(2, false, &[]));
         assert!(to_less.try_recv().is_err() && to_all.try_recv().is_ok());
-        assert_eq!(viewers.whole_needed(), Some(false));
+        assert_eq!(viewers.whole_needed(Group::Main), Some(false));
 
         viewers.want_less_data(less.id, false);
-        assert_eq!(viewers.whole_needed(), Some(true));
+        assert_eq!(viewers.whole_needed(Group::Main), Some(true));
     }
 
     #[test]
@@ -357,12 +471,12 @@ mod tests {
         let viewers = nobody();
         let (joined, _messages) = viewers.join();
         drop(joined);
-        assert_eq!(viewers.whole_needed(), None);
+        assert_eq!(viewers.whole_needed(Group::Main), None);
 
         let (_stuck, _messages) = viewers.join();
         for _ in 0..=WAITING {
             viewers.send_cursor(message());
         }
-        assert_eq!(viewers.whole_needed(), None);
+        assert_eq!(viewers.whole_needed(Group::Main), None);
     }
 }

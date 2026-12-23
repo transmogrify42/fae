@@ -130,6 +130,12 @@ impl Gpu {
         if let Some(reason) = &self.on_cpu_because {
             log!("The CPU encodes the video: {reason}");
         }
+        self.encoder_on_cpu(frames_per_second)
+    }
+
+    /// The same, but never on the GPU.
+    pub fn encoder_on_cpu(&self, frames_per_second: u16) -> Result<(Pixels, Encoder), String> {
+        let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
         let (pixels, data) = X264::new(size, frames_per_second)?;
         Ok((pixels, Encoder::new(size, frames_per_second, data)?))
     }
