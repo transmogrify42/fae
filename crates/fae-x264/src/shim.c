@@ -39,6 +39,9 @@ struct encoder *fae_x264_open(int width, int height, int full_color, int frames_
     p.i_scenecut_threshold = 0;
     p.b_repeat_headers = 1;
     p.b_annexb = 1;
+    // These make up for much of what "ultrafast" loses, and take little longer.
+    p.b_cabac = 1;
+    p.b_deblocking_filter = 1;
     p.rc.i_rc_method = X264_RC_CRF;
     p.rc.f_rf_constant = quality;
     set_limit(&p, 1000);

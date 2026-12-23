@@ -760,6 +760,13 @@ All phases are in the first release. Each ends only when its tests pass.
   after decoding, for each encoder.
 - Test: all three links, plus switching between them mid-session. Input stays
   responsive and quality recovers.
+- Measured, and not built: sending a smaller picture on slow connections. Encoded at 720p
+  and enlarged again, a 1080p film at 4 Mbit/s gets 1.8 dB better, a 3D app 3.7 dB worse, and
+  scrolling text stays about as bad. It would also blur what is still next to what moves.
+- Done instead: x264 uses CABAC and deblocking. The film gets 3.7 dB better at full size, and
+  the 3D app 2.6 dB. Scrolling text takes 12% less data at the same quality setting, and typing
+  19%. Frame rate and delay stay the same. So does CPU use for those, but
+  playing a 1080p video in Chrome takes 14% more.
 - Built: `fae start` and `fae list` say when the CPU encodes although there is a GPU, and why.
   Fae tries the GPU's encoder again when the desktop's size changes, unless it failed while
   it was in use.
