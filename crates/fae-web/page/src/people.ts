@@ -72,14 +72,6 @@ export class People {
     this.#rows = find("#list ul");
     this.#count = find("#list h2");
     this.#tell = tell;
-    document
-      .querySelectorAll<HTMLInputElement>("[name=fit]")
-      .forEach((choice) =>
-        choice.addEventListener("change", () => {
-          this.#refused = this.#fit;
-          tell({ does: "fit everyone", isOn: choice.value === "everyone" });
-        }),
-      );
   }
 
   get isOwner(): boolean {
@@ -161,13 +153,6 @@ export class People {
     this.#question.replaceChildren(
       ...(asking ? this.#ask(asking) : this.#isTooLarge ? this.#askToFit() : []),
     );
-    const choice = document.querySelector<HTMLElement>("#fit")!;
-    // Without a difference there is nothing to choose.
-    const { width, height, isOn } = this.#fit;
-    choice.hidden =
-      !isOn && (width === 0 || (width >= this.#desktop.width && height >= this.#desktop.height));
-    const chosen = isOn ? "everyone" : "me";
-    choice.querySelector<HTMLInputElement>(`[value=${chosen}]`)!.checked = true;
 
     // The one that has the keyboard is a new one in a moment.
     const focused = document.activeElement?.closest<HTMLElement>("#list li [data-key]");

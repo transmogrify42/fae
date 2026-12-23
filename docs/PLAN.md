@@ -1026,11 +1026,10 @@ All phases are in the first release. Each ends only when its tests pass.
   size. There is one at most, and whoever asks last has it. Only pages have these buttons yet, and
   the native client shows what others do.
 - People choose whether others see their pointer as a name, an arrow or a dot, from pictures of
-  them in their own color. The native client
-  shows dots only until it can write names.
+  them in their own color. The native client shows dots only until it can write names.
 - The owner's window decides how large the desktop is. If that is too large for someone else's
-  window, the capsule asks the owner whether to resize it to fit everyone, down to 1024 by 640. The
-  panel has the same choice, and it ends when the others have left. Only pages ask yet.
+  window, the capsule asks the owner whether to resize it to fit everyone, down to 1024 by 640. A
+  yes lasts until the others have left. Only pages ask yet.
 - Following someone's view has no use yet, because everyone always sees the whole desktop. It
   comes when views can differ, such as with several monitors.
 - Build: device checks; blocking screen capture on the client.
@@ -1060,7 +1059,8 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
 
 - Build: one small panel, opened from the desktop's window, for settings and quality. It has
   the few choices that matter, such as less data, a limit for the connection, full screen and
-  the keyboard, next to what is happening now: delay, frames per second, encoder, color mode
+  the keyboard, and a list of resolutions with "fit my window" and "fit everyone" in it. The
+  panel with the people stays small, so none of this goes there. Next to it is what is happening now: delay, frames per second, encoder, color mode
   and what limits quality. It follows each system's own style.
 - Build: a start window, so that nobody needs a terminal. It lists recent desktops and takes
   an address. Command-line options stay.
