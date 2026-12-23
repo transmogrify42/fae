@@ -9,7 +9,9 @@ cargo run --release -- --screenshot desktop.png --seconds 20 -- dbus-run-session
 ```
 
 It needs Xwayland and the development files for Wayland, xkbcommon, GBM, libdrm and
-udev. It refuses to draw in software unless given `--allow-software`.
+udev. On NVIDIA, the driver's
+`nvidia-drm` module must be loaded with `modeset=1`, or X11 apps are drawn in software.
+It refuses to draw in software unless given `--allow-software`.
 
 To check that Chrome really uses the GPU in it, with its sandbox on:
 
