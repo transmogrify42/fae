@@ -39,6 +39,8 @@ pub fn service_page(banner: Option<&str>, theme: Theme, ways: &Ways) -> String {
     html += match theme {
         Theme::Foxglove => "",
         Theme::Sunrise => " data-theme=\"sunrise\"",
+        Theme::Coast => " data-theme=\"coast\"",
+        Theme::Mist => " data-theme=\"mist\"",
     };
     if let Some(name) = ways.provider {
         html += " data-provider=\"";
@@ -67,6 +69,8 @@ pub enum Theme {
     #[default]
     Foxglove,
     Sunrise,
+    Coast,
+    Mist,
 }
 
 /// How people can sign in.
@@ -124,6 +128,8 @@ fn file<'a>(path: &str, page: &'a str, certificate: Option<&'a Fingerprint>) -> 
         "/atkinson.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson.woff2")),
         "/atkinson-ext.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson-ext.woff2")),
         "/foxglove.webp" => ("image/webp", include_bytes!("../pictures/foxglove.webp")),
+        "/coast.webp" => ("image/webp", include_bytes!("../pictures/coast.webp")),
+        "/mist.webp" => ("image/webp", include_bytes!("../pictures/mist.webp")),
         "/sunrise.webp" => ("image/webp", include_bytes!("../pictures/sunrise.webp")),
         "/certificate" => ("application/octet-stream", certificate?),
         _ => return None,

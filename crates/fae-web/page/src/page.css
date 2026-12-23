@@ -503,9 +503,35 @@ main {
   --fill: #03303c;
   --fill-more: #005f73;
   --edge: #0a9396;
-  --width: max(74vw, 144vh);
+  --width: max(74vw, 146vh);
   --photo: url("/sunrise.webp") right center / var(--width) auto no-repeat;
   --above: url("/sunrise.webp") 85% 0 / max(100vw, 62vh) auto no-repeat;
+}
+
+[data-theme="coast"] main {
+  --field: #03102e;
+  --accent: #48cae4;
+  --accent-more: #90e0ef;
+  --dim: #ade8f4;
+  --fill: #0a2350;
+  --fill-more: #023e8a;
+  --edge: #0096c7;
+  --width: max(86vw, 152vh);
+  --photo: url("/coast.webp") right -10vw center / var(--width) auto no-repeat;
+  --above: url("/coast.webp") 55% 0 / max(100vw, 64vh) auto no-repeat;
+}
+
+[data-theme="mist"] main {
+  --field: #0d1315;
+  --accent: #dfe9e9;
+  --accent-more: #fff;
+  --dim: #b4c3c4;
+  --fill: #1e282b;
+  --fill-more: #2c3a3e;
+  --edge: #7a8d90;
+  --width: max(74vw, 152vh);
+  --photo: url("/mist.webp") right center / var(--width) auto no-repeat;
+  --above: url("/mist.webp") 80% 0 / max(100vw, 64vh) auto no-repeat;
 }
 
 /* The photo goes over into the plain color where the text is. */
@@ -745,6 +771,16 @@ fieldset {
   &[value="sunrise"] {
     --one: #ee9b00;
     --two: #005f73;
+  }
+
+  &[value="coast"] {
+    --one: #48cae4;
+    --two: #023e8a;
+  }
+
+  &[value="mist"] {
+    --one: #dfe9e9;
+    --two: #52666a;
   }
 }
 
