@@ -171,10 +171,10 @@ impl Encoder {
     }
 
     /// Takes a new picture, of the kind that `data` needs.
-    pub fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
+    pub fn load(&mut self, pixels: &Pixels, now: Instant) -> Result<(), String> {
         self.data.load(pixels)?;
         let (changed, changed_details) = self.data.changed();
-        self.details.load(changed_details, Instant::now());
+        self.details.load(changed_details, now);
         self.exact.load(changed);
         Ok(())
     }
@@ -194,6 +194,7 @@ impl Encoder {
         whole: bool,
         largest: usize,
         only_data: bool,
+        now: Instant,
     ) -> Result<Video<'_>, String> {
         self.only_data = only_data;
         if only_data {
@@ -206,7 +207,7 @@ impl Encoder {
             self.details.settle();
             self.exact.forget();
         }
-        let is_due = std::mem::take(&mut self.settled) || self.details.is_due(Instant::now());
+        let is_due = std::mem::take(&mut self.settled) || self.details.is_due(now);
         let has_color = is_due && self.details.show(&self.data.converted()?.details);
         // Usually far less than this is needed for either.
         let for_color = largest / 8;
@@ -357,17 +358,19 @@ mod tests {
             later: Later::new(SIZE),
             copied: Arc::clone(&copied),
         };
+        // As if everything here took no time.
+        let now = Instant::now();
         let mut encoder = Encoder::new(SIZE, 60, data).unwrap();
         let copied = || copied.swap(0, Relaxed);
         // Of the 14 rows of blocks, the last 2 move, which have 22 lines.
         let moving = 330 * 200 * 4;
-        encoder.load(&noise(0, moving)).unwrap();
-        encoder.show(true, usize::MAX, false).unwrap();
+        encoder.load(&noise(0, moving), now).unwrap();
+        encoder.show(true, usize::MAX, false, now).unwrap();
         assert_eq!(copied(), 214);
 
         for number in 1..30 {
-            encoder.load(&noise(number, moving)).unwrap();
-            let video = encoder.show(false, usize::MAX, false).unwrap();
+            encoder.load(&noise(number, moving), now).unwrap();
+            let video = encoder.show(false, usize::MAX, false, now).unwrap();
             let has_color = !video.color.is_empty();
             // The first whole frame was one of these too.
             assert_eq!(has_color, number < 6, "{number}");
@@ -375,7 +378,7 @@ mod tests {
         }
 
         assert!(encoder.settle());
-        let video = encoder.show(false, usize::MAX, false).unwrap();
+        let video = encoder.show(false, usize::MAX, false, now).unwrap();
         assert!(!video.color.is_empty());
         assert_eq!(video.coarse, count([false; 21 * 14]));
         assert_eq!(copied(), 22);
@@ -404,8 +407,9 @@ mod tests {
             copied: Arc::clone(&copied),
         };
         let mut encoder = Encoder::new(SIZE, 60, data).unwrap();
-        encoder.load(&noise(0, 0)).unwrap();
-        let video = encoder.show(true, usize::MAX, true).unwrap();
+        let now = Instant::now();
+        encoder.load(&noise(0, 0), now).unwrap();
+        let video = encoder.show(true, usize::MAX, true, now).unwrap();
         assert!(!video.data.is_empty() && video.color.is_empty());
         assert!(!encoder.settle());
         assert_eq!(encoder.rows(), 224);

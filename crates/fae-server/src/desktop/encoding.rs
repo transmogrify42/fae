@@ -229,7 +229,9 @@ impl Work {
                         self.is_new = true;
                     }
                     if let Some(encoder) = &mut self.encoder {
-                        let loaded = self.loading.measure(|| encoder.load(&frame.pixels));
+                        let loaded = self
+                            .loading
+                            .measure(|| encoder.load(&frame.pixels, Instant::now()));
                         match loaded {
                             Ok(()) => self.show(),
                             Err(reason) => self.give_up(&reason),
@@ -264,10 +266,11 @@ impl Work {
         let Some(next) = self.viewers.choose(self.group) else {
             return;
         };
-        let largest = self.budget.next(next.kilobits_per_second, Instant::now());
+        let now = Instant::now();
+        let largest = self.budget.next(next.kilobits_per_second, now);
         let whole = next.whole || self.is_new;
         self.send(whole, |encoder| {
-            encoder.show(whole, largest, next.only_data).map(Some)
+            encoder.show(whole, largest, next.only_data, now).map(Some)
         });
         self.rows = self.encoder.as_ref().map_or(0, Encoder::rows);
     }
