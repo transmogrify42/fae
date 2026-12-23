@@ -7,7 +7,7 @@ use super::records::Record;
 use super::strangers::{Origin, Place, Places};
 use super::viewers::Viewers;
 use super::web_transport::{self, HTTP3};
-use super::{Desktop, compositor::Input};
+use super::{Desktop, input::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{Direct, STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, send};

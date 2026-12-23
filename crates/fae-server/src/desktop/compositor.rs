@@ -4,20 +4,16 @@ use super::drm;
 use super::gpu::{Gpu, Image};
 use super::{
     encoding::Encoding,
+    input::Keys,
     timing::Timing,
-    typing::{Step, Typing},
     viewers::{Group, Viewers},
 };
-use fae_protocol::{Character, Cursor, ToClient};
+use fae_protocol::{Cursor, ToClient};
 use smithay::backend::allocator::dmabuf::Dmabuf;
-use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
 use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
-use smithay::input::keyboard::Layout;
-use smithay::input::pointer::{
-    AxisFrame, ButtonEvent, CursorImageStatus, CursorImageSurfaceData, MotionEvent,
-};
+use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
@@ -45,9 +41,7 @@ use smithay::{
     delegate_compositor, delegate_dmabuf, delegate_output, delegate_seat, delegate_shm,
     delegate_viewporter, delegate_xdg_shell,
 };
-use std::collections::BTreeSet;
 use std::error::Error;
-use std::mem::discriminant;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -57,41 +51,6 @@ const FRAME: Duration = Duration::from_nanos(1_000_000_000 / FRAMES_PER_SECOND a
 
 /// How long to wait when there is nothing to do.
 const REST: Duration = Duration::from_millis(250);
-
-/// The keys for Control, Shift, Alt and Super, as Linux numbers them.
-const MODIFIERS: [u16; 8] = [29, 42, 54, 56, 97, 100, 125, 126];
-
-/// What a viewer does.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Input {
-    Key {
-        code: u16,
-        down: bool,
-    },
-    Pointer {
-        x: i32,
-        y: i32,
-    },
-    Button {
-        code: u16,
-        down: bool,
-    },
-    Scroll {
-        x: i32,
-        y: i32,
-    },
-    Resize {
-        width: u16,
-        height: u16,
-    },
-    // The layout of their keyboard, as `fae_protocol::ToServer` describes it.
-    Layout(String),
-    Keymap(String),
-    LayoutInKeymap(u8),
-    Characters(Vec<Character>),
-    /// To be typed.
-    Text(String),
-}
 
 struct Stream {
     encoding: Encoding,
@@ -124,20 +83,14 @@ pub struct Compositor {
     committed: bool,
     last_frame: Instant,
     started: Instant,
-    size: Size<i32, Physical>,
+    pub(super) size: Size<i32, Physical>,
     compositor: CompositorState,
-    shell: XdgShellState,
+    pub(super) shell: XdgShellState,
     shm: ShmState,
     dmabuf: DmabufState,
     seats: SeatState<Self>,
-    seat: Seat<Self>,
-    /// What a viewer last said about their keyboard's layout.
-    layout: Vec<Input>,
-    /// The complete description of the layout, if it isn't the one from the start.
-    keymap: Option<String>,
-    /// Those of `MODIFIERS` that are down.
-    modifiers: BTreeSet<u16>,
-    typing: Typing,
+    pub(super) seat: Seat<Self>,
+    pub(super) keys: Keys,
     output: Output,
     // Dropping these would take them away from apps.
     _output_manager: OutputManagerState,
@@ -196,10 +149,7 @@ impl Compositor {
             dmabuf,
             seats,
             seat,
-            layout: Vec::new(),
-            keymap: None,
-            modifiers: BTreeSet::new(),
-            typing: Typing::default(),
+            keys: Keys::default(),
             output,
             _output_manager: OutputManagerState::new_with_xdg_output::<Self>(display),
             _viewporter: ViewporterState::new::<Self>(display),
@@ -211,7 +161,7 @@ impl Compositor {
     pub fn update(&mut self) -> Result<Duration, Box<dyn Error>> {
         self.type_text();
         let wait = self.draw()?;
-        Ok(if self.typing.is_done() {
+        Ok(if self.keys.typing.is_done() {
             wait
         } else {
             wait.min(FRAME)
@@ -297,7 +247,7 @@ impl Compositor {
     /// Asks Xwayland for another size. Version 21 follows the monitor's size and version 23
     /// the window's. The desktop has the new size when Xwayland hands over a picture that
     /// does, so one that can't change it does no harm.
-    fn ask_for_size(&mut self, size: super::Size) {
+    pub(super) fn ask_for_size(&mut self, size: super::Size) {
         let size = (i32::from(size.width), i32::from(size.height));
         self.output
             .change_current_state(Some(mode(size.into())), None, None, None);
@@ -325,222 +275,8 @@ impl Compositor {
     }
 
     /// Milliseconds since the desktop started, as apps expect to see the time.
-    fn time(&self) -> u32 {
+    pub(super) fn time(&self) -> u32 {
         self.started.elapsed().as_millis() as u32
-    }
-
-    /// Changes the keyboard layout to what a viewer has, given in one of four ways. Does
-    /// nothing if they come back with the same one, because they may have chosen another in
-    /// the desktop's own settings since.
-    fn set_layout(&mut self, input: Input) {
-        let same_kind = |old: &Input| discriminant(old) == discriminant(&input);
-        if self.layout.contains(&input) {
-            return;
-        }
-        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
-        let learned = if let Input::Characters(characters) = &input {
-            let new = super::keymap::with_characters(self.keymap(), characters);
-            if new.is_none() {
-                return;
-            }
-            new
-        } else {
-            None
-        };
-        let modifiers = self.let_go_of_modifiers();
-        // The others keep what the keymap has for typing text.
-        if matches!(input, Input::Layout(_) | Input::Keymap(_)) {
-            self.typing.forget();
-        }
-        let load = |keymap| self.load_keymap(keymap);
-        let is_known = match &input {
-            Input::Layout(layout) => {
-                // This computer may know the language but not one of the options after it.
-                let language = layout.split('+').next().unwrap_or_default();
-                let mut tries = [layout, language]
-                    .into_iter()
-                    .filter_map(super::keymap::with_layout);
-                tries.any(load)
-            }
-            Input::Keymap(text) => super::keymap::checked(text).is_some_and(load),
-            Input::LayoutInKeymap(number) => {
-                let layout = Layout((*number).into());
-                keyboard.with_xkb_state(self, |mut state| state.set_layout(layout));
-                true
-            }
-            Input::Characters(_) => learned.is_some_and(load),
-            _ => return,
-        };
-        if !is_known {
-            log!("A viewer has a keyboard layout that doesn't work here");
-        }
-        self.press_all(modifiers);
-        // Another keymap starts with its first layout.
-        if matches!(input, Input::LayoutInKeymap(_)) {
-            self.layout.retain(|old| !same_kind(old));
-        } else {
-            self.layout = vec![];
-        }
-        // With these it is no longer what someone else had before, and they can come again.
-        if !matches!(input, Input::Characters(_)) {
-            self.layout.push(input);
-        }
-    }
-
-    /// The complete description of the current one.
-    fn keymap(&self) -> String {
-        let from_the_start = || super::keymap::with_layout("us").expect("it is a safe name");
-        self.keymap.clone().unwrap_or_else(from_the_start)
-    }
-
-    fn load_keymap(&mut self, keymap: String) -> bool {
-        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
-        let is_right = keyboard.set_keymap_from_string(self, keymap.clone());
-        is_right.map(|()| self.keymap = Some(keymap)).is_ok()
-    }
-
-    /// Returns those that were down, to press them again. Xwayland forgets them when it gets
-    /// another keymap.
-    fn let_go_of_modifiers(&mut self) -> BTreeSet<u16> {
-        let modifiers = self.modifiers.clone();
-        for &code in &modifiers {
-            self.pass_on_key(code, false);
-        }
-        modifiers
-    }
-
-    fn press_all(&mut self, modifiers: BTreeSet<u16>) {
-        for code in modifiers {
-            self.pass_on_key(code, true);
-        }
-    }
-
-    /// Types what waits, as far as that is possible now.
-    fn type_text(&mut self) {
-        if self.typing.is_done() {
-            return;
-        }
-        let batch = self.typing.next(Instant::now());
-        if !batch.lent.is_empty() {
-            let modifiers = self.let_go_of_modifiers();
-            let keymap = super::keymap::with_text(self.keymap(), &batch.lent);
-            let is_ready = keymap.is_some_and(|keymap| self.load_keymap(keymap));
-            self.press_all(modifiers);
-            if !is_ready {
-                log!("The keyboard layout can't be changed to type text");
-                self.typing.forget();
-            }
-        }
-        for step in batch.steps {
-            match step {
-                Step::Press { code, down } => self.press_key(code, down),
-                Step::Write(code) => {
-                    // With Control down, for example, it would mean something else.
-                    let modifiers = self.let_go_of_modifiers();
-                    self.pass_on_key(code, true);
-                    self.pass_on_key(code, false);
-                    self.press_all(modifiers);
-                }
-            }
-        }
-    }
-
-    fn press_key(&mut self, code: u16, down: bool) {
-        if MODIFIERS.contains(&code) {
-            if down {
-                self.modifiers.insert(code);
-            } else {
-                self.modifiers.remove(&code);
-            }
-        }
-        self.pass_on_key(code, down);
-    }
-
-    fn pass_on_key(&mut self, code: u16, down: bool) {
-        let state = if down {
-            KeyState::Pressed
-        } else {
-            KeyState::Released
-        };
-        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
-        let (serial, time) = (SERIAL_COUNTER.next_serial(), self.time());
-        // Xwayland works out the modifiers itself, with the layout that the desktop has
-        // chosen. This compositor doesn't know that layout, so its own idea of them would for
-        // example turn AltGr into Alt.
-        let modifiers_changed = false;
-        let code = (u32::from(code) + 8).into();
-        keyboard.input_forward(self, code, state, serial, time, modifiers_changed);
-    }
-
-    pub fn handle(&mut self, input: Input) {
-        let (serial, time) = (SERIAL_COUNTER.next_serial(), self.time());
-        let pointer = self.seat.get_pointer().expect("the seat has a pointer");
-        let is_key = matches!(input, Input::Key { .. });
-        match input {
-            // X11 numbers keys from 8 to 255.
-            Input::Key { code, down } if code <= 247 => {
-                if self.typing.is_done() {
-                    self.press_key(code, down);
-                } else {
-                    self.typing.press(code, down);
-                }
-            }
-            Input::Key { .. } => {}
-            Input::Text(text) => {
-                self.typing.write(&text);
-                self.type_text();
-            }
-            Input::Layout(_)
-            | Input::Keymap(_)
-            | Input::LayoutInKeymap(_)
-            | Input::Characters(_) => {
-                self.set_layout(input);
-            }
-            Input::Resize { width, height } => {
-                self.ask_for_size(super::Size::nearest(width.into(), height.into()));
-            }
-            Input::Pointer { x, y } => {
-                let window = self.shell.toplevel_surfaces().first();
-                let focus = window.map(|w| (w.wl_surface().clone(), (0.0, 0.0).into()));
-                let location = (
-                    f64::from(x.clamp(0, self.size.w - 1)),
-                    f64::from(y.clamp(0, self.size.h - 1)),
-                );
-                let event = MotionEvent {
-                    location: location.into(),
-                    serial,
-                    time,
-                };
-                pointer.motion(self, focus, &event);
-            }
-            Input::Button { code, down } => {
-                let event = ButtonEvent {
-                    serial,
-                    time,
-                    button: code.into(),
-                    state: if down {
-                        ButtonState::Pressed
-                    } else {
-                        ButtonState::Released
-                    },
-                };
-                pointer.button(self, &event);
-            }
-            Input::Scroll { x, y } => {
-                let mut frame = AxisFrame::new(time).source(AxisSource::Wheel);
-                for (axis, amount) in [(Axis::Horizontal, x), (Axis::Vertical, y)] {
-                    if amount != 0 {
-                        // One step of a wheel moves things by 15 pixels.
-                        let pixels = f64::from(amount) / 120.0 * 15.0;
-                        frame = frame.v120(axis, amount).value(axis, pixels);
-                    }
-                }
-                pointer.axis(self, frame);
-            }
-        }
-        if !is_key {
-            pointer.frame(self);
-        }
     }
 
     fn send_cursor(&self, cursor: Cursor) {

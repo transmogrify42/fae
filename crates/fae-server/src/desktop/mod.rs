@@ -23,6 +23,7 @@ mod encoders;
 mod encoding;
 mod exact;
 mod gpu;
+mod input;
 mod keymap;
 mod keys;
 mod network;
