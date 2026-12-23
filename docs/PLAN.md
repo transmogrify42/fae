@@ -692,7 +692,11 @@ All phases are in the first release. Each ends only when its tests pass.
   desktop. All of these are fixed, and its attacks were repeated to check. A stranger with
   many addresses can still keep newcomers out for as long as they try. People who are
   connected, SSH and the computer itself are not affected. Not covered: the GPU's code,
-  macOS and Windows, the libraries, and random data over a long time.
+  and macOS and Windows.
+- Tested: damaged data for 15 minutes each, with a fuzzer that starts from real traffic, on
+  messages, pictures, web requests and keyboard layouts. Nothing crashed. OpenH264 itself was
+  only watched for crashes, not for smaller memory errors. Known problems in the libraries, on
+  December 23, 2026: none affects Fae. `deny.toml` says why for the three that come up.
 - Tested: wrong passwords, expired tokens and malformed messages are refused. Another
   user of the same computer can't open, list or stop the desktop, or read its files.
 - Tested: SSH with keys, an agent, a password and a jump host, with every Fae port
