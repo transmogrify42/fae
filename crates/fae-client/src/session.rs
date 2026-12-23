@@ -555,8 +555,8 @@ fn read_cursor(cursor: &Cursor) -> CursorImage {
 mod tests {
     use super::*;
 
-    #[test]
-    fn after_damage_only_a_whole_picture_counts() {
+    /// For pictures with 64 pixels on each side.
+    fn small_encoder() -> fae_x264::Encoder {
         let settings = fae_x264::Settings {
             width: 64,
             height: 64,
@@ -565,7 +565,12 @@ mod tests {
             threads: 1,
             quality: 23,
         };
-        let mut encoder = fae_x264::Encoder::new(settings).unwrap();
+        fae_x264::Encoder::new(settings).unwrap()
+    }
+
+    #[test]
+    fn after_damage_only_a_whole_picture_counts() {
+        let mut encoder = small_encoder();
         let mut decoders = Decoders::new().unwrap();
         let (light, color) = ([90; 64 * 64], [128; 32 * 32]);
         let mut decode = |number, whole, color_is_damaged: bool| {
@@ -609,15 +614,7 @@ mod tests {
 
     #[test]
     fn a_video_of_another_size_is_damaged() {
-        let settings = fae_x264::Settings {
-            width: 64,
-            height: 64,
-            full_color: false,
-            frames_per_second: 60,
-            threads: 1,
-            quality: 23,
-        };
-        let mut encoder = fae_x264::Encoder::new(settings).unwrap();
+        let mut encoder = small_encoder();
         let (light, color) = ([90; 64 * 64], [128; 32 * 32]);
         let picture = fae_x264::Picture {
             planes: [&light, &color, &color],
