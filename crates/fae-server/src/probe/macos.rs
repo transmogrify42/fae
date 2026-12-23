@@ -77,6 +77,7 @@ pub fn run() -> Report {
             },
             encoders: encoders(),
             encoders_unknown: None,
+            encoder_sessions: None,
             name,
         });
     } else {

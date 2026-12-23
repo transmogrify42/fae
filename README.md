@@ -52,6 +52,10 @@ real GPU: an NVIDIA Tesla T4 on Rocky Linux 8, where every format it claimed, in
 4:4:4, passed the check below ([results](docs/results/nvidia-t4-rocky8.json)). It has
 not been run on a real AMD or Intel GPU yet, so don't rely on what it says about one. A binary built on a newer distribution does not start on RHEL 8: build it there.
 
+`fae probe --sessions` also counts how many videos an NVIDIA GPU can encode at once.
+Consumer cards have a limit set by the driver. It opens sessions until the driver
+refuses, so don't run it while something else is starting to encode.
+
 On a Linux machine with a GPU, this encodes one second of video for every format the
 probe lists, decodes it and checks that 4:4:4 and 10-bit are real. It needs FFmpeg
 (6.0 or later for 4:4:4 on AMD and Intel):

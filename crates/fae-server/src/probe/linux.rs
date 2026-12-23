@@ -13,20 +13,25 @@ use std::path::Path;
 /// The questions the probe asks of drivers. Tests put made-up answers here.
 struct Drivers {
     renderers: fn() -> Result<Vec<egl::Device>, String>,
-    nvenc: fn() -> Result<Vec<nvenc::Device>, String>,
+    nvenc: fn(bool) -> Result<Vec<nvenc::Device>, String>,
     vaapi: fn(&File) -> Result<Vec<Encoder>, String>,
 }
 
-pub fn run() -> Report {
+pub fn run(count_sessions: bool) -> Report {
     let drivers = Drivers {
         renderers: egl::renderers,
         nvenc: nvenc::encoders,
         vaapi: vaapi::encoders,
     };
-    probe(Path::new("/sys"), Path::new("/dev"), &drivers)
+    probe(
+        Path::new("/sys"),
+        Path::new("/dev"),
+        &drivers,
+        count_sessions,
+    )
 }
 
-fn probe(sys: &Path, dev: &Path, drivers: &Drivers) -> Report {
+fn probe(sys: &Path, dev: &Path, drivers: &Drivers, count_sessions: bool) -> Report {
     let mut problems = Vec::new();
     let mut gpus = find_gpus(sys, dev);
     if gpus.is_empty() {
@@ -51,7 +56,7 @@ fn probe(sys: &Path, dev: &Path, drivers: &Drivers) -> Report {
         ));
     }
     let nvenc = if gpus.iter().any(|g| g.vendor == Vendor::Nvidia) {
-        (drivers.nvenc)()
+        (drivers.nvenc)(count_sessions)
     } else {
         Ok(Vec::new())
     };
@@ -229,6 +234,7 @@ fn check_nvenc(
         return;
     };
     gpu.name.clone_from(&device.name);
+    gpu.encoder_sessions.clone_from(&device.sessions);
     match &device.encoders {
         Ok(encoders) => gpu.encoders.clone_from(encoders),
         Err(reason) => {
@@ -354,6 +360,7 @@ fn gpu(device: &Path, pci_address: Option<String>, render_node: Option<String>) 
         },
         encoders: Vec::new(),
         encoders_unknown: None,
+        encoder_sessions: None,
     }
 }
 
@@ -389,7 +396,7 @@ unsafe fn string(text: *const c_char) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Chroma, Format, Mode};
+    use super::super::{Chroma, Format, Mode, Sessions};
     use super::*;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::PathBuf;
@@ -438,7 +445,7 @@ mod tests {
         }
 
         fn probe(&self, drivers: &Drivers) -> Report {
-            let report = probe(&self.sys(), &self.dev(), drivers);
+            let report = probe(&self.sys(), &self.dev(), drivers, true);
             println!("{report}");
             report
         }
@@ -483,19 +490,20 @@ mod tests {
             name: name.into(),
             pci_address: pci_address.into(),
             encoders: Ok(vec![encoder("NVENC", Chroma::Yuv444)]),
+            sessions: Some(Sessions::Limited { free: 12 }),
         }
     }
 
     /// What a machine without any graphics or video libraries answers.
     const NOTHING_INSTALLED: Drivers = Drivers {
         renderers: || Err("libEGL.so.1 is not installed".into()),
-        nvenc: || Err("libcuda.so.1 is not installed".into()),
+        nvenc: |_| Err("libcuda.so.1 is not installed".into()),
         vaapi: |_| Err("libva.so.2 is not installed".into()),
     };
 
     const WORKING: Drivers = Drivers {
         renderers: || Ok(vec![]),
-        nvenc: || {
+        nvenc: |_| {
             Ok(vec![
                 nvidia("Tesla T4", "0000:3b:00.0"),
                 nvidia("Tesla T4", "0000:af:00.0"),
@@ -605,6 +613,10 @@ mod tests {
         assert_eq!(nvidia.name, "Tesla T4");
         assert_eq!(nvidia.encoders[0].api, "NVENC");
         assert!(nvidia.encodes_444());
+        assert_eq!(
+            nvidia.encoder_sessions,
+            Some(Sessions::Limited { free: 12 })
+        );
     }
 
     #[test]
@@ -612,8 +624,8 @@ mod tests {
         let machine = Machine::new("twins");
         machine.pci("0000:3b:00.0", "0x030200", "0x10de", Some("renderD128"));
         machine.pci("0000:af:00.0", "0x030200", "0x10de", Some("renderD129"));
-        let nvenc = || {
-            let mut devices = (WORKING.nvenc)()?;
+        let nvenc = |_| {
+            let mut devices = (WORKING.nvenc)(true)?;
             devices[1].encoders = Err("NVENC could not open a session (error 10)".into());
             Ok(devices)
         };
@@ -658,7 +670,7 @@ mod tests {
         machine.deny("nvidiactl");
         // Folders and files that Fae doesn't need must not matter.
         machine.deny("nvidia-modeset");
-        let nvenc = || Err("CUDA did not start (error 304)".into());
+        let nvenc = |_| Err("CUDA did not start (error 304)".into());
         let drivers = Drivers { nvenc, ..WORKING };
         let report = as_ordinary_user(|| machine.probe(&drivers));
         let denied = problem(&report, "no permission to open");

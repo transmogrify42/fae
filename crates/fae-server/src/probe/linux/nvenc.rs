@@ -1,6 +1,6 @@
 //! Asks NVIDIA's driver what each GPU can encode, through CUDA and NVENC.
 
-use super::super::{Chroma, Encoder, Format, Mode};
+use super::super::{Chroma, Encoder, Format, Mode, Sessions};
 use libloading::{Library, Symbol};
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
@@ -18,6 +18,10 @@ const GET_GUIDS: usize = 4;
 const GET_CAPS: usize = 7;
 const DESTROY_ENCODER: usize = 27;
 const OPEN_SESSION_EX: usize = 29;
+
+/// Where counting sessions stops. Above NVIDIA's documented cap for consumer cards,
+/// which is 12 for the whole system.
+const MOST_SESSIONS: u32 = 32;
 
 type Handle = *mut c_void;
 type OpenSession = unsafe extern "C" fn(*mut OpenParams, *mut Handle) -> c_int;
@@ -78,6 +82,7 @@ pub struct Device {
     pub name: String,
     pub pci_address: String,
     pub encoders: Result<Vec<Encoder>, String>,
+    pub sessions: Option<Sessions>,
 }
 
 /// NVIDIA's version number for the API itself, and for each of its structures.
@@ -89,8 +94,8 @@ fn struct_version(api: u32, version: u32) -> u32 {
     api | (version << 16) | (7 << 28)
 }
 
-/// Lists NVIDIA GPUs with their encoders.
-pub fn encoders() -> Result<Vec<Device>, String> {
+/// Lists NVIDIA GPUs with their encoders, and how many sessions each can open if asked.
+pub fn encoders(count_sessions: bool) -> Result<Vec<Device>, String> {
     // SAFETY: loading the driver's libraries runs their initializers, as for any app
     // that uses them.
     let cuda =
@@ -99,7 +104,7 @@ pub fn encoders() -> Result<Vec<Device>, String> {
     let nvenc = unsafe { Library::new("libnvidia-encode.so.1") }
         .map_err(|_| "libnvidia-encode.so.1 is not installed")?;
     // SAFETY: the libraries are the ones `query` expects.
-    let result = unsafe { query(&cuda, &nvenc) };
+    let result = unsafe { query(&cuda, &nvenc, count_sessions) };
     // The driver may leave threads or exit handlers behind, so never unload it.
     std::mem::forget((cuda, nvenc));
     result
@@ -111,7 +116,11 @@ fn missing(error: libloading::Error) -> String {
 
 /// # Safety
 /// The libraries must be NVIDIA's CUDA driver and NVENC libraries.
-unsafe fn query(cuda: &Library, nvenc: &Library) -> Result<Vec<Device>, String> {
+unsafe fn query(
+    cuda: &Library,
+    nvenc: &Library,
+    count_sessions: bool,
+) -> Result<Vec<Device>, String> {
     // SAFETY: signatures follow cuda.h and nvEncodeAPI.h, buffers are as large as the
     // lengths passed with them, and each context is destroyed after its last use.
     unsafe {
@@ -154,8 +163,12 @@ unsafe fn query(cuda: &Library, nvenc: &Library) -> Result<Vec<Device>, String> 
             }
             let mut context = null_mut();
             let status = create(&mut context, 0, device);
+            let mut sessions = None;
             let encoders = if status == 0 {
                 let encoders = api.encoders(context);
+                if count_sessions && encoders.is_ok() {
+                    sessions = Some(api.count_sessions(context));
+                }
                 destroy(context);
                 encoders
             } else {
@@ -166,6 +179,7 @@ unsafe fn query(cuda: &Library, nvenc: &Library) -> Result<Vec<Device>, String> 
                 // Linux writes PCI addresses in lower case, CUDA in upper case.
                 pci_address: text_of(&address).to_lowercase(),
                 encoders,
+                sessions,
             });
         }
         Ok(devices)
@@ -229,9 +243,11 @@ impl Nvenc {
         }
     }
 
+    /// Opens a session, which the caller must destroy.
+    ///
     /// # Safety
-    /// `context` must be a live CUDA context.
-    unsafe fn encoders(&self, context: Handle) -> Result<Vec<Encoder>, String> {
+    /// `context` must be a live CUDA context, and outlive the session.
+    unsafe fn open_session(&self, context: Handle) -> Result<Handle, String> {
         let mut params = OpenParams {
             version: struct_version(self.version, 1),
             device_type: NV_ENC_DEVICE_TYPE_CUDA,
@@ -253,6 +269,33 @@ impl Nvenc {
             }
             return Err(format!("NVENC could not open a session (error {status})"));
         }
+        Ok(session)
+    }
+
+    /// Opens sessions until the driver refuses, then closes them all. The driver has no
+    /// way to ask for its limit.
+    ///
+    /// # Safety
+    /// `context` must be a live CUDA context.
+    unsafe fn count_sessions(&self, context: Handle) -> Sessions {
+        // SAFETY: the caller guarantees the context, and every session is destroyed
+        // once, before this returns.
+        unsafe {
+            let open: Vec<Handle> = (0..MOST_SESSIONS)
+                .map_while(|_| self.open_session(context).ok())
+                .collect();
+            for session in &open {
+                (self.destroy)(*session);
+            }
+            sessions(open.len() as u32)
+        }
+    }
+
+    /// # Safety
+    /// `context` must be a live CUDA context.
+    unsafe fn encoders(&self, context: Handle) -> Result<Vec<Encoder>, String> {
+        // SAFETY: guaranteed by the caller.
+        let session = unsafe { self.open_session(context) }?;
         let mut count = 0;
         // SAFETY: the session is open until `destroy`, and the list has `count` places.
         let guids = unsafe {
@@ -299,6 +342,14 @@ impl Nvenc {
     }
 }
 
+fn sessions(opened: u32) -> Sessions {
+    if opened < MOST_SESSIONS {
+        Sessions::Limited { free: opened }
+    } else {
+        Sessions::AtLeast { free: opened }
+    }
+}
+
 fn modes(format: Format, full_color: bool, ten_bit: bool) -> Vec<Mode> {
     let mode = |chroma, bits| Mode { chroma, bits };
     let mut modes = vec![mode(Chroma::Yuv420, 8)];
@@ -331,6 +382,12 @@ mod tests {
         let api = api_version(NEWEST_KNOWN);
         assert_eq!(struct_version(api, 1), 0x7101_000d);
         assert_eq!(struct_version(api, 2), 0x7102_000d);
+    }
+
+    #[test]
+    fn stopping_early_is_not_reported_as_a_limit() {
+        assert_eq!(sessions(12), Sessions::Limited { free: 12 });
+        assert_eq!(sessions(32), Sessions::AtLeast { free: 32 });
     }
 
     #[test]

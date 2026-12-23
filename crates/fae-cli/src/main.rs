@@ -19,13 +19,18 @@ enum Command {
         /// Print the report as JSON
         #[arg(long)]
         json: bool,
+        /// Also count how many videos each GPU can encode at once. This opens as many
+        /// as the driver allows for a moment, so other programs may fail to start
+        /// encoding meanwhile
+        #[arg(long)]
+        sessions: bool,
     },
 }
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        Command::Probe { json } => {
-            let report = fae_server::probe::run();
+        Command::Probe { json, sessions } => {
+            let report = fae_server::probe::run(sessions);
             if json {
                 let text = serde_json::to_string_pretty(&report)
                     .expect("the report contains only plain data");

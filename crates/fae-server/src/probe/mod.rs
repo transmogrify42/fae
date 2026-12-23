@@ -43,6 +43,27 @@ pub struct Gpu {
     /// says nothing about what the GPU can do.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub encoders_unknown: Option<String>,
+    /// Only filled in when [`run`] is asked to count.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encoder_sessions: Option<Sessions>,
+}
+
+/// How many videos the GPU's encoder accepts at once, on top of those that other
+/// programs are encoding already.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "lowercase")]
+pub enum Sessions {
+    /// The driver refused to open more than this.
+    Limited {
+        free: u32,
+    },
+    /// All of these opened, and Fae stopped trying.
+    AtLeast {
+        free: u32,
+    },
+    Unknown {
+        reason: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -131,9 +152,26 @@ impl Gpu {
 }
 
 /// Probes this machine. Never fails: anything that goes wrong is in the report.
-pub fn run() -> Report {
+///
+/// Counting encoder sessions opens as many as the driver allows for a moment, so other
+/// programs may fail to start encoding meanwhile.
+pub fn run(count_sessions: bool) -> Report {
+    let mut report = probe(count_sessions);
+    if count_sessions {
+        for gpu in &mut report.gpus {
+            gpu.encoder_sessions
+                .get_or_insert_with(|| Sessions::Unknown {
+                    reason: "Fae can only count them on NVIDIA GPUs with a working encoder".into(),
+                });
+        }
+    }
+    report
+}
+
+#[cfg_attr(not(target_os = "linux"), expect(unused_variables))]
+fn probe(count_sessions: bool) -> Report {
     #[cfg(target_os = "linux")]
-    return linux::run();
+    return linux::run(count_sessions);
     #[cfg(target_os = "macos")]
     return macos::run();
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -220,6 +258,19 @@ impl fmt::Display for Report {
                 }
                 writeln!(f)?;
             }
+            match &gpu.encoder_sessions {
+                Some(Sessions::Limited { free }) => writeln!(
+                    f,
+                    "  Sessions   {free} more at once, then the driver refused"
+                )?,
+                Some(Sessions::AtLeast { free }) => {
+                    writeln!(f, "  Sessions   at least {free} more at once")?
+                }
+                Some(Sessions::Unknown { reason }) => {
+                    writeln!(f, "  Sessions   not counted: {reason}")?
+                }
+                None => {}
+            }
             let full_color = if gpu.encodes_444() {
                 "claimed by the hardware encoder"
             } else if gpu.encoders_unknown.is_some() {
@@ -263,6 +314,7 @@ mod tests {
                 max_size: Some((8192, 4352)),
             }],
             encoders_unknown: None,
+            encoder_sessions: None,
         }
     }
 
@@ -303,6 +355,22 @@ mod tests {
 
     #[test]
     fn probing_this_machine_never_panics() {
-        assert!(!run().system.os.is_empty());
+        let report = run(true);
+        assert!(!report.system.os.is_empty());
+        assert!(report.gpus.iter().all(|g| g.encoder_sessions.is_some()));
+    }
+
+    #[test]
+    fn session_counts_say_whether_a_limit_was_reached() {
+        let mut report = report(Chroma::Yuv420);
+        assert!(!report.to_string().contains("Sessions"));
+        report.gpus[0].encoder_sessions = Some(Sessions::Limited { free: 12 });
+        assert!(
+            report
+                .to_string()
+                .contains("12 more at once, then the driver refused")
+        );
+        report.gpus[0].encoder_sessions = Some(Sessions::AtLeast { free: 32 });
+        assert!(report.to_string().contains("at least 32 more at once"));
     }
 }
