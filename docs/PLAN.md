@@ -1006,7 +1006,10 @@ All phases are in the first release. Each ends only when its tests pass.
   they are.
 - Fixed: the others weren't told when someone joined who may only watch.
 - Tested: the pictures from `~/.face` in Chrome, and getting one over HTTPS. Not tested: one from a
-  real provider from start to end, and the blur of the capsule on a GPU.
+  real provider from start to end.
+- The sign-in page has a photo of a foxglove over the whole window, and everything on it or over a
+  desktop is on solid panels. All text has a contrast of at least 4.5 to 1 in light and dark mode.
+- Before the release: name the photo's author and page in `THIRD-PARTY.md`.
 - Following someone's view has no use yet, because everyone always sees the whole desktop. It
   comes when views can differ, such as with several monitors.
 - Build: device checks; blocking screen capture on the client.

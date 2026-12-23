@@ -13,8 +13,8 @@ await build({
   target: "es2024",
   loader: { ".html": "copy" },
   banner: { js: `/* Part of this is capnp-es:\n\n${license}*/` },
-  // The server has the fonts.
-  external: ["*.woff2"],
+  // The server has the picture.
+  external: ["*.webp"],
   outdir: "../built",
   logLevel: "info",
 });

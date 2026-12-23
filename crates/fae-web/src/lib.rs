@@ -18,7 +18,7 @@ const MOST_HEADERS: usize = 64;
 /// The page can only load and reach what comes from the same desktop, and no other page can
 /// show it as a part of its own.
 const RULES: &str = "default-src 'none'; script-src 'self'; worker-src 'self'; \
-    style-src 'self'; connect-src 'self'; img-src blob: data:; font-src 'self'; base-uri 'none'; \
+    style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; base-uri 'none'; \
     form-action 'none'; frame-ancestors 'none'";
 
 /// How long a connection stays open for another request. Strangers can only have a few.
@@ -107,8 +107,7 @@ fn file<'a>(path: &str, page: &'a str, certificate: Option<&'a Fingerprint>) -> 
         "/page.css" => ("text/css", include_bytes!("../built/page.css")),
         "/page.js" => ("text/javascript", include_bytes!("../built/page.js")),
         "/worker.js" => ("text/javascript", include_bytes!("../built/worker.js")),
-        "/regular.woff2" => ("font/woff2", include_bytes!("../fonts/regular.woff2")),
-        "/bold.woff2" => ("font/woff2", include_bytes!("../fonts/bold.woff2")),
+        "/foxglove.webp" => ("image/webp", include_bytes!("../pictures/foxglove.webp")),
         "/certificate" => ("application/octet-stream", certificate?),
         _ => return None,
     };
