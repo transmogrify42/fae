@@ -1,6 +1,7 @@
 //! Signing in with an organization's OpenID Connect provider, on its own page.
 
 use super::accounts::{self, Identity, Rule};
+use super::devices;
 use crate::web;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -128,6 +129,7 @@ impl Settings {
         &self,
         response: Response,
         started: Started,
+        devices: Option<&devices::Settings>,
     ) -> Result<Result<Identity, String>, String> {
         let code = match response.result {
             Ok(code) => code,
@@ -156,8 +158,12 @@ impl Settings {
             .map_err(|reason| format!("The ID token is wrong: {}", explain(&reason)))?;
         // Only now that it is checked. The library doesn't give out claims with other names.
         let claims = read_claims(&token.to_string()).ok_or("The ID token can't be read")?;
-        Ok(self.identify(&claims).inspect_err(|reason| {
+        let identity = self.identify(&claims).inspect_err(|reason| {
             log!("Someone from {} has no access: {reason}", self.name);
+        });
+        Ok(identity.map(|identity| Identity {
+            is_managed: devices.is_some_and(|devices| devices.is_claimed(&claims)),
+            ..identity
         }))
     }
 

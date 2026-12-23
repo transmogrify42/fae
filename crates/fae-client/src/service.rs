@@ -1,7 +1,7 @@
 //! Signs in to the managed service on another computer, and reaches a desktop through it.
 
 use crate::browser::{self, Browser};
-use crate::identity::Proof;
+use crate::identity::{Identity, Proof};
 use crate::network::{Connected, From, To, connect};
 use crate::session::Route;
 use fae_protocol::link::{Fingerprint, Place};
@@ -39,26 +39,30 @@ pub struct Service {
     ready: Option<(From, To)>,
     /// None if the last connection uses HTTPS.
     endpoint: Option<Endpoint>,
+    /// Shows that this computer is managed, each time.
+    device: Option<Arc<Identity>>,
 }
 
 /// Signs in and opens a desktop. Without a name or number that is the only one, or a new one if
 /// there is none. Without an account the server asks for one, or for the organization's own
-/// sign-in. With a proof, that says who they are.
+/// sign-in. With a proof, that says who they are. `device` is this computer's own certificate, which
+/// only counts if they don't sign in with another one.
 pub async fn sign_in(
     place: Place,
     account: Option<&str>,
     desktop: Option<&Which>,
     proof: Option<Proof>,
+    device: Option<Arc<Identity>>,
     terminal: &mut impl Terminal,
 ) -> Result<Service, String> {
     let (identity, uses_kerberos) = match proof {
-        Some(Proof::Certificate(identity)) => (Some(Arc::new(identity)), false),
+        Some(Proof::Certificate(identity)) => (Some(identity), false),
         Some(Proof::Kerberos) => (None, true),
         None => (None, false),
     };
     let known = Known::new(&place)?;
     let expected = known.certificate()?;
-    let connected = connect(&place, expected, identity.as_ref())
+    let connected = connect(&place, expected, identity.as_ref().or(device.as_ref()))
         .await
         .map_err(|reason| {
             if expected.is_some() {
@@ -128,7 +132,7 @@ pub async fn sign_in(
                 ));
                 browser::open(page);
                 let response = browser.wait(page).await?;
-                let connected = connect(&place, Some(certificate), None).await?;
+                let connected = connect(&place, Some(certificate), device.as_ref()).await?;
                 endpoint = connected.endpoint;
                 line = Line {
                     from: connected.from,
@@ -170,6 +174,7 @@ pub async fn sign_in(
         display,
         ready: Some((line.from, line.to)),
         endpoint,
+        device,
     })
 }
 
@@ -247,7 +252,7 @@ impl Route for Service {
         if let Some(ready) = self.ready.take() {
             return Ok(ready);
         }
-        let connected = connect(&self.place, Some(self.certificate), None).await?;
+        let connected = connect(&self.place, Some(self.certificate), self.device.as_ref()).await?;
         self.endpoint = connected.endpoint;
         let mut line = Line {
             from: connected.from,

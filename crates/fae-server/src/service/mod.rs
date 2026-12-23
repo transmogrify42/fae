@@ -9,7 +9,9 @@
 //! root: a program that runs as that person passes it on.
 
 mod accounts;
+mod authorities;
 mod certificates;
+mod devices;
 mod front;
 mod kept;
 mod kerberos;
@@ -19,6 +21,8 @@ mod openid;
 mod pam;
 mod people;
 mod setup;
+
+use authorities::Authorities;
 
 pub use front::{Settings, run};
 pub use login::{login, login_one};
@@ -35,12 +39,13 @@ const STATE: &str = "/run/fae/private";
 
 const AUDIT: &str = "/var/log/fae/audit.jsonl";
 
-/// How people can sign in, apart from passwords.
+/// How people can sign in, apart from passwords, and which computers are managed.
 #[derive(Default)]
 struct Ways {
     provider: Option<openid::Settings>,
     certificates: Option<certificates::Settings>,
     kerberos: Option<kerberos::Settings>,
+    devices: Option<devices::Settings>,
 }
 
 impl Ways {
@@ -49,7 +54,18 @@ impl Ways {
             provider: openid::Settings::load()?,
             certificates: certificates::Settings::load()?,
             kerberos: kerberos::Settings::load()?,
+            devices: devices::Settings::load()?,
         })
+    }
+
+    /// Everyone whose certificates mean something here.
+    fn authorities(&self) -> impl Iterator<Item = Authorities<'_>> {
+        let of_people = self.certificates.as_ref().map(|way| way.authorities());
+        let of_devices = self
+            .devices
+            .as_ref()
+            .and_then(devices::Settings::authorities);
+        of_people.into_iter().chain(of_devices)
     }
 
     /// Whether people can use the password of their account. Each other way can turn that off.

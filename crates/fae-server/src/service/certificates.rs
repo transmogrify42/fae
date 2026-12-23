@@ -4,21 +4,17 @@
 //! their certificate. The part that signs people in decides what the certificate is worth.
 
 use super::accounts::{self, Identity, Rule};
+use super::authorities::Authorities;
 use crate::desktop::certificates::provider;
 use crate::desktop::network::OfPeople;
 use rustls::client::danger::HandshakeSignatureValid;
 use rustls::crypto::{CryptoProvider, verify_tls13_signature};
-use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, TrustAnchor, UnixTime};
+use rustls::pki_types::{CertificateDer, UnixTime};
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::{DigitallySignedStruct, DistinguishedName, SignatureScheme};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use webpki::{
-    CertRevocationList, EndEntityCert, ExpirationPolicy, KeyUsage, OwnedCertRevocationList,
-    RevocationOptionsBuilder, anchor_from_trusted_cert,
-};
 use x509_parser::asn1_rs::{Class, Explicit, FromDer, TaggedParser, Utf8String};
 use x509_parser::certificate::X509Certificate;
 use x509_parser::extensions::GeneralName;
@@ -69,45 +65,24 @@ impl Settings {
         })
     }
 
-    /// Whether the files that these name can be used. Lists can be long, so this isn't part of
-    /// loading.
-    pub fn check_files(&self) -> Result<(), String> {
-        self.authorities()?;
-        self.revoked().map(|_| ())
-    }
-
-    /// Asks everyone who connects for a certificate. They don't need to have one.
-    pub fn verifier(&self) -> Result<OfPeople, String> {
-        let authorities = self.authorities()?;
-        let names = authorities.iter().map(|authority| {
-            let anchor = anchor_from_trusted_cert(authority);
-            let anchor = anchor.map_err(|reason| self.wrong_authority(&reason))?;
-            Ok(DistinguishedName::in_sequence(&anchor.subject))
-        });
-        Ok(Arc::new(HasKey {
-            names: names.collect::<Result<_, String>>()?,
-            provider: provider(),
-        }))
+    pub fn authorities(&self) -> Authorities<'_> {
+        Authorities {
+            file: &self.authorities,
+            revoked: &self.revoked,
+        }
     }
 
     /// Says who has this certificate, if it is good. The outer error is for the administrator,
     /// and the inner one for the person.
-    pub fn identify(&self, chain: &[Vec<u8>]) -> Result<Result<Identity, String>, String> {
+    pub fn identify(&self, chain: &[CertificateDer]) -> Result<Result<Identity, String>, String> {
         self.identify_at(UnixTime::now(), chain)
     }
 
     fn identify_at(
         &self,
         now: UnixTime,
-        chain: &[Vec<u8>],
+        chain: &[CertificateDer],
     ) -> Result<Result<Identity, String>, String> {
-        let authorities = self.authorities()?;
-        let anchors = authorities.iter().map(anchor_from_trusted_cert);
-        let anchors: Vec<TrustAnchor> = anchors
-            .collect::<Result<_, _>>()
-            .map_err(|reason| self.wrong_authority(&reason))?;
-        let lists = self.revoked()?;
-        let lists: Vec<_> = lists.iter().collect();
         let Some((own, others)) = chain.split_first() else {
             return Ok(Err(
                 "No certificate arrived. Put in your smart card, or choose your certificate, \
@@ -115,37 +90,8 @@ impl Settings {
                     .into(),
             ));
         };
-        let own = CertificateDer::from(own.as_slice());
-        let others: Vec<_> = others
-            .iter()
-            .map(|one| CertificateDer::from(one.as_slice()))
-            .collect();
-        // Without lists there is nothing to check. With any, the whole chain has to be in one.
-        let revocation = RevocationOptionsBuilder::new(&lists).ok();
-        let revocation =
-            revocation.map(|it| it.with_expiration_policy(ExpirationPolicy::Enforce).build());
-        let checked = EndEntityCert::try_from(&own).and_then(|own| {
-            own.verify_for_usage(
-                provider().signature_verification_algorithms.all,
-                &anchors,
-                &others,
-                now,
-                KeyUsage::client_auth(),
-                revocation,
-                None,
-            )
-            .map(|_| ())
-        });
-        match checked {
+        match self.authorities().check(now, own, others)? {
             Ok(()) => {}
-            Err(webpki::Error::CrlExpired { .. }) => {
-                return Err(
-                    "A list of revoked certificates is too old. Get the current one".into(),
-                );
-            }
-            Err(webpki::Error::UnknownRevocationStatus) => {
-                return Err("No list of revoked certificates covers someone's certificate".into());
-            }
             Err(reason) => {
                 log!("Someone's certificate is refused: {reason}");
                 let reason = match reason {
@@ -156,7 +102,7 @@ impl Settings {
                 return Ok(Err(format!("{reason}. Ask your administrator for one.")));
             }
         }
-        let Ok((_, about)) = X509Certificate::from_der(&own) else {
+        let Ok((_, about)) = X509Certificate::from_der(own) else {
             return Err("Someone's certificate can't be read".into());
         };
         let Some(person) = self.person.find(&about) else {
@@ -172,48 +118,6 @@ impl Settings {
             &person,
             groups,
         ))
-    }
-
-    fn authorities(&self) -> Result<Vec<CertificateDer<'static>>, String> {
-        let file = self.authorities.display();
-        let read: Vec<_> = CertificateDer::pem_file_iter(&self.authorities)
-            .and_then(Iterator::collect::<Result<_, _>>)
-            .map_err(|reason| format!("Can't read {file}: {reason}"))?;
-        if read.is_empty() {
-            return Err(format!("{file} has no certificate"));
-        }
-        Ok(read)
-    }
-
-    fn wrong_authority(&self, reason: &webpki::Error) -> String {
-        let file = self.authorities.display();
-        format!("{file} has a certificate that can't vouch for people: {reason}")
-    }
-
-    fn revoked(&self) -> Result<Vec<CertRevocationList<'static>>, String> {
-        let mut lists = Vec::new();
-        for file in &self.revoked {
-            let problem = |reason: &dyn ToString| {
-                format!("Can't read {}: {}", file.display(), reason.to_string())
-            };
-            let bytes = std::fs::read(file).map_err(|reason| problem(&reason))?;
-            // Authorities publish both forms.
-            let read: Vec<_> = if bytes.starts_with(b"-----") {
-                CertificateRevocationListDer::pem_slice_iter(&bytes)
-                    .collect::<Result<_, _>>()
-                    .map_err(|reason| problem(&reason))?
-            } else {
-                vec![bytes.into()]
-            };
-            if read.is_empty() {
-                return Err(problem(&"it has no list"));
-            }
-            for list in read {
-                let list = OwnedCertRevocationList::from_der(&list);
-                lists.push(list.map_err(|reason| problem(&reason))?.into());
-            }
-        }
-        Ok(lists)
     }
 }
 
@@ -253,6 +157,14 @@ fn principal(value: &[u8]) -> Option<String> {
 
 fn text(value: &AttributeTypeAndValue) -> Option<String> {
     value.as_str().ok().map(Into::into)
+}
+
+/// Asks everyone who connects for a certificate from one of these. They don't need to have one.
+pub fn verifier(names: Vec<DistinguishedName>) -> OfPeople {
+    Arc::new(HasKey {
+        names,
+        provider: provider(),
+    })
 }
 
 /// Only checks that someone has the key of their certificate. That way they can also be told
@@ -330,7 +242,11 @@ mod tests {
         CertifiedIssuer::self_signed(about, KeyPair::generate().unwrap()).unwrap()
     }
 
-    fn zoe(by: &Authority, serial: u64, purpose: ExtendedKeyUsagePurpose) -> Vec<u8> {
+    fn zoe(
+        by: &Authority,
+        serial: u64,
+        purpose: ExtendedKeyUsagePurpose,
+    ) -> CertificateDer<'static> {
         let mut about = CertificateParams::default();
         let name = &mut about.distinguished_name;
         name.push(DnType::CommonName, "zoe");
@@ -345,7 +261,7 @@ mod tests {
         about.not_before = (SystemTime::now() - DAY).into();
         about.not_after = (SystemTime::now() + 9 * DAY).into();
         let made = about.signed_by(&KeyPair::generate().unwrap(), by).unwrap();
-        made.der().to_vec()
+        made.der().clone()
     }
 
     #[test]
@@ -373,13 +289,13 @@ mod tests {
         };
         let mut settings: Settings = toml::from_str("authorities = \"\"").unwrap();
         settings.authorities = folder.join("ours.pem");
-        settings.verifier().unwrap();
+        assert_eq!(settings.authorities().names().unwrap().len(), 1);
         let later = |days: u64| {
             let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
             UnixTime::since_unix_epoch(since.unwrap() + days as u32 * DAY)
         };
         let good = zoe(&ours, 7, ClientAuth);
-        let person = |settings: &Settings, certificate: &Vec<u8>| {
+        let person = |settings: &Settings, certificate: &CertificateDer<'static>| {
             let found = settings
                 .identify_at(later(0), from_ref(certificate))
                 .ok()?

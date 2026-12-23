@@ -1,6 +1,7 @@
 //! Who everyone is to the others, and what each of them may do.
 
 use super::{List, Viewer, Viewers};
+use crate::desktop::client::Client;
 use crate::desktop::keys::Grant;
 use crate::desktop::policies::{Action, Subject, role};
 use crate::desktop::strangers::Origin;
@@ -22,16 +23,13 @@ const NO_LONGER: &str = "You no longer have permission to use this desktop";
 /// Someone who is connected.
 pub(super) struct Member {
     pub who: Grant,
-    /// Where they come from. None if they come through the desktop's own folder.
-    pub origin: Option<Origin>,
+    pub client: Client,
     /// What they came with, or can come back with. The same person can use it twice.
     pub token: Option<Secret>,
     /// Whether the policies let them have control, if the owner does.
     pub may_control: bool,
     pub may_draw: bool,
     pub may_capture: bool,
-    /// Whether their client says that it can block capturing its window.
-    pub blocks_capture: bool,
     /// Whether they ask the owner for control.
     pub asks: bool,
     /// What they tried and may not do. Each is only written down once, until that changes.
@@ -39,20 +37,14 @@ pub(super) struct Member {
 }
 
 impl Member {
-    pub fn new(
-        who: Grant,
-        origin: Option<Origin>,
-        token: Option<Secret>,
-        blocks_capture: bool,
-    ) -> Self {
+    pub fn new(who: Grant, client: Client, token: Option<Secret>) -> Self {
         Self {
             who,
-            origin,
+            client,
             token,
             may_control: false,
             may_draw: false,
             may_capture: false,
-            blocks_capture,
             asks: false,
             denied: HashSet::new(),
         }
@@ -71,7 +63,7 @@ impl Member {
         json!({
             "person": self.who.name,
             "role": role(self.who.access),
-            "address": self.origin.map(|origin| origin.to_string()),
+            "address": self.client.origin.map(|origin| origin.to_string()),
         })
     }
 }
@@ -151,13 +143,8 @@ impl Viewers {
     }
 
     /// Fails with a reason for someone who may not connect.
-    pub fn may_join(
-        &self,
-        who: &Grant,
-        origin: Option<Origin>,
-        blocks_capture: bool,
-    ) -> Result<(), String> {
-        let subject = Subject::new(who, origin);
+    pub fn may_join(&self, who: &Grant, client: Client) -> Result<(), String> {
+        let subject = Subject::new(who, client);
         let needed = [
             (
                 Action::Join,
@@ -166,12 +153,12 @@ impl Viewers {
             (Action::CaptureScreen, CAPTURED),
         ];
         for (action, reason) in needed {
-            if action == Action::CaptureScreen && blocks_capture {
+            if action == Action::CaptureScreen && client.blocks_capture {
                 continue;
             }
             let verdict = self.policies.decide(&subject, action, 0);
             if !verdict.is_allowed {
-                let about = Member::new(who.clone(), origin, None, blocks_capture).about();
+                let about = Member::new(who.clone(), client, None).about();
                 let why = denied(action, &verdict.because);
                 self.audit.write("denied", with(about, why));
                 return Err(reason.into());
@@ -182,7 +169,7 @@ impl Viewers {
 
     /// Whether other programs may capture this person's window.
     pub(super) fn may_capture(&self, member: &Member) -> bool {
-        let subject = Subject::new(&member.who, member.origin);
+        let subject = Subject::new(&member.who, member.client);
         let verdict = self.policies.decide(&subject, Action::CaptureScreen, 0);
         verdict.is_allowed
     }
@@ -217,14 +204,14 @@ impl Viewers {
         let mut sent_away = Vec::new();
         for viewer in &mut list.viewers {
             let member = &mut viewer.member;
-            let subject = Subject::new(&member.who, member.origin);
+            let subject = Subject::new(&member.who, member.client);
             let may = |action| self.policies.decide(&subject, action, 0).is_allowed;
             if !may(Action::Join) {
                 sent_away.push((viewer.id, NO_LONGER));
                 continue;
             }
             let may_capture = may(Action::CaptureScreen);
-            if !may_capture && !member.blocks_capture {
+            if !may_capture && !member.client.blocks_capture {
                 sent_away.push((viewer.id, CAPTURED));
                 continue;
             }
@@ -313,7 +300,7 @@ impl Viewers {
         };
         let verdict = self
             .policies
-            .decide(&Subject::new(&who, member.origin), Action::Control, 0);
+            .decide(&Subject::new(&who, member.client), Action::Control, 0);
         if !verdict.is_allowed {
             self.note_denied(viewer, Action::Control, &verdict.because);
             let reason = "You don't have permission to control this desktop";
@@ -363,7 +350,7 @@ impl Viewers {
     pub(super) fn deny_action(&self, viewer: &mut Viewer, action: Action) -> bool {
         let is_first = !viewer.member.denied.contains(&action);
         if is_first {
-            let subject = Subject::new(&viewer.member.who, viewer.member.origin);
+            let subject = Subject::new(&viewer.member.who, viewer.member.client);
             let verdict = self.policies.decide(&subject, action, 0);
             self.note_denied(viewer, action, &verdict.because);
         }
@@ -387,7 +374,7 @@ impl Viewers {
     /// Whether the policies let someone copy or paste this much. If not, that is written down.
     fn may_use_clipboard(&self, viewer: &mut Viewer, action: Action, bytes: usize) -> bool {
         let member = &viewer.member;
-        let subject = Subject::new(&member.who, member.origin);
+        let subject = Subject::new(&member.who, member.client);
         let verdict = self.policies.decide(&subject, action, bytes);
         if !verdict.is_allowed {
             self.note_denied(viewer, action, &verdict.because);
@@ -411,7 +398,7 @@ impl Viewers {
             // Others haven't tried anything.
             let is_typist = viewer.id == typist;
             let member = &viewer.member;
-            let subject = Subject::new(&member.who, member.origin);
+            let subject = Subject::new(&member.who, member.client);
             let verdict = self.policies.decide(&subject, Action::CopyOut, bytes);
             if verdict.is_allowed {
                 if text.is_some() {
@@ -478,10 +465,10 @@ mod tests {
         let viewers = nobody_with(Policies::standard());
         let guest = Grant::guest("Zo\u{eb}", Access::Watching).unwrap();
         let token = Some([1; 16]);
-        let (owner, _to_owner) = viewers.join(Grant::owner(), None, Some([2; 16]), false);
-        let (one, _to_one) = viewers.join(guest.clone(), None, token, false);
-        let (same, _to_same) = viewers.join(guest.clone(), None, token, false);
-        let (other, _to_other) = viewers.join(guest, None, None, false);
+        let (owner, _to_owner) = viewers.join(Grant::owner(), Client::default(), Some([2; 16]));
+        let (one, _to_one) = viewers.join(guest.clone(), Client::default(), token);
+        let (same, _to_same) = viewers.join(guest.clone(), Client::default(), token);
+        let (other, _to_other) = viewers.join(guest, Client::default(), None);
         let access = || {
             let list = viewers.list();
             [&owner, &one, &same, &other].map(|who| Some(list.find(who.id)?.member.access()))
@@ -513,10 +500,10 @@ mod tests {
     #[test]
     fn nobody_watches_without_the_others_knowing() {
         let viewers = nobody_with(Policies::standard());
-        let (owner, mut to_owner) = viewers.join(Grant::owner(), None, None, false);
+        let (owner, mut to_owner) = viewers.join(Grant::owner(), Client::default(), None);
         while to_owner.try_recv().is_ok() {}
         let guest = Grant::guest("Ana", Access::Watching).unwrap();
-        let (_ana, _to_ana) = viewers.join(guest, None, None, false);
+        let (_ana, _to_ana) = viewers.join(guest, Client::default(), None);
         assert_eq!(*to_owner.try_recv().unwrap(), *{
             let list = viewers.list();
             ToClient::People(list.people(Some(owner.id))).to_bytes()
@@ -531,8 +518,8 @@ mod tests {
         std::fs::write(&file, everything).unwrap();
         let viewers = nobody_with(Policies::from_file(file.clone()).unwrap());
         let owner = Grant::owner();
-        let (can, mut to_can) = viewers.join(owner.clone(), None, None, true);
-        let (cannot, mut to_cannot) = viewers.join(owner.clone(), None, None, false);
+        let (can, mut to_can) = viewers.join(owner.clone(), BLOCKS, None);
+        let (cannot, mut to_cannot) = viewers.join(owner.clone(), Client::default(), None);
         assert_eq!(told(&mut to_can).await, ["blocks: false"]);
 
         let less = format!(
@@ -546,10 +533,13 @@ mod tests {
             ["blocks: false".into(), format!("ended: {CAPTURED}")]
         );
         assert!(viewers.list().find(can.id).is_some() && viewers.list().find(cannot.id).is_none());
-        assert_eq!(viewers.may_join(&owner, None, false), Err(CAPTURED.into()));
-        assert_eq!(viewers.may_join(&owner, None, true), Ok(()));
+        assert_eq!(
+            viewers.may_join(&owner, Client::default()),
+            Err(CAPTURED.into())
+        );
+        assert_eq!(viewers.may_join(&owner, BLOCKS), Ok(()));
         // It is the first thing that a new one hears.
-        let (_new, mut to_new) = viewers.join(owner, None, None, true);
+        let (_new, mut to_new) = viewers.join(owner, BLOCKS, None);
         assert_eq!(
             *to_new.try_recv().unwrap(),
             *ToClient::BlockCapture(true).to_bytes()
@@ -560,6 +550,12 @@ mod tests {
         assert_eq!(told(&mut to_can).await, ["blocks: false"]);
         std::fs::remove_file(file).unwrap();
     }
+
+    const BLOCKS: Client = Client {
+        origin: None,
+        is_managed: false,
+        blocks_capture: true,
+    };
 
     async fn told(messages: &mut mpsc::Receiver<Arc<[u8]>>) -> Vec<String> {
         let mut all = Vec::new();
@@ -582,9 +578,9 @@ mod tests {
         std::fs::write(&file, everything).unwrap();
         let viewers = nobody_with(Policies::from_file(file.clone()).unwrap());
         let guest = |name| Grant::guest(name, Access::Control).unwrap();
-        let (owner, _to_owner) = viewers.join(Grant::owner(), None, None, false);
-        let (ana, mut to_ana) = viewers.join(guest("Ana"), None, None, false);
-        let (bo, _to_bo) = viewers.join(guest("Bo"), None, None, false);
+        let (owner, _to_owner) = viewers.join(Grant::owner(), Client::default(), None);
+        let (ana, mut to_ana) = viewers.join(guest("Ana"), Client::default(), None);
+        let (bo, _to_bo) = viewers.join(guest("Bo"), Client::default(), None);
         assert!(viewers.may_control(ana.id) && viewers.may_paste(ana.id, 5));
 
         let less = r#"permit (principal, action, resource);
@@ -596,8 +592,8 @@ mod tests {
         assert!(viewers.may_control(owner.id) && viewers.may_paste(owner.id, 5));
         assert!(!viewers.may_control(ana.id) && !viewers.may_paste(ana.id, 5));
         assert!(viewers.list().find(ana.id).is_some() && viewers.list().find(bo.id).is_none());
-        assert!(viewers.may_join(&guest("Ana"), None, false).is_ok());
-        assert!(viewers.may_join(&guest("Bo"), None, false).is_err());
+        assert!(viewers.may_join(&guest("Ana"), Client::default()).is_ok());
+        assert!(viewers.may_join(&guest("Bo"), Client::default()).is_err());
         while to_ana.try_recv().is_ok() {}
 
         // It comes back too.

@@ -120,6 +120,9 @@ pub enum Command {
         /// Where the connection comes from, if this is part of the managed service
         #[arg(long)]
         from: Option<IpAddr>,
+        /// The computer there is managed
+        #[arg(long, requires = "from")]
+        managed: bool,
     },
     #[command(name = SERVE, hide = true)]
     Serve,
@@ -230,7 +233,11 @@ impl Command {
             }
             Self::Stop { desktop } => desktop::stop(desktop.as_ref())
                 .map(|desktop| format!("Stopped desktop {}\n", desktop.title())),
-            Self::Relay { desktop, from } => relay(desktop.as_ref(), from).map(|()| String::new()),
+            Self::Relay {
+                desktop,
+                from,
+                managed,
+            } => relay(desktop.as_ref(), from, managed).map(|()| String::new()),
             Self::Serve => {
                 desktop::serve();
                 Ok(String::new())
@@ -349,11 +356,11 @@ fn password(desktop: Option<&Which>, remove: bool, access: Access) -> Result<Str
     ))
 }
 
-fn relay(desktop: Option<&Which>, from: Option<IpAddr>) -> Result<(), String> {
+fn relay(desktop: Option<&Which>, from: Option<IpAddr>, is_managed: bool) -> Result<(), String> {
     let mut from_desktop = desktop::connect(desktop)?;
     let failed = |reason| format!("Can't pass the connection on: {reason}");
     if let Some(from) = from {
-        desktop::introduce(&mut from_desktop, from).map_err(failed)?;
+        desktop::introduce(&mut from_desktop, from, is_managed).map_err(failed)?;
     }
     let mut to_desktop = from_desktop.try_clone().map_err(failed)?;
     // As files, because Rust's own standard output waits for the end of a line.

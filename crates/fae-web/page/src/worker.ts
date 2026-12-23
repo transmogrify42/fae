@@ -153,12 +153,14 @@ function write(input: Input, message: ToServer): void {
 }
 
 /** Returns why it ended. */
-async function run({ canvas, address, proofs, signIn, comesBack }: Start): Promise<Final> {
+async function run(start: Start): Promise<Final> {
+  const { canvas, address, signIn, showsCertificate, comesBack } = start;
+  let { proofs } = start;
   const painter = createPainter(canvas);
   service = signIn && new Service(signIn, tell);
   let wasConnected = false;
   while (true) {
-    const end = await connect(address, proofs[0], painter, (token) => {
+    const end = await connect(address, showsCertificate, proofs[0], painter, (token) => {
       proofs = [token];
       wasConnected = true;
     });
@@ -183,6 +185,7 @@ async function run({ canvas, address, proofs, signIn, comesBack }: Start): Promi
 /** Uses one connection until it ends. */
 async function connect(
   address: string,
+  showsCertificate: boolean,
   /** None for the managed service. */
   proof: Proof | undefined,
   painter: Painter,
@@ -285,7 +288,7 @@ async function connect(
   let last = Promise.resolve();
   const connection = new Connection(
     address,
-    service?.usesCertificate ?? false,
+    showsCertificate,
     () => (service ? service.begin((write) => connection.send(write)) : sayHello()),
     (message) => {
       last = last

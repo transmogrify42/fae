@@ -78,12 +78,15 @@ pub fn run(settings: Settings) -> Result<(), String> {
     }
     runtime.block_on(async {
         // Unlike other settings, these only count from the next start.
-        let of_people = certificates::Settings::load()
-            .and_then(|settings| settings.map(|settings| settings.verifier()).transpose())
-            .unwrap_or_else(|reason| {
-                log!("{reason}");
-                None
-            });
+        let names = Ways::load().and_then(|ways| {
+            let names: Result<Vec<_>, _> = ways.authorities().map(|one| one.names()).collect();
+            Ok(names?.concat())
+        });
+        let names = names.unwrap_or_else(|reason| {
+            log!("{reason}");
+            Vec::new()
+        });
+        let of_people = (!names.is_empty()).then(|| certificates::verifier(names));
         let remote = Remote::listen(socket, certificates, of_people, Front::default());
         let remote = remote.map_err(|reason| format!("Can't accept connections: {reason}"))?;
         let _finish = remote.accept();
@@ -122,6 +125,11 @@ impl Host for Front {
                 Some(_) => Certificate::Here,
                 None => Certificate::NotUsed,
             },
+            has_device: !person.certificates.is_empty()
+                && here
+                    .devices
+                    .as_ref()
+                    .is_some_and(|devices| devices.authorities().is_some()),
             has_kerberos: here.kerberos.is_some(),
             has_passwords: here.has_passwords(),
         };
@@ -172,16 +180,15 @@ impl Front {
             .await
             .map_err(|reason| reason.to_string())?
             .ok_or("Nothing was sent")?;
-        let (wants_banner, uses_certificate) = match first.to_server() {
+        let wants_banner = match first.to_server() {
             Ok(Some(ToServer::SignIn {
                 version,
                 token,
                 response,
-                uses_certificate,
                 ..
             })) if version == VERSION => {
                 // The others have seen it before they went to the provider.
-                (token.is_empty() && response.is_empty(), uses_certificate)
+                token.is_empty() && response.is_empty()
             }
             Ok(Some(ToServer::SignIn { version, .. })) => {
                 return Err(format!(
@@ -210,7 +217,7 @@ impl Front {
             let mut login = UnixStream::connect(SOCKET).await?;
             let address = person.origin.to_string();
             send(&mut login, &ToServer::ComesFrom(&address).to_bytes()).await?;
-            if uses_certificate {
+            if !person.certificates.is_empty() {
                 let chain = person.certificates.iter().map(AsRef::as_ref);
                 let chain = ToServer::Certificates(chain.collect());
                 send(&mut login, &chain.to_bytes()).await?;

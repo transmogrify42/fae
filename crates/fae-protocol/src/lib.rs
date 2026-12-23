@@ -153,6 +153,8 @@ pub enum ToServer<'a> {
     PointAs(Look),
     /// Whether the desktop has to suit everyone's window. Only the owner decides this.
     FitEveryone(bool),
+    /// Only from the managed service, before `ComesFrom`: the person's computer is managed.
+    ManagedDevice,
 }
 
 /// The largest text that the clipboard carries, in bytes. Pictures wait while it is on its way.
@@ -719,6 +721,7 @@ impl Received {
             Which::Light(light) => ToServer::Light(Light::read(light?)?),
             Which::PointAs(look) => ToServer::PointAs(look.into()),
             Which::FitEveryone(is_on) => ToServer::FitEveryone(is_on),
+            Which::ManagedDevice(()) => ToServer::ManagedDevice,
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -1008,6 +1011,7 @@ impl ToServer<'_> {
             Self::Light(light) => light.write(message.init_light()),
             Self::PointAs(look) => message.set_point_as(look.into()),
             Self::FitEveryone(is_on) => message.set_fit_everyone(is_on),
+            Self::ManagedDevice => message.set_managed_device(()),
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -1242,6 +1246,7 @@ mod tests {
             ToServer::Light(light()),
             ToServer::PointAs(Look::Dot),
             ToServer::FitEveryone(true),
+            ToServer::ManagedDevice,
             ToServer::OpenDesktop(32),
             ToServer::StartDesktop {
                 width: 1280,

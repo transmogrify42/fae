@@ -57,6 +57,9 @@ pub fn service_page(banner: Option<&str>, theme: Theme, ways: &Ways) -> String {
         Certificate::Missing => " data-certificate=\"missing\"",
         Certificate::Here => " data-certificate=\"here\"",
     };
+    if ways.has_device {
+        html += " data-device";
+    }
     if ways.has_kerberos {
         html += " data-kerberos";
     }
@@ -86,6 +89,8 @@ pub struct Ways<'a> {
     /// The name of the organization's provider, if there is one.
     pub provider: Option<&'a str>,
     pub certificate: Certificate,
+    /// Whether the browser has sent a certificate that may show that its computer is managed.
+    pub has_device: bool,
     pub has_kerberos: bool,
     pub has_passwords: bool,
 }
@@ -328,19 +333,21 @@ mod tests {
             &Ways {
                 provider: Some("\"><b>"),
                 certificate: Certificate::Here,
+                has_device: true,
                 has_kerberos: true,
                 has_passwords: false,
             },
         );
         assert!(page.contains(
             "<html data-theme=\"sunrise\" data-provider=\"&quot;&gt;&lt;b&gt;\" data-certificate=\"here\" \
-             data-kerberos data-no-passwords"
+             data-device data-kerberos data-no-passwords"
         ));
         assert!(page.contains("<article><h1>Notice</h1>\n<p>Be <em>kind</em> &lt;script&gt;x()"));
         assert!(!page.contains("<b>") && !page.contains(BANNER));
         let plain = Ways {
             provider: None,
             certificate: Certificate::NotUsed,
+            has_device: false,
             has_kerberos: false,
             has_passwords: true,
         };

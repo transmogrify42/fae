@@ -71,6 +71,8 @@ struct ToServer {
     pointAs @34 :Look;         # How the others see this person's pointer from now on.
     fitEveryone @35 :Bool;
     # Whether the desktop may only be as large as `Fit` says. Only the owner decides this.
+    managedDevice @36 :Void;
+    # Only from the managed service, before `comesFrom`: the person's computer is managed.
   }
 }
 

@@ -760,7 +760,12 @@ function start(proofs: Proof[], signIn?: SignIn): void {
   // to be the desktop.
   const comesBack = !isTunnel;
   const address = location.origin;
-  tell({ does: "start", canvas: surface, address, proofs, signIn, comesBack }, [surface]);
+  // It can say who they are, or that their computer is managed.
+  const showsCertificate =
+    signIn?.usesCertificate === true || document.documentElement.dataset.device !== undefined;
+  tell({ does: "start", canvas: surface, address, proofs, signIn, showsCertificate, comesBack }, [
+    surface,
+  ]);
 }
 
 // Through SSH, the address is only this computer. A long name goes on in the next line at a dot.

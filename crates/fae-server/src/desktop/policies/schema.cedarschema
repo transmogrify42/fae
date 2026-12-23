@@ -24,6 +24,10 @@ namespace Fae {
     // Where they connect from. None for SSH and the desktop's own computer. Only the first half
     // of an IPv6 address counts, and the rest is zero.
     address?: ipaddr,
+    // Whether a certificate from a device manager, or the provider where they signed in, says that
+    // their computer is managed. /etc/fae/devices.toml sets this up. Only the managed service
+    // knows it, so it is false for everyone else.
+    managedDevice: Bool,
   };
 
   // Drawing is only for the other people. Apps in the desktop never see it.
@@ -43,6 +47,7 @@ namespace Fae {
     resource: Computer,
     context: {
       address?: ipaddr,
+      managedDevice: Bool,
       // How many there are already. Only those that the managed service has started count.
       desktopsOnComputer: Long,
       ownDesktops: Long,
@@ -55,6 +60,7 @@ namespace Fae {
     context: {
       role: String,
       address?: ipaddr,
+      managedDevice: Bool,
       // Only "text" so far.
       contentType: String,
       // Zero when someone has only said that they copied something.

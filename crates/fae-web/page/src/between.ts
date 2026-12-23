@@ -79,7 +79,7 @@ export type SignIn = {
   returnTo?: string;
   /** What the provider has added to it. */
   response?: string;
-  /** They are who their certificate says. Browsers only send one over a WebSocket. */
+  /** They are who their certificate says. */
   usesCertificate?: boolean;
   /** From Kerberos. */
   ticket?: Uint8Array;
@@ -102,6 +102,8 @@ export type ToWorker =
       proofs: Proof[];
       /** Instead of proofs, if this is the managed service. */
       signIn?: SignIn;
+      /** Whether the browser's certificate matters. It only sends one over a WebSocket. */
+      showsCertificate: boolean;
       /** Whether to connect again by itself. */
       comesBack: boolean;
     }

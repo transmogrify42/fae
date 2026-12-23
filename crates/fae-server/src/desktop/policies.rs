@@ -4,8 +4,8 @@
 //! owner's can only forbid more. Something is allowed if both allow it.
 
 use super::account::account;
+use super::client::Client;
 use super::keys::Grant;
-use super::strangers::Origin;
 use cedar_policy::{
     Authorizer, Context, Decision, Entities, Entity, EntityUid, ParseError, ParseErrors, Policy,
     PolicyId, PolicySet, Request, RestrictedExpression, Schema, ValidationMode, Validator,
@@ -79,17 +79,17 @@ pub fn role(access: Access) -> &'static str {
 /// Someone, as far as policies care.
 pub struct Subject<'a> {
     pub who: &'a Grant,
-    pub origin: Option<Origin>,
+    pub client: Client,
     /// Of the account. Guests have none.
     pub groups: &'a [String],
 }
 
 impl<'a> Subject<'a> {
-    pub fn new(who: &'a Grant, origin: Option<Origin>) -> Self {
+    pub fn new(who: &'a Grant, client: Client) -> Self {
         let groups = &account().groups;
         Self {
             who,
-            origin,
+            client,
             groups: if who.access == Access::Owner {
                 groups
             } else {
@@ -326,10 +326,11 @@ fn make_request(
 ) -> Result<(Request, Entities), String> {
     let Subject {
         who,
-        origin,
+        client,
         groups,
     } = subject;
-    if let Some(origin) = origin {
+    context["managedDevice"] = client.is_managed.into();
+    if let Some(origin) = client.origin {
         context["address"] = json!({ "__extn": { "fn": "ip", "arg": origin.to_string() } });
     }
     let action = id("Action", action);
@@ -485,7 +486,10 @@ mod tests {
         let groups = ["engineering".to_owned()];
         let subject = Subject {
             who: &someone(access),
-            origin: Some(IpAddr::from([10, 1, 2, 3]).into()),
+            client: Client {
+                origin: Some(IpAddr::from([10, 1, 2, 3]).into()),
+                ..Client::default()
+            },
             groups: if access == Access::Owner {
                 &groups
             } else {
@@ -568,7 +572,7 @@ mod tests {
         let start = |groups: &[String], on_computer, own| {
             let subject = Subject {
                 who: &who,
-                origin: None,
+                client: Client::default(),
                 groups,
             };
             policies.may_start(&subject, Counts { on_computer, own })
@@ -589,7 +593,7 @@ mod tests {
                 .may_start(
                     &Subject {
                         who: &who,
-                        origin: None,
+                        client: Client::default(),
                         groups: &[]
                     },
                     counts
@@ -629,12 +633,40 @@ mod tests {
         assert!(!may(&policies, Access::Control, Action::Control, 0));
         let who = someone(Access::Owner);
         for origin in [None, Some(IpAddr::from([192, 168, 0, 1]).into())] {
-            let subject = Subject::new(&who, origin);
+            let subject = Subject::new(
+                &who,
+                Client {
+                    origin,
+                    ..Client::default()
+                },
+            );
             let verdict = policies.decide(&subject, Action::Join, 0);
             assert_eq!(
                 (verdict.is_allowed, &verdict.because[..]),
                 (false, &["office".into()][..])
             );
+        }
+
+        let text = r#"permit (principal, action, resource);
+            forbid (principal, action, resource) unless { context.managedDevice };"#;
+        let policies = Policies::from_file(files.write("managed", text)).unwrap();
+        for is_managed in [false, true] {
+            let client = Client {
+                is_managed,
+                ..Client::default()
+            };
+            let subject = Subject::new(&who, client);
+            let counts = Counts {
+                on_computer: 0,
+                own: 0,
+            };
+            for verdict in [
+                policies.decide(&subject, Action::Join, 0),
+                policies.decide(&subject, Action::CopyOut, 5),
+                policies.may_start(&subject, counts),
+            ] {
+                assert_eq!(verdict.is_allowed, is_managed);
+            }
         }
     }
 }

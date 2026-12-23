@@ -15,6 +15,7 @@ use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 /// Fae virtual desktops. Early development.
 ///
@@ -146,11 +147,22 @@ struct Instead {
     /// Sign in to the managed service with your Kerberos ticket
     #[arg(long, conflicts_with_all = ["certificate", "smart_card"])]
     kerberos: bool,
+    /// Show the managed service that this computer is managed, with the certificate and key in
+    /// this PEM file from your device manager
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with_all = ["certificate", "smart_card"]
+    )]
+    device_certificate: Option<PathBuf>,
 }
 
 impl Instead {
     fn is_used(&self) -> bool {
-        self.certificate.is_some() || self.smart_card.is_some() || self.kerberos
+        self.certificate.is_some()
+            || self.smart_card.is_some()
+            || self.kerberos
+            || self.device_certificate.is_some()
     }
 
     fn proof(self) -> Result<Option<Proof>, String> {
@@ -161,7 +173,7 @@ impl Instead {
         } else {
             return Ok(self.kerberos.then_some(Proof::Kerberos));
         };
-        Ok(Some(Proof::Certificate(identity)))
+        Ok(Some(Proof::Certificate(Arc::new(identity))))
     }
 }
 
@@ -188,11 +200,15 @@ fn connect(address: Option<Address>, instead: Instead, options: Options) -> Resu
             desktop,
         } => {
             let desktop = desktop.as_ref();
+            let device = instead.device_certificate.as_deref();
+            let device = device.map(|file| Identity::from_files(file, None));
+            let device = device.transpose()?;
             fae_client::show_from_service(
                 place,
                 account.as_deref(),
                 desktop,
                 instead.proof()?,
+                device,
                 &mut Terminal,
                 options,
             )

@@ -8,9 +8,10 @@ use super::{Ways, openid};
 use crate::desktop::account::{Account, Person};
 use crate::desktop::audit::Audit;
 use crate::desktop::policies::{Action, Policies, Subject, Verdict};
-use crate::desktop::{self, Desktop, Grant, Options, Origin, Size};
+use crate::desktop::{self, Client, Desktop, Grant, Options, Origin, Size};
 use fae_protocol::names::Name;
 use fae_protocol::{Access, OwnDesktop, Received, ToClient, ToServer, receive_first, send};
+use rustls::pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::cell::RefCell;
@@ -75,8 +76,8 @@ pub fn login(arguments: &[&str]) -> Result<(), String> {
     let fae = std::env::current_exe().map_err(problem("the fae command"))?;
     // Better now than when someone wants to sign in.
     let checked = Ways::load().and_then(|ways| {
-        ways.certificates
-            .map_or(Ok(()), |settings| settings.check_files())
+        ways.authorities()
+            .try_for_each(|authorities| authorities.check_files())
     });
     if let Err(reason) = checked {
         log!("{reason}");
@@ -191,7 +192,7 @@ struct SignedIn<'a> {
     groups: Vec<String>,
     picture: Option<String>,
     is_vouched_for: bool,
-    origin: Origin,
+    client: Client,
     line: &'a Rc<RefCell<Line>>,
 }
 
@@ -211,6 +212,9 @@ struct Vouched {
     groups: Vec<String>,
     #[serde(default)]
     picture: Option<String>,
+    /// Whether they said that the computer is managed.
+    #[serde(default)]
+    is_managed: bool,
 }
 
 /// What someone uses to sign in.
@@ -233,7 +237,10 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     let mut next = line.borrow_mut().receive()?;
     let mut chain = Vec::new();
     if let Ok(Some(ToServer::Certificates(certificates))) = next.to_server() {
-        chain = certificates.into_iter().map(<[u8]>::to_vec).collect();
+        chain = certificates
+            .into_iter()
+            .map(|one| CertificateDer::from(one.to_vec()))
+            .collect();
         next = line.borrow_mut().receive()?;
     }
     let Ok(Some(ToServer::SignIn {
@@ -253,6 +260,10 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     let has_proof = uses_certificate
         || [token, ticket].iter().any(|proof| !proof.is_empty())
         || !response.is_empty();
+    let has_managed_certificate = ways
+        .devices
+        .as_ref()
+        .is_some_and(|devices| devices.vouches_for(&chain));
     let started = Kept::new(Path::new(STATE).join("sign-ins"), SIGNING_IN)?;
     if let Some(provider) = &ways.provider
         && !return_to.is_empty()
@@ -275,7 +286,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     let proof = if !token.is_empty() {
         Ok(Proof::Token(token))
     } else if !response.is_empty() {
-        come_back(ways.provider.as_ref(), &started, response).map(Proof::Identity)
+        come_back(&ways, &started, response).map(Proof::Identity)
     } else if uses_certificate {
         let certificates = ways
             .certificates
@@ -327,6 +338,9 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     let mut groups = account.groups.clone();
     let picture = vouched.as_ref().and_then(|vouched| vouched.picture.clone());
     let is_vouched_for = vouched.is_some();
+    // The certificate comes with each connection. What a provider said lasts as long as the token.
+    let is_managed =
+        has_managed_certificate || vouched.as_ref().is_some_and(|vouched| vouched.is_managed);
     let name = match vouched {
         Some(vouched) => {
             groups.extend(vouched.groups);
@@ -337,6 +351,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     let about = json!({
         "address": origin.to_string(),
         "account": (name != account.name).then_some(&account.name),
+        "managed": is_managed,
     });
     Audit::in_file(AUDIT.into(), None, &name).write("signed in", about);
 
@@ -369,7 +384,11 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         groups,
         picture,
         is_vouched_for,
-        origin,
+        client: Client {
+            origin: Some(origin),
+            is_managed,
+            ..Client::default()
+        },
         line,
     };
     match choice.to_server() {
@@ -396,17 +415,16 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
 }
 
 /// Finds out who someone is that the provider has sent back.
-fn come_back(
-    provider: Option<&openid::Settings>,
-    started: &Kept,
-    response: &str,
-) -> Result<Identity, String> {
+fn come_back(ways: &Ways, started: &Kept, response: &str) -> Result<Identity, String> {
+    let provider = ways.provider.as_ref();
     let provider = provider.ok_or("This computer doesn't use single sign-on")?;
     let response = openid::Response::read(response)?;
     let started = started
         .take(response.state.as_bytes())
         .ok_or("Your sign-in expired. Please try again.")?;
-    provider.finish(response, started).map_err(broken)?
+    provider
+        .finish(response, started, ways.devices.as_ref())
+        .map_err(broken)?
 }
 
 fn broken(reason: String) -> String {
@@ -446,6 +464,7 @@ fn check(
                 person: identity.person,
                 groups: identity.groups,
                 picture: identity.picture,
+                is_managed: identity.is_managed,
             };
             (start(&identity.account)?, None, Some(vouched))
         }
@@ -490,9 +509,14 @@ impl SignedIn<'_> {
     fn subject(&self) -> Subject<'_> {
         Subject {
             who: &self.who,
-            origin: Some(self.origin),
+            client: self.client,
             groups: &self.groups,
         }
+    }
+
+    fn address(&self) -> String {
+        let origin = self.client.origin;
+        origin.map_or(String::new(), |origin| origin.to_string())
     }
 
     fn audit(&self, desktop: Option<u32>) -> Audit {
@@ -511,7 +535,7 @@ impl SignedIn<'_> {
             return Ok(());
         }
         let about = json!({
-            "address": self.origin.to_string(),
+            "address": self.address(),
             "action": action,
             "policies": verdict.because,
         });
@@ -538,12 +562,8 @@ impl SignedIn<'_> {
             .map_err(|reason| reason.to_string())?;
         let mut command = people::command(&self.person, fae);
         let relay = command
-            .args([
-                relay,
-                "--from",
-                &self.origin.to_string(),
-                &display.to_string(),
-            ])
+            .args([relay, "--from", &self.address(), &display.to_string()])
+            .args(self.client.is_managed.then_some("--managed"))
             .stdin(connection)
             .stdout(answers)
             .spawn();
@@ -597,7 +617,7 @@ impl SignedIn<'_> {
         command.envs(environment).stderr(Stdio::piped());
         let (desktop, mut process) = desktop::launch(&options, &mut command)?;
         let audit = self.audit(Some(desktop.display));
-        let about = json!({ "address": self.origin.to_string(), "program": desktop.program });
+        let about = json!({ "address": self.address(), "program": desktop.program });
         audit.write("started", about);
         let connected = self
             .join(&desktop)

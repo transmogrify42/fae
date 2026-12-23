@@ -16,10 +16,6 @@ export class Service {
     this.#tell = tell;
   }
 
-  get usesCertificate(): boolean {
-    return this.#signIn.usesCertificate ?? false;
-  }
-
   /** Starts on a new connection. */
   begin(send: Send): void {
     this.#send = send;

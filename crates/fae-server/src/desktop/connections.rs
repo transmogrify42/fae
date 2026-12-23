@@ -1,6 +1,7 @@
 //! Talks to the people who connect to a desktop.
 
 use super::certificates::Certificates;
+use super::client::Client;
 use super::clipboard::Clipboard;
 use super::keys::{Grant, Keys};
 use super::network::Port;
@@ -283,13 +284,11 @@ enum Order {
 /// Someone who may use the desktop.
 struct Admitted {
     who: Grant,
-    origin: Option<Origin>,
+    client: Client,
     /// What they can come back with, if they need anything for that.
     token: Option<Secret>,
     /// Where, if they asked.
     direct: Option<Direct>,
-    /// Whether their client can keep others from capturing its window.
-    blocks_capture: bool,
 }
 
 /// Serves one connection until it ends.
@@ -298,14 +297,10 @@ async fn talk(
     to: &mut (impl AsyncWrite + Unpin + Send),
     shared: &Shared,
     Admitted {
-        who,
-        origin,
-        token,
-        blocks_capture,
-        ..
+        who, client, token, ..
     }: Admitted,
 ) {
-    let (joined, mut messages) = shared.viewers.join(who, origin, token, blocks_capture);
+    let (joined, mut messages) = shared.viewers.join(who, client, token);
     // The owner may have decided something about them since they said hello.
     if let Some(token) = token {
         match shared.keys.granted(&token) {
@@ -382,6 +377,10 @@ async fn admit(
 ) -> Result<Option<Admitted>, String> {
     let is_local = origin.is_none();
     let mut first = receive_whole(from).await?;
+    let is_managed = is_local && matches!(first.to_server(), Ok(Some(ToServer::ManagedDevice)));
+    if is_managed {
+        first = receive_whole(from).await?;
+    }
     if is_local && let Ok(Some(ToServer::ComesFrom(address))) = first.to_server() {
         let address: IpAddr = address.parse().map_err(|_| "That is no IP address")?;
         origin = Some(address.into());
@@ -421,20 +420,24 @@ async fn admit(
              version {version}. Install the same version of Fae on both"
         ));
     }
+    let client = Client {
+        origin,
+        is_managed,
+        blocks_capture,
+    };
     if is_local {
         let who = Grant::owner();
-        shared.viewers.may_join(&who, origin, blocks_capture)?;
+        shared.viewers.may_join(&who, client)?;
         let door = shared.door.filter(|_| wants_direct);
         let token = door.and_then(|_| shared.keys.new_token(&who).ok());
         return Ok(Some(Admitted {
             who,
-            origin,
+            client,
             token,
             direct: door.map(|door| Direct {
                 port: door.port,
                 certificate: door.certificate,
             }),
-            blocks_capture,
         }));
     }
     let (Some(door), Some(origin)) = (shared.door, origin) else {
@@ -454,15 +457,12 @@ async fn admit(
     };
     let (token, who) =
         found.inspect_err(|reason: &String| shared.viewers.refused(origin, reason))?;
-    shared
-        .viewers
-        .may_join(&who, Some(origin), blocks_capture)?;
+    shared.viewers.may_join(&who, client)?;
     Ok(Some(Admitted {
         who,
-        origin: Some(origin),
+        client,
         token: Some(token),
         direct: None,
-        blocks_capture,
     }))
 }
 
@@ -631,6 +631,7 @@ async fn listen(
             | ToServer::OpenDesktop(_)
             | ToServer::StartDesktop { .. }
             | ToServer::ComesFrom(_)
+            | ToServer::ManagedDevice
             | ToServer::Certificates(_) => {}
         }
     }

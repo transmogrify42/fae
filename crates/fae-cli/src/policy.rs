@@ -2,7 +2,7 @@
 
 use clap::{Subcommand, ValueEnum};
 use fae_server::desktop::{
-    Access, Action, Counts, DEFAULT, Grant, Policies, SCHEMA, Subject, account,
+    Access, Action, Client, Counts, DEFAULT, Grant, Policies, SCHEMA, Subject, account,
 };
 use std::fmt::Write;
 use std::net::IpAddr;
@@ -28,6 +28,9 @@ pub enum Command {
         /// Where they connect from [default: the same computer]
         #[arg(long)]
         address: Option<IpAddr>,
+        /// Their computer is managed
+        #[arg(long)]
+        managed: bool,
         /// How much text they copy
         #[arg(long, default_value_t = 1)]
         bytes: usize,
@@ -106,6 +109,7 @@ impl Command {
                 role,
                 groups,
                 address,
+                managed,
                 bytes,
                 desktops,
                 own_desktops,
@@ -134,7 +138,11 @@ impl Command {
                 };
                 let subject = Subject {
                     who: &who,
-                    origin: address.map(Into::into),
+                    client: Client {
+                        origin: address.map(Into::into),
+                        is_managed: managed,
+                        ..Client::default()
+                    },
                     groups,
                 };
                 let verdict = match action {

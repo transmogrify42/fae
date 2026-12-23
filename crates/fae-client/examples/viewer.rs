@@ -16,6 +16,7 @@ use fae_protocol::names::Address;
 use fae_protocol::{Access, Light, Line, Person, Point, ToServer, Tool};
 use std::io::BufRead;
 use std::os::unix::net::UnixStream;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -131,8 +132,12 @@ fn main() {
         } else {
             None
         };
+        let device = std::env::var("DEVICE").ok().map(|file| {
+            let device = Identity::from_files(file.as_ref(), None);
+            Arc::new(device.expect("DEVICE is a certificate with its key"))
+        });
         let proof = match identity.transpose() {
-            Ok(Some(identity)) => Some(Proof::Certificate(identity)),
+            Ok(Some(identity)) => Some(Proof::Certificate(Arc::new(identity))),
             Ok(None) => std::env::var("KERBEROS").ok().map(|_| Proof::Kerberos),
             Err(reason) => {
                 println!("refused: {reason}");
@@ -144,6 +149,7 @@ fn main() {
             account.as_deref(),
             desktop.as_ref(),
             proof,
+            device,
             &mut answers,
         );
         let service = runtime.block_on(sign_in).unwrap_or_else(|reason| {

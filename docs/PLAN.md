@@ -1034,7 +1034,14 @@ All phases are in the first release. Each ends only when its tests pass.
   comes when views can differ, such as with several monitors.
 - Policies can block capturing the screen, with `captureScreen`. It is allowed unless they say
   something else. Still to test: the Windows client on a real computer.
-- Build: device checks.
+- Done: device checks. `/etc/fae/devices.toml` names the authority that gives certificates only to
+  managed computers, a claim from the sign-in provider, or both, and policies ask for it with
+  `context.managedDevice`. The certificate is checked on each connection. A claim lasts as long as
+  the sign-in, so a copied session would keep it until then. Tested in Chromium and with Fae's
+  client: no certificate, and revoked, expired and unknown ones, are refused, and so is someone whose
+  token from Keycloak lacks the claim. Not tested: a real device manager, and other providers.
+- The native client reads the computer's certificate from a file. Reading the certificate stores of
+  Windows and macOS, where device managers put them, comes with those clients in Phase 8.
 - Test: a modified client tries to type while view-only, claim to be the owner,
   skip the password and copy blocked data. All fail and are logged.
 - Test: four people in one desktop, one on the poor link. The others see no

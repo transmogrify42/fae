@@ -23,7 +23,8 @@ mod window;
 
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Which;
-use identity::Proof;
+use identity::{Identity, Proof};
+use std::sync::Arc;
 
 /// What the person wants from every desktop.
 #[derive(Debug, Default, Clone, Copy)]
@@ -69,6 +70,7 @@ pub fn show_from_service(
     account: Option<&str>,
     desktop: Option<&Which>,
     proof: Option<Proof>,
+    device: Option<Identity>,
     terminal: &mut impl service::Terminal,
     options: Options,
 ) -> Result<(), String> {
@@ -78,6 +80,8 @@ pub fn show_from_service(
         .enable_all()
         .build()
         .map_err(|reason| format!("Can't connect: {reason}"))?;
-    let service = runtime.block_on(service::sign_in(place, account, desktop, proof, terminal))?;
+    let device = device.map(Arc::new);
+    let sign_in = service::sign_in(place, account, desktop, proof, device, terminal);
+    let service = runtime.block_on(sign_in)?;
     window::show(service, options)
 }

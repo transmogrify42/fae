@@ -6,10 +6,10 @@ mod showing;
 
 use super::Size;
 use super::audit::Audit;
+use super::client::Client;
 use super::keys::Grant;
 use super::policies::Policies;
 use super::rate::Rate;
-use super::strangers::Origin;
 use super::timing::Timing;
 use calloop::ping::Ping;
 use fae_protocol::link::Secret;
@@ -247,15 +247,14 @@ impl Viewers {
     pub fn join(
         &self,
         who: Grant,
-        origin: Option<Origin>,
+        client: Client,
         token: Option<Secret>,
-        blocks_capture: bool,
     ) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (messages, to_send) = mpsc::channel(WAITING);
         let mut list = self.list();
         let id = list.next;
         list.next += 1;
-        let mut member = Member::new(who, origin, token, blocks_capture);
+        let mut member = Member::new(who, client, token);
         member.may_capture = self.may_capture(&member);
         // Before anything that can be captured.
         let block = ToClient::BlockCapture(!member.may_capture);
@@ -474,7 +473,7 @@ mod tests {
 
     /// Without what everyone gets first: whether to block capturing, and the list of people.
     fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
-        let (joined, mut messages) = viewers.join(Grant::owner(), None, None, false);
+        let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
         for _ in 0..2 {
             messages.try_recv().unwrap();
         }

@@ -33,7 +33,7 @@ const MODULES: &[&str] = if cfg!(target_os = "macos") {
 
 /// What someone signs in with instead of a password.
 pub enum Proof {
-    Certificate(Identity),
+    Certificate(Arc<Identity>),
     /// A ticket, if they have signed in to Kerberos on this computer.
     Kerberos,
 }

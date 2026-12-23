@@ -7,6 +7,7 @@
 pub(crate) mod account;
 pub(crate) mod audit;
 pub(crate) mod certificates;
+mod client;
 mod clipboard;
 mod compositor;
 mod connections;
@@ -41,6 +42,7 @@ mod web_transport;
 pub use account::{Account, account};
 pub use certificates::Files;
 pub use certificates::Files as CertificateFiles;
+pub use client::Client;
 pub use fae_protocol::names::{Name, Which};
 pub use fae_protocol::{Access, Person};
 pub use keys::Grant;
@@ -248,8 +250,16 @@ fn find(which: Option<&Which>) -> Result<Desktop, String> {
     }
 }
 
-/// Says where a connection to one of this person's desktops comes from.
-pub fn introduce(desktop: &mut UnixStream, address: IpAddr) -> std::io::Result<()> {
+/// Says where a connection to one of this person's desktops comes from, and whether the computer
+/// there is managed.
+pub fn introduce(
+    desktop: &mut UnixStream,
+    address: IpAddr,
+    is_managed: bool,
+) -> std::io::Result<()> {
+    if is_managed {
+        desktop.write_all(&ToServer::ManagedDevice.to_bytes())?;
+    }
     desktop.write_all(&ToServer::ComesFrom(&address.to_string()).to_bytes())
 }
 

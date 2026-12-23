@@ -13,6 +13,8 @@ pub struct Identity {
     pub account: String,
     /// The address of one.
     pub picture: Option<String>,
+    /// Whether they also say that the person's computer is managed.
+    pub is_managed: bool,
 }
 
 /// The person, the group, or both have to be right.
@@ -76,6 +78,7 @@ pub fn find(
             account: account.into(),
             groups,
             picture: None,
+            is_managed: false,
         });
     }
     let fits = |rule: &&Rule| {
@@ -93,6 +96,7 @@ pub fn find(
         account: rule.account.clone(),
         groups,
         picture: None,
+        is_managed: false,
     })
 }
 

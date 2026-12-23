@@ -206,6 +206,7 @@ fae connect fae://zoe@server/work   # opens one of several
 | `/etc/fae/openid.toml` | Signing in with your organization's provider. See below |
 | `/etc/fae/certificates.toml` | Signing in with a certificate or a smart card. See below |
 | `/etc/fae/kerberos.toml` | Signing in with a Kerberos ticket. See below |
+| `/etc/fae/devices.toml` | How Fae knows which computers your organization manages. See below |
 | `/etc/pam.d/fae` | How people sign in with their password, and who may at all |
 | `/var/log/fae/audit.jsonl` | The audit log, which only root can read and change |
 
@@ -316,6 +317,45 @@ fae connect --kerberos fae://server.example.com
 
 Browsers only send tickets to computers that their settings allow. In Chrome that is the policy
 `AuthServerAllowlist`, and in Firefox it is `network.negotiate-auth.trusted-uris`.
+
+### Managed computers
+
+A policy can ask that people use a computer that your organization manages. Fae doesn't ask the
+computer itself, because a changed client could lie. It relies on a certificate that your device
+manager gives to managed computers, or on what your sign-in provider says. Write
+`/etc/fae/devices.toml` with either or both:
+
+```toml
+authorities = "/etc/fae/devices-ca.pem"     # who gives certificates only to managed computers
+revoked = ["/etc/fae/devices-revoked.pem"]  # optional: lists of certificates that don't count any more
+
+claim = "managed"                           # part of the provider's ID token
+values = ["true"]                           # optional: any of these counts
+```
+
+Then require it in `/etc/fae/policy.cedar`:
+
+```
+@id("managed-only")
+@message("Use a computer that Example Corp manages.")
+forbid (principal, action in [Fae::Action::"start", Fae::Action::"join"], resource)
+unless { context.managedDevice };
+```
+
+Browsers offer the certificate if the system knows it. Fae's own client takes a PEM file with the
+certificate and its key:
+
+```sh
+fae connect --device-certificate laptop.pem fae://server
+```
+
+- The certificate is checked each time that someone connects. To shut out a computer, revoke it.
+- What the provider says lasts until the person signs in again, at most 24 hours.
+- A connection has one certificate. If people also sign in with one, it has to be from an authority
+  in both files.
+- Only the managed service can tell. Links from `fae share`, and SSH, never count as managed.
+- The account `fae` has to be able to read the authorities. Restart it with `systemctl restart fae`
+  after changing them.
 
 ### Removing people
 

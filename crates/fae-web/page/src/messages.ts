@@ -173,7 +173,12 @@ export const ToServer_Which = {
 * Whether the desktop may only be as large as `Fit` says. Only the owner decides this.
 *
 */
-  FIT_EVERYONE: 35
+  FIT_EVERYONE: 35,
+  /**
+* Only from the managed service, before `comesFrom`: the person's computer is managed.
+*
+*/
+  MANAGED_DEVICE: 36
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -213,6 +218,7 @@ export class ToServer extends $.Struct {
   static readonly LIGHT = ToServer_Which.LIGHT;
   static readonly POINT_AS = ToServer_Which.POINT_AS;
   static readonly FIT_EVERYONE = ToServer_Which.FIT_EVERYONE;
+  static readonly MANAGED_DEVICE = ToServer_Which.MANAGED_DEVICE;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -881,6 +887,12 @@ export class ToServer extends $.Struct {
   set fitEveryone(value: boolean) {
     $.utils.setUint16(0, 35, this);
     $.utils.setBit(64, value, this);
+  }
+  get _isManagedDevice(): boolean {
+    return $.utils.getUint16(0, this) === 36;
+  }
+  set managedDevice(_: true) {
+    $.utils.setUint16(0, 36, this);
   }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
