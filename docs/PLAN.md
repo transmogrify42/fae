@@ -486,7 +486,7 @@ SSH tunnel:
 - The two-stream 4:4:4 method uses extra encoder capacity, and both halves of
   a frame must be shown together. Measure the cost and check for artifacts.
 - Window managers that rely on GLX features NVIDIA leaves out under Xwayland can
-  crash. Xfce's does unless started with `--vblank=off`. Report it to Xfce.
+  crash. Xfce's does unless started with `--vblank=off`.
 - Chrome may fall back to software rendering inside Xwayland, or have trouble
   with its GPU sandbox. Test this on each vendor before settling the Linux
   design.
@@ -558,6 +558,13 @@ All phases are in the first release. Each ends only when its tests pass.
   check is enough. The long run is the 72-hour test in Phase 11.
 - Done when: it passes on all three vendors. If not, test headless Xorg and
   bring you the choice.
+
+Open problems. Fae has to solve these, wherever the cause is. Phase 2 stays
+unfinished until they work with no flags and no settings for the user to change:
+- WebGPU is off in Chrome on NVIDIA. It works with Chrome flags.
+- Chrome decodes video in software on NVIDIA.
+- Xfce's window manager crashes on NVIDIA unless started with `--vblank=off`.
+- AMD and Intel are untested.
 
 ### Phase 3: First complete desktop
 

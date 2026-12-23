@@ -13,7 +13,8 @@ sandbox on and no graphics flags.
 - Rocky's own Xwayland 21.1.3 works. So does 23.2.6, tried with Xfce.
 - Two desktops ran on the GPU at once, both with Chrome using it.
 - WebGPU worked in Fae after starting Chrome with flags that allow it. Video decoding
-  did not. Headless Xorg lacks both too, so Fae's design is not the cause.
+  did not. Headless Xorg lacks both too. These are
+  open problems for Fae to solve.
 - Fae draws at 60 fps. Xorg had no such limit, so the frame rates don't compare speed.
 
 What it needed:
