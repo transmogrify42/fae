@@ -1,5 +1,6 @@
 //! How people say which desktop they mean, and where it is.
 
+use crate::link::{self, Link};
 use serde::{Deserialize, Serialize};
 use std::fmt::{self, Display, Formatter};
 use std::str::FromStr;
@@ -58,34 +59,41 @@ impl Display for Which {
     }
 }
 
-/// A desktop on this or another computer, such as `work`, `:32` or `me@server:32`.
+/// Where a desktop is.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Address {
-    /// A computer that `ssh` knows, or None for this one.
-    pub computer: Option<String>,
-    /// None means the only desktop there.
-    pub desktop: Option<Which>,
+pub enum Address {
+    /// On this computer, such as `work` or `:32`. None means the only desktop here.
+    Here(Option<Which>),
+    /// On a computer that `ssh` knows, such as `me@server:32`.
+    OverSsh {
+        computer: String,
+        desktop: Option<Which>,
+    },
+    Link(Link),
 }
 
 impl FromStr for Address {
     type Err = String;
 
     fn from_str(text: &str) -> Result<Self, String> {
+        if text.starts_with(link::START) {
+            return text.parse().map(Self::Link);
+        }
         let (computer, desktop) = text.rsplit_once(':').unwrap_or(("", text));
         // As an option, it could make ssh run something.
         if computer.starts_with('-') || computer.contains(char::is_whitespace) {
             return Err("that is not the name of a computer".into());
         }
-        // IPv6 addresses are in brackets, which ssh does not want.
-        let computer = computer.replace(['[', ']'], "");
         let desktop = match desktop {
             "" => None,
             desktop => Some(desktop.parse()?),
         };
-        Ok(Self {
-            computer: (!computer.is_empty()).then_some(computer),
-            desktop,
-        })
+        if computer.is_empty() {
+            return Ok(Self::Here(desktop));
+        }
+        // IPv6 addresses are in brackets, which ssh does not want.
+        let computer = computer.replace(['[', ']'], "");
+        Ok(Self::OverSsh { computer, desktop })
     }
 }
 
@@ -113,12 +121,25 @@ mod tests {
             ("server:work", Some("server"), name("work")),
             ("me@server:32", Some("me@server"), Some(Which::Display(32))),
             ("server:", Some("server"), None),
-            ("me@[fe80::1]:3", Some("me@fe80::1"), Some(Which::Display(3))),
+            (
+                "me@[fe80::1]:3",
+                Some("me@fe80::1"),
+                Some(Which::Display(3)),
+            ),
         ] {
-            let computer = computer.map(str::to_owned);
-            assert_eq!(text.parse(), Ok(Address { computer, desktop }), "{text}");
+            let address = match computer.map(str::to_owned) {
+                Some(computer) => Address::OverSsh { computer, desktop },
+                None => Address::Here(desktop),
+            };
+            assert_eq!(text.parse(), Ok(address), "{text}");
         }
-        for wrong in ["-oProxyCommand=x:32", "a b:32", "server:a;b", "server:$(x)"] {
+        for wrong in [
+            "-oProxyCommand=x:32",
+            "a b:32",
+            "server:a;b",
+            "server:$(x)",
+            "fae://a:1",
+        ] {
             assert!(wrong.parse::<Address>().is_err(), "{wrong}");
         }
     }

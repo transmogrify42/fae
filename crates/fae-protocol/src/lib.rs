@@ -7,8 +7,9 @@
 
 #[allow(clippy::all, clippy::pedantic, unused)]
 #[rustfmt::skip]
-pub mod names;
+pub mod link;
 mod messages_capnp;
+pub mod names;
 
 use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
 use capnp::{Error, Word};
@@ -19,6 +20,9 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// The version that this crate speaks. It goes up when older programs would misunderstand
 /// newer ones, not when something is added.
 pub const VERSION: u16 = 1;
+
+/// What both sides call this protocol when they set up a QUIC connection.
+pub const ALPN: &[u8] = b"fae";
 
 /// The largest message that either side accepts, in bytes.
 const LARGEST: usize = 64 << 20;
@@ -43,6 +47,8 @@ pub enum ToClient<'a> {
         title: &'a str,
         width: u16,
         height: u16,
+        /// The secret for coming back, if the client needs one.
+        token: &'a [u8],
     },
     Refused(&'a str),
     Picture(Picture<'a>),
@@ -80,6 +86,19 @@ impl ReaderSegments for OnePiece {
 
 /// Waits for the next message. None if the other side has closed the connection.
 pub async fn receive(from: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<Received>> {
+    receive_up_to(LARGEST, from).await
+}
+
+/// Waits for the first message, from someone who may be a stranger. It has to be small, so
+/// that they can't make this program use much memory.
+pub async fn receive_first(from: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<Received>> {
+    receive_up_to(4096, from).await
+}
+
+async fn receive_up_to(
+    largest: usize,
+    from: &mut (impl AsyncRead + Unpin),
+) -> io::Result<Option<Received>> {
     // How many pieces follow the first one, and the size of the first in words.
     let mut start = [0; 8];
     if from.read(&mut start[..1]).await? == 0 {
@@ -89,7 +108,7 @@ pub async fn receive(from: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<R
     let [more, size] = [&start[..4], &start[4..]]
         .map(|part| u32::from_le_bytes(part.try_into().expect("it has four bytes")));
     let size = size as usize;
-    if more != 0 || size == 0 || size > LARGEST / size_of::<Word>() {
+    if more != 0 || size == 0 || size > largest / size_of::<Word>() {
         let problem = "the other side sent something that isn't a Fae message";
         return Err(io::Error::new(io::ErrorKind::InvalidData, problem));
     }
@@ -172,6 +191,7 @@ impl Received {
                     title: welcome.get_title()?.to_str()?,
                     width: welcome.get_width(),
                     height: welcome.get_height(),
+                    token: welcome.get_token()?,
                 }
             }
             Which::Refused(reason) => ToClient::Refused(reason?.to_str()?),
@@ -260,9 +280,8 @@ impl ToServer<'_> {
 impl ToClient<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
-            Self::Welcome { title: text, .. } | Self::Refused(text) | Self::Ended(text) => {
-                text.len()
-            }
+            Self::Welcome { title, token, .. } => title.len() + token.len(),
+            Self::Refused(text) | Self::Ended(text) => text.len(),
             Self::Picture(picture) => picture.data.len(),
             Self::Cursor(cursor) => cursor.pixels.len(),
         });
@@ -273,12 +292,14 @@ impl ToClient<'_> {
                 title,
                 width,
                 height,
+                token,
             } => {
                 let mut welcome = message.init_welcome();
                 welcome.set_version(version);
                 welcome.set_title(title);
                 welcome.set_width(width);
                 welcome.set_height(height);
+                welcome.set_token(token);
             }
             Self::Refused(reason) => message.set_refused(reason),
             Self::Picture(picture) => {
@@ -349,6 +370,7 @@ mod tests {
                 title: "büro",
                 width: 1920,
                 height: 1080,
+                token: &[9; 16],
             },
             ToClient::Refused("no"),
             ToClient::Picture(Picture {

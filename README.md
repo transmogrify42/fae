@@ -6,7 +6,7 @@ that run on a server, use its GPU, and are reached from a desktop client or a
 browser.
 
 **Fae is at an early stage.** It can run desktops on Linux and show them in a window,
-on the same computer or over SSH. Video is encoded on the CPU for now, and there is no
+on the same computer, over SSH or straight over the network. Video is encoded on the CPU for now, and there is no
 sound or clipboard yet. Everything under Goals is a goal, not a working feature.
 
 ## Goals
@@ -65,6 +65,13 @@ on both, and on the server be found by commands that run over SSH:
 fae connect me@server:work
 fae server:32     # the same, shorter
 ```
+
+Without SSH, use the link that `fae start` prints, or make another with `fae link work`.
+A link lets one person in, once, within a day. If the connection drops, the window comes
+back by itself. Links use UDP port 8000 plus the display number, such as 8032, which the
+server's firewall must allow. `fae start --port` picks another one, and `--local` opens
+none. The link has the server's own name for itself in it. If your computer doesn't know
+that name, replace it with the server's address.
 
 A desktop runs as you, needs no root, and keeps running after you close the terminal.
 Your own terminals can open apps in it with `DISPLAY=:32` if `xauth` is installed.

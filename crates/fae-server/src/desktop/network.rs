@@ -1,0 +1,74 @@
+//! Lets people connect over the network with QUIC.
+//!
+//! A desktop makes its own certificate when it starts. Links carry its fingerprint, so
+//! the client knows that it reached the right desktop without anyone vouching for it.
+
+use aws_lc_rs::digest::{SHA256, digest};
+use fae_protocol::ALPN;
+use fae_protocol::link::Fingerprint;
+use quinn::crypto::rustls::QuicServerConfig;
+use quinn::{Endpoint, EndpointConfig, ServerConfig, TokioRuntime, VarInt};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use std::error::Error;
+use std::io;
+use std::net::{Ipv4Addr, Ipv6Addr, UdpSocket};
+use std::sync::Arc;
+use std::time::Duration;
+
+pub struct Certificate {
+    certificate: CertificateDer<'static>,
+    key: PrivateKeyDer<'static>,
+}
+
+impl Certificate {
+    pub fn new() -> Result<Self, String> {
+        let made = rcgen::generate_simple_self_signed(["fae".into()])
+            .map_err(|reason| format!("Can't make a certificate: {reason}"))?;
+        Ok(Self {
+            certificate: made.cert.into(),
+            key: PrivatePkcs8KeyDer::from(made.signing_key.serialize_der()).into(),
+        })
+    }
+
+    pub fn fingerprint(&self) -> Fingerprint {
+        let hash = digest(&SHA256, &self.certificate);
+        hash.as_ref().try_into().expect("SHA-256 has 32 bytes")
+    }
+}
+
+/// Takes a port, on every address that this computer has.
+pub fn open_port(port: u16) -> io::Result<UdpSocket> {
+    // This also takes IPv4, unless IPv6 is turned off.
+    UdpSocket::bind((Ipv6Addr::UNSPECIFIED, port)).or_else(|reason| {
+        if reason.kind() == io::ErrorKind::AddrInUse {
+            return Err(reason);
+        }
+        UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))
+    })
+}
+
+/// Starts answering on this port. Must be called while a runtime is running.
+pub fn listen(port: UdpSocket, certificate: Certificate) -> Result<Endpoint, Box<dyn Error>> {
+    let Certificate { certificate, key } = certificate;
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let mut tls = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate], key)?;
+    tls.alpn_protocols = vec![ALPN.to_vec()];
+    let mut config = ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls)?));
+    let mut transport = quinn::TransportConfig::default();
+    // Everything goes through one stream that the client opens.
+    transport
+        .max_concurrent_bidi_streams(VarInt::from_u32(1))
+        .max_concurrent_uni_streams(VarInt::from_u32(0))
+        .max_idle_timeout(Some(Duration::from_secs(15).try_into()?));
+    config.transport_config(Arc::new(transport));
+    let endpoint = Endpoint::new(
+        EndpointConfig::default(),
+        Some(config),
+        port,
+        Arc::new(TokioRuntime),
+    )?;
+    Ok(endpoint)
+}

@@ -9,6 +9,8 @@ mod connections;
 mod drm;
 mod encoding;
 mod gpu;
+mod keys;
+mod network;
 mod programs;
 mod records;
 mod serve;
@@ -19,6 +21,8 @@ mod viewers;
 pub use fae_protocol::names::{Name, Which};
 pub use serve::serve;
 
+use fae_protocol::link::{Fingerprint, Link};
+use keys::Keys;
 use records::Record;
 use rustix::process::{Pid, Signal, kill_process};
 use serde::{Deserialize, Serialize};
@@ -39,6 +43,9 @@ pub struct Options {
     pub size: Size,
     /// The GPU to draw on, such as `/dev/dri/renderD128`.
     pub gpu: Option<PathBuf>,
+    /// Whether people can connect over the network, and on which port. Zero means 8000
+    /// plus the display number.
+    pub port: Option<u16>,
     /// What to run in it. Empty means a desktop that is installed here.
     pub command: Vec<OsString>,
     /// Where to save a picture of the desktop when it ends.
@@ -80,6 +87,8 @@ pub struct Desktop {
     /// The GPU's name, or that of the software that draws without one.
     pub renderer: String,
     pub drawing: Drawing,
+    /// How to reach it over the network. None if it only accepts local connections.
+    pub network: Option<Network>,
     pid: i32,
 }
 
@@ -91,6 +100,12 @@ impl Desktop {
             None => format!(":{}", self.display),
         }
     }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Network {
+    pub port: u16,
+    fingerprint: Fingerprint,
 }
 
 /// What draws a desktop and its apps.
@@ -153,6 +168,23 @@ fn find(which: Option<&Which>) -> Result<Desktop, String> {
 pub fn connect(which: Option<&Which>) -> Result<UnixStream, String> {
     let desktop = find(which)?;
     connections::connect_local(&Record::new(desktop.display)?)
+}
+
+/// Makes a link to a desktop that lets one person in, once. Uses the only desktop if
+/// `which` is not given.
+pub fn link(which: Option<&Which>) -> Result<Link, String> {
+    let desktop = find(which)?;
+    let network = desktop.network.as_ref().ok_or_else(|| {
+        let title = desktop.title();
+        format!("Desktop {title} was started with --local, so links can't reach it")
+    })?;
+    let computer = rustix::system::uname();
+    Ok(Link {
+        computer: computer.nodename().to_string_lossy().into_owned(),
+        port: network.port,
+        secret: Keys::new(Record::new(desktop.display)?).new_link()?,
+        fingerprint: network.fingerprint,
+    })
 }
 
 /// Ends a desktop, or the only one if `which` is not given.

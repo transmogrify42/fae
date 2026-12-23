@@ -624,7 +624,15 @@ All phases are in the first release. Each ends only when its tests pass.
 - Build: `fae start`, `fae list`, `fae stop` and `fae connect`, protocol,
   shared interfaces, Cedar schema, TLS, session password, desktop client, keyboard and mouse, reconnecting. No root and no service.
 - Done: `fae start`, `fae list` and `fae stop`, on the GPU and on the CPU, with the
-  Xfce setting for NVIDIA. Next is the connection.
+  Xfce setting for NVIDIA.
+- Done: `fae connect` with a window, keyboard and mouse, on the same computer, over SSH and
+  over QUIC with a link that works once. The CPU encoder and `scripts/benchmark.sh`.
+  After an outage the client comes back by itself, as long as its window stays open.
+- Build next: keep the token for coming back in the system's keychain; resize the desktop
+  with the window; HTTPS for networks that block UDP; a password. `fae host:32` gets a
+  link over SSH and then uses QUIC, if the network allows it.
+- Test: a key that is held when the network fails must not repeat until the desktop
+  notices, which takes up to 15 seconds now.
 - Build: GNOME opens without asking for an administrator's password for a "color managed
   device".
 - Build: SSH as a third way to connect, next to QUIC and HTTPS. `fae connect

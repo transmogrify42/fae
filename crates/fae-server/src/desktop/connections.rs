@@ -1,23 +1,37 @@
 //! Talks to the people who connect to a desktop.
 
+use super::keys::Keys;
+use super::network::{self, Certificate};
 use super::records::Record;
 use super::viewers::Viewers;
 use super::{Desktop, compositor::Input};
 use calloop::channel::Sender;
-use fae_protocol::{ToClient, ToServer, VERSION, receive, send};
+use fae_protocol::link::Secret;
+use fae_protocol::{ToClient, ToServer, VERSION, receive, receive_first, send};
+use quinn::{Endpoint, Incoming};
 use std::collections::HashSet;
 use std::io;
+use std::net::UdpSocket;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixListener;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 use tokio::time::timeout;
 
 /// How long someone has to say hello after connecting.
 const PATIENCE: Duration = Duration::from_secs(10);
+
+/// How many people can be connecting at the same time over the network. This keeps
+/// strangers from using up memory. Those who were let in don't count.
+const STRANGERS: usize = 32;
+
+/// How long someone gets to receive the last messages when the desktop ends.
+const FAREWELL: Duration = Duration::from_secs(1);
 
 /// What a connection needs to know about the desktop.
 #[derive(Clone)]
@@ -26,52 +40,146 @@ struct Shared {
     size: super::Size,
     viewers: Viewers,
     input: Sender<Input>,
+    /// None if they come through the desktop's folder, which only its owner can open. That
+    /// is proof enough.
+    keys: Option<Arc<Keys>>,
 }
 
-/// Lets this person's own programs connect, through a socket in the desktop's folder. Only
-/// they can open that folder, so the connection needs no other proof of who it is.
-pub fn accept_local(
-    record: &Record,
-    desktop: &Desktop,
-    viewers: Viewers,
-    input: Sender<Input>,
-) -> Result<(), String> {
-    let problem = |reason: io::Error| format!("Can't accept connections: {reason}");
-    let shared = Shared {
-        title: desktop.title().into(),
-        size: desktop.size,
-        viewers,
-        input,
-    };
-    let _ = std::fs::remove_file(record.folder.join("socket"));
-    let short = ShortPath::new(record)?;
-    let listener = std::os::unix::net::UnixListener::bind(short.path()).map_err(problem)?;
-    listener.set_nonblocking(true).map_err(problem)?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(problem)?;
-    std::thread::Builder::new()
-        .name("connections".into())
-        .spawn(move || {
-            runtime.block_on(async {
-                let listener = UnixListener::from_std(listener).expect("the runtime is running");
-                loop {
-                    match listener.accept().await {
-                        Ok((stream, _)) => {
-                            let (from, to) = stream.into_split();
-                            tokio::spawn(talk(from, to, shared.clone()));
-                        }
-                        Err(reason) => {
-                            eprintln!("Can't accept a connection: {reason}");
-                            tokio::time::sleep(Duration::from_secs(1)).await;
-                        }
+/// Everything through which people can connect.
+pub struct Connections {
+    /// Both are None only while this ends.
+    end: Option<oneshot::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Connections {
+    /// Accepts this person's own programs, through a socket in the desktop's folder, and
+    /// anyone with a link through `network`.
+    pub fn start(
+        record: &Record,
+        desktop: &Desktop,
+        network: Option<(UdpSocket, Certificate)>,
+        viewers: Viewers,
+        input: Sender<Input>,
+    ) -> Result<Self, String> {
+        let problem = |reason: io::Error| format!("Can't accept connections: {reason}");
+        let shared = Shared {
+            title: desktop.title().into(),
+            size: desktop.size,
+            viewers,
+            input,
+            keys: None,
+        };
+        let keys = Keys::new(record.clone());
+        keys.forget_all()?;
+        let strangers = Shared {
+            keys: Some(Arc::new(keys)),
+            ..shared.clone()
+        };
+        let _ = std::fs::remove_file(record.folder.join("socket"));
+        let short = ShortPath::new(record)?;
+        let listener = std::os::unix::net::UnixListener::bind(short.path()).map_err(problem)?;
+        listener.set_nonblocking(true).map_err(problem)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(problem)?;
+        let endpoint = {
+            let _running = runtime.enter();
+            network
+                .map(|(port, certificate)| network::listen(port, certificate))
+                .transpose()
+                .map_err(|reason| format!("Can't accept connections: {reason}"))?
+        };
+        let (end, ending) = oneshot::channel();
+        let thread = std::thread::Builder::new()
+            .name("connections".into())
+            .spawn(move || {
+                runtime.block_on(async {
+                    let listener =
+                        UnixListener::from_std(listener).expect("the runtime is running");
+                    tokio::spawn(accept_local(listener, shared));
+                    if let Some(endpoint) = &endpoint {
+                        tokio::spawn(accept_remote(endpoint.clone(), strangers));
                     }
-                }
-            });
+                    let _ = ending.await;
+                    if let Some(endpoint) = &endpoint {
+                        let _ = timeout(FAREWELL, endpoint.wait_idle()).await;
+                    }
+                });
+            })
+            .map_err(problem)?;
+        Ok(Self {
+            end: Some(end),
+            thread: Some(thread),
         })
-        .map_err(problem)?;
-    Ok(())
+    }
+}
+
+/// Waits a moment for the last messages to arrive.
+impl Drop for Connections {
+    fn drop(&mut self) {
+        drop(self.end.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+async fn accept_local(listener: UnixListener, shared: Shared) {
+    loop {
+        match listener.accept().await {
+            Ok((stream, _)) => {
+                let (mut from, mut to) = stream.into_split();
+                let shared = shared.clone();
+                tokio::spawn(async move {
+                    if greet(&mut from, &mut to, &shared).await.is_some() {
+                        talk(&mut from, &mut to, &shared).await;
+                    }
+                });
+            }
+            Err(reason) => {
+                eprintln!("Can't accept a connection: {reason}");
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        }
+    }
+}
+
+async fn accept_remote(endpoint: Endpoint, shared: Shared) {
+    let strangers = Arc::new(Semaphore::new(STRANGERS));
+    while let Some(incoming) = endpoint.accept().await {
+        match Arc::clone(&strangers).try_acquire_owned() {
+            Ok(place) => {
+                tokio::spawn(serve_remote(incoming, shared.clone(), place));
+            }
+            Err(_) => incoming.refuse(),
+        }
+    }
+}
+
+async fn serve_remote(incoming: Incoming, shared: Shared, place: OwnedSemaphorePermit) {
+    let connect = async {
+        let connection = incoming.await.ok()?;
+        let (to, from) = connection.accept_bi().await.ok()?;
+        Some((connection, from, to))
+    };
+    let Ok(Some((connection, mut from, mut to))) = timeout(PATIENCE, connect).await else {
+        return;
+    };
+    let admitted = greet(&mut from, &mut to, &shared).await;
+    drop(place);
+    if let Some(admitted) = admitted {
+        talk(&mut from, &mut to, &shared).await;
+        if let (Some(keys), Some(token)) = (&shared.keys, admitted.token) {
+            keys.renew(&token);
+        }
+    }
+    // Closing it at once would lose what is still on the way.
+    if to.finish().is_ok() {
+        let _ = timeout(FAREWELL, to.stopped()).await;
+    }
+    connection.close(0_u32.into(), &[]);
 }
 
 /// Connects to one of this person's desktops on this computer.
@@ -98,17 +206,23 @@ impl ShortPath {
     }
 }
 
+/// Someone who may use the desktop.
+struct Admitted {
+    /// What they can come back with, if they need anything for that.
+    token: Option<Secret>,
+}
+
 /// Serves one connection until it ends.
-async fn talk(mut from: impl AsyncRead + Unpin, mut to: impl AsyncWrite + Unpin, shared: Shared) {
-    if let Err(reason) = greet(&mut from, &mut to, &shared).await {
-        let _ = send(&mut to, &ToClient::Refused(&reason).to_bytes()).await;
-        return;
-    }
+async fn talk(
+    from: &mut (impl AsyncRead + Unpin),
+    to: &mut (impl AsyncWrite + Unpin),
+    shared: &Shared,
+) {
     let (joined, mut messages) = shared.viewers.join();
     let sending = async {
         // It ends when the viewer is removed from the list.
         while let Some(message) = messages.recv().await {
-            if send(&mut to, &message).await.is_err() {
+            if send(to, &message).await.is_err() {
                 break;
             }
         }
@@ -116,7 +230,7 @@ async fn talk(mut from: impl AsyncRead + Unpin, mut to: impl AsyncWrite + Unpin,
     let mut held = Held::new(shared.input.clone());
     tokio::select! {
         () = sending => {}
-        result = listen(&mut from, &shared.viewers, joined.id, &mut held) => {
+        result = listen(from, &shared.viewers, joined.id, &mut held) => {
             if let Err(reason) = result {
                 eprintln!("A connection ended: {reason}");
             }
@@ -124,35 +238,56 @@ async fn talk(mut from: impl AsyncRead + Unpin, mut to: impl AsyncWrite + Unpin,
     }
 }
 
-/// Checks that the other side is a Fae client that this version can talk to.
+/// Lets the other side in, or tells it why not.
 async fn greet(
     from: &mut (impl AsyncRead + Unpin),
     to: &mut (impl AsyncWrite + Unpin),
     shared: &Shared,
-) -> Result<(), String> {
-    let first = timeout(PATIENCE, receive(from)).await;
+) -> Option<Admitted> {
+    match timeout(PATIENCE, admit(from, shared)).await {
+        Ok(Ok(admitted)) => {
+            let welcome = ToClient::Welcome {
+                version: VERSION,
+                title: &shared.title,
+                width: shared.size.width,
+                height: shared.size.height,
+                token: admitted.token.as_ref().map_or(&[], |token| &token[..]),
+            };
+            send(to, &welcome.to_bytes()).await.ok()?;
+            Some(admitted)
+        }
+        Ok(Err(reason)) => {
+            let _ = send(to, &ToClient::Refused(&reason).to_bytes()).await;
+            None
+        }
+        Err(_) => None,
+    }
+}
+
+/// Checks that the other side is a Fae client that this version can talk to, and may
+/// connect.
+async fn admit(from: &mut (impl AsyncRead + Unpin), shared: &Shared) -> Result<Admitted, String> {
+    let first = receive_first(from).await;
     let first = first
-        .map_err(|_| "Nothing was sent in time")?
         .map_err(|reason| reason.to_string())?
         .ok_or("Nothing was sent")?;
-    match first.to_server() {
-        Ok(Some(ToServer::Hello { version, .. })) if version == VERSION => {}
-        Ok(Some(ToServer::Hello { version, .. })) => {
-            return Err(format!(
-                "This desktop speaks version {VERSION} of Fae's protocol and the client \
-                 version {version}. Install the same version of Fae on both"
-            ));
-        }
-        _ => return Err("The client did not say hello".into()),
-    }
-    let welcome = ToClient::Welcome {
-        version: VERSION,
-        title: &shared.title,
-        width: shared.size.width,
-        height: shared.size.height,
+    let Ok(Some(ToServer::Hello { version, secret })) = first.to_server() else {
+        return Err("The client did not say hello".into());
     };
-    let sent = send(to, &welcome.to_bytes()).await;
-    sent.map_err(|reason| reason.to_string())
+    if version != VERSION {
+        return Err(format!(
+            "This desktop speaks version {VERSION} of Fae's protocol and the client \
+             version {version}. Install the same version of Fae on both"
+        ));
+    }
+    let Some(keys) = &shared.keys else {
+        return Ok(Admitted { token: None });
+    };
+    let token = keys.admit(secret).ok_or(
+        "This link has been used already or is too old. `fae link` on that computer makes \
+         a new one",
+    )?;
+    Ok(Admitted { token: Some(token) })
 }
 
 async fn listen(

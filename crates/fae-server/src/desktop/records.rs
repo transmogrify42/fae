@@ -11,6 +11,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
 /// A folder for one desktop, or for a name in use.
+#[derive(Clone)]
 pub struct Record {
     pub folder: PathBuf,
 }

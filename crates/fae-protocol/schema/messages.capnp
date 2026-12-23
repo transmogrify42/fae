@@ -32,7 +32,7 @@ struct ToClient {
 
 struct Hello {
   version @0 :UInt16;
-  secret @1 :Data;             # From a link. Empty where the connection proves who it is.
+  secret @1 :Data;             # From a link, or a token. Empty where the connection proves who it is.
 }
 
 struct Welcome {
@@ -40,6 +40,7 @@ struct Welcome {
   title @1 :Text;
   width @2 :UInt16;
   height @3 :UInt16;
+  token @4 :Data;              # The secret for coming back, if the client needs one.
 }
 
 struct Key {

@@ -1,4 +1,4 @@
-//! `fae start`, `fae list`, `fae stop` and `fae relay`.
+//! `fae start`, `fae link`, `fae list`, `fae stop` and `fae relay`.
 
 use clap::Subcommand;
 use fae_server::desktop::{self, Desktop, Drawing, Name, Options, Size, Which};
@@ -7,6 +7,7 @@ use std::fmt::Write;
 use std::fs::File;
 use std::io::{self, Read};
 use std::net::Shutdown;
+use std::num::NonZeroU16;
 use std::os::fd::AsFd;
 use std::path::PathBuf;
 
@@ -30,12 +31,24 @@ pub enum Command {
         /// the CPU if there is none]
         #[arg(long, value_name = "DEVICE")]
         gpu: Option<PathBuf>,
+        /// The UDP port for connections with a link [default: 8000 plus the display number]
+        #[arg(long, conflicts_with = "local")]
+        port: Option<NonZeroU16>,
+        /// Open no port. Then only this computer and SSH can reach it
+        #[arg(long)]
+        local: bool,
         /// Save a picture of the desktop when it ends
         #[arg(long, value_name = "FILE", hide = true)]
         screenshot: Option<PathBuf>,
         /// What to run [default: a desktop that is installed here]
         #[arg(last = true)]
         command: Vec<OsString>,
+    },
+    /// Make a link to a desktop, for connecting without SSH. It lets one person in, once,
+    /// within a day
+    Link {
+        /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
+        desktop: Option<Which>,
     },
     /// List your desktops on this computer
     List,
@@ -74,6 +87,8 @@ impl Command {
                 name,
                 size,
                 gpu,
+                port,
+                local,
                 screenshot,
                 command,
             } => {
@@ -90,10 +105,14 @@ impl Command {
                     name,
                     size,
                     gpu,
+                    port: (!local).then_some(port.map_or(0, NonZeroU16::get)),
                     command,
                     screenshot,
                 };
-                desktop::start(&options, fae).map(|desktop| started(&desktop))
+                desktop::start(&options, fae).and_then(|desktop| started(&desktop))
+            }
+            Self::Link { desktop } => {
+                desktop::link(desktop.as_ref()).map(|link| format!("{link}\n"))
             }
             Self::List => desktop::list().map(|desktops| table(&desktops)),
             Self::Stop { desktop } => desktop::stop(desktop.as_ref())
@@ -144,7 +163,7 @@ fn pass_on(from: &mut impl Read, to: &mut impl io::Write) -> io::Result<()> {
     }
 }
 
-fn started(desktop: &Desktop) -> String {
+fn started(desktop: &Desktop) -> Result<String, String> {
     let Desktop {
         display,
         program,
@@ -153,6 +172,15 @@ fn started(desktop: &Desktop) -> String {
     } = desktop;
     let (title, stop) = (desktop.title(), desktop.name.as_ref());
     let stop = stop.map_or_else(|| display.to_string(), ToString::to_string);
+    let link = if desktop.network.is_some() {
+        let link = desktop::link(Some(&Which::Display(*display)))?;
+        format!(
+            "From another computer, connect over SSH, or with this link, which works once:\n\n  \
+             fae connect '{link}'\n\n"
+        )
+    } else {
+        String::new()
+    };
     let drawing = match desktop.drawing {
         Drawing::OnGpu => format!("It draws on the GPU: {renderer}"),
         Drawing::OnCpu => {
@@ -164,10 +192,10 @@ fn started(desktop: &Desktop) -> String {
              needs nvidia-drm.modeset=1 for this, and a restart"
         ),
     };
-    format!(
+    Ok(format!(
         "Started desktop {title}, running {program}\n{drawing}\n\
-         See it with `fae connect {stop}`. End it with `fae stop {stop}`\n"
-    )
+         See it with `fae connect {stop}`. End it with `fae stop {stop}`\n{link}"
+    ))
 }
 
 fn table(desktops: &[Desktop]) -> String {

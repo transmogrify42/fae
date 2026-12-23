@@ -10,6 +10,9 @@ repository.workspace = true
 fae-protocol.workspace = true
 openh264 = "0.9"
 pollster = "0.4"
+quinn.workspace = true
+aws-lc-rs.workspace = true
+rustls.workspace = true
 tokio = { workspace = true, features = ["net", "process", "macros", "rt-multi-thread", "sync"] }
 wgpu = "31"
 winit = "0.30"

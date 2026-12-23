@@ -15,6 +15,10 @@ fae-protocol.workspace = true
 fae-x264.workspace = true
 libloading.workspace = true
 png.workspace = true
+quinn.workspace = true
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+aws-lc-rs.workspace = true
+rustls.workspace = true
 rustix.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true

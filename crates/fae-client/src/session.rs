@@ -4,12 +4,16 @@ use fae_protocol::{Cursor, Picture, ToClient, ToServer, VERSION, receive, send};
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
 use std::io;
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::Mutex;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 /// What happens in a session.
 #[derive(Debug)]
 pub enum Event {
+    /// This also happens every time that the session comes back.
     Connected {
         title: String,
         width: u16,
@@ -17,6 +21,8 @@ pub enum Event {
     },
     Frame(Frame),
     Cursor(CursorImage),
+    /// The connection is lost, and the session is trying to come back.
+    Lost,
     /// The session is over, and why. Nothing follows this.
     Ended(String),
 }
@@ -52,19 +58,29 @@ impl Remote {
     }
 }
 
-/// Starts a session on its own threads. `open` makes the connection, and `on_event` is
-/// called for everything that happens.
+/// Starts a session on its own threads. `open` makes a connection, and `on_event` is
+/// called for everything that happens. `secret` is empty if the connection already proves
+/// who the person is.
+///
+/// If the server gave out a token, the session comes back by itself after the connection
+/// is lost, and tries that until it works.
 pub fn start<From, To>(
-    open: impl Future<Output = Result<(From, To), String>> + Send + 'static,
+    mut open: impl AsyncFnMut() -> Result<(From, To), String> + Send + 'static,
+    secret: Vec<u8>,
     mut on_event: impl FnMut(Event) + Send + 'static,
 ) -> io::Result<Remote>
 where
-    From: AsyncRead + Unpin + Send + 'static,
+    From: AsyncRead + Unpin + 'static,
     To: AsyncWrite + Unpin + Send + 'static,
 {
     let (messages, to_send) = unbounded_channel();
     let remote = Remote(messages);
-    let confirm = remote.clone();
+    let mut session = Session {
+        remote: remote.clone(),
+        to_send: Arc::new(Mutex::new(to_send)),
+        secret,
+        can_come_back: false,
+    };
     // The session decodes on its own thread. Sending happens on another, so that input
     // doesn't wait for a picture to be decoded.
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -74,77 +90,143 @@ where
     std::thread::Builder::new()
         .name("session".into())
         .spawn(move || {
-            let reason = runtime.block_on(async {
-                let (from, to) = match open.await {
-                    Ok(connection) => connection,
-                    Err(reason) => return reason,
-                };
-                tokio::spawn(send_all(to, to_send));
-                receive_all(from, &confirm, &mut on_event).await
-            });
+            let reason = runtime.block_on(session.run(&mut open, &mut on_event));
             on_event(Event::Ended(reason));
         })?;
     Ok(remote)
 }
 
-async fn send_all(mut to: impl AsyncWrite + Unpin, mut messages: UnboundedReceiver<Vec<u8>>) {
-    while let Some(message) = messages.recv().await {
-        if send(&mut to, &message).await.is_err() {
-            // The receiving side sees that too, and knows why.
-            return;
-        }
-    }
+struct Session {
+    remote: Remote,
+    to_send: Arc<Mutex<UnboundedReceiver<Vec<u8>>>>,
+    secret: Vec<u8>,
+    can_come_back: bool,
 }
 
-/// Returns why the session ended.
-async fn receive_all(
-    mut from: impl AsyncRead + Unpin,
-    remote: &Remote,
-    on_event: &mut impl FnMut(Event),
-) -> String {
-    remote.send(ToServer::Hello {
-        version: VERSION,
-        secret: &[],
-    });
-    let mut decoder = match Decoder::new() {
-        Ok(decoder) => decoder,
-        Err(reason) => return format!("Can't decode video: {reason}"),
-    };
-    loop {
-        let message = match receive(&mut from).await {
-            Ok(Some(message)) => message,
-            Ok(None) => return "The connection was closed".into(),
-            Err(reason) => return format!("The connection was lost: {reason}"),
-        };
-        match message.to_client() {
-            Ok(Some(ToClient::Welcome {
-                title,
-                width,
-                height,
-                ..
-            })) => on_event(Event::Connected {
-                title: title.to_owned(),
-                width,
-                height,
-            }),
-            Ok(Some(ToClient::Picture(picture))) => {
-                match decode(&mut decoder, &picture) {
-                    Ok(Some(frame)) => on_event(Event::Frame(frame)),
-                    Ok(None) => {}
-                    Err(_) => remote.send(ToServer::StartOver),
+/// Why a connection ended.
+enum End {
+    /// The server ended it.
+    Final(String),
+    /// The connection failed. Another one may work.
+    Lost(String),
+}
+
+/// How long to wait between two attempts to come back.
+const PAUSE: Duration = Duration::from_secs(1);
+
+impl Session {
+    /// Returns why it ended.
+    async fn run<From, To>(
+        &mut self,
+        open: &mut impl AsyncFnMut() -> Result<(From, To), String>,
+        on_event: &mut impl FnMut(Event),
+    ) -> String
+    where
+        From: AsyncRead + Unpin,
+        To: AsyncWrite + Unpin + Send + 'static,
+    {
+        loop {
+            let end = match open().await {
+                Ok((from, to)) => self.use_connection(from, to, on_event).await,
+                Err(reason) => End::Lost(reason),
+            };
+            match end {
+                End::Lost(_) if self.can_come_back => {
+                    on_event(Event::Lost);
+                    tokio::time::sleep(PAUSE).await;
                 }
-                // Only now, so that the server doesn't send more than this can decode.
-                remote.send(ToServer::Received {
-                    picture: picture.number,
-                });
+                End::Final(reason) | End::Lost(reason) => return reason,
             }
-            Ok(Some(ToClient::Cursor(cursor))) => on_event(Event::Cursor(read_cursor(&cursor))),
-            Ok(Some(ToClient::Refused(reason) | ToClient::Ended(reason))) => {
-                return reason.to_owned();
+        }
+    }
+
+    async fn use_connection(
+        &mut self,
+        from: impl AsyncRead + Unpin,
+        mut to: impl AsyncWrite + Unpin + Send + 'static,
+        on_event: &mut impl FnMut(Event),
+    ) -> End {
+        let hello = ToServer::Hello {
+            version: VERSION,
+            secret: &self.secret,
+        };
+        if let Err(reason) = send(&mut to, &hello.to_bytes()).await {
+            return End::Lost(format!("The connection was lost: {reason}"));
+        }
+        let to_send = Arc::clone(&self.to_send);
+        let sending = tokio::spawn(async move {
+            let mut messages = to_send.lock().await;
+            // What the person did while there was no connection is out of date.
+            while messages.try_recv().is_ok() {}
+            while let Some(message) = messages.recv().await {
+                if send(&mut to, &message).await.is_err() {
+                    // The receiving side sees that too, and knows why.
+                    return;
+                }
             }
-            // A newer server may send things that this version doesn't know.
-            Ok(None) => {}
-            Err(reason) => return format!("The server sent something damaged: {reason}"),
+        });
+        let end = self.receive_all(from, on_event).await;
+        sending.abort();
+        let _ = sending.await;
+        end
+    }
+
+    async fn receive_all(
+        &mut self,
+        mut from: impl AsyncRead + Unpin,
+        on_event: &mut impl FnMut(Event),
+    ) -> End {
+        let mut decoder = match Decoder::new() {
+            Ok(decoder) => decoder,
+            Err(reason) => return End::Final(format!("Can't decode video: {reason}")),
+        };
+        loop {
+            let message = match receive(&mut from).await {
+                Ok(Some(message)) => message,
+                Ok(None) => return End::Lost("The connection was closed".into()),
+                Err(reason) => return End::Lost(format!("The connection was lost: {reason}")),
+            };
+            match message.to_client() {
+                Ok(Some(ToClient::Welcome {
+                    title,
+                    width,
+                    height,
+                    token,
+                    ..
+                })) => {
+                    if !token.is_empty() {
+                        self.secret = token.to_vec();
+                        self.can_come_back = true;
+                    }
+                    on_event(Event::Connected {
+                        title: title.to_owned(),
+                        width,
+                        height,
+                    });
+                }
+                Ok(Some(ToClient::Picture(picture))) => {
+                    match decode(&mut decoder, &picture) {
+                        Ok(Some(frame)) => on_event(Event::Frame(frame)),
+                        Ok(None) => {}
+                        Err(_) => self.remote.send(ToServer::StartOver),
+                    }
+                    // Only now, so that the server doesn't send more than this can decode.
+                    self.remote.send(ToServer::Received {
+                        picture: picture.number,
+                    });
+                }
+                Ok(Some(ToClient::Cursor(cursor))) => {
+                    on_event(Event::Cursor(read_cursor(&cursor)));
+                }
+                Ok(Some(ToClient::Refused(reason) | ToClient::Ended(reason))) => {
+                    return End::Final(reason.to_owned());
+                }
+                // A newer server may send things that this version doesn't know.
+                Ok(None) => {}
+                Err(reason) => {
+                    return End::Final(format!("The server sent something damaged: {reason}"));
+                }
+            }
         }
     }
 }

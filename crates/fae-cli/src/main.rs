@@ -35,7 +35,8 @@ enum Command {
     /// Show a desktop in a window
     Connect {
         /// Its name or number, such as work or 32. For one on another computer, put what
-        /// you would give to ssh in front, such as server:32 [default: your only desktop]
+        /// you would give to ssh in front, such as server:32. A link from `fae link` works
+        /// too [default: your only desktop]
         desktop: Option<Address>,
     },
     #[cfg(target_os = "linux")]
@@ -73,13 +74,17 @@ fn arguments(given: impl Iterator<Item = OsString>) -> Vec<OsString> {
 }
 
 fn connect(address: Option<Address>) -> Result<(), String> {
-    let (computer, desktop) = address.map_or((None, None), |to| (to.computer, to.desktop));
-    match computer {
-        Some(computer) => fae_client::show_over_ssh(&computer, desktop.as_ref()),
+    match address.unwrap_or(Address::Here(None)) {
+        Address::Link(link) => fae_client::show_link(link),
+        Address::OverSsh { computer, desktop } => {
+            fae_client::show_over_ssh(&computer, desktop.as_ref())
+        }
         #[cfg(target_os = "linux")]
-        None => fae_client::show(fae_server::desktop::connect(desktop.as_ref())?),
+        Address::Here(desktop) => fae_client::show(fae_server::desktop::connect(desktop.as_ref())?),
         #[cfg(not(target_os = "linux"))]
-        None => Err("Desktops run on Linux. Say on which computer, such as server:32".into()),
+        Address::Here(_) => {
+            Err("Desktops run on Linux. Say on which computer, such as server:32".into())
+        }
     }
 }
 
@@ -115,6 +120,7 @@ mod tests {
         let read = |text: &str| arguments(text.split(' ').map(OsString::from)).join(" ".as_ref());
         assert_eq!(read("fae server:32"), "fae connect server:32");
         assert_eq!(read("fae :32"), "fae connect :32");
+        assert_eq!(read("fae fae://a:1/#x"), "fae connect fae://a:1/#x");
         assert_eq!(read("fae start :32"), "fae start :32");
         assert_eq!(read("fae --x=a:b"), "fae --x=a:b");
     }

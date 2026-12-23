@@ -17,17 +17,18 @@ use winit::window::{CustomCursor, Window, WindowId};
 /// Shows the desktop that `open` connects to, until the person closes the window or the
 /// session ends. Must be called on the program's main thread.
 pub fn show<From, To>(
-    open: impl Future<Output = Result<(From, To), String>> + Send + 'static,
+    open: impl AsyncFnMut() -> Result<(From, To), String> + Send + 'static,
+    secret: Vec<u8>,
 ) -> Result<(), String>
 where
-    From: AsyncRead + Unpin + Send + 'static,
+    From: AsyncRead + Unpin + 'static,
     To: AsyncWrite + Unpin + Send + 'static,
 {
     let events = EventLoop::with_user_event()
         .build()
         .map_err(|reason| format!("Can't open a window: {reason}"))?;
     let proxy = events.create_proxy();
-    let remote = session::start(open, move |event| {
+    let remote = session::start(open, secret, move |event| {
         // This only fails after the window has closed.
         let _ = proxy.send_event(event);
     })
@@ -35,6 +36,7 @@ where
     let mut app = App {
         remote,
         shown: None,
+        title: String::new(),
         desktop: (0, 0),
         keys: HashSet::new(),
         scrolled: (0.0, 0.0),
@@ -49,6 +51,7 @@ struct App {
     remote: Remote,
     /// The window opens once there is a desktop to show.
     shown: Option<Shown>,
+    title: String,
     /// The desktop's size in pixels.
     desktop: (u16, u16),
     /// The keys that the desktop thinks are down.
@@ -64,7 +67,7 @@ struct Shown {
 }
 
 impl App {
-    fn open(&mut self, events: &ActiveEventLoop, title: &str) -> Result<(), String> {
+    fn open(&mut self, events: &ActiveEventLoop) -> Result<(), String> {
         let (width, height) = (f64::from(self.desktop.0), f64::from(self.desktop.1));
         let monitor = events
             .primary_monitor()
@@ -79,7 +82,7 @@ impl App {
             }
         }
         let options = Window::default_attributes()
-            .with_title(format!("{title} - Fae"))
+            .with_title(self.title.clone())
             .with_inner_size(size)
             .with_min_inner_size(LogicalSize::new(320, 180));
         let window = events
@@ -179,9 +182,20 @@ impl ApplicationHandler<Event> for App {
                 width,
                 height,
             } => {
+                self.title = format!("{title} - Fae");
                 self.desktop = (width, height);
-                if let Err(reason) = self.open(events, &title) {
+                // The desktop let go of them when the last connection ended.
+                self.keys.clear();
+                if let Some(shown) = &self.shown {
+                    shown.window.set_title(&self.title);
+                } else if let Err(reason) = self.open(events) {
                     self.finish(events, Err(reason));
+                }
+            }
+            Event::Lost => {
+                if let Some(shown) = &self.shown {
+                    let title = format!("Reconnecting - {}", self.title);
+                    shown.window.set_title(&title);
                 }
             }
             Event::Frame(frame) => {

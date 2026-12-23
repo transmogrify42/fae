@@ -1,10 +1,12 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
 //! `wait MS`, `move X Y`, `click`, `key CODE`, `delay CODE TIMES`, `save FILE`. Prints what it measured.
 //!
-//! viewer SOCKET < commands
+//! viewer SOCKET-OR-LINK < commands
 
+use fae_client::network;
 use fae_client::session::{self, Event, Frame};
 use fae_protocol::ToServer;
+use fae_protocol::link::Link;
 use std::io::BufRead;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -37,6 +39,7 @@ impl Seen {
                     self.cursors += 1;
                     println!("cursor {}x{}", cursor.width, cursor.height);
                 }
+                Event::Lost => println!("lost"),
                 Event::Ended(reason) => {
                     println!("ended: {reason}");
                     std::process::exit(0);
@@ -47,17 +50,26 @@ impl Seen {
 }
 
 fn main() {
-    let path = std::env::args().nth(1).expect("the desktop's socket");
+    let place = std::env::args()
+        .nth(1)
+        .expect("the desktop's socket or a link");
     let (send, events) = channel();
-    let open = async move {
-        let stream = tokio::net::UnixStream::connect(path).await;
-        stream
-            .map(tokio::net::UnixStream::into_split)
-            .map_err(|reason| reason.to_string())
-    };
-    let remote = session::start(open, move |event| {
+    let on_event = move |event| {
         let _ = send.send((Instant::now(), event));
-    })
+    };
+    let remote = if let Ok(link) = place.parse::<Link>() {
+        let secret = link.secret.to_vec();
+        let open = async move || network::connect(&link).await;
+        session::start(open, secret, on_event)
+    } else {
+        let open = async move || {
+            let stream = tokio::net::UnixStream::connect(&place).await;
+            stream
+                .map(tokio::net::UnixStream::into_split)
+                .map_err(|reason| reason.to_string())
+        };
+        session::start(open, Vec::new(), on_event)
+    }
     .unwrap();
     let mut seen = Seen {
         events,

@@ -1,14 +1,15 @@
 //! The desktop's own process.
 
 use super::compositor::{ClientState, Compositor, FRAMES_PER_SECOND};
-use super::connections::accept_local;
+use super::connections::Connections;
 use super::encoding::Encoding;
 use super::gpu::Gpu;
+use super::network::{self, Certificate};
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
 use super::sessions::Session;
 use super::viewers::Viewers;
-use super::{Desktop, Drawing, Options};
+use super::{Desktop, Drawing, Network, Options};
 use calloop::channel::Event;
 use calloop::generic::Generic;
 use calloop::{EventLoop, Interest, Mode, PostAction};
@@ -17,7 +18,8 @@ use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use smithay::reexports::wayland_server::{Display, DisplayHandle};
 use std::error::Error;
 use std::ffi::OsString;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::net::UdpSocket;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -76,11 +78,14 @@ fn prepare() -> Result<(Running, Desktop, Option<PathBuf>)> {
         claims.push(claim.ok_or_else(|| format!("You already have a desktop called {name}"))?);
     }
     let (display, record, claim) = choose_display(options.display)?;
+    // Before anything runs, so that a port that is taken is no surprise later.
+    let network = options.port.map(|port| open_network(port, display));
+    let network = network.transpose()?;
     claims.push(claim);
     let log = record.folder.join("log");
     rustix::stdio::dup2_stderr(record.create("log")?)?;
 
-    let (mut running, mut desktop) = Running::start(&options, display, &record, claims)
+    let (mut running, mut desktop) = Running::start(&options, display, &record, claims, network)
         .map_err(|reason| format!("{reason}. The log is {}", log.display()))?;
     // A desktop that can't run usually ends at once. Better to say so than to leave the
     // person looking for it.
@@ -134,8 +139,34 @@ fn choose_display(wanted: Option<u32>) -> Result<(u32, Record, Claim)> {
     Err("Every display number up to 999 is taken".into())
 }
 
+fn open_network(port: u16, display: u32) -> Result<(UdpSocket, Certificate)> {
+    let port = match port {
+        0 => u16::try_from(8000 + display).map_err(|_| {
+            format!("Display :{display} has no port of its own. Choose one with --port")
+        })?,
+        port => port,
+    };
+    let socket = network::open_port(port).map_err(|reason| match reason.kind() {
+        ErrorKind::AddrInUse => format!(
+            "Another program uses UDP port {port}. Choose another port with --port, or use \
+             --local for no port"
+        ),
+        _ => format!("Can't use UDP port {port}: {reason}"),
+    })?;
+    Ok((socket, Certificate::new()?))
+}
+
+fn describe((socket, certificate): &(UdpSocket, Certificate)) -> Result<Network> {
+    Ok(Network {
+        port: socket.local_addr()?.port(),
+        fingerprint: certificate.fingerprint(),
+    })
+}
+
 /// A desktop and everything that belongs to it. The fields stop in this order.
 struct Running {
+    /// None once it has ended.
+    connections: Option<Connections>,
     desktop: Program,
     xwayland: Program,
     _key: Key,
@@ -153,6 +184,7 @@ impl Running {
         display: u32,
         record: &Record,
         claims: Vec<Claim>,
+        network: Option<(UdpSocket, Certificate)>,
     ) -> Result<(Self, Desktop)> {
         let events: EventLoop<Compositor> = EventLoop::try_new()?;
         // Blocking these instead would also block them in the person's programs.
@@ -217,7 +249,19 @@ impl Running {
             update(&mut events, &mut compositor, &mut clients)?;
         }
         let desktop = Program::start(&mut command)?;
+        let description = Desktop {
+            display,
+            name: options.name.clone(),
+            program,
+            size: options.size,
+            renderer,
+            drawing: Drawing::OnCpu,
+            network: network.as_ref().map(describe).transpose()?,
+            pid: rustix::process::getpid().as_raw_nonzero().get(),
+        };
+        let connections = Connections::start(record, &description, network, viewers, input)?;
         let running = Self {
+            connections: Some(connections),
             desktop,
             xwayland,
             _key: key,
@@ -227,16 +271,6 @@ impl Running {
             stopping,
             _claims: claims,
         };
-        let description = Desktop {
-            display,
-            name: options.name.clone(),
-            program,
-            size: options.size,
-            renderer,
-            drawing: Drawing::OnCpu,
-            pid: rustix::process::getpid().as_raw_nonzero().get(),
-        };
-        accept_local(record, &description, viewers, input)?;
         Ok((running, description))
     }
 
@@ -260,6 +294,7 @@ impl Running {
         }
         let goodbye = ToClient::Ended("The desktop has ended").to_bytes();
         self.compositor.viewers.end(goodbye.into());
+        drop(self.connections.take());
         eprintln!(
             "Ended, with {} buffers shared on the GPU",
             self.compositor.gpu_buffers
