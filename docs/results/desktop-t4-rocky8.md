@@ -54,3 +54,26 @@ reported, and the GPU's decoder was busy while it played.
   program inside Fae.
 - Xfce's window manager stayed up with `vblank_mode=off` supplied through
   `XDG_CONFIG_DIRS`, with nothing changed in the user's files.
+
+## `fae start`
+
+The same machine, later that day, with no settings made by hand.
+
+- Two Xfce desktops ran at once with Chrome in both. Compositing, rasterization and WebGL
+  were on the GPU, at 54 and 55 fps. The window managers stayed up, for a user who had
+  Xfce settings saved from before. WebGPU and video decoding still need the Chrome setup.
+- GNOME ran from a proper login and drew its desktop, but opened with a box asking for an
+  administrator's password "to create a color managed device". Fae still has to solve
+  this. Started without a proper login, GNOME stayed black.
+- With `nvidia-drm` loaded without `modeset=1`, Fae says that apps draw on the CPU.
+- NVIDIA's driver opened 32 encoding sessions, the most that `fae probe` tries.
+
+Encoding five seconds of FFmpeg's moving test picture at 1080p, on 4 CPUs (Xeon 8259CL,
+2.5 GHz), in frames per second. This includes reading the file, and is not Fae's own
+encoder:
+
+| | 4:2:0 | 4:4:4 |
+| --- | --- | --- |
+| H.264, NVENC, low latency | 289 | 160 |
+| H.265, NVENC, low latency | 279 | 255 |
+| H.264, x264, ultrafast | 198 | 124 |

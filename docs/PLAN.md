@@ -606,6 +606,10 @@ All phases are in the first release. Each ends only when its tests pass.
 
 - Build: `fae start`, `fae list`, `fae stop` and `fae connect`, protocol,
   shared interfaces, Cedar schema, TLS, session password, desktop client, keyboard and mouse, reconnecting. No root and no service.
+- Done: `fae start`, `fae list` and `fae stop`, on the GPU and on the CPU, with the
+  Xfce setting for NVIDIA. Next is the connection.
+- Build: GNOME opens without asking for an administrator's password for a "color managed
+  device".
 - Build: SSH as a third way to connect, next to QUIC and HTTPS. `fae connect
   ssh://host` uses the system's own SSH, so existing keys, settings and jump
   hosts work, and no Fae port needs to be open.

@@ -60,7 +60,8 @@ Your own terminals can open apps in it with `DISPLAY=:32` if `xauth` is installe
 Other users can't open the display. `fae start --help` lists the options.
 
 Without a usable GPU it draws on the CPU, and says so. On NVIDIA, the driver's
-`nvidia-drm` module must be loaded with `modeset=1`.
+`nvidia-drm` module must be loaded with `modeset=1`. GNOME needs you to be logged in
+properly, for example over SSH, and not through `sudo` or `su`.
 
 ## Checking a GPU
 
