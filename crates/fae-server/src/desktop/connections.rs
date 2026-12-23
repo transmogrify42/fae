@@ -1,6 +1,7 @@
 //! Talks to the people who connect to a desktop.
 
 use super::certificates::{Certificates, hash};
+use super::clipboard::Clipboard;
 use super::keys::{Grant, Keys};
 use super::network::{self, Port};
 use super::records::Record;
@@ -25,7 +26,6 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -44,16 +44,13 @@ const LET_GO: Duration = STILL_DOWN.saturating_mul(5);
 /// How long someone gets to receive the last messages when the desktop ends.
 const FAREWELL: Duration = Duration::from_secs(1);
 
-/// The number of whoever typed last. Zero for nobody.
-type Typist = Arc<AtomicU64>;
-
 /// What a connection needs to know about the desktop.
 #[derive(Clone)]
 struct Shared {
     title: Arc<str>,
     viewers: Viewers,
     input: Sender<Input>,
-    typist: Typist,
+    clipboard: Clipboard,
     /// None if they come through the desktop's folder, which only its owner can open. That is
     /// proof enough.
     origin: Option<Origin>,
@@ -113,6 +110,7 @@ impl Connections {
         network: Option<(Port, Arc<Certificates>)>,
         viewers: Viewers,
         input: Sender<Input>,
+        clipboard: Clipboard,
     ) -> Result<Self, String> {
         let problem = |reason: io::Error| format!("Can't accept connections: {reason}");
         let keys = Keys::new(record.clone());
@@ -125,7 +123,7 @@ impl Connections {
             title: desktop.title().into(),
             viewers,
             input,
-            typist: Typist::default(),
+            clipboard,
             origin: None,
             keys: keys.into(),
             door,
@@ -680,6 +678,21 @@ async fn listen(
             ToServer::LayoutInKeymap(number) => held.set_layout(Input::LayoutInKeymap(number)),
             ToServer::Characters(new) => held.set_layout(Input::Characters(new)),
             ToServer::Text(text) => held.pass_on(Input::Text(text.to_owned())),
+            ToServer::OfferText => {
+                if viewers.may_paste(id, 0) {
+                    shared.clipboard.offer(id).await;
+                }
+            }
+            ToServer::Paste(text) => {
+                if viewers.may_paste(id, text.len()) {
+                    shared.clipboard.paste(text).await;
+                }
+            }
+            ToServer::Clipboard(text) => {
+                if viewers.may_paste(id, text.len()) {
+                    shared.clipboard.answer(id, text).await;
+                }
+            }
             ToServer::AreYouThere => viewers.answer(id),
             // These have no meaning now, or were looked at before.
             ToServer::Hello { .. }
@@ -717,7 +730,6 @@ struct Held {
     /// What they said about their keyboard. It counts whenever they type, because someone else
     /// may have another one.
     layout: Vec<Input>,
-    typist: Typist,
     viewers: Viewers,
     input: Sender<Input>,
     /// Whether the log says already that they tried something they may not do.
@@ -730,7 +742,6 @@ impl Held {
             id,
             pressed: HashSet::new(),
             layout: Vec::new(),
-            typist: Arc::clone(&shared.typist),
             viewers: shared.viewers.clone(),
             input: shared.input.clone(),
             was_denied: false,
@@ -785,8 +796,7 @@ impl Held {
     fn set_layout(&mut self, input: Input) {
         self.remember(input.clone());
         // Nobody else is typing, so programs can know it early.
-        let typist = self.typist.load(Ordering::Relaxed);
-        if self.may_control() && (typist == 0 || typist == self.id) {
+        if self.may_control() && self.viewers.is_typist(self.id) {
             let _ = self.input.send(input);
         }
     }
@@ -821,8 +831,13 @@ impl Held {
         if !self.is_allowed() {
             return;
         }
-        let is_typing = matches!(input, Input::Key { .. } | Input::Text(_));
-        if is_typing && self.typist.swap(self.id, Ordering::Relaxed) != self.id {
+        let is_new = match input {
+            Input::Key { .. } | Input::Text(_) | Input::Button { .. } => {
+                self.viewers.types(self.id)
+            }
+            _ => false,
+        };
+        if is_new {
             for layout in &self.layout {
                 let _ = self.input.send(layout.clone());
             }

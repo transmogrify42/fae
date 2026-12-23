@@ -1,6 +1,7 @@
 // The page with the desktop. A worker does everything but this.
 
 import type { Press, Proof, ToPage, ToWorker } from "./between.ts";
+import { Clipboard, isPaste } from "./clipboard.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
 import { Layout } from "./layout.ts";
 import { People } from "./people.ts";
@@ -19,6 +20,9 @@ const SETTLED = 150;
 /** How often the desktop hears about keys and buttons that are still down. */
 const STILL_DOWN = 200;
 
+/** How long to show what isn't allowed. */
+const NOTICE = 6000;
+
 const IS_MAC = navigator.platform.startsWith("Mac");
 
 /** What only some browsers have. */
@@ -35,6 +39,7 @@ const writing = document.querySelector("textarea")!;
 /** Covers the desktop while there is something to say. */
 const cover = document.querySelector("main")!;
 const status = document.querySelector("p")!;
+const notice = document.querySelector("aside")!;
 const form = document.querySelector("form")!;
 const password = document.querySelector("input")!;
 
@@ -53,6 +58,7 @@ function isActive(event?: Event): boolean {
   return cover.hidden === true && !(event && people.has(event.target));
 }
 
+const clipboard = new Clipboard();
 const people = new People(tell, () => isActive() && writing.focus());
 
 function decode(text: string): Uint8Array | undefined {
@@ -163,6 +169,12 @@ function hear({ data }: MessageEvent<ToPage>): void {
       }
       showTitle();
       break;
+    case "copied":
+      void clipboard.copied(data.text);
+      break;
+    case "blocked":
+      say(data.reason);
+      break;
     case "cursor":
       showCursor(data.image, data.x, data.y);
       break;
@@ -173,6 +185,16 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "ended":
       end(data.reason, data.isRefused);
   }
+}
+
+let hiding: number | undefined;
+
+/** Shows this for a moment. */
+function say(text: string): void {
+  notice.textContent = text;
+  notice.hidden = false;
+  clearTimeout(hiding);
+  hiding = setTimeout(() => (notice.hidden = true), NOTICE);
 }
 
 /** Shows why there is no desktop, and asks for a password if that can help. */
@@ -211,6 +233,7 @@ function press(does: "key" | "button", code: number, down: boolean): void {
 
 /** Without the window's attention, the end of a key press would be missed. */
 function letGo(): void {
+  pasting = undefined;
   for (const input of held.values()) {
     tell({ ...input, down: false });
   }
@@ -288,11 +311,26 @@ async function switchFullScreen(): Promise<void> {
   await keyboard?.lock?.();
 }
 
+/** The key that pastes, until the desktop has the text for it. */
+let pasting: number | undefined;
+
+function finishPaste(): void {
+  if (pasting !== undefined) {
+    press("key", pasting, true);
+    pasting = undefined;
+  }
+}
+
 addEventListener("keydown", (event) => {
+  finishPaste();
   if (!isActive(event) || isComposing(event)) {
     return;
   }
-  event.preventDefault();
+  const pastes = isPaste(event) && !event.repeat && people.canControl;
+  if (!pastes) {
+    event.preventDefault();
+  }
+  void clipboard.write();
   if (isFullScreenShortcut(event)) {
     if (!event.repeat) {
       void switchFullScreen();
@@ -305,11 +343,29 @@ addEventListener("keydown", (event) => {
     if (learned) {
       tell({ does: "learn", characters: [learned] });
     }
-    press("key", code, true);
+    if (pastes) {
+      // The browser hands over its text right after this, and that has to go first.
+      writing.focus();
+      pasting = code;
+      setTimeout(finishPaste);
+    } else {
+      press("key", code, true);
+    }
+  }
+});
+
+addEventListener("paste", (event) => {
+  if (isActive(event) && people.canControl) {
+    event.preventDefault();
+    const text = clipboard.pasted(event);
+    if (text !== undefined) {
+      tell({ does: "paste", text });
+    }
   }
 });
 
 addEventListener("keyup", (event) => {
+  finishPaste();
   if (!isActive(event)) {
     return;
   }
@@ -353,6 +409,7 @@ for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
       return;
     }
     event.preventDefault();
+    void clipboard.write();
     people.close();
     if (code !== undefined) {
       point(event);

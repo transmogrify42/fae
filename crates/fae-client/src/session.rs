@@ -31,6 +31,12 @@ pub enum Event {
     Cursor(CursorImage),
     /// Everyone who is connected, whenever that changes.
     People(Vec<Person<'static>>),
+    /// Text was copied in the desktop.
+    Copied(String),
+    /// Something in the desktop pastes what this person offered.
+    ClipboardWanted,
+    /// Something this person tried isn't allowed, and why.
+    Blocked(String),
     /// The desktop can only be reached over SSH, which is slower when data gets lost.
     OnlySsh,
     /// The connection is lost, and the session is trying to come back.
@@ -331,6 +337,11 @@ impl Session {
                 Ok(Some(ToClient::People(people))) => {
                     let people = people.into_iter().map(Person::into_owned);
                     on_event(Event::People(people.collect()));
+                }
+                Ok(Some(ToClient::Clipboard(text))) => on_event(Event::Copied(text.to_owned())),
+                Ok(Some(ToClient::WantClipboard)) => on_event(Event::ClipboardWanted),
+                Ok(Some(ToClient::Blocked(reason))) => {
+                    on_event(Event::Blocked(reason.to_owned()));
                 }
                 Ok(Some(ToClient::Refused(reason))) => return End::Refused(reason.to_owned()),
                 Ok(Some(ToClient::Ended(reason))) => return End::Final(reason.to_owned()),

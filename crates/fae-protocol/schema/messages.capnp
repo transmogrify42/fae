@@ -47,6 +47,10 @@ struct ToServer {
     askForPeople @19 :Void;
     # Instead of hello, from the owner's own programs on the same computer. The answer is
     # `people`, also to the two above, and then the connection ends.
+    offerText @20 :Void;
+    # This person has copied text. The desktop asks for it once something there wants it.
+    paste @21 :Text;           # The same, with the text itself, from clients that can't be asked.
+    clipboard @22 :Text;       # The answer to `wantClipboard`.
   }
 }
 
@@ -61,6 +65,9 @@ struct ToClient {
     here @6 :Void;             # The answer to areYouThere.
     people @7 :List(Person);
     # Everyone who is connected, at the start and whenever that changes.
+    clipboard @8 :Text;        # What was copied in the desktop.
+    wantClipboard @9 :Void;    # Something in the desktop pastes what this person offered.
+    blocked @10 :Text;         # Something this person tried isn't allowed, and why.
   }
 }
 

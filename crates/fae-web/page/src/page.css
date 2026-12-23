@@ -90,6 +90,24 @@ li button {
   padding: 0.125rem 0.5rem;
 }
 
+/* What isn't allowed, for a moment. */
+aside {
+  position: absolute;
+  bottom: 1.5rem;
+  left: 50%;
+  translate: -50%;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  padding: 0.5rem 1rem;
+  color: Canvas;
+  background: CanvasText;
+  /* Desktops can have any color. */
+  outline: 1px solid color-mix(in srgb, Canvas 50%, transparent);
+  border-radius: 0.5rem;
+  pointer-events: none;
+}
+
 main {
   position: absolute;
   inset: 0;

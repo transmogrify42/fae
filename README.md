@@ -6,8 +6,8 @@ that run on a server, use its GPU, and are reached from a desktop client or a
 browser.
 
 **Fae is at an early stage.** It can run desktops on Linux and show them in a window,
-on the same computer, over SSH or straight over the network. Video is encoded on the CPU for now, and there is no
-sound or clipboard yet. Everything under Goals is a goal, not a working feature.
+on the same computer, over SSH or straight over the network. The clipboard only carries text, and there is no
+sound yet. Everything under Goals is a goal, not a working feature.
 
 ## Goals
 
@@ -94,6 +94,11 @@ fae link work --for Zoë             # add --browser for a link that opens in a 
 fae people work                     # who is connected, and what they may do
 fae people work --control Zoë       # or --watch, or --remove
 ```
+
+Text that you copy in the desktop can be pasted on your own computer, and the other way around,
+up to 1 MiB. Your text only goes to the desktop once something there pastes it. In a browser,
+paste with Ctrl+V: a menu in the desktop doesn't know yet what you copied elsewhere. Guests
+can't use the clipboard in either direction, also with control.
 
 Without SSH, use the link that `fae start` prints, or make another with `fae link work`.
 A link lets one person in, once, within a day. If the connection drops, the window comes

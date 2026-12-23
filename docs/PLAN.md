@@ -902,6 +902,12 @@ All phases are in the first release. Each ends only when its tests pass.
 - Done: each person's keyboard layout counts when they type, and only the owner's window
   decides the desktop's size while an owner is connected. Two different layouts at once are
   not tested yet.
+- Done: the text clipboard in both directions, up to 1 MiB, for the owner. Without policies
+  nobody else can use it. The desktop decides that, and tells them why. What someone copies at
+  home is only fetched when an app in the desktop pastes it. Browsers can't be asked, so the
+  page sends it when the person presses Ctrl+V, Ctrl+Shift+V or Shift+Insert. Tested with the
+  native client on X11, with Chrome, and with a client that sends what it wasn't asked for.
+  Not tested: Wayland, macOS, Windows, Firefox and Safari.
 - Limits: a removed person who knows the password can come back until it is changed. Several
   owners' windows still change the size in turn.
 - Build: follow someone's view and draw on the shared screen; device checks;

@@ -1,6 +1,7 @@
 //! The window that shows a desktop.
 
 use crate::Options;
+use crate::clipboard::{self, Change};
 use crate::keys;
 use crate::layout::{Known, Layout};
 use crate::picture::Painter;
@@ -9,6 +10,7 @@ use crate::shortcuts::Shortcuts;
 use fae_protocol::{Access, Person, STILL_DOWN, ToServer};
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -31,6 +33,8 @@ pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), 
     .map_err(|reason| format!("Can't start a session: {reason}"))?;
     let mut app = App {
         remote: session.remote.clone(),
+        clipboard: clipboard::start(session.remote.clone()),
+        notice: None,
         options,
         only_ssh: false,
         full_color: true,
@@ -59,8 +63,14 @@ pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), 
 /// an edge, the picture is only scaled.
 const SETTLED: Duration = Duration::from_millis(150);
 
+/// How long the title says what isn't allowed.
+const NOTICE: Duration = Duration::from_secs(6);
+
 struct App {
     remote: Remote,
+    clipboard: Sender<Change>,
+    /// What isn't allowed, and until when to show it.
+    notice: Option<(String, Instant)>,
     options: Options,
     layout: Layout,
     /// The keyboard layout that the desktop knows about.
@@ -150,6 +160,9 @@ impl App {
 
     /// Also says what is worse than usual.
     fn full_title(&self) -> String {
+        if let Some((notice, _)) = &self.notice {
+            return format!("{notice} - {}", self.title);
+        }
         let mut title = self.title.clone();
         if !self.composing.is_empty() {
             title = format!("{} - {title}", self.composing);
@@ -351,6 +364,11 @@ impl App {
         }
     }
 
+    fn tell_clipboard(&self, change: Change) {
+        // This only fails if this computer has no clipboard.
+        let _ = self.clipboard.send(change);
+    }
+
     fn set_people(&mut self, people: &[Person]) {
         let you = people.iter().find(|person| person.is_you);
         self.can_control = you.is_none_or(|you| you.access > Access::Watching);
@@ -394,8 +412,18 @@ impl ApplicationHandler<Event> for App {
                 self.remote.send(what.message(true));
             }
         }
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|(_, until)| *until <= Instant::now())
+        {
+            self.notice = None;
+            self.show_title();
+        }
         let confirm_at = (!self.held.is_empty()).then_some(self.confirm_at);
-        let next = self.fit_at.into_iter().chain(confirm_at).min();
+        let notice_until = self.notice.as_ref().map(|(_, until)| *until);
+        let next = [self.fit_at, confirm_at, notice_until];
+        let next = next.into_iter().flatten().min();
         events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
@@ -410,6 +438,7 @@ impl ApplicationHandler<Event> for App {
                 self.only_ssh = false;
                 self.sent_layout = None;
                 self.send_layout();
+                self.tell_clipboard(Change::Connected);
                 if let Some(limit) = self.options.limit {
                     self.remote.send(ToServer::Limit(limit));
                 }
@@ -447,6 +476,12 @@ impl ApplicationHandler<Event> for App {
             }
             Event::Cursor(cursor) => self.set_cursor(events, cursor),
             Event::People(people) => self.set_people(&people),
+            Event::Copied(text) => self.tell_clipboard(Change::Copied(text)),
+            Event::ClipboardWanted => self.tell_clipboard(Change::Wanted),
+            Event::Blocked(reason) => {
+                self.notice = Some((reason, Instant::now() + NOTICE));
+                self.show_title();
+            }
             Event::Ended(reason) => self.finish(events, Err(reason)),
         }
     }
@@ -472,7 +507,9 @@ impl ApplicationHandler<Event> for App {
             }
             WindowEvent::Focused(has_focus) => {
                 self.share_shortcuts(has_focus);
-                if !has_focus {
+                if has_focus {
+                    self.tell_clipboard(Change::Returned);
+                } else {
                     self.let_go();
                 }
             }

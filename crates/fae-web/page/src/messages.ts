@@ -97,7 +97,22 @@ export const ToServer_Which = {
 * `people`, also to the two above, and then the connection ends.
 *
 */
-  ASK_FOR_PEOPLE: 19
+  ASK_FOR_PEOPLE: 19,
+  /**
+* This person has copied text. The desktop asks for it once something there wants it.
+*
+*/
+  OFFER_TEXT: 20,
+  /**
+* The same, with the text itself, from clients that can't be asked.
+*
+*/
+  PASTE: 21,
+  /**
+* The answer to `wantClipboard`.
+*
+*/
+  CLIPBOARD: 22
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -121,6 +136,9 @@ export class ToServer extends $.Struct {
   static readonly SET_ACCESS = ToServer_Which.SET_ACCESS;
   static readonly REMOVE = ToServer_Which.REMOVE;
   static readonly ASK_FOR_PEOPLE = ToServer_Which.ASK_FOR_PEOPLE;
+  static readonly OFFER_TEXT = ToServer_Which.OFFER_TEXT;
+  static readonly PASTE = ToServer_Which.PASTE;
+  static readonly CLIPBOARD = ToServer_Which.CLIPBOARD;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -520,6 +538,42 @@ export class ToServer extends $.Struct {
   set askForPeople(_: true) {
     $.utils.setUint16(0, 19, this);
   }
+  get _isOfferText(): boolean {
+    return $.utils.getUint16(0, this) === 20;
+  }
+  set offerText(_: true) {
+    $.utils.setUint16(0, 20, this);
+  }
+  /**
+* The same, with the text itself, from clients that can't be asked.
+*
+*/
+  get paste(): string {
+    $.utils.testWhich("paste", $.utils.getUint16(0, this), 21, this);
+    return $.utils.getText(0, this);
+  }
+  get _isPaste(): boolean {
+    return $.utils.getUint16(0, this) === 21;
+  }
+  set paste(value: string) {
+    $.utils.setUint16(0, 21, this);
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The answer to `wantClipboard`.
+*
+*/
+  get clipboard(): string {
+    $.utils.testWhich("clipboard", $.utils.getUint16(0, this), 22, this);
+    return $.utils.getText(0, this);
+  }
+  get _isClipboard(): boolean {
+    return $.utils.getUint16(0, this) === 22;
+  }
+  set clipboard(value: string) {
+    $.utils.setUint16(0, 22, this);
+    $.utils.setText(0, value, this);
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -557,7 +611,22 @@ export const ToClient_Which = {
 * Everyone who is connected, at the start and whenever that changes.
 *
 */
-  PEOPLE: 7
+  PEOPLE: 7,
+  /**
+* What was copied in the desktop.
+*
+*/
+  CLIPBOARD: 8,
+  /**
+* Something in the desktop pastes what this person offered.
+*
+*/
+  WANT_CLIPBOARD: 9,
+  /**
+* Something this person tried isn't allowed, and why.
+*
+*/
+  BLOCKED: 10
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -569,6 +638,9 @@ export class ToClient extends $.Struct {
   static readonly PASSWORD_ANSWER = ToClient_Which.PASSWORD_ANSWER;
   static readonly HERE = ToClient_Which.HERE;
   static readonly PEOPLE = ToClient_Which.PEOPLE;
+  static readonly CLIPBOARD = ToClient_Which.CLIPBOARD;
+  static readonly WANT_CLIPBOARD = ToClient_Which.WANT_CLIPBOARD;
+  static readonly BLOCKED = ToClient_Which.BLOCKED;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -747,6 +819,42 @@ export class ToClient extends $.Struct {
   set people(value: $.List<Person>) {
     $.utils.setUint16(0, 7, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* What was copied in the desktop.
+*
+*/
+  get clipboard(): string {
+    $.utils.testWhich("clipboard", $.utils.getUint16(0, this), 8, this);
+    return $.utils.getText(0, this);
+  }
+  get _isClipboard(): boolean {
+    return $.utils.getUint16(0, this) === 8;
+  }
+  set clipboard(value: string) {
+    $.utils.setUint16(0, 8, this);
+    $.utils.setText(0, value, this);
+  }
+  get _isWantClipboard(): boolean {
+    return $.utils.getUint16(0, this) === 9;
+  }
+  set wantClipboard(_: true) {
+    $.utils.setUint16(0, 9, this);
+  }
+  /**
+* Something this person tried isn't allowed, and why.
+*
+*/
+  get blocked(): string {
+    $.utils.testWhich("blocked", $.utils.getUint16(0, this), 10, this);
+    return $.utils.getText(0, this);
+  }
+  get _isBlocked(): boolean {
+    return $.utils.getUint16(0, this) === 10;
+  }
+  set blocked(value: string) {
+    $.utils.setUint16(0, 10, this);
+    $.utils.setText(0, value, this);
   }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {

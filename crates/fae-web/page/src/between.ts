@@ -14,7 +14,8 @@ export type Input =
   | { does: "resize"; width: number; height: number }
   /** Only the owner can do these. */
   | { does: "allow"; person: bigint; control: boolean }
-  | { does: "remove"; person: bigint };
+  | { does: "remove"; person: bigint }
+  | { does: "paste"; text: string };
 
 /** Someone who is connected. */
 export type Person = {
@@ -43,6 +44,10 @@ export type ToPage =
   | { tells: "size"; width: number; height: number }
   | { tells: "color"; isFull: boolean }
   | { tells: "people"; people: Person[] }
+  /** In the desktop. */
+  | { tells: "copied"; text: string }
+  /** Something this person tried isn't allowed. */
+  | { tells: "blocked"; reason: string }
   /** None hides it. */
   | { tells: "cursor"; image: Blob | undefined; x: number; y: number }
   /** It connects again by itself. */

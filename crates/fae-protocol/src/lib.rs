@@ -98,7 +98,16 @@ pub enum ToServer<'a> {
     Remove(u64),
     /// Instead of hello, from the owner's own programs on the same computer.
     AskForPeople,
+    /// This person has copied text, which the desktop can ask for.
+    OfferText,
+    /// The same, with the text itself.
+    Paste(&'a str),
+    /// The answer to `ToClient::WantClipboard`.
+    Clipboard(&'a str),
 }
+
+/// The largest text that the clipboard carries, in bytes. Pictures wait while it is on its way.
+pub const LARGEST_TEXT: usize = 1 << 20;
 
 /// What someone may do in a desktop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -187,6 +196,12 @@ pub enum ToClient<'a> {
     Here,
     /// Everyone who is connected.
     People(Vec<Person<'a>>),
+    /// What was copied in the desktop.
+    Clipboard(&'a str),
+    /// Something in the desktop pastes what this person offered.
+    WantClipboard,
+    /// Something this person tried isn't allowed, and why.
+    Blocked(&'a str),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -350,6 +365,9 @@ impl Received {
             }
             Which::Remove(person) => ToServer::Remove(person),
             Which::AskForPeople(()) => ToServer::AskForPeople,
+            Which::OfferText(()) => ToServer::OfferText,
+            Which::Paste(text) => ToServer::Paste(text?.to_str()?),
+            Which::Clipboard(text) => ToServer::Clipboard(text?.to_str()?),
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -428,6 +446,9 @@ impl Received {
             }
             Which::Ended(reason) => ToClient::Ended(reason?.to_str()?),
             Which::Here(()) => ToClient::Here,
+            Which::Clipboard(text) => ToClient::Clipboard(text?.to_str()?),
+            Which::WantClipboard(()) => ToClient::WantClipboard,
+            Which::Blocked(reason) => ToClient::Blocked(reason?.to_str()?),
             Which::People(people) => {
                 let people = people?.iter().map(|person| {
                     Ok(Person {
@@ -467,7 +488,11 @@ impl ToServer<'_> {
                 ..
             } => secret.len() + password.len() + plain_password.len(),
             Self::PasswordProof(proof) => proof.len(),
-            Self::Layout(text) | Self::Keymap(text) | Self::Text(text) => text.len(),
+            Self::Layout(text)
+            | Self::Keymap(text)
+            | Self::Text(text)
+            | Self::Paste(text)
+            | Self::Clipboard(text) => text.len(),
             Self::Characters(characters) => characters.len() * size_of::<Character>() + 8,
             _ => 0,
         });
@@ -533,6 +558,9 @@ impl ToServer<'_> {
             }
             Self::Remove(person) => message.set_remove(person),
             Self::AskForPeople => message.set_ask_for_people(()),
+            Self::OfferText => message.set_offer_text(()),
+            Self::Paste(text) => message.set_paste(text),
+            Self::Clipboard(text) => message.set_clipboard(text),
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -547,8 +575,11 @@ impl ToClient<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
             Self::Welcome { title, token, .. } => title.len() + token.len(),
-            Self::Here => 0,
-            Self::Refused(text) | Self::Ended(text) => text.len(),
+            Self::Here | Self::WantClipboard => 0,
+            Self::Refused(text)
+            | Self::Ended(text)
+            | Self::Clipboard(text)
+            | Self::Blocked(text) => text.len(),
             Self::Picture(picture) => {
                 let strips = picture.strips.iter();
                 // Each has numbers and pointers too, and fills its last words up.
@@ -611,6 +642,9 @@ impl ToClient<'_> {
             }
             Self::Ended(reason) => message.set_ended(reason),
             Self::Here => message.set_here(()),
+            Self::Clipboard(text) => message.set_clipboard(text),
+            Self::WantClipboard => message.set_want_clipboard(()),
+            Self::Blocked(reason) => message.set_blocked(reason),
             Self::People(ref people) => {
                 let mut list = message.init_people(people.len() as u32);
                 for (index, person) in (0..).zip(people) {
@@ -675,6 +709,9 @@ mod tests {
             },
             ToServer::Remove(u64::MAX),
             ToServer::AskForPeople,
+            ToServer::OfferText,
+            ToServer::Paste(&"text ".repeat(100_000)),
+            ToServer::Clipboard(""),
             ToServer::Characters(vec![
                 Character {
                     code: 39,
@@ -736,6 +773,9 @@ mod tests {
             }),
             ToClient::Ended("it was stopped"),
             ToClient::Here,
+            ToClient::Clipboard(&"text ".repeat(100_000)),
+            ToClient::WantClipboard,
+            ToClient::Blocked("not here"),
             ToClient::People(vec![
                 Person {
                     number: 7,

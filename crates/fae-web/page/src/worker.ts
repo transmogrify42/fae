@@ -83,6 +83,9 @@ function write(input: Input, message: ToServer): void {
     }
     case "remove":
       message.remove = input.person;
+      break;
+    case "paste":
+      message.paste = input.text;
   }
 }
 
@@ -166,6 +169,12 @@ async function connect(
             isYou,
           })),
         });
+        break;
+      case ToClient.CLIPBOARD:
+        tell({ tells: "copied", text: message.clipboard });
+        break;
+      case ToClient.BLOCKED:
+        tell({ tells: "blocked", reason: message.blocked });
         break;
       case ToClient.REFUSED:
         return { why: "refused", reason: message.refused };

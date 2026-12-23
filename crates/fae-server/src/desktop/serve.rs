@@ -1,6 +1,7 @@
 //! The desktop's own process.
 
 use super::certificates::{Certificates, Files};
+use super::clipboard::Clipboard;
 use super::compositor::{ClientState, Compositor, FRAMES_PER_SECOND};
 use super::connections::Connections;
 use super::encoding::Encoding;
@@ -268,7 +269,9 @@ impl Running {
             network: network.as_ref().map(describe).transpose()?,
             pid: rustix::process::getpid().as_raw_nonzero().get(),
         };
-        let connections = Connections::start(record, &description, network, viewers, input)?;
+        let clipboard = Clipboard::start(display, key.secret, viewers.clone())?;
+        let connections =
+            Connections::start(record, &description, network, viewers, input, clipboard)?;
         let running = Self {
             connections: Some(connections),
             desktop,
@@ -424,6 +427,7 @@ fn prepare_program(command: &mut Command, display: u32, key: &Path) {
 /// The secret that apps need to open windows on this display.
 struct Key {
     display: u32,
+    secret: [u8; 16],
     file: PathBuf,
 }
 
@@ -444,10 +448,11 @@ impl Key {
 
         // Also give it to the person's own terminals, as vncserver does, so that
         // `DISPLAY=:1 xterm` works there.
-        let secret: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
-        tell_xauth(&format!("add :{display} . {secret}\n"));
+        let text: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
+        tell_xauth(&format!("add :{display} . {text}\n"));
         Ok(Self {
             display,
+            secret,
             file: record.folder.join("Xauthority"),
         })
     }

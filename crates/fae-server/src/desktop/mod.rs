@@ -14,6 +14,7 @@ macro_rules! log {
 }
 
 mod certificates;
+mod clipboard;
 mod compositor;
 mod connections;
 mod converting;

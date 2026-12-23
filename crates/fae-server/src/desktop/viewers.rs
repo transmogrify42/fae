@@ -6,7 +6,7 @@ use super::rate::Rate;
 use super::timing::Timing;
 use calloop::ping::Ping;
 use fae_protocol::link::Secret;
-use fae_protocol::{Access, Person, Picture, ToClient};
+use fae_protocol::{Access, LARGEST_TEXT, Person, Picture, ToClient};
 use std::cell::LazyCell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -47,6 +47,8 @@ struct List {
     viewers: Vec<Viewer>,
     /// The current cursor, for people who join later.
     cursor: Option<Arc<[u8]>>,
+    /// The number of whoever typed or clicked last. Zero for nobody.
+    typist: u64,
 }
 
 struct Viewer {
@@ -84,6 +86,13 @@ pub struct Next {
     pub kilobits_per_second: u32,
     /// Everyone who gets it wants only `Picture::data`.
     pub only_data: bool,
+}
+
+const TOO_LARGE: &str = "The text is too large for the clipboard, which takes up to 1 MiB";
+
+/// Without a rule that says otherwise, only the owner may.
+fn may_use_clipboard(access: Access) -> bool {
+    access == Access::Owner
 }
 
 impl Viewer {
@@ -204,6 +213,7 @@ impl Viewers {
             number: 0,
             viewers: Vec::new(),
             cursor: None,
+            typist: 0,
         }));
         Self { list, wake }
     }
@@ -311,6 +321,78 @@ impl Viewers {
         }
         list.announce();
         token
+    }
+
+    /// Notes who typed last, and returns whether that is someone else than before.
+    pub fn types(&self, id: u64) -> bool {
+        std::mem::replace(&mut self.list().typist, id) != id
+    }
+
+    /// Whether nobody else has typed since this person did, if anyone ever has.
+    pub fn is_typist(&self, id: u64) -> bool {
+        [0, id].contains(&self.list().typist)
+    }
+
+    /// Gives text that was copied in the desktop to those who may have it. None if it is too
+    /// large. Someone who may not have it hears that only if it can have been them who copied
+    /// it.
+    pub fn copy_out(&self, text: Option<&str>) {
+        let list = self.list();
+        let allowed = match text {
+            Some(text) => ToClient::Clipboard(text),
+            None => ToClient::Blocked(TOO_LARGE),
+        };
+        let allowed: Arc<[u8]> = allowed.to_bytes().into();
+        for viewer in &list.viewers {
+            if may_use_clipboard(viewer.who.access) {
+                if let Some(text) = text {
+                    log!("{} copies {} bytes of text", viewer.who.name, text.len());
+                }
+                let _ = viewer.messages.try_send(Arc::clone(&allowed));
+            } else if viewer.id == list.typist {
+                log!("{} may not copy text", viewer.who.name);
+                let blocked =
+                    ToClient::Blocked("The owner of this desktop doesn't let you copy out");
+                let _ = viewer.messages.try_send(blocked.to_bytes().into());
+            }
+        }
+    }
+
+    /// Whether this person may bring text along. If not, this tells them.
+    pub fn may_paste(&self, id: u64, size: usize) -> bool {
+        let list = self.list();
+        let Some(viewer) = list.find(id) else {
+            return false;
+        };
+        let name = &viewer.who.name;
+        let reason = if !may_use_clipboard(viewer.who.access) {
+            "The owner of this desktop doesn't let you paste into it"
+        } else if size > LARGEST_TEXT {
+            TOO_LARGE
+        } else {
+            if size > 0 {
+                log!("{name} pastes {size} bytes of text");
+            }
+            return true;
+        };
+        log!("{name} may not paste text: {reason}");
+        let _ = viewer
+            .messages
+            .try_send(ToClient::Blocked(reason).to_bytes().into());
+        false
+    }
+
+    /// Asks someone for the text that they have copied. Fails if they aren't there, or aren't
+    /// allowed any more.
+    pub fn want_clipboard(&self, id: u64) -> bool {
+        let list = self.list();
+        let viewer = list.find(id);
+        viewer
+            .filter(|viewer| may_use_clipboard(viewer.who.access))
+            .is_some_and(|viewer| {
+                let message = ToClient::WantClipboard.to_bytes();
+                viewer.messages.try_send(message.into()).is_ok()
+            })
     }
 
     /// Whether some need a video of their own, because their connection is much worse than

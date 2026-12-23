@@ -1,12 +1,13 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
 //! `wait MS`, `move X Y`, `click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
-//! `text TEXT`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`. Prints what it measured.
+//! `text TEXT`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`,
+//! `paste TEXT`, `paste-bytes COUNT`, `offer TEXT`, `silent-offer`, `answer TEXT`. Prints what it measured.
 //!
 //! viewer SOCKET-OR-ADDRESS < commands
 
 use fae_client::local::Local;
 use fae_client::network::Network;
-use fae_client::session::{self, Event, Frame};
+use fae_client::session::{self, Event, Frame, Remote};
 use fae_client::ssh::Ssh;
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Address;
@@ -17,6 +18,9 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 struct Seen {
+    remote: Remote,
+    /// What to answer when the desktop wants the clipboard.
+    offered: Option<String>,
     events: Receiver<(Instant, Event)>,
     frames: Vec<Instant>,
     last: Option<Frame>,
@@ -52,6 +56,17 @@ impl Seen {
                     let people: Vec<_> = people.iter().map(show).collect();
                     println!("people: {}", people.join(", "));
                 }
+                Event::Copied(text) => {
+                    let start: String = text.chars().take(20).collect();
+                    println!("copied {} bytes: {start}", text.len());
+                }
+                Event::ClipboardWanted => {
+                    println!("asked for the clipboard");
+                    if let Some(text) = &self.offered {
+                        self.remote.send(ToServer::Clipboard(text));
+                    }
+                }
+                Event::Blocked(reason) => println!("blocked: {reason}"),
                 Event::OnlySsh => println!("only over SSH"),
                 Event::Lost => println!("lost"),
                 Event::Ended(reason) => {
@@ -85,6 +100,8 @@ fn main() {
     .unwrap();
     let remote = session.remote.clone();
     let mut seen = Seen {
+        remote: remote.clone(),
+        offered: None,
         events,
         frames: Vec::new(),
         last: None,
@@ -133,6 +150,18 @@ fn main() {
                 access: Access::Owner,
             }),
             ["remove", _] => remote.send(ToServer::Remove(number(1) as u64)),
+            ["paste", text] => remote.send(ToServer::Paste(text)),
+            ["paste-bytes", _] => {
+                let text = "x".repeat(number(1) as usize);
+                remote.send(ToServer::Paste(&text));
+            }
+            ["offer", text] => {
+                seen.offered = Some(text.to_owned());
+                remote.send(ToServer::OfferText);
+            }
+            ["silent-offer"] => remote.send(ToServer::OfferText),
+            // Without having been asked.
+            ["answer", text] => remote.send(ToServer::Clipboard(text)),
             ["text", text] => remote.send(ToServer::Text(text)),
             ["less"] => remote.send(ToServer::LessData(true)),
             ["size"] => {
