@@ -379,7 +379,7 @@ user can choose 4:2:0 to save bandwidth, but Fae never drops to it silently.
 ## DCV features to match
 - Multiple sessions per server, GPU sharing, session management API
 - Multiple monitors, high resolution, dynamic resizing
-- Adaptive streaming over QUIC, with a TCP fallback
+- Adaptive streaming over QUIC, with an HTTPS fallback
 - Audio in and out, webcam, clipboard, file transfer, printing
 - Keyboard, mouse, touch, stylus, gamepad
 - USB, smart card and WebAuthn redirection
@@ -506,7 +506,10 @@ SSH tunnel:
   system keyboard shortcuts and better multi-monitor support.
 - Browser client: WebCodecs decoding in a worker, drawn with WebGPU or WebGL.
 - Both clients share `fae-protocol`. Use QUIC for the desktop client and
-  WebTransport for the browser, each with a TCP-based fallback.
+  WebTransport for the browser. Where UDP is blocked, both fall back to real HTTPS
+  carrying a WebSocket, so firewalls and company proxies treat it as web traffic.
+- The managed service uses port 443 for this by default. An ordinary user can't open
+  port 443 on Linux, so `fae start` uses a higher port, or SSH.
 - Two-stream 4:4:4 is a core part of the protocol. Both halves of a frame carry
   the same frame ID and are shown together.
 
@@ -608,7 +611,7 @@ unfinished until they work with no flags and no settings for the user to change:
 
 - Build: `fae start`, `fae list`, `fae stop` and `fae connect`, protocol,
   shared interfaces, Cedar schema, TLS, session password, desktop client, keyboard and mouse, reconnecting. No root and no service.
-- Build: SSH as a third way to connect, next to QUIC and TCP. `fae connect
+- Build: SSH as a third way to connect, next to QUIC and HTTPS. `fae connect
   ssh://host` uses the system's own SSH, so existing keys, settings and jump
   hosts work, and no Fae port needs to be open.
 - Build: the SSH login proves which OS account it is, so there is no second
