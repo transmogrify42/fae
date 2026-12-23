@@ -5,6 +5,7 @@
 //! that anyone can build a compatible client. Do not add GPL or LGPL code or
 //! dependencies to it.
 
+pub mod color;
 pub mod link;
 #[allow(clippy::all, clippy::pedantic, unused)]
 #[rustfmt::skip]
@@ -112,6 +113,10 @@ pub struct Picture<'a> {
     pub width: u16,
     pub height: u16,
     pub data: &'a [u8],
+    /// What is missing in `data` for a color of each pixel. The schema describes it.
+    pub color: &'a [u8],
+    /// Where that is out of date, as `color::count` writes it.
+    pub coarse: &'a [u8],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -274,6 +279,8 @@ impl Received {
                     width: picture.get_width(),
                     height: picture.get_height(),
                     data: picture.get_data()?,
+                    color: picture.get_color()?,
+                    coarse: picture.get_coarse()?,
                 })
             }
             Which::Cursor(cursor) => {
@@ -374,7 +381,9 @@ impl ToClient<'_> {
         let mut builder = builder(match self {
             Self::Welcome { title, token, .. } => title.len() + token.len(),
             Self::Refused(text) | Self::Ended(text) => text.len(),
-            Self::Picture(picture) => picture.data.len(),
+            Self::Picture(picture) => {
+                picture.data.len() + picture.color.len() + picture.coarse.len()
+            }
             Self::Cursor(cursor) => cursor.pixels.len(),
             Self::PasswordAnswer(answer) => answer.len(),
         });
@@ -407,6 +416,8 @@ impl ToClient<'_> {
                 to.set_width(picture.width);
                 to.set_height(picture.height);
                 to.set_data(picture.data);
+                to.set_color(picture.color);
+                to.set_coarse(picture.coarse);
             }
             Self::Cursor(cursor) => {
                 let mut to = message.init_cursor();
@@ -493,6 +504,8 @@ mod tests {
                 width: 1920,
                 height: 1080,
                 data: &data,
+                color: &data[..90_000],
+                coarse: &[7, 9],
             }),
             ToClient::Cursor(Cursor {
                 width: 2,

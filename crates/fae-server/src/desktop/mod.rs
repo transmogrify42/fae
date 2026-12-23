@@ -15,6 +15,7 @@ macro_rules! log {
 
 mod compositor;
 mod connections;
+mod details;
 mod drm;
 mod encoders;
 mod encoding;

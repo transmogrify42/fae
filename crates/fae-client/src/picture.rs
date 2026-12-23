@@ -20,7 +20,10 @@ pub struct Painter {
 /// The last frame, on the GPU.
 struct Picture {
     size: (u32, u32),
+    full_color: bool,
     planes: [wgpu::Texture; 3],
+    /// What is in them. None at first.
+    data: [Option<Arc<Vec<u8>>>; 3],
     bindings: wgpu::BindGroup,
 }
 
@@ -153,14 +156,20 @@ impl Painter {
         if size.0.max(size.1) > largest {
             return;
         }
-        if self.picture.as_ref().is_none_or(|old| old.size != size) {
-            self.picture = Some(self.new_picture(size));
+        let kind = (size, frame.full_color);
+        if (self.picture.as_ref()).is_none_or(|old| (old.size, old.full_color) != kind) {
+            self.picture = Some(self.new_picture(size, frame.full_color));
         }
-        let Some(picture) = &self.picture else {
+        let Some(picture) = &mut self.picture else {
             return;
         };
-        for ((texture, data), stride) in picture.planes.iter().zip(&frame.planes).zip(frame.strides)
-        {
+        let planes = picture.planes.iter().zip(&mut picture.data);
+        let new = frame.planes.iter().zip(frame.strides);
+        for ((texture, old), (data, stride)) in planes.zip(new) {
+            if old.as_ref().is_some_and(|old| Arc::ptr_eq(old, data)) {
+                continue;
+            }
+            *old = Some(Arc::clone(data));
             let layout = wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(stride),
@@ -171,9 +180,10 @@ impl Painter {
         }
     }
 
-    fn new_picture(&self, (width, height): (u32, u32)) -> Picture {
-        let half = (width.div_ceil(2), height.div_ceil(2));
-        let planes = [(width, height), half, half].map(|(width, height)| {
+    fn new_picture(&self, (width, height): (u32, u32), full_color: bool) -> Picture {
+        let shared = if full_color { 1 } else { 2 };
+        let color = (width.div_ceil(shared), height.div_ceil(shared));
+        let planes = [(width, height), color, color].map(|(width, height)| {
             self.device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
                 size: wgpu::Extent3d {
@@ -212,7 +222,9 @@ impl Painter {
         });
         Picture {
             size: (width, height),
+            full_color,
             planes,
+            data: [None, None, None],
             bindings,
         }
     }

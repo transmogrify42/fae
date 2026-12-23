@@ -23,7 +23,7 @@ static size_t blocks(int pixels) {
 }
 
 struct encoder *fae_x264_open(int width, int height, int full_color, int frames_per_second,
-                              int threads) {
+                              int threads, int quality) {
     x264_param_t p;
     if (x264_param_default_preset(&p, "ultrafast", "zerolatency") < 0)
         return NULL;
@@ -40,7 +40,7 @@ struct encoder *fae_x264_open(int width, int height, int full_color, int frames_
     p.b_repeat_headers = 1;
     p.b_annexb = 1;
     p.rc.i_rc_method = X264_RC_CRF;
-    p.rc.f_rf_constant = 23;
+    p.rc.f_rf_constant = quality;
     set_limit(&p, 1000);
     // Without this, `offsets` have no effect. x264 has no other use for it at this strength.
     p.rc.i_aq_mode = X264_AQ_VARIANCE;

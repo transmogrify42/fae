@@ -1,5 +1,6 @@
 //! A connection to a desktop: decodes what arrives, and sends what the person does.
 
+use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::Fingerprint;
 use fae_protocol::password::Login;
 use fae_protocol::{Cursor, Direct, Picture, ToClient, ToServer, VERSION, receive, send};
@@ -35,15 +36,18 @@ pub enum Event {
     Ended(String),
 }
 
-/// A picture of the desktop in BT.709 color with limited range. Four pixels share a color.
+/// A picture of the desktop in BT.709 color with limited range.
 #[derive(Debug)]
 pub struct Frame {
     pub width: u32,
     pub height: u32,
-    /// Brightness, then blue and red, which are half as wide and half as high.
-    pub planes: [Vec<u8>; 3],
+    /// Y, U and V. One that hasn't changed may be the same as in the last frame.
+    pub planes: [Arc<Vec<u8>>; 3],
     /// Bytes from one row to the next in each of them.
     pub strides: [u32; 3],
+    /// Every pixel has its own color. Otherwise four share one, and U and V are half as wide
+    /// and half as high.
+    pub full_color: bool,
 }
 
 /// The mouse cursor, as RGBA rows. Color is not multiplied by alpha. Empty when hidden.
@@ -262,8 +266,8 @@ impl Session {
         mut from: impl AsyncRead + Unpin,
         on_event: &mut impl FnMut(Event),
     ) -> End {
-        let mut decoder = match Decoder::new() {
-            Ok(decoder) => decoder,
+        let mut decoders = match Decoders::new() {
+            Ok(decoders) => decoders,
             Err(reason) => return End::Final(format!("Can't decode video: {reason}")),
         };
         loop {
@@ -305,7 +309,7 @@ impl Session {
                     });
                 }
                 Ok(Some(ToClient::Picture(picture))) => {
-                    match decode(&mut decoder, &picture) {
+                    match decoders.decode(&picture) {
                         Ok(Some(frame)) => on_event(Event::Frame(frame)),
                         Ok(None) => {}
                         Err(_) => self.remote.send(ToServer::StartOver),
@@ -373,18 +377,129 @@ async fn say_hello<R: Route>(
     send(to, &proof).await.map_err(lost)
 }
 
-fn decode(decoder: &mut Decoder, picture: &Picture) -> Result<Option<Frame>, openh264::Error> {
-    let Some(decoded) = decoder.decode(picture.data)? else {
+/// Puts the two videos of the desktop back together.
+struct Decoders {
+    data: Decoder,
+    color: Decoder,
+    /// The last picture of each. The second one is None if there is only one video.
+    average: Option<Decoded>,
+    details: Option<Decoded>,
+    /// Where they are out of date.
+    coarse: Vec<u8>,
+    /// U and V as a frame has them, if they are still right.
+    colors: Option<[Arc<Vec<u8>>; 2]>,
+}
+
+struct Decoded {
+    size: (usize, usize),
+    planes: [Arc<Vec<u8>>; 3],
+    strides: [usize; 3],
+}
+
+impl Decoded {
+    fn plane(&self, index: usize) -> Plane<'_> {
+        Plane {
+            data: &self.planes[index],
+            stride: self.strides[index],
+        }
+    }
+}
+
+impl Decoders {
+    fn new() -> Result<Self, openh264::Error> {
+        Ok(Self {
+            data: Decoder::new()?,
+            color: Decoder::new()?,
+            average: None,
+            details: None,
+            coarse: Vec::new(),
+            colors: None,
+        })
+    }
+
+    fn decode(&mut self, picture: &Picture) -> Result<Option<Frame>, openh264::Error> {
+        if picture.whole {
+            self.average = None;
+            self.details = None;
+            self.colors = None;
+        }
+        // Decoding one of them doesn't have to wait for the other.
+        let (data, color) = std::thread::scope(|scope| {
+            let color = (!picture.color.is_empty())
+                .then(|| scope.spawn(|| decode(&mut self.color, picture.color)));
+            let data = decode(&mut self.data, picture.data);
+            let color = color.map(|thread| thread.join().expect("decoding doesn't panic"));
+            (data, color.unwrap_or(Ok(None)))
+        });
+        // Even if one failed, the other one has to go on from here.
+        let (data, color) = (data?, color?);
+        if let Some(data) = data {
+            let old = self.average.as_ref();
+            if old.is_none_or(|old| old.planes[1..] != data.planes[1..]) {
+                self.colors = None;
+            }
+            self.average = Some(data);
+        }
+        if color.is_some() {
+            self.details = color;
+            self.colors = None;
+        }
+        if self.coarse != picture.coarse {
+            self.coarse = picture.coarse.into();
+            self.colors = None;
+        }
+        Ok(self.average.as_ref().map(|average| {
+            let details = self.details.as_ref();
+            let details = details.filter(|details| details.size == average.size);
+            join(average, details, &self.coarse, &mut self.colors)
+        }))
+    }
+}
+
+/// Returns None if there is nothing to decode.
+fn decode(decoder: &mut Decoder, data: &[u8]) -> Result<Option<Decoded>, openh264::Error> {
+    if data.is_empty() {
         return Ok(None);
-    };
-    let (width, height) = decoded.dimensions();
-    let strides = decoded.strides();
-    Ok(Some(Frame {
-        width: width as u32,
-        height: height as u32,
-        planes: [decoded.y().into(), decoded.u().into(), decoded.v().into()],
-        strides: [strides.0, strides.1, strides.2].map(|stride| stride as u32),
+    }
+    Ok(decoder.decode(data)?.map(|decoded| Decoded {
+        size: decoded.dimensions(),
+        planes: [decoded.y(), decoded.u(), decoded.v()].map(|plane| Arc::new(plane.into())),
+        strides: decoded.strides().into(),
     }))
+}
+
+fn join(
+    average: &Decoded,
+    details: Option<&Decoded>,
+    coarse: &[u8],
+    colors: &mut Option<[Arc<Vec<u8>>; 2]>,
+) -> Frame {
+    let size = average.size;
+    let [y, blue, red] = &average.planes;
+    let [blue, red] = colors.get_or_insert_with(|| {
+        let Some(details) = details else {
+            return [Arc::clone(blue), Arc::clone(red)];
+        };
+        let details = [0, 1, 2].map(|index| details.plane(index));
+        let merge = |channel, index| {
+            let average = average.plane(index);
+            let mut full = merge(channel, average, details, size);
+            soften(&mut full, average, coarse, size);
+            full
+        };
+        [merge(Channel::Blue, 1), merge(Channel::Red, 2)].map(Arc::new)
+    });
+    let mut strides = average.strides;
+    if details.is_some() {
+        strides[1..].fill(size.0);
+    }
+    Frame {
+        width: size.0 as u32,
+        height: size.1 as u32,
+        planes: [y, blue, red].map(Arc::clone),
+        strides: strides.map(|stride| stride as u32),
+        full_color: details.is_some(),
+    }
 }
 
 fn read_cursor(cursor: &Cursor) -> CursorImage {

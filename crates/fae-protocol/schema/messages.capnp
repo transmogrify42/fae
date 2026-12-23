@@ -90,6 +90,24 @@ struct Picture {
   width @2 :UInt16;
   height @3 :UInt16;
   data @4 :Data;               # H.264 in Annex B format, BT.709 with limited range.
+  color @5 :Data;
+  # Most decoders only know 4:2:0, where four pixels share one color. This is a second video
+  # of the same size, with what each of the four has of its own. An empty one stays as it
+  # was, but a whole picture without this has none until the next.
+  #
+  # With a and b for the color of the upper two pixels and c and d for the lower two, `data`
+  # has their average. This has 128 plus a quarter of
+  #   across   = a - b + c - d
+  #   down     = a + b - c - d
+  #   diagonal = a - b - c + d
+  # Its Y has four parts, each half as wide and half as high: on the left those for U, on
+  # the right those for V, above `across` and below `down`. Its U and V have `diagonal`.
+
+  coarse @6 :Data;
+  # Where `color` is out of date, so that four pixels share one color until it is sent again.
+  # Counts blocks of 16 by 16 pixels in rows from the top, those at the edges too: one byte
+  # for how many are up to date, the next for how many are not, and so on. More than 255 are
+  # 255, 0 and the rest. After the last byte, all are up to date.
 }
 
 struct Cursor {

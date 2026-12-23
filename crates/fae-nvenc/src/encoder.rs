@@ -78,6 +78,11 @@ impl Encoder {
         context.memory(width.into(), usize::from(height) * 3 / 2)
     }
 
+    /// Of the pictures it was made for.
+    pub fn height(&self) -> u16 {
+        self.settings.height
+    }
+
     fn start(&mut self) -> Result<(), String> {
         let session = &self.session;
         let mut params = initial(self.settings, &mut self.config);
