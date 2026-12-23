@@ -118,7 +118,7 @@ fn main() {
         let password = std::env::var("PASSWORD").expect("the password in PASSWORD");
         session::start(Network::with_password(place, password), on_event)
     } else if let Ok(Address::OverSsh { computer, desktop }) = place.parse() {
-        session::start(Ssh::new(&computer, desktop.as_ref()), on_event)
+        session::start(Ssh::new(&computer, desktop.as_ref(), None), on_event)
     } else if let Ok(Address::Service {
         account,
         place,

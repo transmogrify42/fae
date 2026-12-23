@@ -2,8 +2,8 @@
 
 use crate::exact::{Row, SIDE};
 use crate::overlay::{Overlay, Pen};
-use crate::panel::Layer;
 use crate::session::Frame;
+use crate::ui::Layer;
 use std::sync::Arc;
 use wgpu::{CurrentSurfaceTexture, PresentMode, TextureFormat};
 use winit::dpi::PhysicalSize;

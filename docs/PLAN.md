@@ -1091,7 +1091,9 @@ All phases are in the first release. Each ends only when its tests pass.
 - Done when: all pass in both clients, and an independent security review is
   complete.
 
-After Phase 6, and before Phase 7, the native clients and the browser get their own screens:
+### Phase 6.5: Settings, start window, chat and whiteboard
+
+The native clients and the browser get their own screens:
 
 - Build: one small panel, opened from the desktop's window, for settings and quality. It has
   the few choices that matter, such as less data, a limit for the connection, full screen and
@@ -1101,9 +1103,9 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
   quality. It follows each system's own style.
   Done in the browser and the native client, where egui draws it over the desktop, so that it
   works in full screen too. egui made `fae` 9 MB larger, 65 MB in all, and needs wgpu 30 instead
-  of 31. The browser remembers the choices. The native client forgets them when its window
-  closes, until the start window has a place to keep them. Not tested: a real screen reader, and
-  the native window on macOS, Windows and Wayland.
+  of 31. The browser remembers the choices. The native client keeps them in
+  its settings folder. Not tested: a real screen reader, and the native window on macOS, Windows
+  and Wayland.
 - Later: once Phase 7 brings settings for folders, sound, printing and devices, one page gets
   too long. Then they get a list of sections on the left, like the settings of macOS.
 - Build: a small gear opens it, in the panel with the people, to the right of the person's own
@@ -1115,6 +1117,14 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
   changes which keys reach the desktop.
 - Build: a start window, so that nobody needs a terminal. It lists recent desktops and takes
   an address. Command-line options stay.
+  Done: `fae` alone opens it. It asks for passwords, shows the fingerprint of a new computer
+  and the number for signing in with the browser, and lets people choose between several
+  desktops. `ssh` asks its questions there too. If a session ends with an error, the window comes
+  back and says why. Not there: certificates, smart cards and Kerberos, which still need
+  `fae connect`. Something to click, such as an entry in the applications menu or an app for
+  macOS, comes with the packages in Phase 12. Tested live on X11 with addresses on this computer,
+  over SSH and with the managed service. Not tested: macOS, Windows, Wayland, a real screen
+  reader, and signing in with the browser from this window.
 - Build: chat for the people in a desktop, next to the list of who is there. Someone who joins
   later sees what was written before only if the owner allows it.
 - Build: a whiteboard, an empty page to draw and write on together, on the drawing that is there
@@ -1140,7 +1150,9 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
 - Test: each feature is blocked when its policy says no.
 - Done when: the client and feature matrix is filled in from real runs.
 
-After Phase 7, which brings the microphone and camera, and before Phase 8:
+### Phase 7.5: Calls
+
+Phase 7 brings the microphone and camera that this needs.
 
 - Build: calls between the people in a desktop, with voice, and video for those who want it.
   Nobody's microphone or camera is on before they turn it on.

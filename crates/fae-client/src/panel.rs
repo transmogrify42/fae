@@ -1,10 +1,9 @@
 //! The settings, drawn over the desktop, and the button that opens them.
 
-use egui::epaint::text::{FontInsert, FontPriority, FontTweak, InsertFontFamily, VariationCoords};
+use crate::ui::{Colors, Layer, Screen, bold, cross, ring, row};
 use egui::{
-    Align, Align2, Area, Color32, ComboBox, CornerRadius, FontFamily, FontId, Frame, Id, Layout,
-    Margin, Modal, Pos2, Rect, Response, RichText, Role, Sense, Shadow, Shape, Stroke, Theme, Ui,
-    Vec2, WidgetInfo, pos2, vec2,
+    Align, Align2, Area, Color32, ComboBox, FontId, Frame, Id, Layout, Margin, Modal, Pos2, Rect,
+    Response, RichText, Role, Sense, Shadow, Shape, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use egui_winit::accesskit_winit;
 use fae_protocol::{Limit, Quality};
@@ -69,19 +68,9 @@ struct Count {
     bytes: usize,
 }
 
-/// What a painter needs to draw it.
-pub struct Layer {
-    pub shapes: Vec<egui::ClippedPrimitive>,
-    pub textures: egui::TexturesDelta,
-    pub pixels_per_point: f32,
-}
-
 pub struct Panel {
-    context: egui::Context,
-    state: egui_winit::State,
+    screen: Screen,
     pub is_open: bool,
-    /// Someone uses a screen reader, which has to know what is here.
-    is_read: bool,
     pub choices: Choices,
     /// Not everyone may change the desktop's size.
     pub can_resize: bool,
@@ -92,8 +81,6 @@ pub struct Panel {
     resting: Option<Instant>,
     pointer: Pos2,
     button: Rect,
-    /// When it wants to be drawn again.
-    again: Option<Instant>,
     asked: Option<Instant>,
     count: Count,
     /// What it says about the picture.
@@ -109,25 +96,9 @@ impl Panel {
         proxy: EventLoopProxy<T>,
         choices: Choices,
     ) -> Self {
-        let context = egui::Context::default();
-        context.options_mut(|options| options.fallback_theme = Theme::Light);
-        add_fonts(&context);
-        context.style_mut_of(Theme::Light, |style| dress(style, &LIGHT));
-        context.style_mut_of(Theme::Dark, |style| dress(style, &DARK));
-        let mut state = egui_winit::State::new(
-            context.clone(),
-            egui::ViewportId::ROOT,
-            display,
-            Some(window.scale_factor() as f32),
-            window.theme(),
-            None,
-        );
-        state.init_accesskit(events, window, proxy);
         Self {
-            context,
-            state,
+            screen: Screen::new(events, display, window, proxy),
             is_open: false,
-            is_read: false,
             choices,
             can_resize: true,
             full_color: true,
@@ -136,7 +107,6 @@ impl Panel {
             resting: None,
             pointer: Pos2::ZERO,
             button: Rect::NOTHING,
-            again: None,
             asked: None,
             count: Count::default(),
             state_now: Default::default(),
@@ -153,7 +123,7 @@ impl Panel {
     }
 
     fn shows_button(&self) -> bool {
-        self.is_near || self.until.is_some() || self.is_read
+        self.is_near || self.until.is_some() || self.screen.is_read
     }
 
     /// Whether there is anything to draw.
@@ -174,10 +144,10 @@ impl Panel {
         } else if matches!(event, WindowEvent::CursorLeft { .. }) {
             (self.is_near, self.resting) = (false, None);
         }
-        let wants_more = self.state.on_window_event(window, event).repaint;
+        let wants_more = self.screen.hear(window, event);
         if !self.is_visible() {
             // Nobody else looks at them.
-            self.state.egui_input_mut().events.clear();
+            self.screen.ignore();
         }
         was_visible != self.is_visible() || self.is_visible() && wants_more
     }
@@ -203,7 +173,7 @@ impl Panel {
         let is_due = |time: &mut Option<Instant>| time.take_if(|time| *time <= now).is_some();
         let is_near = is_due(&mut self.resting);
         self.is_near |= is_near;
-        let mut draws = is_near | is_due(&mut self.until) | is_due(&mut self.again);
+        let mut draws = is_near | is_due(&mut self.until) | self.screen.is_due();
         let asks = self.is_open && self.asked.is_none_or(|asked| asked + LOOK <= now);
         if asks {
             self.asked = Some(now);
@@ -215,24 +185,12 @@ impl Panel {
     /// When to call `wait` again.
     pub fn next(&self) -> Option<Instant> {
         let ask = self.asked.filter(|_| self.is_open).map(|at| at + LOOK);
-        let times = [self.resting, self.until, self.again, ask];
+        let times = [self.resting, self.until, self.screen.next(), ask];
         times.into_iter().flatten().min()
     }
 
     pub fn read(&mut self, event: accesskit_winit::WindowEvent) {
-        match event {
-            accesskit_winit::WindowEvent::InitialTreeRequested => {
-                self.context.enable_accesskit();
-                self.is_read = true;
-            }
-            accesskit_winit::WindowEvent::ActionRequested(request) => {
-                self.state.on_accesskit_action_request(request);
-            }
-            accesskit_winit::WindowEvent::AccessibilityDeactivated => {
-                self.context.disable_accesskit();
-                self.is_read = false;
-            }
-        }
+        self.screen.read(event);
     }
 
     pub fn count(&mut self, bytes: usize) {
@@ -270,8 +228,8 @@ impl Panel {
 
     /// Lays everything out, and changes the choices to what this person does with it.
     pub fn draw(&mut self, window: &Window) -> Layer {
-        let input = self.state.take_egui_input(window);
-        let context = self.context.clone();
+        let input = self.screen.start(window);
+        let context = self.screen.context.clone();
         let mut opens = false;
         let output = context.run_ui(input, |ui| {
             if self.is_open {
@@ -286,20 +244,9 @@ impl Panel {
         });
         if opens {
             self.open(window);
+            context.request_repaint();
         }
-        let again = output.viewport_output.get(&egui::ViewportId::ROOT);
-        let delay = again.map_or(Duration::MAX, |again| again.repaint_delay);
-        // It says a very long time if it doesn't need to.
-        self.again = Instant::now()
-            .checked_add(if opens { Duration::ZERO } else { delay })
-            .filter(|_| delay < Duration::from_secs(3600) || opens);
-        self.state
-            .handle_platform_output(window, output.platform_output);
-        Layer {
-            shapes: context.tessellate(output.shapes, output.pixels_per_point),
-            textures: output.textures_delta,
-            pixels_per_point: output.pixels_per_point,
-        }
+        self.screen.finish(window, output)
     }
 
     fn settings(&mut self, context: &egui::Context) {
@@ -324,9 +271,11 @@ impl Panel {
                 ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
                 let closes = row(ui, 32.0, |ui| {
                     ui.label(RichText::new("Settings").font(bold(26.0)));
-                    ui.with_layout(Layout::right_to_left(Align::Center), close_button)
-                        .inner
-                        .clicked()
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        cross(ui, "Close", true)
+                    })
+                    .inner
+                    .clicked()
                 });
                 ui.add_space(20.0);
                 if self.can_resize {
@@ -355,7 +304,7 @@ impl Panel {
             });
         if shown.inner || shown.should_close() {
             self.is_open = false;
-            self.context.request_repaint();
+            context.request_repaint();
         }
     }
 
@@ -395,119 +344,6 @@ fn describe(limit: Limit, less_data: bool, full_color: bool) -> &'static str {
         Limit::Nothing if !full_color => "Reduced color",
         Limit::Nothing => "Full quality",
     }
-}
-
-/// The same as in the browser.
-struct Colors {
-    panel: Color32,
-    text: Color32,
-    dim: Color32,
-    fill: Color32,
-    fill_more: Color32,
-    edge: Color32,
-    switch: Color32,
-    on: Color32,
-    focus: Color32,
-}
-
-const LIGHT: Colors = Colors {
-    panel: Color32::from_rgb(0xfb, 0xfb, 0xfd),
-    text: Color32::from_rgb(0x1d, 0x1d, 0x1f),
-    dim: Color32::from_rgb(0x5f, 0x5f, 0x66),
-    fill: Color32::from_rgb(0xec, 0xec, 0xee),
-    fill_more: Color32::from_rgb(0xdf, 0xdf, 0xe1),
-    edge: Color32::from_rgb(0xc4, 0xc4, 0xc8),
-    switch: Color32::from_rgb(0x85, 0x85, 0x8c),
-    on: Color32::from_rgb(0x1f, 0x8f, 0x4e),
-    focus: Color32::from_rgb(0x00, 0x5f, 0xd6),
-};
-
-const DARK: Colors = Colors {
-    panel: Color32::from_rgb(0x1f, 0x1f, 0x23),
-    text: Color32::from_rgb(0xf5, 0xf5, 0xf7),
-    dim: Color32::from_rgb(0xb6, 0xb6, 0xbf),
-    fill: Color32::from_rgb(0x3a, 0x3a, 0x3d),
-    fill_more: Color32::from_rgb(0x4c, 0x4c, 0x50),
-    edge: Color32::from_rgb(0x46, 0x46, 0x4b),
-    switch: Color32::from_rgb(0x7b, 0x7b, 0x84),
-    on: Color32::from_rgb(0x35, 0xb8, 0x6a),
-    focus: Color32::from_rgb(0x7a, 0xb4, 0xff),
-};
-
-impl Colors {
-    fn of(context: &egui::Context) -> &'static Self {
-        match context.theme() {
-            Theme::Light => &LIGHT,
-            Theme::Dark => &DARK,
-        }
-    }
-}
-
-fn bold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name("bold".into()))
-}
-
-fn add_fonts(context: &egui::Context) {
-    context.set_fonts(egui::FontDefinitions::empty());
-    for (name, family, weight) in [
-        ("regular", FontFamily::Proportional, 450.0),
-        ("bold", FontFamily::Name("bold".into()), 680.0),
-        // Nothing uses it, but egui wants one.
-        ("fixed", FontFamily::Monospace, 450.0),
-    ] {
-        let data = egui::FontData::from_static(include_bytes!("../fonts/atkinson.ttf"));
-        let data = data.tweak(FontTweak {
-            coords: VariationCoords::new([(b"wght", weight)]),
-            ..Default::default()
-        });
-        let family = InsertFontFamily {
-            family,
-            priority: FontPriority::Highest,
-        };
-        context.add_font(FontInsert::new(name, data, vec![family]));
-    }
-}
-
-fn dress(style: &mut egui::Style, colors: &Colors) {
-    for font in style.text_styles.values_mut() {
-        *font = FontId::proportional(15.0);
-    }
-    style.spacing.interact_size.y = 36.0;
-    style.spacing.button_padding = vec2(12.0, 6.0);
-    style.spacing.menu_margin = Margin::same(6);
-    style.interaction.selectable_labels = false;
-    let visuals = &mut style.visuals;
-    visuals.override_text_color = Some(colors.text);
-    visuals.window_fill = colors.panel;
-    visuals.window_stroke = Stroke::new(1.0, colors.edge);
-    visuals.menu_corner_radius = CornerRadius::same(14);
-    visuals.selection.bg_fill = colors.fill_more;
-    visuals.selection.stroke = Stroke::new(1.0, colors.text);
-    let widgets = &mut visuals.widgets;
-    for (widget, fill) in [
-        (&mut widgets.inactive, colors.fill),
-        (&mut widgets.hovered, colors.fill_more),
-        (&mut widgets.active, colors.fill_more),
-        (&mut widgets.open, colors.fill_more),
-    ] {
-        widget.bg_fill = fill;
-        widget.weak_bg_fill = fill;
-        widget.bg_stroke = Stroke::NONE;
-        widget.fg_stroke = Stroke::new(1.5, colors.text);
-        widget.corner_radius = CornerRadius::same(12);
-        widget.expansion = 0.0;
-    }
-}
-
-/// One line of the settings, with `content` from the left.
-fn row<T>(ui: &mut Ui, height: f32, content: impl FnOnce(&mut Ui) -> T) -> T {
-    let size = vec2(ui.available_width(), height);
-    let layout = Layout::left_to_right(Align::Center);
-    ui.allocate_ui_with_layout(size, layout, |ui| {
-        ui.set_min_size(size);
-        content(ui)
-    })
-    .inner
 }
 
 fn choice<T: Copy + PartialEq>(
@@ -564,33 +400,6 @@ fn switch(ui: &mut Ui, label: &str, about: &str, is_on: &mut bool) {
             ring(ui, &response, 13.0);
         });
     });
-}
-
-/// Shows where the keyboard is.
-fn ring(ui: &Ui, response: &Response, radius: f32) {
-    if response.has_focus() {
-        let stroke = Stroke::new(2.0, Colors::of(ui.ctx()).focus);
-        let area = response.rect.expand(3.0);
-        let kind = egui::StrokeKind::Middle;
-        ui.painter().rect_stroke(area, radius + 3.0, stroke, kind);
-    }
-}
-
-fn close_button(ui: &mut Ui) -> Response {
-    let colors = Colors::of(ui.ctx());
-    let (area, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Close"));
-    if response.hovered() {
-        ui.painter().circle_filled(area.center(), 14.0, colors.fill);
-    }
-    let stroke = Stroke::new(1.5, colors.dim);
-    for down in [-4.0, 4.0] {
-        let arm = vec2(4.0, down);
-        let line = [area.center() - arm, area.center() + arm];
-        ui.painter().line_segment(line, stroke);
-    }
-    ring(ui, &response, 14.0);
-    response
 }
 
 fn settings_button(ui: &mut Ui) -> Response {

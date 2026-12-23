@@ -1,0 +1,743 @@
+//! The window that this starts with: the desktops that someone has opened lately, a field for
+//! an address, and what signing in asks them.
+
+use crate::identity::Identity;
+use crate::kept::{self, Recent};
+use crate::network::Network;
+use crate::overlay::Overlay;
+use crate::picture::Painter;
+use crate::service::{self, Terminal, title};
+use crate::session::{self, Route, Running};
+use crate::ssh::Ssh;
+use crate::ssh_questions::Questions;
+use crate::ui::{Colors, Screen, bold, cross, ring};
+use crate::window::Happened;
+use egui::text::{CCursor, CCursorRange};
+use egui::text_edit::TextEditState;
+use egui::{
+    Align, CentralPanel, FontId, Frame, Label, Layout, Margin, RichText, Role, ScrollArea, Sense,
+    TextEdit, Ui, WidgetInfo, pos2, vec2,
+};
+use egui_winit::accesskit_winit;
+use fae_protocol::OwnDesktop;
+use fae_protocol::link::Place;
+use fae_protocol::names::{Address, Which};
+use std::io;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Instant;
+use tokio::runtime::Runtime;
+use winit::dpi::LogicalSize;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
+use winit::window::{Window, WindowId};
+
+/// A way to a desktop on this computer. Only Linux has any.
+#[cfg(unix)]
+pub type Local = std::os::unix::net::UnixStream;
+#[cfg(not(unix))]
+pub type Local = std::convert::Infallible;
+
+/// Finds one of them.
+pub type FindLocal = fn(Option<&Which>) -> Result<Local, String>;
+
+/// The most that the content takes.
+const WIDTH: f32 = 400.0;
+
+/// Starts a session, whose events have this number.
+pub type Begin = Box<dyn FnOnce(EventLoopProxy<Happened>, u64) -> io::Result<Running> + Send>;
+
+pub fn begin(route: impl Route + Send + 'static) -> Begin {
+    Box::new(|proxy, number| {
+        session::start(route, move |event| {
+            // This only fails after the window has closed.
+            let _ = proxy.send_event(Happened::Session(number, event));
+        })
+    })
+}
+
+/// A desktop that someone may open.
+pub struct Found {
+    pub begin: Begin,
+    /// The connection belongs to it, if there is one already.
+    pub runtime: Option<Runtime>,
+}
+
+/// What signing in needs from the person.
+pub enum Question {
+    /// Something to read, which needs no answer.
+    Banner(String),
+    Text {
+        text: String,
+        is_secret: bool,
+    },
+    Trust {
+        computer: String,
+        fingerprint: String,
+    },
+    /// Whether to go on.
+    Confirm(String),
+    /// The answer comes from their browser.
+    Browser {
+        page: String,
+        number: String,
+    },
+    Pick(Vec<OwnDesktop<'static>>),
+}
+
+pub enum Answer {
+    Text(String),
+    Yes,
+    /// None for a new one.
+    Desktop(Option<u32>),
+}
+
+/// What happens while this looks for a desktop.
+pub enum Step {
+    Asks(Question),
+    Found(Result<Found, String>),
+}
+
+/// Asks in the window. Once that has given up, all questions fail.
+struct Asker {
+    number: u64,
+    proxy: EventLoopProxy<Happened>,
+    answers: Receiver<Answer>,
+}
+
+impl Asker {
+    fn say(&self, question: Question) {
+        let _ = self
+            .proxy
+            .send_event(Happened::Start(self.number, Step::Asks(question)));
+    }
+
+    fn answer(&self) -> Result<Answer, String> {
+        let answer = self.answers.recv();
+        answer.map_err(|_| "Nobody has answered".into())
+    }
+}
+
+impl Terminal for Asker {
+    fn tell(&mut self, text: &str) {
+        self.say(Question::Banner(text.trim().into()));
+    }
+
+    fn ask(&mut self, question: &str, is_secret: bool) -> Result<String, String> {
+        let text = question.trim().trim_end_matches(':').into();
+        self.say(Question::Text { text, is_secret });
+        Ok(match self.answer()? {
+            Answer::Text(text) => text,
+            _ => String::new(),
+        })
+    }
+
+    fn trusts(&mut self, computer: &str, fingerprint: &str) -> Result<bool, String> {
+        self.say(Question::Trust {
+            computer: computer.into(),
+            fingerprint: fingerprint.into(),
+        });
+        Ok(matches!(self.answer()?, Answer::Yes))
+    }
+
+    fn confirm(&mut self, question: &str) -> Result<bool, String> {
+        self.say(Question::Confirm(question.into()));
+        Ok(matches!(self.answer()?, Answer::Yes))
+    }
+
+    fn sign_in_at(&mut self, page: &str, number: &str) {
+        self.say(Question::Browser {
+            page: page.into(),
+            number: number.into(),
+        });
+    }
+
+    fn pick(&mut self, desktops: &[OwnDesktop]) -> Result<Option<u32>, String> {
+        let desktops = desktops.iter().cloned().map(OwnDesktop::into_owned);
+        self.say(Question::Pick(desktops.collect()));
+        match self.answer()? {
+            Answer::Desktop(display) => Ok(display),
+            _ => Err("Nobody has chosen a desktop".into()),
+        }
+    }
+}
+
+/// Looks for the desktop on another thread, and tells the window about it.
+pub fn find(
+    address: Address,
+    find_local: FindLocal,
+    number: u64,
+    proxy: EventLoopProxy<Happened>,
+) -> Sender<Answer> {
+    let (send, answers) = channel();
+    std::thread::spawn(move || {
+        let asker = Asker {
+            number,
+            proxy: proxy.clone(),
+            answers,
+        };
+        let found = find_now(address, find_local, asker);
+        let _ = proxy.send_event(Happened::Start(number, Step::Found(found)));
+    });
+    send
+}
+
+fn find_now(address: Address, find_local: FindLocal, mut asker: Asker) -> Result<Found, String> {
+    let begin = match address {
+        Address::Link(link) => begin(Network::new(link)),
+        Address::WithPassword(place) => {
+            let password = asker.ask("Password", true)?;
+            begin(Network::with_password(place, password))
+        }
+        Address::OverSsh { computer, desktop } => {
+            let questions = Questions::new(Box::new(asker));
+            begin(Ssh::new(&computer, desktop.as_ref(), Some(questions)))
+        }
+        Address::Here(desktop) => begin_local(find_local(desktop.as_ref())?),
+        Address::Service {
+            account,
+            place,
+            desktop,
+        } => {
+            return sign_in(
+                place,
+                account.as_deref(),
+                desktop.as_ref(),
+                None,
+                None,
+                &mut asker,
+            );
+        }
+    };
+    Ok(Found {
+        begin,
+        runtime: None,
+    })
+}
+
+#[cfg(unix)]
+pub fn begin_local(desktop: Local) -> Begin {
+    begin(crate::local::Local(Some(desktop)))
+}
+
+#[cfg(not(unix))]
+pub fn begin_local(desktop: Local) -> Begin {
+    match desktop {}
+}
+
+/// Signs in to the managed service, and opens a desktop there.
+pub fn sign_in(
+    place: Place,
+    account: Option<&str>,
+    desktop: Option<&Which>,
+    proof: Option<crate::identity::Proof>,
+    device: Option<Identity>,
+    terminal: &mut impl Terminal,
+) -> Result<Found, String> {
+    // The connection belongs to this runtime, also after it is handed to the session.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .map_err(|reason| format!("Can't connect: {reason}"))?;
+    let device = device.map(Arc::new);
+    let sign_in = service::sign_in(place, account, desktop, proof, device, terminal);
+    let service = runtime.block_on(sign_in)?;
+    Ok(Found {
+        begin: begin(service),
+        runtime: Some(runtime),
+    })
+}
+
+/// What someone has done in the window.
+pub enum Wish {
+    Connect(String),
+    Cancel,
+}
+
+enum Stage {
+    Choosing,
+    /// Nothing to ask at the moment.
+    Waiting,
+    Asking(Question),
+}
+
+pub struct StartWindow {
+    window: Arc<Window>,
+    painter: Painter,
+    screen: Screen,
+    content: Content,
+}
+
+struct Content {
+    recent: Vec<Recent>,
+    address: String,
+    /// Why the last attempt failed.
+    problem: Option<String>,
+    stage: Stage,
+    /// What the server wants people to read.
+    banner: String,
+    /// What someone is typing as an answer.
+    typed: String,
+    /// The field for typing hasn't had the keyboard yet.
+    is_new: bool,
+    answers: Option<Sender<Answer>>,
+}
+
+impl StartWindow {
+    pub fn open(
+        events: &ActiveEventLoop,
+        proxy: EventLoopProxy<Happened>,
+        address: String,
+        problem: Option<String>,
+    ) -> Result<Self, String> {
+        let options = Window::default_attributes()
+            .with_title("Fae")
+            .with_inner_size(LogicalSize::new(480, 620))
+            .with_min_inner_size(LogicalSize::new(360, 420))
+            // Screen readers have to know it before it shows.
+            .with_visible(false);
+        let window = events
+            .create_window(options)
+            .map_err(|reason| format!("Can't open a window: {reason}"))?;
+        let window = Arc::new(window);
+        let display = events.owned_display_handle();
+        let screen = Screen::new(events, &display, &window, proxy);
+        let painter = Painter::new(Arc::clone(&window), display)?;
+        window.set_visible(true);
+        window.request_redraw();
+        Ok(Self {
+            window,
+            painter,
+            screen,
+            content: Content {
+                recent: kept::recent(),
+                address,
+                problem,
+                stage: Stage::Choosing,
+                banner: String::new(),
+                typed: String::new(),
+                is_new: true,
+                answers: None,
+            },
+        })
+    }
+
+    /// Where the person wants to go.
+    pub fn address(&self) -> &str {
+        &self.content.address
+    }
+
+    pub fn id(&self) -> WindowId {
+        self.window.id()
+    }
+
+    pub fn wait_for(&mut self, answers: Sender<Answer>) {
+        self.content.answers = Some(answers);
+        self.content.problem = None;
+        self.content.banner.clear();
+        self.go_to(Stage::Waiting);
+    }
+
+    pub fn ask(&mut self, question: Question) {
+        if let Question::Banner(text) = question {
+            self.content.banner = text;
+            self.window.request_redraw();
+        } else {
+            self.go_to(Stage::Asking(question));
+        }
+    }
+
+    /// Lets the person choose again.
+    pub fn go_back(&mut self, problem: Option<String>) {
+        self.content.problem = problem;
+        // Whoever waits for an answer gets none.
+        self.content.answers = None;
+        self.go_to(Stage::Choosing);
+    }
+
+    fn go_to(&mut self, stage: Stage) {
+        self.content.stage = stage;
+        self.content.typed.clear();
+        self.content.is_new = true;
+        self.window.request_redraw();
+    }
+
+    pub fn read(&mut self, event: accesskit_winit::WindowEvent) {
+        self.screen.read(event);
+        self.window.request_redraw();
+    }
+
+    pub fn wait(&mut self) {
+        if self.screen.is_due() {
+            self.window.request_redraw();
+        }
+    }
+
+    pub fn next(&self) -> Option<Instant> {
+        self.screen.next()
+    }
+
+    pub fn hear(&mut self, event: &WindowEvent) -> Option<Wish> {
+        if self.screen.hear(&self.window, event) {
+            self.window.request_redraw();
+        }
+        match event {
+            WindowEvent::Resized(size) => {
+                self.painter.resize(*size);
+                self.window.request_redraw();
+                None
+            }
+            WindowEvent::RedrawRequested => self.paint(),
+            _ => None,
+        }
+    }
+
+    fn paint(&mut self) -> Option<Wish> {
+        let input = self.screen.start(&self.window);
+        let context = self.screen.context.clone();
+        let mut wish = None;
+        let output = context.run_ui(input, |ui| {
+            let frame = Frame::new()
+                .fill(Colors::of(ui.ctx()).panel)
+                .inner_margin(Margin::symmetric(40, 36));
+            CentralPanel::default().frame(frame).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+                let mut place = ui.max_rect();
+                place.min.x = place.min.x.max(place.center().x - WIDTH / 2.0);
+                place.max.x = place.max.x.min(place.min.x + WIDTH);
+                let builder = egui::UiBuilder::new().max_rect(place);
+                let shown = ui.scope_builder(builder, |ui| self.content.show(ui));
+                wish = shown.inner.or(wish.take());
+            });
+        });
+        let layer = self.screen.finish(&self.window, output);
+        if (self.painter).paint(&self.window, &Overlay::default(), Some(layer)) {
+            self.window.request_redraw();
+        }
+        wish
+    }
+}
+
+impl Content {
+    fn show(&mut self, ui: &mut Ui) -> Option<Wish> {
+        let stage = std::mem::replace(&mut self.stage, Stage::Waiting);
+        let (wish, answer) = match &stage {
+            Stage::Choosing => (self.choose(ui), None),
+            Stage::Waiting => (self.wait(ui), None),
+            Stage::Asking(question) => self.ask(ui, question),
+        };
+        if let (Some(answer), Some(answers)) = (answer, &self.answers) {
+            let _ = answers.send(answer);
+            self.typed.clear();
+            ui.ctx().request_repaint();
+        } else {
+            self.stage = stage;
+        }
+        wish
+    }
+
+    fn choose(&mut self, ui: &mut Ui) -> Option<Wish> {
+        let mut wish = None;
+        heading(ui, "Connect to a desktop");
+        ui.add_space(24.0);
+        let label = ui.label(RichText::new("Address or link").font(bold(15.0)));
+        ui.add_space(4.0);
+        let field = field(ui, &mut self.address, "server:32", false);
+        let field = field.labelled_by(label.id);
+        if self.is_new {
+            // Typing replaces the last address.
+            let all = CCursorRange::two(CCursor::new(0), CCursor::new(self.address.len()));
+            let mut state = TextEditState::load(ui.ctx(), field.id).unwrap_or_default();
+            state.cursor.set_char_range(Some(all));
+            state.store(ui.ctx(), field.id);
+        }
+        self.take_keyboard(&field);
+        let enters = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        if let Some(problem) = &self.problem {
+            ui.add_space(8.0);
+            let color = Colors::of(ui.ctx()).problem;
+            ui.add(Label::new(RichText::new(problem).color(color)).wrap());
+        }
+        ui.add_space(12.0);
+        let is_ready = !self.address.trim().is_empty();
+        if main_button(ui, "Connect", is_ready) || (enters && is_ready) {
+            wish = Some(Wish::Connect(self.address.trim().to_owned()));
+        }
+        if self.recent.is_empty() {
+            return wish;
+        }
+        ui.add_space(32.0);
+        ui.label(RichText::new("Recent").font(bold(15.0)));
+        ui.add_space(4.0);
+        let mut forgotten = None;
+        ScrollArea::vertical().show(ui, |ui| {
+            for recent in &self.recent {
+                let (opens, forgets) = line(ui, &recent.title, recent.about(), true);
+                if opens {
+                    wish = Some(Wish::Connect(recent.address.clone()));
+                } else if forgets {
+                    forgotten = Some(recent.address.clone());
+                }
+            }
+        });
+        if let Some(address) = forgotten {
+            kept::forget(&address);
+            self.recent.retain(|recent| recent.address != address);
+            // The button that had the keyboard is gone.
+            self.is_new = true;
+            ui.ctx().request_repaint();
+        }
+        if let Some(Wish::Connect(address)) = &wish {
+            self.address.clone_from(address);
+        }
+        wish
+    }
+
+    fn wait(&mut self, ui: &mut Ui) -> Option<Wish> {
+        heading(ui, "Connecting");
+        ui.add_space(8.0);
+        self.show_place(ui);
+        ui.add_space(24.0);
+        ui.spinner();
+        ui.add_space(24.0);
+        button(ui, "Cancel").then_some(Wish::Cancel)
+    }
+
+    fn show_place(&self, ui: &mut Ui) {
+        let place = kept::without_secret(&self.address);
+        let color = Colors::of(ui.ctx()).dim;
+        ui.add(Label::new(RichText::new(place).color(color)).wrap());
+    }
+
+    fn take_keyboard(&mut self, field: &egui::Response) {
+        if std::mem::take(&mut self.is_new) {
+            field.request_focus();
+        }
+    }
+
+    fn ask(&mut self, ui: &mut Ui, question: &Question) -> (Option<Wish>, Option<Answer>) {
+        let mut answer = None;
+        match question {
+            // It is never the current one.
+            Question::Banner(_) => {}
+            Question::Text { text, is_secret } => {
+                heading(ui, "Sign in");
+                ui.add_space(8.0);
+                self.show_place(ui);
+                if !self.banner.is_empty() {
+                    ui.add_space(16.0);
+                    ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                        ui.add(Label::new(&self.banner).wrap());
+                    });
+                }
+                ui.add_space(24.0);
+                let label = ui.label(RichText::new(text).font(bold(15.0)));
+                ui.add_space(4.0);
+                let field = field(ui, &mut self.typed, "", *is_secret).labelled_by(label.id);
+                self.take_keyboard(&field);
+                let enters =
+                    field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                ui.add_space(12.0);
+                if main_button(ui, "Continue", true) || enters {
+                    answer = Some(Answer::Text(std::mem::take(&mut self.typed)));
+                }
+            }
+            Question::Trust {
+                computer,
+                fingerprint,
+            } => {
+                heading(ui, "Is this the right computer?");
+                ui.add_space(12.0);
+                let text = format!(
+                    "This is your first connection to {computer}. Compare its fingerprint with \
+                     the one from your administrator."
+                );
+                ui.add(Label::new(text).wrap());
+                ui.add_space(20.0);
+                show_fingerprint(ui, fingerprint);
+                ui.add_space(20.0);
+                if main_button(ui, "It's the same", true) {
+                    answer = Some(Answer::Yes);
+                }
+            }
+            Question::Confirm(text) => {
+                heading(ui, "Connect to this computer?");
+                ui.add_space(8.0);
+                self.show_place(ui);
+                ui.add_space(16.0);
+                ui.add(Label::new(text).wrap());
+                ui.add_space(20.0);
+                if main_button(ui, "Connect", true) {
+                    answer = Some(Answer::Yes);
+                }
+            }
+            Question::Browser { page, number } => {
+                heading(ui, "Sign in with your browser");
+                ui.add_space(12.0);
+                let text = "At the end, your browser shows a number. Continue there only if it is \
+                            this one:";
+                ui.add(Label::new(text).wrap());
+                ui.add_space(12.0);
+                ui.label(RichText::new(number).font(bold(44.0)));
+                ui.add_space(20.0);
+                if button(ui, "Open the page again") {
+                    crate::browser::open(page);
+                }
+            }
+            Question::Pick(desktops) => {
+                heading(ui, "Choose a desktop");
+                ui.add_space(8.0);
+                self.show_place(ui);
+                ui.add_space(20.0);
+                let height = ui.available_height() - 110.0;
+                ScrollArea::vertical().max_height(height).show(ui, |ui| {
+                    for desktop in desktops {
+                        if line(ui, &title(desktop), &desktop.program, false).0 {
+                            answer = Some(Answer::Desktop(Some(desktop.display)));
+                            // Next time this leads to the same one.
+                            let server = self.address.trim_end_matches('/');
+                            self.address = format!("{server}/{}", title(desktop));
+                        }
+                    }
+                });
+                ui.add_space(12.0);
+                if button(ui, "New desktop") {
+                    answer = Some(Answer::Desktop(None));
+                }
+            }
+        }
+        ui.add_space(8.0);
+        let cancels = button(ui, "Cancel");
+        (cancels.then_some(Wish::Cancel), answer)
+    }
+}
+
+fn heading(ui: &mut Ui, text: &str) {
+    ui.add(Label::new(RichText::new(text).font(bold(30.0))).wrap());
+}
+
+/// In groups of four, and four of those in a line, so that people can compare it.
+fn show_fingerprint(ui: &mut Ui, fingerprint: &str) {
+    let letters: Vec<char> = fingerprint.chars().collect();
+    let frame = Frame::new()
+        .fill(Colors::of(ui.ctx()).fill)
+        .corner_radius(14)
+        .inner_margin(Margin::symmetric(20, 14));
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        for line in letters.chunks(16) {
+            ui.columns(4, |columns| {
+                for (column, group) in columns.iter_mut().zip(line.chunks(4)) {
+                    let group: String = group.iter().collect();
+                    column.label(RichText::new(group).size(18.0));
+                }
+            });
+        }
+    });
+}
+
+fn field(ui: &mut Ui, text: &mut String, hint: &str, is_secret: bool) -> egui::Response {
+    let colors = Colors::of(ui.ctx());
+    let frame = Frame::new()
+        .fill(colors.fill)
+        .corner_radius(12)
+        .inner_margin(Margin::symmetric(14, 11));
+    let shown = frame.show(ui, |ui| {
+        // Otherwise it is higher than its text, which would be at the top.
+        ui.spacing_mut().interact_size.y = 0.0;
+        let edit = TextEdit::singleline(text)
+            .password(is_secret)
+            .hint_text(RichText::new(hint).color(colors.dim))
+            .frame(Frame::NONE)
+            .desired_width(f32::INFINITY);
+        ui.add(edit)
+    });
+    let field = shown.inner;
+    if field.has_focus() {
+        let area = shown.response.rect;
+        let stroke = egui::Stroke::new(2.0, colors.focus);
+        let kind = egui::StrokeKind::Inside;
+        ui.painter().rect_stroke(area, 12.0, stroke, kind);
+    }
+    field
+}
+
+fn main_button(ui: &mut Ui, text: &str, is_ready: bool) -> bool {
+    let colors = Colors::of(ui.ctx());
+    let (fill, letters) = if is_ready {
+        (colors.text, colors.panel)
+    } else {
+        (colors.fill, colors.dim)
+    };
+    wide_button(ui, text, fill, letters, is_ready)
+}
+
+fn button(ui: &mut Ui, text: &str) -> bool {
+    let colors = Colors::of(ui.ctx());
+    wide_button(ui, text, colors.fill, colors.text, true)
+}
+
+fn wide_button(
+    ui: &mut Ui,
+    text: &str,
+    fill: egui::Color32,
+    letters: egui::Color32,
+    is_ready: bool,
+) -> bool {
+    let size = vec2(ui.available_width(), 44.0);
+    let sense = if is_ready {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (area, response) = ui.allocate_exact_size(size, sense);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, is_ready, text));
+    let fill = if is_ready && response.hovered() {
+        fill.lerp_to_gamma(letters, 0.12)
+    } else {
+        fill
+    };
+    ui.painter().rect_filled(area, 22.0, fill);
+    let middle = egui::Align2::CENTER_CENTER;
+    ui.painter()
+        .text(area.center(), middle, text, bold(15.0), letters);
+    ring(ui, &response, 22.0);
+    response.clicked()
+}
+
+/// A desktop in a list. Returns whether it was chosen, and whether to take it out.
+fn line(ui: &mut Ui, name: &str, about: &str, can_go: bool) -> (bool, bool) {
+    let colors = Colors::of(ui.ctx());
+    let (area, response) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
+    let label = format!("{name}, {about}");
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+    let is_looked_at = ui.rect_contains_pointer(area) || response.has_focus();
+    let mut goes = false;
+    if is_looked_at {
+        ui.painter().rect_filled(area, 14.0, colors.fill);
+    }
+    let end = pos2(area.right() - 44.0, area.bottom());
+    let text = egui::Rect::from_min_max(area.min + vec2(14.0, 9.0), end);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(text), |ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        let title = RichText::new(name).font(bold(15.0));
+        ui.add(Label::new(title).truncate());
+        let about = RichText::new(about)
+            .font(FontId::proportional(13.0))
+            .color(colors.dim);
+        ui.add(Label::new(about).truncate());
+    });
+    if can_go {
+        let place = egui::Rect::from_min_max(pos2(area.right() - 40.0, area.top()), area.max);
+        let builder = egui::UiBuilder::new()
+            .max_rect(place)
+            .layout(Layout::left_to_right(Align::Center));
+        ui.scope_builder(builder, |ui| {
+            let label = format!("Remove {name}");
+            goes = cross(ui, &label, is_looked_at).clicked();
+        });
+    }
+    ring(ui, &response, 14.0);
+    (response.clicked(), goes)
+}

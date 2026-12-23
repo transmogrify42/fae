@@ -1,0 +1,192 @@
+//! What this client remembers in the person's settings folder: the desktops they have opened
+//! lately, and what they have chosen in the settings.
+//!
+//! This is a convenience. If the files can't be read or written, everything else still works.
+
+use crate::panel::Choices;
+use fae_protocol::link;
+use fae_protocol::names::Address;
+use std::io::Write;
+use std::path::PathBuf;
+
+/// How many desktops are in the list.
+const MOST: usize = 8;
+
+pub fn folder() -> Result<PathBuf, String> {
+    let variable = |name| std::env::var_os(name).map(PathBuf::from);
+    let home = || variable("HOME");
+    let folder = if cfg!(windows) {
+        variable("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        home().map(|home| home.join("Library/Application Support"))
+    } else {
+        variable("XDG_CONFIG_HOME")
+            .filter(|path| path.is_absolute())
+            .or_else(|| home().map(|home| home.join(".config")))
+    };
+    let folder = folder.ok_or("Fae can't find your settings folder")?;
+    Ok(folder.join("fae"))
+}
+
+/// A desktop that this person has opened.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Recent {
+    /// What they have typed.
+    pub address: String,
+    pub title: String,
+}
+
+impl Recent {
+    /// The address without the secret of a link.
+    pub fn place(&self) -> &str {
+        without_secret(&self.address)
+    }
+
+    /// Where it is, in words that fit under the title.
+    pub fn about(&self) -> &str {
+        match self.address.parse() {
+            Ok(Address::Here(_)) => "On this computer",
+            _ => self.place(),
+        }
+    }
+}
+
+pub fn without_secret(address: &str) -> &str {
+    let is_link = address.starts_with(link::START);
+    let end = address.find("/#").filter(|_| is_link);
+    &address[..end.unwrap_or(address.len())]
+}
+
+/// The last one first.
+pub fn recent() -> Vec<Recent> {
+    read("recent").map_or_else(Vec::new, |text| parse(&text))
+}
+
+/// Puts one at the top.
+pub fn remember(address: &str, title: &str) {
+    write_recent(&with(recent(), address, title));
+}
+
+pub fn forget(address: &str) {
+    let mut all = recent();
+    all.retain(|one| one.address != address);
+    write_recent(&all);
+}
+
+fn with(mut all: Vec<Recent>, address: &str, title: &str) -> Vec<Recent> {
+    // Another link to the same desktop replaces the old one, which no longer works.
+    let place = without_secret(address);
+    all.retain(|one| one.place() != place);
+    let line = |text: &str| text.replace(char::is_control, " ");
+    let first = Recent {
+        address: line(address),
+        title: line(title),
+    };
+    all.insert(0, first);
+    all.truncate(MOST);
+    all
+}
+
+fn parse(text: &str) -> Vec<Recent> {
+    let lines = text.lines().filter_map(|line| line.split_once('\t'));
+    let all = lines.map(|(address, title)| Recent {
+        address: address.into(),
+        title: title.into(),
+    });
+    all.take(MOST).collect()
+}
+
+fn write_recent(all: &[Recent]) {
+    let lines = all
+        .iter()
+        .map(|one| format!("{}\t{}\n", one.address, one.title));
+    write("recent", &lines.collect::<String>());
+}
+
+pub fn choices() -> Choices {
+    read("choices").map_or_else(Choices::default, |text| parse_choices(&text))
+}
+
+pub fn keep_choices(choices: &Choices) {
+    write("choices", &print_choices(choices));
+}
+
+fn parse_choices(text: &str) -> Choices {
+    let mut choices = Choices::default();
+    for line in text.lines() {
+        match line.split_once(' ') {
+            Some(("resolution", size)) => {
+                let size = size.split_once('x');
+                choices.size = size
+                    .and_then(|(width, height)| Some((width.parse().ok()?, height.parse().ok()?)));
+            }
+            Some(("limit", limit)) => choices.limit = limit.parse().unwrap_or(0),
+            Some(("less-data", "yes")) => choices.less_data = true,
+            // Something from a newer version.
+            _ => {}
+        }
+    }
+    choices
+}
+
+fn print_choices(choices: &Choices) -> String {
+    let mut text = String::new();
+    if let Some((width, height)) = choices.size {
+        text += &format!("resolution {width}x{height}\n");
+    }
+    if choices.limit > 0 {
+        text += &format!("limit {}\n", choices.limit);
+    }
+    if choices.less_data {
+        text += "less-data yes\n";
+    }
+    text
+}
+
+fn read(name: &str) -> Option<String> {
+    std::fs::read_to_string(folder().ok()?.join(name)).ok()
+}
+
+/// Only for this person, because links are in there.
+fn write(name: &str, text: &str) {
+    let Ok(folder) = folder() else { return };
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let new = folder.join(format!("{name}.new"));
+    // Whoever reads it meanwhile gets the old one.
+    let _ = std::fs::create_dir_all(&folder)
+        .and_then(|()| options.open(&new)?.write_all(text.as_bytes()))
+        .and_then(|()| std::fs::rename(&new, folder.join(name)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_desktop_is_first_and_only_once() {
+        let all = with(Vec::new(), "fae://server:8032/#old", "work");
+        let all = with(all, "server:32", "two\nlines");
+        let all = with(all, "fae://server:8032/#new", "work");
+        let places: Vec<_> = all.iter().map(Recent::place).collect();
+        assert_eq!(places, ["fae://server:8032", "server:32"]);
+        assert_eq!(all[0].address, "fae://server:8032/#new");
+        assert_eq!(all[1].title, "two lines");
+        let all = (0..20).fold(all, |all, number| with(all, &format!("a:{number}"), ""));
+        assert_eq!((all.len(), all[0].place()), (MOST, "a:19"));
+    }
+
+    #[test]
+    fn choices_come_back() {
+        let choices = Choices {
+            size: Some((1920, 1080)),
+            limit: 5000,
+            less_data: true,
+            full_screen: false,
+        };
+        assert_eq!(parse_choices(&print_choices(&choices)), choices);
+        assert_eq!(parse_choices("sound loud\nlimit much"), Choices::default());
+    }
+}

@@ -2,6 +2,7 @@
 
 use crate::browser::{self, Browser};
 use crate::identity::{Identity, Proof};
+use crate::kept;
 use crate::network::{Connected, From, To, connect};
 use crate::session::Route;
 use fae_protocol::link::{Fingerprint, Place};
@@ -26,6 +27,52 @@ pub trait Terminal {
 
     /// Asks something, and hides what they type if it is a secret.
     fn ask(&mut self, question: &str, is_secret: bool) -> Result<String, String>;
+
+    /// Whether a computer that this one has never seen has the right fingerprint.
+    fn trusts(&mut self, computer: &str, fingerprint: &str) -> Result<bool, String> {
+        self.tell(&format!(
+            "This is your first connection to {computer}. To be sure that it is the right computer,\n\
+             compare this fingerprint with the one from your administrator:\n\n  {fingerprint}\n"
+        ));
+        self.confirm("Is it the same?")
+    }
+
+    /// Asks whether to go on.
+    fn confirm(&mut self, question: &str) -> Result<bool, String> {
+        let answer = self.ask(&format!("{question} Type yes or no: "), false)?;
+        Ok(answer.trim() == "yes")
+    }
+
+    /// The person signs in at this page. Its last step has to show the number.
+    fn sign_in_at(&mut self, page: &str, number: &str) {
+        self.tell(&format!(
+            "Sign in with your browser. Check that it shows this number at the end:\n\n  \
+             {number}\n\nIf it doesn't open, go to this address on this computer:\n\n  \
+             {page}\n"
+        ));
+    }
+
+    /// Which of several desktops to open. None for a new one.
+    fn pick(&mut self, desktops: &[OwnDesktop]) -> Result<Option<u32>, String> {
+        Err(format!(
+            "You have several desktops there: {}. Add the one to open to the address, such as \
+             fae://server/{}",
+            titles(desktops),
+            title(&desktops[0])
+        ))
+    }
+}
+
+/// What people call a desktop.
+pub fn title(desktop: &OwnDesktop) -> String {
+    match &*desktop.name {
+        "" => desktop.display.to_string(),
+        name => name.to_owned(),
+    }
+}
+
+fn titles(desktops: &[OwnDesktop]) -> String {
+    desktops.iter().map(title).collect::<Vec<_>>().join(", ")
 }
 
 /// A desktop of someone who has signed in.
@@ -87,13 +134,7 @@ pub async fn sign_in(
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        terminal.tell(&format!(
-            "This is your first connection to {}. To be sure that it is the right computer,\n\
-             compare this fingerprint with the one from your administrator:\n\n  {hash}\n",
-            place.computer
-        ));
-        let answer = terminal.ask("Is it the same? Type yes or no: ", false)?;
-        if answer.trim() != "yes" {
+        if !terminal.trusts(&place.computer, &hash)? {
             return Err("Not connected, because you didn't confirm the fingerprint".into());
         }
         known.keep(&certificate)?;
@@ -133,11 +174,7 @@ pub async fn sign_in(
             }
             Some(ToClient::SignInAt(page)) => {
                 let number = browser::number_in(page).ok_or("The server is too old")?;
-                terminal.tell(&format!(
-                    "Sign in with your browser. Check that it shows this number at the end:\n\n  \
-                     {number}\n\nIf it doesn't open, go to this address on this computer:\n\n  \
-                     {page}\n"
-                ));
+                terminal.sign_in_at(page, &number);
                 browser::open(page);
                 let response = browser.wait(page).await?;
                 let connected = connect(&place, Some(certificate), device.as_ref()).await?;
@@ -166,7 +203,7 @@ pub async fn sign_in(
             _ => {}
         }
     };
-    let choice = choose(&desktops, desktop)?;
+    let choice = choose(&desktops, desktop, terminal)?;
     let choice = choice.map_or(
         ToServer::StartDesktop {
             width: SIZE.0,
@@ -188,12 +225,11 @@ pub async fn sign_in(
 }
 
 /// The number of the desktop that someone means. None for a new one.
-fn choose(desktops: &[OwnDesktop], wanted: Option<&Which>) -> Result<Option<u32>, String> {
-    let title = |desktop: &OwnDesktop| match &*desktop.name {
-        "" => desktop.display.to_string(),
-        name => name.to_owned(),
-    };
-    let titles = || desktops.iter().map(title).collect::<Vec<_>>().join(", ");
+fn choose(
+    desktops: &[OwnDesktop],
+    wanted: Option<&Which>,
+    terminal: &mut impl Terminal,
+) -> Result<Option<u32>, String> {
     match (wanted, desktops) {
         (Some(wanted), _) => {
             let found = desktops.iter().find(|desktop| match wanted {
@@ -206,19 +242,14 @@ fn choose(desktops: &[OwnDesktop], wanted: Option<&Which>) -> Result<Option<u32>
                 } else {
                     format!(
                         "You have no desktop {wanted} there, but these: {}",
-                        titles()
+                        titles(desktops)
                     )
                 }
             })
         }
         (None, []) => Ok(None),
         (None, [only]) => Ok(Some(only.display)),
-        (None, _) => Err(format!(
-            "You have several desktops there: {}. Add the one to open to the address, such as \
-             fae://server/{}",
-            titles(),
-            title(&desktops[0])
-        )),
+        (None, _) => terminal.pick(desktops),
     }
 }
 
@@ -303,18 +334,7 @@ struct Known {
 
 impl Known {
     fn new(place: &Place) -> Result<Self, String> {
-        let variable = |name| std::env::var_os(name).map(PathBuf::from);
-        let home = || variable("HOME");
-        let folder = if cfg!(windows) {
-            variable("APPDATA")
-        } else if cfg!(target_os = "macos") {
-            home().map(|home| home.join("Library/Application Support"))
-        } else {
-            variable("XDG_CONFIG_HOME")
-                .filter(|path| path.is_absolute())
-                .or_else(|| home().map(|home| home.join(".config")))
-        };
-        let folder = folder.ok_or("Fae can't find your settings folder")?;
+        let folder = kept::folder()?;
         // Names of computers can't have anything that is special in a path, but the person can
         // have written something else. Windows doesn't allow colons.
         let is_safe = |letter: char| letter.is_alphanumeric() || ".-_".contains(letter);
@@ -322,7 +342,7 @@ impl Known {
         let computer = computer.replace(|letter| !is_safe(letter), "_");
         let file = format!("{computer} {}", place.port);
         Ok(Self {
-            file: folder.join("fae").join("known").join(file),
+            file: folder.join("known").join(file),
         })
     }
 
@@ -351,6 +371,16 @@ impl Known {
 mod tests {
     use super::*;
 
+    struct Nobody;
+
+    impl Terminal for Nobody {
+        fn tell(&mut self, _: &str) {}
+
+        fn ask(&mut self, question: &str, _: bool) -> Result<String, String> {
+            Err(question.into())
+        }
+    }
+
     #[test]
     fn people_can_say_which_desktop() {
         let desktop = |display, name: &str| OwnDesktop {
@@ -361,7 +391,7 @@ mod tests {
         let two = [desktop(3, ""), desktop(32, "work")];
         let choose = |desktops, wanted: &str| {
             let wanted: Option<Which> = (!wanted.is_empty()).then(|| wanted.parse().unwrap());
-            choose(desktops, wanted.as_ref())
+            choose(desktops, wanted.as_ref(), &mut Nobody)
         };
         assert_eq!(choose(&[], ""), Ok(None));
         assert_eq!(choose(&two[..1], ""), Ok(Some(3)));

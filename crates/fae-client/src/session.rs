@@ -129,6 +129,11 @@ pub trait Route {
         pending()
     }
 
+    /// Says better why the connection was lost, if this knows more.
+    fn explain(&mut self, reason: String) -> impl Future<Output = String> {
+        async { reason }
+    }
+
     /// Ends the last connection, and makes sure that the other side knows.
     fn close(&mut self) -> impl Future<Output = ()> {
         async {}
@@ -244,7 +249,8 @@ impl Session {
                 End::Refused(_) if self.proofs.len() > 1 => {
                     self.proofs.pop_front();
                 }
-                End::Final(reason) | End::Refused(reason) | End::Lost(reason) => return reason,
+                End::Lost(reason) => return route.explain(reason).await,
+                End::Final(reason) | End::Refused(reason) => return reason,
             }
         }
     }

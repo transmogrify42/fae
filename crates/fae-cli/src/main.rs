@@ -7,10 +7,10 @@ mod policy;
 #[cfg(target_os = "linux")]
 mod service;
 
-use clap::{Parser, Subcommand};
-use fae_client::Options;
+use clap::{CommandFactory, Parser, Subcommand};
 use fae_client::identity::{Identity, Proof};
-use fae_protocol::names::Address;
+use fae_client::{Local, Options};
+use fae_protocol::names::{Address, Which};
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
@@ -19,12 +19,13 @@ use std::sync::Arc;
 
 /// Fae virtual desktops. Early development.
 ///
-/// `fae server:32` is short for `fae connect server:32`.
+/// `fae` alone opens a window where you can choose a desktop. `fae server:32` is short for
+/// `fae connect server:32`.
 #[derive(Parser)]
-#[command(version)]
+#[command(name = "fae", version)]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -77,7 +78,13 @@ enum Command {
 }
 
 fn main() -> ExitCode {
-    match Cli::parse_from(arguments(std::env::args_os())).command {
+    if let Some(answer) = fae_client::answer_ssh(std::env::args_os()) {
+        return finish(answer.ok_or_else(|| "Nobody has answered".into()));
+    }
+    let Some(command) = Cli::parse_from(arguments(std::env::args_os())).command else {
+        return start();
+    };
+    match command {
         Command::Probe { json, sessions } => {
             let report = fae_server::probe::run(sessions);
             if json {
@@ -112,6 +119,28 @@ fn main() -> ExitCode {
         #[cfg(target_os = "linux")]
         Command::Desktops(command) => finish(command.run()),
     }
+}
+
+/// Opens the start window. Without a screen, such as over SSH, the help is more useful.
+fn start() -> ExitCode {
+    let has = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    let has_screen = cfg!(not(target_os = "linux")) || has("DISPLAY") || has("WAYLAND_DISPLAY");
+    if !has_screen {
+        return finish(Ok(Cli::command().render_help().to_string()));
+    }
+    let shown = fae_client::start(find_local, Options::default());
+    finish(shown.map(|()| String::new()))
+}
+
+/// Finds a desktop on this computer.
+#[cfg(target_os = "linux")]
+fn find_local(desktop: Option<&Which>) -> Result<Local, String> {
+    fae_server::desktop::connect(desktop)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn find_local(_: Option<&Which>) -> Result<Local, String> {
+    Err("Desktops run on Linux. Say on which computer, such as server:32".into())
 }
 
 /// Puts `connect` in front of an address that is given instead of a command. No command
@@ -216,14 +245,7 @@ fn connect(address: Option<Address>, instead: Instead, options: Options) -> Resu
         Address::OverSsh { computer, desktop } => {
             fae_client::show_over_ssh(&computer, desktop.as_ref(), options)
         }
-        #[cfg(target_os = "linux")]
-        Address::Here(desktop) => {
-            fae_client::show(fae_server::desktop::connect(desktop.as_ref())?, options)
-        }
-        #[cfg(not(target_os = "linux"))]
-        Address::Here(_) => {
-            Err("Desktops run on Linux. Say on which computer, such as server:32".into())
-        }
+        Address::Here(desktop) => fae_client::show(find_local(desktop.as_ref())?, options),
     }
 }
 

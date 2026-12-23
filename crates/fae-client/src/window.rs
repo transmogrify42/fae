@@ -3,87 +3,81 @@
 use crate::Options;
 use crate::capture;
 use crate::clipboard::{self, Change};
+use crate::kept;
 use crate::keys;
 use crate::layout::{Known, Layout};
 use crate::overlay::Overlay;
 use crate::panel::{Choices, Panel};
 use crate::picture::Painter;
-use crate::session::{self, CursorImage, Event, Remote, Route};
+use crate::session::{CursorImage, Event, Remote, Running};
 use crate::shortcuts::Shortcuts;
+use crate::start::{self, FindLocal, Found, StartWindow, Step, Wish};
 use egui_winit::accesskit_winit;
 use fae_protocol::{Access, Person, STILL_DOWN, ToServer};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
+use tokio::runtime::Runtime;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, Ime, KeyEvent, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::event_loop::{
+    ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle,
+};
 use winit::keyboard::PhysicalKey;
 use winit::window::{CustomCursor, Fullscreen, Window, WindowId};
 
-/// Shows the desktop that `route` leads to, until the person closes the window or the
+/// Shows the desktop that `found` leads to, until the person closes the window or the
 /// session ends. Must be called on the program's main thread.
-pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), String> {
+pub fn show(found: Found, options: Options) -> Result<(), String> {
+    run(Some(found), None, options)
+}
+
+/// Lets someone choose a desktop in a window, and shows it.
+pub fn start(find_local: FindLocal, options: Options) -> Result<(), String> {
+    run(None, Some(find_local), options)
+}
+
+fn run(
+    found: Option<Found>,
+    find_local: Option<FindLocal>,
+    options: Options,
+) -> Result<(), String> {
     let events = EventLoop::with_user_event()
         .build()
         .map_err(|reason| format!("Can't open a window: {reason}"))?;
-    let proxy = events.create_proxy();
-    let for_reader = events.create_proxy();
-    let session = session::start(route, move |event| {
-        // This only fails after the window has closed.
-        let _ = proxy.send_event(Happened::Session(event));
-    })
-    .map_err(|reason| format!("Can't start a session: {reason}"))?;
-    let mut app = App {
-        remote: session.remote.clone(),
-        clipboard: clipboard::start(session.remote.clone()),
-        notice: None,
-        proxy: for_reader,
+    let kept = kept::choices();
+    let mut program = Program {
+        proxy: events.create_proxy(),
+        display: events.owned_display_handle(),
         choices: Choices {
-            limit: options.limit.unwrap_or(0),
-            less_data: options.less_data,
-            ..Choices::default()
+            limit: options.limit.unwrap_or(kept.limit),
+            less_data: options.less_data || kept.less_data,
+            ..kept
         },
-        can_resize: true,
-        cursor: None,
-        only_ssh: false,
-        full_color: true,
-        layout: Layout::watch(events.owned_display_handle()),
-        sent_layout: None,
-        shown: None,
-        title: String::new(),
-        others: String::new(),
-        asking: HashSet::new(),
-        overlay: Overlay::default(),
-        can_control: true,
-        composing: String::new(),
-        fit_at: None,
-        desktop: (0, 0),
-        held: HashSet::new(),
-        confirm_at: Instant::now(),
-        scrolled: (0.0, 0.0),
-        pointer: PhysicalPosition::default(),
-        blocks_capture: false,
+        find_local,
+        address: String::new(),
+        start: None,
+        desktop: None,
+        number: 0,
         result: Ok(()),
     };
-    let ran = events.run_app(&mut app);
-    session.leave();
+    if let Some(found) = found {
+        program.begin(found)?;
+    }
+    let ran = events.run_app(&mut program);
+    program.leave();
     ran.map_err(|reason| format!("The window failed: {reason}"))?;
-    app.result
+    program.result
 }
 
-/// How long the window must keep its size before the desktop gets it. While someone drags
-/// an edge, the picture is only scaled.
-const SETTLED: Duration = Duration::from_millis(150);
-
-/// How long the title says what isn't allowed.
-const NOTICE: Duration = Duration::from_secs(6);
-
-/// What can happen apart from the window's own events.
-enum Happened {
-    Session(Event),
+/// What can happen apart from the windows' own events.
+pub enum Happened {
+    /// In the session with this number.
+    Session(u64, Event),
+    /// In the attempt with this number to find a desktop.
+    Start(u64, Step),
     Reader(accesskit_winit::Event),
 }
 
@@ -92,6 +86,207 @@ impl From<accesskit_winit::Event> for Happened {
         Self::Reader(event)
     }
 }
+
+/// Goes from the start window to a desktop.
+struct Program {
+    proxy: EventLoopProxy<Happened>,
+    display: OwnedDisplayHandle,
+    /// From the settings, or from the command line.
+    choices: Choices,
+    /// None without a start window.
+    find_local: Option<FindLocal>,
+    /// What the person has typed there.
+    address: String,
+    /// It stays until the desktop shows.
+    start: Option<StartWindow>,
+    desktop: Option<Desktop>,
+    /// Counts attempts. What comes late from an old one doesn't matter.
+    number: u64,
+    result: Result<(), String>,
+}
+
+struct Desktop {
+    app: App,
+    running: Running,
+    /// The connection belongs to it, if it is older than the session.
+    _runtime: Option<Runtime>,
+}
+
+impl Program {
+    fn begin(&mut self, found: Found) -> Result<(), String> {
+        let running = (found.begin)(self.proxy.clone(), self.number)
+            .map_err(|reason| format!("Can't start a session: {reason}"))?;
+        let app = App::new(
+            running.remote.clone(),
+            self.proxy.clone(),
+            self.display.clone(),
+            self.choices,
+        );
+        self.desktop = Some(Desktop {
+            app,
+            running,
+            _runtime: found.runtime,
+        });
+        Ok(())
+    }
+
+    /// Ends the session, if there is one.
+    fn leave(&mut self) {
+        self.number += 1;
+        if let Some(desktop) = self.desktop.take() {
+            desktop.running.leave();
+        }
+    }
+
+    fn finish(&mut self, events: &ActiveEventLoop, result: Result<(), String>) {
+        self.result = result;
+        events.exit();
+    }
+
+    /// Shows the start window, and what went wrong.
+    fn choose_again(&mut self, events: &ActiveEventLoop, problem: Option<String>) {
+        self.leave();
+        if let Some(start) = &mut self.start {
+            start.go_back(problem);
+            return;
+        }
+        match StartWindow::open(events, self.proxy.clone(), self.address.clone(), problem) {
+            Ok(start) => self.start = Some(start),
+            Err(reason) => self.finish(events, Err(reason)),
+        }
+    }
+
+    fn do_wish(&mut self, events: &ActiveEventLoop, wish: Wish) {
+        let (Wish::Connect(address), Some(find_local)) = (wish, self.find_local) else {
+            return self.choose_again(events, None);
+        };
+        self.leave();
+        self.address = address;
+        match self.address.parse() {
+            Ok(address) => {
+                let answers = start::find(address, find_local, self.number, self.proxy.clone());
+                if let Some(start) = &mut self.start {
+                    start.wait_for(answers);
+                }
+            }
+            Err(reason) => {
+                let reason: String = reason;
+                let problem = format!("Fae doesn't understand this address: {reason}");
+                self.choose_again(events, Some(problem));
+            }
+        }
+    }
+
+    fn step(&mut self, events: &ActiveEventLoop, step: Step) {
+        let found = match step {
+            Step::Asks(question) => {
+                if let Some(start) = &mut self.start {
+                    start.ask(question);
+                }
+                return;
+            }
+            Step::Found(found) => found,
+        };
+        if let Err(reason) = found.and_then(|found| self.begin(found)) {
+            self.choose_again(events, Some(reason));
+        }
+    }
+
+    /// Does what has to follow after something has happened in the desktop's window.
+    fn follow(&mut self, events: &ActiveEventLoop) {
+        let Some(Desktop { app, .. }) = &mut self.desktop else {
+            return;
+        };
+        if app.shown.is_some()
+            && let Some(start) = self.start.take()
+        {
+            start.address().clone_into(&mut self.address);
+            kept::remember(&self.address, &app.name);
+        }
+        if app.choices != self.choices {
+            self.choices = app.choices;
+            kept::keep_choices(&self.choices);
+        }
+        match app.result.take() {
+            None => {}
+            Some(Err(reason)) if self.find_local.is_some() => {
+                self.choose_again(events, Some(reason));
+            }
+            Some(result) => self.finish(events, result),
+        }
+    }
+}
+
+impl ApplicationHandler<Happened> for Program {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        if self.desktop.is_none() && self.start.is_none() {
+            self.choose_again(events, None);
+        }
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        let mut next = None;
+        if let Some(start) = &mut self.start {
+            start.wait();
+            next = start.next();
+        }
+        if let Some(desktop) = &mut self.desktop {
+            next = next.into_iter().chain(desktop.app.wait()).min();
+        }
+        events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+
+    fn user_event(&mut self, events: &ActiveEventLoop, event: Happened) {
+        match event {
+            Happened::Session(number, event) if number == self.number => {
+                if let Some(desktop) = &mut self.desktop {
+                    desktop.app.happen(events, event);
+                }
+            }
+            Happened::Start(number, step) if number == self.number => self.step(events, step),
+            Happened::Session(..) | Happened::Start(..) => {}
+            Happened::Reader(event) => {
+                if let Some(start) = &mut self.start
+                    && start.id() == event.window_id
+                {
+                    start.read(event.window_event);
+                } else if let Some(shown) =
+                    (self.desktop.as_mut()).and_then(|desktop| desktop.app.shown.as_mut())
+                {
+                    shown.panel.read(event.window_event);
+                    shown.window.request_redraw();
+                }
+            }
+        }
+        self.follow(events);
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if let Some(start) = &mut self.start
+            && start.id() == id
+        {
+            if matches!(event, WindowEvent::CloseRequested | WindowEvent::Destroyed) {
+                self.finish(events, Ok(()));
+            } else if let Some(wish) = start.hear(&event) {
+                self.do_wish(events, wish);
+            }
+            return;
+        }
+        if let Some(desktop) = &mut self.desktop
+            && desktop.app.has_window(id)
+        {
+            desktop.app.hear(event);
+        }
+        self.follow(events);
+    }
+}
+
+/// How long the window must keep its size before the desktop gets it. While someone drags
+/// an edge, the picture is only scaled.
+const SETTLED: Duration = Duration::from_millis(150);
+
+/// How long the title says what isn't allowed.
+const NOTICE: Duration = Duration::from_secs(6);
 
 struct App {
     remote: Remote,
@@ -110,7 +305,8 @@ struct App {
     sent_layout: Option<Known>,
     /// The window opens once there is a desktop to show.
     shown: Option<Shown>,
-    title: String,
+    /// What the desktop calls itself.
+    name: String,
     /// Who else is connected, for the title.
     others: String,
     /// The numbers of those who ask for control, if this person can give it.
@@ -137,7 +333,8 @@ struct App {
     pointer: PhysicalPosition<f64>,
     /// Whether other programs may not capture the window.
     blocks_capture: bool,
-    result: Result<(), String>,
+    /// Set once it is over.
+    result: Option<Result<(), String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -170,6 +367,48 @@ impl Shown {
 }
 
 impl App {
+    fn new(
+        remote: Remote,
+        proxy: EventLoopProxy<Happened>,
+        display: OwnedDisplayHandle,
+        choices: Choices,
+    ) -> Self {
+        Self {
+            clipboard: clipboard::start(remote.clone()),
+            remote,
+            notice: None,
+            proxy,
+            choices,
+            can_resize: true,
+            cursor: None,
+            only_ssh: false,
+            full_color: true,
+            layout: Layout::watch(display),
+            sent_layout: None,
+            shown: None,
+            name: String::new(),
+            others: String::new(),
+            asking: HashSet::new(),
+            overlay: Overlay::default(),
+            can_control: true,
+            composing: String::new(),
+            fit_at: None,
+            desktop: (0, 0),
+            held: HashSet::new(),
+            confirm_at: Instant::now(),
+            scrolled: (0.0, 0.0),
+            pointer: PhysicalPosition::default(),
+            blocks_capture: false,
+            result: None,
+        }
+    }
+
+    fn has_window(&self, id: WindowId) -> bool {
+        self.shown
+            .as_ref()
+            .is_some_and(|shown| shown.window.id() == id)
+    }
+
     fn open(&mut self, events: &ActiveEventLoop) -> Result<(), String> {
         let mut size: LogicalSize<f64> = self.desktop.into();
         let monitor = events
@@ -215,9 +454,9 @@ impl App {
     /// Also says what is worse than usual.
     fn full_title(&self) -> String {
         if let Some((notice, _)) = &self.notice {
-            return format!("{notice} - {}", self.title);
+            return format!("{notice} - {} - Fae", self.name);
         }
-        let mut title = self.title.clone();
+        let mut title = format!("{} - Fae", self.name);
         if !self.composing.is_empty() {
             title = format!("{} - {title}", self.composing);
         }
@@ -240,10 +479,9 @@ impl App {
         }
     }
 
-    fn finish(&mut self, events: &ActiveEventLoop, result: Result<(), String>) {
-        self.result = result;
+    fn finish(&mut self, result: Result<(), String>) {
+        self.result = Some(result);
         self.share_shortcuts(false);
-        events.exit();
     }
 
     /// Gives the desktop the window's size, in units that this computer's own apps use, so
@@ -554,10 +792,9 @@ impl App {
     }
 }
 
-impl ApplicationHandler<Happened> for App {
-    fn resumed(&mut self, _: &ActiveEventLoop) {}
-
-    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+impl App {
+    /// Does what is due, and returns when to call this again.
+    fn wait(&mut self) -> Option<Instant> {
         if self.fit_at.is_some_and(|time| time <= Instant::now()) {
             self.fit_at = None;
             self.fit_desktop();
@@ -599,28 +836,17 @@ impl ApplicationHandler<Happened> for App {
             notice_until,
             self.overlay.next_fade(),
         ];
-        let next = next.into_iter().flatten().min();
-        events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+        next.into_iter().flatten().min()
     }
 
-    fn user_event(&mut self, events: &ActiveEventLoop, event: Happened) {
-        let event = match event {
-            Happened::Session(event) => event,
-            Happened::Reader(event) => {
-                if let Some(shown) = &mut self.shown {
-                    shown.panel.read(event.window_event);
-                    shown.window.request_redraw();
-                }
-                return;
-            }
-        };
+    fn happen(&mut self, events: &ActiveEventLoop, event: Event) {
         match event {
             Event::Connected {
                 title,
                 width,
                 height,
             } => {
-                self.title = format!("{title} - Fae");
+                self.name = title;
                 self.only_ssh = false;
                 self.sent_layout = None;
                 self.send_layout();
@@ -636,7 +862,7 @@ impl ApplicationHandler<Happened> for App {
                     shown.window.set_title(&self.full_title());
                     self.fit_at = Some(Instant::now());
                 } else if let Err(reason) = self.open(events) {
-                    self.finish(events, Err(reason));
+                    self.finish(Err(reason));
                 }
             }
             Event::OnlySsh => {
@@ -684,14 +910,14 @@ impl ApplicationHandler<Happened> for App {
                     .as_ref()
                     .map(|shown| capture::block(&shown.window, is_on));
                 if let Some(Err(reason)) = blocked {
-                    self.finish(events, Err(reason));
+                    self.finish(Err(reason));
                 }
             }
-            Event::Ended(reason) => self.finish(events, Err(reason)),
+            Event::Ended(reason) => self.finish(Err(reason)),
         }
     }
 
-    fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+    fn hear(&mut self, event: WindowEvent) {
         if let Some(shown) = &mut self.shown {
             let had_pointer = shown.panel.has_pointer();
             if shown.panel.hear(&shown.window, &event) {
@@ -715,7 +941,7 @@ impl ApplicationHandler<Happened> for App {
             }
         }
         match event {
-            WindowEvent::CloseRequested | WindowEvent::Destroyed => self.finish(events, Ok(())),
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => self.finish(Ok(())),
             WindowEvent::Resized(size) => {
                 if let Some(shown) = &mut self.shown {
                     shown.painter.resize(size);
