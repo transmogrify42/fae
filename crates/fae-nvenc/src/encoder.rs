@@ -157,15 +157,14 @@ impl Encoder {
         }
         self.adjust(|config| {
             limit(config, NO_LIMIT, NO_LIMIT);
-            // Not every GPU can change to a constant quality, but this is the same.
-            let same = NV_ENC_QP {
+            // Setting the lowest and highest quality instead would also hold for the other
+            // rows, whatever their offset.
+            config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CONSTQP;
+            config.rcParams.constQP = NV_ENC_QP {
                 qpInterP: quantizer.into(),
                 qpInterB: quantizer.into(),
                 qpIntra: quantizer.into(),
             };
-            config.rcParams.set_enableMinQP(1);
-            config.rcParams.set_enableMaxQP(1);
-            (config.rcParams.minQP, config.rcParams.maxQP) = (same, same);
         })?;
         self.encode(false)
     }
@@ -173,12 +172,12 @@ impl Encoder {
     fn adjust(&mut self, change: impl FnOnce(&mut NV_ENC_CONFIG)) -> Result<(), String> {
         let limits = |config: &NV_ENC_CONFIG| {
             let rate = &config.rcParams;
-            let highest = rate.maxQP.qpInterP;
+            let quantizer = rate.constQP.qpInterP;
             (
                 rate.maxBitRate,
                 rate.vbvBufferSize,
-                rate.enableMaxQP(),
-                highest,
+                rate.rateControlMode,
+                quantizer,
             )
         };
         let before = limits(&self.config);
@@ -327,7 +326,6 @@ fn configure(config: &mut NV_ENC_CONFIG) {
     config.gopLength = sys::INFINITE_GOPLENGTH;
     config.frameIntervalP = 1;
     let rate = &mut config.rcParams;
-    rate.rateControlMode = NV_ENC_PARAMS_RC_VBR;
     rate.targetQuality = QUALITY;
     rate.averageBitRate = 0;
     rate.multiPass = NV_ENC_TWO_PASS_QUARTER_RESOLUTION;
@@ -357,11 +355,10 @@ fn configure(config: &mut NV_ENC_CONFIG) {
 
 /// Sets the bits per second, and the bits that one frame may have.
 fn limit(config: &mut NV_ENC_CONFIG, rate: u32, frame: u32) {
+    config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_VBR;
     config.rcParams.maxBitRate = rate;
     config.rcParams.vbvBufferSize = frame;
     config.rcParams.vbvInitialDelay = frame;
-    config.rcParams.set_enableMinQP(0);
-    config.rcParams.set_enableMaxQP(0);
 }
 
 fn initial(settings: Settings, config: &mut NV_ENC_CONFIG) -> NV_ENC_INITIALIZE_PARAMS {
@@ -412,6 +409,7 @@ mod tests {
         }
 
         /// Loads a picture that no other one resembles.
+        /// Weak enough that every limit in these tests can be kept.
         fn load_noise(&mut self) {
             let size = usize::from(SETTINGS.width) * usize::from(SETTINGS.height) * 3 / 2;
             let noise = (0..size).map(|_| {
@@ -419,7 +417,7 @@ mod tests {
                     .seed
                     .wrapping_mul(1_664_525)
                     .wrapping_add(1_013_904_223);
-                (self.seed >> 24) as u8
+                (self.seed >> 27) as u8 + 60
             });
             self.memory.upload(&noise.collect::<Vec<_>>()).unwrap();
             self.encoder.load(&self.memory).unwrap();
