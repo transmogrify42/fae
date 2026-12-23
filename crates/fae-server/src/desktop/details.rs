@@ -25,8 +25,10 @@ struct Block {
     changed_at: Instant,
     /// How often in a row.
     changes: u8,
-    /// `shown` has something older.
+    /// `shown` has something older, or the viewers don't have that well enough.
     is_coarse: bool,
+    /// The last `show` changed this.
+    is_new: bool,
 }
 
 impl Block {
@@ -43,6 +45,8 @@ pub struct Details {
     pub shown: [Vec<u8>; 3],
     /// Which blocks are coarse, as the message has it.
     pub coarse: Vec<u8>,
+    /// `shown` has to be sent again even if it stays the same.
+    is_rejected: bool,
     /// How often they can be sent at once from `since` on.
     at_once: u32,
     since: Instant,
@@ -58,12 +62,14 @@ impl Details {
             changed_at: now,
             changes: 0,
             is_coarse: false,
+            is_new: false,
         };
         Self {
             size,
             blocks: vec![block; usize::from(across) * usize::from(down)],
             shown: planes,
             coarse: Vec::new(),
+            is_rejected: false,
             at_once: AT_ONCE,
             since: now,
         }
@@ -97,9 +103,9 @@ impl Details {
     }
 
     /// Brings `shown` up to date with `all`, apart from what keeps moving. Returns whether
-    /// that made a difference.
+    /// it has to be sent.
     pub fn show(&mut self, all: &[Vec<u8>; 3]) -> bool {
-        let mut differs = false;
+        let mut differs = std::mem::take(&mut self.is_rejected);
         for (plane, line, blocks) in self.lines() {
             let all = all[plane][line.clone()].chunks(SIDE);
             let shown = self.shown[plane][line].chunks_mut(SIDE);
@@ -111,10 +117,21 @@ impl Details {
             }
         }
         for block in &mut self.blocks {
-            block.is_coarse &= !block.is_due();
+            block.is_new = block.is_due();
+            block.is_coarse &= !block.is_new;
         }
         self.count();
         differs
+    }
+
+    /// There wasn't enough room to encode what `show` changed. The viewers could still see
+    /// colors from the picture before, so those blocks stay coarse until the next time.
+    pub fn reject(&mut self) {
+        for block in &mut self.blocks {
+            block.is_coarse |= block.is_new;
+        }
+        self.is_rejected = true;
+        self.count();
     }
 
     /// Nothing moves anymore. Returns whether `show` has to follow.
@@ -244,6 +261,19 @@ mod tests {
         assert!(test.details.show(&test.converted.details));
         assert_eq!(test.coarse(), 0);
         assert!(!test.details.settle());
+    }
+
+    #[test]
+    fn what_has_no_room_is_coarse_until_it_was_sent_again() {
+        let mut test = Test::new();
+        assert!(test.show(1, 600));
+        assert!(test.show(2, 1200));
+        test.details.reject();
+        assert_eq!(test.coarse(), MOVING);
+        // Nothing has changed since then.
+        assert!(test.show(2, 1250));
+        assert_eq!(test.coarse(), 0);
+        assert!(!test.show(2, 1300));
     }
 
     #[test]

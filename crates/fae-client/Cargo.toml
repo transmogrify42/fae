@@ -31,4 +31,5 @@ x11rb = { version = "0.13", features = ["xkb"] }
 windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse"] }
 
 [dev-dependencies]
+fae-x264.workspace = true
 tokio = { workspace = true, features = ["net"] }

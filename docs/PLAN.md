@@ -745,6 +745,11 @@ All phases are in the first release. Each ends only when its tests pass.
   go on, and are as fast as usual on the new link after about a second. On the far link,
   scrolling colored text runs at 53 fps with full color and 54 without, and on the poor one
   at 40 and 53.
+- Tested: the two halves of a picture never appear apart. They travel in one message. In 966
+  pictures of a desktop that flips between two color patterns, on the far and the poor link,
+  none had the brightness of one with the color of the other. Before that, some did on the
+  poor link, because there was no room to encode the new color well. Fae now lets four pixels
+  share a color until there is, which also makes scrolling there faster, at 48 fps.
 - Built, not tested on a GPU yet: both with NVENC. NVENC encodes the first video, and x264
   the second, which needs little. The GPU finds out which blocks have changed. Only when
   color or original pixels are due does Fae copy those rows from the GPU.
@@ -753,8 +758,6 @@ All phases are in the first release. Each ends only when its tests pass.
   became exact. While text scrolls over the whole 1080p screen, Fae copies a quarter of it.
 - Test: one-pixel color lines and small colored text, compared pixel by pixel
   after decoding, for each encoder.
-- Test: a still screen becomes bit-exact. The two halves of a 4:4:4 frame never
-  appear apart, even with packet loss.
 - Test: all three links, plus switching between them mid-session. Input stays
   responsive and quality recovers.
 - Test: use up the encoder limit. Fae falls back and says so.

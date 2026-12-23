@@ -28,6 +28,7 @@ unsafe extern "C" {
         bottom: c_int,
         kilobits: c_int,
         data: *mut *const u8,
+        worse_by: *mut f32,
     ) -> c_int;
     fn fae_x264_close(encoder: *mut Raw);
 }
@@ -49,6 +50,13 @@ pub struct Settings {
 pub struct Picture<'a> {
     pub planes: [&'a [u8]; 3],
     pub strides: [usize; 3],
+}
+
+pub struct Frame<'a> {
+    pub data: &'a [u8],
+    /// How much higher the quantizer is than for `Settings::quality`, because there wasn't
+    /// enough room. With 6 more, the errors are twice as large.
+    pub worse_by: f32,
 }
 
 /// More than any frame needs, in kilobits.
@@ -85,7 +93,7 @@ impl Encoder {
 
     /// Encodes the picture as well as that is possible with about this many bytes. A
     /// `whole` frame can be decoded without those before it. Returns None if x264 fails.
-    pub fn show(&mut self, picture: Picture, whole: bool, largest: usize) -> Option<&[u8]> {
+    pub fn show(&mut self, picture: Picture, whole: bool, largest: usize) -> Option<Frame<'_>> {
         let kilobits = (largest / 125).clamp(8, NO_LIMIT as usize) as c_int;
         self.encode(picture, whole, -1, &(0..0), kilobits)
     }
@@ -93,7 +101,9 @@ impl Encoder {
     /// Improves only these rows of the last picture. Blocks of 16 rows belong together. The
     /// quantizer sets the quality, from 0 (best) to 51.
     pub fn improve(&mut self, picture: Picture, rows: Range<u16>, quantizer: u8) -> Option<&[u8]> {
-        self.encode(picture, false, quantizer.min(51).into(), &rows, NO_LIMIT)
+        let quantizer = quantizer.min(51).into();
+        let frame = self.encode(picture, false, quantizer, &rows, NO_LIMIT);
+        frame.map(|frame| frame.data)
     }
 
     fn encode(
@@ -103,7 +113,7 @@ impl Encoder {
         quantizer: c_int,
         rows: &Range<u16>,
         kilobits: c_int,
-    ) -> Option<&[u8]> {
+    ) -> Option<Frame<'_>> {
         let shrink = if self.settings.full_color { 1 } else { 2 };
         let (width, height) = (self.settings.width.into(), self.settings.height.into());
         let sizes: [(usize, usize); 3] = [
@@ -119,7 +129,7 @@ impl Encoder {
         }
         let planes = picture.planes.map(<[u8]>::as_ptr);
         let strides = picture.strides.map(|stride| stride as c_int);
-        let mut data = std::ptr::null();
+        let (mut data, mut worse_by) = (std::ptr::null(), 0.0);
         // SAFETY: the planes were checked to hold the whole picture.
         let size = unsafe {
             fae_x264_encode(
@@ -132,11 +142,13 @@ impl Encoder {
                 rows.end.into(),
                 kilobits,
                 &mut data,
+                &mut worse_by,
             )
         };
         let size = usize::try_from(size).ok().filter(|&size| size > 0)?;
         // SAFETY: x264 keeps these bytes until the next call, which needs `self` again.
-        Some(unsafe { std::slice::from_raw_parts(data, size) })
+        let data = unsafe { std::slice::from_raw_parts(data, size) };
+        Some(Frame { data, worse_by })
     }
 }
 
@@ -179,7 +191,7 @@ mod tests {
                     strides: [320; 3],
                 };
                 let whole = frame == 0 || frame == 3;
-                let kinds = kinds(encoder.show(picture, whole, 100_000).unwrap());
+                let kinds = kinds(encoder.show(picture, whole, 100_000).unwrap().data);
                 assert_eq!(kinds.contains(&5), whole, "{frame}: {kinds:?}");
                 assert_eq!(kinds.contains(&1), !whole, "{frame}: {kinds:?}");
             }
@@ -205,9 +217,31 @@ mod tests {
                 strides: [320; 3],
             };
             let encoded = encoder.show(picture, frame == 0, limit);
-            let size = encoded.unwrap().len();
+            let encoded = encoded.unwrap();
+            let size = encoded.data.len();
             assert!(size < limit * 5 / 4, "{frame}: {size} of {limit}");
             assert!(size > limit / 2, "{frame}: {size} of {limit}");
+            assert!(encoded.worse_by > 8.0, "{frame}: {}", encoded.worse_by);
+        }
+    }
+
+    #[test]
+    fn with_enough_room_nothing_gets_worse() {
+        let mut encoder = Encoder::new(settings(false)).unwrap();
+        for frame in 0..5 {
+            let luma: Vec<u8> = (0..320 * 180_u32)
+                .map(|i| ((i + frame) * i / 7 % 251) as u8)
+                .collect();
+            let picture = Picture {
+                planes: [&luma, &luma, &luma],
+                strides: [320; 3],
+            };
+            let encoded = encoder.show(picture, frame == 0, 2_000_000).unwrap();
+            assert!(
+                encoded.worse_by.abs() < 1.0,
+                "{frame}: {}",
+                encoded.worse_by
+            );
         }
     }
 

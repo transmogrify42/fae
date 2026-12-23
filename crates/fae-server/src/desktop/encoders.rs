@@ -120,8 +120,8 @@ impl DataEncoder for X264 {
 
     fn show(&mut self, whole: bool, largest: usize) -> Result<&[u8], String> {
         let picture = picture(self.size, &self.picture.planes);
-        let data = self.encoder.show(picture, whole, largest);
-        data.ok_or_else(failed)
+        let frame = self.encoder.show(picture, whole, largest);
+        Ok(frame.ok_or_else(failed)?.data)
     }
 
     fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String> {
@@ -130,6 +130,10 @@ impl DataEncoder for X264 {
         data.ok_or_else(failed)
     }
 }
+
+/// If limits make the quantizer of the details this much higher, they aren't shown. They
+/// could still have much of the picture before.
+const TOO_MUCH_WORSE: f32 = 8.0;
 
 /// Encodes everything that viewers get. The first frame has to be a whole one.
 pub struct Encoder {
@@ -211,7 +215,11 @@ impl Encoder {
         if whole || has_color {
             let left = largest.saturating_sub(data.len()).max(for_color);
             let details = picture(self.size, &self.details.shown);
-            color = self.color.show(details, whole, left).ok_or_else(failed)?;
+            let frame = self.color.show(details, whole, left).ok_or_else(failed)?;
+            if frame.worse_by > TOO_MUCH_WORSE {
+                self.details.reject();
+            }
+            color = frame.data;
             self.details_are_sharp = false;
         }
         Ok(Video {

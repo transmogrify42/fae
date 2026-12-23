@@ -67,10 +67,11 @@ struct encoder *fae_x264_open(int width, int height, int full_color, int frames_
 
 // A negative quantizer lets x264 choose the quality. Otherwise only the rows from `top` to
 // `bottom` are encoded with it, and the rest stays as it was in the last frame.
+// `worse_by` says by how much the limit made the quantizer higher than it should be.
 // Returns the size of the frame, which x264 owns until the next call, or a negative number.
 int fae_x264_encode(struct encoder *e, const uint8_t *const planes[3], const int strides[3],
                     int whole, int quantizer, int top, int bottom, int kilobits,
-                    const uint8_t **data) {
+                    const uint8_t **data, float *worse_by) {
     x264_param_t p;
     x264_encoder_parameters(e->x264, &p);
     if (p.rc.i_vbv_buffer_size != kilobits) {
@@ -103,6 +104,7 @@ int fae_x264_encode(struct encoder *e, const uint8_t *const planes[3], const int
     int count;
     int size = x264_encoder_encode(e->x264, &nals, &count, &in, &out);
     *data = size > 0 ? nals[0].p_payload : NULL;
+    *worse_by = quantizer < 0 ? out.prop.f_crf_avg - p.rc.f_rf_constant : 0;
     return size;
 }
 

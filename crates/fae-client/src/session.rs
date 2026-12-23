@@ -393,6 +393,8 @@ struct Decoders {
     /// U and V as a frame has them, if they are still right.
     colors: Option<[Arc<Vec<u8>>; 2]>,
     exact: Exact,
+    /// Something was damaged, so that only a whole picture can be right again.
+    is_lost: bool,
 }
 
 struct Decoded {
@@ -420,11 +422,21 @@ impl Decoders {
             coarse: Vec::new(),
             colors: None,
             exact: Exact::default(),
+            is_lost: false,
         })
     }
 
-    /// Fails if something is damaged or missing.
+    /// Fails if something is damaged. None until a whole picture has come after that.
     fn decode(&mut self, picture: &Picture) -> Result<Option<Frame>, ()> {
+        if self.is_lost && !picture.whole {
+            return Ok(None);
+        }
+        let result = self.decode_next(picture);
+        self.is_lost = result.is_err();
+        result
+    }
+
+    fn decode_next(&mut self, picture: &Picture) -> Result<Option<Frame>, ()> {
         if picture.whole {
             self.average = None;
             self.details = None;
@@ -438,7 +450,6 @@ impl Decoders {
             let color = color.map(|thread| thread.join().expect("decoding doesn't panic"));
             (data, color.unwrap_or(Ok(None)))
         });
-        // Even if one failed, the other one has to go on from here.
         let exact = self.exact.update(picture).ok_or(())?;
         let (Ok(data), Ok(color)) = (data, color) else {
             return Err(());
@@ -536,6 +547,47 @@ fn read_cursor(cursor: &Cursor) -> CursorImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn after_damage_only_a_whole_picture_counts() {
+        let settings = fae_x264::Settings {
+            width: 64,
+            height: 64,
+            full_color: false,
+            frames_per_second: 60,
+            threads: 1,
+            quality: 23,
+        };
+        let mut encoder = fae_x264::Encoder::new(settings).unwrap();
+        let mut decoders = Decoders::new().unwrap();
+        let (light, color) = ([90; 64 * 64], [128; 32 * 32]);
+        let mut decode = |number, whole, color_is_damaged: bool| {
+            let picture = fae_x264::Picture {
+                planes: [&light, &color, &color],
+                strides: [64, 32, 32],
+            };
+            let data = encoder.show(picture, whole, 10_000).unwrap().data;
+            // A part of a kind that nothing before it has prepared for.
+            let damaged = [0, 0, 0, 1, 0x68, 255, 255, 255, 255];
+            decoders.decode(&Picture {
+                number,
+                whole,
+                width: 64,
+                height: 64,
+                data,
+                color: if color_is_damaged { &damaged } else { data },
+                coarse: &[],
+                strips: Vec::new(),
+                exact: &[],
+            })
+        };
+        assert!(decode(1, true, false).unwrap().is_some());
+        assert!(decode(2, false, false).unwrap().is_some());
+        assert!(decode(3, true, true).is_err());
+        assert!(decode(4, false, false).unwrap().is_none());
+        assert!(decode(5, true, false).unwrap().is_some());
+        assert!(decode(6, false, false).unwrap().is_some());
+    }
 
     #[test]
     fn cursor_colors_are_no_longer_multiplied_by_alpha() {
