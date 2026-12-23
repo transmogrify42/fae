@@ -20,6 +20,8 @@ pub struct Gpu {
     pub renderer: GlesRenderer,
     /// The GPU's name, as apps see it.
     pub name: String,
+    /// Whether NVIDIA's own driver draws. The name often doesn't say.
+    pub is_nvidia: bool,
     /// None when drawing in software.
     pub render_node: Option<PathBuf>,
     screen: GlesTexture,
@@ -49,16 +51,22 @@ impl Gpu {
         let context = EGLContext::new(&display)?;
         // SAFETY: the context is new, so no other renderer uses it.
         let mut renderer = unsafe { GlesRenderer::new(context)? };
-        // SAFETY: GL_RENDERER is always a static string that ends with a zero byte.
-        let name = renderer.with_context(|gl| unsafe {
-            CStr::from_ptr(gl.GetString(ffi::RENDERER).cast())
-                .to_string_lossy()
-                .into_owned()
-        })?;
+        let mut text = |name| {
+            // SAFETY: the two names used here are always static strings that end with a
+            // zero byte.
+            renderer.with_context(|gl| unsafe {
+                CStr::from_ptr(gl.GetString(name).cast())
+                    .to_string_lossy()
+                    .into_owned()
+            })
+        };
+        let name = text(ffi::RENDERER)?;
+        let is_nvidia = text(ffi::VENDOR)?.contains("NVIDIA");
         let screen = renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into())?;
         Ok(Self {
             renderer,
             name,
+            is_nvidia,
             render_node,
             screen,
             size,

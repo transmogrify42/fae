@@ -145,6 +145,7 @@ impl Running {
         let size = (options.size.width.into(), options.size.height.into()).into();
         let gpu = Gpu::open(options.gpu.as_deref(), size)?;
         let (renderer, on_gpu) = (gpu.name.clone(), gpu.render_node.is_some());
+        let is_nvidia = gpu.is_nvidia;
         let apps: Display<Compositor> = Display::new()?;
         let mut clients = apps.handle();
         let compositor = Compositor::new(&clients, gpu, size)?;
@@ -177,7 +178,7 @@ impl Running {
         let ready = when_ready(&mut xwayland);
         let (name, mut command) = choose_program(&options.command)?;
         prepare_program(&mut command, display, &key.file);
-        if renderer.contains("NVIDIA") {
+        if is_nvidia {
             command.env("XDG_CONFIG_DIRS", nvidia_defaults(&record.folder)?);
         }
 
