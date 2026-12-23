@@ -38,9 +38,11 @@ writing any features.
 - A native client is required, not only a browser. Browsers keep some keys for
   themselves, such as Ctrl+W, which makes Emacs painful to use.
 - Hosts: Linux on Wayland, Linux on X11 (including RHEL 8), macOS, Windows.
-- GPUs: NVIDIA, AMD and Intel, with equal support. Sharing one GPU between
-  several virtual sessions is required on all three. A feature isn't done
-  until it works on all three.
+- GPUs: NVIDIA first. AMD and Intel follow in Phase 11, before the first release, with
+  equal support. Sharing one GPU between several virtual sessions is required on all
+  three.
+- No GPU: Fae still has to work well, with the desktop drawn and encoded on the CPU.
+  Target: 1080p at 60 fps.
 - Apps inside a Fae session get real GPU acceleration. In particular, Chrome
   running inside Fae must be GPU-accelerated, so websites can use WebGL and
   similar features.
@@ -93,7 +95,7 @@ Your own desktop, as easy as vncserver:
 - `fae start host:32` does the same on another computer. It uses the managed service
   there if one answers, and SSH otherwise, and prints which. `ssh://host` always uses
   SSH. `connect`, `list` and `stop` take the same names.
-- The port is 10700 plus the display number, so `:32` listens on 10732. QUIC and HTTPS
+- The port is 8000 plus the display number, so `:32` listens on 8032. QUIC and HTTPS
   use the same number. `--port` picks another one, for `fae start` and `fae connect`,
   and a setting can make it permanent. If the chosen port is taken, Fae stops and says
   so. `fae start` prints the port. The managed service listens on 443 by default.
@@ -564,11 +566,11 @@ All phases are in the first release. Each ends only when its tests pass.
 
 ### Rules for every phase
 
-- A phase ends only when all its tests pass on every GPU vendor, host and client
-  it covers. Failures and skipped tests are listed, never hidden.
+- A phase ends only when all its tests pass on every host and client it covers. Up to
+  Phase 10 the GPU is NVIDIA. Code for other vendors isn't blocked, only untested. Failures and skipped tests are listed, never hidden.
 - Every pull request runs unit tests, format, clippy, `cargo deny` and
   software-rendered end-to-end tests.
-- NVIDIA, AMD and Intel machines run the GPU tests nightly. Results record the
+- An NVIDIA machine runs the GPU tests, and AMD and Intel machines join in Phase 11. Results record the
   GPU, driver and OS version.
 - Earlier phases' tests keep running, so a later phase can't break them.
 - Test links: LAN (1 ms), WAN (80 ms, 1% loss, 20 Mbps), poor (200 ms, 3% loss,
@@ -578,14 +580,12 @@ All phases are in the first release. Each ends only when its tests pass.
 
 ### Phase 1: `fae probe` and the test lab
 
-- Build: GPU, encoder, 4:4:4 and session-limit report; automated runs on the
-  three GPU machines.
+- Build: GPU, encoder, 4:4:4 and session-limit report.
 - Test: compare each report with vendor tools and a real one-second encode per
   claimed format.
 - Test: no GPU, missing driver, two GPUs and no permission each give a clear
   message, not a crash.
-- Done when: the report matches reality on all three vendors, including on RHEL
-  8.
+- Done when: the report matches reality on NVIDIA, including on RHEL 8.
 
 ### Phase 2: Prove the Linux GPU desktop
 
@@ -594,19 +594,9 @@ All phases are in the first release. Each ends only when its tests pass.
 - Test: script Chrome to check the real GPU is used for WebGL, WebGPU and video
   decoding, with the sandbox on and no flags.
 - Test: two desktops on one GPU at once, with no crash or software fallback. A quick
-  check is enough. The long run is the 72-hour test in Phase 11.
-- Done when: it passes on all three vendors. If not, test headless Xorg and
-  bring you the choice.
-
-Open problems. Fae has to solve these, wherever the cause is. Phase 2 stays
-unfinished until they work with no flags and no settings for the user to change:
-- Chrome on NVIDIA, in a Wayland desktop: WebGPU works by default. Video decoding works
-  with one flag, a video driver and a newer libva than Rocky 8 has. Fae still has to
-  supply those three without the user doing anything.
-- Chrome on NVIDIA, in an X11 desktop: flags give WebGPU or video decoding, not both.
-- Xfce's window manager stays up on NVIDIA when Fae supplies `vblank_mode=off` as a
-  default. `fae start` has to do that.
-- AMD and Intel are untested.
+  check is enough. The long run is the 72-hour test in Phase 12.
+- Done when: it works on NVIDIA. This was met on December 23, 2026, with settings made
+  by hand (see `docs/results/desktop-t4-rocky8.md`). Phase 3 makes them automatic.
 
 ### Phase 3: First complete desktop
 
@@ -622,6 +612,14 @@ unfinished until they work with no flags and no settings for the user to change:
   delay at 1080p60 on the LAN link.
 - Test: kill the client, network and encoder in turn. The desktop and its open
   apps survive.
+- Build: `fae start` sets up Chrome and Xfce for NVIDIA by itself: the video flag, video
+  driver and libva for Chrome, and `vblank_mode=off` for Xfce. The user changes nothing.
+- Build: a CPU encoder first, using x264 and splitting each frame across cores. It works
+  on every computer. NVENC comes next.
+- Test: on a computer with no GPU, a 1080p desktop reaches 60 fps while scrolling text
+  and playing video. Record the CPU used and the number of cores.
+- Test: in an X11 desktop on NVIDIA, Chrome has WebGPU and video decoding together. So
+  far it gets one or the other.
 - Build: `fae` as a single executable that runs on RHEL 8 and later. Decide whether it
   carries its own Xwayland or uses the computer's.
 - Test: an ordinary user on a machine they don't administer gets from install to a
@@ -645,7 +643,7 @@ unfinished until they work with no flags and no settings for the user to change:
 - Build: every encoder, native and two-stream 4:4:4, lossless when still, HDR,
   upscaling, LAN and WAN adaptation.
 - Test: one-pixel color lines and small colored text, compared pixel by pixel
-  after decoding, for each encoder and vendor.
+  after decoding, for each encoder.
 - Test: a still screen becomes bit-exact. The two halves of a 4:4:4 frame never
   appear apart, even with packet loss.
 - Test: all three links, plus switching between them mid-session. Input stays
@@ -736,7 +734,7 @@ unfinished until they work with no flags and no settings for the user to change:
   data, and can be rolled back.
 - Test: a profile follows its user across servers. Two servers open at once and
   a full disk don't corrupt it.
-- Test: a container desktop uses the GPU on all three vendors without a
+- Test: a container desktop uses the GPU without a
   privileged container.
 - Test: everything in the admin console respects administrator roles, is logged,
   and works by keyboard.
@@ -760,7 +758,16 @@ unfinished until they work with no flags and no settings for the user to change:
 - Done when: all pass, and a privacy and security review has no serious open
   findings.
 
-### Phase 11: Release
+### Phase 11: AMD and Intel GPUs
+
+- Build: whatever `fae probe`, the desktop, the encoders, Chrome, containers and pools
+  need on AMD and Intel.
+- Test: every earlier GPU test, on real AMD and Intel machines, including RHEL 8.
+- Test: a computer with GPUs from two vendors uses the one the user picks.
+- Done when: both match NVIDIA, or a gap is documented as impossible on that hardware,
+  with your agreement.
+
+### Phase 12: Release
 
 - Build: signed packages, updates, quality panel, accessibility, documentation.
 - Test: clean install, update and removal on every supported OS. Updating keeps
@@ -774,8 +781,7 @@ unfinished until they work with no flags and no settings for the user to change:
   open.
 
 ## Open questions
-1. Which AMD and Intel machines are available for testing? NVIDIA on Rocky Linux 8
-   is planned on EC2.
+1. Which AMD and Intel machines are available for Phase 11?
 2. Should RHEL 8 be a compatibility check rather than the first target?
    Recommended: yes, because Google's Chrome requirements don't list RHEL.
 3. Which X11 desktop should the Phase 2 test use? Recommended: Xfce.

@@ -15,8 +15,8 @@ working feature.
 - Real virtual desktops that need no monitor and keep running after you
   disconnect, not just screen streaming.
 - Real GPU acceleration for the apps inside a session, including Chrome.
-- Equal support for NVIDIA, AMD and Intel GPUs, with one GPU shared between
-  several sessions.
+- NVIDIA GPUs first, then equal support for AMD and Intel, with one GPU shared between
+  several sessions. It also has to work well with no GPU.
 - Several people at once, on separate desktops or together on the same one.
 - Full 4:4:4 color.
 - Single sign-on.
