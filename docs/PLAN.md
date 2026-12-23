@@ -112,6 +112,9 @@ Managed service, for administrators:
 
 ## Ease of use (proposed)
 - One package and one command to get a working server.
+- On Linux, Fae also comes as a single executable: download `fae`, run `fae start`.
+  It needs no root, installer, container or Python. The desktop itself and the GPU
+  driver come from the computer.
 - Good defaults: Fae detects the GPU and picks the encoder by itself. Every
   choice can be overridden.
 - SSO is optional and belongs to the managed service.
@@ -615,6 +618,8 @@ unfinished until they work with no flags and no settings for the user to change:
   delay at 1080p60 on the LAN link.
 - Test: kill the client, network and encoder in turn. The desktop and its open
   apps survive.
+- Build: `fae` as a single executable that runs on RHEL 8 and later. Decide whether it
+  carries its own Xwayland or uses the computer's.
 - Test: an ordinary user on a machine they don't administer gets from install to a
   working desktop with `fae start` and `fae connect`.
 - Test: wrong passwords, expired tokens, malformed messages and another user's
