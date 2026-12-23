@@ -11,16 +11,16 @@ use x11rb::protocol::xproto::ConnectionExt;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-/// Xfce's window manager uses a GLX feature that NVIDIA's driver leaves out under
-/// Xwayland, and crashes. This turns that off in Fae's desktops only. It has to be locked:
-/// Xfce saves `auto` as the person's own setting the first time it runs.
-/// `unlocked="nobody"` means locked for everyone. Browsers decode video on the GPU only
-/// without see-through windows, so those are off until the person turns them on.
+/// For Xfce's window manager, in Fae's desktops only. With `vblank_mode` it would use a GLX
+/// feature that NVIDIA's driver leaves out under Xwayland, and crash. Without see-through
+/// windows, browsers can decode video on the GPU. Both have to be locked: Xfce saves what it
+/// starts with as the person's own settings the first time it runs. `unlocked="nobody"`
+/// means locked for everyone.
 const XFWM4_SETTINGS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfwm4" version="1.0">
   <property name="general" type="empty">
     <property name="vblank_mode" type="string" value="off" unlocked="nobody"/>
-    <property name="use_compositing" type="bool" value="false"/>
+    <property name="use_compositing" type="bool" value="false" unlocked="nobody"/>
   </property>
 </channel>
 "#;
