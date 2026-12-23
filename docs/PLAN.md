@@ -64,6 +64,8 @@ Your own desktop, as easy as vncserver:
 - `fae start host:32` does the same on another computer. It uses the managed service
   there if one answers, and SSH otherwise, and prints which. `ssh://host` always uses
   SSH. `connect`, `list` and `stop` take the same names.
+- Fae switches to SSH only when no service answers. If the service refuses the person,
+  or its certificate is wrong, Fae stops and shows the error.
 - `fae stop` ends a desktop that Fae created. For one it only shares, it ends the
   sharing and leaves the desktop running.
 - It needs no root, no service, no login setup and no administrator. The user picks
