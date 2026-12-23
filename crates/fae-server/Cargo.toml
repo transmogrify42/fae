@@ -26,12 +26,12 @@ rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 aws-lc-rs.workspace = true
 rustls.workspace = true
 rustls-webpki = { version = "0.103", default-features = false }
-rustix = { workspace = true, features = ["net"] }
+rustix = { workspace = true, features = ["net", "thread"] }
 serde_json.workspace = true
 signal-hook.workspace = true
 smithay.workspace = true
 time = { version = "0.3", features = ["formatting"] }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-rustls.workspace = true
 tokio-util.workspace = true
 wayland-scanner.workspace = true

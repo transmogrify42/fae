@@ -1,0 +1,240 @@
+//! The part that the network can reach. It encrypts, and passes everything on to where people
+//! sign in.
+
+use super::SOCKET;
+use crate::desktop::certificates::{Certificates, Files};
+use crate::desktop::network;
+use crate::desktop::remote::{FAREWELL, Host, PATIENCE, Remote};
+use crate::desktop::strangers::{Guesses, Origin, Place};
+use fae_protocol::{ToClient, ToServer, VERSION, receive, receive_first, send};
+use std::borrow::Cow;
+use std::io;
+use std::io::Read;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::net::UnixStream;
+use tokio::sync::Mutex as AsyncMutex;
+use tokio::time::timeout;
+
+/// How long signing in and choosing a desktop may take. Some people have to find their phone
+/// first.
+const SIGNING_IN: Duration = Duration::from_secs(5 * 60);
+
+/// What people should read before they sign in, in Markdown.
+const BANNER: &str = "/etc/fae/banner.md";
+
+const LONGEST_BANNER: u64 = 64 << 10;
+
+pub struct Settings {
+    pub port: u16,
+    /// What browsers get instead of a certificate that nobody vouches for.
+    pub certificate: Option<Files>,
+    /// Keeps the service's own certificate.
+    pub folder: PathBuf,
+}
+
+/// Lets people sign in until this program is ended.
+pub fn run(settings: Settings) -> Result<(), String> {
+    let Settings {
+        port,
+        certificate,
+        folder,
+    } = settings;
+    let certificates = Arc::new(Certificates::kept_in(&folder, certificate)?);
+    let fingerprint = certificates.fingerprint();
+    let fingerprint: String = fingerprint
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let socket =
+        network::open_port(port).map_err(|reason| format!("Can't use port {port}: {reason}"))?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|reason| format!("Can't start: {reason}"))?;
+    runtime.block_on(async {
+        let remote = Remote::listen(socket, certificates, Front::default());
+        let remote = remote.map_err(|reason| format!("Can't accept connections: {reason}"))?;
+        let _finish = remote.accept();
+        log!("People can sign in on port {port}");
+        log!("Fae's own client shows this fingerprint the first time: {fingerprint}");
+        std::future::pending().await
+    })
+}
+
+/// What people should read before they sign in, if the administrator has written something.
+/// Changes count at once.
+fn banner() -> Option<String> {
+    let mut text = String::new();
+    let file = std::fs::File::open(BANNER).ok()?;
+    file.take(LONGEST_BANNER).read_to_string(&mut text).ok()?;
+    (!text.trim().is_empty()).then_some(text)
+}
+
+#[derive(Clone, Default)]
+struct Front {
+    guesses: Arc<Mutex<Guesses>>,
+}
+
+impl Host for Front {
+    fn page(&self) -> Cow<'static, str> {
+        fae_web::service_page(banner().as_deref()).into()
+    }
+
+    async fn serve(
+        &self,
+        from: &mut (impl AsyncRead + Unpin + Send),
+        to: &mut (impl AsyncWrite + Unpin + Send),
+        origin: Origin,
+        place: Place,
+    ) -> Option<Place> {
+        let login = match timeout(PATIENCE, self.introduce(from, to, origin)).await {
+            Ok(Ok(login)) => login,
+            Ok(Err(reason)) => {
+                let refused = ToClient::Refused(&reason).to_bytes();
+                let _ = timeout(FAREWELL, send(to, &refused)).await;
+                return Some(place);
+            }
+            Err(_) => return Some(place),
+        };
+        let mut place = Some(place);
+        let signed_in = || {
+            self.guesses().give_back(origin);
+            place = None;
+        };
+        // It fails when either side has gone.
+        let _ = pass_on(from, to, login, signed_in).await;
+        place
+    }
+}
+
+impl Front {
+    fn guesses(&self) -> std::sync::MutexGuard<'_, Guesses> {
+        self.guesses.lock().expect("nothing panics")
+    }
+
+    /// Starts signing someone in.
+    async fn introduce(
+        &self,
+        from: &mut (impl AsyncRead + Unpin),
+        to: &mut (impl AsyncWrite + Unpin),
+        origin: Origin,
+    ) -> Result<UnixStream, String> {
+        let first = receive_first(from)
+            .await
+            .map_err(|reason| reason.to_string())?
+            .ok_or("Nothing was sent")?;
+        let wants_banner = match first.to_server() {
+            Ok(Some(ToServer::SignIn { version, token, .. })) if version == VERSION => {
+                token.is_empty()
+            }
+            Ok(Some(ToServer::SignIn { version, .. })) => {
+                return Err(format!(
+                    "This service speaks version {VERSION} of Fae's protocol and the client \
+                     version {version}. Install the same version of Fae on both"
+                ));
+            }
+            _ => {
+                return Err(
+                    "Sign in with a username and password here. Links to desktops don't work"
+                        .into(),
+                );
+            }
+        };
+        if wants_banner && let Some(banner) = banner() {
+            let banner = ToClient::Banner(&banner).to_bytes();
+            send(to, &banner)
+                .await
+                .map_err(|reason| reason.to_string())?;
+        }
+        if !self.guesses().take(origin) {
+            return Err("Too many failed attempts. Wait a minute, then try again".into());
+        }
+        let introduce = async {
+            let mut login = UnixStream::connect(SOCKET).await?;
+            let address = origin.to_string();
+            send(&mut login, &ToServer::ComesFrom(&address).to_bytes()).await?;
+            send(&mut login, &first.into_bytes()).await?;
+            Ok(login)
+        };
+        introduce.await.map_err(|reason: io::Error| {
+            log!("Can't reach {SOCKET}: {reason}");
+            "Signing in doesn't work right now. Tell your administrator".into()
+        })
+    }
+}
+
+/// Passes on what both sides say, until one of them ends it.
+async fn pass_on(
+    from: &mut (impl AsyncRead + Unpin),
+    to: &mut (impl AsyncWrite + Unpin),
+    login: UnixStream,
+    signed_in: impl FnOnce(),
+) -> io::Result<()> {
+    let (mut from_login, mut to_login) = login.into_split();
+    let to = AsyncMutex::new(to);
+    let has_desktop = AtomicBool::new(false);
+    // Whole messages, because there is no desktop yet to say that it is still there.
+    let to_desktop = async {
+        loop {
+            let has_desktop = has_desktop.load(Ordering::Relaxed);
+            let message = if has_desktop {
+                receive(from).await?
+            } else {
+                receive_first(from).await?
+            };
+            let Some(message) = message else {
+                return Ok(());
+            };
+            if !has_desktop && matches!(message.to_server(), Ok(Some(ToServer::AreYouThere))) {
+                send(&mut *to.lock().await, &ToClient::Here.to_bytes()).await?;
+            } else if send(&mut to_login, &message.into_bytes()).await.is_err() {
+                // It has ended. What it said last may still be on its way to the person.
+                return std::future::pending().await;
+            }
+        }
+    };
+    let to_person = async {
+        let begin = async {
+            let mut signed_in = Some(signed_in);
+            while let Some(message) = receive(&mut from_login).await? {
+                let is_desktop = match message.to_client() {
+                    Ok(Some(ToClient::SignedIn { .. })) => {
+                        if let Some(signed_in) = signed_in.take() {
+                            signed_in();
+                        }
+                        false
+                    }
+                    Ok(Some(ToClient::Welcome { .. })) => true,
+                    _ => false,
+                };
+                send(&mut *to.lock().await, &message.into_bytes()).await?;
+                if is_desktop {
+                    return Ok(true);
+                }
+            }
+            Ok::<_, io::Error>(false)
+        };
+        if timeout(SIGNING_IN, begin).await?? {
+            has_desktop.store(true, Ordering::Relaxed);
+            // Pictures are large, and nothing here needs to know them.
+            let mut to = to.lock().await;
+            let mut buffer = vec![0; 256 << 10];
+            loop {
+                match tokio::io::AsyncReadExt::read(&mut from_login, &mut buffer).await? {
+                    0 => break,
+                    length => to.write_all(&buffer[..length]).await?,
+                }
+                to.flush().await?;
+            }
+        }
+        Ok(())
+    };
+    tokio::select! {
+        result = to_desktop => result,
+        result = to_person => result,
+    }
+}

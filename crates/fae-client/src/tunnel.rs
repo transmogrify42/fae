@@ -5,6 +5,7 @@ use crate::ssh;
 use fae_protocol::link::Secret;
 use fae_protocol::names::Which;
 use fae_protocol::{ToClient, ToServer, receive, receive_first, send};
+use fae_web::DESKTOP;
 use std::error::Error;
 use std::io;
 use std::net::Ipv4Addr;
@@ -51,7 +52,7 @@ async fn serve(
     command: Command,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     stream.set_nodelay(true)?;
-    let Some(socket) = timeout(PATIENCE, fae_web::answer(stream, None)).await?? else {
+    let Some(socket) = timeout(PATIENCE, fae_web::answer(stream, DESKTOP, None)).await?? else {
         return Ok(());
     };
     let (mut browser, passing) = socket.open();

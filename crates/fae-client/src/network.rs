@@ -147,15 +147,18 @@ impl Route for Network {
 pub(crate) type From = Box<dyn AsyncRead + Send + Unpin>;
 pub(crate) type To = Box<dyn AsyncWrite + Send + Unpin>;
 
-struct Connected {
-    certificate: Option<Fingerprint>,
+pub(crate) struct Connected {
+    pub certificate: Option<Fingerprint>,
     /// None for HTTPS.
-    endpoint: Option<Endpoint>,
-    from: From,
-    to: To,
+    pub endpoint: Option<Endpoint>,
+    pub from: From,
+    pub to: To,
 }
 
-async fn connect(place: &Place, expected: Option<Fingerprint>) -> Result<Connected, String> {
+pub(crate) async fn connect(
+    place: &Place,
+    expected: Option<Fingerprint>,
+) -> Result<Connected, String> {
     let Place { computer, port } = place;
     let addresses = tokio::net::lookup_host((computer.as_str(), *port)).await;
     let addresses = addresses.map_err(|reason| format!("Can't find {computer}: {reason}"))?;

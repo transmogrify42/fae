@@ -4,6 +4,7 @@
 
 use fae_protocol::link::{self, Fingerprint, Secret};
 use fae_protocol::web::WebSocket;
+use pulldown_cmark::{Event, Options, Parser};
 use std::io;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -17,19 +18,52 @@ const MOST_HEADERS: usize = 64;
 /// The page can only load and reach what comes from the same desktop, and no other page can
 /// show it as a part of its own.
 const RULES: &str = "default-src 'none'; script-src 'self'; worker-src 'self'; \
-    style-src 'self'; connect-src 'self'; img-src blob: data:; base-uri 'none'; \
+    style-src 'self'; connect-src 'self'; img-src blob: data:; font-src 'self'; base-uri 'none'; \
     form-action 'none'; frame-ancestors 'none'";
 
 /// How long a connection stays open for another request. Strangers can only have a few.
 const PAUSE: Duration = Duration::from_secs(3);
 
-/// The kind of a file and what is in it.
-fn file<'a>(path: &str, certificate: Option<&'a Fingerprint>) -> Option<(&'static str, &'a [u8])> {
+/// The page for a single desktop.
+pub const DESKTOP: &str = include_str!("../built/index.html");
+
+/// The page of the managed service, where people sign in with their account. `banner` is what
+/// they should read before, in Markdown.
+pub fn service_page(banner: Option<&str>) -> String {
+    let page = include_str!("../built/service.html");
+    banner.map_or_else(
+        || page.to_owned(),
+        |banner| page.replacen(BANNER, &format!("<article>{}</article>", render(banner)), 1),
+    )
+}
+
+/// Where that goes in the page.
+const BANNER: &str = "<!-- banner -->";
+
+fn render(markdown: &str) -> String {
+    // HTML in it is shown as text. It has no place in a page where people type passwords.
+    let events = Parser::new_ext(markdown, Options::ENABLE_TABLES).map(|event| match event {
+        Event::Html(text) | Event::InlineHtml(text) => Event::Text(text),
+        other => other,
+    });
+    let mut html = String::new();
+    pulldown_cmark::html::push_html(&mut html, events);
+    html
+}
+
+/// The type of a file and what is in it.
+fn file<'a>(
+    path: &str,
+    page: &'a str,
+    certificate: Option<&'a Fingerprint>,
+) -> Option<(&'static str, &'a [u8])> {
     Some(match path {
-        "/" => ("text/html", include_bytes!("../built/index.html")),
+        "/" => ("text/html", page.as_bytes()),
         "/page.css" => ("text/css", include_bytes!("../built/page.css")),
         "/page.js" => ("text/javascript", include_bytes!("../built/page.js")),
         "/worker.js" => ("text/javascript", include_bytes!("../built/worker.js")),
+        "/regular.woff2" => ("font/woff2", include_bytes!("../fonts/regular.woff2")),
+        "/bold.woff2" => ("font/woff2", include_bytes!("../fonts/bold.woff2")),
         "/certificate" => ("application/octet-stream", certificate?),
         _ => return None,
     })
@@ -46,8 +80,9 @@ pub fn address(place: &str, secret: &Secret) -> String {
 /// that.
 pub async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
     mut stream: S,
+    page: &str,
     certificate: Option<&Fingerprint>,
-) -> io::Result<Option<WebSocket<impl AsyncRead + AsyncWrite + Unpin>>> {
+) -> io::Result<Option<WebSocket<impl AsyncRead + AsyncWrite + Unpin + use<S>>>> {
     let mut received = Vec::new();
     let mut next = receive_request(&mut stream, &mut received).await?;
     while let Some(length) = next {
@@ -71,7 +106,7 @@ pub async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
         let found = request
             .path
             .filter(|_| request.method == Some("GET"))
-            .and_then(|path| file(path, certificate));
+            .and_then(|path| file(path, page, certificate));
         send(&mut stream, found).await?;
         received.drain(..length);
         // A new connection takes several round trips, so it is worth waiting for the next one.
@@ -135,7 +170,7 @@ mod tests {
     async fn ask(request: &str) -> String {
         let (mut browser, desktop) = duplex(1000);
         let mut text = String::new();
-        let (answered, _) = tokio::join!(answer(desktop, Some(&[b'7'; 32])), async {
+        let (answered, _) = tokio::join!(answer(desktop, DESKTOP, Some(&[b'7'; 32])), async {
             browser.write_all(request.as_bytes()).await?;
             browser.shutdown().await?;
             browser.read_to_string(&mut text).await
@@ -161,6 +196,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_banner_is_rendered_without_its_html() {
+        let page = service_page(Some(
+            "# Notice\n\nBe *kind* <script>x()</script>\n\n<b>x</b>",
+        ));
+        assert!(page.contains("<article><h1>Notice</h1>\n<p>Be <em>kind</em> &lt;script&gt;x()"));
+        assert!(!page.contains("<b>") && !page.contains(BANNER));
+        assert!(!service_page(None).contains("<article>"));
+    }
+
     #[tokio::test]
     async fn a_connection_can_get_several_files() {
         let request = "GET /page.css HTTP/1.1\r\n\r\nGET /page.js HTTP/1.1\r\n\r\n";
@@ -172,7 +217,7 @@ mod tests {
         let (client, desktop) = duplex(100);
         let (client, desktop) = tokio::join!(
             WebSocket::connect(client, "server:8032"),
-            answer(desktop, None)
+            answer(desktop, DESKTOP, None)
         );
         let (mut client, passing) = client.unwrap().open();
         tokio::spawn(passing);
@@ -188,7 +233,7 @@ mod tests {
     async fn endless_requests_end() {
         let (mut stranger, desktop) = duplex(1000);
         let sending = async move { while stranger.write_all(&[b'a'; 1000]).await.is_ok() {} };
-        let (answered, ()) = tokio::join!(answer(desktop, None), sending);
+        let (answered, ()) = tokio::join!(answer(desktop, DESKTOP, None), sending);
         assert!(answered.is_err());
     }
 }

@@ -346,7 +346,17 @@ impl Session {
                 Ok(Some(ToClient::Refused(reason))) => return End::Refused(reason.to_owned()),
                 Ok(Some(ToClient::Ended(reason))) => return End::Final(reason.to_owned()),
                 // A newer server may send things that this version doesn't know.
-                Ok(Some(ToClient::PasswordAnswer(_) | ToClient::Here) | None) => {}
+                Ok(
+                    Some(
+                        ToClient::PasswordAnswer(_)
+                        | ToClient::Here
+                        | ToClient::Question { .. }
+                        | ToClient::Banner(_)
+                        | ToClient::OpenedDesktop(_)
+                        | ToClient::SignedIn { .. },
+                    )
+                    | None,
+                ) => {}
                 Err(reason) => {
                     return End::Final(format!("The server sent something damaged: {reason}"));
                 }
@@ -395,7 +405,7 @@ async fn say_hello<R: Route>(
         Ok(Some(ToClient::Refused(reason))) => return Err(End::Refused(reason.to_owned())),
         _ => return Err(failed("the server sent something unexpected".into())),
     };
-    let proof = proof.ok_or_else(|| End::Refused("The password is wrong".into()))?;
+    let proof = proof.ok_or_else(|| End::Refused("Wrong password".into()))?;
     let proof = ToServer::PasswordProof(&proof).to_bytes();
     send(to, &proof).await.map_err(lost)
 }

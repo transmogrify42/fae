@@ -12,7 +12,7 @@ use cedar_policy::{
 };
 use fae_protocol::Access;
 use miette::Diagnostic;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 use std::io::ErrorKind;
@@ -30,7 +30,10 @@ static CHECKED_SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     schema
 });
 
-/// What someone wants to do.
+/// What policies call starting a desktop.
+const START: &str = "start";
+
+/// What someone wants to do with a desktop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
     Join,
@@ -91,6 +94,15 @@ pub struct Verdict {
     pub is_allowed: bool,
     /// Empty if nothing allows it.
     pub because: Vec<String>,
+    /// What the policies' author wants people to read about this.
+    pub message: Option<String>,
+}
+
+/// How many desktops there are already, without the one that someone wants to start.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Counts {
+    pub on_computer: usize,
+    pub own: usize,
 }
 
 /// One set of policies, and the file that it comes from.
@@ -179,7 +191,13 @@ impl Policies {
             .filter(|path| path.is_absolute())
             .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")));
         let owner = config.map(|config| config.join("fae/policy.cedar"));
-        Self::from_files(Some(ADMINISTRATOR.into()), owner, display, name)
+        let account = &account().name;
+        Self::from_files(Some(ADMINISTRATOR.into()), owner, account, display, name)
+    }
+
+    /// Reads only the administrator's file, about someone else's desktop.
+    pub fn of_administrator(owner: &str, display: u32, name: Option<&str>) -> Result<Self, String> {
+        Self::from_files(Some(ADMINISTRATOR.into()), None, owner, display, name)
     }
 
     /// The same, with this file in place of the administrator's.
@@ -187,19 +205,20 @@ impl Policies {
         if read(&file)?.is_none() {
             return Err(wrong(&file, "it isn't there"));
         }
-        Self::from_files(Some(file), None, 1, None)
+        Self::from_files(Some(file), None, &account().name, 1, None)
     }
 
     fn from_files(
         administrator: Option<PathBuf>,
         owner: Option<PathBuf>,
+        account: &str,
         display: u32,
         name: Option<&str>,
     ) -> Result<Self, String> {
         let mut about = HashMap::from([
             (
                 "owner".to_owned(),
-                RestrictedExpression::new_entity_uid(id("Person", &account().name)),
+                RestrictedExpression::new_entity_uid(id("Person", account)),
             ),
             (
                 "display".to_owned(),
@@ -239,14 +258,35 @@ impl Policies {
 
     /// `bytes` is the size of what is copied.
     pub fn decide(&self, subject: &Subject, action: Action, bytes: usize) -> Verdict {
-        let asked = self.ask(subject, action, bytes);
-        let (request, entities) = match asked {
+        let mut context = json!({ "role": role(subject.who.access) });
+        if matches!(action, Action::CopyOut | Action::PasteIn) {
+            context["contentType"] = "text".into();
+            context["sizeBytes"] = bytes.into();
+        }
+        self.ask(subject, action.name(), self.desktop.clone(), context)
+    }
+
+    /// Whether someone may start another desktop with the managed service.
+    pub fn may_start(&self, subject: &Subject, counts: Counts) -> Verdict {
+        let computer = rustix::system::uname();
+        let computer = id("Computer", &computer.nodename().to_string_lossy());
+        let computer = Entity::new_no_attrs(computer, HashSet::new());
+        let context = json!({
+            "desktopsOnComputer": counts.on_computer,
+            "ownDesktops": counts.own,
+        });
+        self.ask(subject, START, computer, context)
+    }
+
+    fn ask(&self, subject: &Subject, action: &str, resource: Entity, context: Value) -> Verdict {
+        let (request, entities) = match make_request(subject, action, resource, context) {
             Ok(asked) => asked,
             Err(reason) => {
                 log!("Can't ask the policies: {reason}");
                 return Verdict {
                     is_allowed: false,
                     because: vec![reason],
+                    message: None,
                 };
             }
         };
@@ -265,51 +305,45 @@ impl Policies {
             owner
         }
     }
+}
 
-    fn ask(
-        &self,
-        subject: &Subject,
-        action: Action,
-        bytes: usize,
-    ) -> Result<(Request, Entities), String> {
-        let Subject {
-            who,
-            origin,
-            groups,
-        } = subject;
-        let mut context = json!({ "role": role(who.access) });
-        if let Some(origin) = origin {
-            context["address"] = json!({ "__extn": { "fn": "ip", "arg": origin.to_string() } });
-        }
-        if matches!(action, Action::CopyOut | Action::PasteIn) {
-            context["contentType"] = "text".into();
-            context["sizeBytes"] = bytes.into();
-        }
-        let action = id("Action", action.name());
-        let schema = &*CHECKED_SCHEMA;
-        let context = Context::from_json_value(context, Some((schema, &action)))
-            .map_err(|reason| reason.to_string())?;
-        let kind = if who.access == Access::Owner {
-            "Person"
-        } else {
-            "Guest"
-        };
-        let principal = id(kind, &who.name);
-        let groups: HashSet<_> = groups.iter().map(|group| id("Group", group)).collect();
-        let resource = self.desktop.uid();
-        let person = Entity::new_no_attrs(principal.clone(), groups.clone());
-        // The owner of the desktop is this person or, for a guest, someone else.
-        let entities = groups
-            .into_iter()
-            .map(|group| Entity::new_no_attrs(group, HashSet::new()))
-            .chain([person, self.desktop.clone()]);
-        let entities = Entities::from_entities(entities, Some(schema));
-        Ok((
-            Request::new(principal, action, resource, context, Some(schema))
-                .map_err(|reason| reason.to_string())?,
-            entities.map_err(|reason| reason.to_string())?,
-        ))
+fn make_request(
+    subject: &Subject,
+    action: &str,
+    resource: Entity,
+    mut context: Value,
+) -> Result<(Request, Entities), String> {
+    let Subject {
+        who,
+        origin,
+        groups,
+    } = subject;
+    if let Some(origin) = origin {
+        context["address"] = json!({ "__extn": { "fn": "ip", "arg": origin.to_string() } });
     }
+    let action = id("Action", action);
+    let schema = &*CHECKED_SCHEMA;
+    let context = Context::from_json_value(context, Some((schema, &action)))
+        .map_err(|reason| reason.to_string())?;
+    let kind = if who.access == Access::Owner {
+        "Person"
+    } else {
+        "Guest"
+    };
+    let principal = id(kind, &who.name);
+    let groups: HashSet<_> = groups.iter().map(|group| id("Group", group)).collect();
+    let person = Entity::new_no_attrs(principal.clone(), groups.clone());
+    let about = resource.uid();
+    let entities = groups
+        .into_iter()
+        .map(|group| Entity::new_no_attrs(group, HashSet::new()))
+        .chain([person, resource]);
+    let entities = Entities::from_entities(entities, Some(schema));
+    Ok((
+        Request::new(principal, action, about, context, Some(schema))
+            .map_err(|reason| reason.to_string())?,
+        entities.map_err(|reason| reason.to_string())?,
+    ))
 }
 
 fn verdict(set: &PolicySet, request: &Request, entities: &Entities) -> Verdict {
@@ -324,17 +358,24 @@ fn verdict(set: &PolicySet, request: &Request, entities: &Entities) -> Verdict {
         return Verdict {
             is_allowed: false,
             because: failed,
+            message: None,
         };
     }
     let name = |id: &PolicyId| {
         set.annotation(id, "id")
             .map_or_else(|| id.to_string(), Into::into)
     };
+    let reasons = answer.diagnostics().reason();
+    let message = reasons
+        .filter_map(|id| set.annotation(id, "message"))
+        .next()
+        .map(Into::into);
     let mut because: Vec<String> = answer.diagnostics().reason().map(name).collect();
     because.sort_unstable();
     Verdict {
         is_allowed: answer.decision() == Decision::Allow,
         because,
+        message,
     }
 }
 
@@ -390,7 +431,7 @@ fn check_more(text: &str) -> Result<PolicySet, String> {
 impl Policies {
     /// What Fae comes with.
     pub fn standard() -> Self {
-        Self::from_files(None, None, 1, None).unwrap()
+        Self::from_files(None, None, "jdf", 1, None).unwrap()
     }
 }
 
@@ -470,7 +511,8 @@ mod tests {
             when { context.contentType != "text" || context.sizeBytes > 1048576 };"#;
         let file = files.write("policy", example);
         let own = files.0.join("own");
-        let policies = Policies::from_files(Some(file), Some(own), 32, Some("work")).unwrap();
+        let policies =
+            Policies::from_files(Some(file), Some(own), "jdf", 32, Some("work")).unwrap();
         let owner = |action, bytes| may(&policies, Access::Owner, action, bytes);
         assert!(owner(Action::CopyOut, 1 << 20) && !owner(Action::CopyOut, (1 << 20) + 1));
         assert!(owner(Action::PasteIn, 1 << 30) && !owner(Action::Control, 0));
@@ -498,6 +540,51 @@ mod tests {
         }
         std::fs::remove_file(files.0.join("policy")).unwrap();
         assert!(!policies.update() && !owner(Action::Control, 0));
+    }
+
+    #[test]
+    fn administrators_can_limit_how_many_desktops_run() {
+        let files = Files::new("limits");
+        let text = r#"permit (principal, action, resource);
+            @id("full") @message("Ten desktops are enough")
+            forbid (principal, action == Fae::Action::"start", resource)
+            when { context.desktopsOnComputer >= 10 };
+            forbid (principal, action == Fae::Action::"start", resource)
+            when { context.ownDesktops >= 1 }
+            unless { principal in Fae::Group::"engineering" };"#;
+        let policies = Policies::from_file(files.write("policy", text)).unwrap();
+        let who = someone(Access::Owner);
+        let start = |groups: &[String], on_computer, own| {
+            let subject = Subject {
+                who: &who,
+                origin: None,
+                groups,
+            };
+            policies.may_start(&subject, Counts { on_computer, own })
+        };
+        let engineer = ["engineering".to_owned()];
+        assert!(start(&[], 9, 0).is_allowed && start(&engineer, 9, 9).is_allowed);
+        assert!(!start(&[], 9, 1).is_allowed);
+        let full = start(&engineer, 10, 0);
+        assert!(!full.is_allowed);
+        assert_eq!(full.message.unwrap(), "Ten desktops are enough");
+        let standard = Policies::standard();
+        let counts = Counts {
+            on_computer: 500,
+            own: 100,
+        };
+        assert!(
+            standard
+                .may_start(
+                    &Subject {
+                        who: &who,
+                        origin: None,
+                        groups: &[]
+                    },
+                    counts
+                )
+                .is_allowed
+        );
     }
 
     #[test]

@@ -110,9 +110,33 @@ export const ToServer_Which = {
   PASTE: 21,
   /**
 * The answer to `wantClipboard`.
+* The next four are for the managed service. Someone signs in there, picks a desktop, and
+* then says hello to that desktop over the same connection.
 *
 */
-  CLIPBOARD: 22
+  CLIPBOARD: 22,
+  /**
+* Always first.
+*
+*/
+  SIGN_IN: 23,
+  /**
+* To `question`.
+*
+*/
+  ANSWER: 24,
+  /**
+* The display number of one from `signedIn`.
+*
+*/
+  OPEN_DESKTOP: 25,
+  START_DESKTOP: 26,
+  /**
+* The IP address of the person, before hello. Only from programs on the desktop's own
+* computer, which pass a connection on.
+*
+*/
+  COMES_FROM: 27
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -139,6 +163,11 @@ export class ToServer extends $.Struct {
   static readonly OFFER_TEXT = ToServer_Which.OFFER_TEXT;
   static readonly PASTE = ToServer_Which.PASTE;
   static readonly CLIPBOARD = ToServer_Which.CLIPBOARD;
+  static readonly SIGN_IN = ToServer_Which.SIGN_IN;
+  static readonly ANSWER = ToServer_Which.ANSWER;
+  static readonly OPEN_DESKTOP = ToServer_Which.OPEN_DESKTOP;
+  static readonly START_DESKTOP = ToServer_Which.START_DESKTOP;
+  static readonly COMES_FROM = ToServer_Which.COMES_FROM;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -561,6 +590,8 @@ export class ToServer extends $.Struct {
   }
   /**
 * The answer to `wantClipboard`.
+* The next four are for the managed service. Someone signs in there, picks a desktop, and
+* then says hello to that desktop over the same connection.
 *
 */
   get clipboard(): string {
@@ -572,6 +603,106 @@ export class ToServer extends $.Struct {
   }
   set clipboard(value: string) {
     $.utils.setUint16(0, 22, this);
+    $.utils.setText(0, value, this);
+  }
+  _adoptSignIn(value: $.Orphan<SignIn>): void {
+    $.utils.setUint16(0, 23, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSignIn(): $.Orphan<SignIn> {
+    return $.utils.disown(this.signIn);
+  }
+  /**
+* Always first.
+*
+*/
+  get signIn(): SignIn {
+    $.utils.testWhich("signIn", $.utils.getUint16(0, this), 23, this);
+    return $.utils.getStruct(0, SignIn, this);
+  }
+  _hasSignIn(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSignIn(): SignIn {
+    $.utils.setUint16(0, 23, this);
+    return $.utils.initStructAt(0, SignIn, this);
+  }
+  get _isSignIn(): boolean {
+    return $.utils.getUint16(0, this) === 23;
+  }
+  set signIn(value: SignIn) {
+    $.utils.setUint16(0, 23, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* To `question`.
+*
+*/
+  get answer(): string {
+    $.utils.testWhich("answer", $.utils.getUint16(0, this), 24, this);
+    return $.utils.getText(0, this);
+  }
+  get _isAnswer(): boolean {
+    return $.utils.getUint16(0, this) === 24;
+  }
+  set answer(value: string) {
+    $.utils.setUint16(0, 24, this);
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The display number of one from `signedIn`.
+*
+*/
+  get openDesktop(): number {
+    $.utils.testWhich("openDesktop", $.utils.getUint16(0, this), 25, this);
+    return $.utils.getUint32(8, this);
+  }
+  get _isOpenDesktop(): boolean {
+    return $.utils.getUint16(0, this) === 25;
+  }
+  set openDesktop(value: number) {
+    $.utils.setUint16(0, 25, this);
+    $.utils.setUint32(8, value, this);
+  }
+  _adoptStartDesktop(value: $.Orphan<NewDesktop>): void {
+    $.utils.setUint16(0, 26, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownStartDesktop(): $.Orphan<NewDesktop> {
+    return $.utils.disown(this.startDesktop);
+  }
+  get startDesktop(): NewDesktop {
+    $.utils.testWhich("startDesktop", $.utils.getUint16(0, this), 26, this);
+    return $.utils.getStruct(0, NewDesktop, this);
+  }
+  _hasStartDesktop(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initStartDesktop(): NewDesktop {
+    $.utils.setUint16(0, 26, this);
+    return $.utils.initStructAt(0, NewDesktop, this);
+  }
+  get _isStartDesktop(): boolean {
+    return $.utils.getUint16(0, this) === 26;
+  }
+  set startDesktop(value: NewDesktop) {
+    $.utils.setUint16(0, 26, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* The IP address of the person, before hello. Only from programs on the desktop's own
+* computer, which pass a connection on.
+*
+*/
+  get comesFrom(): string {
+    $.utils.testWhich("comesFrom", $.utils.getUint16(0, this), 27, this);
+    return $.utils.getText(0, this);
+  }
+  get _isComesFrom(): boolean {
+    return $.utils.getUint16(0, this) === 27;
+  }
+  set comesFrom(value: string) {
+    $.utils.setUint16(0, 27, this);
     $.utils.setText(0, value, this);
   }
   toString(): string { return "ToServer_" + super.toString(); }
@@ -626,7 +757,24 @@ export const ToClient_Which = {
 * Something this person tried isn't allowed, and why.
 *
 */
-  BLOCKED: 10
+  BLOCKED: 10,
+  /**
+* Something that signing in needs. There can be several.
+*
+*/
+  QUESTION: 11,
+  SIGNED_IN: 12,
+  /**
+* What the administrator wants people to read before they sign in, in Markdown. The managed
+* service's page for browsers already has it.
+*
+*/
+  BANNER: 13,
+  /**
+* The answer to `openDesktop` and `startDesktop`, unless refused.
+*
+*/
+  OPENED_DESKTOP: 14
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -641,6 +789,10 @@ export class ToClient extends $.Struct {
   static readonly CLIPBOARD = ToClient_Which.CLIPBOARD;
   static readonly WANT_CLIPBOARD = ToClient_Which.WANT_CLIPBOARD;
   static readonly BLOCKED = ToClient_Which.BLOCKED;
+  static readonly QUESTION = ToClient_Which.QUESTION;
+  static readonly SIGNED_IN = ToClient_Which.SIGNED_IN;
+  static readonly BANNER = ToClient_Which.BANNER;
+  static readonly OPENED_DESKTOP = ToClient_Which.OPENED_DESKTOP;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -856,6 +1008,91 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 10, this);
     $.utils.setText(0, value, this);
   }
+  _adoptQuestion(value: $.Orphan<Question>): void {
+    $.utils.setUint16(0, 11, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownQuestion(): $.Orphan<Question> {
+    return $.utils.disown(this.question);
+  }
+  /**
+* Something that signing in needs. There can be several.
+*
+*/
+  get question(): Question {
+    $.utils.testWhich("question", $.utils.getUint16(0, this), 11, this);
+    return $.utils.getStruct(0, Question, this);
+  }
+  _hasQuestion(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initQuestion(): Question {
+    $.utils.setUint16(0, 11, this);
+    return $.utils.initStructAt(0, Question, this);
+  }
+  get _isQuestion(): boolean {
+    return $.utils.getUint16(0, this) === 11;
+  }
+  set question(value: Question) {
+    $.utils.setUint16(0, 11, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptSignedIn(value: $.Orphan<SignedIn>): void {
+    $.utils.setUint16(0, 12, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSignedIn(): $.Orphan<SignedIn> {
+    return $.utils.disown(this.signedIn);
+  }
+  get signedIn(): SignedIn {
+    $.utils.testWhich("signedIn", $.utils.getUint16(0, this), 12, this);
+    return $.utils.getStruct(0, SignedIn, this);
+  }
+  _hasSignedIn(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSignedIn(): SignedIn {
+    $.utils.setUint16(0, 12, this);
+    return $.utils.initStructAt(0, SignedIn, this);
+  }
+  get _isSignedIn(): boolean {
+    return $.utils.getUint16(0, this) === 12;
+  }
+  set signedIn(value: SignedIn) {
+    $.utils.setUint16(0, 12, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* What the administrator wants people to read before they sign in, in Markdown. The managed
+* service's page for browsers already has it.
+*
+*/
+  get banner(): string {
+    $.utils.testWhich("banner", $.utils.getUint16(0, this), 13, this);
+    return $.utils.getText(0, this);
+  }
+  get _isBanner(): boolean {
+    return $.utils.getUint16(0, this) === 13;
+  }
+  set banner(value: string) {
+    $.utils.setUint16(0, 13, this);
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The answer to `openDesktop` and `startDesktop`, unless refused.
+*
+*/
+  get openedDesktop(): number {
+    $.utils.testWhich("openedDesktop", $.utils.getUint16(0, this), 14, this);
+    return $.utils.getUint32(4, this);
+  }
+  get _isOpenedDesktop(): boolean {
+    return $.utils.getUint16(0, this) === 14;
+  }
+  set openedDesktop(value: number) {
+    $.utils.setUint16(0, 14, this);
+    $.utils.setUint32(4, value, this);
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
@@ -1025,6 +1262,203 @@ export class Welcome extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(2, this));
   }
   toString(): string { return "Welcome_" + super.toString(); }
+}
+export class SignIn extends $.Struct {
+  static readonly _capnp = {
+    displayName: "SignIn",
+    id: "fcae479d90f90597",
+    size: new $.ObjectSize(8, 2),
+  };
+  get version(): number {
+    return $.utils.getUint16(0, this);
+  }
+  set version(value: number) {
+    $.utils.setUint16(0, value, this);
+  }
+  /**
+* On the server.
+*
+*/
+  get account(): string {
+    return $.utils.getText(0, this);
+  }
+  set account(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  _adoptToken(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownToken(): $.Orphan<$.Data> {
+    return $.utils.disown(this.token);
+  }
+  /**
+* From an earlier `signedIn`, instead of an account and questions.
+*
+*/
+  get token(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasToken(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initToken(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set token(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "SignIn_" + super.toString(); }
+}
+export class Question extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Question",
+    id: "a6b83d2391b12c8d",
+    size: new $.ObjectSize(8, 1),
+  };
+  /**
+* For a person to read. It can have several lines.
+*
+*/
+  get text(): string {
+    return $.utils.getText(0, this);
+  }
+  set text(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* Whether to hide the answer while it is typed.
+*
+*/
+  get isSecret(): boolean {
+    return $.utils.getBit(0, this);
+  }
+  set isSecret(value: boolean) {
+    $.utils.setBit(0, value, this);
+  }
+  toString(): string { return "Question_" + super.toString(); }
+}
+export class SignedIn extends $.Struct {
+  static readonly _capnp = {
+    displayName: "SignedIn",
+    id: "c163ee9be92b6924",
+    size: new $.ObjectSize(0, 2),
+  };
+  static _Desktops: $.ListCtor<Desktop>;
+  _adoptToken(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownToken(): $.Orphan<$.Data> {
+    return $.utils.disown(this.token);
+  }
+  /**
+* For coming back without signing in, for a while.
+*
+*/
+  get token(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasToken(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initToken(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set token(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptDesktops(value: $.Orphan<$.List<Desktop>>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownDesktops(): $.Orphan<$.List<Desktop>> {
+    return $.utils.disown(this.desktops);
+  }
+  /**
+* This person's own.
+*
+*/
+  get desktops(): $.List<Desktop> {
+    return $.utils.getList(1, SignedIn._Desktops, this);
+  }
+  _hasDesktops(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initDesktops(length: number): $.List<Desktop> {
+    return $.utils.initList(1, SignedIn._Desktops, length, this);
+  }
+  set desktops(value: $.List<Desktop>) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "SignedIn_" + super.toString(); }
+}
+export class Desktop extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Desktop",
+    id: "c758540562af97d5",
+    size: new $.ObjectSize(8, 2),
+  };
+  get display(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set display(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* Empty if it has none.
+*
+*/
+  get name(): string {
+    return $.utils.getText(0, this);
+  }
+  set name(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* What it runs, such as `Xfce Session`.
+*
+*/
+  get program(): string {
+    return $.utils.getText(1, this);
+  }
+  set program(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  toString(): string { return "Desktop_" + super.toString(); }
+}
+export class NewDesktop extends $.Struct {
+  static readonly _capnp = {
+    displayName: "NewDesktop",
+    id: "ca4d4a0d10edae57",
+    size: new $.ObjectSize(0, 2),
+  };
+  _adoptSize(value: $.Orphan<Extent>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSize(): $.Orphan<Extent> {
+    return $.utils.disown(this.size);
+  }
+  get size(): Extent {
+    return $.utils.getStruct(0, Extent, this);
+  }
+  _hasSize(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSize(): Extent {
+    return $.utils.initStructAt(0, Extent, this);
+  }
+  set size(value: Extent) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Empty for none.
+*
+*/
+  get name(): string {
+    return $.utils.getText(1, this);
+  }
+  set name(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  toString(): string { return "NewDesktop_" + super.toString(); }
 }
 export const Access = {
   /**
@@ -1543,4 +1977,5 @@ export class Cursor extends $.Struct {
 }
 ToServer._Characters = $.CompositeList(Character);
 ToClient._People = $.CompositeList(Person);
+SignedIn._Desktops = $.CompositeList(Desktop);
 Picture._Strips = $.CompositeList(Strip);

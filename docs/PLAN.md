@@ -886,7 +886,6 @@ All phases are in the first release. Each ends only when its tests pass.
 
 ### Phase 6: Sharing, sign-in and policies
 
-- Build: the optional managed service, with local (PAM) login.
 - Build: control and view-only, list of connected people, desktop password,
   OpenID Connect, SAML, Kerberos, certificate and smart card sign-in, Cedar policies,
   text clipboard, audit log.
@@ -918,10 +917,30 @@ All phases are in the first release. Each ends only when its tests pass.
   desktop from starting. A policy that fails denies. `fae policy` checks and tests them.
 - Done: the audit log. It has who joined, left, was refused, removed or given other access,
   links and passwords that were made, what was denied and by which policy, and the size of
-  copied text, never the text. The owner can change their own file. One that they can't comes
-  with the managed service.
-- Until the managed service, desktops run as their owner, so an owner can get around policies
-  with their own copy of Fae. Policies hold for guests, and for what Fae itself does.
+  copied text, never the text. The owner can change their own file, but not the managed
+  service's.
+- Done: the managed service, `fae service`. The part that the network can reach has an account
+  of its own that can do nothing else. A second part runs as root and only talks to the first.
+  It checks people through PAM, asks the policies, and starts their desktops with a session of
+  their own. Pictures and keys never go through anything that runs as root.
+- Done: signing in with the browser and with `fae connect fae://person@server`. PAM can ask more
+  than a password, such as for a code. Coming back needs no password for 24 hours after the last
+  use, and an account that was locked meanwhile doesn't get in. The browser forgets it with its
+  tab.
+- Done: limits on how many desktops run, as Cedar policies with a message for people. Two requests
+  at once can't both get the last place.
+- Done: an administrator's banner in Markdown. Browsers show it formatted and the native client
+  as text. HTML in it is shown as text.
+- Tested: both parts restarted while someone was connected, who came back by themselves, and the
+  count of desktops stayed right. A desktop that ends says so, and none starts by itself instead.
+  Another account can't reach the part that runs as root.
+- Tested: an expired password, which people replace while they sign in.
+- Not tested: under systemd itself, directories such as Active Directory, one-time codes, SELinux,
+  and an administrator's own certificate for the service.
+- Limits: owners run their desktops, so they can still get around policies with their own programs.
+  Policies hold for guests and for what Fae itself does. Desktops from `fae start` don't count.
+  Links and passwords that owners make aren't in the administrator's log, but who joins with them
+  is. The browser's sign-in opens someone's only desktop without offering a second one.
 - Done: `fae share NAME` makes a link for someone else, and `fae url` one for yourself.
 - Limits: someone who tries to connect very often could push old lines out of the audit log,
   which keeps 100 MB. A removed person who knows the password can come back until it is

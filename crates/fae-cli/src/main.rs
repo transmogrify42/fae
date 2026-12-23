@@ -4,6 +4,8 @@
 mod desktops;
 #[cfg(target_os = "linux")]
 mod policy;
+#[cfg(target_os = "linux")]
+mod service;
 
 use clap::{Parser, Subcommand};
 use fae_client::Options;
@@ -39,7 +41,8 @@ enum Command {
     Connect {
         /// Its name or number, such as work or 32. For one on another computer, put what
         /// you would give to ssh in front, such as server:32. A link from `fae url` works
-        /// too, and so does fae://server:8032 if the desktop has a password [default: your only desktop]
+        /// too, and so does fae://server:8032 if the desktop has a password. fae://me@server signs in to
+        /// the managed service there, and fae://me@server/work opens one of several desktops [default: your only desktop]
         desktop: Option<Address>,
         /// Send less data over a slow connection: thin colored lines and small colored text
         /// look less sharp, and still pictures are close to the original but not exact
@@ -59,6 +62,10 @@ enum Command {
     #[cfg(target_os = "linux")]
     #[command(subcommand)]
     Policy(policy::Command),
+    /// Give many people desktops on this computer, for administrators
+    #[cfg(target_os = "linux")]
+    #[command(subcommand)]
+    Service(service::Command),
     #[cfg(target_os = "linux")]
     #[command(flatten)]
     Desktops(desktops::Command),
@@ -94,6 +101,8 @@ fn main() -> ExitCode {
         #[cfg(target_os = "linux")]
         Command::Policy(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
+        Command::Service(command) => finish(command.run()),
+        #[cfg(target_os = "linux")]
         Command::Desktops(command) => finish(command.run()),
     }
 }
@@ -120,6 +129,21 @@ fn connect(address: Option<Address>, options: Options) -> Result<(), String> {
                 _ => fae_client::show_with_password(place, answer, options),
             }
         }
+        Address::Service {
+            account,
+            place,
+            desktop,
+        } => {
+            let account = match account {
+                Some(account) => account,
+                None => ["USER", "USERNAME"]
+                    .iter()
+                    .find_map(|name| std::env::var(name).ok())
+                    .ok_or("Write your account in front, such as fae://me@server")?,
+            };
+            let desktop = desktop.as_ref();
+            fae_client::show_from_service(place, &account, desktop, &mut Terminal, options)
+        }
         Address::OverSsh { computer, desktop } => {
             fae_client::show_over_ssh(&computer, desktop.as_ref(), options)
         }
@@ -145,6 +169,26 @@ fn tunnel(address: &Address) -> Result<(), String> {
     })
 }
 
+struct Terminal;
+
+impl fae_client::service::Terminal for Terminal {
+    fn tell(&mut self, text: &str) {
+        print(&format!("{}\n", printable(text)));
+    }
+
+    fn ask(&mut self, question: &str, is_secret: bool) -> Result<String, String> {
+        let question = printable(question);
+        if is_secret || !io::stdin().is_terminal() {
+            return ask_password(&question);
+        }
+        print(&question);
+        let mut line = String::new();
+        let read = io::stdin().read_line(&mut line);
+        read.map_err(|reason| format!("Can't read the answer: {reason}"))?;
+        Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+    }
+}
+
 /// Asks in the terminal without showing what is typed. Scripts can pass it through standard
 /// input.
 fn ask_password(question: &str) -> Result<String, String> {
@@ -163,14 +207,17 @@ fn finish(result: Result<String, String>) -> ExitCode {
     match result {
         Ok(text) => print(&text),
         Err(reason) => {
-            // Part of it can come from a server that nobody has checked yet. Control
-            // characters could make the terminal show something false.
-            let is_safe = |c: &char| !c.is_control() || *c == '\n';
-            let reason: String = reason.chars().filter(is_safe).collect();
-            eprintln!("fae: {reason}");
+            eprintln!("fae: {}", printable(&reason));
             ExitCode::FAILURE
         }
     }
+}
+
+/// Leaves out control characters, which could make the terminal show something false. Some texts
+/// come from a server that nobody has checked yet.
+fn printable(text: &str) -> String {
+    let is_safe = |c: &char| !c.is_control() || *c == '\n';
+    text.chars().filter(is_safe).collect()
 }
 
 /// Writes to standard output. A reader that stops early, such as `head`, is not an

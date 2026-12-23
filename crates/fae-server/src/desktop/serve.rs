@@ -76,11 +76,18 @@ fn prepare() -> Result<(Running, Record, Desktop, Option<PathBuf>)> {
         .map(|port| open_network(port, display, options.certificate.clone()));
     let network = network.transpose()?;
     claims.push(claim);
+    let audit = if options.is_managed {
+        let service = rustix::stdio::stderr().try_clone_to_owned()?;
+        Audit::to_service(service.into(), display)
+    } else {
+        Audit::new(display)?
+    };
     let log = record.folder.join("log");
     rustix::stdio::dup2_stderr(record.create("log")?)?;
 
-    let (mut running, mut desktop) = Running::start(&options, display, &record, claims, network)
-        .map_err(|reason| format!("{reason}. The log is {}", log.display()))?;
+    let (mut running, mut desktop) =
+        Running::start(&options, display, &record, claims, network, audit)
+            .map_err(|reason| format!("{reason}. The log is {}", log.display()))?;
     // A desktop that can't run usually ends at once. Better to say so than to leave the
     // person looking for it.
     running.run_for(Duration::from_secs(1))?;
@@ -190,6 +197,7 @@ impl Running {
         record: &Record,
         claims: Vec<Claim>,
         network: Option<(Port, Arc<Certificates>)>,
+        audit: Audit,
     ) -> Result<(Self, Desktop)> {
         let events: EventLoop<Compositor> = EventLoop::try_new()?;
         // Blocking these instead would also block them in the person's programs.
@@ -209,7 +217,7 @@ impl Running {
         events.handle().insert_source(woken, |(), &mut (), _| {})?;
         let name = options.name.as_ref().map(ToString::to_string);
         let policies = Policies::load(display, name.as_deref())?;
-        let viewers = Viewers::new(options.size, wake, policies, Audit::new(display)?);
+        let viewers = Viewers::new(options.size, wake, policies, audit);
         let encoding = Encoding::start(
             options.size,
             FRAMES_PER_SECOND as u16,
@@ -318,7 +326,7 @@ impl Running {
                 }
             }
         }
-        let goodbye = ToClient::Ended("The desktop has ended").to_bytes();
+        let goodbye = ToClient::Ended("The desktop was closed").to_bytes();
         self.compositor.viewers.end(goodbye.into());
         drop(self.connections.take());
         log!(

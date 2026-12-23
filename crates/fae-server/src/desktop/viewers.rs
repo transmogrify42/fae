@@ -463,7 +463,7 @@ mod tests {
     pub(super) fn nobody_with(policies: Policies) -> Viewers {
         let size = "640x480".parse().unwrap();
         let wake = calloop::ping::make_ping().unwrap().0;
-        let audit = Audit::in_file("/dev/null".into());
+        let audit = Audit::in_file("/dev/null".into(), None, "jdf");
         Viewers::new(size, wake, policies, audit)
     }
 

@@ -16,7 +16,7 @@ const MAY = { watching: "Can watch", control: "Has control", owner: "Owner" };
 export class People {
   #list = document.querySelector("details")!;
   #title = document.querySelector("summary")!;
-  #items = document.querySelector("ul")!;
+  #items = document.querySelector("details ul")!;
   #onChange: (change: Change) => void;
   /** Otherwise this person can only watch. The desktop makes sure of it. */
   canControl = true;

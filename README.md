@@ -172,6 +172,39 @@ properly, for example over SSH, and not through `sudo` or `su`.
 `scripts/benchmark.sh` measures frame rate, delay and CPU use on your computer
 ([results without a GPU](docs/results/streaming-cpu.md)).
 
+## For many people
+
+An administrator can let everyone with an account on a computer sign in over the network, with
+Fae's client or a browser. They sign in as the computer already checks them, through PAM.
+
+```sh
+sudo install target/release/fae /usr/local/bin/fae
+sudo fae service setup              # again after an update; `fae service remove` undoes it
+```
+
+People then open `https://server`, or use the client:
+
+```sh
+fae connect fae://zoe@server        # opens Zoë's desktop, or starts one
+fae connect fae://zoe@server/work   # opens one of several
+```
+
+| File | What it is for |
+| --- | --- |
+| `/etc/fae/service.env` | `FAE_CERTIFICATE` and `FAE_KEY`: files with a certificate that browsers trust. The account `fae` has to be able to read them |
+| `/etc/fae/banner.md` | What people read before they sign in, such as a legal notice, in Markdown |
+| `/etc/fae/policy.cedar` | Who may do what, and how many desktops can run |
+| `/etc/pam.d/fae` | How people sign in |
+| `/var/log/fae/audit.jsonl` | The audit log, which only root can read and change |
+
+This policy allows ten desktops on the computer. People read the message:
+
+```
+@message("All desktops are taken. Try again later")
+forbid (principal, action == Fae::Action::"start", resource)
+when { context.desktopsOnComputer >= 10 };
+```
+
 ## Checking a GPU
 
 `fae probe` reports what this machine's GPUs claim they can render and encode. Add

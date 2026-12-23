@@ -17,7 +17,10 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -63,12 +66,23 @@ pub fn provider() -> CryptoProvider {
 }
 
 pub fn hash(certificate: &CertifiedKey) -> Fingerprint {
-    let hash = digest(&SHA256, &certificate.cert[0]);
+    hash_of(&certificate.cert[0])
+}
+
+pub fn hash_of(bytes: &[u8]) -> [u8; 32] {
+    let hash = digest(&SHA256, bytes);
     hash.as_ref().try_into().expect("SHA-256 has 32 bytes")
 }
 
 /// Makes a certificate that nobody vouches for.
 fn make(change: impl FnOnce(&mut CertificateParams)) -> Result<Arc<CertifiedKey>, String> {
+    make_with_key(change).map(|(made, _)| made)
+}
+
+/// Returns the key too, for writing it down.
+fn make_with_key(
+    change: impl FnOnce(&mut CertificateParams),
+) -> Result<(Arc<CertifiedKey>, Vec<u8>), String> {
     let made = || {
         let mut about = CertificateParams::new([OWN.into()])?;
         change(&mut about);
@@ -77,9 +91,10 @@ fn make(change: impl FnOnce(&mut CertificateParams)) -> Result<Arc<CertifiedKey>
     };
     let problem = |reason: String| format!("Can't make a certificate: {reason}");
     let (certificate, key) = made().map_err(|reason: rcgen::Error| problem(reason.to_string()))?;
-    let key = PrivatePkcs8KeyDer::from(key.serialize_der());
-    let made = CertifiedKey::from_der(vec![certificate.into()], key.into(), &provider());
-    made.map(Arc::new)
+    let key = key.serialize_der();
+    let secret = PrivatePkcs8KeyDer::from(key.clone());
+    let made = CertifiedKey::from_der(vec![certificate.into()], secret.into(), &provider());
+    made.map(|made| (Arc::new(made), key))
         .map_err(|reason| problem(reason.to_string()))
 }
 
@@ -93,12 +108,50 @@ pub struct Certificates {
 
 impl Certificates {
     pub fn new(for_browsers: Option<Files>) -> Result<Self, String> {
+        Self::with(make(|_| {})?, for_browsers)
+    }
+
+    /// Uses the certificate that this folder has, or puts a new one there. Clients remember
+    /// it, so it has to stay the same.
+    pub fn kept_in(folder: &Path, for_browsers: Option<Files>) -> Result<Self, String> {
+        let files = ["certificate.der", "key.der"].map(|name| folder.join(name));
+        let own = match files.each_ref().map(std::fs::read) {
+            [Ok(certificate), Ok(key)] => {
+                let key = PrivatePkcs8KeyDer::from(key);
+                CertifiedKey::from_der(vec![certificate.into()], key.into(), &provider())
+                    .map(Arc::new)
+                    .map_err(|reason| {
+                        format!(
+                            "The certificate in {} is damaged: {reason}",
+                            folder.display()
+                        )
+                    })?
+            }
+            _ => {
+                let (own, key) = make_with_key(|_| {})?;
+                let write = |file: &Path, bytes: &[u8]| {
+                    let mut options = OpenOptions::new();
+                    options.write(true).create(true).truncate(true).mode(0o600);
+                    let written = options
+                        .open(file)
+                        .and_then(|mut file| file.write_all(bytes));
+                    written.map_err(|reason| format!("Can't write {}: {reason}", file.display()))
+                };
+                write(&files[1], &key)?;
+                write(&files[0], &own.cert[0])?;
+                own
+            }
+        };
+        Self::with(own, for_browsers)
+    }
+
+    fn with(own: Arc<CertifiedKey>, for_browsers: Option<Files>) -> Result<Self, String> {
         let load = |files: Files| {
             let loaded = files.load()?;
             Ok::<_, String>((files, Mutex::new(Arc::new(loaded))))
         };
         Ok(Self {
-            own: make(|_| {})?,
+            own,
             short_lived: Mutex::default(),
             for_browsers: for_browsers.map(load).transpose()?,
         })
@@ -210,6 +263,17 @@ mod tests {
         assert_eq!(all.name("box.local").unwrap(), "box.example.com");
         assert_eq!(certificates("address", &["10.0.0.1"]).name("box"), None);
         assert_eq!(Certificates::new(None).unwrap().name("box"), None);
+    }
+
+    #[test]
+    fn a_kept_certificate_stays_the_same() {
+        let folder = std::env::temp_dir().join(format!("fae-kept-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let fingerprint = || Certificates::kept_in(&folder, None).unwrap().fingerprint();
+        assert_eq!(fingerprint(), fingerprint());
+        std::fs::write(folder.join("key.der"), "damaged").unwrap();
+        assert!(Certificates::kept_in(&folder, None).is_err());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

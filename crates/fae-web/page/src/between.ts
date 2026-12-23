@@ -27,6 +27,25 @@ export type Person = {
 
 export type Proof = Uint8Array | string;
 
+/** One that the managed service has. */
+export type OwnDesktop = { display: number; name: string; program: string };
+
+/** How someone signs in to the managed service. */
+export type SignIn = {
+  account: string;
+  password: string;
+  /** Instead of those, from before. */
+  token: Uint8Array;
+  /** The desktop to open without asking, if it is still there. */
+  display?: number;
+};
+
+/** For the managed service: an answer to its question, and the desktop to open or start. */
+export type Choice =
+  | { does: "answer"; text: string }
+  | { does: "open"; display: number }
+  | { does: "begin"; width: number; height: number };
+
 export type ToWorker =
   | {
       does: "start";
@@ -34,9 +53,12 @@ export type ToWorker =
       address: string;
       /** What may let this page in, in the order to try. A text is a password. */
       proofs: Proof[];
+      /** Instead of proofs, if this is the managed service. */
+      signIn?: SignIn;
       /** Whether to connect again by itself. */
       comesBack: boolean;
     }
+  | Choice
   | Input;
 
 export type ToPage =
@@ -48,6 +70,16 @@ export type ToPage =
   | { tells: "copied"; text: string }
   /** Something this person tried isn't allowed. */
   | { tells: "blocked"; reason: string }
+  /** The next three are from the managed service. */
+  | { tells: "question"; text: string; isSecret: boolean }
+  | {
+      tells: "signed in";
+      token: Uint8Array;
+      desktops: OwnDesktop[];
+      /** The one that the person had isn't there anymore. */
+      hasEnded: boolean;
+    }
+  | { tells: "opened"; display: number }
   /** None hides it. */
   | { tells: "cursor"; image: Blob | undefined; x: number; y: number }
   /** It connects again by itself. */

@@ -15,6 +15,9 @@ namespace Fae {
     name?: String,
   };
 
+  // The computer that the desktops run on, by its name for itself.
+  entity Computer;
+
   type Connection = {
     // "owner", "control" or "watching", as the desktop's owner decided.
     role: String,
@@ -27,6 +30,18 @@ namespace Fae {
     principal: [Person, Guest],
     resource: Desktop,
     context: Connection,
+  };
+
+  // Starting a desktop with the managed service.
+  action "start" appliesTo {
+    principal: Person,
+    resource: Computer,
+    context: {
+      address?: ipaddr,
+      // How many there are already. Only those that the managed service has started count.
+      desktopsOnComputer: Long,
+      ownDesktops: Long,
+    },
   };
 
   action "clipboardCopyOut", "clipboardPasteIn" appliesTo {

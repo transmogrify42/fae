@@ -51,6 +51,15 @@ struct ToServer {
     # This person has copied text. The desktop asks for it once something there wants it.
     paste @21 :Text;           # The same, with the text itself, from clients that can't be asked.
     clipboard @22 :Text;       # The answer to `wantClipboard`.
+    # The next four are for the managed service. Someone signs in there, picks a desktop, and
+    # then says hello to that desktop over the same connection.
+    signIn @23 :SignIn;        # Always first.
+    answer @24 :Text;          # To `question`.
+    openDesktop @25 :UInt32;   # The display number of one from `signedIn`.
+    startDesktop @26 :NewDesktop;
+    comesFrom @27 :Text;
+    # The IP address of the person, before hello. Only from programs on the desktop's own
+    # computer, which pass a connection on.
   }
 }
 
@@ -68,6 +77,12 @@ struct ToClient {
     clipboard @8 :Text;        # What was copied in the desktop.
     wantClipboard @9 :Void;    # Something in the desktop pastes what this person offered.
     blocked @10 :Text;         # Something this person tried isn't allowed, and why.
+    question @11 :Question;    # Something that signing in needs. There can be several.
+    signedIn @12 :SignedIn;
+    banner @13 :Text;
+    # What the administrator wants people to read before they sign in, in Markdown. The managed
+    # service's page for browsers already has it.
+    openedDesktop @14 :UInt32; # The answer to `openDesktop` and `startDesktop`, unless refused.
   }
 }
 
@@ -89,6 +104,33 @@ struct Welcome {
   token @4 :Data;              # The secret for coming back, if the client needs one.
   port @5 :UInt16;             # Where to come back, if the client asked. Zero for nowhere.
   certificate @6 :Data;        # The SHA-256 hash of the certificate there.
+}
+
+struct SignIn {
+  version @0 :UInt16;
+  account @1 :Text;            # On the server.
+  token @2 :Data;              # From an earlier `signedIn`, instead of an account and questions.
+}
+
+struct Question {
+  text @0 :Text;               # For a person to read. It can have several lines.
+  isSecret @1 :Bool;           # Whether to hide the answer while it is typed.
+}
+
+struct SignedIn {
+  token @0 :Data;              # For coming back without signing in, for a while.
+  desktops @1 :List(Desktop);  # This person's own.
+}
+
+struct Desktop {
+  display @0 :UInt32;
+  name @1 :Text;               # Empty if it has none.
+  program @2 :Text;            # What it runs, such as `Xfce Session`.
+}
+
+struct NewDesktop {
+  size @0 :Extent;
+  name @1 :Text;               # Empty for none.
 }
 
 enum Access {

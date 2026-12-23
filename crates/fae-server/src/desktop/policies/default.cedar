@@ -1,6 +1,10 @@
 // What Fae allows unless /etc/fae/policy.cedar says something else.
 
-// Everyone who has a link or the password.
+// Everyone who can sign in to the managed service.
+@id("start")
+permit (principal, action == Fae::Action::"start", resource);
+
+// Everyone who has a link or the password, and people for their own desktops.
 @id("join")
 permit (principal, action == Fae::Action::"join", resource);
 

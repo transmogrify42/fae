@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 fae-protocol.workspace = true
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 httparse = "1.10"
 tokio = { workspace = true, features = ["io-util", "time"] }
 

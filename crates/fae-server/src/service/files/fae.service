@@ -1,0 +1,33 @@
+# Made by `fae service setup`, which replaces it. `systemctl edit fae` changes it for good.
+[Unit]
+Description=Fae: lets people sign in to their desktops over the network
+Documentation=https://github.com/transmogrify42/fae
+After=network-online.target fae-login.service
+Wants=network-online.target fae-login.service
+
+[Service]
+ExecStart=@FAE@ service run
+EnvironmentFile=-/etc/fae/service.env
+Restart=on-failure
+User=@ACCOUNT@
+StateDirectory=fae
+StateDirectoryMode=0700
+# The only thing it needs beyond an ordinary program is port 443.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

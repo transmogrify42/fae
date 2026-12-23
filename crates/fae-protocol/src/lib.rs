@@ -104,6 +104,26 @@ pub enum ToServer<'a> {
     Paste(&'a str),
     /// The answer to `ToClient::WantClipboard`.
     Clipboard(&'a str),
+    /// Instead of hello, to the managed service. Someone who has a token needs no account.
+    SignIn {
+        version: u16,
+        account: &'a str,
+        token: &'a [u8],
+    },
+    /// To `ToClient::Question`.
+    Answer(&'a str),
+    /// The display number of one of this person's desktops. The next message is for that
+    /// desktop.
+    OpenDesktop(u32),
+    /// The same with a new one. An empty name is for none.
+    StartDesktop {
+        width: u16,
+        height: u16,
+        name: &'a str,
+    },
+    /// Before hello, from a program on the same computer: the address of the person whose
+    /// connection it passes on.
+    ComesFrom(&'a str),
 }
 
 /// The largest text that the clipboard carries, in bytes. Pictures wait while it is on its way.
@@ -202,6 +222,41 @@ pub enum ToClient<'a> {
     WantClipboard,
     /// Something this person tried isn't allowed, and why.
     Blocked(&'a str),
+    /// Something that signing in needs.
+    Question {
+        text: &'a str,
+        /// Whether to hide the answer while it is typed.
+        is_secret: bool,
+    },
+    /// What the administrator wants people to read before they sign in, in Markdown.
+    Banner(&'a str),
+    /// The display number of the desktop that this connection leads to from now on.
+    OpenedDesktop(u32),
+    SignedIn {
+        /// For coming back without signing in.
+        token: &'a [u8],
+        desktops: Vec<OwnDesktop<'a>>,
+    },
+}
+
+/// One of the desktops of someone who has signed in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnDesktop<'a> {
+    pub display: u32,
+    /// Empty if it has none.
+    pub name: Cow<'a, str>,
+    /// What it runs, such as `Xfce Session`.
+    pub program: Cow<'a, str>,
+}
+
+impl OwnDesktop<'_> {
+    pub fn into_owned(self) -> OwnDesktop<'static> {
+        OwnDesktop {
+            display: self.display,
+            name: self.name.into_owned().into(),
+            program: self.program.into_owned().into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -292,6 +347,13 @@ pub async fn send(to: &mut (impl AsyncWrite + Unpin), message: &[u8]) -> io::Res
 }
 
 impl Received {
+    /// The message as it arrived, for passing it on.
+    pub fn into_bytes(self) -> Vec<u8> {
+        let OnePiece(words) = self.0.into_segments();
+        let size = u32::try_from(words.len()).expect("it has arrived");
+        [&[0; 4], &size.to_le_bytes(), Word::words_to_bytes(&words)].concat()
+    }
+
     /// None if this version doesn't know the message, which it should then ignore.
     pub fn to_server(&self) -> Result<Option<ToServer<'_>>, Error> {
         use to_server::Which;
@@ -368,6 +430,26 @@ impl Received {
             Which::OfferText(()) => ToServer::OfferText,
             Which::Paste(text) => ToServer::Paste(text?.to_str()?),
             Which::Clipboard(text) => ToServer::Clipboard(text?.to_str()?),
+            Which::SignIn(sign_in) => {
+                let sign_in = sign_in?;
+                ToServer::SignIn {
+                    version: sign_in.get_version(),
+                    account: sign_in.get_account()?.to_str()?,
+                    token: sign_in.get_token()?,
+                }
+            }
+            Which::Answer(text) => ToServer::Answer(text?.to_str()?),
+            Which::OpenDesktop(display) => ToServer::OpenDesktop(display),
+            Which::StartDesktop(desktop) => {
+                let desktop = desktop?;
+                let size = desktop.get_size()?;
+                ToServer::StartDesktop {
+                    width: size.get_width(),
+                    height: size.get_height(),
+                    name: desktop.get_name()?.to_str()?,
+                }
+            }
+            Which::ComesFrom(address) => ToServer::ComesFrom(address?.to_str()?),
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -461,6 +543,29 @@ impl Received {
                 ToClient::People(people.collect::<Result<_, Error>>()?)
             }
             Which::PasswordAnswer(answer) => ToClient::PasswordAnswer(answer?),
+            Which::Banner(text) => ToClient::Banner(text?.to_str()?),
+            Which::OpenedDesktop(display) => ToClient::OpenedDesktop(display),
+            Which::Question(question) => {
+                let question = question?;
+                ToClient::Question {
+                    text: question.get_text()?.to_str()?,
+                    is_secret: question.get_is_secret(),
+                }
+            }
+            Which::SignedIn(signed_in) => {
+                let signed_in = signed_in?;
+                let desktops = signed_in.get_desktops()?.iter().map(|desktop| {
+                    Ok(OwnDesktop {
+                        display: desktop.get_display(),
+                        name: desktop.get_name()?.to_str()?.into(),
+                        program: desktop.get_program()?.to_str()?.into(),
+                    })
+                });
+                ToClient::SignedIn {
+                    token: signed_in.get_token()?,
+                    desktops: desktops.collect::<Result<_, Error>>()?,
+                }
+            }
         }))
     }
 }
@@ -492,7 +597,11 @@ impl ToServer<'_> {
             | Self::Keymap(text)
             | Self::Text(text)
             | Self::Paste(text)
-            | Self::Clipboard(text) => text.len(),
+            | Self::Clipboard(text)
+            | Self::Answer(text)
+            | Self::ComesFrom(text) => text.len(),
+            Self::SignIn { account, token, .. } => account.len() + token.len(),
+            Self::StartDesktop { name, .. } => name.len(),
             Self::Characters(characters) => characters.len() * size_of::<Character>() + 8,
             _ => 0,
         });
@@ -561,6 +670,30 @@ impl ToServer<'_> {
             Self::OfferText => message.set_offer_text(()),
             Self::Paste(text) => message.set_paste(text),
             Self::Clipboard(text) => message.set_clipboard(text),
+            Self::SignIn {
+                version,
+                account,
+                token,
+            } => {
+                let mut sign_in = message.init_sign_in();
+                sign_in.set_version(version);
+                sign_in.set_account(account);
+                sign_in.set_token(token);
+            }
+            Self::Answer(text) => message.set_answer(text),
+            Self::OpenDesktop(display) => message.set_open_desktop(display),
+            Self::StartDesktop {
+                width,
+                height,
+                name,
+            } => {
+                let mut desktop = message.init_start_desktop();
+                desktop.set_name(name);
+                let mut size = desktop.init_size();
+                size.set_width(width);
+                size.set_height(height);
+            }
+            Self::ComesFrom(address) => message.set_comes_from(address),
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -575,11 +708,12 @@ impl ToClient<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
             Self::Welcome { title, token, .. } => title.len() + token.len(),
-            Self::Here | Self::WantClipboard => 0,
+            Self::Here | Self::WantClipboard | Self::OpenedDesktop(_) => 0,
             Self::Refused(text)
             | Self::Ended(text)
             | Self::Clipboard(text)
-            | Self::Blocked(text) => text.len(),
+            | Self::Blocked(text)
+            | Self::Banner(text) => text.len(),
             Self::Picture(picture) => {
                 let strips = picture.strips.iter();
                 // Each has numbers and pointers too, and fills its last words up.
@@ -591,6 +725,12 @@ impl ToClient<'_> {
             Self::PasswordAnswer(answer) => answer.len(),
             // Each has numbers and a pointer too.
             Self::People(people) => people.iter().map(|person| person.name.len() + 48).sum(),
+            Self::Question { text, .. } => text.len(),
+            Self::SignedIn { token, desktops } => {
+                let desktops = desktops.iter();
+                let desktops = desktops.map(|one| one.name.len() + one.program.len() + 56);
+                token.len() + desktops.sum::<usize>()
+            }
         });
         let mut message = builder.init_root::<to_client::Builder>();
         match *self {
@@ -656,6 +796,27 @@ impl ToClient<'_> {
                 }
             }
             Self::PasswordAnswer(answer) => message.set_password_answer(answer),
+            Self::Banner(text) => message.set_banner(text),
+            Self::OpenedDesktop(display) => message.set_opened_desktop(display),
+            Self::Question { text, is_secret } => {
+                let mut question = message.init_question();
+                question.set_text(text);
+                question.set_is_secret(is_secret);
+            }
+            Self::SignedIn {
+                token,
+                ref desktops,
+            } => {
+                let mut signed_in = message.init_signed_in();
+                signed_in.set_token(token);
+                let mut list = signed_in.init_desktops(desktops.len() as u32);
+                for (index, desktop) in (0..).zip(desktops) {
+                    let mut to = list.reborrow().get(index);
+                    to.set_display(desktop.display);
+                    to.set_name(&*desktop.name);
+                    to.set_program(&*desktop.program);
+                }
+            }
         }
         finish(&builder)
     }
@@ -712,6 +873,19 @@ mod tests {
             ToServer::OfferText,
             ToServer::Paste(&"text ".repeat(100_000)),
             ToServer::Clipboard(""),
+            ToServer::SignIn {
+                version: VERSION,
+                account: "jdf",
+                token: &[4; 32],
+            },
+            ToServer::Answer("a password"),
+            ToServer::OpenDesktop(32),
+            ToServer::StartDesktop {
+                width: 1280,
+                height: 720,
+                name: "work",
+            },
+            ToServer::ComesFrom("10.0.0.7"),
             ToServer::Characters(vec![
                 Character {
                     code: 39,
@@ -725,7 +899,9 @@ mod tests {
         let mut stream = &stream[..];
         for message in messages {
             let received = receive(&mut stream).await.unwrap().unwrap();
+            let bytes = message.to_bytes();
             assert_eq!(received.to_server().unwrap(), Some(message));
+            assert_eq!(received.into_bytes(), bytes);
         }
         assert!(receive(&mut stream).await.unwrap().is_none());
     }
@@ -776,6 +952,23 @@ mod tests {
             ToClient::Clipboard(&"text ".repeat(100_000)),
             ToClient::WantClipboard,
             ToClient::Blocked("not here"),
+            ToClient::OpenedDesktop(32),
+            ToClient::Banner("# Notice\n\nBe *kind*."),
+            ToClient::Question {
+                text: "Password:",
+                is_secret: true,
+            },
+            ToClient::SignedIn {
+                token: &[4; 32],
+                desktops: vec![
+                    OwnDesktop {
+                        display: 32,
+                        name: "work".into(),
+                        program: "Xfce Session".into(),
+                    };
+                    50
+                ],
+            },
             ToClient::People(vec![
                 Person {
                     number: 7,

@@ -7,6 +7,7 @@
 
 use fae_client::local::Local;
 use fae_client::network::Network;
+use fae_client::service;
 use fae_client::session::{self, Event, Frame, Remote};
 use fae_client::ssh::Ssh;
 use fae_protocol::link::{Link, Place};
@@ -78,6 +79,24 @@ impl Seen {
     }
 }
 
+/// Signs in with what is in PASSWORD, and trusts every computer.
+struct Answers;
+
+impl service::Terminal for Answers {
+    fn tell(&mut self, text: &str) {
+        println!("told: {text}");
+    }
+
+    fn ask(&mut self, question: &str, is_secret: bool) -> Result<String, String> {
+        println!("asked: {question}");
+        Ok(if is_secret {
+            std::env::var("PASSWORD").expect("the password in PASSWORD")
+        } else {
+            "yes".into()
+        })
+    }
+}
+
 fn main() {
     let place = std::env::args()
         .nth(1)
@@ -86,6 +105,7 @@ fn main() {
     let on_event = move |event| {
         let _ = send.send((Instant::now(), event));
     };
+    let runtime = tokio::runtime::Runtime::new().unwrap();
     let session = if let Ok(link) = place.parse::<Link>() {
         session::start(Network::new(link), on_event)
     } else if let Ok(place) = place.parse::<Place>() {
@@ -93,6 +113,20 @@ fn main() {
         session::start(Network::with_password(place, password), on_event)
     } else if let Ok(Address::OverSsh { computer, desktop }) = place.parse() {
         session::start(Ssh::new(&computer, desktop.as_ref()), on_event)
+    } else if let Ok(Address::Service {
+        account,
+        place,
+        desktop,
+    }) = place.parse()
+    {
+        let account = account.expect("the account in the address");
+        let mut answers = Answers;
+        let sign_in = service::sign_in(place, &account, desktop.as_ref(), &mut answers);
+        let service = runtime.block_on(sign_in).unwrap_or_else(|reason| {
+            println!("refused: {reason}");
+            std::process::exit(1);
+        });
+        session::start(service, on_event)
     } else {
         let socket = UnixStream::connect(place).expect("the desktop is running");
         session::start(Local(Some(socket)), on_event)

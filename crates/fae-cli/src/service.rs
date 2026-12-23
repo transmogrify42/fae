@@ -1,0 +1,61 @@
+//! `fae service`.
+
+use clap::Subcommand;
+use fae_server::desktop::CertificateFiles;
+use fae_server::service::{self, Settings};
+use std::num::NonZeroU16;
+use std::path::PathBuf;
+
+/// Signs in one person.
+const LOGIN_ONE: &str = "login-one";
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Install the service on this computer and start it. Run it again after an update
+    Setup,
+    /// Stop the service and remove it. Desktops keep running
+    Remove,
+    /// Let people sign in over the network. This runs as an account of its own
+    Run {
+        #[arg(long, default_value = "443")]
+        port: NonZeroU16,
+        /// A certificate that browsers trust, with those that vouch for it, as a PEM file
+        #[arg(long, value_name = "FILE", requires = "key", env = "FAE_CERTIFICATE")]
+        certificate: Option<PathBuf>,
+        /// The certificate's key, as a PEM file
+        #[arg(long, value_name = "FILE", requires = "certificate", env = "FAE_KEY")]
+        key: Option<PathBuf>,
+        /// Where the service keeps its own certificate, which clients remember
+        #[arg(long, value_name = "FOLDER", default_value = "/var/lib/fae")]
+        folder: PathBuf,
+    },
+    /// Check who people are, and start desktops as them. This runs as root
+    Login,
+    #[command(name = LOGIN_ONE, hide = true)]
+    LoginOne,
+}
+
+impl Command {
+    /// Returns what to print.
+    pub fn run(self) -> Result<String, String> {
+        match self {
+            Self::Setup => return service::setup(),
+            Self::Remove => return service::remove(),
+            Self::Run {
+                port,
+                certificate,
+                key,
+                folder,
+            } => service::run(Settings {
+                port: port.get(),
+                certificate: certificate
+                    .zip(key)
+                    .map(|(certificate, key)| CertificateFiles { certificate, key }),
+                folder,
+            }),
+            Self::Login => service::login(&["service", LOGIN_ONE]),
+            Self::LoginOne => service::login_one(crate::desktops::SERVE, crate::desktops::RELAY),
+        }
+        .map(|()| String::new())
+    }
+}

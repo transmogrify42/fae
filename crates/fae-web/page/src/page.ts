@@ -1,7 +1,9 @@
 // The page with the desktop. A worker does everything but this.
 
-import type { Press, Proof, ToPage, ToWorker } from "./between.ts";
+import type { Press, Proof, SignIn, ToPage, ToWorker } from "./between.ts";
+import { Account } from "./account.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
+import { Form } from "./form.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
 import { Layout } from "./layout.ts";
 import { People } from "./people.ts";
@@ -38,13 +40,17 @@ let canvas = document.querySelector("canvas")!;
 const writing = document.querySelector("textarea")!;
 /** Covers the desktop while there is something to say. */
 const cover = document.querySelector("main")!;
-const status = document.querySelector("p")!;
+const status = document.querySelector("[role=status]")!;
 const notice = document.querySelector("aside")!;
-const form = document.querySelector("form")!;
-const password = document.querySelector("input")!;
+/** What the administrator wants people to read before they sign in. */
+const banner = document.querySelector("article");
+const form = new Form(document.querySelector("form")!);
 
 /** Without encryption this is `fae tunnel`. */
 const isTunnel = location.protocol === "http:";
+
+/** Whether this is the managed service and not a single desktop. */
+const isService = "service" in document.documentElement.dataset;
 
 /** None while there is no connection, and none coming. */
 let worker: Worker | undefined;
@@ -59,6 +65,7 @@ function isActive(event?: Event): boolean {
 }
 
 const clipboard = new Clipboard();
+const account = new Account(form, (text) => (status.textContent = text), tell);
 const people = new People(tell, () => isActive() && writing.focus());
 
 function decode(text: string): Uint8Array | undefined {
@@ -141,9 +148,11 @@ function showCursor(image: Blob | undefined, x: number, y: number): void {
 function hear({ data }: MessageEvent<ToPage>): void {
   switch (data.tells) {
     case "connected":
-      localStorage.setItem(TOKEN, encode(data.token));
-      // The link is used up.
-      history.replaceState(null, "", location.pathname);
+      if (!isService) {
+        localStorage.setItem(TOKEN, encode(data.token));
+        // The link is used up.
+        history.replaceState(null, "", location.pathname);
+      }
       title = `${data.title} - Fae`;
       isLost = false;
       showTitle();
@@ -175,6 +184,19 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "blocked":
       say(data.reason);
       break;
+    case "question":
+      showCover();
+      showBanner(true);
+      account.answer(data.text, data.isSecret);
+      break;
+    case "signed in":
+      showCover();
+      showBanner(false);
+      account.choose(data.token, data.desktops, data.hasEnded);
+      break;
+    case "opened":
+      account.opened(data.display);
+      break;
     case "cursor":
       showCursor(data.image, data.x, data.y);
       break;
@@ -197,20 +219,57 @@ function say(text: string): void {
   hiding = setTimeout(() => (notice.hidden = true), NOTICE);
 }
 
+/** Hides the desktop, if there was one. */
+function showCover(): void {
+  held.clear();
+  people.show([]);
+  document.title = "Fae";
+  cover.classList.remove("quiet");
+  cover.hidden = false;
+}
+
 /** Shows why there is no desktop, and asks for a password if that can help. */
 function end(reason: string, asks = false): void {
   worker?.terminate();
   worker = undefined;
-  held.clear();
-  people.show([]);
-  document.title = "Fae";
+  showCover();
   status.textContent = reason;
-  form.hidden = !asks || isTunnel;
-  cover.hidden = false;
-  if (!form.hidden) {
-    password.value = "";
-    password.focus();
+  form.hide();
+  if (isService) {
+    showBanner(true);
+    askAccount();
+  } else if (asks && !isTunnel) {
+    const field = {
+      label: "Desktop password",
+      isSecret: true,
+      kind: "current-password",
+    } as const;
+    form.ask([field], "Connect", ([password]) => start([password!]));
   }
+}
+
+function showBanner(isShown: boolean): void {
+  if (banner) {
+    banner.hidden = !isShown;
+  }
+}
+
+/** So that a wrong password doesn't mean writing this again. */
+let lastAccount = "";
+
+function askAccount(): void {
+  Account.forget();
+  form.ask(
+    [
+      { label: "Username", value: lastAccount, kind: "username" },
+      { label: "Password", isSecret: true, kind: "current-password" },
+    ],
+    "Sign in",
+    ([account, password]) => {
+      lastAccount = account!.trim();
+      start([], { account: lastAccount, password: password!, token: new Uint8Array() });
+    },
+  );
 }
 
 // The keyboard and the mouse.
@@ -450,12 +509,14 @@ addEventListener(
   { passive: false },
 );
 
-function start(proofs: Proof[]): void {
-  status.textContent = "Connecting…";
-  form.hidden = true;
+function start(proofs: Proof[], signIn?: SignIn): void {
+  // Someone who signs in sees the picture already.
+  cover.classList.toggle("quiet", !form.isShown && !signIn?.password);
+  status.textContent = signIn?.password ? "Signing in…" : "Connecting to the desktop…";
+  form.hide();
   worker = new Worker("/worker.js", { type: "module" });
   worker.onmessage = hear;
-  worker.onerror = ({ message }) => end(`Something went wrong: ${message}`);
+  worker.onerror = ({ message }) => end(`Something went wrong. Reload this page to try again. (${message})`);
   // Each worker needs its own.
   const fresh = document.createElement("canvas");
   canvas.replaceWith(fresh);
@@ -464,19 +525,27 @@ function start(proofs: Proof[]): void {
   // When the tunnel has ended, someone else on this computer could take its port and pretend
   // to be the desktop.
   const comesBack = !isTunnel;
-  tell({ does: "start", canvas: surface, address: location.origin, proofs, comesBack }, [surface]);
+  const address = location.origin;
+  tell({ does: "start", canvas: surface, address, proofs, signIn, comesBack }, [surface]);
 }
 
-form.addEventListener("submit", (event) => {
-  event.preventDefault();
-  start([password.value]);
-});
+// Through SSH, the address is only this computer.
+document.querySelector("h1")!.textContent = isTunnel ? "Fae" : location.hostname;
 
-const proofs = secrets();
+const kept = isService ? Account.recall() : undefined;
+const proofs = isService ? [] : secrets();
 if (!("VideoDecoder" in window)) {
-  end("This browser can't show the desktop. It needs WebCodecs, which recent versions have.");
+  end("This browser is too old to show the desktop. Update it, or use a different one.");
+} else if (kept) {
+  showBanner(false);
+  start([], { account: "", password: "", ...kept });
 } else if (proofs.length > 0) {
   start(proofs);
 } else {
-  end(isTunnel ? "Open the link that `fae tunnel` shows." : "", true);
+  end(
+    isTunnel
+      ? "This address isn't complete. Open the whole link that `fae tunnel` printed."
+      : "Enter the desktop's password, or open the link that you were given.",
+    true,
+  );
 }

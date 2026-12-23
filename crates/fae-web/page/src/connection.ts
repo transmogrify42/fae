@@ -69,6 +69,8 @@ type Listener = {
 };
 
 /** Set when a WebSocket has worked where WebTransport hasn't, so that nobody waits again. */
+const SILENT = "The server isn't responding. Check your connection, then reload this page.";
+
 let needsSocket = !("WebTransport" in globalThis);
 
 /** After that, a failure says more about the network at that moment. */
@@ -147,7 +149,7 @@ function openSocket(address: string, { onPart, onEnd }: Listener): Promise<Way> 
   return new Promise((resolve, reject) => {
     // Browsers would wait for minutes.
     const giveUp = setTimeout(() => {
-      reject(new Error("The desktop doesn't answer"));
+      reject(new Error(SILENT));
       socket.close();
     }, SILENCE);
     socket.onopen = () => {
@@ -159,7 +161,7 @@ function openSocket(address: string, { onPart, onEnd }: Listener): Promise<Way> 
     };
     socket.onclose = () => {
       clearTimeout(giveUp);
-      reject(new Error("The desktop doesn't answer"));
+      reject(new Error(SILENT));
       onEnd();
     };
   });

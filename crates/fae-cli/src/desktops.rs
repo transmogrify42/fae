@@ -9,13 +9,16 @@ use std::ffi::OsString;
 use std::fmt::Write;
 use std::fs::File;
 use std::io::{self, Read};
+use std::net::IpAddr;
 use std::net::Shutdown;
 use std::num::NonZeroU16;
 use std::os::fd::AsFd;
 use std::path::PathBuf;
 
 /// The hidden command that runs a desktop in the background.
-const SERVE: &str = "serve-desktop";
+pub const SERVE: &str = "serve-desktop";
+/// Passes a connection to a desktop on.
+pub const RELAY: &str = "relay";
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -99,7 +102,11 @@ pub enum Command {
         control: bool,
     },
     /// List your desktops on this computer
-    List,
+    List {
+        /// Print the list as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// End one of your desktops, and the apps in it
     Stop {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
@@ -107,8 +114,13 @@ pub enum Command {
     },
     /// Pass a desktop's connection through standard input and output. `fae connect` runs
     /// this on the other computer
-    #[command(hide = true)]
-    Relay { desktop: Option<Which> },
+    #[command(name = RELAY, hide = true)]
+    Relay {
+        desktop: Option<Which>,
+        /// Where the connection comes from, if this is part of the managed service
+        #[arg(long)]
+        from: Option<IpAddr>,
+    },
     #[command(name = SERVE, hide = true)]
     Serve,
     /// Fails if windows can be see-through. Fae's scripts for browsers ask this
@@ -186,6 +198,7 @@ impl Command {
                     port: (!local).then_some(port.map_or(0, NonZeroU16::get)),
                     command,
                     screenshot,
+                    is_managed: false,
                 };
                 desktop::start(&options, fae).and_then(|desktop| started(&desktop))
             }
@@ -205,10 +218,18 @@ impl Command {
                 remove,
                 control,
             } => password(desktop.as_ref(), remove, guest_access(control)),
-            Self::List => desktop::list().map(|desktops| table(&desktops)),
+            Self::List { json } => {
+                let desktops = desktop::list()?;
+                if json {
+                    let text = serde_json::to_string_pretty(&desktops);
+                    Ok(text.map_err(|reason| reason.to_string())? + "\n")
+                } else {
+                    Ok(table(&desktops))
+                }
+            }
             Self::Stop { desktop } => desktop::stop(desktop.as_ref())
                 .map(|desktop| format!("Stopped desktop {}\n", desktop.title())),
-            Self::Relay { desktop } => relay(desktop.as_ref()).map(|()| String::new()),
+            Self::Relay { desktop, from } => relay(desktop.as_ref(), from).map(|()| String::new()),
             Self::Serve => {
                 desktop::serve();
                 Ok(String::new())
@@ -318,9 +339,12 @@ fn password(desktop: Option<&Which>, remove: bool, access: Access) -> Result<Str
     ))
 }
 
-fn relay(desktop: Option<&Which>) -> Result<(), String> {
+fn relay(desktop: Option<&Which>, from: Option<IpAddr>) -> Result<(), String> {
     let mut from_desktop = desktop::connect(desktop)?;
     let failed = |reason| format!("Can't pass the connection on: {reason}");
+    if let Some(from) = from {
+        desktop::introduce(&mut from_desktop, from).map_err(failed)?;
+    }
     let mut to_desktop = from_desktop.try_clone().map_err(failed)?;
     // As files, because Rust's own standard output waits for the end of a line.
     let [mut input, mut output] = [

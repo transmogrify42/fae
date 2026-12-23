@@ -1,13 +1,13 @@
 // Talks to the desktop and shows its pictures, apart from the page, so that neither waits
 // for the other.
 
-import type { Input, Proof, ToPage, ToWorker } from "./between.ts";
+import type { Choice, Input, Proof, ToPage, ToWorker } from "./between.ts";
 import { Connection } from "./connection.ts";
 import { Access, type Cursor, ToClient, type ToServer } from "./messages.ts";
 import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
-
-const VERSION = 1;
+import { Service } from "./service.ts";
+import { VERSION } from "./version.ts";
 
 /** How long to wait between two attempts to come back. */
 const PAUSE = 1000;
@@ -25,6 +25,9 @@ type Final = {
 
 let current: Connection | undefined;
 
+/** None if this is a single desktop. */
+let service: Service | undefined;
+
 function tell(message: ToPage): void {
   self.postMessage(message);
 }
@@ -35,10 +38,16 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       ({ reason, why }) => tell({ tells: "ended", reason, isRefused: why === "refused" }),
       (reason: Error) => tell({ tells: "ended", reason: reason.message, isRefused: false }),
     );
-  } else {
+  } else if (isInput(data)) {
     current?.send((message) => write(data, message));
+  } else {
+    service?.hear(data);
   }
 };
+
+function isInput(data: Choice | Input): data is Input {
+  return !["answer", "open", "begin"].includes(data.does);
+}
 
 function write(input: Input, message: ToServer): void {
   switch (input.does) {
@@ -90,20 +99,21 @@ function write(input: Input, message: ToServer): void {
 }
 
 /** Returns why it ended. */
-async function run({ canvas, address, proofs, comesBack }: Start): Promise<Final> {
+async function run({ canvas, address, proofs, signIn, comesBack }: Start): Promise<Final> {
   const painter = createPainter(canvas);
+  service = signIn && new Service(signIn, tell);
   let wasConnected = false;
   while (true) {
-    const end = await connect(address, proofs[0]!, painter, (token) => {
+    const end = await connect(address, proofs[0], painter, (token) => {
       proofs = [token];
       wasConnected = true;
     });
     if (end.why === "lost") {
       if (!wasConnected) {
-        return { why: "final", reason: "Can't reach the desktop. It has probably ended." };
+        return { why: "final", reason: "Can't connect. The desktop may be closed, or the server unavailable." };
       }
       if (!comesBack) {
-        const reason = "The connection has ended. Load this page again to connect again.";
+        const reason = "The connection was lost. Reload this page to reconnect.";
         return { why: "final", reason };
       }
       tell({ tells: "lost" });
@@ -119,7 +129,8 @@ async function run({ canvas, address, proofs, comesBack }: Start): Promise<Final
 /** Uses one connection until it ends. */
 async function connect(
   address: string,
-  proof: Proof,
+  /** None for the managed service. */
+  proof: Proof | undefined,
   painter: Painter,
   onToken: (token: Uint8Array) => void,
 ): Promise<End> {
@@ -127,7 +138,25 @@ async function connect(
   let size = "";
   let hasColor: boolean | undefined;
 
+  function sayHello(): void {
+    connection.send((message) => {
+      const hello = message._initHello();
+      hello.version = VERSION;
+      if (typeof proof === "string") {
+        hello.plainPassword = proof;
+      } else if (proof) {
+        hello._initSecret(proof.length).copyBuffer(proof);
+      }
+    });
+  }
+
   async function handle(message: ToClient): Promise<End | undefined> {
+    if (service?.handle(message)) {
+      if (message.which() === ToClient.OPENED_DESKTOP) {
+        sayHello();
+      }
+      return undefined;
+    }
     switch (message.which()) {
       case ToClient.WELCOME: {
         const { title, token } = message.welcome;
@@ -191,16 +220,7 @@ async function connect(
   let last = Promise.resolve();
   const connection = new Connection(
     address,
-    () =>
-      connection.send((message) => {
-        const hello = message._initHello();
-        hello.version = VERSION;
-        if (typeof proof === "string") {
-          hello.plainPassword = proof;
-        } else {
-          hello._initSecret(proof.length).copyBuffer(proof);
-        }
-      }),
+    () => (service ? service.begin((write) => connection.send(write)) : sayHello()),
     (message) => {
       last = last
         .then(() => handle(message))

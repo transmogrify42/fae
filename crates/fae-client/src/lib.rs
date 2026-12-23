@@ -9,6 +9,7 @@ mod layout;
 pub mod local;
 pub mod network;
 mod picture;
+pub mod service;
 pub mod session;
 mod shortcuts;
 pub mod ssh;
@@ -53,4 +54,23 @@ pub fn show_link(link: Link, options: Options) -> Result<(), String> {
 /// Shows a desktop that has a password.
 pub fn show_with_password(place: Place, password: String, options: Options) -> Result<(), String> {
     window::show(network::Network::with_password(place, password), options)
+}
+
+/// Signs in to the managed service on another computer in the terminal, and then shows a desktop
+/// there.
+pub fn show_from_service(
+    place: Place,
+    account: &str,
+    desktop: Option<&Which>,
+    terminal: &mut impl service::Terminal,
+    options: Options,
+) -> Result<(), String> {
+    // The connection belongs to this runtime, also after it is handed to the session.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .map_err(|reason| format!("Can't connect: {reason}"))?;
+    let service = runtime.block_on(service::sign_in(place, account, desktop, terminal))?;
+    window::show(service, options)
 }

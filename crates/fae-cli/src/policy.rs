@@ -1,7 +1,9 @@
 //! `fae policy`.
 
 use clap::{Subcommand, ValueEnum};
-use fae_server::desktop::{Access, Action, DEFAULT, Grant, Policies, SCHEMA, Subject, account};
+use fae_server::desktop::{
+    Access, Action, Counts, DEFAULT, Grant, Policies, SCHEMA, Subject, account,
+};
 use std::fmt::Write;
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -29,6 +31,12 @@ pub enum Command {
         /// How much text they copy
         #[arg(long, default_value_t = 1)]
         bytes: usize,
+        /// How many desktops the computer already has, for `start`
+        #[arg(long, value_name = "COUNT", default_value_t = 0)]
+        desktops: usize,
+        /// How many of them are theirs
+        #[arg(long, value_name = "COUNT", default_value_t = 0)]
+        own_desktops: usize,
         /// Test this file instead of the ones that Fae uses
         #[arg(long)]
         file: Option<PathBuf>,
@@ -47,15 +55,19 @@ pub enum Role {
 }
 
 #[derive(Clone, Copy)]
-pub struct Wanted(Action);
+pub enum Wanted {
+    WithDesktop(Action),
+    /// A new desktop from the managed service.
+    Start,
+}
 
 impl ValueEnum for Wanted {
     fn value_variants<'a>() -> &'a [Self] {
-        static ALL: [Wanted; Action::ALL.len()] = {
-            let mut all = [Wanted(Action::Join); Action::ALL.len()];
+        static ALL: [Wanted; Action::ALL.len() + 1] = {
+            let mut all = [Wanted::Start; Action::ALL.len() + 1];
             let mut i = 0;
-            while i < all.len() {
-                all[i] = Wanted(Action::ALL[i]);
+            while i < Action::ALL.len() {
+                all[i] = Wanted::WithDesktop(Action::ALL[i]);
                 i += 1;
             }
             all
@@ -64,7 +76,10 @@ impl ValueEnum for Wanted {
     }
 
     fn to_possible_value(&self) -> Option<clap::builder::PossibleValue> {
-        Some(self.0.name().into())
+        Some(match self {
+            Self::WithDesktop(action) => action.name().into(),
+            Self::Start => "start".into(),
+        })
     }
 }
 
@@ -92,6 +107,8 @@ impl Command {
                 groups,
                 address,
                 bytes,
+                desktops,
+                own_desktops,
                 file,
             } => {
                 let policies = match file {
@@ -120,7 +137,19 @@ impl Command {
                     origin: address.map(Into::into),
                     groups,
                 };
-                let verdict = policies.decide(&subject, action.0, bytes);
+                let verdict = match action {
+                    Wanted::WithDesktop(action) => policies.decide(&subject, action, bytes),
+                    Wanted::Start if access != Access::Owner => {
+                        return Err("Guests can't start desktops".into());
+                    }
+                    Wanted::Start => {
+                        let counts = Counts {
+                            on_computer: desktops,
+                            own: own_desktops,
+                        };
+                        policies.may_start(&subject, counts)
+                    }
+                };
                 let word = if verdict.is_allowed {
                     "Allowed"
                 } else {
