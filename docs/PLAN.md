@@ -860,6 +860,12 @@ All phases are in the first release. Each ends only when its tests pass.
   WebGL. A picture that changes everywhere takes 14 to 27 ms, so full-screen film won't reach
   60 frames/s this way.
 - Left: trying a real GPU and the other browsers.
+- Test: profile what keeps the browser at 55 frames per second without a GPU, and get it to
+  60 if that is possible.
+- Test: Fae and Selkies next to each other on the same machine, with the same desktop,
+  size, content and links, on the CPU and on a GPU: frames that really reach the screen, delay
+  from a key press, CPU use, data and picture quality. Both with their own default settings,
+  and the results written down as they are, also where Selkies is better.
 - Done when: all four browsers pass, or you accept a documented browser limit.
 
 ### Phase 6: Sharing, sign-in and policies
