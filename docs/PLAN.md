@@ -1017,9 +1017,17 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
 - Done when: both match NVIDIA, or a gap is documented as impossible on that hardware,
   with your agreement.
 
+After Phase 11, and before Phase 12, comes the documentation:
+
+- Build: a site made with Starlight that gets users and administrators going. It is concise,
+  in correct English, and never writes about software as if it were a person. It has examples
+  that work when copied, and screenshots of the real thing where they help.
+- Test: someone who has never used Fae installs it, shares a desktop and sets up sign-in with
+  nothing but the site. Every example is run, and no link is broken.
+
 ### Phase 12: Release
 
-- Build: signed packages, updates, accessibility, documentation.
+- Build: signed packages, updates, accessibility.
 - Test: clean install, update and removal on every supported OS. Updating keeps
   desktops running.
 - Test: full load for 72 hours, with one heavy user on a shared GPU.
