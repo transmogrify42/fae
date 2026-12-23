@@ -888,6 +888,16 @@ All phases are in the first release. Each ends only when its tests pass.
 - Done when: all pass in both clients, and an independent security review is
   complete.
 
+After Phase 6, and before Phase 7, the native clients and the browser get their own screens:
+
+- Build: one small panel, opened from the desktop's window, for settings and quality. It has
+  the few choices that matter, such as less data, a limit for the connection, full screen and
+  the keyboard, next to what is happening now: delay, frames per second, encoder, color mode
+  and what limits quality. It follows each system's own style.
+- Build: a start window, so that nobody needs a terminal. It lists recent desktops and takes
+  an address. Command-line options stay.
+- Test: everything in both works by keyboard and with a screen reader, in light and dark mode.
+
 ### Phase 7: Data and devices
 
 - Build: folders from the person's own computer inside the desktop, with Cedar
@@ -923,6 +933,9 @@ All phases are in the first release. Each ends only when its tests pass.
 
 - Build: gateway, session management API, web admin console, desktop pools,
   templates, roaming profiles, containers and Kubernetes, per-user limits.
+- Build: history in the admin console: how much desktops are used, connection quality, and CPU,
+  GPU and encoder load, for each server and person. It stays on the organization's own
+  servers. Fae sends nothing to anyone else.
 - Test: 200 simulated users sign in within five minutes. Pools place them by
   CPU, memory, GPU and encoder load, and start and stop machines as set.
 - Test: lose a server, the gateway and the database in turn. Desktops on healthy
@@ -966,7 +979,7 @@ All phases are in the first release. Each ends only when its tests pass.
 
 ### Phase 12: Release
 
-- Build: signed packages, updates, quality panel, accessibility, documentation.
+- Build: signed packages, updates, accessibility, documentation.
 - Test: clean install, update and removal on every supported OS. Updating keeps
   desktops running.
 - Test: full load for 72 hours, with one heavy user on a shared GPU.
