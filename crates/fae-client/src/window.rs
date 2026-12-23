@@ -4,6 +4,7 @@ use crate::Options;
 use crate::clipboard::{self, Change};
 use crate::keys;
 use crate::layout::{Known, Layout};
+use crate::overlay::Overlay;
 use crate::picture::Painter;
 use crate::session::{self, CursorImage, Event, Remote, Route};
 use crate::shortcuts::Shortcuts;
@@ -43,6 +44,8 @@ pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), 
         shown: None,
         title: String::new(),
         others: String::new(),
+        asking: HashSet::new(),
+        overlay: Overlay::default(),
         can_control: true,
         composing: String::new(),
         fit_at: None,
@@ -80,6 +83,9 @@ struct App {
     title: String,
     /// Who else is connected, for the title.
     others: String,
+    /// The numbers of those who ask for control, if this person can give it.
+    asking: HashSet<u64>,
+    overlay: Overlay,
     /// Otherwise this person can only watch. The desktop makes sure of it.
     can_control: bool,
     /// What someone is writing with an input method, until it is done.
@@ -326,7 +332,7 @@ impl App {
 
     fn point(&self, position: PhysicalPosition<f64>) {
         let area = self.shown.as_ref().and_then(|shown| shown.painter.area());
-        let Some(area) = area.filter(|_| self.can_control) else {
+        let Some(area) = area.filter(|_| self.can_control || !self.others.is_empty()) else {
             return;
         };
         let (x, y) = (
@@ -369,9 +375,33 @@ impl App {
         let _ = self.clipboard.send(change);
     }
 
+    /// Says something for a moment.
+    fn tell(&mut self, notice: String) {
+        self.notice = Some((notice, Instant::now() + NOTICE));
+        self.show_title();
+    }
+
+    fn redraw(&self) {
+        if let Some(shown) = &self.shown {
+            shown.window.request_redraw();
+        }
+    }
+
     fn set_people(&mut self, people: &[Person]) {
         let you = people.iter().find(|person| person.is_you);
         self.can_control = you.is_none_or(|you| you.access > Access::Watching);
+        let is_owner = you.is_some_and(|you| you.access == Access::Owner);
+        let asking = people
+            .iter()
+            .filter(|person| is_owner && person.asks_for_control);
+        let new = asking
+            .clone()
+            .find(|person| !self.asking.contains(&person.number));
+        if let Some(person) = new {
+            self.tell(format!("{} asks for control", person.name));
+        }
+        self.asking = asking.map(|person| person.number).collect();
+        self.overlay.keep(people);
         if !self.can_control {
             self.held.clear();
         }
@@ -422,7 +452,15 @@ impl ApplicationHandler<Event> for App {
         }
         let confirm_at = (!self.held.is_empty()).then_some(self.confirm_at);
         let notice_until = self.notice.as_ref().map(|(_, until)| *until);
-        let next = [self.fit_at, confirm_at, notice_until];
+        if self.overlay.fade() {
+            self.redraw();
+        }
+        let next = [
+            self.fit_at,
+            confirm_at,
+            notice_until,
+            self.overlay.next_fade(),
+        ];
         let next = next.into_iter().flatten().min();
         events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
@@ -478,10 +516,11 @@ impl ApplicationHandler<Event> for App {
             Event::People(people) => self.set_people(&people),
             Event::Copied(text) => self.tell_clipboard(Change::Copied(text)),
             Event::ClipboardWanted => self.tell_clipboard(Change::Wanted),
-            Event::Blocked(reason) => {
-                self.notice = Some((reason, Instant::now() + NOTICE));
-                self.show_title();
+            Event::Shown(shown) => {
+                self.overlay.add(shown);
+                self.redraw();
             }
+            Event::Blocked(reason) => self.tell(reason),
             Event::Ended(reason) => self.finish(events, Err(reason)),
         }
     }
@@ -500,7 +539,7 @@ impl ApplicationHandler<Event> for App {
             }
             WindowEvent::RedrawRequested => {
                 if let Some(shown) = &mut self.shown
-                    && shown.painter.paint(&shown.window)
+                    && shown.painter.paint(&shown.window, &self.overlay)
                 {
                     shown.window.request_redraw();
                 }

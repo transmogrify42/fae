@@ -1,6 +1,7 @@
 //! Draws the desktop's picture in a window, on this computer's GPU.
 
 use crate::exact::{Row, SIDE};
+use crate::overlay::{Overlay, Pen};
 use crate::session::Frame;
 use std::sync::Arc;
 use wgpu::{CurrentSurfaceTexture, PresentMode, TextureFormat};
@@ -14,6 +15,7 @@ pub struct Painter {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
+    pen: Pen,
     sampler: wgpu::Sampler,
     picture: Option<Picture>,
 }
@@ -130,6 +132,7 @@ impl Painter {
             ..Default::default()
         });
         Ok(Self {
+            pen: Pen::new(&device, config.format),
             surface,
             config,
             device,
@@ -273,7 +276,7 @@ impl Painter {
     }
 
     /// Returns whether it has to be tried again.
-    pub fn paint(&mut self, window: &Window) -> bool {
+    pub fn paint(&mut self, window: &Window, overlay: &Overlay) -> bool {
         let (target, retry) = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(target) => (target, false),
             CurrentSurfaceTexture::Suboptimal(target) => (target, true),
@@ -303,6 +306,9 @@ impl Painter {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &picture.bindings, &[]);
             pass.draw(0..3, 0..1);
+            let strokes = overlay.strokes(picture.size, area, window.scale_factor() as f32);
+            let size = (self.config.width, self.config.height);
+            self.pen.draw(&self.device, &mut pass, size, &strokes);
         }
         drop(pass);
         self.queue.submit([encoder.finish()]);

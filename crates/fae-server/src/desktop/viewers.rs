@@ -1,6 +1,7 @@
 //! Everyone who is connected to a desktop, and what each of them may be sent next.
 
 mod people;
+mod showing;
 
 use super::Size;
 use super::audit::Audit;
@@ -11,13 +12,14 @@ use super::strangers::Origin;
 use super::timing::Timing;
 use calloop::ping::Ping;
 use fae_protocol::link::Secret;
-use fae_protocol::{Picture, ToClient};
+use fae_protocol::{Picture, Point, ToClient};
 use people::Member;
+use showing::Drawings;
 use std::cell::LazyCell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
 /// How many messages may wait for a connection. One that falls further behind is stuck.
 const WAITING: usize = 256;
@@ -44,6 +46,8 @@ pub struct Viewers {
     policies: Arc<Policies>,
     audit: Arc<Audit>,
     wake: Ping,
+    /// Someone shows the others something new.
+    shows: Arc<Notify>,
 }
 
 struct List {
@@ -57,6 +61,7 @@ struct List {
     cursor: Option<Arc<[u8]>>,
     /// The number of whoever typed or clicked last. Zero for nobody.
     typist: u64,
+    drawings: Drawings,
 }
 
 struct Viewer {
@@ -76,6 +81,8 @@ struct Viewer {
     wants_less: bool,
     /// The most that this person allows, in kilobits per second. Zero for no limit.
     limit: u32,
+    /// Where they point, until the others know it.
+    moved_to: Option<Point>,
 }
 
 struct Sent {
@@ -119,6 +126,10 @@ impl Viewer {
 impl List {
     fn find(&self, id: u64) -> Option<&Viewer> {
         self.viewers.iter().find(|viewer| viewer.id == id)
+    }
+
+    fn find_mut(&mut self, id: u64) -> Option<&mut Viewer> {
+        self.viewers.iter_mut().find(|viewer| viewer.id == id)
     }
 
     /// Removes those who are stuck, for whom this returns false.
@@ -175,6 +186,8 @@ impl Drop for Joined {
             self.viewers.has_left(&viewer.member);
             list.announce();
         }
+        list.drawings.clear(0, self.id);
+        self.viewers.shows.notify_one();
     }
 }
 
@@ -189,12 +202,14 @@ impl Viewers {
             viewers: Vec::new(),
             cursor: None,
             typist: 0,
+            drawings: Drawings::default(),
         }));
         Self {
             list,
             policies: policies.into(),
             audit: audit.into(),
             wake,
+            shows: Arc::default(),
         }
     }
 
@@ -242,7 +257,11 @@ impl Viewers {
             needs_whole: true,
             wants_less: false,
             limit: 0,
+            moved_to: None,
         });
+        if let (Some(shown), Some(viewer)) = (list.shown(), list.find(id)) {
+            viewer.tell(&shown);
+        }
         drop(list);
         // This also tells everyone.
         self.apply_policies();
@@ -367,7 +386,7 @@ impl Viewers {
     /// Notes that a viewer has this picture and all before it.
     pub fn received(&self, id: u64, number: u64) {
         let mut list = self.list();
-        let Some(viewer) = list.viewers.iter_mut().find(|v| v.id == id) else {
+        let Some(viewer) = list.find_mut(id) else {
             return;
         };
         let now = Instant::now();
@@ -382,7 +401,7 @@ impl Viewers {
 
     pub fn start_over(&self, id: u64) {
         let mut list = self.list();
-        if let Some(viewer) = list.viewers.iter_mut().find(|v| v.id == id) {
+        if let Some(viewer) = list.find_mut(id) {
             viewer.needs_whole = true;
         }
         drop(list);
@@ -391,7 +410,7 @@ impl Viewers {
 
     pub fn want_less_data(&self, id: u64, less: bool) {
         let mut list = self.list();
-        let viewer = list.viewers.iter_mut().find(|v| v.id == id);
+        let viewer = list.find_mut(id);
         let Some(viewer) = viewer.filter(|viewer| viewer.wants_less != less) else {
             return;
         };
@@ -405,14 +424,14 @@ impl Viewers {
     /// Shows someone that the connection still works. If too much is waiting already, that will
     /// show it.
     pub fn answer(&self, id: u64) {
-        if let Some(viewer) = self.list().viewers.iter().find(|v| v.id == id) {
+        if let Some(viewer) = self.list().find(id) {
             let _ = viewer.messages.try_send(ToClient::Here.to_bytes().into());
         }
     }
 
     pub fn limit(&self, id: u64, kilobits_per_second: u32) {
         let mut list = self.list();
-        if let Some(viewer) = list.viewers.iter_mut().find(|v| v.id == id) {
+        if let Some(viewer) = list.find_mut(id) {
             viewer.limit = kilobits_per_second;
         }
     }
@@ -509,7 +528,7 @@ mod tests {
         let _ = to_slow.try_recv();
         let set_rate = |id, rate| {
             let mut list = viewers.list();
-            let viewer = list.viewers.iter_mut().find(|v| v.id == id).unwrap();
+            let viewer = list.find_mut(id).unwrap();
             viewer.rate.kilobits_per_second = rate;
         };
         set_rate(fast.id, 50_000);

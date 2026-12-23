@@ -989,8 +989,18 @@ All phases are in the first release. Each ends only when its tests pass.
 - Limits: someone who tries to connect very often could push old lines out of the audit log,
   which keeps 100 MB. A removed person who knows the password can come back until it is
   changed. Several owners' windows still change the size in turn.
-- Build: follow someone's view and draw on the shared screen; device checks;
-  blocking screen capture on the client.
+- Done: people who may only watch can ask for control, and the owner answers in the list of people.
+  Everyone sees where the others point, and can draw over the desktop for them. Apps never get any
+  of that. Policies can turn drawing off. In the browser there are buttons for all of it. Fae's
+  own window shows pointers, drawings and who asks. Its buttons, and names next to the pointers,
+  come with the screens after this phase.
+- Tested: four people in one desktop, two in Chrome, one in Fae's window and one without a window.
+  Drawings line up at different window sizes and after the desktop's size changes, go away when
+  cleared, and nothing of them was typed or clicked in the desktop. Pointers and drawings go out
+  together 30 times a second, so nobody can fill the connections of others with them.
+- Following someone's view has no use yet, because everyone always sees the whole desktop. It
+  comes when views can differ, such as with several monitors.
+- Build: device checks; blocking screen capture on the client.
 - Test: a modified client tries to type while view-only, claim to be the owner,
   skip the password and copy blocked data. All fail and are logged.
 - Test: four people in one desktop, one on the poor link. The others see no

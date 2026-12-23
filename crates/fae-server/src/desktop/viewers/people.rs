@@ -21,6 +21,9 @@ pub(super) struct Member {
     pub token: Option<Secret>,
     /// Whether the policies let them have control, if the owner does.
     pub may_control: bool,
+    pub may_draw: bool,
+    /// Whether they ask the owner for control.
+    pub asks: bool,
     /// What they tried and may not do. Each is only written down once, until that changes.
     pub denied: HashSet<Action>,
 }
@@ -32,6 +35,8 @@ impl Member {
             origin,
             token,
             may_control: false,
+            may_draw: false,
+            asks: false,
             denied: HashSet::new(),
         }
     }
@@ -73,7 +78,7 @@ impl Viewer {
         self.id == id || (token.is_some() && self.member.token == token)
     }
 
-    fn tell(&self, message: &ToClient) {
+    pub(super) fn tell(&self, message: &ToClient) {
         // Someone who is stuck gets removed when there is something to show.
         let _ = self.messages.try_send(message.to_bytes().into());
     }
@@ -86,8 +91,15 @@ impl List {
             name: viewer.member.who.name.as_str().into(),
             access: viewer.member.access(),
             is_you: you == Some(viewer.id),
+            asks_for_control: viewer.member.asks,
         });
         people.collect()
+    }
+
+    fn stop_asking(&mut self, id: u64, token: Option<Secret>) {
+        for viewer in self.viewers.iter_mut().filter(|v| v.is_same(id, token)) {
+            viewer.member.asks = false;
+        }
     }
 
     /// Tells everyone who is connected now.
@@ -156,6 +168,7 @@ impl Viewers {
                 continue;
             }
             let may_control = may(Action::Control);
+            member.may_draw = may(Action::Draw);
             member.denied.clear();
             has_changed |= std::mem::replace(&mut member.may_control, may_control) != may_control;
         }
@@ -199,10 +212,16 @@ impl Viewers {
         let mut list = self.list();
         let found = &list.find(id)?.member;
         let had = found.who.access;
+        let token = found.token;
+        if access == had && found.asks {
+            // That is a no.
+            list.stop_asking(id, token);
+            list.announce();
+        }
         if access == had || access == Access::Owner || had == Access::Owner {
             return None;
         }
-        let token = found.token;
+        list.stop_asking(id, token);
         for viewer in list.viewers.iter_mut().filter(|v| v.is_same(id, token)) {
             viewer.member.who.access = access;
             self.audit.write("access changed", viewer.member.about());
@@ -211,6 +230,35 @@ impl Viewers {
         self.apply_policies();
         self.list().announce();
         token
+    }
+
+    /// Shows the owner that someone who may only watch asks for control.
+    pub fn ask_for_control(&self, id: u64) {
+        let mut list = self.list();
+        let Some(viewer) = list.find_mut(id) else {
+            return;
+        };
+        let member = &mut viewer.member;
+        if member.who.access != Access::Watching || member.asks {
+            return;
+        }
+        // Whether it would help.
+        let who = Grant {
+            access: Access::Control,
+            ..member.who.clone()
+        };
+        let verdict = self
+            .policies
+            .decide(&Subject::new(&who, member.origin), Action::Control, 0);
+        if !verdict.is_allowed {
+            self.note_denied(viewer, Action::Control, &verdict.because);
+            let reason = "The policies for this desktop don't let you have control";
+            viewer.tell(&ToClient::Blocked(reason));
+            return;
+        }
+        member.asks = true;
+        self.audit.write("asked for control", member.about());
+        list.announce();
     }
 
     /// Ends someone's connections, and tells them why. Returns their token, if they have one.
@@ -242,16 +290,25 @@ impl Viewers {
 
     /// Writes down that someone without control tried to use the desktop, and why they may not.
     pub fn deny_control(&self, id: u64) {
-        if let Some(viewer) = self.list().viewers.iter_mut().find(|v| v.id == id) {
-            let subject = Subject::new(&viewer.member.who, viewer.member.origin);
-            let verdict = self.policies.decide(&subject, Action::Control, 0);
-            self.note_denied(viewer, Action::Control, &verdict.because);
+        if let Some(viewer) = self.list().find_mut(id) {
+            self.deny_action(viewer, Action::Control);
         }
+    }
+
+    /// The same for any action. Returns whether it is the first time.
+    pub(super) fn deny_action(&self, viewer: &mut Viewer, action: Action) -> bool {
+        let is_first = !viewer.member.denied.contains(&action);
+        if is_first {
+            let subject = Subject::new(&viewer.member.who, viewer.member.origin);
+            let verdict = self.policies.decide(&subject, action, 0);
+            self.note_denied(viewer, action, &verdict.because);
+        }
+        is_first
     }
 
     /// Writes down that someone tried what they may not do, and why.
     pub fn deny(&self, id: u64, action: Action, why: &[String]) {
-        if let Some(viewer) = self.list().viewers.iter_mut().find(|v| v.id == id) {
+        if let Some(viewer) = self.list().find_mut(id) {
             self.note_denied(viewer, action, why);
         }
     }
@@ -314,7 +371,7 @@ impl Viewers {
     /// Whether this person may bring text along. If not, this tells them.
     pub fn may_paste(&self, id: u64, bytes: usize) -> bool {
         let mut list = self.list();
-        let Some(viewer) = list.viewers.iter_mut().find(|v| v.id == id) else {
+        let Some(viewer) = list.find_mut(id) else {
             return false;
         };
         let reason = if !self.may_use_clipboard(viewer, Action::PasteIn, bytes) {
@@ -335,7 +392,7 @@ impl Viewers {
     /// allowed any more.
     pub fn want_clipboard(&self, id: u64) -> bool {
         let mut list = self.list();
-        let viewer = list.viewers.iter_mut().find(|v| v.id == id);
+        let viewer = list.find_mut(id);
         viewer.is_some_and(|viewer| {
             self.may_use_clipboard(viewer, Action::PasteIn, 0) && {
                 let message = ToClient::WantClipboard.to_bytes();
@@ -371,6 +428,16 @@ mod tests {
         assert_eq!(viewers.set_access(one.id, Access::Owner), None);
         assert_eq!(viewers.set_access(owner.id, Access::Watching), None);
         assert_eq!(access(), [all, control, control, watching]);
+        // Asking changes nothing until the owner answers.
+        let asks = || viewers.list().find(other.id).unwrap().member.asks;
+        for answer in [Access::Watching, Access::Control] {
+            viewers.ask_for_control(other.id);
+            assert!(asks() && !viewers.may_control(other.id));
+            viewers.set_access(other.id, answer);
+            assert!(!asks());
+            assert_eq!(viewers.may_control(other.id), answer == Access::Control);
+        }
+        viewers.set_access(other.id, Access::Watching);
         assert_eq!(viewers.remove(same.id), token);
         assert_eq!(access(), [all, None, None, watching]);
         assert!(viewers.has_owner());

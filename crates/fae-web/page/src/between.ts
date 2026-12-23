@@ -15,7 +15,10 @@ export type Input =
   /** Only the owner can do these. */
   | { does: "allow"; person: bigint; control: boolean }
   | { does: "remove"; person: bigint }
-  | { does: "paste"; text: string };
+  | { does: "paste"; text: string }
+  | { does: "ask for control" }
+  | { does: "clear drawings" }
+  | { does: "draw"; starts: boolean; points: Place[] };
 
 /** Someone who is connected. */
 export type Person = {
@@ -23,6 +26,20 @@ export type Person = {
   name: string;
   access: "watching" | "control" | "owner";
   isYou: boolean;
+  asksForControl: boolean;
+};
+
+/** In pixels of the desktop. */
+export type Place = { x: number; y: number };
+
+/** A part of what someone draws over the desktop. */
+export type Line = { person: bigint; starts: boolean; points: Place[] };
+
+/** The schema says what these mean. */
+export type Shown = {
+  cleared: bigint[];
+  lines: Line[];
+  pointers: { person: bigint; place: Place }[];
 };
 
 export type Proof = Uint8Array | string;
@@ -74,6 +91,7 @@ export type ToPage =
   | { tells: "size"; width: number; height: number }
   | { tells: "color"; isFull: boolean }
   | { tells: "people"; people: Person[] }
+  | { tells: "shown"; shown: Shown }
   /** In the desktop. */
   | { tells: "copied"; text: string }
   /** Something this person tried isn't allowed. */

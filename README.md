@@ -95,12 +95,15 @@ fae people work                     # who is connected, and what they may do
 fae people work --control Zoë       # or --watch, or --remove
 ```
 
+Everyone sees where the others point. The list at the top of the browser's page is also there to ask
+for control, to give it, and to draw over the desktop for the others.
+
 Text that you copy in the desktop can be pasted on your own computer, and the other way around,
 up to 1 MiB. Your text only goes to the desktop once something there pastes it. In a browser,
 paste with Ctrl+V: a menu in the desktop doesn't know yet what you copied elsewhere. Guests
 can't use the clipboard in either direction, also with control.
 
-Policies can change who may connect, have control, copy out and paste in. They are written in
+Policies can change who may connect, have control, draw, copy out and paste in. They are written in
 [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:

@@ -1,9 +1,16 @@
 // Talks to the desktop and shows its pictures, apart from the page, so that neither waits
 // for the other.
 
-import type { Choice, Input, Proof, ToPage, ToWorker } from "./between.ts";
+import type { Choice, Input, Place, Proof, Shown, ToPage, ToWorker } from "./between.ts";
 import { Connection } from "./connection.ts";
-import { Access, type Cursor, ToClient, type ToServer } from "./messages.ts";
+import {
+  Access,
+  type Cursor,
+  type Point,
+  type Shown as ShownMessage,
+  ToClient,
+  type ToServer,
+} from "./messages.ts";
 import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
 import { Service } from "./service.ts";
@@ -93,6 +100,23 @@ function write(input: Input, message: ToServer): void {
     case "remove":
       message.remove = input.person;
       break;
+    case "ask for control":
+      message.askForControl = true;
+      break;
+    case "clear drawings":
+      message.clearDrawings = true;
+      break;
+    case "draw": {
+      const line = message._initDraw();
+      line.starts = input.starts;
+      const points = line._initPoints(input.points.length);
+      input.points.forEach(({ x, y }, i) => {
+        const point = points.get(i);
+        point.x = x;
+        point.y = y;
+      });
+      break;
+    }
     case "paste":
       message.paste = input.text;
   }
@@ -190,14 +214,18 @@ async function connect(
       case ToClient.PEOPLE:
         tell({
           tells: "people",
-          people: message.people.map(({ number, name, access, isYou }) => ({
+          people: message.people.map(({ number, name, access, isYou, asksForControl }) => ({
             number,
             name,
             access:
               access === Access.OWNER ? "owner" : access === Access.CONTROL ? "control" : "watching",
             isYou,
+            asksForControl,
           })),
         });
+        break;
+      case ToClient.SHOWN:
+        tell({ tells: "shown", shown: readShown(message.shown) });
         break;
       case ToClient.CLIPBOARD:
         tell({ tells: "copied", text: message.clipboard });
@@ -238,6 +266,19 @@ async function connect(
   connection.close();
   pictures.close();
   return end;
+}
+
+function readShown({ cleared, lines, pointers }: ShownMessage): Shown {
+  const place = ({ x, y }: Point): Place => ({ x, y });
+  return {
+    cleared: cleared.map((person) => person),
+    lines: lines.map(({ person, starts, points }) => ({
+      person,
+      starts,
+      points: points.map(place),
+    })),
+    pointers: pointers.map((pointer) => ({ person: pointer.person, place: place(pointer.place) })),
+  };
 }
 
 async function readCursor(cursor: Cursor): Promise<ToPage> {

@@ -63,6 +63,9 @@ struct ToServer {
     certificates @28 :List(Data);
     # Between the two parts of the managed service, after `comesFrom`: the certificate whose key
     # the person has, and those that vouch for it.
+    askForControl @29 :Void;   # The owner sees that this person asks, in the list of people.
+    draw @30 :Line;            # Over the desktop, for everyone else. The person is always this one.
+    clearDrawings @31 :Void;   # This person's own, or everyone's if the desktop's owner asks.
   }
 }
 
@@ -89,6 +92,7 @@ struct ToClient {
     signInAt @15 :Text;
     # The provider's page, for the person's browser. What comes back from there goes into a new
     # `signIn`, over another connection.
+    shown @16 :Shown;
   }
 }
 
@@ -156,6 +160,7 @@ struct Person {
   name @1 :Text;               # From the desktop's owner, never from the person.
   access @2 :Access;
   isYou @3 :Bool;
+  asksForControl @4 :Bool;
 }
 
 struct Change {
@@ -242,4 +247,22 @@ struct Cursor {
   hotspotX @2 :UInt16;
   hotspotY @3 :UInt16;
   pixels @4 :Data;             # RGBA rows from the top. Color is multiplied by alpha.
+}
+
+struct Shown {
+  # What the others show, whenever it changes. In this order.
+  cleared @0 :List(UInt64);    # Whose drawings are gone. Zero for everyone's.
+  lines @1 :List(Line);
+  pointers @2 :List(Pointer);
+}
+
+struct Line {
+  person @0 :UInt64;
+  starts @1 :Bool;             # Otherwise this continues the person's last one.
+  points @2 :List(Point);
+}
+
+struct Pointer {
+  person @0 :UInt64;
+  place @1 :Point;
 }

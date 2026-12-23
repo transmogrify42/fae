@@ -312,8 +312,17 @@ fn table_of_people(people: &[Person]) -> String {
             Access::Control => "control",
             Access::Watching => "watching",
         };
-        writeln!(text, "{:<4} {access:<9} {}", person.number, person.name)
-            .expect("writing to a string can't fail");
+        let asks = if person.asks_for_control {
+            " (asks for control)"
+        } else {
+            ""
+        };
+        writeln!(
+            text,
+            "{:<4} {access:<9} {}{asks}",
+            person.number, person.name
+        )
+        .expect("writing to a string can't fail");
     }
     text
 }

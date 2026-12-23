@@ -13,8 +13,8 @@ use super::{Desktop, input::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{
-    Access, Character, Direct, Person, Received, STILL_DOWN, ToClient, ToServer, VERSION, receive,
-    receive_first, send,
+    Access, Character, Direct, Person, Point, Received, STILL_DOWN, ToClient, ToServer, VERSION,
+    receive, receive_first, send,
 };
 use fae_web::DESKTOP;
 use std::borrow::Cow;
@@ -138,6 +138,7 @@ impl Connections {
                     let listener =
                         UnixListener::from_std(listener).expect("the runtime is running");
                     tokio::spawn(watch_policies(shared.viewers.clone()));
+                    tokio::spawn(shared.viewers.clone().keep_showing());
                     let local = TaskTracker::new();
                     tokio::spawn(accept_local(listener, shared, local.clone()));
                     let remote = remote.map(Remote::accept);
@@ -552,7 +553,16 @@ async fn listen(
                 held.press(Pressed::Button(code), down);
                 confirmed = Instant::now();
             }
-            ToServer::Pointer { x, y } => held.pass_on(Input::Pointer { x, y }),
+            ToServer::Pointer { x, y } => {
+                // Everyone can show the others where to look.
+                viewers.point(id, Point { x, y });
+                if held.may_control() {
+                    held.pass_on(Input::Pointer { x, y });
+                }
+            }
+            ToServer::Draw(line) => viewers.draw(id, line),
+            ToServer::ClearDrawings => viewers.clear_drawings(id),
+            ToServer::AskForControl => viewers.ask_for_control(id),
             ToServer::Resize { width, height } => {
                 // Guests don't decide how large the owner's windows are. Clients always say
                 // this, so it isn't an attempt to do something forbidden.

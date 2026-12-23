@@ -10,6 +10,7 @@ mod layout;
 #[cfg(unix)]
 pub mod local;
 pub mod network;
+mod overlay;
 mod picture;
 pub mod service;
 pub mod session;

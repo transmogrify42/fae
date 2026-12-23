@@ -1,7 +1,7 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
 //! `wait MS`, `move X Y`, `click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
 //! `text TEXT`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`,
-//! `paste TEXT`, `paste-bytes COUNT`, `offer TEXT`, `silent-offer`, `answer TEXT`. Prints what it measured.
+//! `ask`, `draw X Y X Y...`, `clear`, `paste TEXT`, `paste-bytes COUNT`, `offer TEXT`, `silent-offer`, `answer TEXT`. Prints what it measured.
 //!
 //! viewer SOCKET-OR-ADDRESS < commands
 
@@ -13,7 +13,7 @@ use fae_client::session::{self, Event, Frame, Remote};
 use fae_client::ssh::Ssh;
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Address;
-use fae_protocol::{Access, Person, ToServer};
+use fae_protocol::{Access, Line, Person, Point, ToServer};
 use std::io::BufRead;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, channel};
@@ -53,7 +53,8 @@ impl Seen {
                 Event::People(people) => {
                     let show = |p: &Person| {
                         let you = if p.is_you { " (you)" } else { "" };
-                        format!("{} {:?} {}{you}", p.number, p.access, p.name)
+                        let asks = if p.asks_for_control { " asks" } else { "" };
+                        format!("{} {:?} {}{you}{asks}", p.number, p.access, p.name)
                     };
                     let people: Vec<_> = people.iter().map(show).collect();
                     println!("people: {}", people.join(", "));
@@ -68,6 +69,7 @@ impl Seen {
                         self.remote.send(ToServer::Clipboard(text));
                     }
                 }
+                Event::Shown(shown) => println!("shown: {shown:?}"),
                 Event::Blocked(reason) => println!("blocked: {reason}"),
                 Event::OnlySsh => println!("only over SSH"),
                 Event::Lost => println!("lost"),
@@ -204,6 +206,20 @@ fn main() {
                 person: number(1) as u64,
                 access: Access::Owner,
             }),
+            ["ask"] => remote.send(ToServer::AskForControl),
+            ["draw", ref numbers @ ..] => {
+                let numbers = numbers.iter().map(|n| n.parse().unwrap());
+                let numbers: Vec<i32> = numbers.collect();
+                remote.send(ToServer::Draw(Line {
+                    person: 0,
+                    starts: true,
+                    points: numbers
+                        .chunks(2)
+                        .map(|p| Point { x: p[0], y: p[1] })
+                        .collect(),
+                }));
+            }
+            ["clear"] => remote.send(ToServer::ClearDrawings),
             ["remove", _] => remote.send(ToServer::Remove(number(1) as u64)),
             ["paste", text] => remote.send(ToServer::Paste(text)),
             ["paste-bytes", _] => {

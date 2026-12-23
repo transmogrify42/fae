@@ -4,7 +4,9 @@ use crate::exact::{Exact, Row};
 use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::Fingerprint;
 use fae_protocol::password::Login;
-use fae_protocol::{Cursor, Direct, Person, Picture, ToClient, ToServer, VERSION, receive, send};
+use fae_protocol::{
+    Cursor, Direct, Person, Picture, Shown, ToClient, ToServer, VERSION, receive, send,
+};
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
 use std::collections::VecDeque;
@@ -31,6 +33,8 @@ pub enum Event {
     Cursor(CursorImage),
     /// Everyone who is connected, whenever that changes.
     People(Vec<Person<'static>>),
+    /// What the others point at and draw.
+    Shown(Shown),
     /// Text was copied in the desktop.
     Copied(String),
     /// Something in the desktop pastes what this person offered.
@@ -338,6 +342,7 @@ impl Session {
                     let people = people.into_iter().map(Person::into_owned);
                     on_event(Event::People(people.collect()));
                 }
+                Ok(Some(ToClient::Shown(shown))) => on_event(Event::Shown(shown)),
                 Ok(Some(ToClient::Clipboard(text))) => on_event(Event::Copied(text.to_owned())),
                 Ok(Some(ToClient::WantClipboard)) => on_event(Event::ClipboardWanted),
                 Ok(Some(ToClient::Blocked(reason))) => {

@@ -142,7 +142,22 @@ export const ToServer_Which = {
 * the person has, and those that vouch for it.
 *
 */
-  CERTIFICATES: 28
+  CERTIFICATES: 28,
+  /**
+* The owner sees that this person asks, in the list of people.
+*
+*/
+  ASK_FOR_CONTROL: 29,
+  /**
+* Over the desktop, for everyone else. The person is always this one.
+*
+*/
+  DRAW: 30,
+  /**
+* This person's own, or everyone's if the desktop's owner asks.
+*
+*/
+  CLEAR_DRAWINGS: 31
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -175,6 +190,9 @@ export class ToServer extends $.Struct {
   static readonly START_DESKTOP = ToServer_Which.START_DESKTOP;
   static readonly COMES_FROM = ToServer_Which.COMES_FROM;
   static readonly CERTIFICATES = ToServer_Which.CERTIFICATES;
+  static readonly ASK_FOR_CONTROL = ToServer_Which.ASK_FOR_CONTROL;
+  static readonly DRAW = ToServer_Which.DRAW;
+  static readonly CLEAR_DRAWINGS = ToServer_Which.CLEAR_DRAWINGS;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -742,6 +760,47 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 28, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  get _isAskForControl(): boolean {
+    return $.utils.getUint16(0, this) === 29;
+  }
+  set askForControl(_: true) {
+    $.utils.setUint16(0, 29, this);
+  }
+  _adoptDraw(value: $.Orphan<Line>): void {
+    $.utils.setUint16(0, 30, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownDraw(): $.Orphan<Line> {
+    return $.utils.disown(this.draw);
+  }
+  /**
+* Over the desktop, for everyone else. The person is always this one.
+*
+*/
+  get draw(): Line {
+    $.utils.testWhich("draw", $.utils.getUint16(0, this), 30, this);
+    return $.utils.getStruct(0, Line, this);
+  }
+  _hasDraw(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initDraw(): Line {
+    $.utils.setUint16(0, 30, this);
+    return $.utils.initStructAt(0, Line, this);
+  }
+  get _isDraw(): boolean {
+    return $.utils.getUint16(0, this) === 30;
+  }
+  set draw(value: Line) {
+    $.utils.setUint16(0, 30, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get _isClearDrawings(): boolean {
+    return $.utils.getUint16(0, this) === 31;
+  }
+  set clearDrawings(_: true) {
+    $.utils.setUint16(0, 31, this);
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -817,7 +876,8 @@ export const ToClient_Which = {
 * `signIn`, over another connection.
 *
 */
-  SIGN_IN_AT: 15
+  SIGN_IN_AT: 15,
+  SHOWN: 16
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -837,6 +897,7 @@ export class ToClient extends $.Struct {
   static readonly BANNER = ToClient_Which.BANNER;
   static readonly OPENED_DESKTOP = ToClient_Which.OPENED_DESKTOP;
   static readonly SIGN_IN_AT = ToClient_Which.SIGN_IN_AT;
+  static readonly SHOWN = ToClient_Which.SHOWN;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1152,6 +1213,31 @@ export class ToClient extends $.Struct {
   set signInAt(value: string) {
     $.utils.setUint16(0, 15, this);
     $.utils.setText(0, value, this);
+  }
+  _adoptShown(value: $.Orphan<Shown>): void {
+    $.utils.setUint16(0, 16, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownShown(): $.Orphan<Shown> {
+    return $.utils.disown(this.shown);
+  }
+  get shown(): Shown {
+    $.utils.testWhich("shown", $.utils.getUint16(0, this), 16, this);
+    return $.utils.getStruct(0, Shown, this);
+  }
+  _hasShown(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initShown(): Shown {
+    $.utils.setUint16(0, 16, this);
+    return $.utils.initStructAt(0, Shown, this);
+  }
+  get _isShown(): boolean {
+    return $.utils.getUint16(0, this) === 16;
+  }
+  set shown(value: Shown) {
+    $.utils.setUint16(0, 16, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
@@ -1625,6 +1711,12 @@ export class Person extends $.Struct {
   set isYou(value: boolean) {
     $.utils.setBit(80, value, this);
   }
+  get asksForControl(): boolean {
+    return $.utils.getBit(81, this);
+  }
+  set asksForControl(value: boolean) {
+    $.utils.setBit(81, value, this);
+  }
   toString(): string { return "Person_" + super.toString(); }
 }
 export class Change extends $.Struct {
@@ -2088,7 +2180,157 @@ export class Cursor extends $.Struct {
   }
   toString(): string { return "Cursor_" + super.toString(); }
 }
+/**
+* What the others show, whenever it changes. In this order.
+*
+*/
+export class Shown extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Shown",
+    id: "be305439e5420cd5",
+    size: new $.ObjectSize(0, 3),
+  };
+  static _Lines: $.ListCtor<Line>;
+  static _Pointers: $.ListCtor<Pointer>;
+  _adoptCleared(value: $.Orphan<$.List<bigint>>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCleared(): $.Orphan<$.List<bigint>> {
+    return $.utils.disown(this.cleared);
+  }
+  /**
+* Whose drawings are gone. Zero for everyone's.
+*
+*/
+  get cleared(): $.List<bigint> {
+    return $.utils.getList(0, $.Uint64List, this);
+  }
+  _hasCleared(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCleared(length: number): $.List<bigint> {
+    return $.utils.initList(0, $.Uint64List, length, this);
+  }
+  set cleared(value: $.List<bigint>) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptLines(value: $.Orphan<$.List<Line>>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownLines(): $.Orphan<$.List<Line>> {
+    return $.utils.disown(this.lines);
+  }
+  get lines(): $.List<Line> {
+    return $.utils.getList(1, Shown._Lines, this);
+  }
+  _hasLines(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initLines(length: number): $.List<Line> {
+    return $.utils.initList(1, Shown._Lines, length, this);
+  }
+  set lines(value: $.List<Line>) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  _adoptPointers(value: $.Orphan<$.List<Pointer>>): void {
+    $.utils.adopt(value, $.utils.getPointer(2, this));
+  }
+  _disownPointers(): $.Orphan<$.List<Pointer>> {
+    return $.utils.disown(this.pointers);
+  }
+  get pointers(): $.List<Pointer> {
+    return $.utils.getList(2, Shown._Pointers, this);
+  }
+  _hasPointers(): boolean {
+    return !$.utils.isNull($.utils.getPointer(2, this));
+  }
+  _initPointers(length: number): $.List<Pointer> {
+    return $.utils.initList(2, Shown._Pointers, length, this);
+  }
+  set pointers(value: $.List<Pointer>) {
+    $.utils.copyFrom(value, $.utils.getPointer(2, this));
+  }
+  toString(): string { return "Shown_" + super.toString(); }
+}
+export class Line extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Line",
+    id: "b9d071034293dc4f",
+    size: new $.ObjectSize(16, 1),
+  };
+  static _Points: $.ListCtor<Point>;
+  get person(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set person(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* Otherwise this continues the person's last one.
+*
+*/
+  get starts(): boolean {
+    return $.utils.getBit(64, this);
+  }
+  set starts(value: boolean) {
+    $.utils.setBit(64, value, this);
+  }
+  _adoptPoints(value: $.Orphan<$.List<Point>>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPoints(): $.Orphan<$.List<Point>> {
+    return $.utils.disown(this.points);
+  }
+  get points(): $.List<Point> {
+    return $.utils.getList(0, Line._Points, this);
+  }
+  _hasPoints(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPoints(length: number): $.List<Point> {
+    return $.utils.initList(0, Line._Points, length, this);
+  }
+  set points(value: $.List<Point>) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "Line_" + super.toString(); }
+}
+export class Pointer extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Pointer",
+    id: "9f86c947055b9c96",
+    size: new $.ObjectSize(8, 1),
+  };
+  get person(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set person(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  _adoptPlace(value: $.Orphan<Point>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPlace(): $.Orphan<Point> {
+    return $.utils.disown(this.place);
+  }
+  get place(): Point {
+    return $.utils.getStruct(0, Point, this);
+  }
+  _hasPlace(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPlace(): Point {
+    return $.utils.initStructAt(0, Point, this);
+  }
+  set place(value: Point) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "Pointer_" + super.toString(); }
+}
 ToServer._Characters = $.CompositeList(Character);
 ToClient._People = $.CompositeList(Person);
 SignedIn._Desktops = $.CompositeList(Desktop);
 Picture._Strips = $.CompositeList(Strip);
+Shown._Lines = $.CompositeList(Line);
+Shown._Pointers = $.CompositeList(Pointer);
+Line._Points = $.CompositeList(Point);

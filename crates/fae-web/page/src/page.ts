@@ -1,11 +1,13 @@
 // The page with the desktop. A worker does everything but this.
 
-import type { Press, Proof, SignIn, ToPage, ToWorker } from "./between.ts";
+import type { Person, Place, Press, Proof, SignIn, ToPage, ToWorker } from "./between.ts";
 import { Account } from "./account.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
 import { Form, type Other } from "./form.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
 import { Layout } from "./layout.ts";
+import { Overlay } from "./overlay.ts";
+import { Pen } from "./pen.ts";
 import { People } from "./people.ts";
 
 /** What the page's address ends with: what lets someone in, and then the hash of the desktop's
@@ -66,7 +68,16 @@ function isActive(event?: Event): boolean {
 
 const clipboard = new Clipboard();
 const account = new Account(form, (text) => (status.textContent = text), tell);
+const overlay = new Overlay();
 const people = new People(tell, () => isActive() && writing.focus());
+const pen = new Pen((starts, points) => {
+  tell({ does: "draw", starts, points });
+  overlay.draw({ person: people.you, starts, points });
+});
+pen.onClear = () => {
+  tell({ does: "clear drawings" });
+  overlay.clear(people.isOwner ? 0n : people.you);
+};
 
 function decode(text: string): Uint8Array | undefined {
   try {
@@ -119,6 +130,7 @@ function place(): void {
   canvas.style.height = `${height * scale}px`;
   canvas.style.left = `${Math.floor((innerWidth - width * scale) / 2)}px`;
   canvas.style.top = `${Math.floor((innerHeight - height * scale) / 2)}px`;
+  overlay.place(canvas, desktop);
 }
 
 function fitDesktop(): void {
@@ -172,11 +184,14 @@ function hear({ data }: MessageEvent<ToPage>): void {
       showTitle();
       break;
     case "people":
-      people.show(data.people);
+      showPeople(data.people);
       if (!people.canControl) {
         held.clear();
       }
       showTitle();
+      break;
+    case "shown":
+      overlay.show(data.shown);
       break;
     case "copied":
       void clipboard.copied(data.text);
@@ -212,6 +227,17 @@ function hear({ data }: MessageEvent<ToPage>): void {
   }
 }
 
+function showPeople(all: Person[]): void {
+  const news = people.show(all);
+  overlay.setPeople(all);
+  if (!people.hasOthers) {
+    pen.putDown();
+  }
+  if (news) {
+    say(news);
+  }
+}
+
 let hiding: number | undefined;
 
 /** Shows this for a moment. */
@@ -225,7 +251,7 @@ function say(text: string): void {
 /** Hides the desktop, if there was one. */
 function showCover(): void {
   held.clear();
-  people.show([]);
+  showPeople([]);
   document.title = "Fae";
   cover.classList.remove("quiet");
   cover.hidden = false;
@@ -443,6 +469,10 @@ addEventListener("keydown", (event) => {
   if (!pastes) {
     event.preventDefault();
   }
+  if (event.key === "Escape" && pen.isUp) {
+    pen.putDown();
+    return;
+  }
   void clipboard.write();
   if (isFullScreenShortcut(event)) {
     if (!event.repeat) {
@@ -494,17 +524,24 @@ addEventListener("keyup", (event) => {
   }
 });
 
-function point(event: MouseEvent): void {
+/** Where that is in the desktop, which keeps it inside. */
+function find(event: MouseEvent): Place {
   const area = canvas.getBoundingClientRect();
-  if (!isActive(event) || area.width === 0 || !people.canControl) {
-    return;
-  }
-  // The desktop keeps the pointer inside.
-  tell({
-    does: "point",
+  return {
     x: Math.floor(((event.clientX - area.left) / area.width) * desktop.width),
     y: Math.floor(((event.clientY - area.top) / area.height) * desktop.height),
-  });
+  };
+}
+
+function point(event: MouseEvent): void {
+  if (!isActive(event) || desktop.width === 0) {
+    return;
+  }
+  if (pen.isUp) {
+    pen.move(find(event));
+  } else if (people.canControl || people.hasOthers) {
+    tell({ does: "point", ...find(event) });
+  }
 }
 
 // The usual event waits for the next picture on the screen.
@@ -524,6 +561,12 @@ for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
     event.preventDefault();
     void clipboard.write();
     people.close();
+    if (pen.isUp) {
+      if (event.button === 0) {
+        down ? pen.start(find(event)) : pen.stop();
+      }
+      return;
+    }
     if (code !== undefined) {
       point(event);
       press("button", code, down);

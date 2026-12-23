@@ -20,3 +20,7 @@ permit (
   resource
 )
 when { context.role == "owner" };
+
+// Everyone who is connected can show the others something.
+@id("draw")
+permit (principal, action == Fae::Action::"draw", resource);

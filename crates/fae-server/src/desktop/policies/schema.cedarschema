@@ -26,7 +26,8 @@ namespace Fae {
     address?: ipaddr,
   };
 
-  action "join", "control" appliesTo {
+  // Drawing is only for the other people. Apps in the desktop never see it.
+  action "join", "control", "draw" appliesTo {
     principal: [Person, Guest],
     resource: Desktop,
     context: Connection,

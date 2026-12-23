@@ -138,6 +138,12 @@ pub enum ToServer<'a> {
     /// The certificate whose key the person has, and those that vouch for it. Only between the two
     /// parts of the managed service.
     Certificates(Vec<&'a [u8]>),
+    /// The owner sees that this person asks.
+    AskForControl,
+    /// Over the desktop, for everyone else.
+    Draw(Line),
+    /// This person's own, or everyone's if the desktop's owner asks.
+    ClearDrawings,
 }
 
 /// The largest text that the clipboard carries, in bytes. Pictures wait while it is on its way.
@@ -180,6 +186,108 @@ pub struct Person<'a> {
     pub name: Cow<'a, str>,
     pub access: Access,
     pub is_you: bool,
+    pub asks_for_control: bool,
+}
+
+/// In pixels from the top left of the desktop.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// A part of what someone draws over the desktop.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    /// The desktop fills this in.
+    pub person: u64,
+    /// Otherwise this continues the person's last one.
+    pub starts: bool,
+    pub points: Vec<Point>,
+}
+
+/// What others show, whenever it changes. It counts in this order.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Shown {
+    /// Whose drawings are gone. Zero for everyone's.
+    pub cleared: Vec<u64>,
+    pub lines: Vec<Line>,
+    /// Where people point.
+    pub pointers: Vec<(u64, Point)>,
+}
+
+impl Line {
+    fn read(from: messages_capnp::line::Reader) -> Result<Self, Error> {
+        Ok(Self {
+            person: from.get_person(),
+            starts: from.get_starts(),
+            points: from.get_points()?.iter().map(Point::read).collect(),
+        })
+    }
+
+    fn write(&self, mut to: messages_capnp::line::Builder) {
+        to.set_person(self.person);
+        to.set_starts(self.starts);
+        let mut points = to.init_points(self.points.len() as u32);
+        for (index, point) in (0..).zip(&self.points) {
+            point.write(points.reborrow().get(index));
+        }
+    }
+
+    /// How much of a message it takes.
+    fn bytes(&self) -> usize {
+        self.points.len() * size_of::<Point>() + 40
+    }
+}
+
+impl Point {
+    fn read(from: messages_capnp::point::Reader) -> Self {
+        Self {
+            x: from.get_x(),
+            y: from.get_y(),
+        }
+    }
+
+    fn write(self, mut to: messages_capnp::point::Builder) {
+        to.set_x(self.x);
+        to.set_y(self.y);
+    }
+}
+
+impl Shown {
+    fn read(from: messages_capnp::shown::Reader) -> Result<Self, Error> {
+        let lines = from.get_lines()?.iter().map(Line::read);
+        let pointers = from.get_pointers()?.iter();
+        let pointers =
+            pointers.map(|pointer| Ok((pointer.get_person(), Point::read(pointer.get_place()?))));
+        Ok(Self {
+            cleared: from.get_cleared()?.iter().collect(),
+            lines: lines.collect::<Result<_, Error>>()?,
+            pointers: pointers.collect::<Result<_, Error>>()?,
+        })
+    }
+
+    fn write(&self, mut to: messages_capnp::shown::Builder) {
+        let mut cleared = to.reborrow().init_cleared(self.cleared.len() as u32);
+        for (index, person) in (0..).zip(&self.cleared) {
+            cleared.set(index, *person);
+        }
+        let mut lines = to.reborrow().init_lines(self.lines.len() as u32);
+        for (index, line) in (0..).zip(&self.lines) {
+            line.write(lines.reborrow().get(index));
+        }
+        let mut pointers = to.init_pointers(self.pointers.len() as u32);
+        for (index, (person, place)) in (0..).zip(&self.pointers) {
+            let mut pointer = pointers.reborrow().get(index);
+            pointer.set_person(*person);
+            place.write(pointer.init_place());
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        let lines: usize = self.lines.iter().map(Line::bytes).sum();
+        self.cleared.len() * 8 + lines + self.pointers.len() * 24
+    }
 }
 
 impl Person<'_> {
@@ -189,6 +297,7 @@ impl Person<'_> {
             name: self.name.into_owned().into(),
             access: self.access,
             is_you: self.is_you,
+            asks_for_control: self.asks_for_control,
         }
     }
 }
@@ -249,6 +358,8 @@ pub enum ToClient<'a> {
     /// Where the person signs in with their browser. What comes back from there goes into a new
     /// `SignIn`, over another connection.
     SignInAt(&'a str),
+    /// What the others show.
+    Shown(Shown),
     SignedIn {
         /// For coming back without signing in.
         token: &'a [u8],
@@ -474,6 +585,9 @@ impl Received {
             Which::Certificates(chain) => {
                 ToServer::Certificates(chain?.iter().collect::<Result<_, Error>>()?)
             }
+            Which::AskForControl(()) => ToServer::AskForControl,
+            Which::Draw(line) => ToServer::Draw(Line::read(line?)?),
+            Which::ClearDrawings(()) => ToServer::ClearDrawings,
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -562,6 +676,7 @@ impl Received {
                         name: person.get_name()?.to_str()?.into(),
                         access: person.get_access().into(),
                         is_you: person.get_is_you(),
+                        asks_for_control: person.get_asks_for_control(),
                     })
                 });
                 ToClient::People(people.collect::<Result<_, Error>>()?)
@@ -570,6 +685,7 @@ impl Received {
             Which::Banner(text) => ToClient::Banner(text?.to_str()?),
             Which::OpenedDesktop(display) => ToClient::OpenedDesktop(display),
             Which::SignInAt(address) => ToClient::SignInAt(address?.to_str()?),
+            Which::Shown(shown) => ToClient::Shown(Shown::read(shown?)?),
             Which::Question(question) => {
                 let question = question?;
                 ToClient::Question {
@@ -626,6 +742,7 @@ impl ToServer<'_> {
             | Self::Answer(text)
             | Self::ComesFrom(text) => text.len(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
+            Self::Draw(line) => line.bytes(),
             Self::SignIn {
                 account,
                 token,
@@ -741,6 +858,9 @@ impl ToServer<'_> {
                     list.set(index, one);
                 }
             }
+            Self::AskForControl => message.set_ask_for_control(()),
+            Self::Draw(ref line) => line.write(message.init_draw()),
+            Self::ClearDrawings => message.set_clear_drawings(()),
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -773,6 +893,7 @@ impl ToClient<'_> {
             Self::PasswordAnswer(answer) => answer.len(),
             // Each has numbers and a pointer too.
             Self::People(people) => people.iter().map(|person| person.name.len() + 48).sum(),
+            Self::Shown(shown) => shown.bytes(),
             Self::Question { text, .. } => text.len(),
             Self::SignedIn { token, desktops } => {
                 let desktops = desktops.iter();
@@ -841,12 +962,14 @@ impl ToClient<'_> {
                     to.set_name(&*person.name);
                     to.set_access(person.access.into());
                     to.set_is_you(person.is_you);
+                    to.set_asks_for_control(person.asks_for_control);
                 }
             }
             Self::PasswordAnswer(answer) => message.set_password_answer(answer),
             Self::Banner(text) => message.set_banner(text),
             Self::OpenedDesktop(display) => message.set_opened_desktop(display),
             Self::SignInAt(address) => message.set_sign_in_at(address),
+            Self::Shown(ref shown) => shown.write(message.init_shown()),
             Self::Question { text, is_secret } => {
                 let mut question = message.init_question();
                 question.set_text(text);
@@ -874,6 +997,14 @@ impl ToClient<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn line() -> Line {
+        Line {
+            person: 3,
+            starts: true,
+            points: vec![Point { x: -5, y: 1 << 20 }; 500],
+        }
+    }
 
     async fn read(bytes: &[u8]) -> io::Result<Option<Received>> {
         receive(&mut &bytes[..]).await
@@ -932,6 +1063,9 @@ mod tests {
                 ticket: &[5; 9000],
             },
             ToServer::Answer("a password"),
+            ToServer::AskForControl,
+            ToServer::Draw(line()),
+            ToServer::ClearDrawings,
             ToServer::OpenDesktop(32),
             ToServer::StartDesktop {
                 width: 1280,
@@ -1008,6 +1142,11 @@ mod tests {
             ToClient::Blocked("not here"),
             ToClient::OpenedDesktop(32),
             ToClient::SignInAt("https://id.example.com/"),
+            ToClient::Shown(Shown {
+                cleared: vec![0; 300],
+                lines: vec![line(); 100],
+                pointers: vec![(7, Point { x: 1, y: 2 }); 100],
+            }),
             ToClient::Banner("# Notice\n\nBe *kind*."),
             ToClient::Question {
                 text: "Password:",
@@ -1030,6 +1169,7 @@ mod tests {
                     name: "Zoë".into(),
                     access: Access::Owner,
                     is_you: true,
+                    asks_for_control: true,
                 };
                 100
             ]),
