@@ -89,6 +89,9 @@ fae password work           # on the server
 fae connect fae://server:8032
 ```
 
+A link works in place of the password there too. That way, other people on your computer
+can't see it in the list of running programs.
+
 Both use port 8000 plus the display number, such as 8032 for `:32`. Allow it for UDP in the
 server's firewall, and for TCP too: where a network blocks UDP, Fae uses HTTPS on the same
 port, which is slower when data gets lost. `fae start --port` picks another one, and

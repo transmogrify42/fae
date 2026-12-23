@@ -25,8 +25,11 @@ const SIGN_OF_LIFE: Duration = Duration::from_millis(2500);
 const SILENCE: Duration = Duration::from_secs(10);
 
 fn limits() -> WebSocketConfig {
-    // Strangers can send something too, so this limits how much memory that takes.
+    // Strangers can send something too, so this limits how much memory that takes. What
+    // waits to be written counts too: a ping makes this side answer.
     WebSocketConfig::default()
+        .write_buffer_size(LARGEST)
+        .max_write_buffer_size(8 * LARGEST)
         .max_message_size(Some(LARGEST))
         .max_frame_size(Some(LARGEST))
 }
@@ -77,9 +80,11 @@ async fn pass_on<S: AsyncRead + AsyncWrite + Unpin>(
                 },
                 _ = signs.tick() => Message::Ping(tungstenite::Bytes::new()),
             };
-            to_socket.send(message).await.map_err(io::Error::other)?;
+            let sent = timeout(SILENCE, to_socket.send(message)).await?;
+            sent.map_err(io::Error::other)?;
         }
-        to_socket.close().await.map_err(io::Error::other)
+        let closed = timeout(SILENCE, to_socket.close()).await?;
+        closed.map_err(io::Error::other)
     };
     let receiving = async {
         loop {

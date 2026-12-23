@@ -77,8 +77,12 @@ fn connect(address: Option<Address>) -> Result<(), String> {
     match address.unwrap_or(Address::Here(None)) {
         Address::Link(link) => fae_client::show_link(link),
         Address::WithPassword(place) => {
-            let password = ask_password(&format!("Password for {place}: "))?;
-            fae_client::show_with_password(place, password)
+            let answer = ask_password(&format!("Password or link for {place}: "))?;
+            // A link typed here can't be seen by other people on this computer.
+            match answer.parse() {
+                Ok(Address::Link(link)) => fae_client::show_link(link),
+                _ => fae_client::show_with_password(place, answer),
+            }
         }
         Address::OverSsh { computer, desktop } => {
             fae_client::show_over_ssh(&computer, desktop.as_ref())
@@ -110,6 +114,10 @@ fn finish(result: Result<String, String>) -> ExitCode {
     match result {
         Ok(text) => print(&text),
         Err(reason) => {
+            // Part of it can come from a server that nobody has checked yet. Control
+            // characters could make the terminal show something false.
+            let is_safe = |c: &char| !c.is_control() || *c == '\n';
+            let reason: String = reason.chars().filter(is_safe).collect();
             eprintln!("fae: {reason}");
             ExitCode::FAILURE
         }

@@ -17,10 +17,13 @@ pub fn with_layout(layout: &str) -> Option<String> {
     ))
 }
 
-/// Makes a viewer's own keymap safe to use. None if that isn't possible.
+/// Makes a viewer's own keymap usable here. None if that isn't possible. This is against
+/// accidents: whoever wants to harm the desktop on purpose can do that by typing.
 pub fn checked(keymap: &str) -> Option<String> {
     // Complete ones have about 60 KB, and no need for this computer's files.
-    if keymap.len() > 1 << 20 || keymap.contains("include") {
+    let has_file = keymap.to_ascii_lowercase().contains("include");
+    // XKB's library can't take a zero.
+    if keymap.len() > 1 << 20 || has_file || keymap.contains('\0') {
         return None;
     }
     // The person's own computer may have a key that ends its screen. Here, it would end the
@@ -50,6 +53,8 @@ mod tests {
     #[test]
     fn a_keymap_can_not_read_files_or_end_the_desktop() {
         assert_eq!(checked("xkb_symbols { include \"/etc/passwd\" };"), None);
+        assert_eq!(checked("INCLUDE \"evdev\""), None);
+        assert_eq!(checked("a\0b"), None);
         let safe = checked("{ action= Terminate(); };").unwrap();
         assert_eq!(safe, "{ action= NoAction(); };");
     }

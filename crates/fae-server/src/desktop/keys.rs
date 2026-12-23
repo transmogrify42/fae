@@ -6,6 +6,7 @@
 //! can only check it.
 
 use super::records::Record;
+use super::strangers::{Guesses, Origin};
 use aws_lc_rs::digest::{SHA256, digest};
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::password::{self, Check};
@@ -13,7 +14,7 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long links and tokens can be used. For a token this starts again whenever it is
 /// used, and when that connection ends.
@@ -23,42 +24,17 @@ const PASSWORD: &str = "password";
 
 const SHORTEST_PASSWORD: usize = 8;
 
-/// After this many wrong passwords, only one more can be tried each `PAUSE`. That is for
-/// everyone together, because a stranger can have many addresses.
-const GUESSES: f64 = 10.0;
-const PAUSE: Duration = Duration::from_secs(30);
-
 pub struct Keys {
     record: Record,
     guesses: Mutex<Guesses>,
 }
 
-/// How many wrong passwords are still allowed.
-struct Guesses {
-    left: f64,
-    counted: Instant,
-}
-
-impl Guesses {
-    fn take(&mut self) -> bool {
-        let since = self.counted.elapsed().as_secs_f64() / PAUSE.as_secs_f64();
-        self.left = (self.left + since).min(GUESSES);
-        self.counted = Instant::now();
-        let is_allowed = self.left >= 1.0;
-        if is_allowed {
-            self.left -= 1.0;
-        }
-        is_allowed
-    }
-}
-
 impl Keys {
     pub fn new(record: Record) -> Self {
-        let guesses = Mutex::new(Guesses {
-            left: GUESSES,
-            counted: Instant::now(),
-        });
-        Self { record, guesses }
+        Self {
+            record,
+            guesses: Mutex::default(),
+        }
     }
 
     /// Forgets the password, and makes all links and tokens useless.
@@ -66,8 +42,8 @@ impl Keys {
         self.forget(&["link-", "token-", PASSWORD])
     }
 
-    /// Changes the password, or removes it. Whoever was let in before must use the new one to
-    /// come back.
+    /// Changes the password, or removes it. Links and tokens from before stop working, so
+    /// this also helps when one of them got into the wrong hands.
     pub fn set_password(&self, password: Option<&str>) -> Result<(), String> {
         let is_short = |password: &str| password.chars().count() < SHORTEST_PASSWORD;
         if password.is_some_and(is_short) {
@@ -75,7 +51,7 @@ impl Keys {
                 "Choose a password with at least {SHORTEST_PASSWORD} characters"
             ));
         }
-        self.forget(&["token-", PASSWORD])?;
+        self.forget_all()?;
         if let Some(password) = password {
             let check = password::Record::new(password);
             let check = check.map_err(|reason| format!("Can't use this password: {reason}"))?;
@@ -92,20 +68,25 @@ impl Keys {
         &self,
         first: &[u8],
         certificate: &Fingerprint,
+        origin: Origin,
     ) -> Result<(Check, Vec<u8>), String> {
         let kept = fs::read(self.record.folder.join(PASSWORD)).ok();
         let kept = kept.and_then(|kept| password::Record::from_bytes(&kept));
         let kept = kept.ok_or("This desktop has no password. `fae password` there sets one")?;
-        if !self.guesses.lock().expect("nothing panics").take() {
+        let answer = kept
+            .answer(first, certificate)
+            .map_err(|_| "The client sent something damaged")?;
+        if !self.guesses.lock().expect("nothing panics").take(origin) {
             return Err("Too many wrong passwords. Wait a minute, or use a link".into());
         }
-        kept.answer(first, certificate)
-            .map_err(|_| "The client sent something damaged".into())
+        Ok(answer)
     }
 
     /// Returns the token for someone who knew the password.
-    pub fn admit_with_password(&self) -> Option<Secret> {
-        self.guesses.lock().expect("nothing panics").left += 1.0;
+    pub fn admit_with_password(&self, origin: Origin) -> Option<Secret> {
+        let mut guesses = self.guesses.lock().expect("nothing panics");
+        guesses.give_back(origin);
+        drop(guesses);
         self.new_token()
     }
 
@@ -225,20 +206,23 @@ mod tests {
     fn a_password_can_be_guessed_only_a_few_times() {
         let keys = keys("password");
         let certificate = [1; 32];
+        let origin = Origin::from(std::net::IpAddr::from([10, 0, 0, 1]));
         let check = |password: &str| {
             let (login, first) = password::Login::start(password).unwrap();
-            let (check, answer) = keys.check_password(&first, &certificate)?;
+            let (check, answer) = keys.check_password(&first, &certificate, origin)?;
             let proof = login.finish(&answer, &certificate).unwrap_or_default();
             Ok::<_, String>(check.is_right(&proof, &certificate))
         };
         assert!(check("right one").unwrap_err().contains("no password"));
         assert!(keys.set_password(Some("short")).is_err());
+        let link = keys.new_link().unwrap();
         keys.set_password(Some("right one")).unwrap();
+        assert_eq!(keys.admit(&link), None);
         for _ in 0..20 {
             assert_eq!(check("right one"), Ok(true));
-            keys.admit_with_password().unwrap();
+            keys.admit_with_password(origin).unwrap();
         }
-        let token = keys.admit_with_password().unwrap();
+        let token = keys.admit_with_password(origin).unwrap();
         for _ in 0..10 {
             assert_eq!(check("wrong one"), Ok(false));
         }

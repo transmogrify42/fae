@@ -138,10 +138,12 @@ impl Command {
     }
 }
 
+const OLD_LINKS: &str = "Links from before no longer work. `fae link` makes a new one";
+
 fn password(desktop: Option<&Which>, remove: bool) -> Result<String, String> {
     if remove {
         desktop::set_password(desktop, None)?;
-        return Ok("Removed the password\n".into());
+        return Ok(format!("Removed the password. {OLD_LINKS}\n"));
     }
     let password = ask_password("New password: ")?;
     if ask_password("The same again: ")? != password {
@@ -149,7 +151,8 @@ fn password(desktop: Option<&Which>, remove: bool) -> Result<String, String> {
     }
     let place = desktop::set_password(desktop, Some(&password))?;
     Ok(format!(
-        "Connect with this password from another computer:\n\n  fae connect {place}\n"
+        "Connect with this password from another computer:\n\n  fae connect {place}\n\n\
+         {OLD_LINKS}\n"
     ))
 }
 

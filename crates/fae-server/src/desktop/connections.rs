@@ -3,6 +3,7 @@
 use super::keys::Keys;
 use super::network::{self, Certificate, Port};
 use super::records::Record;
+use super::strangers::{Origin, Place, Places};
 use super::viewers::Viewers;
 use super::{Desktop, compositor::Input};
 use calloop::channel::Sender;
@@ -22,17 +23,13 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream, UnixListener};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
+use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 use tokio_rustls::TlsAcceptor;
 use tokio_util::task::TaskTracker;
 
 /// How long someone has to say hello after connecting.
 const PATIENCE: Duration = Duration::from_secs(10);
-
-/// How many people can be connecting at the same time over the network. This keeps
-/// strangers from using up memory. Those who were let in don't count.
-const STRANGERS: usize = 32;
 
 /// How long keys and buttons stay down without word from the client.
 const LET_GO: Duration = STILL_DOWN.saturating_mul(5);
@@ -46,11 +43,21 @@ struct Shared {
     title: Arc<str>,
     viewers: Viewers,
     input: Sender<Input>,
-    /// Whether they come through the desktop's folder, which only its owner can open. That is
+    /// None if they come through the desktop's folder, which only its owner can open. That is
     /// proof enough.
-    is_owner: bool,
+    origin: Option<Origin>,
     /// None if the desktop isn't open to the network.
     door: Option<Arc<Door>>,
+}
+
+impl Shared {
+    /// The same for someone who connects over the network.
+    fn from(&self, origin: Origin) -> Self {
+        Self {
+            origin: Some(origin),
+            ..self.clone()
+        }
+    }
 }
 
 /// What strangers have to get through.
@@ -90,12 +97,8 @@ impl Connections {
             title: desktop.title().into(),
             viewers,
             input,
-            is_owner: true,
+            origin: None,
             door: door.map(Arc::new),
-        };
-        let strangers = Shared {
-            is_owner: false,
-            ..shared.clone()
         };
         let _ = std::fs::remove_file(record.folder.join("socket"));
         let short = ShortPath::new(record)?;
@@ -108,7 +111,7 @@ impl Connections {
         let remote = {
             let _running = runtime.enter();
             network
-                .map(|(port, certificate)| Remote::listen(port, &certificate, strangers))
+                .map(|(port, certificate)| Remote::listen(port, &certificate, shared.clone()))
                 .transpose()
                 .map_err(|reason| format!("Can't accept connections: {reason}"))?
         };
@@ -196,14 +199,10 @@ impl Remote {
             tls,
             shared,
         } = self;
-        let strangers = Arc::new(Semaphore::new(STRANGERS));
+        let places = Places::default();
         let over_tcp = TaskTracker::new();
-        tokio::spawn(accept_quic(
-            quic.clone(),
-            shared.clone(),
-            Arc::clone(&strangers),
-        ));
-        tokio::spawn(accept_https(tcp, tls, shared, strangers, over_tcp.clone()));
+        tokio::spawn(accept_quic(quic.clone(), shared.clone(), places.clone()));
+        tokio::spawn(accept_https(tcp, tls, shared, places, over_tcp.clone()));
         async move {
             over_tcp.close();
             tokio::join!(quic.wait_idle(), over_tcp.wait());
@@ -211,13 +210,19 @@ impl Remote {
     }
 }
 
-async fn accept_quic(endpoint: Endpoint, shared: Shared, strangers: Arc<Semaphore>) {
+async fn accept_quic(endpoint: Endpoint, shared: Shared, places: Places) {
     while let Some(incoming) = endpoint.accept().await {
-        match Arc::clone(&strangers).try_acquire_owned() {
-            Ok(place) => {
-                tokio::spawn(serve_quic(incoming, shared.clone(), place));
+        // It is easy to send a packet with someone else's address on it.
+        if places.are_scarce() && !incoming.remote_address_validated() {
+            let _ = incoming.retry();
+            continue;
+        }
+        let origin = incoming.remote_address().ip().into();
+        match places.take(origin) {
+            Some(place) => {
+                tokio::spawn(serve_quic(incoming, shared.from(origin), place));
             }
-            Err(_) => incoming.refuse(),
+            None => incoming.refuse(),
         }
     }
 }
@@ -226,15 +231,16 @@ async fn accept_https(
     listener: TcpListener,
     tls: TlsAcceptor,
     shared: Shared,
-    strangers: Arc<Semaphore>,
+    places: Places,
     running: TaskTracker,
 ) {
     loop {
         match listener.accept().await {
-            Ok((stream, _)) => {
+            Ok((stream, address)) => {
+                let origin = address.ip().into();
                 // Closes the connection if there is no place.
-                if let Ok(place) = Arc::clone(&strangers).try_acquire_owned() {
-                    running.spawn(serve_https(stream, tls.clone(), shared.clone(), place));
+                if let Some(place) = places.take(origin) {
+                    running.spawn(serve_https(stream, tls.clone(), shared.from(origin), place));
                 }
             }
             Err(reason) => {
@@ -245,7 +251,7 @@ async fn accept_https(
     }
 }
 
-async fn serve_quic(incoming: Incoming, shared: Shared, place: OwnedSemaphorePermit) {
+async fn serve_quic(incoming: Incoming, shared: Shared, place: Place) {
     let connect = async {
         let connection = incoming.await.ok()?;
         let (to, from) = connection.accept_bi().await.ok()?;
@@ -254,7 +260,7 @@ async fn serve_quic(incoming: Incoming, shared: Shared, place: OwnedSemaphorePer
     let Ok(Some((connection, mut from, mut to))) = timeout(PATIENCE, connect).await else {
         return;
     };
-    serve_remote(&mut from, &mut to, &shared, place).await;
+    let _place = serve_remote(&mut from, &mut to, &shared, place).await;
     // Closing it at once would lose what is still on the way.
     if to.finish().is_ok() {
         let _ = timeout(FAREWELL, to.stopped()).await;
@@ -262,12 +268,7 @@ async fn serve_quic(incoming: Incoming, shared: Shared, place: OwnedSemaphorePer
     connection.close(0_u32.into(), &[]);
 }
 
-async fn serve_https(
-    stream: TcpStream,
-    tls: TlsAcceptor,
-    shared: Shared,
-    place: OwnedSemaphorePermit,
-) {
+async fn serve_https(stream: TcpStream, tls: TlsAcceptor, shared: Shared, place: Place) {
     let connect = async {
         // Otherwise the end of a message can wait for the client to confirm its start.
         stream.set_nodelay(true).ok()?;
@@ -280,27 +281,29 @@ async fn serve_https(
     let (stream, passing) = socket.open();
     let serving = async {
         let (mut from, mut to) = tokio::io::split(stream);
-        serve_remote(&mut from, &mut to, &shared, place).await;
+        serve_remote(&mut from, &mut to, &shared, place).await
     };
-    tokio::join!(serving, passing);
+    let _place = tokio::join!(serving, passing);
 }
 
 /// Serves someone who has to prove that they may connect. Until then they take one of the
-/// places for strangers.
+/// places for strangers. If they never do, this returns it, to keep until the connection has
+/// ended.
 async fn serve_remote(
     from: &mut (impl AsyncRead + Unpin),
     to: &mut (impl AsyncWrite + Unpin),
     shared: &Shared,
-    place: OwnedSemaphorePermit,
-) {
-    let admitted = greet(from, to, shared).await;
+    place: Place,
+) -> Option<Place> {
+    let Some(admitted) = greet(from, to, shared).await else {
+        return Some(place);
+    };
     drop(place);
-    if let Some(admitted) = admitted {
-        talk(from, to, shared).await;
-        if let (Some(door), Some(token)) = (&shared.door, admitted.token) {
-            door.keys.renew(&token);
-        }
+    talk(from, to, shared).await;
+    if let (Some(door), Some(token)) = (&shared.door, admitted.token) {
+        door.keys.renew(&token);
     }
+    None
 }
 
 /// Connects to one of this person's desktops on this computer.
@@ -379,11 +382,14 @@ async fn greet(
                 token: admitted.token.as_ref().map_or(&[], |token| &token[..]),
                 direct: admitted.direct,
             };
-            send(to, &welcome.to_bytes()).await.ok()?;
+            let sent = timeout(PATIENCE, send(to, &welcome.to_bytes())).await;
+            sent.ok()?.ok()?;
             Some(admitted)
         }
         Ok(Err(reason)) => {
-            let _ = send(to, &ToClient::Refused(&reason).to_bytes()).await;
+            // They may never read it.
+            let refused = ToClient::Refused(&reason).to_bytes();
+            let _ = timeout(FAREWELL, send(to, &refused)).await;
             None
         }
         Err(_) => None,
@@ -419,7 +425,7 @@ async fn admit(
     let Some(door) = &shared.door else {
         return Ok(Admitted::default());
     };
-    if shared.is_owner {
+    let Some(origin) = shared.origin else {
         if !wants_direct {
             return Ok(Admitted::default());
         }
@@ -430,9 +436,9 @@ async fn admit(
                 certificate: door.certificate,
             }),
         });
-    }
+    };
     if !password.is_empty() {
-        return check_password(password, from, to, door).await;
+        return check_password(password, from, to, door, origin).await;
     }
     let token = door.keys.admit(secret).ok_or(
         "This link has been used already or is too old. `fae link` on that computer makes \
@@ -449,8 +455,10 @@ async fn check_password(
     from: &mut (impl AsyncRead + Unpin),
     to: &mut (impl AsyncWrite + Unpin),
     door: &Door,
+    origin: Origin,
 ) -> Result<Admitted, String> {
-    let (check, answer) = door.keys.check_password(first, &door.certificate)?;
+    let checked = door.keys.check_password(first, &door.certificate, origin);
+    let (check, answer) = checked?;
     let lost = |reason: io::Error| reason.to_string();
     let answer = ToClient::PasswordAnswer(&answer).to_bytes();
     send(to, &answer).await.map_err(lost)?;
@@ -462,7 +470,7 @@ async fn check_password(
     if !is_right {
         return Err("The password is wrong".into());
     }
-    let token = door.keys.admit_with_password();
+    let token = door.keys.admit_with_password(origin);
     Ok(Admitted {
         token: Some(token.ok_or("The desktop can't write in its folder")?),
         direct: None,

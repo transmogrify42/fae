@@ -21,6 +21,7 @@ mod rate;
 mod records;
 mod serve;
 mod sessions;
+mod strangers;
 mod timing;
 mod viewers;
 

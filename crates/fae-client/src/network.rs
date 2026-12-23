@@ -108,12 +108,12 @@ impl Route for Network {
         Ok((connected.from, connected.to))
     }
 
-    /// The token goes first, so that a new link stays unused if it isn't needed.
+    /// The link goes first, so that nobody else can use it later. Others may have seen it.
     fn proofs(&self) -> Vec<Proof> {
         match &self.entry {
             Entry::Link { link, token } => {
                 let link = link.secret.to_vec();
-                let secrets = token.iter().cloned().chain([link]);
+                let secrets = [link].into_iter().chain(token.clone());
                 secrets.map(Proof::Secret).collect()
             }
             Entry::Password(password) => vec![Proof::Password(password.clone())],

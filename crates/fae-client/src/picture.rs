@@ -149,6 +149,10 @@ impl Painter {
 
     pub fn set(&mut self, frame: &Frame) {
         let size = (frame.width, frame.height);
+        let largest = self.device.limits().max_texture_dimension_2d;
+        if size.0.max(size.1) > largest {
+            return;
+        }
         if self.picture.as_ref().is_none_or(|old| old.size != size) {
             self.picture = Some(self.new_picture(size));
         }

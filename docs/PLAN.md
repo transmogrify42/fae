@@ -639,8 +639,10 @@ All phases are in the first release. Each ends only when its tests pass.
   again on that computer after the window was closed. Tested with GNOME's keychain only.
 - Done: `fae password` sets a password for a desktop, and `fae connect fae://server:8032`
   asks for it. It uses OPAQUE (RFC 9807), so the password never crosses the network, and a
-  false server can neither read it nor get in between. After 10 wrong passwords, one more
-  is allowed every 30 seconds, for everyone together. The password ends with the desktop.
+  false server can neither read it nor get in between. After 10 wrong passwords from one
+  address, one more is allowed every 30 seconds. For everyone together it is 50, and then
+  one every 10 seconds. The password ends with the desktop. Changing or removing it also
+  stops all links and tokens from before.
 - Done: `fae host:32` shows the desktop over SSH at once, and switches to QUIC or HTTPS
   within a second if the desktop's port can be reached. The person signs in only once, and
   no typed key gets lost. After that the session no longer needs SSH to come back.
@@ -657,8 +659,9 @@ All phases are in the first release. Each ends only when its tests pass.
 - Build: the SSH login proves which OS account it is, so there is no second
   sign-in. Cedar policies can see that a connection came over SSH and refuse it,
   for example where SSO is required.
-- Test: automatic input-to-screen timing. Target: at most 50 ms above network
-  delay at 1080p60 on the LAN link.
+- Tested: from a key press to the changed picture in the client's window takes 32 ms, and
+  48 ms at worst, at 1080p over the simulated LAN link. Client and desktop shared 4 CPUs
+  without a GPU, and there was no real screen, which adds up to one of its frames.
 - Tested: the desktop and its open apps survive when the client is killed, the network
   is cut, and the encoder fails, also ten times in a row. The failures of the encoder
   were made up, on the CPU. Moving from a GPU's encoder to the CPU is not tested yet.
@@ -682,8 +685,15 @@ All phases are in the first release. Each ends only when its tests pass.
   fixes. On a computer without Xwayland, someone has to install it first, and Fae says so.
 - Test: an ordinary user on a machine they don't administer gets from install to a
   working desktop with `fae start` and `fae connect`.
-- Test: wrong passwords, expired tokens, malformed messages and another user's
-  session are all refused.
+- Done: a first security review, by an AI model that hadn't worked on the code. It found
+  that a stranger could use up the server's memory, take all places for newcomers, and
+  keep others from using the password, and that a damaged keyboard layout could end the
+  desktop. All of these are fixed, and its attacks were repeated to check. A stranger with
+  many addresses can still keep newcomers out for as long as they try. People who are
+  connected, SSH and the computer itself are not affected. Not covered: the GPU's code,
+  macOS and Windows, the libraries, and random data over a long time.
+- Tested: wrong passwords, expired tokens and malformed messages are refused. Another
+  user of the same computer can't open, list or stop the desktop, or read its files.
 - Tested: SSH with keys, an agent, a password and a jump host, with every Fae port
   closed. The user lands in their own desktop. That they can't reach anyone else's needs
   a test with two users.
