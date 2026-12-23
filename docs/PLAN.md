@@ -251,7 +251,7 @@ need to write one: Fae ships default policies, and the clients offer ordinary
 switches for common choices.
 
 How it works:
-- Each action is separate: join, view, control, clipboard copy out, clipboard
+- Each action is separate: create a desktop, join, view, control, clipboard copy out, clipboard
   paste in, file upload, file download, audio out, microphone, webcam, printing,
   screenshot, recording, reading or writing each shared local folder, and each
   kind of device.
@@ -261,7 +261,8 @@ How it works:
   capture, which refuses clients that can't, such as browsers.
 - Policies can use the user, their groups, their role in the session (owner,
   control or view-only), the desktop, the client type and the network they
-  connect from.
+  connect from. They can also use the local time and details from the directory, such
+  as a person's office, and compare them with the machine's.
 - Administrators write the server's policies. Owners can restrict their own
   desktop further, but can't allow what an administrator forbids.
 - The server decides and enforces. Clients only show what is allowed.
