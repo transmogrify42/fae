@@ -484,8 +484,8 @@ All phases are in the first release. Each ends only when its tests pass.
   Xwayland.
 - Test: script Chrome to check the real GPU is used for WebGL, WebGPU and video
   decoding, with the sandbox on and no flags.
-- Test: two desktops on one GPU for 8 hours, with no crash, software fallback or
-  steady memory growth.
+- Test: two desktops on one GPU at once, with no crash or software fallback. A quick
+  check is enough. The long run is the 72-hour test in Phase 11.
 - Done when: it passes on all three vendors. If not, test headless Xorg and
   bring you the choice.
 

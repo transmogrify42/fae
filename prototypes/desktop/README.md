@@ -1,0 +1,15 @@
+# Desktop prototype
+
+Throwaway code for Phase 2 of the [plan](../../docs/PLAN.md). It runs an X11 desktop
+inside a full-screen Xwayland, on a small compositor that draws on the GPU with no
+monitor attached.
+
+```sh
+cargo run --release -- --screenshot desktop.png --seconds 20 -- dbus-run-session startxfce4
+```
+
+It needs Xwayland and the development files for Wayland, xkbcommon, GBM, libdrm and
+udev. It refuses to draw in software unless given `--allow-software`.
+
+There is no input, streaming or sign-in yet, and any local user can connect to the
+display, so don't run it on a shared machine.
