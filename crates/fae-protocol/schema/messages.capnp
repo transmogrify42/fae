@@ -42,6 +42,11 @@ struct ToServer {
     text @16 :Text;
     # What someone has written without a key for each character, for example with an input
     # method. The desktop types it.
+    setAccess @17 :Change;     # Only the desktop's owner can do this and the next.
+    remove @18 :UInt64;        # Ends the connection of the person with this number.
+    askForPeople @19 :Void;
+    # Instead of hello, from the owner's own programs on the same computer. The answer is
+    # `people`, also to the two above, and then the connection ends.
   }
 }
 
@@ -54,6 +59,8 @@ struct ToClient {
     ended @4 :Text;            # The desktop has ended, and why.
     passwordAnswer @5 :Data;   # OPAQUE's second message, if hello had the first one.
     here @6 :Void;             # The answer to areYouThere.
+    people @7 :List(Person);
+    # Everyone who is connected, at the start and whenever that changes.
   }
 }
 
@@ -75,6 +82,24 @@ struct Welcome {
   token @4 :Data;              # The secret for coming back, if the client needs one.
   port @5 :UInt16;             # Where to come back, if the client asked. Zero for nowhere.
   certificate @6 :Data;        # The SHA-256 hash of the certificate there.
+}
+
+enum Access {
+  watching @0;                 # The desktop ignores this person's mouse, keyboard and size.
+  control @1;
+  owner @2;                    # The same, and decides about the others.
+}
+
+struct Person {
+  number @0 :UInt64;           # A connection's own. It is never used again for another.
+  name @1 :Text;               # From the desktop's owner, never from the person.
+  access @2 :Access;
+  isYou @3 :Bool;
+}
+
+struct Change {
+  person @0 :UInt64;
+  access @1 :Access;
 }
 
 struct Key {

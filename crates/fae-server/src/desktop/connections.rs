@@ -1,7 +1,7 @@
 //! Talks to the people who connect to a desktop.
 
 use super::certificates::{Certificates, hash};
-use super::keys::Keys;
+use super::keys::{Grant, Keys};
 use super::network::{self, Port};
 use super::records::Record;
 use super::strangers::{Origin, Place, Places};
@@ -10,17 +10,22 @@ use super::web_transport::{self, HTTP3};
 use super::{Desktop, input::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
-use fae_protocol::{Direct, STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, send};
+use fae_protocol::{
+    Access, Character, Direct, Person, Received, STILL_DOWN, ToClient, ToServer, VERSION, receive,
+    receive_first, send,
+};
 use quinn::crypto::rustls::HandshakeData;
 use quinn::{Endpoint, Incoming};
 use std::collections::HashSet;
 use std::error::Error;
 use std::io;
+use std::mem::discriminant;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -39,17 +44,22 @@ const LET_GO: Duration = STILL_DOWN.saturating_mul(5);
 /// How long someone gets to receive the last messages when the desktop ends.
 const FAREWELL: Duration = Duration::from_secs(1);
 
+/// The number of whoever typed last. Zero for nobody.
+type Typist = Arc<AtomicU64>;
+
 /// What a connection needs to know about the desktop.
 #[derive(Clone)]
 struct Shared {
     title: Arc<str>,
     viewers: Viewers,
     input: Sender<Input>,
+    typist: Typist,
     /// None if they come through the desktop's folder, which only its owner can open. That is
     /// proof enough.
     origin: Option<Origin>,
+    keys: Arc<Keys>,
     /// None if the desktop isn't open to the network.
-    door: Option<Arc<Door>>,
+    door: Option<Door>,
 }
 
 impl Shared {
@@ -60,11 +70,28 @@ impl Shared {
             ..self.clone()
         }
     }
+
+    /// Does what an owner wants with someone else.
+    fn obey(&self, order: Order) {
+        let kept = match order {
+            Order::SetAccess(person, access) => {
+                let token = self.viewers.set_access(person, access);
+                token.map_or(Ok(()), |token| self.keys.change(&token, access))
+            }
+            Order::Remove(person) => {
+                let token = self.viewers.remove(person);
+                token.map_or(Ok(()), |token| self.keys.revoke(&token))
+            }
+        };
+        if let Err(reason) = kept {
+            log!("{reason}");
+        }
+    }
 }
 
 /// What strangers have to get through.
+#[derive(Clone, Copy)]
 struct Door {
-    keys: Keys,
     port: u16,
     /// The desktop's own certificate.
     certificate: Fingerprint,
@@ -91,7 +118,6 @@ impl Connections {
         let keys = Keys::new(record.clone());
         keys.forget_all()?;
         let door = desktop.network.as_ref().map(|network| Door {
-            keys,
             port: network.port,
             certificate: network.fingerprint,
         });
@@ -99,8 +125,10 @@ impl Connections {
             title: desktop.title().into(),
             viewers,
             input,
+            typist: Typist::default(),
             origin: None,
-            door: door.map(Arc::new),
+            keys: keys.into(),
+            door,
         };
         let _ = std::fs::remove_file(record.folder.join("socket"));
         let short = ShortPath::new(record)?;
@@ -157,8 +185,8 @@ async fn accept_local(listener: UnixListener, shared: Shared) {
                 let (mut from, mut to) = stream.into_split();
                 let shared = shared.clone();
                 tokio::spawn(async move {
-                    if greet(&mut from, &mut to, &shared).await.is_some() {
-                        talk(&mut from, &mut to, &shared).await;
+                    if let Some(admitted) = greet(&mut from, &mut to, &shared).await {
+                        talk(&mut from, &mut to, &shared, admitted).await;
                     }
                 });
             }
@@ -333,11 +361,33 @@ async fn serve_remote(
         return Some(place);
     };
     drop(place);
-    talk(from, to, shared).await;
-    if let (Some(door), Some(token)) = (&shared.door, admitted.token) {
-        door.keys.renew(&token);
+    let token = admitted.token;
+    talk(from, to, shared, admitted).await;
+    if let Some(token) = token {
+        shared.keys.renew(&token);
     }
     None
+}
+
+/// Asks a desktop on this computer who is connected, or for a change to that.
+pub async fn ask(record: &Record, message: ToServer<'_>) -> Result<Vec<Person<'static>>, String> {
+    let lost = |reason: io::Error| format!("The desktop didn't answer: {reason}");
+    let desktop = connect_local(record)?;
+    desktop.set_nonblocking(true).map_err(lost)?;
+    let mut desktop = tokio::net::UnixStream::from_std(desktop).map_err(lost)?;
+    send(&mut desktop, &message.to_bytes())
+        .await
+        .map_err(lost)?;
+    let answer = timeout(PATIENCE, receive(&mut desktop)).await;
+    let answer = answer.map_err(|late| lost(late.into()))?.map_err(lost)?;
+    match answer.as_ref().map(Received::to_client) {
+        Some(Ok(Some(ToClient::People(people)))) => {
+            Ok(people.into_iter().map(Person::into_owned).collect())
+        }
+        Some(Ok(Some(ToClient::Refused(reason)))) => Err(reason.to_owned()),
+        // For example one from before this was built.
+        _ => Err("This desktop runs a version of Fae that doesn't know this".into()),
+    }
 }
 
 /// Connects to one of this person's desktops on this computer.
@@ -364,9 +414,15 @@ impl ShortPath {
     }
 }
 
+/// What an owner decides about someone else.
+enum Order {
+    SetAccess(u64, Access),
+    Remove(u64),
+}
+
 /// Someone who may use the desktop.
-#[derive(Default)]
 struct Admitted {
+    who: Grant,
     /// What they can come back with, if they need anything for that.
     token: Option<Secret>,
     /// Where, if they asked.
@@ -378,8 +434,16 @@ async fn talk(
     from: &mut (impl AsyncRead + Unpin),
     to: &mut (impl AsyncWrite + Unpin),
     shared: &Shared,
+    Admitted { who, token, .. }: Admitted,
 ) {
-    let (joined, mut messages) = shared.viewers.join();
+    let (joined, mut messages) = shared.viewers.join(who, token);
+    // The owner may have decided something about them since they said hello.
+    if let Some(token) = token {
+        match shared.keys.granted(&token) {
+            Some(grant) => drop(shared.viewers.set_access(joined.id, grant.access)),
+            None => drop(shared.viewers.remove(joined.id)),
+        }
+    }
     let sending = async {
         // It ends when the viewer is removed from the list.
         while let Some(message) = messages.recv().await {
@@ -388,10 +452,10 @@ async fn talk(
             }
         }
     };
-    let mut held = Held::new(shared.input.clone());
+    let mut held = Held::new(joined.id, shared);
     tokio::select! {
         () = sending => {}
-        result = listen(from, &shared.viewers, joined.id, &mut held) => {
+        result = listen(from, shared, &mut held) => {
             if let Err(reason) = result {
                 log!("A connection ended: {reason}");
             }
@@ -406,7 +470,8 @@ async fn greet(
     shared: &Shared,
 ) -> Option<Admitted> {
     match timeout(PATIENCE, admit(from, to, shared)).await {
-        Ok(Ok(admitted)) => {
+        Ok(Ok(None)) => None,
+        Ok(Ok(Some(admitted))) => {
             let size = shared.viewers.size();
             let welcome = ToClient::Welcome {
                 version: VERSION,
@@ -431,25 +496,35 @@ async fn greet(
 }
 
 /// Checks that the other side is a Fae client that this version can talk to, and may
-/// connect.
+/// connect. None if they only wanted something done, and have their answer.
 async fn admit(
     from: &mut (impl AsyncRead + Unpin),
     to: &mut (impl AsyncWrite + Unpin),
     shared: &Shared,
-) -> Result<Admitted, String> {
+) -> Result<Option<Admitted>, String> {
     let first = receive_first(from).await;
     let first = first
         .map_err(|reason| reason.to_string())?
         .ok_or("Nothing was sent")?;
-    let Ok(Some(ToServer::Hello {
-        version,
-        secret,
-        password,
-        wants_direct,
-        plain_password,
-    })) = first.to_server()
-    else {
-        return Err("The client did not say hello".into());
+    let is_local = shared.origin.is_none();
+    let (version, secret, password, wants_direct, plain_password) = match first.to_server() {
+        Ok(Some(ToServer::Hello {
+            version,
+            secret,
+            password,
+            wants_direct,
+            plain_password,
+        })) => (version, secret, password, wants_direct, plain_password),
+        Ok(Some(message)) if is_local && let Some(order) = order(&message) => {
+            shared.obey(order);
+            let _ = send(to, &shared.viewers.people()).await;
+            return Ok(None);
+        }
+        Ok(Some(ToServer::AskForPeople)) if is_local => {
+            let _ = send(to, &shared.viewers.people()).await;
+            return Ok(None);
+        }
+        _ => return Err("The client did not say hello".into()),
     };
     if version != VERSION {
         return Err(format!(
@@ -457,87 +532,96 @@ async fn admit(
              version {version}. Install the same version of Fae on both"
         ));
     }
-    let Some(door) = &shared.door else {
-        return Ok(Admitted::default());
-    };
-    let Some(origin) = shared.origin else {
-        if !wants_direct {
-            return Ok(Admitted::default());
-        }
-        return Ok(Admitted {
-            token: door.keys.new_token(),
-            direct: Some(Direct {
+    let (Some(door), Some(origin)) = (shared.door, shared.origin) else {
+        let who = Grant::owner();
+        let door = shared.door.filter(|_| wants_direct);
+        let token = door.and_then(|_| shared.keys.new_token(&who).ok());
+        return Ok(Some(Admitted {
+            who,
+            token,
+            direct: door.map(|door| Direct {
                 port: door.port,
                 certificate: door.certificate,
             }),
-        });
+        }));
     };
-    if !password.is_empty() {
-        return check_password(password, from, to, door, origin).await;
-    }
-    if !plain_password.is_empty() {
-        return check_plain_password(plain_password.to_owned(), door, origin).await;
-    }
-    let token = door.keys.admit(secret).ok_or(
-        "This link has been used already or is too old. `fae link` on that computer makes \
-         a new one",
-    )?;
-    Ok(Admitted {
+    let keys = &shared.keys;
+    let (token, who) = if !password.is_empty() {
+        check_password(password, from, to, keys, &door.certificate, origin).await?
+    } else if !plain_password.is_empty() {
+        check_plain_password(plain_password.to_owned(), keys, origin).await?
+    } else {
+        keys.admit(secret).ok_or(
+            "This link has been used already or is too old. `fae link` on that computer \
+             makes a new one",
+        )?
+    };
+    Ok(Some(Admitted {
+        who,
         token: Some(token),
         direct: None,
-    })
+    }))
+}
+
+fn order(message: &ToServer) -> Option<Order> {
+    match *message {
+        ToServer::SetAccess { person, access } => Some(Order::SetAccess(person, access)),
+        ToServer::Remove(person) => Some(Order::Remove(person)),
+        _ => None,
+    }
 }
 
 async fn check_password(
     first: &[u8],
     from: &mut (impl AsyncRead + Unpin),
     to: &mut (impl AsyncWrite + Unpin),
-    door: &Door,
+    keys: &Keys,
+    certificate: &Fingerprint,
     origin: Origin,
-) -> Result<Admitted, String> {
-    let checked = door.keys.check_password(first, &door.certificate, origin);
+) -> Result<(Secret, Grant), String> {
+    let checked = keys.check_password(first, certificate, origin);
     let (check, answer) = checked?;
     let lost = |reason: io::Error| reason.to_string();
     let answer = ToClient::PasswordAnswer(&answer).to_bytes();
     send(to, &answer).await.map_err(lost)?;
     let proof = receive_first(from).await.map_err(lost)?;
     let is_right = proof.is_some_and(|proof| match proof.to_server() {
-        Ok(Some(ToServer::PasswordProof(proof))) => check.is_right(proof, &door.certificate),
+        Ok(Some(ToServer::PasswordProof(proof))) => check.is_right(proof, certificate),
         _ => false,
     });
-    admit_with_password(is_right, door, origin)
+    admit_with_password(is_right, keys, origin)
 }
 
 async fn check_plain_password(
     password: String,
-    door: &Arc<Door>,
+    keys: &Arc<Keys>,
     origin: Origin,
-) -> Result<Admitted, String> {
-    let keys = Arc::clone(door);
+) -> Result<(Secret, Grant), String> {
+    let checking = Arc::clone(keys);
     // Others are served meanwhile.
     let checked =
-        tokio::task::spawn_blocking(move || keys.keys.is_password(&password, origin)).await;
+        tokio::task::spawn_blocking(move || checking.is_password(&password, origin)).await;
     let is_right = checked.map_err(|reason| reason.to_string())??;
-    admit_with_password(is_right, door, origin)
+    admit_with_password(is_right, keys, origin)
 }
 
-fn admit_with_password(is_right: bool, door: &Door, origin: Origin) -> Result<Admitted, String> {
+fn admit_with_password(
+    is_right: bool,
+    keys: &Keys,
+    origin: Origin,
+) -> Result<(Secret, Grant), String> {
     if !is_right {
         return Err("The password is wrong".into());
     }
-    let token = door.keys.admit_with_password(origin);
-    Ok(Admitted {
-        token: Some(token.ok_or("The desktop can't write in its folder")?),
-        direct: None,
-    })
+    keys.admit_with_password(origin)
 }
 
 async fn listen(
     from: &mut (impl AsyncRead + Unpin),
-    viewers: &Viewers,
-    id: u64,
+    shared: &Shared,
     held: &mut Held,
 ) -> io::Result<()> {
+    let (viewers, id) = (&shared.viewers, held.id);
     let mut confirmed = Instant::now();
     loop {
         let message = {
@@ -556,34 +640,53 @@ async fn listen(
             return Ok(());
         };
         let message = message.to_server().map_err(io::Error::other)?;
+        let Some(message) = message else {
+            // A newer client may send things that this version doesn't know.
+            continue;
+        };
+        if let Some(order) = order(&message) {
+            if viewers.access(id) == Some(Access::Owner) {
+                shared.obey(order);
+            } else {
+                held.deny("decide about others");
+            }
+            continue;
+        }
         match message {
-            Some(ToServer::Received { picture }) => viewers.received(id, picture),
-            Some(ToServer::StartOver) => viewers.start_over(id),
-            Some(ToServer::LessData(less)) => viewers.want_less_data(id, less),
-            Some(ToServer::Limit(limit)) => viewers.limit(id, limit),
-            Some(ToServer::Key { code, down }) => {
+            ToServer::Received { picture } => viewers.received(id, picture),
+            ToServer::StartOver => viewers.start_over(id),
+            ToServer::LessData(less) => viewers.want_less_data(id, less),
+            ToServer::Limit(limit) => viewers.limit(id, limit),
+            ToServer::Key { code, down } => {
                 held.press(Pressed::Key(code), down);
                 confirmed = Instant::now();
             }
-            Some(ToServer::Button { code, down }) => {
+            ToServer::Button { code, down } => {
                 held.press(Pressed::Button(code), down);
                 confirmed = Instant::now();
             }
-            Some(ToServer::Pointer { x, y }) => held.pass_on(Input::Pointer { x, y }),
-            Some(ToServer::Resize { width, height }) => {
-                held.pass_on(Input::Resize { width, height });
+            ToServer::Pointer { x, y } => held.pass_on(Input::Pointer { x, y }),
+            ToServer::Resize { width, height } => {
+                // Guests don't decide how large the owner's windows are. Clients always say
+                // this, so it isn't an attempt to do something forbidden.
+                let is_owner = viewers.access(id) == Some(Access::Owner);
+                if is_owner || (held.may_control() && !viewers.has_owner()) {
+                    held.pass_on(Input::Resize { width, height });
+                }
             }
-            Some(ToServer::Scroll { x, y }) => held.pass_on(Input::Scroll { x, y }),
-            Some(ToServer::Layout(layout)) => held.pass_on(Input::Layout(layout.to_owned())),
-            Some(ToServer::Keymap(keymap)) => held.pass_on(Input::Keymap(keymap.to_owned())),
-            Some(ToServer::LayoutInKeymap(number)) => {
-                held.pass_on(Input::LayoutInKeymap(number));
-            }
-            Some(ToServer::AreYouThere) => viewers.answer(id),
-            Some(ToServer::Characters(new)) => held.pass_on(Input::Characters(new)),
-            Some(ToServer::Text(text)) => held.pass_on(Input::Text(text.to_owned())),
-            // A newer client may send things that this version doesn't know.
-            Some(ToServer::Hello { .. } | ToServer::PasswordProof(_)) | None => {}
+            ToServer::Scroll { x, y } => held.pass_on(Input::Scroll { x, y }),
+            ToServer::Layout(layout) => held.set_layout(Input::Layout(layout.to_owned())),
+            ToServer::Keymap(keymap) => held.set_layout(Input::Keymap(keymap.to_owned())),
+            ToServer::LayoutInKeymap(number) => held.set_layout(Input::LayoutInKeymap(number)),
+            ToServer::Characters(new) => held.set_layout(Input::Characters(new)),
+            ToServer::Text(text) => held.pass_on(Input::Text(text.to_owned())),
+            ToServer::AreYouThere => viewers.answer(id),
+            // These have no meaning now, or were looked at before.
+            ToServer::Hello { .. }
+            | ToServer::PasswordProof(_)
+            | ToServer::SetAccess { .. }
+            | ToServer::Remove(_)
+            | ToServer::AskForPeople => {}
         }
     }
 }
@@ -603,22 +706,66 @@ impl Pressed {
     }
 }
 
-/// What one viewer holds down. It lets go of everything when the connection ends, so that
-/// no key stays stuck.
+/// More than all keys can type, each with and without Shift and AltGr.
+const MOST_CHARACTERS: usize = 1000;
+
+/// What one viewer does with the desktop, if they may, and what they hold down. It lets go of
+/// everything when the connection ends, so that no key stays stuck.
 struct Held {
+    id: u64,
     pressed: HashSet<Pressed>,
+    /// What they said about their keyboard. It counts whenever they type, because someone else
+    /// may have another one.
+    layout: Vec<Input>,
+    typist: Typist,
+    viewers: Viewers,
     input: Sender<Input>,
+    /// Whether the log says already that they tried something they may not do.
+    was_denied: bool,
 }
 
 impl Held {
-    fn new(input: Sender<Input>) -> Self {
+    fn new(id: u64, shared: &Shared) -> Self {
         Self {
+            id,
             pressed: HashSet::new(),
-            input,
+            layout: Vec::new(),
+            typist: Arc::clone(&shared.typist),
+            viewers: shared.viewers.clone(),
+            input: shared.input.clone(),
+            was_denied: false,
+        }
+    }
+
+    fn may_control(&self) -> bool {
+        let access = self.viewers.access(self.id);
+        access.is_some_and(|access| access >= Access::Control)
+    }
+
+    /// The same for something that they do now. If they had control until a moment ago, they
+    /// let go of everything.
+    fn is_allowed(&mut self) -> bool {
+        let is_allowed = self.may_control();
+        if !is_allowed {
+            self.let_go();
+            self.deny("control the desktop");
+        }
+        is_allowed
+    }
+
+    fn deny(&mut self, what: &str) {
+        if !std::mem::replace(&mut self.was_denied, true) {
+            log!(
+                "{} tried to {what}, and may not",
+                self.viewers.name(self.id)
+            );
         }
     }
 
     fn press(&mut self, what: Pressed, down: bool) {
+        if !self.is_allowed() {
+            return;
+        }
         let changed = if down {
             self.pressed.insert(what)
         } else {
@@ -631,11 +778,55 @@ impl Held {
 
     fn let_go(&mut self) {
         for what in std::mem::take(&mut self.pressed) {
-            self.pass_on(what.input(false));
+            let _ = self.input.send(what.input(false));
         }
     }
 
-    fn pass_on(&self, input: Input) {
+    fn set_layout(&mut self, input: Input) {
+        self.remember(input.clone());
+        // Nobody else is typing, so programs can know it early.
+        let typist = self.typist.load(Ordering::Relaxed);
+        if self.may_control() && (typist == 0 || typist == self.id) {
+            let _ = self.input.send(input);
+        }
+    }
+
+    /// Keeps at most one of each kind.
+    fn remember(&mut self, input: Input) {
+        let is_same_kind = |old: &Input| discriminant(old) == discriminant(&input);
+        let old = self.layout.iter().position(is_same_kind);
+        match (input, old) {
+            (Input::Characters(new), Some(old)) => {
+                if let Input::Characters(all) = &mut self.layout[old] {
+                    let is_new =
+                        |c: &Character| new.iter().all(|n| (n.code, n.level) != (c.code, c.level));
+                    all.retain(is_new);
+                    all.extend(new);
+                    all.truncate(MOST_CHARACTERS);
+                }
+            }
+            (input @ (Input::Characters(_) | Input::LayoutInKeymap(_)), old) => {
+                if let Some(old) = old {
+                    self.layout.remove(old);
+                }
+                self.layout.push(input);
+            }
+            // The others replace everything.
+            (input, _) => self.layout = vec![input],
+        }
+    }
+
+    /// Gives it to the desktop, unless they may only watch.
+    fn pass_on(&mut self, input: Input) {
+        if !self.is_allowed() {
+            return;
+        }
+        let is_typing = matches!(input, Input::Key { .. } | Input::Text(_));
+        if is_typing && self.typist.swap(self.id, Ordering::Relaxed) != self.id {
+            for layout in &self.layout {
+                let _ = self.input.send(layout.clone());
+            }
+        }
         // This only fails while the desktop is ending.
         let _ = self.input.send(input);
     }

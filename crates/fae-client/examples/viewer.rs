@@ -1,5 +1,6 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
-//! `wait MS`, `move X Y`, `click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`. Prints what it measured.
+//! `wait MS`, `move X Y`, `click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
+//! `text TEXT`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`. Prints what it measured.
 //!
 //! viewer SOCKET-OR-ADDRESS < commands
 
@@ -7,9 +8,9 @@ use fae_client::local::Local;
 use fae_client::network::Network;
 use fae_client::session::{self, Event, Frame};
 use fae_client::ssh::Ssh;
-use fae_protocol::ToServer;
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Address;
+use fae_protocol::{Access, Person, ToServer};
 use std::io::BufRead;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, channel};
@@ -42,6 +43,14 @@ impl Seen {
                 Event::Cursor(cursor) => {
                     self.cursors += 1;
                     println!("cursor {}x{}", cursor.width, cursor.height);
+                }
+                Event::People(people) => {
+                    let show = |p: &Person| {
+                        let you = if p.is_you { " (you)" } else { "" };
+                        format!("{} {:?} {}{you}", p.number, p.access, p.name)
+                    };
+                    let people: Vec<_> = people.iter().map(show).collect();
+                    println!("people: {}", people.join(", "));
                 }
                 Event::OnlySsh => println!("only over SSH"),
                 Event::Lost => println!("lost"),
@@ -111,6 +120,20 @@ fn main() {
             }),
             ["layout", layout] => remote.send(ToServer::Layout(layout)),
             ["limit", _] => remote.send(ToServer::Limit(number(1) as u32)),
+            ["control", _] | ["watch", _] => remote.send(ToServer::SetAccess {
+                person: number(1) as u64,
+                access: if words[0] == "control" {
+                    Access::Control
+                } else {
+                    Access::Watching
+                },
+            }),
+            ["own", _] => remote.send(ToServer::SetAccess {
+                person: number(1) as u64,
+                access: Access::Owner,
+            }),
+            ["remove", _] => remote.send(ToServer::Remove(number(1) as u64)),
+            ["text", text] => remote.send(ToServer::Text(text)),
             ["less"] => remote.send(ToServer::LessData(true)),
             ["size"] => {
                 let frame = seen.last.as_ref().expect("a frame");

@@ -5,6 +5,7 @@ import { chosen, runs } from "../src/blocks.ts";
 import { Joiner } from "../src/connection.ts";
 import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
+import { summary } from "../src/people.ts";
 import { convert } from "../src/plain.ts";
 import { type Planes, codec } from "../src/video.ts";
 
@@ -136,4 +137,13 @@ test("colors are what the shader makes of them", () => {
       }
     }
   }
+});
+
+test("the list of people says who else is there", () => {
+  const people = ["me", "Zoë", "Ana", "Bo"].map((name, i) => {
+    return { number: BigInt(i), name, access: "watching", isYou: i === 0 } as const;
+  });
+  assert.equal(summary(people.slice(0, 2)), "With Zoë");
+  assert.equal(summary(people.slice(0, 3)), "With Zoë and Ana");
+  assert.equal(summary(people), "With 3 others");
 });

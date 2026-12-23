@@ -3,7 +3,7 @@
 
 import type { Input, Proof, ToPage, ToWorker } from "./between.ts";
 import { Connection } from "./connection.ts";
-import { type Cursor, ToClient, type ToServer } from "./messages.ts";
+import { Access, type Cursor, ToClient, type ToServer } from "./messages.ts";
 import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
 
@@ -73,7 +73,16 @@ function write(input: Input, message: ToServer): void {
       const size = message._initResize();
       size.width = input.width;
       size.height = input.height;
+      break;
     }
+    case "allow": {
+      const change = message._initSetAccess();
+      change.person = input.person;
+      change.access = input.control ? Access.CONTROL : Access.WATCHING;
+      break;
+    }
+    case "remove":
+      message.remove = input.person;
   }
 }
 
@@ -145,6 +154,18 @@ async function connect(
       }
       case ToClient.CURSOR:
         tell(await readCursor(message.cursor));
+        break;
+      case ToClient.PEOPLE:
+        tell({
+          tells: "people",
+          people: message.people.map(({ number, name, access, isYou }) => ({
+            number,
+            name,
+            access:
+              access === Access.OWNER ? "owner" : access === Access.CONTROL ? "control" : "watching",
+            isYou,
+          })),
+        });
         break;
       case ToClient.REFUSED:
         return { why: "refused", reason: message.refused };

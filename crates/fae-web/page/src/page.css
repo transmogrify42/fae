@@ -37,6 +37,59 @@ textarea:placeholder-shown {
   opacity: 0;
 }
 
+/* Who else is connected. */
+details {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  translate: -50%;
+  width: max-content;
+  max-width: 100%;
+  font-size: 0.875rem;
+  color: CanvasText;
+  background: Canvas;
+  border-radius: 0 0 0.5rem 0.5rem;
+  box-shadow: 0 0 0.5rem rgb(0 0 0 / 0.35);
+}
+
+summary {
+  padding: 0.125rem 0.75rem;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  list-style: none;
+  cursor: pointer;
+}
+
+ul {
+  display: grid;
+  grid-template-columns: auto repeat(3, max-content);
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.75rem;
+  max-height: 70vh;
+  overflow-y: auto;
+  list-style: none;
+}
+
+li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+li strong {
+  max-width: 16rem;
+  overflow-wrap: anywhere;
+}
+
+li button {
+  padding: 0.125rem 0.5rem;
+}
+
 main {
   position: absolute;
   inset: 0;

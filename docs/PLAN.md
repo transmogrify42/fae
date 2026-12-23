@@ -890,6 +890,20 @@ All phases are in the first release. Each ends only when its tests pass.
 - Build: control and view-only, list of connected people, desktop password,
   OpenID Connect, SAML, Kerberos, certificate and smart card sign-in, Cedar policies,
   text clipboard, audit log.
+- Done: links for other people, with a name that the owner chooses. They can watch, or have
+  control with `--control`. A password lets people watch too, unless the owner says otherwise.
+  Everyone sees who is connected: in the browser a small list at the top edge, which is only
+  there while someone else is, and in the native window's title. The owner changes access and
+  removes people in that list or with `fae people`, while they are connected. It lasts when
+  they come back. The native window gets its own list with the panel after this phase.
+- Done: the desktop drops everything that people without control send, and logs the first try
+  of each connection. Tested with a client that ignores the rules: it couldn't type, click,
+  resize, make itself the owner, give itself control or remove someone.
+- Done: each person's keyboard layout counts when they type, and only the owner's window
+  decides the desktop's size while an owner is connected. Two different layouts at once are
+  not tested yet.
+- Limits: a removed person who knows the password can come back until it is changed. Several
+  owners' windows still change the size in turn.
 - Build: follow someone's view and draw on the shared screen; device checks;
   blocking screen capture on the client.
 - Test: a modified client tries to type while view-only, claim to be the owner,

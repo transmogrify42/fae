@@ -3,6 +3,7 @@
 import type { Press, Proof, ToPage, ToWorker } from "./between.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
 import { Layout } from "./layout.ts";
+import { People } from "./people.ts";
 
 /** What the page's address ends with: what lets someone in, and then the hash of the desktop's
  * certificate, which only the browser can check. `fae tunnel` has none. */
@@ -47,10 +48,12 @@ function tell(message: ToWorker, transfer: Transferable[] = []): void {
   worker?.postMessage(message, transfer);
 }
 
-/** Whether the desktop gets what the person does. */
-function isActive(): boolean {
-  return cover.hidden === true;
+/** Whether there is a desktop, and this event isn't for the list of people over it. */
+function isActive(event?: Event): boolean {
+  return cover.hidden === true && !(event && people.has(event.target));
 }
+
+const people = new People(tell, () => isActive() && writing.focus());
 
 function decode(text: string): Uint8Array | undefined {
   try {
@@ -82,7 +85,10 @@ let desktop = { width: 0, height: 0 };
 
 function showTitle(): void {
   document.title =
-    (isLost ? "Reconnecting - " : "") + title + (isFullColor ? "" : " (reduced color)");
+    (isLost ? "Reconnecting - " : "") +
+    title +
+    (people.canControl ? "" : " (watching)") +
+    (isFullColor ? "" : " (reduced color)");
 }
 
 /** Shows the desktop as large as the window allows, without changing its shape. */
@@ -150,6 +156,13 @@ function hear({ data }: MessageEvent<ToPage>): void {
       isFullColor = data.isFull;
       showTitle();
       break;
+    case "people":
+      people.show(data.people);
+      if (!people.canControl) {
+        held.clear();
+      }
+      showTitle();
+      break;
     case "cursor":
       showCursor(data.image, data.x, data.y);
       break;
@@ -167,6 +180,7 @@ function end(reason: string, asks = false): void {
   worker?.terminate();
   worker = undefined;
   held.clear();
+  people.show([]);
   document.title = "Fae";
   status.textContent = reason;
   form.hidden = !asks || isTunnel;
@@ -183,6 +197,9 @@ const held = new Map<string, Press>();
 
 function press(does: "key" | "button", code: number, down: boolean): void {
   const name = `${does} ${code}`;
+  if (!people.canControl) {
+    return;
+  }
   // The desktop repeats keys that are held by itself.
   if (held.has(name) === down) {
     return;
@@ -210,7 +227,7 @@ function write(): void {
   const text = writing.value;
   writing.value = "";
   writing.style.width = "";
-  if (text !== "" && isActive()) {
+  if (text !== "" && isActive() && people.canControl) {
     tell({ does: "write", text });
   }
 }
@@ -272,7 +289,7 @@ async function switchFullScreen(): Promise<void> {
 }
 
 addEventListener("keydown", (event) => {
-  if (!isActive() || isComposing(event)) {
+  if (!isActive(event) || isComposing(event)) {
     return;
   }
   event.preventDefault();
@@ -293,7 +310,7 @@ addEventListener("keydown", (event) => {
 });
 
 addEventListener("keyup", (event) => {
-  if (!isActive()) {
+  if (!isActive(event)) {
     return;
   }
   event.preventDefault();
@@ -310,7 +327,7 @@ addEventListener("keyup", (event) => {
 
 function point(event: MouseEvent): void {
   const area = canvas.getBoundingClientRect();
-  if (!isActive() || area.width === 0) {
+  if (!isActive(event) || area.width === 0 || !people.canControl) {
     return;
   }
   // The desktop keeps the pointer inside.
@@ -327,11 +344,16 @@ addEventListener(moved, (event) => point(event as PointerEvent));
 
 for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
   addEventListener(name, (event) => {
-    if (!isActive()) {
+    const code = BUTTONS[event.button];
+    if (!isActive(event)) {
+      // A button that went down over the desktop can go up anywhere.
+      if (!down && code !== undefined) {
+        press("button", code, false);
+      }
       return;
     }
     event.preventDefault();
-    const code = BUTTONS[event.button];
+    people.close();
     if (code !== undefined) {
       point(event);
       press("button", code, down);
@@ -343,7 +365,7 @@ for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
   });
 }
 addEventListener("contextmenu", (event) => {
-  if (isActive()) {
+  if (isActive(event)) {
     event.preventDefault();
   }
 });
@@ -352,7 +374,7 @@ const scrolled = { x: 0, y: 0 };
 addEventListener(
   "wheel",
   (event) => {
-    if (!isActive()) {
+    if (!isActive(event) || !people.canControl) {
       return;
     }
     event.preventDefault();

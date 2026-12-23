@@ -86,6 +86,15 @@ back after an interruption. Otherwise it stays on SSH.
 
 The desktop takes the size of the window.
 
+To share a desktop, make a link for each person. They can watch, and with `--control` also use
+the mouse and keyboard. That includes your files and everything you are signed in to:
+
+```sh
+fae link work --for Zoë             # add --browser for a link that opens in a browser
+fae people work                     # who is connected, and what they may do
+fae people work --control Zoë       # or --watch, or --remove
+```
+
 Without SSH, use the link that `fae start` prints, or make another with `fae link work`.
 A link lets one person in, once, within a day. If the connection drops, the window comes
 back by itself. If you close the window, the same link brings you back for another day, as
@@ -116,7 +125,7 @@ fae tunnel server:32      # shows a link for your browser, and works until you e
 Or give the desktop a password, and connect with that as often as you like:
 
 ```sh
-fae password work           # on the server
+fae password work --control # on the server. Without --control, the password only allows watching
 fae connect fae://server:8032
 ```
 

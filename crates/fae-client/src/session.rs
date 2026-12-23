@@ -4,7 +4,7 @@ use crate::exact::{Exact, Row};
 use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::Fingerprint;
 use fae_protocol::password::Login;
-use fae_protocol::{Cursor, Direct, Picture, ToClient, ToServer, VERSION, receive, send};
+use fae_protocol::{Cursor, Direct, Person, Picture, ToClient, ToServer, VERSION, receive, send};
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
 use std::collections::VecDeque;
@@ -29,6 +29,8 @@ pub enum Event {
     },
     Frame(Frame),
     Cursor(CursorImage),
+    /// Everyone who is connected, whenever that changes.
+    People(Vec<Person<'static>>),
     /// The desktop can only be reached over SSH, which is slower when data gets lost.
     OnlySsh,
     /// The connection is lost, and the session is trying to come back.
@@ -325,6 +327,10 @@ impl Session {
                 }
                 Ok(Some(ToClient::Cursor(cursor))) => {
                     on_event(Event::Cursor(read_cursor(&cursor)));
+                }
+                Ok(Some(ToClient::People(people))) => {
+                    let people = people.into_iter().map(Person::into_owned);
+                    on_event(Event::People(people.collect()));
                 }
                 Ok(Some(ToClient::Refused(reason))) => return End::Refused(reason.to_owned()),
                 Ok(Some(ToClient::Ended(reason))) => return End::Final(reason.to_owned()),

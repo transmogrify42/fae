@@ -81,7 +81,23 @@ export const ToServer_Which = {
 * method. The desktop types it.
 *
 */
-  TEXT: 16
+  TEXT: 16,
+  /**
+* Only the desktop's owner can do this and the next.
+*
+*/
+  SET_ACCESS: 17,
+  /**
+* Ends the connection of the person with this number.
+*
+*/
+  REMOVE: 18,
+  /**
+* Instead of hello, from the owner's own programs on the same computer. The answer is
+* `people`, also to the two above, and then the connection ends.
+*
+*/
+  ASK_FOR_PEOPLE: 19
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -102,6 +118,9 @@ export class ToServer extends $.Struct {
   static readonly CHARACTERS = ToServer_Which.CHARACTERS;
   static readonly ARE_YOU_THERE = ToServer_Which.ARE_YOU_THERE;
   static readonly TEXT = ToServer_Which.TEXT;
+  static readonly SET_ACCESS = ToServer_Which.SET_ACCESS;
+  static readonly REMOVE = ToServer_Which.REMOVE;
+  static readonly ASK_FOR_PEOPLE = ToServer_Which.ASK_FOR_PEOPLE;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -451,6 +470,56 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 16, this);
     $.utils.setText(0, value, this);
   }
+  _adoptSetAccess(value: $.Orphan<Change>): void {
+    $.utils.setUint16(0, 17, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSetAccess(): $.Orphan<Change> {
+    return $.utils.disown(this.setAccess);
+  }
+  /**
+* Only the desktop's owner can do this and the next.
+*
+*/
+  get setAccess(): Change {
+    $.utils.testWhich("setAccess", $.utils.getUint16(0, this), 17, this);
+    return $.utils.getStruct(0, Change, this);
+  }
+  _hasSetAccess(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSetAccess(): Change {
+    $.utils.setUint16(0, 17, this);
+    return $.utils.initStructAt(0, Change, this);
+  }
+  get _isSetAccess(): boolean {
+    return $.utils.getUint16(0, this) === 17;
+  }
+  set setAccess(value: Change) {
+    $.utils.setUint16(0, 17, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Ends the connection of the person with this number.
+*
+*/
+  get remove(): bigint {
+    $.utils.testWhich("remove", $.utils.getUint16(0, this), 18, this);
+    return $.utils.getUint64(8, this);
+  }
+  get _isRemove(): boolean {
+    return $.utils.getUint16(0, this) === 18;
+  }
+  set remove(value: bigint) {
+    $.utils.setUint16(0, 18, this);
+    $.utils.setUint64(8, value, this);
+  }
+  get _isAskForPeople(): boolean {
+    return $.utils.getUint16(0, this) === 19;
+  }
+  set askForPeople(_: true) {
+    $.utils.setUint16(0, 19, this);
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -483,7 +552,12 @@ export const ToClient_Which = {
 * The answer to areYouThere.
 *
 */
-  HERE: 6
+  HERE: 6,
+  /**
+* Everyone who is connected, at the start and whenever that changes.
+*
+*/
+  PEOPLE: 7
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -494,11 +568,13 @@ export class ToClient extends $.Struct {
   static readonly ENDED = ToClient_Which.ENDED;
   static readonly PASSWORD_ANSWER = ToClient_Which.PASSWORD_ANSWER;
   static readonly HERE = ToClient_Which.HERE;
+  static readonly PEOPLE = ToClient_Which.PEOPLE;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
     size: new $.ObjectSize(8, 1),
   };
+  static _People: $.ListCtor<Person>;
   _adoptWelcome(value: $.Orphan<Welcome>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -642,6 +718,35 @@ export class ToClient extends $.Struct {
   }
   set here(_: true) {
     $.utils.setUint16(0, 6, this);
+  }
+  _adoptPeople(value: $.Orphan<$.List<Person>>): void {
+    $.utils.setUint16(0, 7, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPeople(): $.Orphan<$.List<Person>> {
+    return $.utils.disown(this.people);
+  }
+  /**
+* Everyone who is connected, at the start and whenever that changes.
+*
+*/
+  get people(): $.List<Person> {
+    $.utils.testWhich("people", $.utils.getUint16(0, this), 7, this);
+    return $.utils.getList(0, ToClient._People, this);
+  }
+  _hasPeople(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPeople(length: number): $.List<Person> {
+    $.utils.setUint16(0, 7, this);
+    return $.utils.initList(0, ToClient._People, length, this);
+  }
+  get _isPeople(): boolean {
+    return $.utils.getUint16(0, this) === 7;
+  }
+  set people(value: $.List<Person>) {
+    $.utils.setUint16(0, 7, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
@@ -812,6 +917,80 @@ export class Welcome extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(2, this));
   }
   toString(): string { return "Welcome_" + super.toString(); }
+}
+export const Access = {
+  /**
+* The desktop ignores this person's mouse, keyboard and size.
+*
+*/
+  WATCHING: 0,
+  CONTROL: 1,
+  /**
+* The same, and decides about the others.
+*
+*/
+  OWNER: 2
+} as const;
+export type Access = (typeof Access)[keyof typeof Access];
+export class Person extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Person",
+    id: "a67a7b91f4d77184",
+    size: new $.ObjectSize(16, 1),
+  };
+  /**
+* A connection's own. It is never used again for another.
+*
+*/
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* From the desktop's owner, never from the person.
+*
+*/
+  get name(): string {
+    return $.utils.getText(0, this);
+  }
+  set name(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get access(): Access {
+    return $.utils.getUint16(8, this) as Access;
+  }
+  set access(value: Access) {
+    $.utils.setUint16(8, value, this);
+  }
+  get isYou(): boolean {
+    return $.utils.getBit(80, this);
+  }
+  set isYou(value: boolean) {
+    $.utils.setBit(80, value, this);
+  }
+  toString(): string { return "Person_" + super.toString(); }
+}
+export class Change extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Change",
+    id: "8eb3b2e5970caf31",
+    size: new $.ObjectSize(16, 0),
+  };
+  get person(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set person(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  get access(): Access {
+    return $.utils.getUint16(8, this) as Access;
+  }
+  set access(value: Access) {
+    $.utils.setUint16(8, value, this);
+  }
+  toString(): string { return "Change_" + super.toString(); }
 }
 export class Key extends $.Struct {
   static readonly _capnp = {
@@ -1255,4 +1434,5 @@ export class Cursor extends $.Struct {
   toString(): string { return "Cursor_" + super.toString(); }
 }
 ToServer._Characters = $.CompositeList(Character);
+ToClient._People = $.CompositeList(Person);
 Picture._Strips = $.CompositeList(Strip);

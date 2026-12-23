@@ -43,9 +43,12 @@ mod web_transport;
 
 pub use certificates::Files;
 pub use fae_protocol::names::{Name, Which};
+pub use fae_protocol::{Access, Person};
+pub use keys::Grant;
 pub use nvidia_apps::{CHECK, check_windows};
 pub use serve::serve;
 
+use fae_protocol::ToServer;
 use fae_protocol::link::{Fingerprint, Link, Place};
 use keys::Keys;
 use records::Record;
@@ -231,21 +234,53 @@ pub fn connect(which: Option<&Which>) -> Result<UnixStream, String> {
 
 /// Makes a link to a desktop that lets one person in, once. Uses the only desktop if
 /// `which` is not given.
-pub fn link(which: Option<&Which>) -> Result<Link, String> {
+pub fn link(which: Option<&Which>, grant: &Grant) -> Result<Link, String> {
     let (network, keys) = find_door(which)?;
     Ok(Link {
         place: network.place(),
-        secret: keys.new_link()?,
+        secret: keys.new_link(grant)?,
         fingerprint: network.fingerprint,
     })
 }
 
 /// Changes the password of a desktop, or of the only one if `which` is not given. None
-/// removes it. Returns where to connect with it.
-pub fn set_password(which: Option<&Which>, password: Option<&str>) -> Result<Place, String> {
+/// removes it. Returns where to connect with it. Whoever does gets this access.
+pub fn set_password(
+    which: Option<&Which>,
+    password: Option<&str>,
+    access: Access,
+) -> Result<Place, String> {
     let (network, keys) = find_door(which)?;
-    keys.set_password(password)?;
+    keys.set_password(password, access)?;
     Ok(network.place())
+}
+
+/// Lists who is connected to a desktop, or to the only one if `which` is not given.
+pub fn people(which: Option<&Which>) -> Result<Vec<Person<'static>>, String> {
+    ask(which, ToServer::AskForPeople)
+}
+
+/// Changes what someone may do in a desktop. Returns who is connected then.
+pub fn set_access(
+    which: Option<&Which>,
+    person: u64,
+    access: Access,
+) -> Result<Vec<Person<'static>>, String> {
+    ask(which, ToServer::SetAccess { person, access })
+}
+
+/// Ends someone's connection to a desktop. Returns who is connected then.
+pub fn remove(which: Option<&Which>, person: u64) -> Result<Vec<Person<'static>>, String> {
+    ask(which, ToServer::Remove(person))
+}
+
+fn ask(which: Option<&Which>, message: ToServer) -> Result<Vec<Person<'static>>, String> {
+    let record = Record::new(find(which)?.display)?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|reason| format!("Can't ask the desktop: {reason}"))?
+        .block_on(connections::ask(&record, message))
 }
 
 /// How to reach a desktop over the network, and what lets people in.

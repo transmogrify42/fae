@@ -6,7 +6,7 @@ use crate::layout::{Known, Layout};
 use crate::picture::Painter;
 use crate::session::{self, CursorImage, Event, Remote, Route};
 use crate::shortcuts::Shortcuts;
-use fae_protocol::{STILL_DOWN, ToServer};
+use fae_protocol::{Access, Person, STILL_DOWN, ToServer};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -38,6 +38,8 @@ pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), 
         sent_layout: None,
         shown: None,
         title: String::new(),
+        others: String::new(),
+        can_control: true,
         composing: String::new(),
         fit_at: None,
         desktop: (0, 0),
@@ -66,6 +68,10 @@ struct App {
     /// The window opens once there is a desktop to show.
     shown: Option<Shown>,
     title: String,
+    /// Who else is connected, for the title.
+    others: String,
+    /// Otherwise this person can only watch. The desktop makes sure of it.
+    can_control: bool,
     /// What someone is writing with an input method, until it is done.
     composing: String,
     only_ssh: bool,
@@ -147,6 +153,10 @@ impl App {
         let mut title = self.title.clone();
         if !self.composing.is_empty() {
             title = format!("{} - {title}", self.composing);
+        }
+        title.push_str(&self.others);
+        if !self.can_control {
+            title.push_str(" (watching)");
         }
         if self.only_ssh {
             title.push_str(" (over SSH)");
@@ -255,7 +265,7 @@ impl App {
     fn press(&mut self, what: Held, down: bool) {
         // The desktop repeats keys that are held by itself.
         let changed = if down {
-            self.held.insert(what)
+            self.can_control && self.held.insert(what)
         } else {
             self.held.remove(&what)
         };
@@ -275,7 +285,9 @@ impl App {
         let composing = match event {
             Ime::Preedit(text, _) => text,
             Ime::Commit(text) => {
-                self.remote.send(ToServer::Text(&text));
+                if self.can_control {
+                    self.remote.send(ToServer::Text(&text));
+                }
                 String::new()
             }
             Ime::Enabled | Ime::Disabled => String::new(),
@@ -301,7 +313,9 @@ impl App {
 
     fn point(&self, position: PhysicalPosition<f64>) {
         let area = self.shown.as_ref().and_then(|shown| shown.painter.area());
-        let Some(area) = area else { return };
+        let Some(area) = area.filter(|_| self.can_control) else {
+            return;
+        };
         let (x, y) = (
             (position.x - f64::from(area.x)) / f64::from(area.width),
             (position.y - f64::from(area.y)) / f64::from(area.height),
@@ -314,6 +328,9 @@ impl App {
     }
 
     fn scroll(&mut self, delta: MouseScrollDelta) {
+        if !self.can_control {
+            return;
+        }
         let (x, y) = match delta {
             MouseScrollDelta::LineDelta(x, y) => (f64::from(x) * 120.0, f64::from(y) * 120.0),
             // A step of a wheel is about 15 pixels.
@@ -332,6 +349,23 @@ impl App {
                 y: y as i32,
             });
         }
+    }
+
+    fn set_people(&mut self, people: &[Person]) {
+        let you = people.iter().find(|person| person.is_you);
+        self.can_control = you.is_none_or(|you| you.access > Access::Watching);
+        if !self.can_control {
+            self.held.clear();
+        }
+        let others = people.iter().filter(|person| !person.is_you);
+        let others: Vec<&str> = others.map(|person| &*person.name).collect();
+        self.others = match others[..] {
+            [] => String::new(),
+            [one] => format!(" (with {one})"),
+            [one, two] => format!(" (with {one} and {two})"),
+            _ => format!(" (with {} others)", others.len()),
+        };
+        self.show_title();
     }
 
     fn set_cursor(&self, events: &ActiveEventLoop, cursor: CursorImage) {
@@ -412,6 +446,7 @@ impl ApplicationHandler<Event> for App {
                 }
             }
             Event::Cursor(cursor) => self.set_cursor(events, cursor),
+            Event::People(people) => self.set_people(&people),
             Event::Ended(reason) => self.finish(events, Err(reason)),
         }
     }

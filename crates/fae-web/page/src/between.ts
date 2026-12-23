@@ -11,7 +11,18 @@ export type Input =
   | { does: "learn"; characters: Character[] }
   | { does: "write"; text: string }
   | { does: "point" | "scroll"; x: number; y: number }
-  | { does: "resize"; width: number; height: number };
+  | { does: "resize"; width: number; height: number }
+  /** Only the owner can do these. */
+  | { does: "allow"; person: bigint; control: boolean }
+  | { does: "remove"; person: bigint };
+
+/** Someone who is connected. */
+export type Person = {
+  number: bigint;
+  name: string;
+  access: "watching" | "control" | "owner";
+  isYou: boolean;
+};
 
 export type Proof = Uint8Array | string;
 
@@ -31,6 +42,7 @@ export type ToPage =
   | { tells: "connected"; title: string; token: Uint8Array }
   | { tells: "size"; width: number; height: number }
   | { tells: "color"; isFull: boolean }
+  | { tells: "people"; people: Person[] }
   /** None hides it. */
   | { tells: "cursor"; image: Blob | undefined; x: number; y: number }
   /** It connects again by itself. */

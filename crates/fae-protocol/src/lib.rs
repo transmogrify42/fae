@@ -17,6 +17,7 @@ use crate::link::Fingerprint;
 use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
 use capnp::{Error, Word};
 use messages_capnp::{to_client, to_server};
+use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::io;
 use std::time::Duration;
@@ -88,6 +89,65 @@ pub enum ToServer<'a> {
     AreYouThere,
     /// What someone has written without a key for each character.
     Text(&'a str),
+    /// From the owner: what the person with this number may do from now on.
+    SetAccess {
+        person: u64,
+        access: Access,
+    },
+    /// From the owner: ends the connection of the person with this number.
+    Remove(u64),
+    /// Instead of hello, from the owner's own programs on the same computer.
+    AskForPeople,
+}
+
+/// What someone may do in a desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Access {
+    Watching,
+    Control,
+    /// Has control, and decides about the others.
+    Owner,
+}
+
+impl From<Result<messages_capnp::Access, capnp::NotInSchema>> for Access {
+    fn from(access: Result<messages_capnp::Access, capnp::NotInSchema>) -> Self {
+        match access {
+            Ok(messages_capnp::Access::Owner) => Self::Owner,
+            Ok(messages_capnp::Access::Control) => Self::Control,
+            // Something new must not allow more than this version knows of.
+            Ok(messages_capnp::Access::Watching) | Err(_) => Self::Watching,
+        }
+    }
+}
+
+impl From<Access> for messages_capnp::Access {
+    fn from(access: Access) -> Self {
+        match access {
+            Access::Watching => Self::Watching,
+            Access::Control => Self::Control,
+            Access::Owner => Self::Owner,
+        }
+    }
+}
+
+/// Someone who is connected to a desktop.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Person<'a> {
+    pub number: u64,
+    pub name: Cow<'a, str>,
+    pub access: Access,
+    pub is_you: bool,
+}
+
+impl Person<'_> {
+    pub fn into_owned(self) -> Person<'static> {
+        Person {
+            number: self.number,
+            name: self.name.into_owned().into(),
+            access: self.access,
+            is_you: self.is_you,
+        }
+    }
 }
 
 /// The schema says what these mean.
@@ -125,6 +185,8 @@ pub enum ToClient<'a> {
     PasswordAnswer(&'a [u8]),
     /// The answer to `ToServer::AreYouThere`.
     Here,
+    /// Everyone who is connected.
+    People(Vec<Person<'a>>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -279,6 +341,15 @@ impl Received {
                 });
                 ToServer::Characters(characters.collect())
             }
+            Which::SetAccess(change) => {
+                let change = change?;
+                ToServer::SetAccess {
+                    person: change.get_person(),
+                    access: change.get_access().into(),
+                }
+            }
+            Which::Remove(person) => ToServer::Remove(person),
+            Which::AskForPeople(()) => ToServer::AskForPeople,
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -357,6 +428,17 @@ impl Received {
             }
             Which::Ended(reason) => ToClient::Ended(reason?.to_str()?),
             Which::Here(()) => ToClient::Here,
+            Which::People(people) => {
+                let people = people?.iter().map(|person| {
+                    Ok(Person {
+                        number: person.get_number(),
+                        name: person.get_name()?.to_str()?.into(),
+                        access: person.get_access().into(),
+                        is_you: person.get_is_you(),
+                    })
+                });
+                ToClient::People(people.collect::<Result<_, Error>>()?)
+            }
             Which::PasswordAnswer(answer) => ToClient::PasswordAnswer(answer?),
         }))
     }
@@ -444,6 +526,13 @@ impl ToServer<'_> {
                     item.set_character(character.character);
                 }
             }
+            Self::SetAccess { person, access } => {
+                let mut change = message.init_set_access();
+                change.set_person(person);
+                change.set_access(access.into());
+            }
+            Self::Remove(person) => message.set_remove(person),
+            Self::AskForPeople => message.set_ask_for_people(()),
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -469,6 +558,8 @@ impl ToClient<'_> {
             }
             Self::Cursor(cursor) => cursor.pixels.len(),
             Self::PasswordAnswer(answer) => answer.len(),
+            // Each has numbers and a pointer too.
+            Self::People(people) => people.iter().map(|person| person.name.len() + 48).sum(),
         });
         let mut message = builder.init_root::<to_client::Builder>();
         match *self {
@@ -520,6 +611,16 @@ impl ToClient<'_> {
             }
             Self::Ended(reason) => message.set_ended(reason),
             Self::Here => message.set_here(()),
+            Self::People(ref people) => {
+                let mut list = message.init_people(people.len() as u32);
+                for (index, person) in (0..).zip(people) {
+                    let mut to = list.reborrow().get(index);
+                    to.set_number(person.number);
+                    to.set_name(&*person.name);
+                    to.set_access(person.access.into());
+                    to.set_is_you(person.is_you);
+                }
+            }
             Self::PasswordAnswer(answer) => message.set_password_answer(answer),
         }
         finish(&builder)
@@ -568,6 +669,12 @@ mod tests {
             ToServer::Limit(5000),
             ToServer::AreYouThere,
             ToServer::Text("\u{65e5}\u{672c}"),
+            ToServer::SetAccess {
+                person: 5,
+                access: Access::Control,
+            },
+            ToServer::Remove(u64::MAX),
+            ToServer::AskForPeople,
             ToServer::Characters(vec![
                 Character {
                     code: 39,
@@ -629,6 +736,15 @@ mod tests {
             }),
             ToClient::Ended("it was stopped"),
             ToClient::Here,
+            ToClient::People(vec![
+                Person {
+                    number: 7,
+                    name: "Zoë".into(),
+                    access: Access::Owner,
+                    is_you: true,
+                };
+                100
+            ]),
         ];
         for message in messages {
             let received = read(&message.to_bytes()).await.unwrap().unwrap();
