@@ -471,6 +471,11 @@ impl Decoders {
             self.coarse = picture.coarse.into();
             self.colors = None;
         }
+        // Otherwise the exact pixels wouldn't fit.
+        let size = (picture.width.into(), picture.height.into());
+        if (self.average.as_ref()).is_some_and(|average| average.size != size) {
+            return Err(());
+        }
         Ok(self.average.as_ref().map(|average| {
             let details = self.details.as_ref();
             let details = details.filter(|details| details.size == average.size);
@@ -600,5 +605,38 @@ mod tests {
             pixels: &[100, 50, 0, 100, 0, 0, 0, 0, 9, 8, 7, 255],
         });
         assert_eq!(cursor.pixels, [255, 127, 0, 100, 0, 0, 0, 0, 9, 8, 7, 255]);
+    }
+
+    #[test]
+    fn a_video_of_another_size_is_damaged() {
+        let settings = fae_x264::Settings {
+            width: 64,
+            height: 64,
+            full_color: false,
+            frames_per_second: 60,
+            threads: 1,
+            quality: 23,
+        };
+        let mut encoder = fae_x264::Encoder::new(settings).unwrap();
+        let (light, color) = ([90; 64 * 64], [128; 32 * 32]);
+        let picture = fae_x264::Picture {
+            planes: [&light, &color, &color],
+            strides: [64, 32, 32],
+        };
+        let data = encoder.show(picture, true, 10_000).unwrap().data;
+        for (height, is_right) in [(64, true), (128, false)] {
+            let result = Decoders::new().unwrap().decode(&Picture {
+                number: 0,
+                whole: true,
+                width: 64,
+                height,
+                data,
+                color: &[],
+                coarse: &[],
+                strips: Vec::new(),
+                exact: &[],
+            });
+            assert_eq!(matches!(result, Ok(Some(_))), is_right);
+        }
     }
 }
