@@ -172,9 +172,10 @@ Design:
 - Use the provider's own login page, including its multi-factor login. Fae
   never sees the user's SSO password.
 - The desktop client signs in through the system browser.
-- SSO only proves who someone is. They must already have an account on the machine,
-  local or from a directory such as Active Directory or LDAP. Fae uses that account
-  as it is, and refuses the sign-in if there isn't one. It never creates accounts.
+- SSO only proves who someone is. To have a desktop of their own, they must already
+  have an account on the machine, local or from a directory such as Active Directory
+  or LDAP. Fae uses that account as it is and never creates one.
+- Someone who only joins another person's desktop needs no account on the machine.
 - Map each SSO identity to that account, with groups deciding who can
   log in, who can administer and who can join shared sessions.
 - Use well-reviewed libraries for authentication. Don't write our own crypto
