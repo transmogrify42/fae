@@ -167,7 +167,7 @@ Design:
 
 ## Single sign-on
 - Support OpenID Connect first, so Fae works with providers such as Keycloak,
-  Okta, Microsoft Entra ID and Google. SAML, and Kerberos or Active Directory,
+  Zitadel, Okta, Microsoft Entra ID and Google. No provider is built in or required. SAML, and Kerberos or Active Directory,
   are supported too.
 - Use the provider's own login page, including its multi-factor login. Fae
   never sees the user's SSO password.
@@ -177,7 +177,29 @@ Design:
 - Use well-reviewed libraries for authentication. Don't write our own crypto
   or token validation.
 
-Proposed acceptance test: a user signs in through a test identity provider,
+## Certificates and smart cards
+- Every connection is encrypted with TLS 1.3, including on the local network. There
+  is no option to turn it off.
+- Administrators can use a server certificate from their own certificate authority.
+- People can sign in with a personal certificate, from a file, the computer's
+  certificate store or a smart card. The server trusts only the authorities the
+  administrator chose, and refuses expired and revoked certificates.
+- A certificate maps to a local account by the same rules as an SSO identity, and
+  policies can require one.
+- This is separate from smart card redirection, which lets apps inside the desktop
+  use the card.
+
+## Linux sessions and screen locking
+- Fae opens each session through PAM and systemd-logind, so it gets its own runtime
+  folder, user services and clean shutdown. Fae doesn't need GDM, which can keep
+  running for a physical monitor. Start with one Fae session per user.
+- Each session has its own X access key, so other local users can't connect to it.
+- Fae locks at the connection, the same way for every desktop: disconnecting,
+  locking or being idle too long means signing in to Fae again, by the same method.
+- The desktop's own lock screen is off in Fae sessions. GNOME's depends on GDM, and
+  any of them could ask SSO users for a password they don't have.
+
+Proposed acceptance test for sign-in: a user signs in through a test identity provider,
 such as Keycloak, from both clients and lands in their own desktop, running as
 the right OS user, without typing a second password. Removing their access at
 the provider stops new logins.
@@ -396,9 +418,10 @@ SSH tunnel:
   path and avoids relying on DRI3 in a virtual X server, which KasmVNC's
   documentation says NVIDIA's closed driver lacks. This is unproven until
   Phase 2 passes on all three vendors. The fallback is headless Xorg.
-- GNOME and KDE on Wayland are compositors themselves, so they need a separate
-  backend that captures through PipeWire and sends input through their own
-  interfaces.
+- Wayland desktops should run the same way: as one full-screen window inside our
+  compositor, with no code for any particular desktop. Sway does this today. KDE and
+  GNOME are unproven. Only a desktop that can't do it gets a separate backend, using
+  PipeWire for capture.
 - Windows: virtual display driver plus Desktop Duplication.
 - macOS: ScreenCaptureKit plus VideoToolbox.
 - Desktop client: Rust, for Windows, macOS and Linux, with hardware decoding.
@@ -543,14 +566,17 @@ All phases are in the first release. Each ends only when its tests pass.
 ### Phase 6: Sharing, sign-in and policies
 
 - Build: control and view-only, list of connected people, desktop password,
-  OpenID Connect, SAML, Kerberos, Cedar policies, text clipboard, audit log.
+  OpenID Connect, SAML, Kerberos, certificate and smart card sign-in, Cedar policies,
+  text clipboard, audit log.
 - Build: follow someone's view and draw on the shared screen; device checks;
   blocking screen capture on the client.
 - Test: a modified client tries to type while view-only, claim to be the owner,
   skip the password and copy blocked data. All fail and are logged.
 - Test: four people in one desktop, one on the poor link. The others see no
   slowdown.
-- Test: Keycloak, Entra ID, Okta, Google and Active Directory sign-ins land in
+- Test: a valid certificate signs in from a file and a smart card. Expired, revoked
+  and unknown ones are refused.
+- Test: Keycloak, Zitadel, Entra ID, Okta, Google and Active Directory sign-ins land in
   the right OS account. Removed users can't return.
 - Test: every policy action in both directions, live policy changes, invalid
   policies and rules that error (which must deny).
