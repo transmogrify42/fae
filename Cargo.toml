@@ -13,6 +13,7 @@ repository = "https://github.com/transmogrify42/fae"
 fae-client = { path = "crates/fae-client" }
 fae-protocol = { path = "crates/fae-protocol" }
 fae-nvenc = { path = "crates/fae-nvenc" }
+fae-web = { path = "crates/fae-web" }
 fae-x264 = { path = "crates/fae-x264" }
 fae-vaapi = { path = "crates/fae-vaapi" }
 fae-server = { path = "crates/fae-server", version = "0.0.0" }
@@ -35,7 +36,6 @@ smithay = { version = "0.7", default-features = false, features = [
     "wayland_frontend",
 ] }
 tokio = "1"
-httparse = "1.10"
 tokio-rustls = { version = "0.26", default-features = false }
 tokio-util = { version = "0.7", features = ["rt"] }
 wayland-scanner = "0.31"

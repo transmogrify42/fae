@@ -3,8 +3,8 @@
 import type { Press, ToPage, ToWorker } from "./between.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
 
-/** What the page's address ends with: what lets someone in, once, and then the hash of the
- * desktop's certificate, which only the browser can check. */
+/** What the page's address ends with: what lets someone in, and then the hash of the desktop's
+ * certificate, which only the browser can check. `fae tunnel` has none. */
 const SECRET = 16;
 const PROOF = SECRET + 32;
 
@@ -44,7 +44,7 @@ function encode(bytes: Uint8Array): string {
 /** What may let this page in. The link goes first, so that nobody else can use it later. */
 function secrets(): Uint8Array[] {
   const proof = decode(location.hash.slice(1));
-  const link = proof?.length === PROOF ? proof.subarray(0, SECRET) : undefined;
+  const link = proof && [SECRET, PROOF].includes(proof.length) ? proof.subarray(0, SECRET) : undefined;
   const token = decode(localStorage.getItem(TOKEN) ?? "");
   return [link, token].filter((secret) => secret !== undefined && secret.length > 0) as Uint8Array[];
 }
@@ -272,8 +272,12 @@ function start(): void {
   } else {
     status.textContent = "Connecting…";
     const surface = canvas.transferControlToOffscreen();
-    const address = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/`;
-    tell({ does: "start", canvas: surface, address, secrets: proofs }, [surface]);
+    // Without encryption this is `fae tunnel`. When that has ended, someone else on this
+    // computer could take its port and pretend to be the desktop.
+    const isTunnel = location.protocol === "http:";
+    const address = `${isTunnel ? "ws" : "wss"}://${location.host}/`;
+    const comesBack = !isTunnel;
+    tell({ does: "start", canvas: surface, address, secrets: proofs, comesBack }, [surface]);
   }
 }
 

@@ -5,7 +5,7 @@ use super::network::{self, Certificate, Port};
 use super::records::Record;
 use super::strangers::{Origin, Place, Places};
 use super::viewers::Viewers;
-use super::{Desktop, compositor::Input, web};
+use super::{Desktop, compositor::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{Direct, STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, send};
@@ -272,7 +272,7 @@ async fn serve_https(stream: TcpStream, tls: TlsAcceptor, shared: Shared, place:
         // Otherwise the end of a message can wait for the client to confirm its start.
         stream.set_nodelay(true).ok()?;
         let stream = tls.accept(stream).await.ok()?;
-        web::answer(stream).await.ok()?
+        fae_web::answer(stream).await.ok()?
     };
     let Ok(Some(socket)) = timeout(PATIENCE, connect).await else {
         return;

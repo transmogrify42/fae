@@ -13,6 +13,6 @@ await build({
   target: "es2024",
   loader: { ".html": "copy" },
   banner: { js: `/* Part of this is capnp-es:\n\n${license}*/` },
-  outdir: "../crates/fae-server/src/desktop/web",
+  outdir: "../built",
   logLevel: "info",
 });

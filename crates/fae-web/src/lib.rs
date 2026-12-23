@@ -1,6 +1,8 @@
 //! Answers browsers: with the page that shows the desktop, or with the WebSocket that this
-//! page and other clients ask for. The page's source is in `web/`.
+//! page and other clients ask for. The page's source is in `page/`, and `built/` has what
+//! becomes of it.
 
+use fae_protocol::link::{self, Secret};
 use fae_protocol::web::WebSocket;
 use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -19,12 +21,18 @@ const RULES: &str = "default-src 'none'; script-src 'self'; worker-src 'self'; \
 /// The kind of a file and what is in it.
 fn file(path: &str) -> Option<(&'static str, &'static [u8])> {
     Some(match path {
-        "/" => ("text/html", include_bytes!("web/index.html")),
-        "/page.css" => ("text/css", include_bytes!("web/page.css")),
-        "/page.js" => ("text/javascript", include_bytes!("web/page.js")),
-        "/worker.js" => ("text/javascript", include_bytes!("web/worker.js")),
+        "/" => ("text/html", include_bytes!("../built/index.html")),
+        "/page.css" => ("text/css", include_bytes!("../built/page.css")),
+        "/page.js" => ("text/javascript", include_bytes!("../built/page.js")),
+        "/worker.js" => ("text/javascript", include_bytes!("../built/worker.js")),
         _ => return None,
     })
+}
+
+/// Where a browser finds the page over HTTP, on this computer only. Browsers allow what the page
+/// needs there without a certificate.
+pub fn address(place: &str, secret: &Secret) -> String {
+    format!("http://{place}/#{}", link::encode(secret))
 }
 
 /// None if this was a request for a file, which has its answer then.

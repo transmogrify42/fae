@@ -51,6 +51,11 @@ impl FromStr for Place {
     }
 }
 
+/// Writes something as links do.
+pub fn encode(proof: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(proof)
+}
+
 /// A link such as `fae://server:8032/#...`. The part after `#` holds the secret and the
 /// fingerprint, so whoever has the link gets in, and only connects to the right desktop.
 #[derive(Clone, PartialEq)]
@@ -63,7 +68,7 @@ pub struct Link {
 impl Display for Link {
     fn fmt(&self, text: &mut Formatter) -> fmt::Result {
         let proof = [&self.secret[..], &self.fingerprint].concat();
-        write!(text, "{}/#{}", self.place, URL_SAFE_NO_PAD.encode(proof))
+        write!(text, "{}/#{}", self.place, encode(&proof))
     }
 }
 

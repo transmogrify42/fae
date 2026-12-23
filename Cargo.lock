@@ -1275,6 +1275,7 @@ version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
  "fae-protocol",
+ "fae-web",
  "fae-x264",
  "keyring",
  "openh264",
@@ -1326,8 +1327,8 @@ dependencies = [
  "fae-nvenc",
  "fae-protocol",
  "fae-vaapi",
+ "fae-web",
  "fae-x264",
- "httparse",
  "libloading 0.9.1",
  "objc2-metal 0.3.2",
  "png",
@@ -1352,6 +1353,15 @@ version = "0.0.0"
 dependencies = [
  "cc",
  "libloading 0.9.1",
+]
+
+[[package]]
+name = "fae-web"
+version = "0.0.0"
+dependencies = [
+ "fae-protocol",
+ "httparse",
+ "tokio",
 ]
 
 [[package]]

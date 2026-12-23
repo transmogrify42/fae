@@ -1,6 +1,7 @@
 //! Keeps `src/messages_capnp.rs` in step with the schema. After changing the schema, run
 //! `UPDATE=1 cargo test -p fae-protocol --test generated`, which needs `capnp`.
-//! `npm run schema && npm run build` in `web` does the same for the browser client.
+//! `npm run schema && npm run build` in `crates/fae-web/page` does the same
+//! for the browser client.
 
 use std::path::Path;
 use std::process::Command;

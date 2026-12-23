@@ -36,7 +36,6 @@ mod shader;
 mod strangers;
 mod timing;
 mod viewers;
-mod web;
 
 pub use fae_protocol::names::{Name, Which};
 pub use serve::serve;

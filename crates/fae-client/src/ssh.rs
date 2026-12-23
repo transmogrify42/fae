@@ -34,21 +34,26 @@ struct Better {
 
 impl Ssh {
     pub fn new(computer: &str, desktop: Option<&Which>) -> Self {
-        let mut command = Command::new("ssh");
-        // `Which` allows nothing that a shell would treat specially.
-        command
-            .args(["-T", "--", computer, "fae", "relay"])
-            .args(desktop.map(ToString::to_string))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped());
         Self {
             computer: computer.into(),
-            command,
+            command: relay(computer, desktop),
             trying: None,
             direct: None,
             ready: None,
         }
     }
+}
+
+/// Connects to a desktop on another computer through its input and output.
+pub fn relay(computer: &str, desktop: Option<&Which>) -> Command {
+    let mut command = Command::new("ssh");
+    // `Which` allows nothing that a shell would treat specially.
+    command
+        .args(["-T", "--", computer, "fae", "relay"])
+        .args(desktop.map(ToString::to_string))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    command
 }
 
 /// `ssh` ends by itself when its input is closed.

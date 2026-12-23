@@ -12,6 +12,8 @@ const VERSION = 1;
 /** How long to wait between two attempts to come back. */
 const PAUSE = 1000;
 
+type Start = Extract<ToWorker, { does: "start" }>;
+
 /** Why a connection ended. */
 type End =
   | { why: "lost" }
@@ -27,7 +29,7 @@ function tell(message: ToPage): void {
 
 self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
   if (data.does === "start") {
-    run(data.canvas, data.address, data.secrets).then(
+    run(data).then(
       (reason) => tell({ tells: "ended", reason }),
       (reason: Error) => tell({ tells: "ended", reason: reason.message }),
     );
@@ -61,21 +63,20 @@ function write(input: Input, message: ToServer): void {
 }
 
 /** Returns why it ended. */
-async function run(
-  canvas: OffscreenCanvas,
-  address: string,
-  secrets: Uint8Array[],
-): Promise<string> {
+async function run({ canvas, address, secrets, comesBack }: Start): Promise<string> {
   const painter = new Painter(canvas);
-  let canComeBack = false;
+  let wasConnected = false;
   while (true) {
     const end = await connect(address, secrets[0]!, painter, (token) => {
       secrets = [token];
-      canComeBack = true;
+      wasConnected = true;
     });
     if (end.why === "lost") {
-      if (!canComeBack) {
+      if (!wasConnected) {
         return "Can't reach the desktop. It has probably ended.";
+      }
+      if (!comesBack) {
+        return "The connection has ended. Load this page again to connect again.";
       }
       tell({ tells: "lost" });
       await new Promise((resolve) => setTimeout(resolve, PAUSE));

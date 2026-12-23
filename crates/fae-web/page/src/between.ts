@@ -9,7 +9,14 @@ export type Input =
   | { does: "resize"; width: number; height: number };
 
 export type ToWorker =
-  | { does: "start"; canvas: OffscreenCanvas; address: string; secrets: Uint8Array[] }
+  | {
+      does: "start";
+      canvas: OffscreenCanvas;
+      address: string;
+      secrets: Uint8Array[];
+      /** Whether to connect again by itself. */
+      comesBack: boolean;
+    }
   | Input;
 
 export type ToPage =

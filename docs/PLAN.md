@@ -809,7 +809,11 @@ All phases are in the first release. Each ends only when its tests pass.
   software WebGL has finished it, which takes 18 ms for each picture. That also limits
   scrolling to 30 fps. Without drawing it receives and decodes 56 fps. Still pictures are
   exact, and moving ones as good as in the native client.
-- Left: the certificate warning, `fae tunnel`, WebTransport, passwords, the keyboard's
+- Built: `fae tunnel server:32` shows a link to this computer, without a certificate warning.
+  Others here can reach that port but need the link's secret. The page doesn't connect again by
+  itself there: once the tunnel has ended, someone else could take its port and pretend to be
+  the desktop.
+- Left: the certificate warning without SSH, WebTransport, passwords, the keyboard's
   layout, noticing a silent connection, a client without WebGL, and trying a real GPU and
   the other browsers.
 - Done when: all four browsers pass, or you accept a documented browser limit.

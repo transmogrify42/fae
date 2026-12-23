@@ -47,6 +47,12 @@ enum Command {
         #[arg(long, value_name = "MBIT/S", value_parser = clap::value_parser!(u32).range(1..=1000))]
         limit: Option<u32>,
     },
+    /// Show a desktop on another computer in your browser, through SSH
+    Tunnel {
+        /// What you would give to ssh, and then the desktop's name or number, such as
+        /// server:work or server:32
+        desktop: Address,
+    },
     #[cfg(target_os = "linux")]
     #[command(flatten)]
     Desktops(desktops::Command),
@@ -78,6 +84,7 @@ fn main() -> ExitCode {
             );
             finish(shown.map(|()| String::new()))
         }
+        Command::Tunnel { desktop } => finish(tunnel(&desktop).map(|()| String::new())),
         #[cfg(target_os = "linux")]
         Command::Desktops(command) => finish(command.run()),
     }
@@ -117,6 +124,17 @@ fn connect(address: Option<Address>, options: Options) -> Result<(), String> {
             Err("Desktops run on Linux. Say on which computer, such as server:32".into())
         }
     }
+}
+
+fn tunnel(address: &Address) -> Result<(), String> {
+    let Address::OverSsh { computer, desktop } = address else {
+        return Err("Say on which computer, such as server:32".into());
+    };
+    fae_client::tunnel::run(computer, desktop.as_ref(), |address| {
+        print(&format!(
+            "Open this in your browser:\n\n  {address}\n\nIt works until you end this with Ctrl+C\n"
+        ));
+    })
 }
 
 /// Asks in the terminal without showing what is typed. Scripts can pass it through standard

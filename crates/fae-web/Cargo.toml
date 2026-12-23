@@ -1,0 +1,15 @@
+[package]
+name = "fae-web"
+description = "Browser client for the Fae virtual desktop system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+fae-protocol.workspace = true
+httparse = "1.10"
+tokio = { workspace = true, features = ["io-util"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

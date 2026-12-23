@@ -5,7 +5,7 @@
   "type": "module",
   "license": "GPL-3.0-or-later",
   "scripts": {
-    "schema": "cd src && capnp compile -o- --src-prefix=../../crates/fae-protocol/schema ../../crates/fae-protocol/schema/messages.capnp | capnpc-ts",
+    "schema": "cd src && capnp compile -o- --src-prefix=../../../fae-protocol/schema ../../../fae-protocol/schema/messages.capnp | capnpc-ts",
     "test": "node --test test/*.test.ts",
     "build": "tsc && node build.mjs"
   },

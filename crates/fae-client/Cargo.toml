@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 fae-protocol.workspace = true
+fae-web.workspace = true
 keyring = "4.2"
 openh264 = "0.9"
 pollster = "0.4"

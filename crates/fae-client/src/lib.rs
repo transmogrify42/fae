@@ -11,6 +11,7 @@ mod picture;
 pub mod session;
 mod shortcuts;
 pub mod ssh;
+pub mod tunnel;
 mod window;
 
 use fae_protocol::link::{Link, Place};
