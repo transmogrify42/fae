@@ -711,6 +711,9 @@ All phases are in the first release. Each ends only when its tests pass.
   GNOME may ask the person once whether to allow it, which is not tested.
 - Done: the same on Windows, also for Alt+F4. Tested only in Wine, which has no Windows key
   shortcuts of its own. Windows always keeps Ctrl+Alt+Delete, and may keep Win+L.
+- Tested: the Windows client in Wine, built on Linux: connecting with a link, typing, colors,
+  full screen and resizing. It needs the C++ libraries of MinGW next to it, which a release
+  has to include. Not tested on Windows itself.
 - Build: the same on macOS, once there is a Mac to try it on. It needs the person's
   permission there.
 - Tested: the desktop keeps running when the disk is full.
