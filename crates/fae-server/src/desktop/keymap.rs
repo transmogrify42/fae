@@ -134,9 +134,10 @@ fn symbol(character: u32) -> Option<Keysym> {
         0x327 => names::KEY_dead_cedilla,
         0x328 => names::KEY_dead_ogonek,
         _ => {
-            let symbol = xkb::utf32_to_keysym(character);
-            let is_visible = char::from_u32(character).is_some_and(|c| !c.is_control());
-            return (is_visible && symbol != Keysym::NoSymbol).then_some(symbol);
+            let character = char::from_u32(character).filter(|c| !c.is_control())?;
+            // XKB's library has this too, but not in RHEL 8.
+            let symbol = Keysym::from_char(character);
+            return (symbol != Keysym::NoSymbol).then_some(symbol);
         }
     };
     Some(dead.into())
