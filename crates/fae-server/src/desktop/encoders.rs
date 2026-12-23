@@ -4,7 +4,7 @@ use super::Size;
 use super::converting::Converted;
 use super::details::Details;
 use super::exact::Exact;
-use fae_nvenc::Memory;
+use super::nvidia::OnNvidia;
 use fae_protocol::Strip;
 use fae_x264::{Picture, Settings};
 use std::ops::Range;
@@ -14,8 +14,7 @@ use std::time::Instant;
 pub enum Pixels {
     /// Rows from the top. Each pixel is blue, green, red and an unused byte.
     InMemory(Vec<u8>),
-    /// As `fae_nvenc::Encoder::memory` describes it.
-    OnNvidia(Memory),
+    OnNvidia(OnNvidia),
 }
 
 /// A frame, as `fae_protocol::Picture` has it.
@@ -36,51 +35,44 @@ impl Video<'_> {
     }
 }
 
-/// Encodes H.264. The first frame has to be a whole one.
-pub trait Encoder: Send {
+/// Encodes `Video::data`, and has the original picture.
+pub trait DataEncoder: Send {
     /// Takes a new picture, of the kind and size that it was made for.
     fn load(&mut self, pixels: &Pixels) -> Result<(), String>;
 
+    /// Which blocks of the picture differ from the one before, and in which the details of
+    /// the color may.
+    fn changed(&self) -> (&[bool], &[bool]);
+
+    /// The picture, which may only now be brought here from the GPU.
+    fn converted(&mut self) -> Result<&Converted, String>;
+
     /// Encodes the picture as well as that is possible with about this many bytes. A
-    /// `whole` frame can be decoded without those before it. If `only_data`, the rest of the
-    /// video isn't needed until the next whole frame.
-    fn show(&mut self, whole: bool, largest: usize, only_data: bool) -> Result<Video<'_>, String>;
-
-    /// Nothing has moved for a while. Returns whether the picture should be shown again,
-    /// because something was left out until now.
-    fn settle(&mut self) -> bool;
-
-    /// How many rows `improve` knows: those of the picture, and then those of the second
-    /// video if there is one and it isn't sharp yet.
-    fn rows(&self) -> u32;
+    /// `whole` frame can be decoded without those before it.
+    fn show(&mut self, whole: bool, largest: usize) -> Result<&[u8], String>;
 
     /// Improves only these rows of the last picture. Blocks of 16 rows belong together. The
     /// quantizer sets the quality, from 0 (best) to 51.
-    fn improve(&mut self, rows: Range<u32>, quantizer: u8) -> Result<Video<'_>, String>;
-
-    /// The original pixels of some more blocks, with about this many bytes. None if there
-    /// are no more, or it can't.
-    fn finish(&mut self, _largest: usize) -> Result<Option<Video<'_>>, String> {
-        Ok(None)
-    }
+    fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String>;
 }
 
 /// x264, which works on every computer.
-pub struct OnCpu {
+pub struct X264 {
     size: Size,
     picture: Converted,
-    data: fae_x264::Encoder,
-    color: fae_x264::Encoder,
-    details: Details,
-    /// They were just brought up to date, but not encoded yet.
-    settled: bool,
-    exact: Exact,
-    /// The last ones have been improved, so that only the picture's own rows need it.
-    details_are_sharp: bool,
+    encoder: fae_x264::Encoder,
 }
 
-fn open(settings: Settings) -> Result<fae_x264::Encoder, String> {
-    let encoder = fae_x264::Encoder::new(settings);
+fn open(size: Size, frames_per_second: u16, quality: u8) -> Result<fae_x264::Encoder, String> {
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let encoder = fae_x264::Encoder::new(Settings {
+        width: size.width,
+        height: size.height,
+        full_color: false,
+        frames_per_second,
+        threads: threads.min(8) as u16,
+        quality,
+    });
     encoder.ok_or_else(|| "The video encoder refused the desktop's size".into())
 }
 
@@ -98,75 +90,125 @@ fn failed() -> String {
     "x264 failed".into()
 }
 
-impl OnCpu {
+impl X264 {
     pub fn new(size: Size, frames_per_second: u16) -> Result<(Pixels, Self), String> {
-        let threads = std::thread::available_parallelism().map_or(1, usize::from);
-        let settings = Settings {
-            width: size.width,
-            height: size.height,
-            full_color: false,
-            frames_per_second,
-            threads: threads.min(8) as u16,
-            quality: 23,
-        };
-        // While something moves, nobody sees finer details of its color than this.
-        let for_color = Settings {
-            quality: 30,
-            ..settings
-        };
         let pixels = usize::from(size.width) * usize::from(size.height);
         let encoder = Self {
             size,
             picture: Converted::new(size),
-            data: open(settings)?,
-            color: open(for_color)?,
-            details: Details::new(size),
-            settled: false,
-            exact: Exact::new(size),
-            details_are_sharp: false,
+            encoder: open(size, frames_per_second, 23)?,
         };
         Ok((Pixels::InMemory(vec![0; pixels * 4]), encoder))
     }
 }
 
-impl Encoder for OnCpu {
+impl DataEncoder for X264 {
     fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
-        let Pixels::InMemory(pixels) = pixels else {
-            return Err("The picture is on the GPU".into());
-        };
-        self.picture.load(pixels)?;
-        let changed = &self.picture.changed_details;
-        self.details.load(changed, Instant::now());
-        self.exact.load(&self.picture.changed);
+        match pixels {
+            Pixels::InMemory(pixels) => self.picture.load(pixels),
+            Pixels::OnNvidia(_) => Err("The picture is on the GPU".into()),
+        }
+    }
+
+    fn changed(&self) -> (&[bool], &[bool]) {
+        (&self.picture.changed, &self.picture.changed_details)
+    }
+
+    fn converted(&mut self) -> Result<&Converted, String> {
+        Ok(&self.picture)
+    }
+
+    fn show(&mut self, whole: bool, largest: usize) -> Result<&[u8], String> {
+        let picture = picture(self.size, &self.picture.planes);
+        let data = self.encoder.show(picture, whole, largest);
+        data.ok_or_else(failed)
+    }
+
+    fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String> {
+        let picture = picture(self.size, &self.picture.planes);
+        let data = self.encoder.improve(picture, rows, quantizer);
+        data.ok_or_else(failed)
+    }
+}
+
+/// Encodes everything that viewers get. The first frame has to be a whole one.
+pub struct Encoder {
+    size: Size,
+    data: Box<dyn DataEncoder>,
+    /// There is far less of this, so the CPU always encodes it.
+    color: fae_x264::Encoder,
+    details: Details,
+    exact: Exact,
+    /// The last frame had only `Video::data`.
+    only_data: bool,
+    /// `settle` has asked for the next frame.
+    settled: bool,
+    /// The last details have been improved, so that only the picture's own rows need it.
+    details_are_sharp: bool,
+}
+
+impl Encoder {
+    pub fn new(
+        size: Size,
+        frames_per_second: u16,
+        data: impl DataEncoder + 'static,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            size,
+            data: Box::new(data),
+            // While something moves, nobody sees finer details of its color than this.
+            color: open(size, frames_per_second, 30)?,
+            details: Details::new(size),
+            exact: Exact::new(size),
+            only_data: false,
+            settled: false,
+            details_are_sharp: false,
+        })
+    }
+
+    /// Takes a new picture, of the kind that `data` needs.
+    pub fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
+        self.data.load(pixels)?;
+        let (changed, changed_details) = self.data.changed();
+        self.details.load(changed_details, Instant::now());
+        self.exact.load(changed);
         Ok(())
     }
 
-    fn settle(&mut self) -> bool {
-        self.settled = self.details.show_all(&self.picture.details);
+    /// Nothing has moved for a while. Returns whether the picture should be shown again,
+    /// because something was left out until now.
+    pub fn settle(&mut self) -> bool {
+        self.settled = self.details.settle() && !self.only_data;
         self.settled
     }
 
-    fn show(&mut self, whole: bool, largest: usize, only_data: bool) -> Result<Video<'_>, String> {
-        // Usually far less than this is needed for either.
-        let for_color = if only_data { 0 } else { largest / 8 };
-        let shared = picture(self.size, &self.picture.planes);
-        let data = self.data.show(shared, whole, largest - for_color);
-        let data = data.ok_or_else(failed)?;
+    /// Encodes the picture as well as that is possible with about this many bytes. A
+    /// `whole` frame can be decoded without those before it. If `only_data`, the rest of the
+    /// video isn't needed until the next whole frame.
+    pub fn show(
+        &mut self,
+        whole: bool,
+        largest: usize,
+        only_data: bool,
+    ) -> Result<Video<'_>, String> {
+        self.only_data = only_data;
         if only_data {
             return Ok(Video {
-                data,
+                data: self.data.show(whole, largest)?,
                 ..Default::default()
             });
         }
-        let mut color: &[u8] = &[];
         if whole {
-            self.details.show_all(&self.picture.details);
+            self.details.settle();
             self.exact.forget();
         }
-        if whole
-            || std::mem::take(&mut self.settled)
-            || self.details.show(&self.picture.details, Instant::now())
-        {
+        let is_due = std::mem::take(&mut self.settled) || self.details.is_due(Instant::now());
+        let has_color = is_due && self.details.show(&self.data.converted()?.details);
+        // Usually far less than this is needed for either.
+        let for_color = largest / 8;
+        let data = self.data.show(whole, largest - for_color)?;
+        let mut color: &[u8] = &[];
+        if whole || has_color {
             let left = largest.saturating_sub(data.len()).max(for_color);
             let details = picture(self.size, &self.details.shown);
             color = self.color.show(details, whole, left).ok_or_else(failed)?;
@@ -181,13 +223,21 @@ impl Encoder for OnCpu {
         })
     }
 
-    fn rows(&self) -> u32 {
+    /// How many rows `improve` knows: those of the picture, and then those of the second
+    /// video if that is needed and isn't sharp yet.
+    pub fn rows(&self) -> u32 {
         // Each video starts at a block of its own.
         let one = u32::from(self.size.height).next_multiple_of(16);
-        if self.details_are_sharp { one } else { one * 2 }
+        if self.details_are_sharp || self.only_data {
+            one
+        } else {
+            one * 2
+        }
     }
 
-    fn improve(&mut self, rows: Range<u32>, quantizer: u8) -> Result<Video<'_>, String> {
+    /// Improves only these rows of the last picture. Blocks of 16 rows belong together. The
+    /// quantizer sets the quality, from 0 (best) to 51.
+    pub fn improve(&mut self, rows: Range<u32>, quantizer: u8) -> Result<Video<'_>, String> {
         let middle = u32::from(self.size.height).next_multiple_of(16);
         let mut video = Video {
             coarse: &self.details.coarse,
@@ -196,9 +246,7 @@ impl Encoder for OnCpu {
         };
         if rows.start < middle {
             let rows = rows.start as u16..rows.end.min(middle) as u16;
-            let shared = picture(self.size, &self.picture.planes);
-            let improved = self.data.improve(shared, rows, quantizer);
-            video.data = improved.ok_or_else(failed)?;
+            video.data = self.data.improve(rows, quantizer)?;
         }
         if rows.end > middle {
             self.details_are_sharp = rows.end >= middle * 2;
@@ -210,8 +258,14 @@ impl Encoder for OnCpu {
         Ok(video)
     }
 
-    fn finish(&mut self, largest: usize) -> Result<Option<Video<'_>>, String> {
-        let strips = self.exact.strips(&self.picture.pixels, largest)?;
+    /// The original pixels of some more blocks, with about this many bytes. None if there
+    /// are no more, or nobody wants them.
+    pub fn finish(&mut self, largest: usize) -> Result<Option<Video<'_>>, String> {
+        if self.only_data {
+            return Ok(None);
+        }
+        let pixels = &self.data.converted()?.pixels;
+        let strips = self.exact.strips(pixels, largest)?;
         Ok((!strips.is_empty()).then(|| Video {
             coarse: &self.details.coarse,
             strips,
@@ -221,36 +275,133 @@ impl Encoder for OnCpu {
     }
 }
 
-impl Encoder for fae_nvenc::Encoder {
-    fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
-        match pixels {
-            Pixels::OnNvidia(memory) => self.load(memory),
-            Pixels::InMemory(_) => Err("The picture isn't on the GPU".into()),
+#[cfg(test)]
+mod tests {
+    use super::super::converting::Later;
+    use super::*;
+    use fae_protocol::color::count;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+    const SIZE: Size = Size {
+        width: 330,
+        height: 214,
+    };
+
+    /// Works like an encoder on the GPU, but there is none.
+    struct StandIn {
+        x264: X264,
+        /// What the GPU has.
+        pixels: Vec<u8>,
+        later: Later,
+        copied: Arc<AtomicUsize>,
+    }
+
+    impl DataEncoder for StandIn {
+        fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
+            self.x264.load(pixels)?;
+            let changed = self.x264.picture.changed.iter();
+            let changed: Vec<u8> = changed.map(|&changed| changed.into()).collect();
+            self.later.load(&changed);
+            self.pixels.clone_from(&self.x264.picture.pixels);
+            Ok(())
+        }
+
+        fn changed(&self) -> (&[bool], &[bool]) {
+            (&self.later.changed, &self.later.changed)
+        }
+
+        fn converted(&mut self) -> Result<&Converted, String> {
+            let line = usize::from(SIZE.width) * 4;
+            self.later.converted(|lines, pixels| {
+                self.copied.fetch_add(lines.len(), Relaxed);
+                pixels.copy_from_slice(&self.pixels[lines.start * line..lines.end * line]);
+                Ok(())
+            })
+        }
+
+        fn show(&mut self, whole: bool, largest: usize) -> Result<&[u8], String> {
+            self.x264.show(whole, largest)
+        }
+
+        fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String> {
+            self.x264.improve(rows, quantizer)
         }
     }
 
-    fn show(&mut self, whole: bool, largest: usize, _: bool) -> Result<Video<'_>, String> {
-        let data = self.show(whole, largest)?;
-        Ok(Video {
-            data,
-            ..Default::default()
-        })
+    /// Noise where the part from `moving` on is different for each `number`.
+    fn noise(number: u32, moving: u32) -> Pixels {
+        let bytes = (0..u32::from(SIZE.width) * u32::from(SIZE.height) * 4).map(|i| {
+            let seed = i + if i >= moving { number * 7919 } else { 0 };
+            let mixed = seed.wrapping_mul(2_654_435_761);
+            ((mixed ^ (mixed >> 15)).wrapping_mul(2_246_822_519) >> 24) as u8
+        });
+        Pixels::InMemory(bytes.collect())
     }
 
-    fn settle(&mut self) -> bool {
-        false
+    #[test]
+    fn pictures_leave_the_gpu_only_where_and_when_they_are_needed() {
+        let copied = Arc::new(AtomicUsize::new(0));
+        let (_, x264) = X264::new(SIZE, 60).unwrap();
+        let data = StandIn {
+            x264,
+            pixels: Vec::new(),
+            later: Later::new(SIZE),
+            copied: Arc::clone(&copied),
+        };
+        let mut encoder = Encoder::new(SIZE, 60, data).unwrap();
+        let copied = || copied.swap(0, Relaxed);
+        // Of the 14 rows of blocks, the last 2 move, which have 22 lines.
+        let moving = 330 * 200 * 4;
+        encoder.load(&noise(0, moving)).unwrap();
+        encoder.show(true, usize::MAX, false).unwrap();
+        assert_eq!(copied(), 214);
+
+        for number in 1..30 {
+            encoder.load(&noise(number, moving)).unwrap();
+            let video = encoder.show(false, usize::MAX, false).unwrap();
+            let has_color = !video.color.is_empty();
+            // The first whole frame was one of these too.
+            assert_eq!(has_color, number < 6, "{number}");
+            assert_eq!(copied(), if has_color { 22 } else { 0 }, "{number}");
+        }
+
+        assert!(encoder.settle());
+        let video = encoder.show(false, usize::MAX, false).unwrap();
+        assert!(!video.color.is_empty());
+        assert_eq!(video.coarse, count([false; 21 * 14]));
+        assert_eq!(copied(), 22);
+        let mut blocks = 0;
+        while let Some(video) = encoder.finish(1).unwrap() {
+            blocks += video.strips.len();
+        }
+        assert_eq!((blocks, copied()), (14, 0));
+        let picture = encoder.data.converted().unwrap();
+        let Pixels::InMemory(expected) = noise(29, moving) else {
+            unreachable!();
+        };
+        assert!(picture.pixels == expected);
+        assert!(picture.details == encoder.details.shown);
+        assert!(!encoder.settle());
     }
 
-    fn rows(&self) -> u32 {
-        self.height().into()
-    }
-
-    fn improve(&mut self, rows: Range<u32>, quantizer: u8) -> Result<Video<'_>, String> {
-        let rows = rows.start as u16..rows.end as u16;
-        let data = self.improve(rows, quantizer)?;
-        Ok(Video {
-            data,
-            ..Default::default()
-        })
+    #[test]
+    fn whoever_wants_only_data_costs_nothing_more() {
+        let copied = Arc::new(AtomicUsize::new(0));
+        let (_, x264) = X264::new(SIZE, 60).unwrap();
+        let data = StandIn {
+            x264,
+            pixels: Vec::new(),
+            later: Later::new(SIZE),
+            copied: Arc::clone(&copied),
+        };
+        let mut encoder = Encoder::new(SIZE, 60, data).unwrap();
+        encoder.load(&noise(0, 0)).unwrap();
+        let video = encoder.show(true, usize::MAX, true).unwrap();
+        assert!(!video.data.is_empty() && video.color.is_empty());
+        assert!(!encoder.settle());
+        assert_eq!(encoder.rows(), 224);
+        assert!(encoder.finish(usize::MAX).unwrap().is_none());
+        assert_eq!(copied.load(Relaxed), 0);
     }
 }

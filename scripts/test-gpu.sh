@@ -4,7 +4,7 @@
 #
 #   scripts/test-gpu.sh [FOLDER WITH fae AND examples/viewer] [FOLDER FOR RESULTS]
 #
-# It needs an NVIDIA GPU, Xfce, Chrome, xterm, glxgears and Python 3. It takes about three
+# It needs an NVIDIA GPU, Xfce, Chrome, xterm, glxgears and Python 3. It takes about four
 # minutes and keeps going after a failure, so that one run answers everything.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -44,6 +44,17 @@ echo "== One desktop at 1080p"
 "$here/benchmark.sh" "$built" 1920x1080
 echo "== One desktop at 3840x2160"
 "$here/benchmark.sh" "$built" 3840x2160
+
+echo "== A still picture gets exact"
+mkdir -p "$results/color"
+"$here/check-color.py" make "$results/color" 1920 1080
+start_xfce 91 "google-chrome --no-first-run --kiosk --test-type --password-store=basic \
+    '--user-data-dir=$results/color/chrome' 'file://$results/color/picture.html'" >/dev/null
+sleep 16
+view 91 "wait 10000\nsave $results/color/saved.png\n" | grep frames
+"$here/check-color.py" compare "$results/color/saved.png"
+grep encodes "$(folder_of 91)/log"
+stop 91
 
 echo "== Chrome as Fae starts it, in two desktops at once"
 for number in 91 92; do

@@ -2,11 +2,13 @@
 
 use libloading::Library;
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_ulonglong, c_void};
-use std::ptr::null_mut;
+use std::ops::Range;
+use std::ptr::{null, null_mut};
 use std::sync::{Arc, OnceLock};
 
 const SCHED_BLOCKING_SYNC: c_uint = 4;
 const REGISTER_FLAGS_READ_ONLY: c_uint = 1;
+const MEMORYTYPE_HOST: c_uint = 1;
 const MEMORYTYPE_DEVICE: c_uint = 2;
 const MEMORYTYPE_ARRAY: c_uint = 3;
 const GL_TEXTURE_2D: c_uint = 0x0de1;
@@ -35,6 +37,25 @@ struct Copy {
     width: usize,
     height: usize,
 }
+
+const NOTHING: Copy = Copy {
+    from_x: 0,
+    from_y: 0,
+    from_type: 0,
+    from_host: null(),
+    from_device: 0,
+    from_array: null_mut(),
+    from_pitch: 0,
+    to_x: 0,
+    to_y: 0,
+    to_type: 0,
+    to_host: null_mut(),
+    to_device: 0,
+    to_array: null_mut(),
+    to_pitch: 0,
+    width: 0,
+    height: 0,
+};
 
 pub(crate) fn missing(error: libloading::Error) -> String {
     format!("NVIDIA's driver is missing a function: {error}")
@@ -202,7 +223,7 @@ impl Context {
         })
     }
 
-    /// Gives access to an OpenGL texture that has one byte per pixel.
+    /// Gives access to an OpenGL texture with rows of this many bytes.
     ///
     /// # Safety
     /// The texture's OpenGL context must be current on this thread, here and whenever the
@@ -227,6 +248,12 @@ impl Context {
             width,
             height,
         })
+    }
+
+    /// Both sides have to be alive and as large as this says.
+    fn copy(&self, copy: &Copy) -> Result<(), String> {
+        // SAFETY: only this file can call it, and checks that before.
+        self.with(|| check(unsafe { (self.cuda.copy)(copy) }, "copy a picture"))
     }
 
     /// Waits for everything that was started.
@@ -262,7 +289,8 @@ impl Memory {
         self.pitch
     }
 
-    pub(crate) fn copy_from(&mut self, other: &Self) -> Result<(), String> {
+    /// Copies all of another one, which has the same size.
+    pub fn copy_from(&mut self, other: &Self) -> Result<(), String> {
         assert!(Arc::ptr_eq(&self.context, &other.context), "another GPU");
         self.fill(other.width, other.height, |copy| {
             copy.from_type = MEMORYTYPE_DEVICE;
@@ -271,9 +299,30 @@ impl Memory {
         })
     }
 
+    pub fn height(&self) -> usize {
+        self.height
+    }
+
+    /// Copies these rows off the GPU, without gaps between them.
+    pub fn download(&self, rows: Range<usize>, bytes: &mut [u8]) -> Result<(), String> {
+        assert!(rows.start <= rows.end && rows.end <= self.height);
+        assert_eq!(bytes.len(), self.width * rows.len());
+        self.context.copy(&Copy {
+            from_y: rows.start,
+            from_type: MEMORYTYPE_DEVICE,
+            from_device: self.address,
+            from_pitch: self.pitch,
+            to_type: MEMORYTYPE_HOST,
+            to_host: bytes.as_mut_ptr().cast(),
+            to_pitch: self.width,
+            width: self.width,
+            height: rows.len(),
+            ..NOTHING
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn upload(&mut self, bytes: &[u8]) -> Result<(), String> {
-        const MEMORYTYPE_HOST: c_uint = 1;
         assert_eq!(bytes.len(), self.width * self.height);
         self.fill(self.width, self.height, |copy| {
             copy.from_type = MEMORYTYPE_HOST;
@@ -291,27 +340,15 @@ impl Memory {
     ) -> Result<(), String> {
         assert_eq!((width, height), (self.width, self.height), "another size");
         let mut copy = Copy {
-            from_x: 0,
-            from_y: 0,
-            from_type: 0,
-            from_host: null_mut(),
-            from_device: 0,
-            from_array: null_mut(),
-            from_pitch: 0,
-            to_x: 0,
-            to_y: 0,
             to_type: MEMORYTYPE_DEVICE,
-            to_host: null_mut(),
             to_device: self.address,
-            to_array: null_mut(),
             to_pitch: self.pitch,
             width,
             height,
+            ..NOTHING
         };
         set_source(&mut copy);
-        // SAFETY: both sides were checked to have this size, and are alive.
-        self.context
-            .with(|| check(unsafe { (self.context.cuda.copy)(&copy) }, "copy a picture"))
+        self.context.copy(&copy)
     }
 }
 

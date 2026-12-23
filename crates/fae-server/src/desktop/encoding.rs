@@ -26,7 +26,7 @@ struct Frame {
     size: Size,
     pixels: Pixels,
     /// The encoder for this and the next frames, if the last one doesn't fit anymore.
-    encoder: Option<Box<dyn Encoder>>,
+    encoder: Option<Encoder>,
 }
 
 impl Frame {
@@ -170,7 +170,7 @@ struct Work {
     is_broken: Arc<AtomicBool>,
     size: Size,
     /// None until the first frame.
-    encoder: Option<Box<dyn Encoder>>,
+    encoder: Option<Encoder>,
     /// Nobody has a picture from this encoder yet, so its first one is whole.
     is_new: bool,
     /// How many of the encoder's rows are as sharp as they should be.
@@ -246,13 +246,7 @@ impl Work {
         self.send(whole, |encoder| {
             encoder.show(whole, largest, next.only_data).map(Some)
         });
-        let rows = self.encoder.as_ref().map_or(0, |encoder| encoder.rows());
-        let picture = u32::from(self.size.height).next_multiple_of(16);
-        self.rows = if next.only_data {
-            rows.min(picture)
-        } else {
-            rows
-        };
+        self.rows = self.encoder.as_ref().map_or(0, Encoder::rows);
     }
 
     /// Improves the next strip of the last picture, first in the video, and then with the
@@ -265,10 +259,6 @@ impl Work {
             return self.show();
         }
         let largest = self.budget.next(next.kilobits_per_second, Instant::now());
-        if self.sharp_rows >= self.rows && next.only_data {
-            self.is_finished = true;
-            return;
-        }
         if self.sharp_rows >= self.rows {
             let finished = self.send(false, |encoder| encoder.finish(largest));
             self.is_finished = finished.is_none();
@@ -305,10 +295,10 @@ impl Work {
     fn send(
         &mut self,
         whole: bool,
-        encode: impl FnOnce(&mut dyn Encoder) -> Result<Option<Video<'_>>, String>,
+        encode: impl FnOnce(&mut Encoder) -> Result<Option<Video<'_>>, String>,
     ) -> Option<usize> {
         let encoder = self.encoder.as_mut()?;
-        let video = match self.encoding.measure(|| encode(encoder.as_mut())) {
+        let video = match self.encoding.measure(|| encode(encoder)) {
             Ok(video) => video?,
             Err(reason) => {
                 self.give_up(&reason);

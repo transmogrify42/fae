@@ -2,6 +2,7 @@
 
 use super::Size;
 use fae_protocol::color::{Channel, split};
+use std::ops::Range;
 use std::thread::ScopedJoinHandle;
 use yuv::{
     BufferStoreMut, YuvConversionMode, YuvPlanarImageMut, YuvRange, YuvStandardMatrix,
@@ -27,6 +28,67 @@ pub struct Converted {
     /// Which blocks differ from the picture before in `pixels`, and which in `details`.
     pub changed: Vec<bool>,
     pub changed_details: Vec<bool>,
+}
+
+/// The same for pictures from the GPU, but brought up to date only when that is needed.
+pub struct Later {
+    width: usize,
+    /// Which blocks differ from the picture before.
+    pub changed: Vec<bool>,
+    /// The lines that may be out of date in `converted`.
+    behind: Range<usize>,
+    /// Only what has been copied from the GPU, which is right in `behind` while converting.
+    pixels: Vec<u8>,
+    converted: Converted,
+}
+
+impl Later {
+    /// Starts with a black picture.
+    pub fn new(size: Size) -> Self {
+        let converted = Converted::new(size);
+        Self {
+            width: size.width.into(),
+            changed: converted.changed.clone(),
+            behind: 0..0,
+            pixels: converted.pixels.clone(),
+            converted,
+        }
+    }
+
+    /// Notes which blocks have changed in a new picture. For those, it isn't zero.
+    pub fn load(&mut self, changed: &[u8]) {
+        let blocks = self.changed.chunks_mut(self.width.div_ceil(SIDE));
+        let lines = self.pixels.len() / 4 / self.width;
+        for (row, blocks) in blocks.enumerate() {
+            let first = row * blocks.len();
+            for (block, changed) in blocks.iter_mut().zip(&changed[first..]) {
+                *block = *changed != 0;
+            }
+            if blocks.contains(&true) {
+                let end = (row * SIDE + SIDE).min(lines);
+                if self.behind.is_empty() {
+                    self.behind = row * SIDE..end;
+                }
+                self.behind.start = self.behind.start.min(row * SIDE);
+                self.behind.end = self.behind.end.max(end);
+            }
+        }
+    }
+
+    /// The last picture. `copy` gets these lines of it from the GPU.
+    pub fn converted(
+        &mut self,
+        copy: impl FnOnce(Range<usize>, &mut [u8]) -> Result<(), String>,
+    ) -> Result<&Converted, String> {
+        if !self.behind.is_empty() {
+            let line = self.width * 4;
+            let lines = self.behind.start * line..self.behind.end * line;
+            copy(self.behind.clone(), &mut self.pixels[lines])?;
+            self.converted.load(&self.pixels)?;
+            self.behind = 0..0;
+        }
+        Ok(&self.converted)
+    }
 }
 
 /// A row of blocks in all of that.

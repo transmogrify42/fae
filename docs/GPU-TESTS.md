@@ -10,3 +10,5 @@ ready, and `scripts/test-gpu.sh` runs them in one go.
    out the obvious way: next to OpenGL it only allows WebGPU in Wayland. The script tries
    three others.
 4. Two desktops encode at the same time on one GPU.
+5. A still picture in Chrome becomes exact while NVENC encodes. The GPU finds the blocks that
+   changed, and Fae copies the original pixels from it for full color and for the strips.

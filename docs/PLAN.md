@@ -745,8 +745,12 @@ All phases are in the first release. Each ends only when its tests pass.
   go on, and are as fast as usual on the new link after about a second. On the far link,
   scrolling colored text runs at 53 fps with full color and 54 without, and on the poor one
   at 40 and 53.
-- Build: both with NVENC. Until then, a desktop that the GPU encodes has 4:2:0 and is never
-  exact.
+- Built, not tested on a GPU yet: both with NVENC. NVENC encodes the first video, and x264
+  the second, which needs little. The GPU finds out which blocks have changed. Only when
+  color or original pixels are due does Fae copy those rows from the GPU.
+- Tested with software OpenGL and x264 in place of the GPU and NVENC: in 227 pictures of
+  live desktops the shader found exactly the blocks that had changed, and a still screen
+  became exact. While text scrolls over the whole 1080p screen, Fae copies a quarter of it.
 - Test: one-pixel color lines and small colored text, compared pixel by pixel
   after decoding, for each encoder.
 - Test: a still screen becomes bit-exact. The two halves of a 4:4:4 frame never

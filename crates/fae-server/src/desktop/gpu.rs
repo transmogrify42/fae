@@ -1,6 +1,6 @@
 //! Picks a GPU and draws on it with no monitor attached.
 
-use super::encoders::{Encoder, OnCpu, Pixels};
+use super::encoders::{Encoder, Pixels, X264};
 use super::nvidia::Nvidia;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::egl::{EGLContext, EGLDevice, EGLDisplay};
@@ -102,22 +102,20 @@ impl Gpu {
     }
 
     /// Starts the best encoder for the desktop's size, with room for a picture.
-    pub fn encoder(
-        &mut self,
-        frames_per_second: u16,
-    ) -> Result<(Pixels, Box<dyn Encoder>), String> {
+    pub fn encoder(&mut self, frames_per_second: u16) -> Result<(Pixels, Encoder), String> {
         let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
         if let Some(nvidia) = &mut self.nvidia {
             match nvidia.start(&mut self.renderer, size, frames_per_second) {
-                Ok((memory, encoder)) => {
+                Ok((pixels, data)) => {
                     log!("The GPU encodes the video");
-                    return Ok((Pixels::OnNvidia(memory), Box::new(encoder)));
+                    let encoder = Encoder::new(size, frames_per_second, data)?;
+                    return Ok((Pixels::OnNvidia(pixels), encoder));
                 }
                 Err(reason) => on_cpu_instead(reason),
             }
         }
-        let (pixels, encoder) = OnCpu::new(size, frames_per_second)?;
-        Ok((pixels, Box::new(encoder)))
+        let (pixels, data) = X264::new(size, frames_per_second)?;
+        Ok((pixels, Encoder::new(size, frames_per_second, data)?))
     }
 
     /// Uses the CPU from the next `encoder` on.
@@ -135,12 +133,12 @@ impl Gpu {
     ) -> Result<(), Box<dyn Error>> {
         match pixels {
             Pixels::InMemory(pixels) => self.copy(windows, pixels),
-            Pixels::OnNvidia(memory) => {
+            Pixels::OnNvidia(pixels) => {
                 self.draw(windows)?;
                 let picture = self.screen.tex_id();
                 let nvidia = self.nvidia.as_mut();
                 let nvidia = nvidia.expect("only it hands out this kind of memory");
-                Ok(nvidia.capture(&mut self.renderer, picture, memory)?)
+                Ok(nvidia.capture(&mut self.renderer, picture, pixels)?)
             }
         }
     }
@@ -282,7 +280,7 @@ impl Image {
 
 #[cfg(test)]
 mod tests {
-    use super::super::planes::Planes;
+    use super::super::shader::{Shader, Shaders};
     use super::*;
     use smithay::backend::renderer::ImportMem;
     use yuv::{
@@ -290,55 +288,104 @@ mod tests {
         bgra_to_yuv420,
     };
 
+    /// Not a multiple of a block's size.
+    const WIDTH: usize = 70;
+    const HEIGHT: usize = 36;
+
+    /// What the shaders make from a picture.
+    struct Made {
+        planes: Vec<u8>,
+        changed: Vec<u8>,
+        stored: Vec<u8>,
+    }
+
+    /// Reads a texture with this many values per pixel.
+    unsafe fn read(gl: &ffi::Gles2, shader: &Shader, values: usize) -> Vec<u8> {
+        let (width, height) = (shader.width, shader.height);
+        let mut bytes = vec![0_u8; (width * height * 4) as usize];
+        let mut target = 0;
+        // SAFETY: the caller has made the context current, and `bytes` has room for all.
+        unsafe {
+            gl.GenFramebuffers(1, &mut target);
+            gl.BindFramebuffer(ffi::FRAMEBUFFER, target);
+            let (kind, texture) = (ffi::TEXTURE_2D, shader.texture);
+            gl.FramebufferTexture2D(ffi::FRAMEBUFFER, ffi::COLOR_ATTACHMENT0, kind, texture, 0);
+            let to = bytes.as_mut_ptr().cast();
+            gl.ReadPixels(0, 0, width, height, ffi::RGBA, ffi::UNSIGNED_BYTE, to);
+            gl.DeleteFramebuffers(1, &target);
+        }
+        let pixels = bytes.chunks_exact(4);
+        pixels.flat_map(|pixel| pixel[..values].to_vec()).collect()
+    }
+
+    /// Gives the shaders these pictures one after another. None if OpenGL is missing here.
+    fn draw(pictures: &[&[u8]]) -> Option<Vec<Made>> {
+        let size = (WIDTH as i32, HEIGHT as i32);
+        let mut gpu = match Gpu::open(None, size.into()) {
+            Ok(gpu) => gpu,
+            Err(reason) => {
+                log!("Not checked: {reason}");
+                return None;
+            }
+        };
+        let desktop = super::super::Size {
+            width: WIDTH as u16,
+            height: HEIGHT as u16,
+        };
+        let made = gpu
+            .renderer
+            .with_context(|gl| unsafe { Shaders::new(gl, desktop) });
+        let shaders = made.unwrap().unwrap();
+        let made = pictures.iter().map(|pixels| {
+            let renderer = &mut gpu.renderer;
+            let picture = renderer
+                .import_memory(pixels, Fourcc::Argb8888, size.into(), false)
+                .unwrap();
+            let name = picture.tex_id();
+            // SAFETY: the context is current in here.
+            let made = renderer.with_context(|gl| unsafe {
+                shaders.draw(gl, name);
+                let made = Made {
+                    planes: read(gl, &shaders.planes, 1),
+                    changed: read(gl, &shaders.changed, 1),
+                    stored: read(gl, &shaders.stored, 4),
+                };
+                assert_eq!(gl.GetError(), 0);
+                made
+            });
+            made.unwrap()
+        });
+        let made = made.collect();
+        // SAFETY: the context is current in here.
+        let deleted = gpu
+            .renderer
+            .with_context(|gl| unsafe { shaders.delete(gl) });
+        deleted.unwrap();
+        Some(made)
+    }
+
+    /// Every color at some brightness, and hard edges.
+    fn colors() -> Vec<u8> {
+        let pixels = (0..WIDTH * HEIGHT).flat_map(|i| {
+            let (x, y) = (i % WIDTH, i / WIDTH);
+            let edge = if x > 40 && x % 3 == 0 { 255 } else { 0 };
+            [
+                (x * 4) as u8 | edge,
+                (y * 7) as u8,
+                255_u8.wrapping_sub((x * 4) as u8),
+                255,
+            ]
+        });
+        pixels.collect()
+    }
+
     /// Both ways to convert color have to agree, or the picture would change with the GPU.
     #[test]
     fn color_is_the_same_from_the_gpu_and_the_cpu() {
-        const WIDTH: usize = 64;
-        const HEIGHT: usize = 36;
-        let mut gpu = match Gpu::open(None, (WIDTH as i32, HEIGHT as i32).into()) {
-            Ok(gpu) => gpu,
-            Err(reason) => return log!("Not checked: {reason}"),
+        let pixels = colors();
+        let Some(made) = draw(&[&pixels]) else {
+            return;
         };
-        // Every color at some brightness, and hard edges.
-        let pixels: Vec<u8> = (0..WIDTH * HEIGHT)
-            .flat_map(|i| {
-                let (x, y) = (i % WIDTH, i / WIDTH);
-                let edge = if x > 40 && x % 3 == 0 { 255 } else { 0 };
-                [
-                    (x * 4) as u8 | edge,
-                    (y * 7) as u8,
-                    255 - (x * 4) as u8,
-                    255,
-                ]
-            })
-            .collect();
-        let size = (WIDTH as i32, HEIGHT as i32);
-        let picture = gpu
-            .renderer
-            .import_memory(&pixels, Fourcc::Argb8888, size.into(), false)
-            .unwrap();
-        let name = picture.tex_id();
-        let mut bytes = vec![0_u8; WIDTH * HEIGHT * 3 / 2 * 4];
-        let drawn = gpu.renderer.with_context(|gl| {
-            // SAFETY: the context is current in here, and `bytes` has room for all pixels.
-            unsafe {
-                let planes = Planes::new(gl, size.0, size.1).unwrap();
-                planes.draw(gl, name);
-                let mut target = 0;
-                gl.GenFramebuffers(1, &mut target);
-                gl.BindFramebuffer(ffi::FRAMEBUFFER, target);
-                let (kind, texture) = (ffi::TEXTURE_2D, planes.texture);
-                gl.FramebufferTexture2D(ffi::FRAMEBUFFER, ffi::COLOR_ATTACHMENT0, kind, texture, 0);
-                let rows = size.1 * 3 / 2;
-                let to = bytes.as_mut_ptr().cast();
-                gl.ReadPixels(0, 0, size.0, rows, ffi::RGBA, ffi::UNSIGNED_BYTE, to);
-                planes.delete(gl);
-                gl.GetError()
-            }
-        });
-        assert_eq!(drawn.unwrap(), 0);
-        let on_gpu: Vec<u8> = bytes.chunks_exact(4).map(|pixel| pixel[0]).collect();
-
         let (width, height) = (WIDTH as u32, HEIGHT as u32);
         let mut on_cpu = YuvPlanarImageMut::alloc(width, height, YuvChromaSubsampling::Yuv420);
         bgra_to_yuv420(
@@ -353,9 +400,36 @@ mod tests {
         let (u, v) = (on_cpu.u_plane.borrow(), on_cpu.v_plane.borrow());
         let colors = u.iter().zip(v).flat_map(|(u, v)| [*u, *v]);
         let expected = on_cpu.y_plane.borrow().iter().copied().chain(colors);
-        for (i, (gpu, cpu)) in on_gpu.iter().zip(expected).enumerate() {
+        for (i, (gpu, cpu)) in made[0].planes.iter().zip(expected).enumerate() {
             let (x, y) = (i % WIDTH, i / WIDTH);
             assert!(gpu.abs_diff(cpu) <= 2, "{x}, {y}: {gpu} instead of {cpu}");
+        }
+    }
+
+    #[test]
+    fn the_gpu_finds_exactly_the_blocks_that_changed() {
+        let black = vec![0; WIDTH * HEIGHT * 4];
+        let picture = colors();
+        let mut other = picture.clone();
+        // The least that a color can change: in the last pixel, and at a corner of a block.
+        other[(WIDTH * HEIGHT - 1) * 4] ^= 1;
+        other[(WIDTH * 15 + 31) * 4 + 2] ^= 1;
+        let pictures = [&black, &picture, &picture, &other].map(Vec::as_slice);
+        let Some(made) = draw(&pictures) else {
+            return;
+        };
+        let changed = |i: usize| {
+            let blocks = made[i].changed.iter().enumerate();
+            let changed = blocks.filter(|(_, changed)| **changed > 0);
+            changed.map(|(block, _)| block).collect::<Vec<_>>()
+        };
+        // Five blocks across and three down.
+        assert!(changed(0).is_empty());
+        assert_eq!(changed(1), (0..15).collect::<Vec<_>>());
+        assert!(changed(2).is_empty());
+        assert_eq!(changed(3), [1, 14]);
+        for (made, picture) in made.iter().zip(pictures).skip(1) {
+            assert!(made.stored == picture);
         }
     }
 }

@@ -27,12 +27,12 @@ mod keys;
 mod network;
 mod nvidia;
 mod nvidia_apps;
-mod planes;
 mod programs;
 mod rate;
 mod records;
 mod serve;
 mod sessions;
+mod shader;
 mod strangers;
 mod timing;
 mod viewers;
@@ -96,6 +96,13 @@ impl FromStr for Size {
 }
 
 impl Size {
+    /// How many blocks of 16 by 16 pixels there are across and down, with those that the
+    /// edges cut off.
+    fn blocks(self) -> (usize, usize) {
+        let blocks = |pixels| usize::from(pixels).div_ceil(converting::SIDE);
+        (blocks(self.width), blocks(self.height))
+    }
+
     /// The nearest size that a desktop can have while it runs.
     fn nearest(width: u32, height: u32) -> Self {
         // Xwayland's own limit is 320 by 200. H.264 decoders rarely go beyond 8192.

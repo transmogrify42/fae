@@ -426,6 +426,21 @@ mod tests {
         }
     }
 
+    #[test]
+    #[ignore = "needs an NVIDIA GPU"]
+    fn some_rows_come_back_from_the_gpu() {
+        let gpu = devices().unwrap().remove(0);
+        let context = Context::open(&gpu.pci_address).unwrap();
+        let mut memory = context.memory(100, 30).unwrap();
+        let bytes: Vec<u8> = (0..3000).map(|i| (i % 251) as u8).collect();
+        memory.upload(&bytes).unwrap();
+        let mut copy = context.memory(100, 30).unwrap();
+        copy.copy_from(&memory).unwrap();
+        let mut rows = [0; 700];
+        copy.download(5..12, &mut rows).unwrap();
+        assert_eq!(rows, bytes[500..1200]);
+    }
+
     /// The kinds of the parts of a frame: 5 is a whole picture, 1 only the changes.
     fn kinds(data: &[u8]) -> Vec<u8> {
         let starts = data.windows(4).filter(|part| part[..3] == [0, 0, 1]);

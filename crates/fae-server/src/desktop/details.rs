@@ -29,6 +29,12 @@ struct Block {
     is_coarse: bool,
 }
 
+impl Block {
+    fn is_due(&self) -> bool {
+        self.is_coarse && self.changes <= MANY
+    }
+}
+
 pub struct Details {
     size: Size,
     /// From the top left to the bottom right.
@@ -78,48 +84,45 @@ impl Details {
         self.count();
     }
 
-    /// Brings `shown` up to date with `all`, apart from what keeps moving. Returns false if that isn't
-    /// worth it now.
-    pub fn show(&mut self, all: &[Vec<u8>; 3], now: Instant) -> bool {
+    /// Whether it is worth it to call `show` now, which must follow then.
+    pub fn is_due(&mut self, now: Instant) -> bool {
         let earned = now.duration_since(self.since).as_millis() / PAUSE.as_millis();
         if earned > 0 {
             self.at_once = (self.at_once.saturating_add(earned as u32)).min(AT_ONCE);
             self.since = now;
         }
-        let is_due = |block: &Block| block.is_coarse && block.changes <= MANY;
-        if self.at_once == 0 || !self.blocks.iter().any(is_due) {
-            return false;
-        }
-        self.at_once -= 1;
-        self.update(all, is_due);
-        true
+        let is_due = self.at_once > 0 && self.blocks.iter().any(Block::is_due);
+        self.at_once -= u32::from(is_due);
+        is_due
     }
 
-    /// Brings all of `shown` up to date with `all`, because nothing moves anymore or someone has
-    /// nothing yet. Returns false if it was already.
-    pub fn show_all(&mut self, all: &[Vec<u8>; 3]) -> bool {
-        let any = self.blocks.iter().any(|block| block.is_coarse);
-        self.update(all, |block| block.is_coarse);
-        for block in &mut self.blocks {
-            block.changes = 0;
-        }
-        any
-    }
-
-    fn update(&mut self, all: &[Vec<u8>; 3], is_due: impl Fn(&Block) -> bool) {
+    /// Brings `shown` up to date with `all`, apart from what keeps moving. Returns whether
+    /// that made a difference.
+    pub fn show(&mut self, all: &[Vec<u8>; 3]) -> bool {
+        let mut differs = false;
         for (plane, line, blocks) in self.lines() {
             let all = all[plane][line.clone()].chunks(SIDE);
             let shown = self.shown[plane][line].chunks_mut(SIDE);
             for ((all, shown), block) in all.zip(shown).zip(&self.blocks[blocks]) {
-                if is_due(block) {
+                if block.is_due() && shown != all {
+                    differs = true;
                     shown.copy_from_slice(all);
                 }
             }
         }
         for block in &mut self.blocks {
-            block.is_coarse &= !is_due(block);
+            block.is_coarse &= !block.is_due();
         }
         self.count();
+        differs
+    }
+
+    /// Nothing moves anymore. Returns whether `show` has to follow.
+    pub fn settle(&mut self) -> bool {
+        for block in &mut self.blocks {
+            block.changes = 0;
+        }
+        self.blocks.iter().any(Block::is_due)
     }
 
     fn count(&mut self) {
@@ -194,7 +197,7 @@ mod tests {
             let now = self.start + Duration::from_millis(at);
             self.converted.load(&picture(number)).unwrap();
             self.details.load(&self.converted.changed_details, now);
-            self.details.show(&self.converted.details, now)
+            self.details.is_due(now) && self.details.show(&self.converted.details)
         }
 
         /// How many blocks are out of date. All others have to be right.
@@ -237,9 +240,10 @@ mod tests {
             test.show(frame, 1600 + u64::from(frame) * 16);
         }
         assert_eq!(test.coarse(), MOVING);
-        assert!(test.details.show_all(&test.converted.details));
+        assert!(test.details.settle());
+        assert!(test.details.show(&test.converted.details));
         assert_eq!(test.coarse(), 0);
-        assert!(!test.details.show_all(&test.converted.details));
+        assert!(!test.details.settle());
     }
 
     #[test]
