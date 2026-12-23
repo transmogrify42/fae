@@ -66,9 +66,19 @@ pub struct Desktop {
     pub size: Size,
     /// The GPU's name, or that of the software that draws without one.
     pub renderer: String,
-    /// Whether a GPU draws it, and not the CPU.
-    pub on_gpu: bool,
+    pub drawing: Drawing,
     pid: i32,
+}
+
+/// What draws a desktop and its apps.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Drawing {
+    OnGpu,
+    OnCpu,
+    /// The desktop is on the GPU, but its apps can't use it.
+    AppsOnCpu,
+    /// The same, because NVIDIA's driver is not set up for it.
+    NvidiaNeedsModeset,
 }
 
 /// Starts a desktop in the background and waits until it is ready.

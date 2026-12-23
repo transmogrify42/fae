@@ -5,7 +5,7 @@ use super::gpu::Gpu;
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
 use super::sessions::Session;
-use super::{Desktop, Options};
+use super::{Desktop, Drawing, Options};
 use calloop::generic::Generic;
 use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, Interest, Mode, PostAction};
@@ -28,11 +28,13 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const FRAME: Duration = Duration::from_nanos(1_000_000_000 / FRAMES_PER_SECOND as u64);
 
 /// Xfce's window manager uses a GLX feature that NVIDIA's driver leaves out under
-/// Xwayland, and crashes. This default avoids it. The person's own setting still wins.
-const XFWM4_DEFAULTS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+/// Xwayland, and crashes. This turns that off in Fae's desktops only. It has to be locked:
+/// Xfce saves `auto` as the person's own setting the first time it runs.
+/// `unlocked="nobody"` means locked for everyone.
+const XFWM4_SETTINGS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfwm4" version="1.0">
   <property name="general" type="empty">
-    <property name="vblank_mode" type="string" value="off"/>
+    <property name="vblank_mode" type="string" value="off" unlocked="nobody"/>
   </property>
 </channel>
 "#;
@@ -70,9 +72,8 @@ fn prepare() -> Result<(Running, Desktop, Option<PathBuf>)> {
     let log = record.folder.join("log");
     rustix::stdio::dup2_stderr(record.create("log")?)?;
 
-    let (mut running, desktop) = Running::start(&options, display, &record, claim)
+    let (mut running, mut desktop) = Running::start(&options, display, &record, claim)
         .map_err(|reason| format!("{reason}. The log is {}", log.display()))?;
-    record.save(&desktop)?;
     // A desktop that can't run usually ends at once. Better to say so than to leave the
     // person looking for it.
     running.run_for(Duration::from_secs(1))?;
@@ -84,6 +85,15 @@ fn prepare() -> Result<(Running, Desktop, Option<PathBuf>)> {
         )
         .into());
     }
+    let compositor = &running.compositor;
+    desktop.drawing = match (&compositor.gpu.render_node, compositor.gpu_buffers) {
+        (None, _) => Drawing::OnCpu,
+        // Xwayland shares its first picture right away if it can use the GPU.
+        (Some(_), 0) if compositor.gpu.is_nvidia => Drawing::NvidiaNeedsModeset,
+        (Some(_), 0) => Drawing::AppsOnCpu,
+        _ => Drawing::OnGpu,
+    };
+    record.save(&desktop)?;
     Ok((running, desktop, options.screenshot))
 }
 
@@ -144,7 +154,7 @@ impl Running {
 
         let size = (options.size.width.into(), options.size.height.into()).into();
         let gpu = Gpu::open(options.gpu.as_deref(), size)?;
-        let (renderer, on_gpu) = (gpu.name.clone(), gpu.render_node.is_some());
+        let renderer = gpu.name.clone();
         let is_nvidia = gpu.is_nvidia;
         let apps: Display<Compositor> = Display::new()?;
         let mut clients = apps.handle();
@@ -179,7 +189,7 @@ impl Running {
         let (name, mut command) = choose_program(&options.command)?;
         prepare_program(&mut command, display, &key.file);
         if is_nvidia {
-            command.env("XDG_CONFIG_DIRS", nvidia_defaults(&record.folder)?);
+            command.env("XDG_CONFIG_DIRS", nvidia_settings(&record.folder)?);
         }
 
         let mut events = events;
@@ -209,7 +219,7 @@ impl Running {
             name,
             size: options.size,
             renderer,
-            on_gpu,
+            drawing: Drawing::OnCpu,
             pid: rustix::process::getpid().as_raw_nonzero().get(),
         };
         Ok((running, description))
@@ -328,17 +338,17 @@ fn prepare_program(command: &mut Command, display: u32, key: &Path) {
     }
 }
 
-/// Writes defaults for apps that need them on NVIDIA, and says where apps should look for
-/// defaults now.
-fn nvidia_defaults(folder: &Path) -> Result<OsString> {
-    let defaults = folder.join("xdg");
-    let xfce = defaults.join("xfce4/xfconf/xfce-perchannel-xml");
+/// Writes settings for apps that need them on NVIDIA, and says where apps should look for
+/// settings now.
+fn nvidia_settings(folder: &Path) -> Result<OsString> {
+    let settings = folder.join("xdg");
+    let xfce = settings.join("xfce4/xfconf/xfce-perchannel-xml");
     std::fs::create_dir_all(&xfce)?;
-    std::fs::write(xfce.join("xfwm4.xml"), XFWM4_DEFAULTS)?;
+    std::fs::write(xfce.join("xfwm4.xml"), XFWM4_SETTINGS)?;
     let usual = std::env::var_os("XDG_CONFIG_DIRS")
         .filter(|folders| !folders.is_empty())
         .unwrap_or_else(|| "/etc/xdg".into());
-    let folders = std::iter::once(defaults).chain(std::env::split_paths(&usual));
+    let folders = std::iter::once(settings).chain(std::env::split_paths(&usual));
     Ok(std::env::join_paths(folders)?)
 }
 

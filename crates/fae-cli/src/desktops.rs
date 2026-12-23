@@ -1,7 +1,7 @@
 //! `fae start`, `fae list` and `fae stop`.
 
 use clap::Subcommand;
-use fae_server::desktop::{self, Desktop, Options, Size};
+use fae_server::desktop::{self, Desktop, Drawing, Options, Size};
 use std::ffi::OsString;
 use std::fmt::Write;
 use std::path::PathBuf;
@@ -101,10 +101,16 @@ fn started(desktop: &Desktop) -> String {
         renderer,
         ..
     } = desktop;
-    let drawing = if desktop.on_gpu {
-        format!("It draws on the GPU: {renderer}")
-    } else {
-        "It draws on the CPU, because Fae found no GPU it can use. `fae probe` shows why".into()
+    let drawing = match desktop.drawing {
+        Drawing::OnGpu => format!("It draws on the GPU: {renderer}"),
+        Drawing::OnCpu => {
+            "It draws on the CPU, because Fae found no GPU it can use. `fae probe` shows why".into()
+        }
+        Drawing::AppsOnCpu => format!("Its apps draw on the CPU: they can't use {renderer}"),
+        Drawing::NvidiaNeedsModeset => format!(
+            "Its apps draw on the CPU: they can't use {renderer}. NVIDIA's driver usually \
+             needs nvidia-drm.modeset=1 for this, and a restart"
+        ),
     };
     format!(
         "Started desktop :{display}, running {name}\n{drawing}\n\
@@ -121,7 +127,11 @@ fn table(desktops: &[Desktop]) -> String {
         let Size { width, height } = desktop.size;
         let display = format!(":{}", desktop.display);
         let size = format!("{width}x{height}");
-        let drawing = if desktop.on_gpu { "GPU" } else { "CPU" };
+        let drawing = if desktop.drawing == Drawing::OnGpu {
+            "GPU"
+        } else {
+            "CPU"
+        };
         writeln!(text, "{display:<5} {size:<11} {drawing}  {}", desktop.name)
             .expect("writing to a string can't fail");
     }
