@@ -1,6 +1,7 @@
 //! The window that shows a desktop.
 
 use crate::keys;
+use crate::layout::{Known, Layout};
 use crate::picture::Painter;
 use crate::session::{self, CursorImage, Event, Remote, Route};
 use fae_protocol::{STILL_DOWN, ToServer};
@@ -28,6 +29,8 @@ pub fn show(route: impl Route + Send + 'static) -> Result<(), String> {
     .map_err(|reason| format!("Can't start a session: {reason}"))?;
     let mut app = App {
         remote: session.remote.clone(),
+        layout: Layout::watch(events.owned_display_handle()),
+        sent_layout: None,
         shown: None,
         title: String::new(),
         fit_at: None,
@@ -49,6 +52,9 @@ const SETTLED: Duration = Duration::from_millis(150);
 
 struct App {
     remote: Remote,
+    layout: Layout,
+    /// The keyboard layout that the desktop knows about.
+    sent_layout: Option<Known>,
     /// The window opens once there is a desktop to show.
     shown: Option<Shown>,
     title: String,
@@ -133,6 +139,27 @@ impl App {
         }
     }
 
+    fn send_layout(&mut self) {
+        let layout = self.layout.now();
+        if layout == self.sent_layout {
+            return;
+        }
+        match &layout {
+            Some(Known::Name(name)) => self.remote.send(ToServer::Layout(name)),
+            Some(Known::Keymap(keymap, number)) => {
+                let is_there =
+                    matches!(&self.sent_layout, Some(Known::Keymap(sent, _)) if sent == keymap);
+                if !is_there {
+                    self.remote.send(ToServer::Keymap(keymap));
+                }
+                self.remote.send(ToServer::LayoutInKeymap(*number));
+            }
+            // The desktop keeps the one it has.
+            None => return,
+        }
+        self.sent_layout = layout;
+    }
+
     fn key(&mut self, event: &KeyEvent) {
         let PhysicalKey::Code(code) = event.physical_key else {
             return;
@@ -141,6 +168,7 @@ impl App {
         let Some(code) = keys::key(code) else {
             return;
         };
+        self.send_layout();
         self.press(Held::Key(code), down);
     }
 
@@ -237,6 +265,8 @@ impl ApplicationHandler<Event> for App {
                 height,
             } => {
                 self.title = format!("{title} - Fae");
+                self.sent_layout = None;
+                self.send_layout();
                 self.desktop = (width.into(), height.into());
                 if let Some(shown) = &self.shown {
                     shown.window.set_title(&self.title);

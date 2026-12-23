@@ -21,6 +21,13 @@ struct ToServer {
     startOver @6 :Void;        # The client can't decode, and needs a whole picture.
     resize @7 :Extent;         # Pictures show whether and when the desktop does it.
     passwordProof @8 :Data;    # OPAQUE's last message.
+    layout @9 :Text;
+    # The keyboard's layout, whenever it changes, and once at the start if the client knows
+    # it. These are parts of XKB's symbols with a plus between them: "de(nodeadkeys)", or
+    # "us+ctrl(nocaps)". The desktop keeps its layout if it doesn't know this one.
+    keymap @10 :Text;
+    # The same as XKB's complete text format, from a client that doesn't know the name.
+    layoutInKeymap @11 :UInt8; # Which of the layouts in that is on, from zero.
   }
 }
 

@@ -509,6 +509,11 @@ async fn listen(
                 held.pass_on(Input::Resize { width, height });
             }
             Some(ToServer::Scroll { x, y }) => held.pass_on(Input::Scroll { x, y }),
+            Some(ToServer::Layout(layout)) => held.pass_on(Input::Layout(layout.to_owned())),
+            Some(ToServer::Keymap(keymap)) => held.pass_on(Input::Keymap(keymap.to_owned())),
+            Some(ToServer::LayoutInKeymap(number)) => {
+                held.pass_on(Input::LayoutInKeymap(number));
+            }
             // A newer client may send things that this version doesn't know.
             Some(ToServer::Hello { .. } | ToServer::PasswordProof(_)) | None => {}
         }

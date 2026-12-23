@@ -2,6 +2,7 @@
 
 mod keychain;
 mod keys;
+mod layout;
 #[cfg(unix)]
 pub mod local;
 pub mod network;

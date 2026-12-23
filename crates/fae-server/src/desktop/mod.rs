@@ -10,6 +10,7 @@ mod drm;
 mod encoders;
 mod encoding;
 mod gpu;
+mod keymap;
 mod keys;
 mod network;
 mod nvidia;

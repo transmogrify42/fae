@@ -9,6 +9,7 @@ use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
 use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
+use smithay::input::keyboard::Layout;
 use smithay::input::pointer::{
     AxisFrame, ButtonEvent, CursorImageStatus, CursorImageSurfaceData, MotionEvent,
 };
@@ -40,6 +41,7 @@ use smithay::{
     delegate_viewporter, delegate_xdg_shell,
 };
 use std::error::Error;
+use std::mem::discriminant;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -51,13 +53,17 @@ const FRAME: Duration = Duration::from_nanos(1_000_000_000 / FRAMES_PER_SECOND a
 const REST: Duration = Duration::from_millis(250);
 
 /// What a viewer does.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Input {
     Key { code: u16, down: bool },
     Pointer { x: i32, y: i32 },
     Button { code: u16, down: bool },
     Scroll { x: i32, y: i32 },
     Resize { width: u16, height: u16 },
+    // The layout of their keyboard, as `fae_protocol::ToServer` describes it.
+    Layout(String),
+    Keymap(String),
+    LayoutInKeymap(u8),
 }
 
 pub struct Compositor {
@@ -82,6 +88,8 @@ pub struct Compositor {
     dmabuf: DmabufState,
     seats: SeatState<Self>,
     seat: Seat<Self>,
+    /// What a viewer last said about their keyboard's layout.
+    layout: Vec<Input>,
     output: Output,
     // Dropping these would take them away from apps.
     _output_manager: OutputManagerState,
@@ -140,6 +148,7 @@ impl Compositor {
             dmabuf,
             seats,
             seat,
+            layout: Vec::new(),
             output,
             _output_manager: OutputManagerState::new_with_xdg_output::<Self>(display),
             _viewporter: ViewporterState::new::<Self>(display),
@@ -239,10 +248,50 @@ impl Compositor {
         self.started.elapsed().as_millis() as u32
     }
 
+    /// Changes the keyboard layout to what a viewer has, given in one of three ways. Does
+    /// nothing if they come back with the same one, because they may have chosen another in
+    /// the desktop's own settings since.
+    fn set_layout(&mut self, input: Input) {
+        let same_kind = |old: &Input| discriminant(old) == discriminant(&input);
+        if self.layout.contains(&input) {
+            return;
+        }
+        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
+        let load = |keymap| keyboard.set_keymap_from_string(self, keymap).is_ok();
+        let is_known = match &input {
+            Input::Layout(layout) => {
+                // This computer may know the language but not one of the options after it.
+                let language = layout.split('+').next().unwrap_or_default();
+                let mut tries = [layout, language]
+                    .into_iter()
+                    .filter_map(super::keymap::with_layout);
+                tries.any(load)
+            }
+            Input::Keymap(text) => super::keymap::checked(text).is_some_and(load),
+            Input::LayoutInKeymap(number) => {
+                let layout = Layout((*number).into());
+                keyboard.with_xkb_state(self, |mut state| state.set_layout(layout));
+                true
+            }
+            _ => return,
+        };
+        if !is_known {
+            eprintln!("A viewer has a keyboard layout that doesn't work here");
+        }
+        // Another keymap starts with its first layout.
+        if matches!(input, Input::LayoutInKeymap(_)) {
+            self.layout.retain(|old| !same_kind(old));
+        } else {
+            self.layout = vec![];
+        }
+        self.layout.push(input);
+    }
+
     pub fn handle(&mut self, input: Input) {
         let (serial, time) = (SERIAL_COUNTER.next_serial(), self.time());
         let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
         let pointer = self.seat.get_pointer().expect("the seat has a pointer");
+        let is_key = matches!(input, Input::Key { .. });
         match input {
             // X11 numbers keys from 8 to 255.
             Input::Key { code, down } if code <= 247 => {
@@ -259,6 +308,9 @@ impl Compositor {
                 keyboard.input_forward(self, code, state, serial, time, modifiers_changed);
             }
             Input::Key { .. } => {}
+            Input::Layout(_) | Input::Keymap(_) | Input::LayoutInKeymap(_) => {
+                self.set_layout(input);
+            }
             Input::Resize { width, height } => {
                 self.ask_for_size(super::Size::nearest(width.into(), height.into()));
             }
@@ -301,7 +353,7 @@ impl Compositor {
                 pointer.axis(self, frame);
             }
         }
-        if !matches!(input, Input::Key { .. }) {
+        if !is_key {
             pointer.frame(self);
         }
     }

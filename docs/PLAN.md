@@ -688,11 +688,14 @@ All phases are in the first release. Each ends only when its tests pass.
   left behind. The same when the client is killed.
 - Test: Ctrl+W, Ctrl+N, Ctrl+T, Ctrl+Q and Alt shortcuts reach Emacs from the desktop
   client, in a window and in full screen. They reach a terminal from a window on Linux.
-- Tested: German, French and US-international layouts type the right characters, with
-  AltGr and dead keys, if the desktop has the same layout as the client. An input method
-  is not tested yet.
-- Build: the desktop takes over the client's keyboard layout. Until then the person picks
-  it in the desktop's own settings.
+- Done: the desktop takes over the client's keyboard layout, also when the person switches
+  to another one, and options such as Caps Lock as Ctrl. If they choose another layout in
+  the desktop's own settings, that one stays until the client's changes. With several
+  people connected, the last change counts for all.
+- Tested: German, French and US-international layouts type the right characters from a
+  Linux client on X11, with AltGr and dead keys. Switching between US and German works on
+  X11 and Wayland. Not tested yet: macOS and Windows clients, desktops that set a layout
+  themselves, such as GNOME, and an input method.
 - Done when: a person can work in it for a full day, and the security review has
   no serious open findings.
 

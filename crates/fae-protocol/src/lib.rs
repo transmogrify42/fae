@@ -70,6 +70,12 @@ pub enum ToServer<'a> {
         height: u16,
     },
     PasswordProof(&'a [u8]),
+    /// The keyboard's layout, as parts of XKB's symbols: `de(nodeadkeys)+ctrl(nocaps)`.
+    Layout(&'a str),
+    /// The same as XKB's complete text format, from a client that doesn't know the name.
+    Keymap(&'a str),
+    /// Which of the layouts in that is on, from zero.
+    LayoutInKeymap(u8),
 }
 
 /// How to reach a desktop over the network.
@@ -219,6 +225,9 @@ impl Received {
             Which::Received(picture) => ToServer::Received { picture },
             Which::StartOver(()) => ToServer::StartOver,
             Which::PasswordProof(proof) => ToServer::PasswordProof(proof?),
+            Which::Layout(layout) => ToServer::Layout(layout?.to_str()?),
+            Which::Keymap(keymap) => ToServer::Keymap(keymap?.to_str()?),
+            Which::LayoutInKeymap(number) => ToServer::LayoutInKeymap(number),
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -307,6 +316,7 @@ impl ToServer<'_> {
                 secret, password, ..
             } => secret.len() + password.len(),
             Self::PasswordProof(proof) => proof.len(),
+            Self::Layout(text) | Self::Keymap(text) => text.len(),
             _ => 0,
         });
         let mut message = builder.init_root::<to_server::Builder>();
@@ -346,6 +356,9 @@ impl ToServer<'_> {
             Self::Received { picture } => message.set_received(picture),
             Self::StartOver => message.set_start_over(()),
             Self::PasswordProof(proof) => message.set_password_proof(proof),
+            Self::Layout(layout) => message.set_layout(layout),
+            Self::Keymap(keymap) => message.set_keymap(keymap),
+            Self::LayoutInKeymap(number) => message.set_layout_in_keymap(number),
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -444,6 +457,9 @@ mod tests {
             ToServer::Received { picture: u64::MAX },
             ToServer::StartOver,
             ToServer::PasswordProof(&[5; 64]),
+            ToServer::Layout("de(nodeadkeys)+ctrl(nocaps)"),
+            ToServer::Keymap(&"xkb_keymap {".repeat(6000)),
+            ToServer::LayoutInKeymap(3),
         ];
         let stream: Vec<u8> = messages.iter().flat_map(ToServer::to_bytes).collect();
         let mut stream = &stream[..];
