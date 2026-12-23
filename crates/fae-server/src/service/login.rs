@@ -28,7 +28,7 @@ const LONGEST: u64 = 16 << 10;
 const LONGEST_LIST: u64 = 1 << 20;
 
 /// Why a token from before doesn't work.
-const EXPIRED: &str = "You were signed out. Sign in again";
+const EXPIRED: &str = "You were signed out. Sign in again.";
 
 /// Waits for people who want to sign in, and starts `fae` with these arguments for each. That
 /// calls [`login_one`].
@@ -262,7 +262,7 @@ fn check(
         let mut pam = Pam::start(account, Some(&address), ask)?;
         // Which part of it is wrong is nobody's business.
         pam.authenticate()
-            .map_err(|_| "Wrong username or password. Try again")?;
+            .map_err(|_| "Wrong username or password. Try again.")?;
         pam.check_account()?;
         (pam, None)
     } else {
@@ -274,7 +274,7 @@ fn check(
     };
     let person = Person::find(&pam.account()?).ok_or("This account doesn't exist here")?;
     if person.uid == 0 {
-        return Err("You can't sign in as root. Use your own username".into());
+        return Err("You can't sign in as root. Use your own username.".into());
     }
     if uid.is_some_and(|uid| uid != person.uid) {
         return Err(EXPIRED.into());

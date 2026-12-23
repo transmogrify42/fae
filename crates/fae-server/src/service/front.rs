@@ -139,7 +139,7 @@ impl Front {
             }
             _ => {
                 return Err(
-                    "Sign in with a username and password here. Links to desktops don't work"
+                    "Sign in with a username and password here. Links to desktops don't work."
                         .into(),
                 );
             }
@@ -151,7 +151,7 @@ impl Front {
                 .map_err(|reason| reason.to_string())?;
         }
         if !self.guesses().take(origin) {
-            return Err("Too many failed attempts. Wait a minute, then try again".into());
+            return Err("Too many failed attempts. Wait a minute, then try again.".into());
         }
         let introduce = async {
             let mut login = UnixStream::connect(SOCKET).await?;
@@ -162,7 +162,7 @@ impl Front {
         };
         introduce.await.map_err(|reason: io::Error| {
             log!("Can't reach {SOCKET}: {reason}");
-            "Signing in doesn't work right now. Tell your administrator".into()
+            "Signing in doesn't work right now. Tell your administrator.".into()
         })
     }
 }

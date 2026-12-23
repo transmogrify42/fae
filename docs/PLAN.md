@@ -935,8 +935,10 @@ All phases are in the first release. Each ends only when its tests pass.
   count of desktops stayed right. A desktop that ends says so, and none starts by itself instead.
   Another account can't reach the part that runs as root.
 - Tested: an expired password, which people replace while they sign in.
-- Not tested: under systemd itself, directories such as Active Directory, one-time codes, SELinux,
-  and an administrator's own certificate for the service.
+- Tested under systemd on Rocky Linux 8: `fae service setup`, signing in, a login session of its own
+  for each desktop, a restart of the service with a desktop open, and `fae service remove`.
+- Not tested: directories such as Active Directory, one-time codes, SELinux, and an administrator's
+  own certificate for the service.
 - Limits: owners run their desktops, so they can still get around policies with their own programs.
   Policies hold for guests and for what Fae itself does. Desktops from `fae start` don't count.
   Links and passwords that owners make aren't in the administrator's log, but who joins with them

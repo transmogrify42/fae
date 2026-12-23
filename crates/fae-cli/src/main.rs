@@ -163,7 +163,7 @@ fn tunnel(address: &Address) -> Result<(), String> {
         return Err("Say on which computer, such as server:32".into());
     };
     fae_client::tunnel::run(computer, desktop.as_ref(), |address| {
-        print(&format!(
+        let _ = print(&format!(
             "Open this in your browser:\n\n  {address}\n\nIt works until you end this with Ctrl+C\n"
         ));
     })
@@ -173,7 +173,7 @@ struct Terminal;
 
 impl fae_client::service::Terminal for Terminal {
     fn tell(&mut self, text: &str) {
-        print(&format!("{}\n", printable(text)));
+        let _ = print(&format!("{}\n", printable(text)));
     }
 
     fn ask(&mut self, question: &str, is_secret: bool) -> Result<String, String> {
@@ -181,7 +181,7 @@ impl fae_client::service::Terminal for Terminal {
         if is_secret || !io::stdin().is_terminal() {
             return ask_password(&question);
         }
-        print(&question);
+        let _ = print(&question);
         let mut line = String::new();
         let read = io::stdin().read_line(&mut line);
         read.map_err(|reason| format!("Can't read the answer: {reason}"))?;

@@ -542,10 +542,11 @@ if (!("VideoDecoder" in window)) {
 } else if (proofs.length > 0) {
   start(proofs);
 } else {
-  end(
-    isTunnel
-      ? "This address isn't complete. Open the whole link that `fae tunnel` printed."
-      : "Enter the desktop's password, or open the link that you were given.",
-    true,
-  );
+  let how = "Enter the desktop's password, or open the link that you were given.";
+  if (isService) {
+    how = "";
+  } else if (isTunnel) {
+    how = "This address isn't complete. Open the whole link that `fae tunnel` printed.";
+  }
+  end(how, true);
 }
