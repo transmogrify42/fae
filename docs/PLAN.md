@@ -52,6 +52,32 @@ writing any features.
   including x264 and x265.
 - Goal: match DCV's features, then go further.
 
+## Fae and Selkies
+Checked December 23, 2026, from the Selkies website, docs and parts of its source.
+Nothing was run, so its speed and bandwidth figures are its own claims.
+
+Selkies already has:
+- A headless Smithay compositor, with frames going from GPU to encoder without a copy.
+- Nothing sent while the screen is still, sharpening when motion stops, 4:4:4, 10-bit.
+- `selkies session`, which starts a desktop as an ordinary user, with no root or
+  systemd. Its docs say it runs on systems as old as RHEL 7.
+- Audio, microphone, webcam, clipboard, files, printing, gamepads and shared sessions,
+  all in the browser.
+
+What Fae adds:
+- Native clients for Windows, macOS and Linux. Selkies has only the browser.
+- A managed service for many people, with SSO, Cedar policies and an administrator's
+  view. None was found in the Selkies docs.
+- Windows and macOS hosts.
+- Connections over SSH and QUIC.
+- 4:4:4 as two streams, for GPUs that can't encode it directly.
+
+Ideas to use, with our own code:
+- Run Chrome as a Wayland app where the desktop allows it.
+- Supply app settings through the launcher or default settings, so users change
+  nothing and their own choices still win.
+- Show which encoder, capture method and decoder are in use, and why.
+
 ## Two ways to run Fae
 Both are required, and both run the same desktop process.
 
@@ -510,8 +536,8 @@ SSH tunnel:
   "GPL 2.0 only" and proprietary code. Never ship an FFmpeg build made with
   `--enable-nonfree`. Keep GPL and LGPL code out of `fae-protocol`. Run
   `cargo deny` in CI.
-- Selkies 2.0 now has a headless Wayland backend and 4:4:4. Recheck what Fae
-  offers beyond it before building the streaming.
+- Selkies covers much of what Fae plans for a single Linux desktop. Fae's value rests
+  on what it adds (see "Fae and Selkies"), so don't leave those parts until last.
 - One large first release means a long time before anyone can rely on Fae, and
   design mistakes found late cost more. Development builds and the Phase 2 test are
   there to catch them early.
