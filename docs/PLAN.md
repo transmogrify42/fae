@@ -1031,7 +1031,13 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
   and what limits quality. It follows each system's own style.
 - Build: a start window, so that nobody needs a terminal. It lists recent desktops and takes
   an address. Command-line options stay.
+- Build: chat for the people in a desktop, next to the list of who is there. Someone who joins
+  later sees what was written before only if the owner allows it.
+- Build: a whiteboard, an empty page to draw and write on together, on the drawing that is there
+  already. It can be saved as a picture.
 - Test: everything in both works by keyboard and with a screen reader, in light and dark mode.
+- Test: chat and the whiteboard have their own policies, and neither reaches the apps in the
+  desktop. Text in the chat can't be markup.
 
 ### Phase 7: Data and devices
 
@@ -1050,6 +1056,14 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
 - Test: each feature is blocked when its policy says no.
 - Done when: the client and feature matrix is filled in from real runs.
 
+After Phase 7, which brings the microphone and camera, and before Phase 8:
+
+- Build: calls between the people in a desktop, with voice, and video for those who want it.
+  Nobody's microphone or camera is on before they turn it on.
+- Test: eight people talk without echo, and with less than 200 ms of delay on a good connection.
+  The desktop stays as quick as without a call.
+- Test: policies can turn off voice and video separately, and everyone sees who can hear them.
+
 ### Phase 8: All hosts and clients
 
 - Build: pick up the desktop already open on a physical Linux machine, X11 or
@@ -1066,6 +1080,8 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
 
 ### Phase 9: Running many desktops
 
+- Build: chat rooms for teams, which stay when a desktop ends. Until then a chat belongs to
+  one desktop.
 - Build: gateway, session management API, web admin console, desktop pools,
   templates, roaming profiles, containers and Kubernetes, per-user limits.
 - Build: history in the admin console: how much desktops are used, connection quality, and CPU,

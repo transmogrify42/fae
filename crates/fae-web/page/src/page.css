@@ -11,7 +11,15 @@
 
 :root {
   color-scheme: light dark;
-  font: 1rem/1.5 system-ui, sans-serif;
+  font: 1.125rem/1.45 "Alegreya Sans", system-ui, sans-serif;
+  --paper: light-dark(#fff, #12211a);
+  --ink: light-dark(#13261c, #eaf2ec);
+  --quiet: light-dark(#53665a, #a3b8aa);
+  --line: light-dark(#8a9a90, #5f7a6a);
+  --accent: light-dark(#a81e63, #f58fbd);
+  --on-accent: light-dark(#fff, #2c0719);
+  /* Behind the foxglove, and of everything that hangs over a desktop. */
+  --dusk: light-dark(#174a33, #0b2a1d);
   /* White text is easy to read on each of them. */
   --person-0: #c2185b;
   --person-1: #1565c0;
@@ -46,7 +54,7 @@ textarea {
   overflow: hidden;
   resize: none;
   white-space: pre;
-  font: inherit;
+  font: 1rem/1.5 system-ui, sans-serif;
   color: CanvasText;
   background: Canvas;
   pointer-events: none;
@@ -82,11 +90,12 @@ figure polyline:nth-child(odd) {
 figure span {
   position: absolute;
   max-width: 12rem;
-  padding: 0.0625rem 0.5rem;
+  padding: 0 0.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.75rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
   color: #fff;
   border: 1px solid #fff;
   border-radius: 0 0.75rem 0.75rem;
@@ -102,79 +111,175 @@ textarea:placeholder-shown {
   opacity: 0;
 }
 
-/* Who else is connected. */
+/* Who else is connected. It hangs from the top of the window. */
 details {
   position: absolute;
   top: 0;
   left: 50%;
   translate: -50%;
+  box-sizing: border-box;
   width: max-content;
-  max-width: 100%;
-  font-size: 0.875rem;
-  color: CanvasText;
-  background: Canvas;
-  border-radius: 0 0 0.5rem 0.5rem;
-  box-shadow: 0 0 0.5rem rgb(0 0 0 / 0.35);
+  max-width: calc(100% - 1rem);
+  color: var(--ink);
+  background: var(--paper);
+  border-radius: 0 0 0.75rem 0.75rem;
+  box-shadow: 0 0.25rem 1.5rem rgb(0 0 0 / 0.4);
+}
+
+details[open] {
+  width: 27rem;
 }
 
 summary {
-  padding: 0.125rem 0.75rem;
+  display: flex;
+  gap: 0.625rem;
+  align-items: center;
+  justify-content: center;
+  height: 2.25rem;
+  padding: 0 1rem;
   overflow: hidden;
-  text-align: center;
-  text-overflow: ellipsis;
+  font-weight: 700;
   white-space: nowrap;
-  list-style: none;
+  color: #fff;
+  background: var(--dusk);
+  border-radius: 0 0 0.75rem 0.75rem;
   cursor: pointer;
 }
 
+details[open] summary {
+  border-radius: 0;
+}
+
+/* Someone waits for an answer. */
+summary.asks {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+summary > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bells {
+  display: flex;
+  align-self: start;
+}
+
+/* One for each person, in the color of their pointer. */
+.bell {
+  --petal: var(--color);
+  --shade: color-mix(in srgb, var(--color) 65%, #000);
+  --mouth: color-mix(in srgb, var(--color) 30%, #fff);
+  --leaf: #4d9364;
+  flex: none;
+  width: 1.25rem;
+  height: 2rem;
+}
+
+.asks .bell {
+  transform-origin: 50% 0;
+  animation: ring 1.6s ease-out;
+}
+
+@keyframes ring {
+  15% { rotate: 16deg; }
+  35% { rotate: -12deg; }
+  55% { rotate: 8deg; }
+  75% { rotate: -4deg; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .asks .bell {
+    animation: none;
+  }
+}
+
 details ul {
-  display: grid;
-  grid-template-columns: auto repeat(3, max-content);
-  gap: 0.5rem 0.75rem;
-  align-items: center;
   margin: 0;
-  padding: 0.5rem 0.75rem 0.75rem;
-  max-height: 70vh;
+  padding: 0.5rem 1.25rem;
+  max-height: 60vh;
   overflow-y: auto;
   list-style: none;
 }
 
 details li {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
   align-items: center;
+  padding-block: 0.5rem;
+}
+
+details li p {
+  flex: 1 1 8rem;
+  margin: 0;
+  line-height: 1.2;
 }
 
 details li strong {
-  max-width: 16rem;
+  display: block;
   overflow-wrap: anywhere;
 }
 
-/* The color of their pointer. */
-details li strong::before {
-  content: "";
-  display: inline-block;
-  width: 0.625rem;
-  height: 0.625rem;
-  margin-right: 0.5rem;
-  background: var(--color);
-  border-radius: 50%;
+details li small {
+  font-size: 1rem;
+  color: var(--quiet);
 }
 
-details button {
-  padding: 0.125rem 0.5rem;
+/* What someone can do about a person. */
+details li menu {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
 }
 
 details footer {
   display: flex;
   gap: 0.5rem;
-  padding: 0.5rem 0.75rem 0.75rem;
-  border-top: 1px solid color-mix(in srgb, CanvasText 15%, transparent);
+  padding: 0.75rem 1.25rem 1.25rem;
 }
 
-/* What isn't allowed, for a moment. */
-aside {
+details footer button {
+  flex: 1;
+}
+
+details button,
+nav button {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  cursor: pointer;
+}
+
+details button:hover {
+  border-color: var(--accent);
+}
+
+details button.main {
+  font-weight: 700;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+details button.plain {
+  color: var(--quiet);
+  border-color: transparent;
+}
+
+details button.plain:hover {
+  color: var(--accent);
+}
+
+/* Over the desktop for a moment, or while someone draws. */
+aside,
+nav {
   position: absolute;
   bottom: 1.5rem;
   left: 50%;
@@ -182,29 +287,49 @@ aside {
   box-sizing: border-box;
   width: max-content;
   max-width: calc(100% - 2rem);
-  padding: 0.5rem 1rem;
-  color: Canvas;
-  background: CanvasText;
-  /* Desktops can have any color. */
-  outline: 1px solid color-mix(in srgb, Canvas 50%, transparent);
-  border-radius: 0.5rem;
+  padding: 0.625rem 1.25rem;
+  color: #fff;
+  background: var(--dusk);
+  border-radius: 0.75rem;
+  box-shadow: 0 0.25rem 1.5rem rgb(0 0 0 / 0.4);
+}
+
+aside {
   pointer-events: none;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  padding-right: 0.625rem;
+}
+
+nav strong {
+  margin-right: 0.75rem;
+}
+
+nav button {
+  border-color: rgb(255 255 255 / 0.5);
+}
+
+nav button:hover {
+  border-color: #fff;
+}
+
+/* Above that, so that both can be read. */
+aside:has(~ nav:not([hidden])) {
+  bottom: 6rem;
 }
 
 /* What is there while there is no desktop to see. */
 main {
-  --paper: light-dark(#fff, #12211a);
-  --ink: light-dark(#13261c, #eaf2ec);
-  --quiet: light-dark(#53665a, #a3b8aa);
-  --line: light-dark(#8a9a90, #5f7a6a);
-  --accent: light-dark(#a81e63, #f58fbd);
-  --on-accent: light-dark(#fff, #2c0719);
   position: absolute;
   inset: 0;
   display: grid;
   grid-template-columns: 2fr 3fr;
   overflow: hidden;
-  font: 1.125rem/1.45 "Alegreya Sans", system-ui, sans-serif;
   color: var(--ink);
   background: var(--paper);
 }
@@ -218,7 +343,7 @@ main svg {
   --stem: light-dark(#3a7750, #24523a);
   width: 100%;
   height: 100%;
-  background: light-dark(#174a33, #0b2a1d);
+  background: var(--dusk);
 }
 
 .petal {
@@ -368,6 +493,13 @@ form small {
   color: var(--quiet);
 }
 
+summary:focus-visible,
+nav :focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+
+details :is(ul, footer) :focus-visible,
 section :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

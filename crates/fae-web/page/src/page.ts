@@ -63,7 +63,7 @@ function tell(message: ToWorker, transfer: Transferable[] = []): void {
 
 /** Whether there is a desktop, and this event isn't for the list of people over it. */
 function isActive(event?: Event): boolean {
-  return cover.hidden === true && !(event && people.has(event.target));
+  return cover.hidden === true && !(event && (people.has(event.target) || pen.has(event.target)));
 }
 
 const clipboard = new Clipboard();
@@ -74,6 +74,7 @@ const pen = new Pen((starts, points) => {
   tell({ does: "draw", starts, points });
   overlay.draw({ person: people.you, starts, points });
 });
+pen.onTake = () => people.close();
 pen.onClear = () => {
   tell({ does: "clear drawings" });
   overlay.clear(people.isOwner ? 0n : people.you);

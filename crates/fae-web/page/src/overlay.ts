@@ -8,7 +8,7 @@ const POINTING = 5000;
 
 type Pointer = { label: HTMLElement; at: Place; hiding?: number };
 
-const SVG = "http://www.w3.org/2000/svg";
+export const SVG = "http://www.w3.org/2000/svg";
 
 /** Everyone has one of eight colors, by their number. The native client has the same. */
 export function colorOf(person: bigint): string {
@@ -53,6 +53,7 @@ export class Overlay {
     if (people.length < 2) {
       this.clear(0n);
     }
+    this.#offerClearing();
   }
 
   show({ cleared, lines, pointers }: Shown): void {
@@ -66,6 +67,17 @@ export class Overlay {
     const isGone = ({ person }: Drawn): boolean => whose === 0n || person === whose;
     this.#lines.filter(isGone).forEach(({ both }) => both.forEach((line) => line.remove()));
     this.#lines = this.#lines.filter((drawn) => !isGone(drawn));
+    this.#offerClearing();
+  }
+
+  /** Only while there is something that this person may clear. The owner may clear everything. */
+  #offerClearing(): void {
+    const you = this.#people.find(({ isYou }) => isYou);
+    const may = ({ person }: Drawn): boolean => you?.access === "owner" || person === you?.number;
+    const canClear = this.#lines.some(may);
+    document
+      .querySelectorAll<HTMLElement>(".clear")
+      .forEach((button) => (button.hidden = !canClear));
   }
 
   draw({ person, starts, points }: Line): void {
@@ -79,6 +91,7 @@ export class Overlay {
       this.#drawing.append(...both);
       last = { person, both };
       this.#lines.push(last);
+      this.#offerClearing();
     }
     for (const { x, y } of points) {
       for (const line of last.both) {

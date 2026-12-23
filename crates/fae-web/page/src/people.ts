@@ -2,7 +2,7 @@
 // without knowing.
 
 import type { Input, Person } from "./between.ts";
-import { colorOf } from "./overlay.ts";
+import { SVG, colorOf } from "./overlay.ts";
 
 type Change = Extract<Input, { does: "allow" | "remove" | "ask for control" }>;
 
@@ -20,6 +20,22 @@ export function summary(people: Person[]): string {
 export function whoAsks(people: Person[]): Person[] {
   const isOwner = people.some(({ isYou, access }) => isYou && access === "owner");
   return isOwner ? people.filter(({ asksForControl }) => asksForControl) : [];
+}
+
+/** How many bells fit in the closed list. */
+const MOST_BELLS = 5;
+
+/** Someone's sign, in the color of their pointer. */
+function bell(person: Person): SVGSVGElement {
+  const bell = document.createElementNS(SVG, "svg");
+  bell.classList.add("bell");
+  bell.setAttribute("viewBox", "-50 -14 100 160");
+  bell.setAttribute("aria-hidden", "true");
+  bell.style.setProperty("--color", colorOf(person.number));
+  const use = document.createElementNS(SVG, "use");
+  use.setAttribute("href", "#bell");
+  bell.append(use);
+  return bell;
 }
 
 const MAY = { watching: "Can watch", control: "Has control", owner: "Owner" };
@@ -58,7 +74,7 @@ export class People {
     return this.#people.length > 1;
   }
 
-  /** Returns what has happened that this person should know about, if anything. */
+  /** Returns what the owner has decided about this person, if anything. */
   show(people: Person[]): string | undefined {
     const news = this.#news(people);
     this.#people = people;
@@ -71,7 +87,15 @@ export class People {
       return news;
     }
     const hadFocus = this.has(document.activeElement);
-    this.#title.textContent = summary(people);
+    const asking = whoAsks(people);
+    const bells = document.createElement("span");
+    bells.className = "bells";
+    const shown = asking.length > 0 ? asking : people.filter((person) => !person.isYou);
+    bells.append(...shown.slice(0, MOST_BELLS).map(bell));
+    const text = document.createElement("span");
+    text.textContent = summary(people);
+    this.#title.classList.toggle("asks", asking.length > 0);
+    this.#title.replaceChildren(bells, text);
     this.#items.replaceChildren(
       ...people.map((person) => this.#item(person, you?.access === "owner")),
     );
@@ -84,12 +108,6 @@ export class People {
 
   #news(people: Person[]): string | undefined {
     const before = this.#people;
-    const asks = whoAsks(people).find(
-      ({ number }) => !before.find((person) => person.number === number)?.asksForControl,
-    );
-    if (asks) {
-      return `${asks.name} asks for control`;
-    }
     const [was, is] = [before, people].map((all) => all.find((person) => person.isYou));
     if (!was || !is || was.number !== is.number) {
       return undefined;
@@ -104,39 +122,46 @@ export class People {
 
   #item(person: Person, isOwner: boolean): HTMLElement {
     const item = document.createElement("li");
+    const about = document.createElement("p");
     const name = document.createElement("strong");
     // Names can be long, and can't be markup.
     name.textContent = person.isYou ? `${person.name} (you)` : person.name;
-    name.style.setProperty("--color", colorOf(person.number));
-    const access = document.createElement("span");
+    const access = document.createElement("small");
     access.textContent = person.asksForControl ? "Asks for control" : MAY[person.access];
-    item.append(name, access);
-    if (person.isYou && person.access === "watching" && !person.asksForControl) {
-      item.append(this.#button("Ask for control", { does: "ask for control" }));
-    }
-    if (isOwner && !person.isYou) {
-      if (person.access !== "owner") {
-        const control = person.access !== "control";
-        item.append(
-          this.#button(control ? "Give control" : "Take control back", {
-            does: "allow",
-            person: person.number,
-            control,
-          }),
-        );
-      }
-      if (person.asksForControl) {
-        const no = { does: "allow", person: person.number, control: false } as const;
-        item.append(this.#button("Not now", no));
-        return item;
-      }
-      item.append(this.#button("Remove", { does: "remove", person: person.number }));
-    }
+    about.append(name, access);
+    const actions = document.createElement("menu");
+    actions.append(...this.#actions(person, isOwner));
+    item.append(bell(person), about, actions);
     return item;
   }
 
-  #button(text: string, change: Change): HTMLElement {
+  #actions(person: Person, isOwner: boolean): HTMLElement[] {
+    const { number, access, isYou, asksForControl } = person;
+    if (isYou) {
+      return access === "watching" && !asksForControl
+        ? [this.#button("Ask for control", "", { does: "ask for control" })]
+        : [];
+    }
+    if (!isOwner) {
+      return [];
+    }
+    const remove = this.#button("Remove", "plain", { does: "remove", person: number });
+    const allow = (text: string, look: string, control: boolean): HTMLElement =>
+      this.#button(text, look, { does: "allow", person: number, control });
+    if (access === "owner") {
+      return [remove];
+    }
+    if (asksForControl) {
+      return [allow("Not now", "plain", false), allow("Give control", "main", true)];
+    }
+    const control = access !== "control";
+    return [remove, allow(control ? "Give control" : "Take control back", "", control)];
+  }
+
+  #button(text: string, look: string, change: Change): HTMLElement {
     const button = document.createElement("button");
+    button.type = "button";
+    button.className = look;
     button.textContent = text;
     button.onclick = () => this.#onChange(change);
     return button;

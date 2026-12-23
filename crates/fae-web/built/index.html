@@ -13,11 +13,16 @@
     <summary></summary>
     <ul></ul>
     <footer>
-      <button type="button" id="draw" aria-pressed="false">Draw</button>
-      <button type="button" id="clear">Clear drawings</button>
+      <button type="button" id="draw">Draw on the screen</button>
+      <button type="button" class="clear" hidden>Clear drawings</button>
     </footer>
   </details>
   <aside role="alert" hidden></aside>
+  <nav aria-label="Drawing" hidden>
+    <strong>Everyone sees what you draw</strong>
+    <button type="button" class="clear" hidden>Clear drawings</button>
+    <button type="button" id="stop">Stop drawing</button>
+  </nav>
   <main>
     <svg viewBox="0 0 600 900" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
       <defs>
