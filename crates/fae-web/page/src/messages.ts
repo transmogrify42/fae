@@ -63,7 +63,13 @@ export const ToServer_Which = {
 * The most that pictures may take, in kilobits per second. Zero for no limit.
 *
 */
-  LIMIT: 13
+  LIMIT: 13,
+  /**
+* What keys type, from a client that can't find out the layout but sees this when they are
+* pressed. The desktop changes its layout there if it types something else.
+*
+*/
+  CHARACTERS: 14
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -81,11 +87,13 @@ export class ToServer extends $.Struct {
   static readonly LAYOUT_IN_KEYMAP = ToServer_Which.LAYOUT_IN_KEYMAP;
   static readonly LESS_DATA = ToServer_Which.LESS_DATA;
   static readonly LIMIT = ToServer_Which.LIMIT;
+  static readonly CHARACTERS = ToServer_Which.CHARACTERS;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
     size: new $.ObjectSize(16, 1),
   };
+  static _Characters: $.ListCtor<Character>;
   _adoptHello(value: $.Orphan<Hello>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -376,6 +384,36 @@ export class ToServer extends $.Struct {
   set limit(value: number) {
     $.utils.setUint16(0, 13, this);
     $.utils.setUint32(8, value, this);
+  }
+  _adoptCharacters(value: $.Orphan<$.List<Character>>): void {
+    $.utils.setUint16(0, 14, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCharacters(): $.Orphan<$.List<Character>> {
+    return $.utils.disown(this.characters);
+  }
+  /**
+* What keys type, from a client that can't find out the layout but sees this when they are
+* pressed. The desktop changes its layout there if it types something else.
+*
+*/
+  get characters(): $.List<Character> {
+    $.utils.testWhich("characters", $.utils.getUint16(0, this), 14, this);
+    return $.utils.getList(0, ToServer._Characters, this);
+  }
+  _hasCharacters(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCharacters(length: number): $.List<Character> {
+    $.utils.setUint16(0, 14, this);
+    return $.utils.initList(0, ToServer._Characters, length, this);
+  }
+  get _isCharacters(): boolean {
+    return $.utils.getUint16(0, this) === 14;
+  }
+  set characters(value: $.List<Character>) {
+    $.utils.setUint16(0, 14, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
@@ -739,6 +777,45 @@ export class Key extends $.Struct {
     $.utils.setBit(16, value, this);
   }
   toString(): string { return "Key_" + super.toString(); }
+}
+export class Character extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Character",
+    id: "8869df3f273da3e7",
+    size: new $.ObjectSize(8, 0),
+  };
+  /**
+* Which key, as in `Key`.
+*
+*/
+  get code(): number {
+    return $.utils.getUint16(0, this);
+  }
+  set code(value: number) {
+    $.utils.setUint16(0, value, this);
+  }
+  /**
+* 1 with Shift, 2 with AltGr, 3 with both, 0 with neither.
+*
+*/
+  get level(): number {
+    return $.utils.getUint8(2, this);
+  }
+  set level(value: number) {
+    $.utils.setUint8(2, value, this);
+  }
+  /**
+* In Unicode. A combining one stands for a dead key, which adds it to the next character.
+* Zero says that this key is AltGr itself.
+*
+*/
+  get character(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set character(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  toString(): string { return "Character_" + super.toString(); }
 }
 /**
 * In pixels from the top left of the desktop.
@@ -1118,4 +1195,5 @@ export class Cursor extends $.Struct {
   }
   toString(): string { return "Cursor_" + super.toString(); }
 }
+ToServer._Characters = $.CompositeList(Character);
 Picture._Strips = $.CompositeList(Strip);

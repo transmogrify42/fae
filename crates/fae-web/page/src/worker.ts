@@ -54,6 +54,16 @@ function write(input: Input, message: ToServer): void {
       place.y = input.y;
       break;
     }
+    case "learn": {
+      const list = message._initCharacters(input.characters.length);
+      input.characters.forEach(({ code, level, character }, i) => {
+        const item = list.get(i);
+        item.code = code;
+        item.level = level;
+        item.character = character;
+      });
+      break;
+    }
     case "resize": {
       const size = message._initResize();
       size.width = input.width;

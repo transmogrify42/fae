@@ -33,6 +33,9 @@ struct ToServer {
     # same desktop still gets it.
     limit @13 :UInt32;
     # The most that pictures may take, in kilobits per second. Zero for no limit.
+    characters @14 :List(Character);
+    # What keys type, from a client that can't find out the layout but sees this when they are
+    # pressed. The desktop changes its layout there if it types something else.
   }
 }
 
@@ -67,6 +70,14 @@ struct Welcome {
 struct Key {
   code @0 :UInt16;             # Which key on the keyboard, as Linux numbers them.
   down @1 :Bool;
+}
+
+struct Character {
+  code @0 :UInt16;             # Which key, as in `Key`.
+  level @1 :UInt8;             # 1 with Shift, 2 with AltGr, 3 with both, 0 with neither.
+  character @2 :UInt32;
+  # In Unicode. A combining one stands for a dead key, which adds it to the next character.
+  # Zero says that this key is AltGr itself.
 }
 
 struct Point {                 # In pixels from the top left of the desktop.

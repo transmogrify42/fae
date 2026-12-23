@@ -2,6 +2,7 @@
 
 import type { Press, ToPage, ToWorker } from "./between.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
+import { Layout } from "./layout.ts";
 
 /** What the page's address ends with: what lets someone in, and then the hash of the desktop's
  * certificate, which only the browser can check. `fae tunnel` has none. */
@@ -18,6 +19,14 @@ const SETTLED = 150;
 const STILL_DOWN = 200;
 
 const IS_MAC = navigator.platform.startsWith("Mac");
+
+/** What only some browsers have. */
+interface Extras {
+  keyboard?: {
+    lock?(): Promise<void>;
+    getLayoutMap?(): Promise<ReadonlyMap<string, string>>;
+  };
+}
 
 const canvas = document.querySelector("canvas")!;
 const status = document.querySelector("p")!;
@@ -112,6 +121,7 @@ worker.onmessage = ({ data }: MessageEvent<ToPage>) => {
       isLost = false;
       showTitle();
       fitDesktop();
+      void sayLayout();
       break;
     case "size":
       desktop = data;
@@ -167,6 +177,21 @@ function letGo(): void {
 
 setInterval(() => held.forEach((input) => tell(input)), STILL_DOWN);
 addEventListener("blur", letGo);
+// Someone may choose another layout while this window doesn't have the keyboard.
+addEventListener("focus", () => void sayLayout());
+
+const layout = new Layout(IS_MAC);
+
+/** Says what is known about the keyboard, which can be nothing before it is used. */
+async function sayLayout(): Promise<void> {
+  layout.startOver();
+  const { keyboard } = navigator as Extras;
+  const plain = await keyboard?.getLayoutMap?.().catch(() => undefined);
+  const characters = plain ? layout.setPlain(plain) : [];
+  if (characters.length > 0) {
+    tell({ does: "learn", characters });
+  }
+}
 
 /** Control, Command and F on a Mac, as in its own apps. Elsewhere Control, Alt and Enter,
  * because apps in the desktop use F11 themselves. */
@@ -183,7 +208,7 @@ async function switchFullScreen(): Promise<void> {
   }
   await document.documentElement.requestFullscreen({ navigationUI: "hide" });
   // Only some browsers can give away their own shortcuts, and only in full screen.
-  const { keyboard } = navigator as { keyboard?: { lock?(): Promise<void> } };
+  const { keyboard } = navigator as Extras;
   await keyboard?.lock?.();
 }
 
@@ -197,6 +222,10 @@ addEventListener("keydown", (event) => {
   }
   const code = KEYS[event.code];
   if (code !== undefined) {
+    const learned = layout.pressed(event);
+    if (learned) {
+      tell({ does: "learn", characters: [learned] });
+    }
     press("key", code, true);
   }
 });

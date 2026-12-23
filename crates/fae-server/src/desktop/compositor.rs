@@ -7,7 +7,7 @@ use super::{
     timing::Timing,
     viewers::{Group, Viewers},
 };
-use fae_protocol::{Cursor, ToClient};
+use fae_protocol::{Character, Cursor, ToClient};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
 use smithay::backend::renderer::ImportDma;
@@ -44,6 +44,7 @@ use smithay::{
     delegate_compositor, delegate_dmabuf, delegate_output, delegate_seat, delegate_shm,
     delegate_viewporter, delegate_xdg_shell,
 };
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::mem::discriminant;
 use std::os::unix::fs::MetadataExt;
@@ -55,6 +56,9 @@ const FRAME: Duration = Duration::from_nanos(1_000_000_000 / FRAMES_PER_SECOND a
 
 /// How long to wait when there is nothing to do.
 const REST: Duration = Duration::from_millis(250);
+
+/// The keys for Control, Shift, Alt and Super, as Linux numbers them.
+const MODIFIERS: [u16; 8] = [29, 42, 54, 56, 97, 100, 125, 126];
 
 /// What a viewer does.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +72,7 @@ pub enum Input {
     Layout(String),
     Keymap(String),
     LayoutInKeymap(u8),
+    Characters(Vec<Character>),
 }
 
 struct Stream {
@@ -110,6 +115,10 @@ pub struct Compositor {
     seat: Seat<Self>,
     /// What a viewer last said about their keyboard's layout.
     layout: Vec<Input>,
+    /// The complete description of the layout, if it isn't the one from the start.
+    keymap: Option<String>,
+    /// Those of `MODIFIERS` that are down.
+    modifiers: BTreeSet<u16>,
     output: Output,
     // Dropping these would take them away from apps.
     _output_manager: OutputManagerState,
@@ -169,6 +178,8 @@ impl Compositor {
             seats,
             seat,
             layout: Vec::new(),
+            keymap: None,
+            modifiers: BTreeSet::new(),
             output,
             _output_manager: OutputManagerState::new_with_xdg_output::<Self>(display),
             _viewporter: ViewporterState::new::<Self>(display),
@@ -288,7 +299,7 @@ impl Compositor {
         self.started.elapsed().as_millis() as u32
     }
 
-    /// Changes the keyboard layout to what a viewer has, given in one of three ways. Does
+    /// Changes the keyboard layout to what a viewer has, given in one of four ways. Does
     /// nothing if they come back with the same one, because they may have chosen another in
     /// the desktop's own settings since.
     fn set_layout(&mut self, input: Input) {
@@ -297,7 +308,26 @@ impl Compositor {
             return;
         }
         let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
-        let load = |keymap| keyboard.set_keymap_from_string(self, keymap).is_ok();
+        let learned = if let Input::Characters(characters) = &input {
+            let old = self.keymap.clone();
+            let old = old.or_else(|| super::keymap::with_layout("us"));
+            let new = old.and_then(|old| super::keymap::with_characters(old, characters));
+            if new.is_none() {
+                return;
+            }
+            new
+        } else {
+            None
+        };
+        // Xwayland forgets which modifiers are down when it gets another keymap.
+        let modifiers = self.modifiers.clone();
+        for &code in &modifiers {
+            self.pass_on_key(code, false);
+        }
+        let load = |keymap: String| {
+            let is_right = keyboard.set_keymap_from_string(self, keymap.clone());
+            is_right.map(|()| self.keymap = Some(keymap)).is_ok()
+        };
         let is_known = match &input {
             Input::Layout(layout) => {
                 // This computer may know the language but not one of the options after it.
@@ -313,10 +343,14 @@ impl Compositor {
                 keyboard.with_xkb_state(self, |mut state| state.set_layout(layout));
                 true
             }
+            Input::Characters(_) => learned.is_some_and(load),
             _ => return,
         };
         if !is_known {
             log!("A viewer has a keyboard layout that doesn't work here");
+        }
+        for code in modifiers {
+            self.pass_on_key(code, true);
         }
         // Another keymap starts with its first layout.
         if matches!(input, Input::LayoutInKeymap(_)) {
@@ -324,31 +358,49 @@ impl Compositor {
         } else {
             self.layout = vec![];
         }
-        self.layout.push(input);
+        // With these it is no longer what someone else had before, and they can come again.
+        if !matches!(input, Input::Characters(_)) {
+            self.layout.push(input);
+        }
+    }
+
+    fn pass_on_key(&mut self, code: u16, down: bool) {
+        let state = if down {
+            KeyState::Pressed
+        } else {
+            KeyState::Released
+        };
+        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
+        let (serial, time) = (SERIAL_COUNTER.next_serial(), self.time());
+        // Xwayland works out the modifiers itself, with the layout that the desktop has
+        // chosen. This compositor doesn't know that layout, so its own idea of them would for
+        // example turn AltGr into Alt.
+        let modifiers_changed = false;
+        let code = (u32::from(code) + 8).into();
+        keyboard.input_forward(self, code, state, serial, time, modifiers_changed);
     }
 
     pub fn handle(&mut self, input: Input) {
         let (serial, time) = (SERIAL_COUNTER.next_serial(), self.time());
-        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
         let pointer = self.seat.get_pointer().expect("the seat has a pointer");
         let is_key = matches!(input, Input::Key { .. });
         match input {
             // X11 numbers keys from 8 to 255.
             Input::Key { code, down } if code <= 247 => {
-                let state = if down {
-                    KeyState::Pressed
-                } else {
-                    KeyState::Released
-                };
-                let code = (u32::from(code) + 8).into();
-                // Xwayland works out the modifiers itself, with the layout that the desktop
-                // has chosen. This compositor doesn't know that layout, so its own idea of
-                // them would for example turn AltGr into Alt.
-                let modifiers_changed = false;
-                keyboard.input_forward(self, code, state, serial, time, modifiers_changed);
+                if MODIFIERS.contains(&code) {
+                    if down {
+                        self.modifiers.insert(code);
+                    } else {
+                        self.modifiers.remove(&code);
+                    }
+                }
+                self.pass_on_key(code, down);
             }
             Input::Key { .. } => {}
-            Input::Layout(_) | Input::Keymap(_) | Input::LayoutInKeymap(_) => {
+            Input::Layout(_)
+            | Input::Keymap(_)
+            | Input::LayoutInKeymap(_)
+            | Input::Characters(_) => {
                 self.set_layout(input);
             }
             Input::Resize { width, height } => {

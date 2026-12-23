@@ -37,7 +37,7 @@ pub const STILL_DOWN: Duration = Duration::from_millis(200);
 const LARGEST: usize = 64 << 20;
 
 /// A message from a client.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ToServer<'a> {
     Hello {
         version: u16,
@@ -82,6 +82,16 @@ pub enum ToServer<'a> {
     LessData(bool),
     /// The most that pictures may take, in kilobits per second. Zero for no limit.
     Limit(u32),
+    /// What keys type, from a client that only learns that from pressing them.
+    Characters(Vec<Character>),
+}
+
+/// The schema says what these mean.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Character {
+    pub code: u16,
+    pub level: u8,
+    pub character: u32,
 }
 
 /// How to reach a desktop over the network.
@@ -252,6 +262,14 @@ impl Received {
             Which::LayoutInKeymap(number) => ToServer::LayoutInKeymap(number),
             Which::LessData(less) => ToServer::LessData(less),
             Which::Limit(limit) => ToServer::Limit(limit),
+            Which::Characters(characters) => {
+                let characters = characters?.iter().map(|character| Character {
+                    code: character.get_code(),
+                    level: character.get_level(),
+                    character: character.get_character(),
+                });
+                ToServer::Characters(characters.collect())
+            }
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -355,6 +373,7 @@ impl ToServer<'_> {
             } => secret.len() + password.len(),
             Self::PasswordProof(proof) => proof.len(),
             Self::Layout(text) | Self::Keymap(text) => text.len(),
+            Self::Characters(characters) => characters.len() * size_of::<Character>() + 8,
             _ => 0,
         });
         let mut message = builder.init_root::<to_server::Builder>();
@@ -399,6 +418,15 @@ impl ToServer<'_> {
             Self::LayoutInKeymap(number) => message.set_layout_in_keymap(number),
             Self::LessData(less) => message.set_less_data(less),
             Self::Limit(limit) => message.set_limit(limit),
+            Self::Characters(ref characters) => {
+                let mut list = message.init_characters(characters.len() as u32);
+                for (i, character) in characters.iter().enumerate() {
+                    let mut item = list.reborrow().get(i as u32);
+                    item.set_code(character.code);
+                    item.set_level(character.level);
+                    item.set_character(character.character);
+                }
+            }
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -518,6 +546,14 @@ mod tests {
             ToServer::LayoutInKeymap(3),
             ToServer::LessData(true),
             ToServer::Limit(5000),
+            ToServer::Characters(vec![
+                Character {
+                    code: 39,
+                    level: 2,
+                    character: 0x20ac,
+                };
+                300
+            ]),
         ];
         let stream: Vec<u8> = messages.iter().flat_map(ToServer::to_bytes).collect();
         let mut stream = &stream[..];

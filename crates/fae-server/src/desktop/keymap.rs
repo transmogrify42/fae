@@ -1,5 +1,14 @@
 //! Descriptions of keyboards in XKB's text format.
 
+use fae_protocol::Character;
+use smithay::input::keyboard::keysyms as names;
+use smithay::input::keyboard::xkb::{
+    self, COMPILE_NO_FLAGS, CONTEXT_NO_FLAGS, Context, KEYMAP_FORMAT_TEXT_V1, Keycode, Keymap,
+    Keysym,
+};
+use std::collections::BTreeMap;
+use std::fmt::Write;
+
 /// A normal keyboard with this layout. None if it could mean anything other than a few of
 /// XKB's own files.
 pub fn with_layout(layout: &str) -> Option<String> {
@@ -31,6 +40,108 @@ pub fn checked(keymap: &str) -> Option<String> {
     Some(keymap.replace("Terminate()", "NoAction()"))
 }
 
+/// Where the right Alt key is, which is AltGr on many keyboards.
+const RIGHT_ALT: u16 = 100;
+
+/// With Shift, AltGr and both.
+const LEVELS: usize = 4;
+
+/// Changes a complete keymap so that its first layout types these characters. None if it does
+/// already, or can't.
+pub fn with_characters(keymap: String, characters: &[Character]) -> Option<String> {
+    let context = Context::new(CONTEXT_NO_FLAGS);
+    let format = KEYMAP_FORMAT_TEXT_V1;
+    let keymap = Keymap::new_from_string(&context, keymap, format, COMPILE_NO_FLAGS)?;
+    let types = |code: Keycode, level| match keymap.key_get_syms_by_level(code, 0, level) {
+        [one] => *one,
+        _ => Keysym::NoSymbol,
+    };
+    let mut changed: BTreeMap<Keycode, [Keysym; LEVELS]> = BTreeMap::new();
+    let mut has_alt_gr = true;
+    for character in characters {
+        let code = Keycode::new(u32::from(character.code) + 8);
+        let level = usize::from(character.level);
+        if character.character == 0 && character.code == RIGHT_ALT {
+            has_alt_gr = types(code, 0).raw() == names::KEY_ISO_Level3_Shift;
+            continue;
+        }
+        let Some(wanted) = symbol(character.character).filter(|_| level < LEVELS) else {
+            continue;
+        };
+        let now = changed.get(&code).map(|levels| levels[level]);
+        if now.unwrap_or_else(|| types(code, level as u32)) != wanted {
+            let old = || [0, 1, 2, 3].map(|level| types(code, level));
+            changed.entry(code).or_insert_with(old)[level] = wanted;
+        }
+    }
+    let mut lines = String::new();
+    for (code, levels) in changed {
+        let Some(name) = keymap.key_get_name(code) else {
+            continue;
+        };
+        let has_case = match [levels[0], levels[1]].map(Keysym::key_char) {
+            [Some(small), Some(large)] => {
+                small != large && small.to_uppercase().eq(std::iter::once(large))
+            }
+            _ => false,
+        };
+        let kind = match (levels[2..] == [Keysym::NoSymbol; 2], has_case) {
+            (true, true) => "ALPHABETIC",
+            (true, false) => "TWO_LEVEL",
+            (false, true) => "FOUR_LEVEL_SEMIALPHABETIC",
+            (false, false) => "FOUR_LEVEL",
+        };
+        let levels = levels.map(xkb::keysym_get_name).join(", ");
+        // Two names are for no more than two levels.
+        let levels = levels
+            .strip_suffix(", NoSymbol, NoSymbol")
+            .unwrap_or(&levels);
+        let _ = writeln!(
+            lines,
+            "key <{name}> {{ type[Group1] = \"{kind}\", symbols[Group1] = [ {levels} ] }};"
+        );
+    }
+    if !has_alt_gr {
+        lines.push_str(
+            "key <RALT> { type[Group1] = \"ONE_LEVEL\", symbols[Group1] = [ ISO_Level3_Shift ] };\n\
+             modifier_map Mod5 { <RALT> };\n",
+        );
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    // What comes last counts, and the symbols are the last section.
+    let mut text = keymap.get_as_string(format);
+    let last_section = text.rfind("};").and_then(|end| text[..end].rfind("};"))?;
+    text.insert_str(last_section, &lines);
+    Some(text)
+}
+
+/// What XKB calls a character. A combining one stands for the dead key that adds it.
+fn symbol(character: u32) -> Option<Keysym> {
+    let dead = match character {
+        0x300 => names::KEY_dead_grave,
+        0x301 => names::KEY_dead_acute,
+        0x302 => names::KEY_dead_circumflex,
+        0x303 => names::KEY_dead_tilde,
+        0x304 => names::KEY_dead_macron,
+        0x306 => names::KEY_dead_breve,
+        0x307 => names::KEY_dead_abovedot,
+        0x308 => names::KEY_dead_diaeresis,
+        0x30a => names::KEY_dead_abovering,
+        0x30b => names::KEY_dead_doubleacute,
+        0x30c => names::KEY_dead_caron,
+        0x327 => names::KEY_dead_cedilla,
+        0x328 => names::KEY_dead_ogonek,
+        _ => {
+            let symbol = xkb::utf32_to_keysym(character);
+            let is_visible = char::from_u32(character).is_some_and(|c| !c.is_control());
+            return (is_visible && symbol != Keysym::NoSymbol).then_some(symbol);
+        }
+    };
+    Some(dead.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,5 +168,70 @@ mod tests {
         assert_eq!(checked("a\0b"), None);
         let safe = checked("{ action= Terminate(); };").unwrap();
         assert_eq!(safe, "{ action= NoAction(); };");
+    }
+
+    fn learned(code: u16, level: u8, character: char) -> Character {
+        Character {
+            code,
+            level,
+            character: character.into(),
+        }
+    }
+
+    /// What this keymap types with these keys held down.
+    fn typed(keymap: &str, held: &[u32], code: u16) -> Keysym {
+        let context = Context::new(CONTEXT_NO_FLAGS);
+        let format = KEYMAP_FORMAT_TEXT_V1;
+        let keymap = Keymap::new_from_string(&context, keymap.into(), format, COMPILE_NO_FLAGS);
+        let mut state = xkb::State::new(&keymap.expect("it is right"));
+        for key in held {
+            state.update_key((key + 8).into(), xkb::KeyDirection::Down);
+        }
+        state.key_get_one_sym((u32::from(code) + 8).into())
+    }
+
+    #[test]
+    fn keys_type_what_was_learned() {
+        const SHIFT: u32 = 42;
+        const ALT_GR: u32 = RIGHT_ALT as u32;
+        const CAPS: u32 = 58;
+        let us = with_layout("us").unwrap();
+        // The first is on the key for a semicolon, and L has an at sign on a Mac.
+        let german = [
+            learned(39, 0, '\u{f6}'),
+            learned(39, 1, '\u{d6}'),
+            learned(13, 0, '\u{301}'),
+            learned(RIGHT_ALT, 0, '\0'),
+            learned(38, 2, '@'),
+        ];
+        let keymap = with_characters(us, &german).unwrap();
+        let types = |held: &[u32], code| typed(&keymap, held, code).key_char();
+        assert_eq!(types(&[], 39), Some('\u{f6}'));
+        assert_eq!(types(&[SHIFT], 39), Some('\u{d6}'));
+        assert_eq!(types(&[CAPS], 39), Some('\u{d6}'));
+        assert_eq!(typed(&keymap, &[], 13).raw(), names::KEY_dead_acute);
+        assert_eq!(types(&[ALT_GR], 38), Some('@'));
+        // The rest stays.
+        assert_eq!(types(&[SHIFT], 13), Some('+'));
+        assert_eq!(types(&[SHIFT], 38), Some('L'));
+        assert_eq!(types(&[SHIFT], 30), Some('A'));
+        // It knows all that now, and can still learn more.
+        assert_eq!(with_characters(keymap.clone(), &german), None);
+        let more = with_characters(keymap, &[learned(18, 2, '\u{20ac}')]).unwrap();
+        assert_eq!(typed(&more, &[ALT_GR], 18).key_char(), Some('\u{20ac}'));
+        assert_eq!(typed(&more, &[ALT_GR], 38).key_char(), Some('@'));
+    }
+
+    #[test]
+    fn nothing_changes_without_a_reason() {
+        let us = with_layout("us").unwrap();
+        let same = [learned(30, 0, 'a'), learned(30, 1, 'A'), learned(3, 1, '@')];
+        assert_eq!(with_characters(us.clone(), &same), None);
+        let wrong = [
+            learned(30, 4, 'x'),
+            learned(30, 0, '\n'),
+            learned(999, 0, 'x'),
+        ];
+        assert_eq!(with_characters(us, &wrong), None);
     }
 }

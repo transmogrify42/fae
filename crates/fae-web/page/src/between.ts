@@ -3,8 +3,12 @@
 /** What the person does. */
 export type Press = { does: "key" | "button"; code: number; down: boolean };
 
+/** The schema says what these mean. */
+export type Character = { code: number; level: number; character: number };
+
 export type Input =
   | Press
+  | { does: "learn"; characters: Character[] }
   | { does: "point" | "scroll"; x: number; y: number }
   | { does: "resize"; width: number; height: number };
 

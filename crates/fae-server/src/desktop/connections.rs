@@ -523,6 +523,7 @@ async fn listen(
             Some(ToServer::LayoutInKeymap(number)) => {
                 held.pass_on(Input::LayoutInKeymap(number));
             }
+            Some(ToServer::Characters(new)) => held.pass_on(Input::Characters(new)),
             // A newer client may send things that this version doesn't know.
             Some(ToServer::Hello { .. } | ToServer::PasswordProof(_)) | None => {}
         }

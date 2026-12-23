@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { Message } from "capnp-es";
 import { chosen, runs } from "../src/blocks.ts";
 import { Joiner } from "../src/connection.ts";
+import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
 import { codec } from "../src/video.ts";
 
@@ -38,4 +39,34 @@ test("a video can only start where its settings are", () => {
   const other = [0, 0, 1, 0x09, 0x10, 0, 0];
   assert.equal(codec(new Uint8Array([...other, ...settings])), "avc1.42c028");
   assert.equal(codec(new Uint8Array([0, 0, 0, 1, 0x41, 0x9a, 0x24, 0x6c, ...settings])), undefined);
+});
+
+test("the desktop hears once what each key types", () => {
+  const layout = new Layout(false);
+  const press = (code: string, key: string, held: string[] = []) =>
+    layout.pressed({
+      code,
+      key,
+      shiftKey: held.includes("Shift"),
+      altKey: held.includes("Alt"),
+      metaKey: held.includes("Meta"),
+      getModifierState: (name: string) => held.includes(name),
+    } as unknown as KeyboardEvent);
+  const plain = new Map([["Semicolon", "ö"], ["Equal", "´"], ["Digit2", "2"]]);
+  assert.deepEqual(layout.setPlain(plain), [
+    { code: 39, level: 0, character: 0xf6 },
+    { code: 39, level: 1, character: 0xd6 },
+    { code: 13, level: 0, character: 0xb4 },
+    { code: 3, level: 0, character: 0x32 },
+  ]);
+  assert.equal(press("Semicolon", "ö"), undefined);
+  assert.deepEqual(press("Equal", "Dead"), { code: 13, level: 0, character: 0x301 });
+  assert.deepEqual(press("Digit2", '"', ["Shift"]), { code: 3, level: 1, character: 0x22 });
+  assert.deepEqual(press("AltRight", "AltGraph"), { code: 100, level: 0, character: 0 });
+  assert.deepEqual(press("KeyQ", "@", ["AltGraph"]), { code: 16, level: 2, character: 0x40 });
+  assert.equal(press("KeyQ", "@", ["AltGraph"]), undefined);
+  assert.equal(press("KeyW", "W", ["CapsLock"]), undefined);
+  assert.equal(press("Enter", "Enter"), undefined);
+  layout.startOver();
+  assert.deepEqual(press("Semicolon", "ö"), { code: 39, level: 0, character: 0xf6 });
 });

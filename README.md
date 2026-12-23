@@ -93,7 +93,7 @@ long as your computer has a keychain. It works nowhere else after that.
 
 To use a browser instead, where nothing has to be installed, open the link that
 `fae link --browser` makes. The browser warns about the certificate, because the desktop made
-it itself. Only Chrome has been tried so far, and keys always have the desktop's own layout.
+it itself. Only Chrome has been tried so far.
 
 With `fae` and SSH on your computer, there is no warning, and the desktop needs no open port:
 

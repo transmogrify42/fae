@@ -813,9 +813,13 @@ All phases are in the first release. Each ends only when its tests pass.
   Others here can reach that port but need the link's secret. The page doesn't connect again by
   itself there: once the tunnel has ended, someone else could take its port and pretend to be
   the desktop.
-- Left: the certificate warning without SSH, WebTransport, passwords, the keyboard's
-  layout, noticing a silent connection, a client without WebGL, and trying a real GPU and
-  the other browsers.
+- Built: keys type what they do on the person's own computer. Browsers don't name the layout,
+  so the page tells the desktop which character a key has typed when it is pressed, and the
+  desktop changes its layout if that differs. Tried with German, French and Russian. Dead keys
+  only work in browsers that tell what keys type before they are pressed, and there only
+  without Shift.
+- Left: the certificate warning without SSH, WebTransport, passwords, noticing a silent
+  connection, a client without WebGL, and trying a real GPU and the other browsers.
 - Done when: all four browsers pass, or you accept a documented browser limit.
 
 ### Phase 6: Sharing, sign-in and policies
