@@ -1,6 +1,6 @@
 #!/bin/bash
 # Measures Fae desktops on this computer: frame rate, delay, CPU use and the time of each
-# step. Run it as an ordinary user after `cargo build --release --workspace --examples`:
+# step. Run it as an ordinary user after `cargo build --release --workspace --bins --examples`:
 #
 #   scripts/benchmark.sh [FOLDER WITH fae AND examples/viewer] [WIDTHxHEIGHT]
 #

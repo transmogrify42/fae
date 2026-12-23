@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs every test from docs/GPU-TESTS.md on this computer. Run it as an ordinary user after
-# `cargo build --release --workspace --examples`:
+# `cargo build --release --workspace --bins --examples`:
 #
 #   scripts/test-gpu.sh [FOLDER WITH fae AND examples/viewer] [FOLDER FOR RESULTS]
 #
