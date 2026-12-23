@@ -34,8 +34,9 @@ writing any features.
 - License: GPL-3.0-or-later, except `fae-protocol`, which is Apache 2.0 so
   anyone can build a compatible client.
 - Written from scratch. Selkies can inspire the design, but don't copy its code.
-- Real virtual desktops, not just screen streaming: that is what I find
-  missing in Selkies.
+- Real virtual desktops, not just screen streaming.
+- A native client is required, not only a browser. Browsers keep some keys for
+  themselves, such as Ctrl+W, which makes Emacs painful to use.
 - Hosts: Linux on Wayland, Linux on X11 (including RHEL 8), macOS, Windows.
 - GPUs: NVIDIA, AMD and Intel, with equal support. Sharing one GPU between
   several virtual sessions is required on all three. A feature isn't done
@@ -65,7 +66,9 @@ Selkies already has:
   all in the browser.
 
 What Fae adds:
-- Native clients for Windows, macOS and Linux. Selkies has only the browser.
+- Native clients for Windows, macOS and Linux. Selkies has only the browser, which
+  keeps keys such as Ctrl+W in an ordinary tab. A page can ask for them only in full
+  screen, and only in some browsers.
 - A managed service for many people, with SSO, Cedar policies and an administrator's
   view. None was found in the Selkies docs.
 - Windows and macOS hosts.
@@ -622,6 +625,8 @@ unfinished until they work with no flags and no settings for the user to change:
   SSH and that a lossy link will be slower.
 - Test: a dropped SSH connection leaves the desktop running, and no tunnel
   process is left behind.
+- Test: Ctrl+W, Ctrl+N, Ctrl+T, Ctrl+Q and Alt shortcuts reach Emacs from the desktop
+  client, in a window and in full screen.
 - Test: non-US keyboard layouts and an input method type the right characters.
 - Done when: a person can work in it for a full day, and the security review has
   no serious open findings.
