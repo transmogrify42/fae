@@ -4,6 +4,7 @@ description = "Server for the Fae virtual desktop system"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 repository.workspace = true
 
 [dependencies]
