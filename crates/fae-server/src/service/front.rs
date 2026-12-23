@@ -1,17 +1,18 @@
 //! The part that the network can reach. It encrypts, and passes everything on to where people
 //! sign in.
 
-use super::{SOCKET, Ways, certificates};
+use super::{SOCKET, Ways, accounts, certificates};
 use crate::desktop::certificates::{Certificates, Files};
 use crate::desktop::network;
 use crate::desktop::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
 use crate::desktop::strangers::{Guesses, Place};
 use fae_protocol::{ToClient, ToServer, VERSION, receive, receive_first, send};
-use fae_web::Certificate;
+use fae_web::{Certificate, Theme};
+use serde::Deserialize;
 use std::borrow::Cow;
 use std::io;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -27,7 +28,23 @@ const SIGNING_IN: Duration = Duration::from_secs(5 * 60);
 /// What people should read before they sign in, in Markdown.
 const BANNER: &str = "/etc/fae/banner.md";
 
+/// What the page looks like.
+const PAGE: &str = "/etc/fae/page.toml";
+
 const LONGEST_BANNER: u64 = 64 << 10;
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Page {
+    #[serde(default)]
+    theme: Theme,
+}
+
+impl Page {
+    fn load() -> Result<Self, String> {
+        Ok(accounts::load(Path::new(PAGE), |_| Ok(()))?.unwrap_or_default())
+    }
+}
 
 pub struct Settings {
     pub port: u16,
@@ -56,6 +73,9 @@ pub fn run(settings: Settings) -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|reason| format!("Can't start: {reason}"))?;
+    if let Err(reason) = Page::load() {
+        log!("{reason}");
+    }
     runtime.block_on(async {
         // Unlike other settings, these only count from the next start.
         let of_people = certificates::Settings::load()
@@ -91,6 +111,7 @@ impl Host for Front {
     fn page(&self, person: &Stranger) -> Cow<'static, str> {
         // The part that signs people in has it in its log if these are wrong.
         let here = Ways::load().unwrap_or_default();
+        let Page { theme } = Page::load().unwrap_or_default();
         let ways = fae_web::Ways {
             provider: here
                 .provider
@@ -104,7 +125,7 @@ impl Host for Front {
             has_kerberos: here.kerberos.is_some(),
             has_passwords: here.has_passwords(),
         };
-        fae_web::service_page(banner().as_deref(), &ways).into()
+        fae_web::service_page(banner().as_deref(), theme, &ways).into()
     }
 
     async fn serve(
@@ -183,7 +204,7 @@ impl Front {
                 .map_err(|reason| reason.to_string())?;
         }
         if !self.guesses().take(person.origin) {
-            return Err("Too many failed attempts. Wait a minute, then try again.".into());
+            return Err("Too many attempts. Try again in a minute.".into());
         }
         let introduce = async {
             let mut login = UnixStream::connect(SOCKET).await?;
@@ -199,7 +220,7 @@ impl Front {
         };
         introduce.await.map_err(|reason: io::Error| {
             log!("Can't reach {SOCKET}: {reason}");
-            "Signing in doesn't work right now. Tell your administrator.".into()
+            "Sign-in is unavailable. Contact your administrator.".into()
         })
     }
 }

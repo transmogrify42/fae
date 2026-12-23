@@ -5,12 +5,12 @@
   <title>Fae</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -10 100 160'%3E%3Cpath fill='%23b3246b' d='M-13 6C-22 40-30 78-44 116C-46 128-34 136-22 133C-12 145 14 145 23 133C36 136 47 128 44 116C31 78 22 40 13 6Z'/%3E%3Cpath fill='%23478a5c' d='M-17 16C-15 0-7-8 0-8C7-8 15 0 17 16C9 11 4 13 0 20C-4 13-9 11-17 16Z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/page.css">
-  <script type="module" src="/page.js"></script>
+  <script type="module" blocking="render" src="/page.js"></script>
   <canvas></canvas>
   <figure aria-hidden="true"></figure>
   <textarea placeholder=" " aria-label="Desktop" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
   <div id="over">
-    <div id="island" role="region" aria-label="People in this desktop" hidden>
+    <div id="island" role="region" aria-label="People on this desktop" hidden>
       <button type="button" id="faces" aria-expanded="false" aria-controls="list"></button>
       <div id="question" role="alert"></div>
       <div id="list">
@@ -20,12 +20,12 @@
         </header>
         <ul></ul>
         <footer>
-          <button type="button" id="draw">Draw on the screen</button>
+          <button type="button" id="draw">Draw on screen</button>
           <button type="button" class="clear" hidden>Clear</button>
         </footer>
       </div>
       <div id="pen">
-        <p><strong>Drawing</strong> for everyone</p>
+        <p><strong>Drawing</strong> is visible to everyone</p>
         <button type="button" class="clear" hidden>Clear</button>
         <button type="button" id="done" class="main">Done</button>
       </div>
@@ -39,5 +39,9 @@
       <p role="status"></p>
       <form hidden></form>
     </section>
+    <fieldset aria-label="Theme">
+      <input type="radio" name="theme" value="foxglove" aria-label="Foxglove" title="Foxglove" checked>
+      <input type="radio" name="theme" value="sunrise" aria-label="Sunrise" title="Sunrise">
+    </fieldset>
   </main>
 </html>

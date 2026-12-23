@@ -5,6 +5,7 @@
 use fae_protocol::link::{self, Fingerprint, Secret};
 use fae_protocol::web::WebSocket;
 use pulldown_cmark::{Event, Options, Parser};
+use serde::Deserialize;
 use std::io;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -18,7 +19,7 @@ const MOST_HEADERS: usize = 64;
 /// The page can only load and reach what comes from the same desktop, and no other page can
 /// show it as a part of its own.
 const RULES: &str = "default-src 'none'; script-src 'self'; worker-src 'self'; \
-    style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; base-uri 'none'; \
+    style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; font-src 'self'; base-uri 'none'; \
     form-action 'none'; frame-ancestors 'none'";
 
 /// How long a connection stays open for another request. Strangers can only have a few.
@@ -29,12 +30,16 @@ pub const DESKTOP: &str = include_str!("../built/index.html");
 
 /// The page of the managed service, where people sign in with their account. `banner` is what
 /// they should read before, in Markdown.
-pub fn service_page(banner: Option<&str>, ways: &Ways) -> String {
+pub fn service_page(banner: Option<&str>, theme: Theme, ways: &Ways) -> String {
     let mut page = include_str!("../built/service.html").to_owned();
     if let Some(banner) = banner {
         page = page.replacen(BANNER, &format!("<article>{}</article>", render(banner)), 1);
     }
     let mut html = String::from("<html");
+    html += match theme {
+        Theme::Foxglove => "",
+        Theme::Sunrise => " data-theme=\"sunrise\"",
+    };
     if let Some(name) = ways.provider {
         html += " data-provider=\"";
         pulldown_cmark_escape::escape_html(&mut html, name)
@@ -53,6 +58,15 @@ pub fn service_page(banner: Option<&str>, ways: &Ways) -> String {
         html += " data-no-passwords";
     }
     page.replacen("<html", &html, 1)
+}
+
+/// What the page looks like until someone picks another in their browser.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Theme {
+    #[default]
+    Foxglove,
+    Sunrise,
 }
 
 /// How people can sign in.
@@ -107,7 +121,10 @@ fn file<'a>(path: &str, page: &'a str, certificate: Option<&'a Fingerprint>) -> 
         "/page.css" => ("text/css", include_bytes!("../built/page.css")),
         "/page.js" => ("text/javascript", include_bytes!("../built/page.js")),
         "/worker.js" => ("text/javascript", include_bytes!("../built/worker.js")),
+        "/atkinson.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson.woff2")),
+        "/atkinson-ext.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson-ext.woff2")),
         "/foxglove.webp" => ("image/webp", include_bytes!("../pictures/foxglove.webp")),
+        "/sunrise.webp" => ("image/webp", include_bytes!("../pictures/sunrise.webp")),
         "/certificate" => ("application/octet-stream", certificate?),
         _ => return None,
     };
@@ -289,6 +306,7 @@ mod tests {
     fn a_banner_is_rendered_without_its_html() {
         let page = service_page(
             Some("# Notice\n\nBe *kind* <script>x()</script>\n\n<b>x</b>"),
+            Theme::Sunrise,
             &Ways {
                 provider: Some("\"><b>"),
                 certificate: Certificate::Here,
@@ -297,7 +315,7 @@ mod tests {
             },
         );
         assert!(page.contains(
-            "data-provider=\"&quot;&gt;&lt;b&gt;\" data-certificate=\"here\" \
+            "<html data-theme=\"sunrise\" data-provider=\"&quot;&gt;&lt;b&gt;\" data-certificate=\"here\" \
              data-kerberos data-no-passwords"
         ));
         assert!(page.contains("<article><h1>Notice</h1>\n<p>Be <em>kind</em> &lt;script&gt;x()"));
@@ -308,7 +326,7 @@ mod tests {
             has_kerberos: false,
             has_passwords: true,
         };
-        assert!(!service_page(None, &plain).contains("<article>"));
+        assert!(!service_page(None, Theme::default(), &plain).contains("<article>"));
     }
 
     #[tokio::test]

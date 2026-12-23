@@ -134,10 +134,10 @@ async function run({ canvas, address, proofs, signIn, comesBack }: Start): Promi
     });
     if (end.why === "lost") {
       if (!wasConnected) {
-        return { why: "final", reason: "Can't connect. The desktop may be closed, or the server unavailable." };
+        return { why: "final", reason: "Can't connect. The desktop may be closed, or the server may be offline." };
       }
       if (!comesBack) {
-        const reason = "The connection was lost. Reload this page to reconnect.";
+        const reason = "Connection lost. Reload the page to reconnect.";
         return { why: "final", reason };
       }
       tell({ tells: "lost" });

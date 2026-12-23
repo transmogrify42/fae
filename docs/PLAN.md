@@ -1007,9 +1007,13 @@ All phases are in the first release. Each ends only when its tests pass.
 - Fixed: the others weren't told when someone joined who may only watch.
 - Tested: the pictures from `~/.face` in Chrome, and getting one over HTTPS. Not tested: one from a
   real provider from start to end.
-- The sign-in page has a photo of a foxglove over the whole window, and everything on it or over a
-  desktop is on solid panels. All text has a contrast of at least 4.5 to 1 in light and dark mode.
-- Before the release: name the photo's author and page in `THIRD-PARTY.md`.
+- The sign-in page has two themes, each a large photo that fades into the plain dark color where the
+  form is: a foxglove, and a forest at sunrise. The administrator picks one in
+  `/etc/fae/page.toml`, and people can pick the other in their browser. The page of a single
+  desktop starts with the foxglove. Panels over a desktop look the same in both, and are solid.
+- The typeface is Atkinson Hyperlegible Next, where a 1 can't be taken for an l. It is a part of the
+  program. Letters it lacks, such as Cyrillic ones, come from the computer's own typefaces.
+- Before the release: name the photos' authors and pages in `THIRD-PARTY.md`.
 - Following someone's view has no use yet, because everyone always sees the whole desktop. It
   comes when views can differ, such as with several monitors.
 - Build: device checks; blocking screen capture on the client.

@@ -1,6 +1,26 @@
+/* In this one, nobody takes an l for a 1, or an O for a 0. */
+@font-face {
+  font-family: atkinson;
+  font-weight: 200 800;
+  font-display: block;
+  src: url("/atkinson.woff2") format("woff2");
+}
+
+/* More letters, for names from all over Europe. */
+@font-face {
+  font-family: atkinson;
+  font-weight: 200 800;
+  font-display: block;
+  src: url("/atkinson-ext.woff2") format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+
 :root {
   color-scheme: light dark;
-  font: 1rem/1.45 system-ui, sans-serif;
+  font: 1rem/1.45 atkinson, system-ui, sans-serif;
   /* Panels are solid, so that text is easy to read whatever is behind them. */
   --panel: light-dark(#fbfbfd, #1f1f23);
   --text: light-dark(#1d1d1f, #f5f5f7);
@@ -84,7 +104,9 @@ figure span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 600 0.75rem/1.25 system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
   color: #fff;
   border-radius: 0 0.75rem 0.75rem;
   box-shadow:
@@ -109,7 +131,8 @@ textarea:placeholder-shown {
   display: grid;
   gap: 0.5rem;
   justify-items: center;
-  font: 0.875rem/1.25rem system-ui, sans-serif;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
   color: var(--text);
   pointer-events: none;
 }
@@ -444,51 +467,83 @@ textarea:placeholder-shown {
   }
 }
 
-/* What is there while there is no desktop to see: a foxglove, the flower of the fairies. */
+/* What is there while there is no desktop to see. The flower is always beside the text, which is
+ * on plain green. */
 main {
+  --field: #10231b;
+  --accent: #dc9bea;
+  --accent-more: #ebb8f5;
+  --text: #fff;
+  --dim: #bfd3c9;
+  --fill: #1f3a2e;
+  --fill-more: #2b4d3e;
+  --edge: #6f9683;
+  --focus: var(--accent);
+  /* The photo is always as high as the window, or higher. */
+  --width: max(67vh, min(80vw, 130vh));
+  --photo: url("/foxglove.webp") right -4vw top 32% / var(--width) auto no-repeat;
+  /* The same photo when it is above the text. */
+  --above: url("/foxglove.webp") 40% -30vw / 120vw auto no-repeat;
+
   position: absolute;
   inset: 0;
+  color-scheme: dark;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: center;
-  justify-items: end;
-  padding: 1rem 6vw;
+  grid-template: 1fr auto / minmax(0, 1fr);
+  overflow-y: auto;
   color: var(--text);
-  background: #46562f url("/foxglove.webp") 50% 58% / cover;
+  background: var(--field);
 }
 
-/* It is evening there too. */
-@media (prefers-color-scheme: dark) {
-  main:not(.quiet) {
-    background-image: linear-gradient(rgb(6 12 22 / 0.5) 0 0), url("/foxglove.webp");
-  }
+[data-theme="sunrise"] main {
+  --field: #001219;
+  --accent: #ee9b00;
+  --accent-more: #ffb52e;
+  --dim: #94d2bd;
+  --fill: #03303c;
+  --fill-more: #005f73;
+  --edge: #0a9396;
+  --width: max(74vw, 144vh);
+  --photo: url("/sunrise.webp") right center / var(--width) auto no-repeat;
+  --above: url("/sunrise.webp") 85% 0 / max(100vw, 62vh) auto no-repeat;
+}
+
+/* The photo goes over into the plain color where the text is. */
+main:not(.quiet) {
+  background:
+    linear-gradient(
+      to right,
+      var(--field) 30%,
+      rgb(from var(--field) r g b / 0.9) 39%,
+      rgb(from var(--field) r g b / 0.5) 51%,
+      rgb(from var(--field) r g b / 0.12) 64%,
+      rgb(from var(--field) r g b / 0) 74%
+    ),
+    var(--photo) var(--field);
 }
 
 section {
   box-sizing: border-box;
   display: grid;
-  gap: 1.25rem;
-  width: 25rem;
-  max-width: 100%;
-  max-height: calc(100vh - 2rem);
-  padding: 2.25rem 2rem 2rem;
-  overflow-y: auto;
-  background: var(--panel);
-  border-radius: 1.75rem;
-  box-shadow: 0 1.5rem 5rem rgb(0 0 0 / 0.35);
+  gap: 1.75rem;
+  align-self: center;
+  width: min(48vw, 38rem);
+  padding: 2.5rem 0 2.5rem clamp(1.5rem, 6vw, 6rem);
 }
 
 section > * {
   min-width: 0;
+  max-width: 24rem;
   margin: 0;
 }
 
 /* The computer's name, for people to check before they write a password. */
 h1 {
-  font-size: 1.75rem;
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: -0.022em;
+  max-width: none;
+  font-size: clamp(2.5rem, 5vw, 5rem);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.035em;
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
@@ -498,31 +553,59 @@ form {
   gap: 0.875rem;
 }
 
+/* Each field has its name inside. Fields that belong together are one piece. */
 label {
   display: grid;
-  gap: 0.375rem;
-  font-size: 0.875rem;
-  font-weight: 500;
+  gap: 0.125rem;
+  padding: 0.75rem 1rem 0.625rem;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  color: var(--dim);
   /* Some questions have several lines. */
   white-space: pre-line;
+  cursor: text;
+  background: var(--fill);
+  border-radius: 0.875rem;
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 
-form input,
+label:has(+ label) {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+label + label {
+  margin-top: calc(-0.875rem - 1px);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+label:focus-within {
+  z-index: 1;
+  outline: 2px solid var(--focus);
+}
+
+form input {
+  min-width: 0;
+  padding: 0.125rem 0;
+  font: inherit;
+  font-size: 1.125rem;
+  color: var(--text);
+  background: none;
+  border: 0;
+  outline: none;
+}
+
 form button {
   box-sizing: border-box;
-  min-height: 2.75rem;
-  padding: 0.5rem 0.875rem;
+  min-height: 3.25rem;
+  padding: 0.5rem 1rem;
   font: inherit;
-  font-size: 1rem;
+  font-size: 1.0625rem;
   color: inherit;
   background: var(--fill);
   border: 0;
-  border-radius: 0.75rem;
-}
-
-/* An empty field has to be easy to find too. */
-form input {
-  box-shadow: inset 0 0 0 1px var(--edge);
+  border-radius: 0.875rem;
 }
 
 form button {
@@ -548,13 +631,13 @@ form button[type="submit"] {
 form button.main[type="button"],
 form:not(:has(.main)) button[type="submit"] {
   justify-content: center;
-  color: var(--panel);
-  background: var(--text);
+  color: #1c0a22;
+  background: var(--accent);
 }
 
 form button.main[type="button"]:hover,
 form:not(:has(.main)) button[type="submit"]:hover {
-  background: var(--text-less);
+  background: var(--accent-more);
 }
 
 /* One of several desktops, and what runs there. */
@@ -562,7 +645,7 @@ form button[type="button"] {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
-  align-items: baseline;
+  align-items: center;
   text-align: start;
 }
 
@@ -572,9 +655,9 @@ form small {
   color: var(--dim);
 }
 
-section :focus-visible {
+section :is(a, button):focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 /* What the administrator wants people to read. */
@@ -596,8 +679,8 @@ article > :last-child {
 
 article :is(h1, h2, h3) {
   margin-bottom: 0.25rem;
-  font-size: 0.875rem;
-  letter-spacing: 0;
+  font: inherit;
+  font-weight: 600;
   color: var(--text);
 }
 
@@ -617,38 +700,99 @@ article a {
   color: var(--focus);
 }
 
+/* A theme is a dot in its own two colors. */
+fieldset {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0 0 2rem clamp(1.5rem, 6vw, 6rem);
+  border: 0;
+}
+
+[name="theme"] {
+  appearance: none;
+  position: relative;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  cursor: pointer;
+  background: linear-gradient(135deg, var(--one) 50%, var(--two) 50%);
+  border: 0.1875rem solid var(--field);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--edge);
+
+  /* Large enough for a finger. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -0.75rem -0.5625rem;
+  }
+
+  &:checked {
+    box-shadow: 0 0 0 2px var(--text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 4px;
+  }
+
+  &[value="foxglove"] {
+    --one: #dc9bea;
+    --two: #2f6b4f;
+  }
+
+  &[value="sunrise"] {
+    --one: #ee9b00;
+    --two: #005f73;
+  }
+}
+
 /* Coming back takes a moment. A picture would only flash. */
 .quiet {
-  justify-items: center;
-  background: var(--panel);
-
-  h1 {
+  h1,
+  fieldset {
     display: none;
   }
 
   section {
+    place-self: center;
+    width: auto;
+    padding: 1.5rem;
     text-align: center;
-    box-shadow: none;
   }
 }
 
-/* The flower is above the panel then. */
-@media (max-width: 44rem) {
+/* The flower is above the text then. */
+@media (max-width: 44rem), (max-aspect-ratio: 1) {
   main:not(.quiet) {
-    align-items: end;
-    padding: 1rem;
-    background-position: 42% -19vh;
-    background-size: auto 84vh;
-    background-repeat: no-repeat;
-    background-color: light-dark(#5d6138, #2d3226);
+    background:
+      linear-gradient(
+          rgb(from var(--field) r g b / 0) 50%,
+          rgb(from var(--field) r g b / 0.7) 80%,
+          var(--field)
+        )
+        0 0 / 100% 40vh no-repeat,
+      linear-gradient(var(--field) 0 0) 0 40vh no-repeat,
+      var(--above) var(--field);
   }
 
   section {
-    padding: 1.75rem 1.5rem 1.5rem;
+    width: auto;
+    align-self: start;
+    padding: 36vh clamp(1.5rem, 8vw, 5rem) 1.5rem;
   }
 
-  article {
-    max-height: 25vh;
+  section > * {
+    max-width: none;
+  }
+
+  fieldset {
+    padding: 0.5rem clamp(1.5rem, 8vw, 5rem) 1.5rem;
+  }
+
+  h1 {
+    font-size: clamp(2rem, 9vw, 4rem);
   }
 }
 

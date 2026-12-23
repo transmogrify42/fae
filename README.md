@@ -199,6 +199,7 @@ fae connect fae://zoe@server/work   # opens one of several
 | --- | --- |
 | `/etc/fae/service.env` | `FAE_CERTIFICATE` and `FAE_KEY`: files with a certificate that browsers trust. The account `fae` has to be able to read them |
 | `/etc/fae/banner.md` | What people read before they sign in, such as a legal notice, in Markdown |
+| `/etc/fae/page.toml` | What the sign-in page looks like: `theme = "foxglove"` or `theme = "sunrise"`. People can pick the other in their browser |
 | `/etc/fae/policy.cedar` | Who may do what, and how many desktops can run |
 | `/etc/fae/openid.toml` | Signing in with your organization's provider. See below |
 | `/etc/fae/certificates.toml` | Signing in with a certificate or a smart card. See below |

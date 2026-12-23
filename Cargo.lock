@@ -1781,6 +1781,7 @@ dependencies = [
  "httparse",
  "pulldown-cmark",
  "pulldown-cmark-escape",
+ "serde",
  "tokio",
 ]
 

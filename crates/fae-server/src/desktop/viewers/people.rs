@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-const TOO_LARGE: &str = "The text is too large for the clipboard, which takes up to 1 MiB";
+const TOO_LARGE: &str = "This text is too large to copy. The limit is 1 MiB";
 
 /// Someone who is connected.
 pub(super) struct Member {
@@ -141,7 +141,7 @@ impl Viewers {
             "denied",
             with(about, denied(Action::Join, &verdict.because)),
         );
-        Err("The policies for this desktop don't let you connect".into())
+        Err("You don't have permission to use this desktop".into())
     }
 
     /// Writes down that a stranger couldn't get in.
@@ -192,7 +192,7 @@ impl Viewers {
             has_changed = true;
             let about = with(viewer.member.about(), json!({ "by": "policies" }));
             self.audit.write("removed", about);
-            let reason = "The policies for this desktop don't let you stay connected";
+            let reason = "You no longer have permission to use this desktop";
             viewer.tell(&ToClient::Ended(reason));
         }
         if has_changed {
@@ -266,7 +266,7 @@ impl Viewers {
             .decide(&Subject::new(&who, member.origin), Action::Control, 0);
         if !verdict.is_allowed {
             self.note_denied(viewer, Action::Control, &verdict.because);
-            let reason = "The policies for this desktop don't let you have control";
+            let reason = "You don't have permission to control this desktop";
             viewer.tell(&ToClient::Blocked(reason));
             return;
         }
@@ -285,7 +285,7 @@ impl Viewers {
         for viewer in removed {
             let about = with(viewer.member.about(), json!({ "by": "owner" }));
             self.audit.write("removed", about);
-            let reason = "The owner of this desktop has ended your connection";
+            let reason = "The owner disconnected you from this desktop";
             viewer.tell(&ToClient::Ended(reason));
         }
         list.announce();
@@ -370,7 +370,7 @@ impl Viewers {
                 let _ = viewer.messages.try_send(Arc::clone(&message));
             } else if is_typist {
                 self.note_denied(viewer, Action::CopyOut, &verdict.because);
-                let reason = "The policies for this desktop don't let you copy this out";
+                let reason = "You don't have permission to copy from this desktop";
                 viewer.tell(&ToClient::Blocked(reason));
             }
         }
@@ -389,7 +389,7 @@ impl Viewers {
             return false;
         };
         let reason = if !self.may_use_clipboard(viewer, Action::PasteIn, bytes) {
-            "The policies for this desktop don't let you paste this into it"
+            "You don't have permission to paste into this desktop"
         } else if bytes > LARGEST_TEXT {
             TOO_LARGE
         } else {

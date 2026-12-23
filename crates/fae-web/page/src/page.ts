@@ -10,6 +10,7 @@ import { Layout } from "./layout.ts";
 import { Overlay } from "./overlay.ts";
 import { Pen } from "./pen.ts";
 import { People } from "./people.ts";
+import * as theme from "./theme.ts";
 
 /** What the page's address ends with: what lets someone in, and then the hash of the desktop's
  * certificate, which only the browser can check. `fae tunnel` has none. */
@@ -27,6 +28,9 @@ const STILL_DOWN = 200;
 
 /** How long to show what isn't allowed. */
 const NOTICE = 6000;
+
+// Before the first picture of the page, so that nobody sees the other one flash.
+theme.setUp();
 
 const IS_MAC = navigator.platform.startsWith("Mac");
 
@@ -335,8 +339,7 @@ async function askTicket(): Promise<Uint8Array> {
   const answer = await fetch("/ticket", { cache: "no-store" });
   if (!answer.ok) {
     throw new Error(
-      "Your browser has no Kerberos ticket for this computer, or isn't set up to use it. Ask " +
-        "your administrator.",
+      "Kerberos sign-in failed. Check that you have a valid ticket, or contact your administrator.",
     );
   }
   return Uint8Array.from(atob(await answer.text()), (letter) => letter.charCodeAt(0));
@@ -371,13 +374,13 @@ function askAccount(): void {
   }
   if (certificate === "here") {
     others.push({
-      text: "Sign in with your certificate",
+      text: "Sign in with a certificate",
       done: () => start([], { ...nothing, usesCertificate: true }),
     });
   } else if (certificate && others.length === 0 && noPasswords !== undefined) {
     status.textContent ||=
-      "You need your certificate to sign in. Put in your smart card, or add the certificate to " +
-      "your browser. Then close all of its windows and open this page again.";
+      "A certificate is required. Insert your smart card or install your certificate, then restart " +
+      "your browser.";
   }
   form.ask(
     noPasswords === undefined
@@ -392,7 +395,7 @@ function askAccount(): void {
       start([], { ...nothing, account: lastAccount, password: password! });
     },
     others,
-    "Or use your password for this computer:",
+    "Or sign in with your password",
   );
 }
 
@@ -653,11 +656,11 @@ addEventListener(
 function start(proofs: Proof[], signIn?: SignIn): void {
   // Someone who signs in sees the picture already.
   cover.classList.toggle("quiet", !form.isShown && !signIn?.password);
-  status.textContent = signIn?.password ? "Signing in…" : "Connecting to the desktop…";
+  status.textContent = signIn?.password ? "Signing in…" : "Connecting…";
   form.hide();
   worker = new Worker("/worker.js", { type: "module" });
   worker.onmessage = hear;
-  worker.onerror = ({ message }) => end(`Something went wrong. Reload this page to try again. (${message})`);
+  worker.onerror = ({ message }) => end(`Something went wrong. Reload the page to try again. (${message})`);
   // Each worker needs its own.
   const fresh = document.createElement("canvas");
   canvas.replaceWith(fresh);
@@ -670,21 +673,27 @@ function start(proofs: Proof[], signIn?: SignIn): void {
   tell({ does: "start", canvas: surface, address, proofs, signIn, comesBack }, [surface]);
 }
 
-// Through SSH, the address is only this computer.
-document.querySelector("h1")!.textContent = isTunnel ? "Fae" : location.hostname;
+// Through SSH, the address is only this computer. A long name goes on in the next line at a dot.
+document
+  .querySelector("h1")!
+  .append(
+    ...(isTunnel ? "Fae" : location.hostname)
+      .split(/(?=\.)/)
+      .flatMap((part) => [document.createElement("wbr"), part]),
+  );
 
 const kept = isService ? Account.recall() : undefined;
 /** From the organization's provider, where the person has just signed in. */
 const response = isService ? Account.comeBack() : undefined;
 const proofs = isService ? [] : secrets();
 if (!("VideoDecoder" in window)) {
-  end("This browser is too old to show the desktop. Update it, or use a different one.");
+  end("This browser isn't supported. Update it, or try another one.");
 } else if (response !== undefined) {
   showBanner(false);
   if (response) {
     start([], { account: "", password: "", token: new Uint8Array(), response });
   } else {
-    end("That sign-in was started somewhere else, or a while ago. Sign in again.");
+    end("Your sign-in expired. Please try again.");
   }
 } else if (kept) {
   showBanner(false);
@@ -692,11 +701,11 @@ if (!("VideoDecoder" in window)) {
 } else if (proofs.length > 0) {
   start(proofs);
 } else {
-  let how = "Enter the desktop's password, or open the link that you were given.";
+  let how = "Enter the desktop password, or open your invitation link.";
   if (isService) {
     how = "";
   } else if (isTunnel) {
-    how = "This address isn't complete. Open the whole link that `fae tunnel` printed.";
+    how = "This link is incomplete. Copy the full link from `fae tunnel`.";
   }
   end(how, true);
 }

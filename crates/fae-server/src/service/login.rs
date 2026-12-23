@@ -39,10 +39,10 @@ const LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 const SIGNING_IN: Duration = Duration::from_secs(10 * 60);
 
 /// What people read if the reason is none of their business. The log has it.
-const BROKEN: &str = "Signing in doesn't work right now. Tell your administrator.";
+const BROKEN: &str = "Sign-in is unavailable. Contact your administrator.";
 
 /// Why a token from before doesn't work.
-const EXPIRED: &str = "You were signed out. Sign in again.";
+const EXPIRED: &str = "Your session has expired. Please sign in again.";
 
 /// Waits for people who want to sign in, and starts `fae` with these arguments for each. That
 /// calls [`login_one`].
@@ -294,7 +294,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         let instead: Vec<_> = instead.into_iter().flatten().collect();
         let instead = instead.join(" or ");
         Err(format!(
-            "Passwords don't work here. Sign in with {instead}."
+            "Password sign-in is turned off. Use {instead} instead."
         ))
     } else {
         Ok(Proof::Password { account: &account })
@@ -405,7 +405,7 @@ fn come_back(
     let response = openid::Response::read(response)?;
     let started = started
         .take(response.state.as_bytes())
-        .ok_or("That took too long. Sign in again.")?;
+        .ok_or("Your sign-in expired. Please try again.")?;
     provider.finish(response, started).map_err(broken)?
 }
 
@@ -429,7 +429,7 @@ fn check(
             let mut pam = start(account)?;
             // Which part of it is wrong is nobody's business.
             pam.authenticate()
-                .map_err(|_| "Wrong username or password. Try again.")?;
+                .map_err(|_| "Incorrect username or password.")?;
             (pam, None, None)
         }
         Proof::Token(token) => {
@@ -455,7 +455,7 @@ fn check(
     let account = pam.account()?;
     let person = Person::find(&account).ok_or_else(|| no_account(&account))?;
     if person.uid == 0 {
-        return Err("You can't sign in as root. Use your own username.".into());
+        return Err("Root can't sign in here. Use your own account.".into());
     }
     if uid.is_some_and(|uid| uid != person.uid) {
         return Err(EXPIRED.into());
@@ -464,7 +464,9 @@ fn check(
 }
 
 fn no_account(name: &str) -> String {
-    format!("You need an account on this computer. Ask your administrator for one called {name}.")
+    format!(
+        "You don't have an account on this computer. Ask your administrator to create one named {name}."
+    )
 }
 
 /// Lists someone's desktops. This runs as them, because it reads what is in their home.
@@ -523,7 +525,7 @@ impl SignedIn<'_> {
         let owner = &self.who.name;
         let policies = Policies::of_administrator(owner, desktop.display, name.as_deref())?;
         let verdict = policies.decide(&self.subject(), Action::Join, 0);
-        let reason = "Your administrator's policies don't let you open this desktop".into();
+        let reason = "You don't have permission to open this desktop".into();
         self.obey(verdict, Some(desktop.display), Action::Join.name(), reason)
     }
 
@@ -570,7 +572,7 @@ impl SignedIn<'_> {
         let policies = Policies::of_administrator(&self.who.name, 0, None)?;
         let _taken = limits::take(Path::new(STATE), &self.who.name, |counts| {
             let verdict = policies.may_start(&self.subject(), counts);
-            let reason = "Your administrator's policies don't let you start another desktop".into();
+            let reason = "You don't have permission to start another desktop".into();
             self.obey(verdict, None, "start", reason)
         })?;
         let environment = self.pam.open_session()?;

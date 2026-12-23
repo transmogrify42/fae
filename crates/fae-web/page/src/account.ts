@@ -86,15 +86,15 @@ export class Account {
     } else if (desktops.length === 1 && !hasEnded) {
       this.#open(desktops[0]!);
     } else {
-      const what = desktops.length > 0 ? " Which desktop do you want to open?" : "";
-      this.#say(hasEnded ? `Your desktop was closed.${what}` : what.trim());
+      const what = desktops.length > 0 ? " Choose a desktop." : "";
+      this.#say(hasEnded ? `Your desktop has closed.${what}` : what.trim());
       this.#form.choose(
         [
           ...desktops.map(({ display, name, program }) => ({
             text: name || `Desktop ${display}`,
             about: program,
           })),
-          { text: "Start a new desktop", about: "" },
+          { text: "New desktop", about: "" },
         ],
         (index) => (desktops[index] ? this.#open(desktops[index]) : this.#start()),
       );
@@ -107,7 +107,7 @@ export class Account {
   }
 
   #start(): void {
-    this.#say("Starting a new desktop\u2026");
+    this.#say("Starting your desktop\u2026");
     this.#tell({ does: "begin", width: innerWidth, height: innerHeight });
   }
 }

@@ -28,7 +28,7 @@ export function whoAsks(people: Person[]): Person[] {
 /** How many faces fit before the rest is a number. */
 const MOST_FACES = 4;
 
-const MAY = { watching: "Watching", control: "Has control", owner: "Owner" };
+const MAY = { watching: "View only", control: "Can control", owner: "Owner" };
 
 export class People {
   #faces: HTMLElement;
@@ -84,10 +84,10 @@ export class People {
       return undefined;
     }
     if (was.access !== is.access) {
-      return is.access === "control" ? "You have control now" : "You can only watch now";
+      return is.access === "control" ? "You now have control" : "You no longer have control";
     }
     return was.asksForControl && !is.asksForControl
-      ? "The owner didn't give you control"
+      ? "Your request for control was declined"
       : undefined;
   }
 
@@ -142,12 +142,12 @@ export class People {
     // Names can be long, and can't be markup.
     const name = document.createElement("strong");
     name.textContent = person.name;
-    text.append(name, " asks for control");
+    text.append(name, " is requesting control");
     const answer = (words: string, control: boolean): HTMLElement =>
       button(words, () => this.#tell({ does: "allow", person: person.number, control }));
-    const yes = answer("Give control", true);
+    const yes = answer("Allow", true);
     yes.className = "main";
-    return [this.#face(person), text, answer("Not now", false), yes];
+    return [this.#face(person), text, answer("Decline", false), yes];
   }
 
   #row(person: Person): HTMLElement {
@@ -171,7 +171,7 @@ export class People {
     const strong = document.createElement("strong");
     strong.textContent = name;
     const small = document.createElement("small");
-    small.textContent = asksForControl ? "Asks for control" : MAY[access];
+    small.textContent = asksForControl ? "Requesting control" : MAY[access];
     if (isYou) {
       const you = document.createElement("span");
       you.textContent = " (you)";
@@ -181,7 +181,7 @@ export class People {
     row.append(this.#face(person), about);
     if (isYou) {
       if (access === "watching" && !asksForControl) {
-        row.append(button("Ask for control", () => this.#tell({ does: "ask for control" })));
+        row.append(button("Request control", () => this.#tell({ does: "ask for control" })));
       }
       return row;
     }
@@ -199,7 +199,7 @@ export class People {
       control.className = "switch";
       control.role = "switch";
       control.ariaChecked = String(has);
-      control.title = control.ariaLabel = `Let ${name} control the desktop`;
+      control.title = control.ariaLabel = `Allow ${name} to control the desktop`;
       control.dataset.key = `switch ${number}`;
       row.append(control);
     }

@@ -398,7 +398,7 @@ impl App {
             .clone()
             .find(|person| !self.asking.contains(&person.number));
         if let Some(person) = new {
-            self.tell(format!("{} asks for control", person.name));
+            self.tell(format!("{} is requesting control", person.name));
         }
         self.asking = asking.map(|person| person.number).collect();
         self.overlay.keep(people);

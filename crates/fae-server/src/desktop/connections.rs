@@ -495,7 +495,7 @@ fn admit_with_password(
     origin: Origin,
 ) -> Result<(Secret, Grant), String> {
     if !is_right {
-        return Err("Wrong password".into());
+        return Err("Incorrect password".into());
     }
     keys.admit_with_password(origin)
 }

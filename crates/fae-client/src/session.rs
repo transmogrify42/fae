@@ -411,7 +411,7 @@ async fn say_hello<R: Route>(
         Ok(Some(ToClient::Refused(reason))) => return Err(End::Refused(reason.to_owned())),
         _ => return Err(failed("the server sent something unexpected".into())),
     };
-    let proof = proof.ok_or_else(|| End::Refused("Wrong password".into()))?;
+    let proof = proof.ok_or_else(|| End::Refused("Incorrect password".into()))?;
     let proof = ToServer::PasswordProof(&proof).to_bytes();
     send(to, &proof).await.map_err(lost)
 }

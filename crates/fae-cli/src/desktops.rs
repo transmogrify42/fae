@@ -313,7 +313,7 @@ fn table_of_people(people: &[Person]) -> String {
             Access::Watching => "watching",
         };
         let asks = if person.asks_for_control {
-            " (asks for control)"
+            " (requesting control)"
         } else {
             ""
         };

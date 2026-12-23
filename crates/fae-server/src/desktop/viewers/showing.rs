@@ -147,7 +147,7 @@ impl Viewers {
         };
         if !viewer.member.may_draw {
             if self.deny_action(viewer, Action::Draw) {
-                let reason = "The policies for this desktop don't let you draw";
+                let reason = "You don't have permission to draw on this desktop";
                 viewer.tell(&ToClient::Blocked(reason));
             }
             return;

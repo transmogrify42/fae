@@ -151,7 +151,7 @@ impl Settings {
                 let reason = match reason {
                     webpki::Error::CertExpired { .. } => "Your certificate has expired",
                     webpki::Error::CertRevoked => "Your certificate has been revoked",
-                    _ => "Your certificate isn't valid here",
+                    _ => "Your certificate wasn't accepted",
                 };
                 return Ok(Err(format!("{reason}. Ask your administrator for one.")));
             }

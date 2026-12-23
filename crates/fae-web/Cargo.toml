@@ -12,6 +12,7 @@ fae-protocol.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 pulldown-cmark-escape = "0.11"
 httparse = "1.10"
+serde.workspace = true
 tokio = { workspace = true, features = ["io-util", "time"] }
 
 [dev-dependencies]

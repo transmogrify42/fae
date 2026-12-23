@@ -33,7 +33,7 @@ impl Settings {
     pub fn identify(&self, ticket: &[u8]) -> Result<Identity, String> {
         let person = fae_kerberos::check(ticket, self.keytab.as_deref()).map_err(|reason| {
             log!("Someone's Kerberos ticket is refused: {reason}");
-            "Your Kerberos ticket isn't valid here. Get a new one, or ask your administrator."
+            "Your Kerberos ticket wasn't accepted. Renew it, or contact your administrator."
         })?;
         accounts::find(&self.accounts, Some(&self.realm), &person, Vec::new())
     }
