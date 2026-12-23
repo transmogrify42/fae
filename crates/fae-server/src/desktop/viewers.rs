@@ -1,5 +1,6 @@
 //! Everyone who is connected to a desktop, and what each of them may be sent next.
 
+mod fitting;
 mod people;
 mod showing;
 
@@ -12,7 +13,8 @@ use super::strangers::Origin;
 use super::timing::Timing;
 use calloop::ping::Ping;
 use fae_protocol::link::Secret;
-use fae_protocol::{Look, Picture, Point, ToClient};
+use fae_protocol::{Fit, Look, Picture, Point, ToClient};
+use fitting::Window;
 use people::Member;
 use showing::Drawings;
 use std::cell::LazyCell;
@@ -62,6 +64,8 @@ struct List {
     /// The number of whoever typed or clicked last. Zero for nobody.
     typist: u64,
     drawings: Drawings,
+    /// How large the desktop may be, once the owner wants it to suit everyone.
+    most: Option<Window>,
     /// Of the owner. Empty if there is none.
     portrait: Vec<u8>,
 }
@@ -87,6 +91,10 @@ struct Viewer {
     moved_to: Option<Point>,
     /// How the others see their pointer.
     look: Look,
+    /// How large theirs is, for a desktop.
+    window: Option<Window>,
+    /// What this owner was told last.
+    knows_fit: Fit,
 }
 
 struct Sent {
@@ -207,6 +215,7 @@ impl Viewers {
             cursor: None,
             typist: 0,
             drawings: Drawings::default(),
+            most: None,
             portrait: Vec::new(),
         }));
         Self {
@@ -264,6 +273,8 @@ impl Viewers {
             limit: 0,
             moved_to: None,
             look: Look::default(),
+            window: None,
+            knows_fit: Fit::default(),
         });
         if let (Some(shown), Some(viewer)) = (list.shown(), list.find(id)) {
             viewer.tell(&shown);

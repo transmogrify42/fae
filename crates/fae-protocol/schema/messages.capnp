@@ -69,6 +69,8 @@ struct ToServer {
     undoDrawing @32 :Void;     # This person's last one.
     light @33 :Light;
     pointAs @34 :Look;         # How the others see this person's pointer from now on.
+    fitEveryone @35 :Bool;
+    # Whether the desktop may only be as large as `Fit` says. Only the owner decides this.
   }
 }
 
@@ -96,6 +98,7 @@ struct ToClient {
     # The provider's page, for the person's browser. What comes back from there goes into a new
     # `signIn`, over another connection.
     shown @16 :Shown;
+    fit @17 :Fit;              # Only for the owner.
   }
 }
 
@@ -260,6 +263,13 @@ struct Shown {
   pointers @2 :List(Pointer);
   undone @3 :List(UInt64);     # Whose last drawing is gone. This counts after `cleared`.
   light @4 :Light;             # Only if it has changed.
+}
+
+struct Fit {
+  # The largest desktop that nobody has to shrink. All zero if nobody else is there.
+  width @0 :UInt16;
+  height @1 :UInt16;
+  isOn @2 :Bool;               # When this changes, clients send `resize` again.
 }
 
 struct Light {

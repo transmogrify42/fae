@@ -358,6 +358,8 @@ impl Session {
                         | ToClient::Question { .. }
                         | ToClient::Banner(_)
                         | ToClient::OpenedDesktop(_)
+                        // There is nothing to choose it with yet.
+                        | ToClient::Fit(_)
                         | ToClient::SignInAt(_)
                         | ToClient::SignedIn { .. },
                     )

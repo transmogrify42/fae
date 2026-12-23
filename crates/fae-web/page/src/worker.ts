@@ -129,6 +129,9 @@ function write(input: Input, message: ToServer): void {
       light.radius = input.radius;
       break;
     }
+    case "fit everyone":
+      message.fitEveryone = input.isOn;
+      break;
     case "point as":
       message.pointAs = LOOKS.indexOf(input.look) as LookMessage;
       break;
@@ -253,6 +256,11 @@ async function connect(
           })),
         });
         break;
+      case ToClient.FIT: {
+        const { width, height, isOn } = message.fit;
+        tell({ tells: "fit", fit: { width, height, isOn } });
+        break;
+      }
       case ToClient.SHOWN:
         tell({ tells: "shown", shown: readShown(message.shown) });
         break;

@@ -168,7 +168,12 @@ export const ToServer_Which = {
 * How the others see this person's pointer from now on.
 *
 */
-  POINT_AS: 34
+  POINT_AS: 34,
+  /**
+* Whether the desktop may only be as large as `Fit` says. Only the owner decides this.
+*
+*/
+  FIT_EVERYONE: 35
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -207,6 +212,7 @@ export class ToServer extends $.Struct {
   static readonly UNDO_DRAWING = ToServer_Which.UNDO_DRAWING;
   static readonly LIGHT = ToServer_Which.LIGHT;
   static readonly POINT_AS = ToServer_Which.POINT_AS;
+  static readonly FIT_EVERYONE = ToServer_Which.FIT_EVERYONE;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -861,6 +867,21 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 34, this);
     $.utils.setUint16(8, value, this);
   }
+  /**
+* Whether the desktop may only be as large as `Fit` says. Only the owner decides this.
+*
+*/
+  get fitEveryone(): boolean {
+    $.utils.testWhich("fitEveryone", $.utils.getUint16(0, this), 35, this);
+    return $.utils.getBit(64, this);
+  }
+  get _isFitEveryone(): boolean {
+    return $.utils.getUint16(0, this) === 35;
+  }
+  set fitEveryone(value: boolean) {
+    $.utils.setUint16(0, 35, this);
+    $.utils.setBit(64, value, this);
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -937,7 +958,12 @@ export const ToClient_Which = {
 *
 */
   SIGN_IN_AT: 15,
-  SHOWN: 16
+  SHOWN: 16,
+  /**
+* Only for the owner.
+*
+*/
+  FIT: 17
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -958,6 +984,7 @@ export class ToClient extends $.Struct {
   static readonly OPENED_DESKTOP = ToClient_Which.OPENED_DESKTOP;
   static readonly SIGN_IN_AT = ToClient_Which.SIGN_IN_AT;
   static readonly SHOWN = ToClient_Which.SHOWN;
+  static readonly FIT = ToClient_Which.FIT;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1297,6 +1324,35 @@ export class ToClient extends $.Struct {
   }
   set shown(value: Shown) {
     $.utils.setUint16(0, 16, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptFit(value: $.Orphan<Fit>): void {
+    $.utils.setUint16(0, 17, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFit(): $.Orphan<Fit> {
+    return $.utils.disown(this.fit);
+  }
+  /**
+* Only for the owner.
+*
+*/
+  get fit(): Fit {
+    $.utils.testWhich("fit", $.utils.getUint16(0, this), 17, this);
+    return $.utils.getStruct(0, Fit, this);
+  }
+  _hasFit(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFit(): Fit {
+    $.utils.setUint16(0, 17, this);
+    return $.utils.initStructAt(0, Fit, this);
+  }
+  get _isFit(): boolean {
+    return $.utils.getUint16(0, this) === 17;
+  }
+  set fit(value: Fit) {
+    $.utils.setUint16(0, 17, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
@@ -2377,6 +2433,40 @@ export class Shown extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(4, this));
   }
   toString(): string { return "Shown_" + super.toString(); }
+}
+/**
+* The largest desktop that nobody has to shrink. All zero if nobody else is there.
+*
+*/
+export class Fit extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Fit",
+    id: "974c9c782129c433",
+    size: new $.ObjectSize(8, 0),
+  };
+  get width(): number {
+    return $.utils.getUint16(0, this);
+  }
+  set width(value: number) {
+    $.utils.setUint16(0, value, this);
+  }
+  get height(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set height(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  /**
+* When this changes, clients send `resize` again.
+*
+*/
+  get isOn(): boolean {
+    return $.utils.getBit(32, this);
+  }
+  set isOn(value: boolean) {
+    $.utils.setBit(32, value, this);
+  }
+  toString(): string { return "Fit_" + super.toString(); }
 }
 /**
 * Everything but a circle is darker, to show others where to look. There is one at most.

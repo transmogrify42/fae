@@ -565,8 +565,14 @@ async fn listen(
             ToServer::UndoDrawing => viewers.undo_drawing(id),
             ToServer::Light(light) => viewers.light(id, light),
             ToServer::PointAs(look) => viewers.point_as(id, look),
+            ToServer::FitEveryone(is_on) => {
+                if viewers.is_owner(id) {
+                    viewers.fit_everyone(is_on);
+                }
+            }
             ToServer::AskForControl => viewers.ask_for_control(id),
             ToServer::Resize { width, height } => {
+                let (width, height) = viewers.has_window(id, (width, height));
                 // Guests don't decide how large the owner's windows are. Clients always say
                 // this, so it isn't an attempt to do something forbidden.
                 if held.may_control() && (viewers.is_owner(id) || !viewers.has_owner()) {

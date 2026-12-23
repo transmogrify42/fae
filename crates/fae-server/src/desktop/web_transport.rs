@@ -11,7 +11,6 @@ pub const HTTP3: &[u8] = b"h3";
 /// What has to stay open for as long as the connection is used.
 pub struct Session {
     _settings: (SendStream, RecvStream),
-    _request: (SendStream, RecvStream),
 }
 
 /// Returns the first stream that the browser opens.
@@ -38,7 +37,15 @@ pub async fn accept(
     VarInt::read(&mut from).await?;
     let session = Session {
         _settings: (our_settings, their_settings),
-        _request: (answer, request),
     };
+    tokio::spawn(close_after(connection.clone(), answer, request));
     Ok((session, to, from))
+}
+
+/// Closes the connection when the browser ends the session, for example with its page. Browsers keep
+/// the connection itself for longer, and the desktop would think that someone is still there.
+async fn close_after(connection: Connection, _answer: SendStream, mut request: RecvStream) {
+    let mut ignored = [0; 256];
+    while let Ok(Some(_)) = request.read(&mut ignored).await {}
+    connection.close(0_u32.into(), b"");
 }

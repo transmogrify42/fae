@@ -149,6 +149,8 @@ pub enum ToServer<'a> {
     Light(Light),
     /// How the others see this person's pointer.
     PointAs(Look),
+    /// Whether the desktop has to suit everyone's window. Only the owner decides this.
+    FitEveryone(bool),
 }
 
 /// The largest text that the clipboard carries, in bytes. Pictures wait while it is on its way.
@@ -211,6 +213,15 @@ pub struct Line {
     pub starts: bool,
     pub tool: Tool,
     pub points: Vec<Point>,
+}
+
+/// The largest desktop that nobody has to shrink. All zero if nobody else is there.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Fit {
+    pub width: u16,
+    pub height: u16,
+    /// Whether the desktop is at most as large as this was then.
+    pub is_on: bool,
 }
 
 /// Everything but a circle is darker.
@@ -469,6 +480,8 @@ pub enum ToClient<'a> {
     SignInAt(&'a str),
     /// What the others show.
     Shown(Shown),
+    /// Only for the owner.
+    Fit(Fit),
     SignedIn {
         /// For coming back without signing in.
         token: &'a [u8],
@@ -700,6 +713,7 @@ impl Received {
             Which::UndoDrawing(()) => ToServer::UndoDrawing,
             Which::Light(light) => ToServer::Light(Light::read(light?)?),
             Which::PointAs(look) => ToServer::PointAs(look.into()),
+            Which::FitEveryone(is_on) => ToServer::FitEveryone(is_on),
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -799,6 +813,14 @@ impl Received {
             Which::OpenedDesktop(display) => ToClient::OpenedDesktop(display),
             Which::SignInAt(address) => ToClient::SignInAt(address?.to_str()?),
             Which::Shown(shown) => ToClient::Shown(Shown::read(shown?)?),
+            Which::Fit(fit) => {
+                let fit = fit?;
+                ToClient::Fit(Fit {
+                    width: fit.get_width(),
+                    height: fit.get_height(),
+                    is_on: fit.get_is_on(),
+                })
+            }
             Which::Question(question) => {
                 let question = question?;
                 ToClient::Question {
@@ -977,6 +999,7 @@ impl ToServer<'_> {
             Self::UndoDrawing => message.set_undo_drawing(()),
             Self::Light(light) => light.write(message.init_light()),
             Self::PointAs(look) => message.set_point_as(look.into()),
+            Self::FitEveryone(is_on) => message.set_fit_everyone(is_on),
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -991,7 +1014,7 @@ impl ToClient<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
             Self::Welcome { title, token, .. } => title.len() + token.len(),
-            Self::Here | Self::WantClipboard | Self::OpenedDesktop(_) => 0,
+            Self::Here | Self::WantClipboard | Self::OpenedDesktop(_) | Self::Fit(_) => 0,
             Self::Refused(text)
             | Self::Ended(text)
             | Self::Clipboard(text)
@@ -1090,6 +1113,12 @@ impl ToClient<'_> {
             Self::OpenedDesktop(display) => message.set_opened_desktop(display),
             Self::SignInAt(address) => message.set_sign_in_at(address),
             Self::Shown(ref shown) => shown.write(message.init_shown()),
+            Self::Fit(fit) => {
+                let mut to = message.init_fit();
+                to.set_width(fit.width);
+                to.set_height(fit.height);
+                to.set_is_on(fit.is_on);
+            }
             Self::Question { text, is_secret } => {
                 let mut question = message.init_question();
                 question.set_text(text);
@@ -1198,6 +1227,7 @@ mod tests {
             ToServer::UndoDrawing,
             ToServer::Light(light()),
             ToServer::PointAs(Look::Dot),
+            ToServer::FitEveryone(true),
             ToServer::OpenDesktop(32),
             ToServer::StartDesktop {
                 width: 1280,
@@ -1274,6 +1304,11 @@ mod tests {
             ToClient::Blocked("not here"),
             ToClient::OpenedDesktop(32),
             ToClient::SignInAt("https://id.example.com/"),
+            ToClient::Fit(Fit {
+                width: 1280,
+                height: 720,
+                is_on: true,
+            }),
             ToClient::Shown(Shown {
                 cleared: vec![0; 300],
                 lines: vec![line(); 100],

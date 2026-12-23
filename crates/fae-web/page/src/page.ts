@@ -143,6 +143,7 @@ function undoes(event: KeyboardEvent): boolean {
 }
 
 const people = new People(island.find, tell);
+people.onAnswer = () => shape();
 const pen = new Pen(
   (starts, tool, points) => {
     tell({ does: "draw", starts, tool, points });
@@ -260,6 +261,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "size":
       desktop = data;
       pen.height = data.height;
+      shape(() => people.setDesktop(data));
       if (!isActive()) {
         cover.hidden = true;
         writing.focus();
@@ -277,6 +279,14 @@ function hear({ data }: MessageEvent<ToPage>): void {
       }
       showTitle();
       break;
+    case "fit": {
+      let needsSize = false;
+      shape(() => (needsSize = people.setFit(data.fit)));
+      if (needsSize) {
+        fitDesktop();
+      }
+      break;
+    }
     case "shown":
       shape(() => overlay.show(data.shown));
       if (data.shown.light) {
@@ -326,6 +336,8 @@ function showPeople(all: Person[]): void {
   shape(() => {
     news = people.show(all);
     hanging.style.setProperty("--mine", colorOf(people.you));
+    const [name] = all.find(({ isYou }) => isYou)?.name.split(" ") ?? [];
+    document.querySelectorAll("#looks span").forEach((tag) => (tag.textContent = name ?? ""));
     overlay.setPeople(all);
   });
   if (!people.hasOthers) {

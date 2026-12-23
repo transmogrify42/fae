@@ -5,7 +5,7 @@ import { chosen, runs } from "../src/blocks.ts";
 import { Joiner } from "../src/connection.ts";
 import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
-import { initials, summary } from "../src/people.ts";
+import { initials, isTooLarge, summary } from "../src/people.ts";
 import { convert } from "../src/plain.ts";
 import { outline } from "../src/shapes.ts";
 import { type Planes, codec } from "../src/video.ts";
@@ -165,4 +165,11 @@ test("shapes go from the first point to the last, and a pen ends at the hand", (
     assert.deepEqual([line[0], line.at(-1)], [points[0], points[count - 1]]);
   }
   assert.deepEqual(outline("pen", []), []);
+});
+
+test("only much smaller windows make the desktop too large", () => {
+  const desktop = { width: 1920, height: 1000 };
+  assert(isTooLarge(desktop, { width: 1280, height: 1000 }));
+  assert(!isTooLarge(desktop, { width: 1900, height: 960 }));
+  assert(!isTooLarge(desktop, { width: 0, height: 0 }));
 });

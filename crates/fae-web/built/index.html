@@ -23,12 +23,19 @@
           <button type="button" id="draw">Draw on screen</button>
           <button type="button" class="clear" hidden>Clear</button>
         </footer>
-        <fieldset title="How others see your pointer">
-          <legend>Pointer</legend>
+        <fieldset id="looks">
+          <legend>Your pointer, as others see it</legend>
           <div>
-            <label><input type="radio" name="look" value="name">Name</label>
-            <label><input type="radio" name="look" value="arrow">Arrow</label>
-            <label><input type="radio" name="look" value="dot">Dot</label>
+            <label title="Name"><input type="radio" name="look" value="name" aria-label="Name"><b class="pointer name"><span></span></b></label>
+            <label title="Arrow"><input type="radio" name="look" value="arrow" aria-label="Arrow"><b class="pointer arrow"><span></span></b></label>
+            <label title="Laser"><input type="radio" name="look" value="dot" aria-label="Laser"><b class="pointer dot"><span></span></b></label>
+          </div>
+        </fieldset>
+        <fieldset id="fit" hidden>
+          <legend>Fit</legend>
+          <div>
+            <label title="The desktop has the size of your window"><input type="radio" name="fit" value="me">My window</label>
+            <label title="The desktop is small enough for everyone's window"><input type="radio" name="fit" value="everyone">Everyone</label>
           </div>
         </fieldset>
         <fieldset>

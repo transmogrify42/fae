@@ -1,10 +1,10 @@
 // Who else is connected. Their faces show while someone is, so that nobody is watched without
 // knowing.
 
-import type { Input, Person } from "./between.ts";
+import type { Fit, Input, Person } from "./between.ts";
 import { colorOf } from "./overlay.ts";
 
-type Change = Extract<Input, { does: "allow" | "remove" | "ask for control" }>;
+type Change = Extract<Input, { does: "allow" | "remove" | "ask for control" | "fit everyone" }>;
 
 /** What a screen reader says for the faces. */
 export function summary(people: Person[]): string {
@@ -25,6 +25,20 @@ export function whoAsks(people: Person[]): Person[] {
   return isOwner ? people.filter(({ asksForControl }) => asksForControl) : [];
 }
 
+/** Someone who sees the desktop smaller than this share of its size may not be able to read it. */
+const READABLE = 0.9;
+
+type Size = { width: number; height: number };
+
+/** Whether the desktop is too large for someone. */
+export function isTooLarge(desktop: Size, fit: Size): boolean {
+  const isMuchSmaller = (are: number, need: number): boolean => are < need * READABLE;
+  return (
+    fit.width > 0 &&
+    (isMuchSmaller(fit.width, desktop.width) || isMuchSmaller(fit.height, desktop.height))
+  );
+}
+
 /** How many faces fit before the rest is a number. */
 const MOST_FACES = 4;
 
@@ -36,6 +50,10 @@ export class People {
   #rows: HTMLElement;
   #count: HTMLElement;
   #people: Person[] = [];
+  /** What the owner can choose, and what they said no to. */
+  #fit: Fit = { width: 0, height: 0, isOn: false };
+  #refused: Size | undefined;
+  #desktop: Size = { width: 0, height: 0 };
   /** The one that the owner is about to remove. */
   #leaving: bigint | undefined;
   /** By what the picture is, so that each is only read once. */
@@ -43,6 +61,8 @@ export class People {
   #tell: (change: Change) => void;
   /** Otherwise this person can only watch. The desktop makes sure of it. */
   canControl = true;
+  /** A question has gone without telling the desktop. */
+  onAnswer = (): void => {};
   /** Your own number. */
   you = 0n;
 
@@ -52,6 +72,14 @@ export class People {
     this.#rows = find("#list ul");
     this.#count = find("#list h2");
     this.#tell = tell;
+    document
+      .querySelectorAll<HTMLInputElement>("[name=fit]")
+      .forEach((choice) =>
+        choice.addEventListener("change", () => {
+          this.#refused = this.#fit;
+          tell({ does: "fit everyone", isOn: choice.value === "everyone" });
+        }),
+      );
   }
 
   get isOwner(): boolean {
@@ -68,7 +96,30 @@ export class People {
   }
 
   get hasQuestion(): boolean {
-    return whoAsks(this.#people).length > 0;
+    return whoAsks(this.#people).length > 0 || this.#isTooLarge;
+  }
+
+  get #isTooLarge(): boolean {
+    // After a no, only a much smaller window is a reason to ask again.
+    return [this.#desktop, this.#refused ?? this.#desktop].every((size) =>
+      isTooLarge(size, this.#fit),
+    );
+  }
+
+  setDesktop(desktop: Size): void {
+    this.#desktop = desktop;
+    this.#draw();
+  }
+
+  /** Returns whether the desktop needs another size now. */
+  setFit(fit: Fit): boolean {
+    const hasChanged = this.#fit.isOn !== fit.isOn;
+    this.#fit = fit;
+    if (fit.width === 0) {
+      this.#refused = undefined;
+    }
+    this.#draw();
+    return hasChanged;
   }
 
   /** Returns what the owner has decided about this person, if anything. */
@@ -107,7 +158,16 @@ export class People {
     }
 
     const [asking] = whoAsks(this.#people);
-    this.#question.replaceChildren(...(asking ? this.#ask(asking) : []));
+    this.#question.replaceChildren(
+      ...(asking ? this.#ask(asking) : this.#isTooLarge ? this.#askToFit() : []),
+    );
+    const choice = document.querySelector<HTMLElement>("#fit")!;
+    // Without a difference there is nothing to choose.
+    const { width, height, isOn } = this.#fit;
+    choice.hidden =
+      !isOn && (width === 0 || (width >= this.#desktop.width && height >= this.#desktop.height));
+    const chosen = isOn ? "everyone" : "me";
+    choice.querySelector<HTMLInputElement>(`[value=${chosen}]`)!.checked = true;
 
     // The one that has the keyboard is a new one in a moment.
     const focused = document.activeElement?.closest<HTMLElement>("#list li [data-key]");
@@ -152,6 +212,21 @@ export class People {
     const yes = answer("Allow", true);
     yes.className = "main";
     return [this.#face(person), text, answer("Decline", false), yes];
+  }
+
+  #askToFit(): HTMLElement[] {
+    const text = document.createElement("p");
+    const size = document.createElement("strong");
+    size.textContent = `${this.#fit.width} × ${this.#fit.height}`;
+    text.append("Resize to ", size, " to fit everyone’s screen?");
+    const no = button("Not now", () => {
+      this.#refused = this.#fit;
+      this.#draw();
+      this.onAnswer();
+    });
+    const yes = button("Resize", () => this.#tell({ does: "fit everyone", isOn: true }));
+    yes.className = "main";
+    return [text, no, yes];
   }
 
   #row(person: Person): HTMLElement {

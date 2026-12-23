@@ -21,7 +21,8 @@ export type Input =
   | { does: "undo drawing" }
   | { does: "draw"; starts: boolean; tool: Tool; points: Place[] }
   | { does: "light"; place: Place; radius: number }
-  | { does: "point as"; look: Look };
+  | { does: "point as"; look: Look }
+  | { does: "fit everyone"; isOn: boolean };
 
 /** Someone who is connected. */
 export type Person = {
@@ -47,6 +48,9 @@ export type Look = (typeof LOOKS)[number];
 
 /** A part of what someone draws over the desktop. */
 export type Line = { person: bigint; starts: boolean; tool: Tool; points: Place[] };
+
+/** The largest desktop that nobody has to shrink. All zero if nobody else is there. */
+export type Fit = { width: number; height: number; isOn: boolean };
 
 /** Everything but a circle is darker. Without a radius there is no light. */
 export type Light = { person: bigint; place: Place; radius: number };
@@ -110,6 +114,7 @@ export type ToPage =
   | { tells: "color"; isFull: boolean }
   | { tells: "people"; people: Person[] }
   | { tells: "shown"; shown: Shown }
+  | { tells: "fit"; fit: Fit }
   /** In the desktop. */
   | { tells: "copied"; text: string }
   /** Something this person tried isn't allowed. */

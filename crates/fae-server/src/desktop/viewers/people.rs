@@ -108,11 +108,17 @@ impl List {
         }
     }
 
+    pub(super) fn has_owner(&self) -> bool {
+        let mut viewers = self.viewers.iter();
+        viewers.any(|viewer| viewer.member.who.access == Access::Owner)
+    }
+
     /// Tells everyone who is connected now.
-    pub(super) fn announce(&self) {
+    pub(super) fn announce(&mut self) {
         for viewer in &self.viewers {
             viewer.tell(&ToClient::People(self.people(Some(viewer.id))));
         }
+        self.offer_fit();
     }
 }
 
@@ -215,9 +221,7 @@ impl Viewers {
     }
 
     pub fn has_owner(&self) -> bool {
-        let list = self.list();
-        let mut viewers = list.viewers.iter();
-        viewers.any(|viewer| viewer.member.who.access == Access::Owner)
+        self.list().has_owner()
     }
 
     /// Changes what someone may do. Nobody becomes an owner like this, or stops being one.
