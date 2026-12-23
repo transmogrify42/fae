@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "linux")]
 mod desktops;
+#[cfg(target_os = "linux")]
+mod policy;
 
 use clap::{Parser, Subcommand};
 use fae_client::Options;
@@ -36,7 +38,7 @@ enum Command {
     /// Show a desktop in a window
     Connect {
         /// Its name or number, such as work or 32. For one on another computer, put what
-        /// you would give to ssh in front, such as server:32. A link from `fae link` works
+        /// you would give to ssh in front, such as server:32. A link from `fae url` works
         /// too, and so does fae://server:8032 if the desktop has a password [default: your only desktop]
         desktop: Option<Address>,
         /// Send less data over a slow connection: thin colored lines and small colored text
@@ -53,6 +55,10 @@ enum Command {
         /// server:work or server:32
         desktop: Address,
     },
+    /// Check and test the policies that say who may do what
+    #[cfg(target_os = "linux")]
+    #[command(subcommand)]
+    Policy(policy::Command),
     #[cfg(target_os = "linux")]
     #[command(flatten)]
     Desktops(desktops::Command),
@@ -85,6 +91,8 @@ fn main() -> ExitCode {
             finish(shown.map(|()| String::new()))
         }
         Command::Tunnel { desktop } => finish(tunnel(&desktop).map(|()| String::new())),
+        #[cfg(target_os = "linux")]
+        Command::Policy(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
         Command::Desktops(command) => finish(command.run()),
     }

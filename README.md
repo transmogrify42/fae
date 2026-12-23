@@ -90,7 +90,7 @@ To share a desktop, make a link for each person. They can watch, and with `--con
 the mouse and keyboard. That includes your files and everything you are signed in to:
 
 ```sh
-fae link work --for Zoë             # add --browser for a link that opens in a browser
+fae share Zoë                       # add --control, or --browser for a link for browsers
 fae people work                     # who is connected, and what they may do
 fae people work --control Zoë       # or --watch, or --remove
 ```
@@ -100,13 +100,28 @@ up to 1 MiB. Your text only goes to the desktop once something there pastes it. 
 paste with Ctrl+V: a menu in the desktop doesn't know yet what you copied elsewhere. Guests
 can't use the clipboard in either direction, also with control.
 
-Without SSH, use the link that `fae start` prints, or make another with `fae link work`.
+Policies can change who may connect, have control, copy out and paste in. They are written in
+[Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
+`~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
+seconds, also to those who are connected:
+
+```sh
+fae policy default                  # what Fae allows without a file, to start from
+fae policy schema                   # everything that policies can be about
+fae policy check my.cedar
+fae policy test Zoë control --role control --address 10.1.2.3
+```
+
+Fae notes who connected, who had control, what was denied and how much text was copied, but
+never the text, in `audit.jsonl` in a folder for each computer in `~/.local/state/fae`.
+
+Without SSH, use the link that `fae start` prints, or make another with `fae url work`.
 A link lets one person in, once, within a day. If the connection drops, the window comes
 back by itself. If you close the window, the same link brings you back for another day, as
 long as your computer has a keychain. It works nowhere else after that.
 
 To use a browser instead, where nothing has to be installed, open the link that
-`fae link --browser` makes. The browser warns about the certificate, because the desktop made
+`fae url --browser` prints. The browser warns about the certificate, because the desktop made
 it itself. Only Chrome has been tried so far.
 
 There is no warning if you give Fae a certificate that your browsers trust, for example from

@@ -4,6 +4,7 @@ use super::certificates::{Certificates, hash};
 use super::clipboard::Clipboard;
 use super::keys::{Grant, Keys};
 use super::network::{self, Port};
+use super::policies::Action;
 use super::records::Record;
 use super::strangers::{Origin, Place, Places};
 use super::viewers::Viewers;
@@ -37,6 +38,9 @@ use tokio_util::task::TaskTracker;
 
 /// How long someone has to say hello after connecting.
 const PATIENCE: Duration = Duration::from_secs(10);
+
+/// How often to look for changes to the policies.
+const LOOK: Duration = Duration::from_secs(2);
 
 /// How long keys and buttons stay down without word from the client.
 const LET_GO: Duration = STILL_DOWN.saturating_mul(5);
@@ -150,6 +154,7 @@ impl Connections {
                 runtime.block_on(async {
                     let listener =
                         UnixListener::from_std(listener).expect("the runtime is running");
+                    tokio::spawn(watch_policies(shared.viewers.clone()));
                     tokio::spawn(accept_local(listener, shared));
                     let finish = remote.map(Remote::accept);
                     let _ = ending.await;
@@ -172,6 +177,19 @@ impl Drop for Connections {
         drop(self.end.take());
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
+        }
+    }
+}
+
+/// Applies changes to the policies while people are connected.
+async fn watch_policies(viewers: Viewers) {
+    loop {
+        tokio::time::sleep(LOOK).await;
+        let looking = viewers.clone();
+        // The files can be on another computer that is slow or gone.
+        let changed = tokio::task::spawn_blocking(move || looking.update_policies()).await;
+        if changed.is_err() {
+            return;
         }
     }
 }
@@ -434,7 +452,7 @@ async fn talk(
     shared: &Shared,
     Admitted { who, token, .. }: Admitted,
 ) {
-    let (joined, mut messages) = shared.viewers.join(who, token);
+    let (joined, mut messages) = shared.viewers.join(who, shared.origin, token);
     // The owner may have decided something about them since they said hello.
     if let Some(token) = token {
         match shared.keys.granted(&token) {
@@ -532,6 +550,7 @@ async fn admit(
     }
     let (Some(door), Some(origin)) = (shared.door, shared.origin) else {
         let who = Grant::owner();
+        shared.viewers.may_join(&who, None)?;
         let door = shared.door.filter(|_| wants_direct);
         let token = door.and_then(|_| shared.keys.new_token(&who).ok());
         return Ok(Some(Admitted {
@@ -544,16 +563,20 @@ async fn admit(
         }));
     };
     let keys = &shared.keys;
-    let (token, who) = if !password.is_empty() {
-        check_password(password, from, to, keys, &door.certificate, origin).await?
+    let found = if !password.is_empty() {
+        check_password(password, from, to, keys, &door.certificate, origin).await
     } else if !plain_password.is_empty() {
-        check_plain_password(plain_password.to_owned(), keys, origin).await?
+        check_plain_password(plain_password.to_owned(), keys, origin).await
     } else {
-        keys.admit(secret).ok_or(
-            "This link has been used already or is too old. `fae link` on that computer \
-             makes a new one",
-        )?
+        keys.admit(secret).ok_or_else(|| {
+            "This link has been used already or is too old. `fae url` or `fae share` on that computer \
+             makes a new one"
+                .into()
+        })
     };
+    let (token, who) =
+        found.inspect_err(|reason: &String| shared.viewers.refused(origin, reason))?;
+    shared.viewers.may_join(&who, shared.origin)?;
     Ok(Some(Admitted {
         who,
         token: Some(token),
@@ -643,10 +666,14 @@ async fn listen(
             continue;
         };
         if let Some(order) = order(&message) {
-            if viewers.access(id) == Some(Access::Owner) {
+            if viewers.is_owner(id) {
                 shared.obey(order);
             } else {
-                held.deny("decide about others");
+                viewers.deny(
+                    id,
+                    Action::Control,
+                    &["only the owner decides about others".into()],
+                );
             }
             continue;
         }
@@ -667,8 +694,7 @@ async fn listen(
             ToServer::Resize { width, height } => {
                 // Guests don't decide how large the owner's windows are. Clients always say
                 // this, so it isn't an attempt to do something forbidden.
-                let is_owner = viewers.access(id) == Some(Access::Owner);
-                if is_owner || (held.may_control() && !viewers.has_owner()) {
+                if held.may_control() && (viewers.is_owner(id) || !viewers.has_owner()) {
                     held.pass_on(Input::Resize { width, height });
                 }
             }
@@ -732,8 +758,6 @@ struct Held {
     layout: Vec<Input>,
     viewers: Viewers,
     input: Sender<Input>,
-    /// Whether the log says already that they tried something they may not do.
-    was_denied: bool,
 }
 
 impl Held {
@@ -744,13 +768,11 @@ impl Held {
             layout: Vec::new(),
             viewers: shared.viewers.clone(),
             input: shared.input.clone(),
-            was_denied: false,
         }
     }
 
     fn may_control(&self) -> bool {
-        let access = self.viewers.access(self.id);
-        access.is_some_and(|access| access >= Access::Control)
+        self.viewers.may_control(self.id)
     }
 
     /// The same for something that they do now. If they had control until a moment ago, they
@@ -759,18 +781,9 @@ impl Held {
         let is_allowed = self.may_control();
         if !is_allowed {
             self.let_go();
-            self.deny("control the desktop");
+            self.viewers.deny_control(self.id);
         }
         is_allowed
-    }
-
-    fn deny(&mut self, what: &str) {
-        if !std::mem::replace(&mut self.was_denied, true) {
-            log!(
-                "{} tried to {what}, and may not",
-                self.viewers.name(self.id)
-            );
-        }
     }
 
     fn press(&mut self, what: Pressed, down: bool) {

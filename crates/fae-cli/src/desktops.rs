@@ -1,4 +1,4 @@
-//! `fae start`, `fae link`, `fae people`, `fae list`, `fae stop` and hidden ones.
+//! `fae start`, `fae share`, `fae url`, `fae people`, `fae list`, `fae stop` and hidden ones.
 
 use crate::ask_password;
 use clap::Subcommand;
@@ -54,21 +54,28 @@ pub enum Command {
         #[arg(last = true)]
         command: Vec<OsString>,
     },
-    /// Make a link to a desktop, for connecting without SSH. It lets one person in, once,
-    /// within a day. Without --for it is for yourself, and lets its user do everything
-    Link {
+    /// Let someone else into a desktop. Prints a link for them, which works once, within a day
+    Share {
+        /// Their name, which everyone connected sees
+        person: String,
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
         desktop: Option<Which>,
-        /// Make one that opens in a browser, where nothing has to be installed
+        /// Let them use the mouse and keyboard, not just watch. They can then do everything
+        /// that you can, with your files and wherever you are signed in
+        #[arg(long)]
+        control: bool,
+        /// Print a link that opens in a browser, where nothing has to be installed
         #[arg(long)]
         browser: bool,
-        /// Make one for someone else, who then can watch. Everyone connected sees this name
-        #[arg(long = "for", value_name = "NAME")]
-        guest: Option<String>,
-        /// Let them use the mouse and keyboard too. They can then do everything that you can,
-        /// with your files and wherever you are signed in
-        #[arg(long, requires = "guest")]
-        control: bool,
+    },
+    /// Print the address of a desktop, for opening it yourself without SSH. It works once,
+    /// within a day, and lets its user do everything, so don't pass it on
+    Url {
+        /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
+        desktop: Option<Which>,
+        /// Print one that opens in a browser, where nothing has to be installed
+        #[arg(long)]
+        browser: bool,
     },
     /// Show who is connected to a desktop, change what they may do, or end their connection
     People {
@@ -182,23 +189,16 @@ impl Command {
                 };
                 desktop::start(&options, fae).and_then(|desktop| started(&desktop))
             }
-            Self::Link {
+            Self::Share {
+                person,
                 desktop,
-                browser,
-                guest,
                 control,
+                browser,
             } => {
-                let grant = guest.map_or_else(
-                    || Ok(Grant::owner()),
-                    |name| Grant::guest(&name, guest_access(control)),
-                )?;
-                let link = desktop::link(desktop.as_ref(), &grant)?;
-                Ok(if browser {
-                    format!("{}\n", link.for_browser())
-                } else {
-                    format!("{link}\n")
-                })
+                let guest = Grant::guest(&person, guest_access(control))?;
+                link(desktop.as_ref(), &guest, browser)
             }
+            Self::Url { desktop, browser } => link(desktop.as_ref(), &Grant::owner(), browser),
             Self::People { desktop, change } => people(desktop.as_ref(), &change),
             Self::Password {
                 desktop,
@@ -218,7 +218,16 @@ impl Command {
     }
 }
 
-const OLD_LINKS: &str = "Links from before no longer work. `fae link` makes a new one";
+const OLD_LINKS: &str = "Links from before no longer work. `fae url` and `fae share` make new ones";
+
+fn link(desktop: Option<&Which>, grant: &Grant, browser: bool) -> Result<String, String> {
+    let link = desktop::link(desktop, grant)?;
+    Ok(if browser {
+        format!("{}\n", link.for_browser())
+    } else {
+        format!("{link}\n")
+    })
+}
 
 fn guest_access(control: bool) -> Access {
     if control {

@@ -831,7 +831,7 @@ All phases are in the first release. Each ends only when its tests pass.
   that other users of that computer can't use.
 - Test: a new user gets from install to a browser desktop with one command and
   no certificate warning.
-- Built: the desktop's own port serves the page, and `fae link --browser` makes a link to it.
+- Built: the desktop's own port serves the page, and `fae url --browser` prints a link to it.
   It connects with a WebSocket, decodes both videos with WebCodecs in a worker, and draws
   with WebGL. Mouse, keyboard, wheel, pointer shapes, full screen and resizing work, and it
   comes back after a reload or an interruption.
@@ -912,8 +912,20 @@ All phases are in the first release. Each ends only when its tests pass.
   page sends it when the person presses Ctrl+V, Ctrl+Shift+V or Shift+Insert. Tested with the
   native client on X11, with Chrome, and with a client that sends what it wasn't asked for.
   Not tested: Wayland, macOS, Windows, Firefox and Safari.
-- Limits: a removed person who knows the password can come back until it is changed. Several
-  owners' windows still change the size in turn.
+- Done: Cedar policies for joining, control, copying out and pasting in. The administrator's
+  file replaces what Fae comes with, and the owner's can only forbid more. Changes reach
+  connected people within seconds. A file that is wrong keeps the last good one, but stops a
+  desktop from starting. A policy that fails denies. `fae policy` checks and tests them.
+- Done: the audit log. It has who joined, left, was refused, removed or given other access,
+  links and passwords that were made, what was denied and by which policy, and the size of
+  copied text, never the text. The owner can change their own file. One that they can't comes
+  with the managed service.
+- Until the managed service, desktops run as their owner, so an owner can get around policies
+  with their own copy of Fae. Policies hold for guests, and for what Fae itself does.
+- Done: `fae share NAME` makes a link for someone else, and `fae url` one for yourself.
+- Limits: someone who tries to connect very often could push old lines out of the audit log,
+  which keeps 100 MB. A removed person who knows the password can come back until it is
+  changed. Several owners' windows still change the size in turn.
 - Build: follow someone's view and draw on the shared screen; device checks;
   blocking screen capture on the client.
 - Test: a modified client tries to type while view-only, claim to be the owner,

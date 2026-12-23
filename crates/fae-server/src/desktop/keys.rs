@@ -5,6 +5,7 @@
 //! for, and what they may do. For links and tokens the name is a hash, so the files don't
 //! give the secrets away. The password's file can only check it.
 
+use super::account::account;
 use super::records::Record;
 use super::strangers::{Guesses, Origin};
 use aws_lc_rs::digest::{SHA256, digest};
@@ -49,12 +50,8 @@ impl Grant {
 
     /// For the person whose desktop this is.
     pub fn owner() -> Self {
-        let name = ["USER", "LOGNAME"].into_iter().find_map(|name| {
-            let name = std::env::var(name).ok()?;
-            (!name.is_empty()).then_some(name)
-        });
         Self {
-            name: name.unwrap_or_else(|| "Owner".into()),
+            name: account().name.clone(),
             access: Access::Owner,
         }
     }

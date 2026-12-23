@@ -1,0 +1,44 @@
+// What policies can be about.
+namespace Fae {
+  entity Group;
+
+  // Someone with an account on the desktop's computer, by its name.
+  entity Person in [Group];
+
+  // Someone who came with a link or a password, by the name that everyone sees. The desktop's
+  // owner chose it, so it doesn't prove who they are.
+  entity Guest;
+
+  entity Desktop {
+    owner: Person,
+    display: Long,
+    name?: String,
+  };
+
+  type Connection = {
+    // "owner", "control" or "watching", as the desktop's owner decided.
+    role: String,
+    // Where they connect from. None for SSH and the desktop's own computer. Only the first half
+    // of an IPv6 address counts, and the rest is zero.
+    address?: ipaddr,
+  };
+
+  action "join", "control" appliesTo {
+    principal: [Person, Guest],
+    resource: Desktop,
+    context: Connection,
+  };
+
+  action "clipboardCopyOut", "clipboardPasteIn" appliesTo {
+    principal: [Person, Guest],
+    resource: Desktop,
+    context: {
+      role: String,
+      address?: ipaddr,
+      // Only "text" so far.
+      contentType: String,
+      // Zero when someone has only said that they copied something.
+      sizeBytes: Long,
+    },
+  };
+}

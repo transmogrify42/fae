@@ -12,12 +12,14 @@ serde.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 calloop.workspace = true
+cedar-policy = { version = "4.16", default-features = false, features = ["ipaddr"] }
 fae-protocol.workspace = true
 fae-nvenc.workspace = true
 fae-vaapi.workspace = true
 fae-web.workspace = true
 fae-x264.workspace = true
 libloading.workspace = true
+miette = { version = "7", default-features = false }
 png.workspace = true
 quinn.workspace = true
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
@@ -28,6 +30,7 @@ rustix = { workspace = true, features = ["net"] }
 serde_json.workspace = true
 signal-hook.workspace = true
 smithay.workspace = true
+time = { version = "0.3", features = ["formatting"] }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-rustls.workspace = true
 tokio-util.workspace = true

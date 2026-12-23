@@ -1,5 +1,6 @@
 //! The desktop's own process.
 
+use super::audit::Audit;
 use super::certificates::{Certificates, Files};
 use super::clipboard::Clipboard;
 use super::compositor::{ClientState, Compositor, FRAMES_PER_SECOND};
@@ -7,6 +8,7 @@ use super::connections::Connections;
 use super::encoding::Encoding;
 use super::gpu::Gpu;
 use super::network::{self, Port};
+use super::policies::Policies;
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
 use super::sessions::Session;
@@ -205,7 +207,9 @@ impl Running {
         let (wake, woken) = calloop::ping::make_ping()?;
         // Being woken is enough: the desktop then looks at what it can do.
         events.handle().insert_source(woken, |(), &mut (), _| {})?;
-        let viewers = Viewers::new(options.size, wake);
+        let name = options.name.as_ref().map(ToString::to_string);
+        let policies = Policies::load(display, name.as_deref())?;
+        let viewers = Viewers::new(options.size, wake, policies, Audit::new(display)?);
         let encoding = Encoding::start(
             options.size,
             FRAMES_PER_SECOND as u16,

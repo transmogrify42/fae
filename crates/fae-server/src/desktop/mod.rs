@@ -13,6 +13,8 @@ macro_rules! log {
     }};
 }
 
+mod account;
+mod audit;
 mod certificates;
 mod clipboard;
 mod compositor;
@@ -30,6 +32,7 @@ mod keys;
 mod network;
 mod nvidia;
 mod nvidia_apps;
+mod policies;
 mod programs;
 mod rate;
 mod records;
@@ -42,19 +45,24 @@ mod typing;
 mod viewers;
 mod web_transport;
 
+pub use account::{Account, account};
 pub use certificates::Files;
 pub use fae_protocol::names::{Name, Which};
 pub use fae_protocol::{Access, Person};
 pub use keys::Grant;
 pub use nvidia_apps::{CHECK, check_windows};
+pub use policies::{Action, DEFAULT, Policies, SCHEMA, Subject, Verdict};
 pub use serve::serve;
+pub use strangers::Origin;
 
+use audit::Audit;
 use fae_protocol::ToServer;
 use fae_protocol::link::{Fingerprint, Link, Place};
 use keys::Keys;
 use records::Record;
 use rustix::process::{Pid, Signal, kill_process};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -236,10 +244,13 @@ pub fn connect(which: Option<&Which>) -> Result<UnixStream, String> {
 /// Makes a link to a desktop that lets one person in, once. Uses the only desktop if
 /// `which` is not given.
 pub fn link(which: Option<&Which>, grant: &Grant) -> Result<Link, String> {
-    let (network, keys) = find_door(which)?;
+    let (desktop, network, keys) = find_door(which)?;
+    let secret = keys.new_link(grant)?;
+    let about = json!({ "person": grant.name, "role": policies::role(grant.access) });
+    Audit::new(desktop)?.write("link made", about);
     Ok(Link {
         place: network.place(),
-        secret: keys.new_link(grant)?,
+        secret,
         fingerprint: network.fingerprint,
     })
 }
@@ -251,8 +262,14 @@ pub fn set_password(
     password: Option<&str>,
     access: Access,
 ) -> Result<Place, String> {
-    let (network, keys) = find_door(which)?;
+    let (desktop, network, keys) = find_door(which)?;
     keys.set_password(password, access)?;
+    let audit = Audit::new(desktop)?;
+    if password.is_some() {
+        audit.write("password set", json!({ "role": policies::role(access) }));
+    } else {
+        audit.write("password removed", json!({}));
+    }
     Ok(network.place())
 }
 
@@ -284,15 +301,15 @@ fn ask(which: Option<&Which>, message: ToServer) -> Result<Vec<Person<'static>>,
         .block_on(connections::ask(&record, message))
 }
 
-/// How to reach a desktop over the network, and what lets people in.
-fn find_door(which: Option<&Which>) -> Result<(Network, Keys), String> {
+/// A desktop's display number, how to reach it over the network, and what lets people in.
+fn find_door(which: Option<&Which>) -> Result<(u32, Network, Keys), String> {
     let desktop = find(which)?;
     let title = desktop.title();
     let keys = Keys::new(Record::new(desktop.display)?);
     let network = desktop.network.ok_or_else(|| {
         format!("Desktop {title} was started with --local, so the network can't reach it")
     })?;
-    Ok((network, keys))
+    Ok((desktop.display, network, keys))
 }
 
 /// Ends a desktop, or the only one if `which` is not given.
