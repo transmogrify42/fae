@@ -28,6 +28,12 @@ permit (principal, action == Fae::Action::"draw", resource);
 @id("chat")
 permit (principal, action == Fae::Action::"chat", resource);
 
+// Agents work with the owner's account. So someone also needs control for this, because in control
+// they could do the same in a terminal.
+@id("ask-agent")
+permit (principal, action == Fae::Action::"askAgent", resource)
+when { context.role != "watching" };
+
 // Nobody has to use a client that blocks it. Files without something like this only let in clients
 // that can, and browsers can't.
 @id("capture-screen")

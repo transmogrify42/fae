@@ -1,6 +1,7 @@
 //! What people write to each other. The apps in the desktop never see it, and it is gone when the
 //! desktop ends.
 
+use super::agents::Given;
 use super::{List, Viewer, Viewers};
 use crate::desktop::policies::Action;
 use fae_protocol::link::Secret;
@@ -43,15 +44,24 @@ pub(super) struct Written {
 
 /// Someone who has written something. They may be gone.
 #[derive(Clone)]
-struct Author {
-    id: u64,
+pub(super) struct Author {
+    pub id: u64,
     token: Option<Secret>,
     is_owner: bool,
-    name: String,
+    pub name: String,
 }
 
 impl Author {
-    fn of(viewer: &Viewer) -> Self {
+    pub fn agent(id: u64, name: &str) -> Self {
+        Self {
+            id,
+            token: None,
+            is_owner: false,
+            name: name.into(),
+        }
+    }
+
+    pub fn of(viewer: &Viewer) -> Self {
         let member = &viewer.member;
         Self {
             id: viewer.id,
@@ -62,26 +72,45 @@ impl Author {
     }
 
     /// Whether this is the same person, who can be here twice or have come back.
-    fn is(&self, viewer: &Viewer) -> bool {
+    pub fn is(&self, viewer: &Viewer) -> bool {
         let is_owner = viewer.member.who.access == Access::Owner;
         viewer.is_same(self.id, self.token) || (is_owner && self.is_owner)
     }
 }
 
-struct Entry {
-    number: u64,
-    author: Author,
-    text: String,
+pub(super) struct Entry {
+    pub number: u64,
+    pub author: Author,
+    pub text: String,
     /// In seconds since 1970.
     time: u64,
-    reply_to: u64,
+    pub reply_to: u64,
     has_changed: bool,
-    image: Vec<u8>,
+    pub image: Vec<u8>,
     has_image: bool,
     reactions: Vec<(String, Vec<Author>)>,
+    /// None if a person wrote it.
+    pub answer: Option<Given>,
 }
 
 impl Entry {
+    /// An empty one.
+    pub fn new(author: Author, reply_to: u64, answer: Option<Given>) -> Self {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        Self {
+            number: 0,
+            author,
+            text: String::new(),
+            time: now.unwrap_or_default().as_secs(),
+            reply_to,
+            has_changed: false,
+            image: Vec::new(),
+            has_image: false,
+            reactions: Vec::new(),
+            answer,
+        }
+    }
+
     /// For this person. Without the image, they know it already.
     fn for_viewer(&self, viewer: &Viewer, with_image: bool) -> Said<'_> {
         let reactions = self.reactions.iter().map(|(emoji, people)| Reactions {
@@ -106,6 +135,7 @@ impl Entry {
                 Cow::default()
             },
             has_image: self.has_image,
+            answer: self.answer.as_ref().map(|given| given.for_viewer(viewer)),
         }
     }
 }
@@ -130,7 +160,32 @@ impl Written {
         }
     }
 
-    fn find(&mut self, number: u64) -> Option<&mut Entry> {
+    /// Returns its number.
+    pub fn add(&mut self, mut entry: Entry) -> u64 {
+        if self.messages.len() == MOST {
+            self.messages.pop_front();
+        }
+        self.next += 1;
+        entry.number = self.next;
+        self.messages.push_back(entry);
+        self.save_space();
+        self.next
+    }
+
+    fn remove(&mut self, number: u64) -> Option<Entry> {
+        let place = self.messages.iter().position(|one| one.number == number)?;
+        self.messages.remove(place)
+    }
+
+    pub fn messages(&self) -> impl Iterator<Item = &Entry> {
+        self.messages.iter()
+    }
+
+    pub fn get(&self, number: u64) -> Option<&Entry> {
+        self.messages.iter().find(|one| one.number == number)
+    }
+
+    pub fn find(&mut self, number: u64) -> Option<&mut Entry> {
         self.messages.iter_mut().find(|one| one.number == number)
     }
 
@@ -188,7 +243,7 @@ impl Pace {
 
 impl List {
     /// Shows a message to everyone who sees it. If it isn't new, they have its image already.
-    fn show_message(&self, number: u64, is_new: bool) {
+    pub(super) fn show_message(&self, number: u64, is_new: bool) {
         let Some(message) = self
             .written
             .messages
@@ -250,24 +305,12 @@ impl Viewers {
         let written = &mut list.written;
         let is_new = message.changes == 0;
         let number = if is_new {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH);
-            if written.messages.len() == MOST {
-                written.messages.pop_front();
-            }
-            written.next += 1;
-            written.messages.push_back(Entry {
-                number: written.next,
-                author: Author::of(viewer),
+            written.add(Entry {
                 text,
-                time: now.unwrap_or_default().as_secs(),
-                reply_to: message.reply_to,
-                has_changed: false,
                 image: image.into(),
                 has_image: !image.is_empty(),
-                reactions: Vec::new(),
-            });
-            written.save_space();
-            written.next
+                ..Entry::new(Author::of(viewer), message.reply_to, None)
+            })
         } else {
             let old = written.find(message.changes);
             let Some(old) = old.filter(|old| old.author.is(viewer)) else {
@@ -281,6 +324,9 @@ impl Viewers {
         list.show_message(number, is_new);
         if stopped {
             list.show_typing();
+        }
+        if is_new {
+            self.ask_agent(list, id, number);
         }
     }
 
@@ -324,11 +370,13 @@ impl Viewers {
             return;
         };
         let is_owner = viewer.member.who.access == Access::Owner;
-        let messages = &mut list.written.messages;
-        let place = messages
-            .iter()
-            .position(|one| one.number == message && (is_owner || one.author.is(viewer)));
-        let Some(old) = place.and_then(|place| messages.remove(place)) else {
+        let old = list.written.get(message);
+        if !old.is_some_and(|old| is_owner || old.author.is(viewer)) {
+            return;
+        }
+        list.stop_answer(message);
+        let old = list.written.remove(message);
+        let (Some(old), Some(viewer)) = (old, list.find(id)) else {
             return;
         };
         self.note(
@@ -349,6 +397,7 @@ impl Viewers {
             reactions: Vec::new(),
             image: Cow::default(),
             has_image: false,
+            answer: None,
         };
         let gone = ToClient::Said(vec![gone]);
         for viewer in list.viewers.iter().filter(|viewer| viewer.member.may_chat) {

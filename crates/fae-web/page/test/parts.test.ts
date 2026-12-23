@@ -250,6 +250,7 @@ test("messages can have a little Markdown and nothing else", () => {
   assert.deepEqual(show("@Zoë Müller, @Zoë and me@Zoë @Zoës"), [
     "p[<mention:@Zoë Müller>, <mention:@Zoë> and me@Zoë @Zoës]",
   ]);
+  assert.deepEqual(show("a\nb\n\n\nc"), ["p[a\nb]", "p[c]"]);
   assert.deepEqual(show("```\nno end"), ["pre[no end]"]);
   assert.equal(plain("**a**\n- b\n- c"), "a b, c");
   assert.equal(started("Hello @Zo"), "Zo");

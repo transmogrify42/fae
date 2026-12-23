@@ -111,6 +111,19 @@ asks you whether to resize it to fit everyone.
 The chat is only for the people who are connected, and is gone when the desktop ends. Whoever joins later
 sees what was written before. Messages can have a little Markdown, and you can paste images.
 
+You can also talk to AI agents there, such as Claude. Any program that speaks the
+[Agent Client Protocol](https://agentclientprotocol.com) works. Set one up once, and it is in the chat of
+all your desktops:
+
+```sh
+fae agent add Claude --mode default -- npx -y @agentclientprotocol/claude-agent-acp
+```
+
+Write `@Claude` to ask it something. It starts then, and gets what was written in the chat, but doesn't
+see the desktop. It works with your account and your files, and with its own sign-in or key. In this mode
+it asks before it changes something, and whoever asked it answers, or you. Guests can only ask it if they
+have control of the desktop.
+
 Your picture there is the one from your sign-in provider, or else the one that your account has on
 the login screen, such as `~/.face`. Guests have their initials.
 
@@ -119,7 +132,7 @@ up to 1 MiB. Your text only goes to the desktop once something there pastes it. 
 paste with Ctrl+V: a menu in the desktop doesn't know yet what you copied elsewhere. Guests
 can't use the clipboard in either direction, also with control.
 
-Policies can change who may connect, have control, draw, chat, copy out, paste in and capture
+Policies can change who may connect, have control, draw, chat, ask agents, copy out, paste in and capture
 the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:
@@ -131,7 +144,7 @@ fae policy check my.cedar
 fae policy test Zoë control --role control --address 10.1.2.3
 ```
 
-Fae notes who connected, who had control, who wrote in the chat, what was denied and how much text
+Fae notes who connected, who had control, who wrote in the chat, what people allowed agents to do, what was denied and how much text
 was copied, but never any of that text, in `audit.jsonl` in a folder for each computer in `~/.local/state/fae`.
 
 Without SSH, use the link that `fae start` prints, or make another with `fae url work`.

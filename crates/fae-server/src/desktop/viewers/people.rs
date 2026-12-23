@@ -37,6 +37,8 @@ pub(super) struct Member {
     pub may_control: bool,
     pub may_draw: bool,
     pub may_chat: bool,
+    /// Whether they can ask agents in the chat.
+    pub may_ask: bool,
     /// How much they have written in the chat lately.
     pub pace: Pace,
     pub may_capture: bool,
@@ -55,6 +57,7 @@ impl Member {
             may_control: false,
             may_draw: false,
             may_chat: false,
+            may_ask: false,
             pace: Pace::default(),
             may_capture: false,
             asks: false,
@@ -107,6 +110,15 @@ impl Viewer {
 
 impl List {
     fn people(&self, you: Option<u64>) -> Vec<Person<'_>> {
+        let agents = self.agents.iter().map(|agent| Person {
+            number: agent.id,
+            name: agent.name.as_str().into(),
+            access: Access::Watching,
+            is_you: false,
+            asks_for_control: false,
+            picture: Cow::default(),
+            is_agent: true,
+        });
         let people = self.viewers.iter().map(|viewer| Person {
             number: viewer.id,
             name: viewer.member.who.name.as_str().into(),
@@ -118,8 +130,9 @@ impl List {
                 Access::Owner => self.portrait.as_slice().into(),
                 _ => Cow::default(),
             },
+            is_agent: false,
         });
-        people.collect()
+        people.chain(agents).collect()
     }
 
     fn stop_asking(&mut self, id: u64, token: Option<Secret>) {
@@ -246,6 +259,7 @@ impl Viewers {
             let may_control = may(Action::Control);
             let may_chat = may(Action::Chat);
             member.may_draw = may(Action::Draw);
+            member.may_ask = may_control && may_chat && may(Action::AskAgent);
             member.denied.clear();
             has_changed |= std::mem::replace(&mut member.may_control, may_control) != may_control;
             let could_chat = std::mem::replace(&mut member.may_chat, may_chat);
@@ -347,6 +361,9 @@ impl Viewers {
     /// Ends someone's connections, and tells them why. Returns their token, if they have one.
     pub fn remove(&self, id: u64) -> Option<Secret> {
         let mut list = self.list();
+        if list.remove_agent(id) {
+            return None;
+        }
         let token = list.find(id)?.member.token;
         let removed = list
             .viewers

@@ -2,6 +2,7 @@
 // for the other.
 
 import {
+  type Answer,
   type Choice,
   type Input,
   LIMITS,
@@ -10,6 +11,8 @@ import {
   type Proof,
   type Said,
   type Shown,
+  type State,
+  STATES,
   TOOLS,
   type ToPage,
   type ToWorker,
@@ -17,6 +20,7 @@ import {
 import { Connection } from "./connection.ts";
 import {
   Access,
+  type Answer as AnswerMessage,
   type Cursor,
   type Look as LookMessage,
   type Message,
@@ -164,6 +168,15 @@ function write(input: Input, message: ToServer): void {
     case "unsay":
       message.unsay = input.message;
       break;
+    case "stop answer":
+      message.stopAnswer = input.message;
+      break;
+    case "decide": {
+      const decision = message._initDecide();
+      decision.message = input.message;
+      decision.choice = input.choice;
+      break;
+    }
     case "type in the chat":
       message.typing = true;
       break;
@@ -214,6 +227,26 @@ function readSaid(said: SaidMessage): Said {
     // The message itself is gone after this.
     image: said.image.toUint8Array().slice(),
     hasImage,
+    ...(said._hasAnswer() ? { answer: readAnswer(said.answer) } : {}),
+  };
+}
+
+function readAnswer(answer: AnswerMessage): Answer {
+  const { state, steps, mayDecide } = answer;
+  // Whatever is new, nothing goes on.
+  const read = (state: number): State => STATES[state] ?? "stopped";
+  const allowed = answer._hasPermission() ? answer.permission : undefined;
+  return {
+    state: read(state),
+    steps: steps.map(({ title, state }) => ({ title, state: read(state) })),
+    ...(allowed && {
+      permission: {
+        title: allowed.title,
+        detail: allowed.detail,
+        choices: allowed.choices.map(({ id, name, isYes }) => ({ id, name, isYes })),
+      },
+    }),
+    mayDecide,
   };
 }
 
@@ -315,13 +348,14 @@ async function connect(
       case ToClient.PEOPLE:
         tell({
           tells: "people",
-          people: message.people.map(({ number, name, access, isYou, asksForControl, picture }) => ({
+          people: message.people.map(({ number, name, access, isYou, asksForControl, picture, isAgent }) => ({
             number,
             name,
             access:
               access === Access.OWNER ? "owner" : access === Access.CONTROL ? "control" : "watching",
             isYou,
             asksForControl,
+            isAgent,
             // The message itself is gone after this.
             picture: picture.toUint8Array().slice(),
           })),

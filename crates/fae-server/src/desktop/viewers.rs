@@ -1,17 +1,20 @@
 //! Everyone who is connected to a desktop, and what each of them may be sent next.
 
+pub mod agents;
 mod chat;
 mod fitting;
 mod people;
 mod showing;
 
 use super::Size;
+use super::agents::Setup;
 use super::audit::Audit;
 use super::client::Client;
 use super::keys::Grant;
 use super::policies::Policies;
 use super::rate::Rate;
 use super::timing::Timing;
+use agents::Agent;
 use calloop::ping::Ping;
 use chat::Written;
 use fae_protocol::link::Secret;
@@ -55,6 +58,9 @@ pub struct Viewers {
 }
 
 struct List {
+    agents: Vec<Agent>,
+    /// Those that the owner doesn't want in this desktop, with how they start.
+    removed_agents: Vec<(String, Setup)>,
     /// The desktop's size.
     size: Size,
     next: u64,
@@ -221,6 +227,8 @@ impl Viewers {
     /// `wake` is used when someone may be able to take a picture again.
     pub fn new(size: Size, wake: Ping, policies: Policies, audit: Audit) -> Self {
         let list = Arc::new(Mutex::new(List {
+            agents: Vec::new(),
+            removed_agents: Vec::new(),
             size,
             // Zero is nobody.
             next: 1,

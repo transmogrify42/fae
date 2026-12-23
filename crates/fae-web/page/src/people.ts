@@ -186,7 +186,8 @@ export class People {
 
     // The one that has the keyboard is a new one in a moment.
     const focused = document.activeElement?.closest<HTMLElement>("#list li [data-key]");
-    this.#count.textContent = `${this.#people.length} people`;
+    const people = this.#people.filter(({ isAgent }) => !isAgent).length;
+    this.#count.textContent = people === 1 ? "1 person" : `${people} people`;
     this.#rows.replaceChildren(...this.#people.map((person) => this.#row(person)));
     if (focused) {
       const again = this.#rows.querySelector<HTMLElement>(`[data-key="${focused.dataset.key}"]`);
@@ -195,8 +196,10 @@ export class People {
   }
 
   /** Their picture, or their initials. */
-  #face({ number, name, picture }: Pick<Person, "number" | "name" | "picture">): HTMLElement {
+  #face(person: Pick<Person, "number" | "name" | "picture" | "isAgent">): HTMLElement {
+    const { number, name, picture, isAgent } = person;
     const face = document.createElement("i");
+    face.classList.toggle("agent", isAgent);
     face.style.setProperty("--color", colorOf(number));
     face.ariaHidden = "true";
     if (picture.length === 0) {
@@ -217,9 +220,9 @@ export class People {
   }
 
   /** Of someone who may be gone. */
-  faceOf(number: bigint, name: string): HTMLElement {
+  faceOf(number: bigint, name: string, isAgent: boolean): HTMLElement {
     const person = this.#people.find((one) => one.number === number);
-    return this.#face(person ?? { number, name, picture: new Uint8Array() });
+    return this.#face(person ?? { number, name, picture: new Uint8Array(), isAgent });
   }
 
   #ask(person: Person): HTMLElement[] {
@@ -251,7 +254,7 @@ export class People {
   }
 
   #row(person: Person): HTMLElement {
-    const { number, name, access, isYou, asksForControl } = person;
+    const { number, name, access, isYou, asksForControl, isAgent } = person;
     const row = document.createElement("li");
     const about = document.createElement("p");
     if (this.#leaving === number) {
@@ -271,7 +274,7 @@ export class People {
     const strong = document.createElement("strong");
     strong.textContent = name;
     const small = document.createElement("small");
-    small.textContent = asksForControl ? "Requesting control" : MAY[access];
+    small.textContent = isAgent ? "Agent" : asksForControl ? "Requesting control" : MAY[access];
     if (isYou) {
       const you = document.createElement("span");
       you.textContent = " (you)";
@@ -299,7 +302,7 @@ export class People {
     remove.title = remove.ariaLabel = `Remove ${name}`;
     remove.dataset.key = `${number}`;
     row.append(remove);
-    if (access !== "owner") {
+    if (access !== "owner" && !isAgent) {
       const has = access === "control";
       const control = button("", () => this.#tell({ does: "allow", person: number, control: !has }));
       control.className = "switch";

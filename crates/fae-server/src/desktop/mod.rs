@@ -5,6 +5,7 @@
 //! what it is doing in a folder of its own, which is how [`list`] and [`stop`] find it.
 
 pub(crate) mod account;
+mod agents;
 pub(crate) mod audit;
 pub(crate) mod certificates;
 mod client;
@@ -40,6 +41,7 @@ mod viewers;
 mod web_transport;
 
 pub use account::{Account, account};
+pub use agents::{Agents, Setup, file as agents_file};
 pub use certificates::Files;
 pub use certificates::Files as CertificateFiles;
 pub use client::Client;

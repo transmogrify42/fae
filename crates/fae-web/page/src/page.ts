@@ -167,7 +167,7 @@ const toChat = island.find("#to-chat");
 const chat = new Chat(
   island.find,
   {
-    face: (person, name) => people.faceOf(person, name),
+    face: (person, name, isAgent) => people.faceOf(person, name, isAgent),
     names: () => people.names,
     you: () => people.yourName,
     isOwner: () => people.isOwner,

@@ -1,6 +1,8 @@
 //! The `fae` command.
 
 #[cfg(target_os = "linux")]
+mod agent;
+#[cfg(target_os = "linux")]
 mod desktops;
 #[cfg(target_os = "linux")]
 mod policy;
@@ -68,6 +70,10 @@ enum Command {
     #[cfg(target_os = "linux")]
     #[command(subcommand)]
     Policy(policy::Command),
+    /// Set up AI agents that people can talk to in the chat of your desktops
+    #[cfg(target_os = "linux")]
+    #[command(subcommand)]
+    Agent(agent::Command),
     /// Give many people desktops on this computer, for administrators
     #[cfg(target_os = "linux")]
     #[command(subcommand)]
@@ -114,6 +120,8 @@ fn main() -> ExitCode {
         Command::Tunnel { desktop } => finish(tunnel(&desktop).map(|()| String::new())),
         #[cfg(target_os = "linux")]
         Command::Policy(command) => finish(command.run()),
+        #[cfg(target_os = "linux")]
+        Command::Agent(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
         Command::Service(command) => finish(command.run()),
         #[cfg(target_os = "linux")]

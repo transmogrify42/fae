@@ -81,6 +81,8 @@ struct ToServer {
     react @40 :Reaction;       # To a message in the chat.
     unsay @41 :UInt64;         # Deletes the message with this number. The owner can delete any.
     typing @42 :Void;          # This person is writing in the chat. Sent again while that goes on.
+    stopAnswer @43 :UInt64;    # Of an agent, in the message with this number.
+    decide @44 :Decision;      # Answers what an agent asks in its message.
   }
 }
 
@@ -192,6 +194,7 @@ struct Person {
   isYou @3 :Bool;
   asksForControl @4 :Bool;
   picture @5 :Data;            # Of the person, as a small square JPEG. Empty if there is none.
+  isAgent @6 :Bool;            # A program that people can talk to in the chat.
 }
 
 struct Change {
@@ -336,6 +339,45 @@ struct Said {
   reactions @9 :List(Reactions);
   image @10 :Data;
   hasImage @11 :Bool;          # If `image` is empty, the client has it already, or it is too old.
+  answer @12 :Answer;          # Not there if a person wrote it.
+}
+
+struct Decision {
+  message @0 :UInt64;
+  choice @1 :Text;             # The `id` of one of the choices.
+}
+
+struct Answer {
+  # From an agent. The message changes while it works.
+  state @0 :State;
+  steps @1 :List(Step);        # What it has done, or is doing.
+  permission @2 :Permission;   # Not there if it doesn't ask for one now.
+  mayDecide @3 :Bool;          # Whether this person can stop it and answer the question.
+
+  enum State {
+    working @0;
+    done @1;
+    failed @2;
+    stopped @3;
+  }
+}
+
+struct Step {
+  title @0 :Text;
+  state @1 :Answer.State;
+}
+
+struct Permission {
+  # What the agent wants to do. Someone has to allow it first.
+  title @0 :Text;
+  detail @1 :Text;             # Such as the whole command. Only for those who may decide.
+  choices @2 :List(Choice);
+}
+
+struct Choice {
+  id @0 :Text;
+  name @1 :Text;
+  isYes @2 :Bool;
 }
 
 struct Reactions {

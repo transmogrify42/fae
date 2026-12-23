@@ -25,6 +25,11 @@ impl Program {
         !matches!(self.0.try_wait(), Ok(None))
     }
 
+    /// Its input and output, if both were piped.
+    pub fn pipes(&mut self) -> Option<(std::process::ChildStdin, std::process::ChildStdout)> {
+        Some((self.0.stdin.take()?, self.0.stdout.take()?))
+    }
+
     /// What it writes, if its output was piped.
     pub fn output(&mut self) -> Option<std::process::ChildStdout> {
         self.0.stdout.take()

@@ -172,6 +172,13 @@ pub enum ToServer<'a> {
     /// Deletes the message with this number.
     Unsay(u64),
     Typing,
+    /// Of an agent, in the message with this number.
+    StopAnswer(u64),
+    /// Answers what an agent asks in this message, with the `id` of a choice.
+    Decide {
+        message: u64,
+        choice: &'a str,
+    },
     /// Only from the managed service, before `ComesFrom`: the person's computer is managed.
     ManagedDevice,
     /// Between the two parts of the managed service, after `ComesFrom`: what a browser has
@@ -221,6 +228,8 @@ pub struct Person<'a> {
     pub is_you: bool,
     pub asks_for_control: bool,
     pub picture: Cow<'a, [u8]>,
+    /// A program that people can talk to in the chat.
+    pub is_agent: bool,
 }
 
 /// In pixels from the top left of the desktop.
@@ -298,6 +307,132 @@ pub struct Said<'a> {
     pub image: Cow<'a, [u8]>,
     /// If `image` is empty, the client has it already, or it is too old.
     pub has_image: bool,
+    /// None if a person wrote it.
+    pub answer: Option<Answer<'a>>,
+}
+
+/// More about a message from an agent. It changes while the agent works.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer<'a> {
+    pub state: AnswerState,
+    /// What it has done, or is doing.
+    pub steps: Vec<(Cow<'a, str>, AnswerState)>,
+    pub permission: Option<Permission<'a>>,
+    /// Whether this person can stop it and answer the question.
+    pub may_decide: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnswerState {
+    Working,
+    Done,
+    Failed,
+    Stopped,
+}
+
+/// What an agent wants to do. Someone has to allow it first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Permission<'a> {
+    pub title: Cow<'a, str>,
+    /// Such as the whole command. Only for those who may decide.
+    pub detail: Cow<'a, str>,
+    pub choices: Vec<Choice<'a>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choice<'a> {
+    pub id: Cow<'a, str>,
+    pub name: Cow<'a, str>,
+    pub is_yes: bool,
+}
+
+impl From<Result<messages_capnp::answer::State, capnp::NotInSchema>> for AnswerState {
+    fn from(state: Result<messages_capnp::answer::State, capnp::NotInSchema>) -> Self {
+        use messages_capnp::answer::State;
+        match state {
+            Ok(State::Working) => Self::Working,
+            Ok(State::Done) => Self::Done,
+            Ok(State::Failed) => Self::Failed,
+            // Whatever is new, nothing goes on.
+            Ok(State::Stopped) | Err(_) => Self::Stopped,
+        }
+    }
+}
+
+impl From<AnswerState> for messages_capnp::answer::State {
+    fn from(state: AnswerState) -> Self {
+        match state {
+            AnswerState::Working => Self::Working,
+            AnswerState::Done => Self::Done,
+            AnswerState::Failed => Self::Failed,
+            AnswerState::Stopped => Self::Stopped,
+        }
+    }
+}
+
+impl<'a> Answer<'a> {
+    fn bytes(&self) -> usize {
+        let steps = self.steps.iter().map(|(title, _)| title.len() + 32);
+        let permission = self.permission.iter().map(|permission| {
+            let choices = permission.choices.iter();
+            let choices = choices.map(|one| one.id.len() + one.name.len() + 48);
+            permission.title.len() + permission.detail.len() + 64 + choices.sum::<usize>()
+        });
+        steps.sum::<usize>() + permission.sum::<usize>() + 48
+    }
+
+    fn read(from: messages_capnp::answer::Reader<'a>) -> Result<Self, Error> {
+        let steps = from.get_steps()?.iter().map(|one| {
+            let title = one.get_title()?.to_str()?;
+            Ok((title.into(), one.get_state().into()))
+        });
+        let permission = if from.has_permission() {
+            let permission = from.get_permission()?;
+            let choices = permission.get_choices()?.iter().map(|one| {
+                Ok(Choice {
+                    id: one.get_id()?.to_str()?.into(),
+                    name: one.get_name()?.to_str()?.into(),
+                    is_yes: one.get_is_yes(),
+                })
+            });
+            Some(Permission {
+                title: permission.get_title()?.to_str()?.into(),
+                detail: permission.get_detail()?.to_str()?.into(),
+                choices: choices.collect::<Result<_, Error>>()?,
+            })
+        } else {
+            None
+        };
+        Ok(Self {
+            state: from.get_state().into(),
+            steps: steps.collect::<Result<_, Error>>()?,
+            permission,
+            may_decide: from.get_may_decide(),
+        })
+    }
+
+    fn write(&self, mut to: messages_capnp::answer::Builder) {
+        to.set_state(self.state.into());
+        to.set_may_decide(self.may_decide);
+        if let Some(permission) = &self.permission {
+            let mut to = to.reborrow().init_permission();
+            to.set_title(&*permission.title);
+            to.set_detail(&*permission.detail);
+            let mut choices = to.init_choices(permission.choices.len() as u32);
+            for (index, one) in (0..).zip(&permission.choices) {
+                let mut to = choices.reborrow().get(index);
+                to.set_id(&*one.id);
+                to.set_name(&*one.name);
+                to.set_is_yes(one.is_yes);
+            }
+        }
+        let mut steps = to.init_steps(self.steps.len() as u32);
+        for (index, (title, state)) in (0..).zip(&self.steps) {
+            let mut to = steps.reborrow().get(index);
+            to.set_title(&**title);
+            to.set_state((*state).into());
+        }
+    }
 }
 
 impl Said<'_> {
@@ -306,7 +441,9 @@ impl Said<'_> {
             let names = one.names.iter().map(|name| name.len() + 24);
             one.emoji.len() + 48 + names.sum::<usize>()
         });
-        self.name.len() + self.text.len() + self.image.len() + reactions.sum::<usize>() + 112
+        let answer = self.answer.as_ref().map_or(0, Answer::bytes);
+        let text = self.name.len() + self.text.len();
+        text + self.image.len() + reactions.sum::<usize>() + answer + 120
     }
 }
 
@@ -508,6 +645,7 @@ impl Person<'_> {
             is_you: self.is_you,
             asks_for_control: self.asks_for_control,
             picture: self.picture.into_owned().into(),
+            is_agent: self.is_agent,
         }
     }
 }
@@ -843,6 +981,14 @@ impl Received {
             }
             Which::Unsay(number) => ToServer::Unsay(number),
             Which::Typing(()) => ToServer::Typing,
+            Which::StopAnswer(number) => ToServer::StopAnswer(number),
+            Which::Decide(decision) => {
+                let decision = decision?;
+                ToServer::Decide {
+                    message: decision.get_message(),
+                    choice: decision.get_choice()?.to_str()?,
+                }
+            }
             Which::ManagedDevice(()) => ToServer::ManagedDevice,
             Which::SamlForm(form) => ToServer::SamlForm(form?),
             Which::Resize(size) => {
@@ -935,6 +1081,7 @@ impl Received {
                         is_you: person.get_is_you(),
                         asks_for_control: person.get_asks_for_control(),
                         picture: person.get_picture()?.into(),
+                        is_agent: person.get_is_agent(),
                     })
                 });
                 ToClient::People(people.collect::<Result<_, Error>>()?)
@@ -978,6 +1125,10 @@ impl Received {
                             .collect::<Result<_, Error>>()?,
                         image: one.get_image()?.into(),
                         has_image: one.get_has_image(),
+                        answer: match one.has_answer() {
+                            true => Some(Answer::read(one.get_answer()?)?),
+                            false => None,
+                        },
                     })
                 });
                 ToClient::Said(said.collect::<Result<_, Error>>()?)
@@ -1050,6 +1201,7 @@ impl ToServer<'_> {
             Self::SamlForm(form) => form.len(),
             Self::Say(message) => message.text.len() + message.image.len(),
             Self::React { emoji, .. } => emoji.len(),
+            Self::Decide { choice, .. } => choice.len(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) => line.bytes(),
             Self::SignIn {
@@ -1198,6 +1350,15 @@ impl ToServer<'_> {
             }
             Self::Unsay(number) => message.set_unsay(number),
             Self::Typing => message.set_typing(()),
+            Self::StopAnswer(number) => message.set_stop_answer(number),
+            Self::Decide {
+                message: number,
+                choice,
+            } => {
+                let mut to = message.init_decide();
+                to.set_message(number);
+                to.set_choice(choice);
+            }
             Self::ManagedDevice => message.set_managed_device(()),
             Self::SamlForm(form) => message.set_saml_form(form),
             Self::Resize { width, height } => {
@@ -1314,6 +1475,7 @@ impl ToClient<'_> {
                     to.set_is_you(person.is_you);
                     to.set_asks_for_control(person.asks_for_control);
                     to.set_picture(&person.picture);
+                    to.set_is_agent(person.is_agent);
                 }
             }
             Self::PasswordAnswer(answer) => message.set_password_answer(answer),
@@ -1343,6 +1505,9 @@ impl ToClient<'_> {
                     to.set_is_gone(one.is_gone);
                     to.set_image(&one.image);
                     to.set_has_image(one.has_image);
+                    if let Some(answer) = &one.answer {
+                        answer.write(to.reborrow().init_answer());
+                    }
                     let mut reactions = to.init_reactions(one.reactions.len() as u32);
                     for (index, one) in (0..).zip(&one.reactions) {
                         let mut to = reactions.reborrow().get(index);
@@ -1493,6 +1658,11 @@ mod tests {
             },
             ToServer::Unsay(5),
             ToServer::Typing,
+            ToServer::StopAnswer(7),
+            ToServer::Decide {
+                message: 7,
+                choice: "allow",
+            },
             ToServer::ManagedDevice,
             ToServer::SamlForm(b"RelayState=a&SAMLResponse=b"),
             ToServer::OpenDesktop(32),
@@ -1592,6 +1762,20 @@ mod tests {
                     }],
                     image: vec![1; 100].into(),
                     has_image: true,
+                    answer: Some(Answer {
+                        state: AnswerState::Working,
+                        steps: vec![("Read a.csv".into(), AnswerState::Done)],
+                        permission: Some(Permission {
+                            title: "Delete a.csv".into(),
+                            detail: "rm a.csv".into(),
+                            choices: vec![Choice {
+                                id: "yes".into(),
+                                name: "Allow".into(),
+                                is_yes: true,
+                            }],
+                        }),
+                        may_decide: true,
+                    }),
                 };
                 100
             ]),
@@ -1643,6 +1827,7 @@ mod tests {
                     is_you: true,
                     asks_for_control: true,
                     picture: [5; 5001].as_slice().into(),
+                    is_agent: true,
                 };
                 100
             ]),

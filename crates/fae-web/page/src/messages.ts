@@ -209,7 +209,17 @@ export const ToServer_Which = {
 * This person is writing in the chat. Sent again while that goes on.
 *
 */
-  TYPING: 42
+  TYPING: 42,
+  /**
+* Of an agent, in the message with this number.
+*
+*/
+  STOP_ANSWER: 43,
+  /**
+* Answers what an agent asks in its message.
+*
+*/
+  DECIDE: 44
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -256,6 +266,8 @@ export class ToServer extends $.Struct {
   static readonly REACT = ToServer_Which.REACT;
   static readonly UNSAY = ToServer_Which.UNSAY;
   static readonly TYPING = ToServer_Which.TYPING;
+  static readonly STOP_ANSWER = ToServer_Which.STOP_ANSWER;
+  static readonly DECIDE = ToServer_Which.DECIDE;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1045,6 +1057,50 @@ export class ToServer extends $.Struct {
   }
   set typing(_: true) {
     $.utils.setUint16(0, 42, this);
+  }
+  /**
+* Of an agent, in the message with this number.
+*
+*/
+  get stopAnswer(): bigint {
+    $.utils.testWhich("stopAnswer", $.utils.getUint16(0, this), 43, this);
+    return $.utils.getUint64(8, this);
+  }
+  get _isStopAnswer(): boolean {
+    return $.utils.getUint16(0, this) === 43;
+  }
+  set stopAnswer(value: bigint) {
+    $.utils.setUint16(0, 43, this);
+    $.utils.setUint64(8, value, this);
+  }
+  _adoptDecide(value: $.Orphan<Decision>): void {
+    $.utils.setUint16(0, 44, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownDecide(): $.Orphan<Decision> {
+    return $.utils.disown(this.decide);
+  }
+  /**
+* Answers what an agent asks in its message.
+*
+*/
+  get decide(): Decision {
+    $.utils.testWhich("decide", $.utils.getUint16(0, this), 44, this);
+    return $.utils.getStruct(0, Decision, this);
+  }
+  _hasDecide(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initDecide(): Decision {
+    $.utils.setUint16(0, 44, this);
+    return $.utils.initStructAt(0, Decision, this);
+  }
+  get _isDecide(): boolean {
+    return $.utils.getUint16(0, this) === 44;
+  }
+  set decide(value: Decision) {
+    $.utils.setUint16(0, 44, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
@@ -2184,6 +2240,16 @@ export class Person extends $.Struct {
   set picture(value: $.Data) {
     $.utils.copyFrom(value, $.utils.getPointer(1, this));
   }
+  /**
+* A program that people can talk to in the chat.
+*
+*/
+  get isAgent(): boolean {
+    return $.utils.getBit(82, this);
+  }
+  set isAgent(value: boolean) {
+    $.utils.setBit(82, value, this);
+  }
   toString(): string { return "Person_" + super.toString(); }
 }
 export class Change extends $.Struct {
@@ -2939,7 +3005,7 @@ export class Said extends $.Struct {
   static readonly _capnp = {
     displayName: "Said",
     id: "e3e60b5c0d442ce4",
-    size: new $.ObjectSize(40, 4),
+    size: new $.ObjectSize(40, 5),
   };
   static _Reactions: $.ListCtor<Reactions>;
   /**
@@ -3058,7 +3124,227 @@ export class Said extends $.Struct {
   set hasImage(value: boolean) {
     $.utils.setBit(195, value, this);
   }
+  _adoptAnswer(value: $.Orphan<Answer>): void {
+    $.utils.adopt(value, $.utils.getPointer(4, this));
+  }
+  _disownAnswer(): $.Orphan<Answer> {
+    return $.utils.disown(this.answer);
+  }
+  /**
+* Not there if a person wrote it.
+*
+*/
+  get answer(): Answer {
+    return $.utils.getStruct(4, Answer, this);
+  }
+  _hasAnswer(): boolean {
+    return !$.utils.isNull($.utils.getPointer(4, this));
+  }
+  _initAnswer(): Answer {
+    return $.utils.initStructAt(4, Answer, this);
+  }
+  set answer(value: Answer) {
+    $.utils.copyFrom(value, $.utils.getPointer(4, this));
+  }
   toString(): string { return "Said_" + super.toString(); }
+}
+export class Decision extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Decision",
+    id: "9227246168af25cd",
+    size: new $.ObjectSize(8, 1),
+  };
+  get message(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set message(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* The `id` of one of the choices.
+*
+*/
+  get choice(): string {
+    return $.utils.getText(0, this);
+  }
+  set choice(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  toString(): string { return "Decision_" + super.toString(); }
+}
+export const Answer_State = {
+  WORKING: 0,
+  DONE: 1,
+  FAILED: 2,
+  STOPPED: 3
+} as const;
+export type Answer_State = (typeof Answer_State)[keyof typeof Answer_State];
+/**
+* From an agent. The message changes while it works.
+*
+*/
+export class Answer extends $.Struct {
+  static readonly State = Answer_State;
+  static readonly _capnp = {
+    displayName: "Answer",
+    id: "f563ce92f7c2fb03",
+    size: new $.ObjectSize(8, 2),
+  };
+  static _Steps: $.ListCtor<Step>;
+  get state(): Answer_State {
+    return $.utils.getUint16(0, this) as Answer_State;
+  }
+  set state(value: Answer_State) {
+    $.utils.setUint16(0, value, this);
+  }
+  _adoptSteps(value: $.Orphan<$.List<Step>>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSteps(): $.Orphan<$.List<Step>> {
+    return $.utils.disown(this.steps);
+  }
+  /**
+* What it has done, or is doing.
+*
+*/
+  get steps(): $.List<Step> {
+    return $.utils.getList(0, Answer._Steps, this);
+  }
+  _hasSteps(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSteps(length: number): $.List<Step> {
+    return $.utils.initList(0, Answer._Steps, length, this);
+  }
+  set steps(value: $.List<Step>) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptPermission(value: $.Orphan<Permission>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownPermission(): $.Orphan<Permission> {
+    return $.utils.disown(this.permission);
+  }
+  /**
+* Not there if it doesn't ask for one now.
+*
+*/
+  get permission(): Permission {
+    return $.utils.getStruct(1, Permission, this);
+  }
+  _hasPermission(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initPermission(): Permission {
+    return $.utils.initStructAt(1, Permission, this);
+  }
+  set permission(value: Permission) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  /**
+* Whether this person can stop it and answer the question.
+*
+*/
+  get mayDecide(): boolean {
+    return $.utils.getBit(16, this);
+  }
+  set mayDecide(value: boolean) {
+    $.utils.setBit(16, value, this);
+  }
+  toString(): string { return "Answer_" + super.toString(); }
+}
+export class Step extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Step",
+    id: "ea1d65829f40b008",
+    size: new $.ObjectSize(8, 1),
+  };
+  get title(): string {
+    return $.utils.getText(0, this);
+  }
+  set title(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get state(): Answer_State {
+    return $.utils.getUint16(0, this) as Answer_State;
+  }
+  set state(value: Answer_State) {
+    $.utils.setUint16(0, value, this);
+  }
+  toString(): string { return "Step_" + super.toString(); }
+}
+/**
+* What the agent wants to do. Someone has to allow it first.
+*
+*/
+export class Permission extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Permission",
+    id: "c1fdb8bfc3409d7f",
+    size: new $.ObjectSize(0, 3),
+  };
+  static _Choices: $.ListCtor<Choice>;
+  get title(): string {
+    return $.utils.getText(0, this);
+  }
+  set title(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* Such as the whole command. Only for those who may decide.
+*
+*/
+  get detail(): string {
+    return $.utils.getText(1, this);
+  }
+  set detail(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  _adoptChoices(value: $.Orphan<$.List<Choice>>): void {
+    $.utils.adopt(value, $.utils.getPointer(2, this));
+  }
+  _disownChoices(): $.Orphan<$.List<Choice>> {
+    return $.utils.disown(this.choices);
+  }
+  get choices(): $.List<Choice> {
+    return $.utils.getList(2, Permission._Choices, this);
+  }
+  _hasChoices(): boolean {
+    return !$.utils.isNull($.utils.getPointer(2, this));
+  }
+  _initChoices(length: number): $.List<Choice> {
+    return $.utils.initList(2, Permission._Choices, length, this);
+  }
+  set choices(value: $.List<Choice>) {
+    $.utils.copyFrom(value, $.utils.getPointer(2, this));
+  }
+  toString(): string { return "Permission_" + super.toString(); }
+}
+export class Choice extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Choice",
+    id: "e1ee8e432977234e",
+    size: new $.ObjectSize(8, 2),
+  };
+  get id(): string {
+    return $.utils.getText(0, this);
+  }
+  set id(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get name(): string {
+    return $.utils.getText(1, this);
+  }
+  set name(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  get isYes(): boolean {
+    return $.utils.getBit(0, this);
+  }
+  set isYes(value: boolean) {
+    $.utils.setBit(0, value, this);
+  }
+  toString(): string { return "Choice_" + super.toString(); }
 }
 /**
 * Everyone who reacted to a message in the same way.
@@ -3278,4 +3564,6 @@ Picture._Strips = $.CompositeList(Strip);
 Shown._Lines = $.CompositeList(Line);
 Shown._Pointers = $.CompositeList(Pointer);
 Said._Reactions = $.CompositeList(Reactions);
+Answer._Steps = $.CompositeList(Step);
+Permission._Choices = $.CompositeList(Choice);
 Line._Points = $.CompositeList(Point);

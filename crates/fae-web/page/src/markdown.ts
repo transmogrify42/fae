@@ -87,9 +87,11 @@ export function parse(text: string, names: string[] = []): Block[] {
         !ITEM.ul.test(one) &&
         !ITEM.ol.test(one);
       const end = lines.findIndex((other) => !isPlain(other));
-      const plain = lines.splice(0, end < 0 ? lines.length : end).join("\n").trim();
-      if (plain !== "") {
-        blocks.push({ kind: "p", pieces: inline(plain, names) });
+      const plain = lines.splice(0, end < 0 ? lines.length : end).join("\n");
+      for (const paragraph of plain.split(/\n{2,}/).map((part) => part.trim())) {
+        if (paragraph !== "") {
+          blocks.push({ kind: "p", pieces: inline(paragraph, names) });
+        }
       }
     }
   }

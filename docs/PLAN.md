@@ -1143,8 +1143,12 @@ The native clients and the browser get their own screens:
   whoever asked can stop it. Before it does something that needs a yes, a card says what, and only
   the person who asked, or the owner, can answer. Fae isn't tied to one provider: an agent is any
   program that speaks the open Agent Client Protocol, as many do already, and it keeps its own keys.
-  Policies have agents as their own kind of principal. Seeing the screen and using the desktop
-  come in Phase 10.
+  Policies call asking one `askAgent`. Agents as their own kind of principal, seeing the screen and
+  using the desktop come in Phase 10.
+  Done in the browser and with `fae agent`. Whoever asks also needs control of the desktop, because an
+  agent works with the owner's account. When it asks for a yes is up to the agent, so the owner can
+  choose its mode. Tested with a small program that speaks the protocol. Claude's own agent starts and
+  opens a session, but hasn't answered yet, because that needs an account.
 - Test: only those who may can ask an agent, and it stops at once. Text from the chat that tries
   to trick it can't answer its questions.
 - Build: a whiteboard, an empty page to draw and write on together, on the drawing that is there

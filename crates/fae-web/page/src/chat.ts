@@ -1,6 +1,6 @@
 // What the people in a desktop write to each other. The apps there never see it.
 
-import type { Input, Said } from "./between.ts";
+import type { Answer, Input, Said } from "./between.ts";
 import { Composer } from "./composer.ts";
 import { parse, plain, render } from "./markdown.ts";
 
@@ -20,6 +20,17 @@ const ICONS = {
 /** Whether it needs a name and a time above it. */
 export function begins(before: Said | undefined, said: Said): boolean {
   return before?.person !== said.person || said.time - before.time > TOGETHER;
+}
+
+/** Whether there is something to read. An agent's message comes before it has an answer. */
+export function isReady({ isGone, answer }: Said): boolean {
+  const isAsking = answer?.permission !== undefined && answer.mayDecide;
+  return !isGone && (answer?.state !== "working" || isAsking);
+}
+
+/** In one line. */
+export function brief({ text, answer }: Said): string {
+  return answer?.permission ? `Allow this? ${answer.permission.title}` : plain(text) || "Image";
 }
 
 /** Only the time if it was today. */
@@ -44,7 +55,7 @@ type Shown = { said: Said; row: HTMLElement; image?: string };
 
 /** What the chat has to know about the people. */
 export type Around = {
-  face: (person: bigint, name: string) => HTMLElement;
+  face: (person: bigint, name: string, isAgent: boolean) => HTMLElement;
   /** Of the others, to mention them. */
   names: () => string[];
   /** This person's own name. */
@@ -107,9 +118,10 @@ export class Chat {
     const isAtEnd = this.#isAtEnd;
     let news: Said | undefined;
     for (const said of more) {
-      const isNew = said.number > (this.#all.at(-1)?.said.number ?? 0n);
+      const old = this.#all.find((one) => one.said.number === said.number)?.said;
+      const isNews = isReady(said) && !(old && isReady(old));
       this.#put(said);
-      if (isNew && !said.isYou && !said.isGone && !this.#isOpen) {
+      if (isNews && !said.isYou && !this.#isOpen) {
         this.unread += 1;
         news = said;
       }
@@ -124,9 +136,13 @@ export class Chat {
     const text = document.createElement("p");
     const name = document.createElement("strong");
     name.textContent = news.name;
-    text.append(name, " ", plain(news.text) || "Image");
-    this.#preview.replaceChildren(this.#around.face(news.person, news.name), text);
+    text.append(name, " ", brief(news));
+    this.#preview.replaceChildren(this.#face(news), text);
     return true;
+  }
+
+  #face({ person, name, answer }: Said): HTMLElement {
+    return this.#around.face(person, name, answer !== undefined);
   }
 
   showTyping(names: string[]): void {
@@ -225,6 +241,8 @@ export class Chat {
       const pieces = block.kind === "pre" ? [] : "items" in block ? block.items.flat() : block.pieces;
       return pieces.some(({ kind }) => kind === "mention");
     });
+    // A screen reader waits until it is all there.
+    row.ariaBusy = String(!isReady(said));
     row.className = said.isYou ? "mine" : isForYou ? "for-you" : "";
     const parts: HTMLElement[] = [];
     if (begins(this.#all[at - 1]?.said, said)) {
@@ -234,7 +252,7 @@ export class Chat {
       const time = document.createElement("time");
       time.textContent = when(said.time);
       head.append(name, time);
-      parts.push(...(said.isYou ? [] : [this.#around.face(said.person, said.name)]), head);
+      parts.push(...(said.isYou ? [] : [this.#face(said)]), head);
     }
     const bubble = document.createElement("div");
     if (said.replyTo > 0n) {
@@ -258,6 +276,9 @@ export class Chat {
       bubble.append(gone);
     }
     bubble.append(...render(said.text, you ? [...names, you] : names));
+    if (said.answer) {
+      bubble.append(...this.#answer(said, said.answer));
+    }
     if (said.hasChanged) {
       const changed = document.createElement("small");
       changed.textContent = "edited";
@@ -279,7 +300,95 @@ export class Chat {
       parts.push(all);
     }
     parts.push(this.#actions(said, row));
+    // What someone has opened, or is about to press, stays.
+    const isOpen = row.querySelector("details")?.open;
+    const focused = row.contains(document.activeElement) ? document.activeElement : undefined;
+    const label = focused?.ariaLabel || focused?.textContent;
     row.replaceChildren(...parts);
+    if (isOpen) {
+      row.querySelector("details")!.open = true;
+    }
+    if (focused && focused !== row) {
+      const buttons = [...row.querySelectorAll("button")];
+      const again = buttons.find((one) => (one.ariaLabel || one.textContent) === label);
+      (again ?? row).focus();
+    }
+  }
+
+  /** What an agent has done, is doing and wants to do. */
+  #answer(said: Said, { state, steps, permission, mayDecide }: Answer): HTMLElement[] {
+    const isWorking = state === "working";
+    const parts: HTMLElement[] = [];
+    if (steps.length > 0) {
+      const all = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = isWorking
+        ? steps.at(-1)!.title
+        : steps.length === 1
+          ? "1 step"
+          : `${steps.length} steps`;
+      const list = document.createElement("ul");
+      for (const { title, state } of steps) {
+        const step = document.createElement("li");
+        step.className = state;
+        step.textContent = state === "failed" ? `${title} (failed)` : title;
+        list.append(step);
+      }
+      all.append(summary, list);
+      parts.push(all);
+    }
+    const buttons = document.createElement("menu");
+    if (permission) {
+      const card = document.createElement("div");
+      card.className = "wish";
+      const question = document.createElement("p");
+      question.textContent = `${said.name} asks for permission`;
+      const what = document.createElement("p");
+      what.append(document.createElement("strong"));
+      what.firstElementChild!.textContent = permission.title;
+      card.append(question, what);
+      if (permission.detail !== "" && permission.detail !== permission.title) {
+        const detail = document.createElement("pre");
+        detail.textContent = permission.detail;
+        card.append(detail);
+      }
+      if (!mayDecide) {
+        const note = document.createElement("small");
+        note.textContent = "Whoever asked, or the owner, decides";
+        card.append(note);
+      }
+      parts.push(card);
+      for (const { id, name, isYes } of mayDecide ? permission.choices : []) {
+        const choice = document.createElement("button");
+        choice.type = "button";
+        choice.textContent = name;
+        choice.className = isYes ? "main" : "";
+        choice.onclick = () => this.#tell({ does: "decide", message: said.number, choice: id });
+        buttons.append(choice);
+      }
+    } else if (isWorking) {
+      const work = document.createElement("p");
+      work.className = "works";
+      work.ariaLabel = `${said.name} is working`;
+      work.append(...[1, 2, 3].map(() => document.createElement("span")));
+      parts.push(work);
+    }
+    if (isWorking && mayDecide && !permission) {
+      const stop = document.createElement("button");
+      stop.type = "button";
+      stop.textContent = "Stop";
+      stop.onclick = () => this.#tell({ does: "stop answer", message: said.number });
+      buttons.append(stop);
+    }
+    if (buttons.childElementCount > 0) {
+      parts.push(buttons);
+    }
+    if (state === "stopped") {
+      const note = document.createElement("small");
+      note.textContent = "Stopped";
+      parts.push(note);
+    }
+    return parts;
   }
 
   #quote(number: bigint): HTMLElement {
@@ -294,7 +403,7 @@ export class Chat {
     }
     const name = document.createElement("strong");
     name.textContent = quoted.said.isYou ? "You" : quoted.said.name;
-    quote.append(name, plain(quoted.said.text) || "Image");
+    quote.append(name, brief(quoted.said));
     quote.onclick = () => {
       quoted.row.scrollIntoView({ block: "center" });
       quoted.row.focus();

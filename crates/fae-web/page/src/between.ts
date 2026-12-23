@@ -39,7 +39,10 @@ export type Input =
   | { does: "react"; message: bigint; emoji: string; isOn: boolean }
   /** Deletes it. */
   | { does: "unsay"; message: bigint }
-  | { does: "type in the chat" };
+  | { does: "type in the chat" }
+  /** Of an agent. */
+  | { does: "stop answer"; message: bigint }
+  | { does: "decide"; message: bigint; choice: string };
 
 /** Someone who is connected. */
 export type Person = {
@@ -48,6 +51,8 @@ export type Person = {
   access: "watching" | "control" | "owner";
   isYou: boolean;
   asksForControl: boolean;
+  /** A program that people can talk to in the chat. */
+  isAgent: boolean;
   /** A JPEG. Empty if there is none. */
   picture: Uint8Array;
 };
@@ -71,6 +76,8 @@ export type Said = {
   /** Empty if the page has it already, or it is too old. */
   image: Uint8Array;
   hasImage: boolean;
+  /** Not there if a person wrote it. */
+  answer?: Answer;
 };
 
 /** In pixels of the desktop. */
@@ -83,6 +90,26 @@ export type Tool = (typeof TOOLS)[number];
 /** How the others see someone's pointer, also in the schema's order. */
 export const LOOKS = ["name", "arrow", "dot"] as const;
 export type Look = (typeof LOOKS)[number];
+
+/** How far an agent is, in the schema's order. */
+export const STATES = ["working", "done", "failed", "stopped"] as const;
+export type State = (typeof STATES)[number];
+
+/** More about a message from an agent. It changes while the agent works. */
+export type Answer = {
+  state: State;
+  /** What it has done, or is doing. */
+  steps: { title: string; state: State }[];
+  /** What it wants to do, once someone allows it. */
+  permission?: {
+    title: string;
+    /** Such as the whole command. Empty for those who can't decide. */
+    detail: string;
+    choices: { id: string; name: string; isYes: boolean }[];
+  };
+  /** Whether this person can stop it and answer it. */
+  mayDecide: boolean;
+};
 
 /** A part of what someone draws over the desktop. */
 export type Line = { person: bigint; starts: boolean; tool: Tool; points: Place[] };
