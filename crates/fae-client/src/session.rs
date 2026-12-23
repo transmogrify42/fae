@@ -329,7 +329,7 @@ impl Session {
                 Ok(Some(ToClient::Refused(reason))) => return End::Refused(reason.to_owned()),
                 Ok(Some(ToClient::Ended(reason))) => return End::Final(reason.to_owned()),
                 // A newer server may send things that this version doesn't know.
-                Ok(Some(ToClient::PasswordAnswer(_)) | None) => {}
+                Ok(Some(ToClient::PasswordAnswer(_) | ToClient::Here) | None) => {}
                 Err(reason) => {
                     return End::Final(format!("The server sent something damaged: {reason}"));
                 }

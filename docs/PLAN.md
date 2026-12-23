@@ -818,8 +818,8 @@ All phases are in the first release. Each ends only when its tests pass.
   desktop changes its layout if that differs. Tried with German, French and Russian. Dead keys
   only work in browsers that tell what keys type before they are pressed, and there only
   without Shift.
-- Left: the certificate warning without SSH, WebTransport, passwords, noticing a silent
-  connection, a client without WebGL, and trying a real GPU and the other browsers.
+- Left: the certificate warning without SSH, WebTransport, passwords,
+  a client without WebGL, and trying a real GPU and the other browsers.
 - Done when: all four browsers pass, or you accept a documented browser limit.
 
 ### Phase 6: Sharing, sign-in and policies

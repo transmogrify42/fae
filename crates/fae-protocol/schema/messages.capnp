@@ -36,6 +36,9 @@ struct ToServer {
     characters @14 :List(Character);
     # What keys type, from a client that can't find out the layout but sees this when they are
     # pressed. The desktop changes its layout there if it types something else.
+    areYouThere @15 :Void;
+    # From a client that has heard nothing for a while, and can't see that the connection still
+    # works in another way.
   }
 }
 
@@ -47,6 +50,7 @@ struct ToClient {
     cursor @3 :Cursor;
     ended @4 :Text;            # The desktop has ended, and why.
     passwordAnswer @5 :Data;   # OPAQUE's second message, if hello had the first one.
+    here @6 :Void;             # The answer to areYouThere.
   }
 }
 

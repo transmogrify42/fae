@@ -356,6 +356,14 @@ impl Viewers {
         self.wake();
     }
 
+    /// Shows someone that the connection still works. If too much is waiting already, that will
+    /// show it.
+    pub fn answer(&self, id: u64) {
+        if let Some(viewer) = self.list().viewers.iter().find(|v| v.id == id) {
+            let _ = viewer.messages.try_send(ToClient::Here.to_bytes().into());
+        }
+    }
+
     pub fn limit(&self, id: u64, kilobits_per_second: u32) {
         let mut list = self.list();
         if let Some(viewer) = list.viewers.iter_mut().find(|v| v.id == id) {

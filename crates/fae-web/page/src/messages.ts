@@ -69,7 +69,13 @@ export const ToServer_Which = {
 * pressed. The desktop changes its layout there if it types something else.
 *
 */
-  CHARACTERS: 14
+  CHARACTERS: 14,
+  /**
+* From a client that has heard nothing for a while, and can't see that the connection still
+* works in another way.
+*
+*/
+  ARE_YOU_THERE: 15
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -88,6 +94,7 @@ export class ToServer extends $.Struct {
   static readonly LESS_DATA = ToServer_Which.LESS_DATA;
   static readonly LIMIT = ToServer_Which.LIMIT;
   static readonly CHARACTERS = ToServer_Which.CHARACTERS;
+  static readonly ARE_YOU_THERE = ToServer_Which.ARE_YOU_THERE;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -415,6 +422,12 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 14, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  get _isAreYouThere(): boolean {
+    return $.utils.getUint16(0, this) === 15;
+  }
+  set areYouThere(_: true) {
+    $.utils.setUint16(0, 15, this);
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -442,7 +455,12 @@ export const ToClient_Which = {
 * OPAQUE's second message, if hello had the first one.
 *
 */
-  PASSWORD_ANSWER: 5
+  PASSWORD_ANSWER: 5,
+  /**
+* The answer to areYouThere.
+*
+*/
+  HERE: 6
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -452,6 +470,7 @@ export class ToClient extends $.Struct {
   static readonly CURSOR = ToClient_Which.CURSOR;
   static readonly ENDED = ToClient_Which.ENDED;
   static readonly PASSWORD_ANSWER = ToClient_Which.PASSWORD_ANSWER;
+  static readonly HERE = ToClient_Which.HERE;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -594,6 +613,12 @@ export class ToClient extends $.Struct {
   set passwordAnswer(value: $.Data) {
     $.utils.setUint16(0, 5, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get _isHere(): boolean {
+    return $.utils.getUint16(0, this) === 6;
+  }
+  set here(_: true) {
+    $.utils.setUint16(0, 6, this);
   }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {

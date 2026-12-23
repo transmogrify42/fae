@@ -84,6 +84,7 @@ pub enum ToServer<'a> {
     Limit(u32),
     /// What keys type, from a client that only learns that from pressing them.
     Characters(Vec<Character>),
+    AreYouThere,
 }
 
 /// The schema says what these mean.
@@ -119,6 +120,8 @@ pub enum ToClient<'a> {
     Cursor(Cursor<'a>),
     Ended(&'a str),
     PasswordAnswer(&'a [u8]),
+    /// The answer to `ToServer::AreYouThere`.
+    Here,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -262,6 +265,7 @@ impl Received {
             Which::LayoutInKeymap(number) => ToServer::LayoutInKeymap(number),
             Which::LessData(less) => ToServer::LessData(less),
             Which::Limit(limit) => ToServer::Limit(limit),
+            Which::AreYouThere(()) => ToServer::AreYouThere,
             Which::Characters(characters) => {
                 let characters = characters?.iter().map(|character| Character {
                     code: character.get_code(),
@@ -347,6 +351,7 @@ impl Received {
                 })
             }
             Which::Ended(reason) => ToClient::Ended(reason?.to_str()?),
+            Which::Here(()) => ToClient::Here,
             Which::PasswordAnswer(answer) => ToClient::PasswordAnswer(answer?),
         }))
     }
@@ -418,6 +423,7 @@ impl ToServer<'_> {
             Self::LayoutInKeymap(number) => message.set_layout_in_keymap(number),
             Self::LessData(less) => message.set_less_data(less),
             Self::Limit(limit) => message.set_limit(limit),
+            Self::AreYouThere => message.set_are_you_there(()),
             Self::Characters(ref characters) => {
                 let mut list = message.init_characters(characters.len() as u32);
                 for (i, character) in characters.iter().enumerate() {
@@ -441,6 +447,7 @@ impl ToClient<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
             Self::Welcome { title, token, .. } => title.len() + token.len(),
+            Self::Here => 0,
             Self::Refused(text) | Self::Ended(text) => text.len(),
             Self::Picture(picture) => {
                 let strips = picture.strips.iter();
@@ -501,6 +508,7 @@ impl ToClient<'_> {
                 to.set_pixels(cursor.pixels);
             }
             Self::Ended(reason) => message.set_ended(reason),
+            Self::Here => message.set_here(()),
             Self::PasswordAnswer(answer) => message.set_password_answer(answer),
         }
         finish(&builder)
@@ -546,6 +554,7 @@ mod tests {
             ToServer::LayoutInKeymap(3),
             ToServer::LessData(true),
             ToServer::Limit(5000),
+            ToServer::AreYouThere,
             ToServer::Characters(vec![
                 Character {
                     code: 39,
@@ -606,6 +615,7 @@ mod tests {
                 pixels: &data[..24],
             }),
             ToClient::Ended("it was stopped"),
+            ToClient::Here,
         ];
         for message in messages {
             let received = read(&message.to_bytes()).await.unwrap().unwrap();
