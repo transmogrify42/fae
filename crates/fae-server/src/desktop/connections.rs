@@ -504,6 +504,7 @@ async fn listen(
         match message {
             Some(ToServer::Received { picture }) => viewers.received(id, picture),
             Some(ToServer::StartOver) => viewers.start_over(id),
+            Some(ToServer::LessData(less)) => viewers.want_less_data(id, less),
             Some(ToServer::Key { code, down }) => {
                 held.press(Pressed::Key(code), down);
                 confirmed = Instant::now();

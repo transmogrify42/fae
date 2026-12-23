@@ -4,6 +4,7 @@
 mod desktops;
 
 use clap::{Parser, Subcommand};
+use fae_client::Options;
 use fae_protocol::names::Address;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
@@ -38,6 +39,10 @@ enum Command {
         /// you would give to ssh in front, such as server:32. A link from `fae link` works
         /// too, and so does fae://server:8032 if the desktop has a password [default: your only desktop]
         desktop: Option<Address>,
+        /// Send less data over a slow connection: thin colored lines and small colored text
+        /// look less sharp, and still pictures are close to the original but not exact
+        #[arg(long)]
+        less_data: bool,
     },
     #[cfg(target_os = "linux")]
     #[command(flatten)]
@@ -56,7 +61,10 @@ fn main() -> ExitCode {
                 print(&report.to_string())
             }
         }
-        Command::Connect { desktop } => finish(connect(desktop).map(|()| String::new())),
+        Command::Connect { desktop, less_data } => {
+            let shown = connect(desktop, Options { less_data });
+            finish(shown.map(|()| String::new()))
+        }
         #[cfg(target_os = "linux")]
         Command::Desktops(command) => finish(command.run()),
     }
@@ -73,22 +81,24 @@ fn arguments(given: impl Iterator<Item = OsString>) -> Vec<OsString> {
     arguments
 }
 
-fn connect(address: Option<Address>) -> Result<(), String> {
+fn connect(address: Option<Address>, options: Options) -> Result<(), String> {
     match address.unwrap_or(Address::Here(None)) {
-        Address::Link(link) => fae_client::show_link(link),
+        Address::Link(link) => fae_client::show_link(link, options),
         Address::WithPassword(place) => {
             let answer = ask_password(&format!("Password or link for {place}: "))?;
             // A link typed here can't be seen by other people on this computer.
             match answer.parse() {
-                Ok(Address::Link(link)) => fae_client::show_link(link),
-                _ => fae_client::show_with_password(place, answer),
+                Ok(Address::Link(link)) => fae_client::show_link(link, options),
+                _ => fae_client::show_with_password(place, answer, options),
             }
         }
         Address::OverSsh { computer, desktop } => {
-            fae_client::show_over_ssh(&computer, desktop.as_ref())
+            fae_client::show_over_ssh(&computer, desktop.as_ref(), options)
         }
         #[cfg(target_os = "linux")]
-        Address::Here(desktop) => fae_client::show(fae_server::desktop::connect(desktop.as_ref())?),
+        Address::Here(desktop) => {
+            fae_client::show(fae_server::desktop::connect(desktop.as_ref())?, options)
+        }
         #[cfg(not(target_os = "linux"))]
         Address::Here(_) => {
             Err("Desktops run on Linux. Say on which computer, such as server:32".into())

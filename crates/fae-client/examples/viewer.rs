@@ -110,6 +110,7 @@ fn main() {
                 height: number(2) as u16,
             }),
             ["layout", layout] => remote.send(ToServer::Layout(layout)),
+            ["less"] => remote.send(ToServer::LessData(true)),
             ["size"] => {
                 let frame = seen.last.as_ref().expect("a frame");
                 println!("{}x{}", frame.width, frame.height);

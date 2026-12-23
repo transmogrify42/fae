@@ -4,6 +4,8 @@ use super::Size;
 use super::rate::Rate;
 use super::timing::Timing;
 use calloop::ping::Ping;
+use fae_protocol::{Picture, ToClient};
+use std::cell::LazyCell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
@@ -39,6 +41,8 @@ struct Viewer {
     is_next: bool,
     /// Has missed a picture, so the next one must be whole.
     needs_whole: bool,
+    /// Gets only `Picture::data`.
+    wants_less: bool,
 }
 
 struct Sent {
@@ -53,6 +57,8 @@ pub struct Next {
     /// Whether it must be possible to decode it without the ones before it.
     pub whole: bool,
     pub kilobits_per_second: u32,
+    /// Everyone who gets it wants only `Picture::data`.
+    pub only_data: bool,
 }
 
 impl Viewer {
@@ -124,6 +130,7 @@ impl Viewers {
             arriving: Timing::default(),
             is_next: false,
             needs_whole: true,
+            wants_less: false,
         });
         drop(list);
         self.wake();
@@ -155,11 +162,35 @@ impl Viewers {
         Some(Next {
             whole: next().any(|viewer| viewer.needs_whole),
             kilobits_per_second: rate,
+            only_data: next().all(|viewer| viewer.wants_less),
         })
     }
 
     /// Sends a picture to those that `choose` chose. Everyone else needs a whole one next.
-    pub fn send_picture(&self, number: u64, whole: bool, message: Arc<[u8]>) {
+    pub fn send_picture(&self, picture: &Picture) {
+        let Picture {
+            number,
+            whole,
+            width,
+            height,
+            data,
+            ..
+        } = *picture;
+        let complete = LazyCell::new(|| Arc::from(ToClient::Picture(picture.clone()).to_bytes()));
+        let only_data = LazyCell::new(|| {
+            let picture = Picture {
+                number,
+                whole,
+                width,
+                height,
+                data,
+                color: &[],
+                coarse: &[],
+                strips: Vec::new(),
+                exact: &[],
+            };
+            Arc::from(ToClient::Picture(picture).to_bytes())
+        });
         let now = Instant::now();
         self.list().viewers.retain_mut(|viewer| {
             if !viewer.is_next || (viewer.needs_whole && !whole) {
@@ -167,12 +198,20 @@ impl Viewers {
                 return true;
             }
             viewer.needs_whole = false;
+            if viewer.wants_less && data.is_empty() {
+                return true;
+            }
+            let message: &Arc<[u8]> = if viewer.wants_less {
+                &only_data
+            } else {
+                &complete
+            };
             viewer.on_the_way.push_back(Sent {
                 number,
                 bytes: message.len(),
                 at: now,
             });
-            viewer.messages.try_send(Arc::clone(&message)).is_ok()
+            viewer.messages.try_send(Arc::clone(message)).is_ok()
         });
     }
 
@@ -208,6 +247,19 @@ impl Viewers {
         self.wake();
     }
 
+    pub fn want_less_data(&self, id: u64, less: bool) {
+        let mut list = self.list();
+        let viewer = list.viewers.iter_mut().find(|v| v.id == id);
+        let Some(viewer) = viewer.filter(|viewer| viewer.wants_less != less) else {
+            return;
+        };
+        viewer.wants_less = less;
+        // It has to forget, or get, everything else.
+        viewer.needs_whole = true;
+        drop(list);
+        self.wake();
+    }
+
     /// Tells everyone that the desktop has ended, and removes them.
     pub fn end(&self, message: Arc<[u8]>) {
         for viewer in self.list().viewers.drain(..) {
@@ -223,7 +275,21 @@ mod tests {
 
     fn send(viewers: &Viewers, number: u64, whole: bool) {
         viewers.choose().unwrap();
-        viewers.send_picture(number, whole, message());
+        viewers.send_picture(&picture(number, whole, &[1, 2, 3]));
+    }
+
+    fn picture(number: u64, whole: bool, data: &[u8]) -> Picture<'_> {
+        Picture {
+            number,
+            whole,
+            width: 640,
+            height: 480,
+            data,
+            color: &[7; 1000],
+            coarse: &[],
+            strips: Vec::new(),
+            exact: &[],
+        }
     }
 
     fn nobody() -> Viewers {
@@ -261,6 +327,28 @@ mod tests {
         send(&viewers, 2, false);
         viewers.received(fast.id, 2);
         viewers.received(slow.id, 1);
+        assert_eq!(viewers.whole_needed(), Some(true));
+    }
+
+    #[test]
+    fn someone_can_have_less_data_than_others() {
+        let viewers = nobody();
+        let (less, mut to_less) = viewers.join();
+        viewers.want_less_data(less.id, true);
+        assert!(viewers.choose().unwrap().only_data);
+        let (_all, mut to_all) = viewers.join();
+        assert!(!viewers.choose().unwrap().only_data);
+        send(&viewers, 1, true);
+        assert!(to_less.try_recv().unwrap().len() < 500);
+        assert!(to_all.try_recv().unwrap().len() > 1000);
+
+        // There is nothing in this for the first one, who doesn't miss it either.
+        viewers.choose().unwrap();
+        viewers.send_picture(&picture(2, false, &[]));
+        assert!(to_less.try_recv().is_err() && to_all.try_recv().is_ok());
+        assert_eq!(viewers.whole_needed(), Some(false));
+
+        viewers.want_less_data(less.id, false);
         assert_eq!(viewers.whole_needed(), Some(true));
     }
 

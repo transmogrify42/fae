@@ -42,15 +42,16 @@ pub trait Encoder: Send {
     fn load(&mut self, pixels: &Pixels) -> Result<(), String>;
 
     /// Encodes the picture as well as that is possible with about this many bytes. A
-    /// `whole` frame can be decoded without those before it.
-    fn show(&mut self, whole: bool, largest: usize) -> Result<Video<'_>, String>;
+    /// `whole` frame can be decoded without those before it. If `only_data`, the rest of the
+    /// video isn't needed until the next whole frame.
+    fn show(&mut self, whole: bool, largest: usize, only_data: bool) -> Result<Video<'_>, String>;
 
     /// Nothing has moved for a while. Returns whether the picture should be shown again,
     /// because something was left out until now.
     fn settle(&mut self) -> bool;
 
     /// How many rows `improve` knows: those of the picture, and then those of the second
-    /// video if there is one.
+    /// video if there is one and it isn't sharp yet.
     fn rows(&self) -> u32;
 
     /// Improves only these rows of the last picture. Blocks of 16 rows belong together. The
@@ -145,12 +146,18 @@ impl Encoder for OnCpu {
         self.settled
     }
 
-    fn show(&mut self, whole: bool, largest: usize) -> Result<Video<'_>, String> {
+    fn show(&mut self, whole: bool, largest: usize, only_data: bool) -> Result<Video<'_>, String> {
         // Usually far less than this is needed for either.
-        let for_color = largest / 8;
+        let for_color = if only_data { 0 } else { largest / 8 };
         let shared = picture(self.size, &self.picture.planes);
         let data = self.data.show(shared, whole, largest - for_color);
         let data = data.ok_or_else(failed)?;
+        if only_data {
+            return Ok(Video {
+                data,
+                ..Default::default()
+            });
+        }
         let mut color: &[u8] = &[];
         if whole {
             self.details.show_all(&self.picture.details);
@@ -222,7 +229,7 @@ impl Encoder for fae_nvenc::Encoder {
         }
     }
 
-    fn show(&mut self, whole: bool, largest: usize) -> Result<Video<'_>, String> {
+    fn show(&mut self, whole: bool, largest: usize, _: bool) -> Result<Video<'_>, String> {
         let data = self.show(whole, largest)?;
         Ok(Video {
             data,

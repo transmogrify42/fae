@@ -1,5 +1,6 @@
 //! The window that shows a desktop.
 
+use crate::Options;
 use crate::keys;
 use crate::layout::{Known, Layout};
 use crate::picture::Painter;
@@ -18,7 +19,7 @@ use winit::window::{CustomCursor, Fullscreen, Window, WindowId};
 
 /// Shows the desktop that `route` leads to, until the person closes the window or the
 /// session ends. Must be called on the program's main thread.
-pub fn show(route: impl Route + Send + 'static) -> Result<(), String> {
+pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), String> {
     let events = EventLoop::with_user_event()
         .build()
         .map_err(|reason| format!("Can't open a window: {reason}"))?;
@@ -30,6 +31,9 @@ pub fn show(route: impl Route + Send + 'static) -> Result<(), String> {
     .map_err(|reason| format!("Can't start a session: {reason}"))?;
     let mut app = App {
         remote: session.remote.clone(),
+        options,
+        only_ssh: false,
+        full_color: true,
         layout: Layout::watch(events.owned_display_handle()),
         sent_layout: None,
         shown: None,
@@ -53,12 +57,16 @@ const SETTLED: Duration = Duration::from_millis(150);
 
 struct App {
     remote: Remote,
+    options: Options,
     layout: Layout,
     /// The keyboard layout that the desktop knows about.
     sent_layout: Option<Known>,
     /// The window opens once there is a desktop to show.
     shown: Option<Shown>,
     title: String,
+    only_ssh: bool,
+    /// Whether the last picture had a color for each pixel.
+    full_color: bool,
     /// When to give the desktop the window's size.
     fit_at: Option<Instant>,
     /// The desktop's size in pixels.
@@ -109,7 +117,7 @@ impl App {
             }
         }
         let options = Window::default_attributes()
-            .with_title(self.title.clone())
+            .with_title(self.full_title())
             .with_inner_size(size)
             .with_min_inner_size(LogicalSize::new(320, 200));
         let window = events
@@ -124,6 +132,24 @@ impl App {
         });
         self.fit_at = Some(Instant::now() + SETTLED);
         Ok(())
+    }
+
+    /// Also says what is worse than usual.
+    fn full_title(&self) -> String {
+        let mut title = self.title.clone();
+        if self.only_ssh {
+            title.push_str(" (over SSH)");
+        }
+        if !self.full_color {
+            title.push_str(" (reduced color)");
+        }
+        title
+    }
+
+    fn show_title(&self) {
+        if let Some(shown) = &self.shown {
+            shown.window.set_title(&self.full_title());
+        }
     }
 
     fn finish(&mut self, events: &ActiveEventLoop, result: Result<(), String>) {
@@ -308,30 +334,36 @@ impl ApplicationHandler<Event> for App {
                 height,
             } => {
                 self.title = format!("{title} - Fae");
+                self.only_ssh = false;
                 self.sent_layout = None;
                 self.send_layout();
+                if self.options.less_data {
+                    self.remote.send(ToServer::LessData(true));
+                }
                 self.desktop = (width.into(), height.into());
                 if let Some(shown) = &self.shown {
-                    shown.window.set_title(&self.title);
+                    shown.window.set_title(&self.full_title());
                     self.fit_at = Some(Instant::now());
                 } else if let Err(reason) = self.open(events) {
                     self.finish(events, Err(reason));
                 }
             }
             Event::OnlySsh => {
-                self.title.push_str(" (over SSH)");
-                if let Some(shown) = &self.shown {
-                    shown.window.set_title(&self.title);
-                }
+                self.only_ssh = true;
+                self.show_title();
             }
             Event::Lost => {
                 if let Some(shown) = &self.shown {
-                    let title = format!("Reconnecting - {}", self.title);
+                    let title = format!("Reconnecting - {}", self.full_title());
                     shown.window.set_title(&title);
                 }
             }
             Event::Frame(frame) => {
                 self.desktop = (frame.width, frame.height);
+                if self.full_color != frame.full_color {
+                    self.full_color = frame.full_color;
+                    self.show_title();
+                }
                 if let Some(shown) = &mut self.shown {
                     shown.painter.set(&frame);
                     shown.window.request_redraw();

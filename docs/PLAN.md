@@ -738,6 +738,13 @@ All phases are in the first release. Each ends only when its tests pass.
 - Tested: on 4 CPUs, Chrome still plays a 1080p video at 60 fps with both. Fae needs 0.97 of
   a CPU for it instead of 0.70. A key press takes 11.6 ms to the decoded picture instead of
   11.1, and as long as before on the slow links.
+- Done: `fae connect --less-data` leaves out both, for this person alone. A difficult 720p
+  picture then takes 650 KB until it is sharp, instead of 1384 KB until it is exact. The
+  window's title says "reduced color" whenever a whole picture has 4:2:0.
+- Tested: switching between the three simulated links during a session. Typing and scrolling
+  go on, and are as fast as usual on the new link after about a second. On the far link,
+  scrolling colored text runs at 53 fps with full color and 54 without, and on the poor one
+  at 40 and 53.
 - Build: both with NVENC. Until then, a desktop that the GPU encodes has 4:2:0 and is never
   exact.
 - Test: one-pixel color lines and small colored text, compared pixel by pixel

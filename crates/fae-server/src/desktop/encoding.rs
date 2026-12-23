@@ -6,7 +6,7 @@ use super::gpu::Gpu;
 use super::rate::Budget;
 use super::timing::Timing;
 use super::viewers::Viewers;
-use fae_protocol::{Picture as Message, ToClient};
+use fae_protocol::Picture;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use std::error::Error;
 use std::sync::Arc;
@@ -161,7 +161,8 @@ impl Drop for Work {
         log!("Loading pictures: {}", self.loading);
         log!("Encoding: {}", self.encoding);
         let average = self.bytes / self.number.max(1) / 1024;
-        log!("Average video frame: {average} KB");
+        let total = self.bytes / 1024;
+        log!("Average video frame: {average} KB, all of them: {total} KB");
     }
 }
 
@@ -242,8 +243,16 @@ impl Work {
         };
         let largest = self.budget.next(next.kilobits_per_second, Instant::now());
         let whole = next.whole || self.is_new;
-        self.send(whole, |encoder| encoder.show(whole, largest).map(Some));
-        self.rows = self.encoder.as_ref().map_or(0, |encoder| encoder.rows());
+        self.send(whole, |encoder| {
+            encoder.show(whole, largest, next.only_data).map(Some)
+        });
+        let rows = self.encoder.as_ref().map_or(0, |encoder| encoder.rows());
+        let picture = u32::from(self.size.height).next_multiple_of(16);
+        self.rows = if next.only_data {
+            rows.min(picture)
+        } else {
+            rows
+        };
     }
 
     /// Improves the next strip of the last picture, first in the video, and then with the
@@ -256,6 +265,10 @@ impl Work {
             return self.show();
         }
         let largest = self.budget.next(next.kilobits_per_second, Instant::now());
+        if self.sharp_rows >= self.rows && next.only_data {
+            self.is_finished = true;
+            return;
+        }
         if self.sharp_rows >= self.rows {
             let finished = self.send(false, |encoder| encoder.finish(largest));
             self.is_finished = finished.is_none();
@@ -307,7 +320,7 @@ impl Work {
         self.number += 1;
         self.bytes += bytes as u64;
         self.budget.spend(bytes);
-        let message = ToClient::Picture(Message {
+        let picture = Picture {
             number: self.number,
             whole,
             width: self.size.width,
@@ -317,9 +330,8 @@ impl Work {
             coarse: video.coarse,
             strips: video.strips,
             exact: video.exact,
-        });
-        self.viewers
-            .send_picture(self.number, whole, message.to_bytes().into());
+        };
+        self.viewers.send_picture(&picture);
         Some(bytes)
     }
 }

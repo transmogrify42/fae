@@ -28,6 +28,9 @@ struct ToServer {
     keymap @10 :Text;
     # The same as XKB's complete text format, from a client that doesn't know the name.
     layoutInKeymap @11 :UInt8; # Which of the layouts in that is on, from zero.
+    lessData @12 :Bool;
+    # Whether to leave out everything in pictures but `data`. Someone else who watches the
+    # same desktop still gets it.
   }
 }
 

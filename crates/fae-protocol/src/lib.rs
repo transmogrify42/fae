@@ -78,6 +78,8 @@ pub enum ToServer<'a> {
     Keymap(&'a str),
     /// Which of the layouts in that is on, from zero.
     LayoutInKeymap(u8),
+    /// Whether to leave out what gives each pixel its own color and makes it exact.
+    LessData(bool),
 }
 
 /// How to reach a desktop over the network.
@@ -246,6 +248,7 @@ impl Received {
             Which::Layout(layout) => ToServer::Layout(layout?.to_str()?),
             Which::Keymap(keymap) => ToServer::Keymap(keymap?.to_str()?),
             Which::LayoutInKeymap(number) => ToServer::LayoutInKeymap(number),
+            Which::LessData(less) => ToServer::LessData(less),
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -391,6 +394,7 @@ impl ToServer<'_> {
             Self::Layout(layout) => message.set_layout(layout),
             Self::Keymap(keymap) => message.set_keymap(keymap),
             Self::LayoutInKeymap(number) => message.set_layout_in_keymap(number),
+            Self::LessData(less) => message.set_less_data(less),
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -508,6 +512,7 @@ mod tests {
             ToServer::Layout("de(nodeadkeys)+ctrl(nocaps)"),
             ToServer::Keymap(&"xkb_keymap {".repeat(6000)),
             ToServer::LayoutInKeymap(3),
+            ToServer::LessData(true),
         ];
         let stream: Vec<u8> = messages.iter().flat_map(ToServer::to_bytes).collect();
         let mut stream = &stream[..];
