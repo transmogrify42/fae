@@ -156,10 +156,10 @@ impl Encoding {
 /// Prints what it measured.
 impl Drop for Work {
     fn drop(&mut self) {
-        eprintln!("Loading pictures: {}", self.loading);
-        eprintln!("Encoding: {}", self.encoding);
+        log!("Loading pictures: {}", self.loading);
+        log!("Encoding: {}", self.encoding);
         let average = self.bytes / self.number.max(1) / 1024;
-        eprintln!("Average video frame: {average} KB");
+        log!("Average video frame: {average} KB");
     }
 }
 
@@ -257,7 +257,7 @@ impl Work {
 
     /// Asks for another encoder.
     fn give_up(&mut self, reason: &str) {
-        eprintln!("The video encoder failed: {reason}");
+        log!("The video encoder failed: {reason}");
         self.encoder = None;
         // Nothing to sharpen.
         self.sharp_rows = self.size.height;

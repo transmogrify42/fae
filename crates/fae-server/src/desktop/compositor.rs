@@ -276,7 +276,7 @@ impl Compositor {
             _ => return,
         };
         if !is_known {
-            eprintln!("A viewer has a keyboard layout that doesn't work here");
+            log!("A viewer has a keyboard layout that doesn't work here");
         }
         // Another keymap starts with its first layout.
         if matches!(input, Input::LayoutInKeymap(_)) {
@@ -444,7 +444,7 @@ impl CompositorHandler for Compositor {
         } else {
             self.changed = true;
             if let Err(reason) = self.follow_size(surface) {
-                eprintln!("Could not change the desktop's size: {reason}");
+                log!("Could not change the desktop's size: {reason}");
             }
         }
     }
@@ -487,7 +487,7 @@ impl DmabufHandler for Compositor {
                 let _ = notifier.successful::<Self>();
             }
             Err(reason) => {
-                eprintln!("The GPU refused a buffer: {reason}");
+                log!("The GPU refused a buffer: {reason}");
                 notifier.failed();
             }
         }

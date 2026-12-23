@@ -46,7 +46,7 @@ pub fn serve() {
         Ok(())
     });
     if let Err(reason) = result {
-        eprintln!("{reason}");
+        log!("{reason}");
         answer(Err(&reason.to_string()));
     }
 }
@@ -289,18 +289,18 @@ impl Running {
                 desktop.size = size;
                 // On a full disk, `fae list` shows the old size. The apps matter more.
                 if let Err(reason) = record.save(desktop) {
-                    eprintln!("Can't write down the desktop's new size: {reason}");
+                    log!("Can't write down the desktop's new size: {reason}");
                 }
             }
         }
         let goodbye = ToClient::Ended("The desktop has ended").to_bytes();
         self.compositor.viewers.end(goodbye.into());
         drop(self.connections.take());
-        eprintln!(
+        log!(
             "Ended, with {} buffers shared on the GPU",
             self.compositor.gpu_buffers
         );
-        eprintln!("Drawing: {}", self.compositor.drawing);
+        log!("Drawing: {}", self.compositor.drawing);
         Ok(())
     }
 }
@@ -312,7 +312,7 @@ fn update(
     clients: &mut DisplayHandle,
 ) -> Result<()> {
     let wait = compositor.update().unwrap_or_else(|reason| {
-        eprintln!("Could not draw a frame: {reason}");
+        log!("Could not draw a frame: {reason}");
         Duration::from_millis(100)
     });
     // Apps have to see what was just done before this waits.
@@ -446,6 +446,6 @@ impl Drop for Key {
 /// is no problem if xauth is missing.
 fn tell_xauth(line: &str) {
     if !programs::run_with_input(Command::new("xauth").arg("-q"), line) {
-        eprintln!("Could not run xauth, so apps started outside this desktop can't use it");
+        log!("Could not run xauth, so apps started outside this desktop can't use it");
     }
 }

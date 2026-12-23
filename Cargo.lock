@@ -1285,9 +1285,11 @@ dependencies = [
  "tokio-rustls",
  "wayland-backend",
  "wayland-client",
+ "wayland-protocols",
  "wgpu",
  "windows-sys 0.61.2",
  "winit",
+ "x11-dl",
  "x11rb",
 ]
 

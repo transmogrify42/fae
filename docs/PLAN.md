@@ -705,8 +705,11 @@ All phases are in the first release. Each ends only when its tests pass.
 - Done: full screen, with Ctrl+Alt+Enter, or Ctrl+Cmd+F on a Mac.
 - Tested: Ctrl+W, Ctrl+N, Ctrl+T, Ctrl+Q and Alt shortcuts reach Emacs from a Linux client,
   in a window and in full screen.
-- Build: in full screen, shortcuts of the client's own system, such as Alt+Tab and the
-  Windows key, also go to the desktop.
+- Done: in full screen, shortcuts of the client's own system, such as Alt+Tab and the
+  Windows key, also go to the desktop. This works on Linux, tested with Openbox and Sway.
+  GNOME may ask the person once whether to allow it, which is not tested.
+- Build: the same on macOS and Windows.
+- Tested: the desktop keeps running when the disk is full.
 - Done: the desktop takes over the client's keyboard layout, also when the person switches
   to another one, and options such as Caps Lock as Ctrl. If they choose another layout in
   the desktop's own settings, that one stays until the client's changes. With several

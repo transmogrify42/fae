@@ -110,7 +110,7 @@ impl Gpu {
         if let Some(nvidia) = &mut self.nvidia {
             match nvidia.start(&mut self.renderer, size, frames_per_second) {
                 Ok((memory, encoder)) => {
-                    eprintln!("The GPU encodes the video");
+                    log!("The GPU encodes the video");
                     return Ok((Pixels::OnNvidia(memory), Box::new(encoder)));
                 }
                 Err(reason) => on_cpu_instead(reason),
@@ -228,7 +228,7 @@ impl Gpu {
 }
 
 fn on_cpu_instead(reason: String) {
-    eprintln!("The CPU encodes the video: {reason}");
+    log!("The CPU encodes the video: {reason}");
 }
 
 /// A picture that an app has put in memory it shares with the desktop. Each pixel is blue,
@@ -297,7 +297,7 @@ mod tests {
         const HEIGHT: usize = 36;
         let mut gpu = match Gpu::open(None, (WIDTH as i32, HEIGHT as i32).into()) {
             Ok(gpu) => gpu,
-            Err(reason) => return eprintln!("Not checked: {reason}"),
+            Err(reason) => return log!("Not checked: {reason}"),
         };
         // Every color at some brightness, and hard edges.
         let pixels: Vec<u8> = (0..WIDTH * HEIGHT)

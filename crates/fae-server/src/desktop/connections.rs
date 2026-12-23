@@ -161,7 +161,7 @@ async fn accept_local(listener: UnixListener, shared: Shared) {
                 });
             }
             Err(reason) => {
-                eprintln!("Can't accept a connection: {reason}");
+                log!("Can't accept a connection: {reason}");
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }
@@ -244,7 +244,7 @@ async fn accept_https(
                 }
             }
             Err(reason) => {
-                eprintln!("Can't accept a connection: {reason}");
+                log!("Can't accept a connection: {reason}");
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }
@@ -359,7 +359,7 @@ async fn talk(
         () = sending => {}
         result = listen(from, &shared.viewers, joined.id, &mut held) => {
             if let Err(reason) = result {
-                eprintln!("A connection ended: {reason}");
+                log!("A connection ended: {reason}");
             }
         }
     }

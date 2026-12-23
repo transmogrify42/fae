@@ -4,6 +4,15 @@
 //! the desktop: it draws it, and runs Xwayland and the person's programs. It writes down
 //! what it is doing in a folder of its own, which is how [`list`] and [`stop`] find it.
 
+/// Writes a line to the desktop's log. `eprintln!` would end the desktop when that fails, for
+/// example because the disk is full.
+macro_rules! log {
+    ($($text:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), $($text)*);
+    }};
+}
+
 mod compositor;
 mod connections;
 mod drm;

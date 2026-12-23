@@ -73,8 +73,8 @@ impl Drop for Joined {
         let mut list = self.viewers.list();
         for viewer in list.viewers.extract_if(.., |viewer| viewer.id == self.id) {
             let rate = viewer.rate.kilobits_per_second / 1000;
-            eprintln!("Sending and confirming: {}", viewer.arriving);
-            eprintln!("The connection carried up to {rate} Mbit/s");
+            log!("Sending and confirming: {}", viewer.arriving);
+            log!("The connection carried up to {rate} Mbit/s");
         }
     }
 }

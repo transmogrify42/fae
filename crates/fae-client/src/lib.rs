@@ -8,6 +8,7 @@ pub mod local;
 pub mod network;
 mod picture;
 pub mod session;
+mod shortcuts;
 pub mod ssh;
 mod window;
 

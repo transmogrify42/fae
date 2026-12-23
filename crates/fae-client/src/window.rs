@@ -4,6 +4,7 @@ use crate::keys;
 use crate::layout::{Known, Layout};
 use crate::picture::Painter;
 use crate::session::{self, CursorImage, Event, Remote, Route};
+use crate::shortcuts::Shortcuts;
 use fae_protocol::{STILL_DOWN, ToServer};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -87,6 +88,8 @@ impl Held {
 }
 
 struct Shown {
+    /// Must be given back before the window closes, and so comes first.
+    shortcuts: Shortcuts,
     window: Arc<Window>,
     painter: Painter,
 }
@@ -114,13 +117,18 @@ impl App {
             .map_err(|reason| format!("Can't open a window: {reason}"))?;
         let window = Arc::new(window);
         let painter = Painter::new(Arc::clone(&window), events.owned_display_handle())?;
-        self.shown = Some(Shown { window, painter });
+        self.shown = Some(Shown {
+            shortcuts: Shortcuts::default(),
+            window,
+            painter,
+        });
         self.fit_at = Some(Instant::now() + SETTLED);
         Ok(())
     }
 
     fn finish(&mut self, events: &ActiveEventLoop, result: Result<(), String>) {
         self.result = result;
+        self.share_shortcuts(false);
         events.exit();
     }
 
@@ -189,6 +197,15 @@ impl App {
             (&[keys::LEFT_ALT], &[keys::ENTER, keys::KEYPAD_ENTER])
         };
         holds(&[keys::LEFT_CONTROL, keys::RIGHT_CONTROL]) && holds(command) && last.contains(&code)
+    }
+
+    /// In full screen, the desktop gets all of this computer's shortcuts, as if the person
+    /// sat in front of it.
+    fn share_shortcuts(&mut self, has_focus: bool) {
+        if let Some(shown) = &mut self.shown {
+            let wanted = has_focus && shown.window.fullscreen().is_some();
+            shown.shortcuts.take(&shown.window, wanted);
+        }
     }
 
     fn switch_full_screen(&self) {
@@ -333,6 +350,8 @@ impl ApplicationHandler<Event> for App {
                     shown.painter.resize(size);
                     shown.window.request_redraw();
                     self.fit_at = Some(Instant::now() + SETTLED);
+                    let has_focus = shown.window.has_focus();
+                    self.share_shortcuts(has_focus);
                 }
             }
             WindowEvent::RedrawRequested => {
@@ -342,7 +361,12 @@ impl ApplicationHandler<Event> for App {
                     shown.window.request_redraw();
                 }
             }
-            WindowEvent::Focused(false) => self.let_go(),
+            WindowEvent::Focused(has_focus) => {
+                self.share_shortcuts(has_focus);
+                if !has_focus {
+                    self.let_go();
+                }
+            }
             WindowEvent::KeyboardInput {
                 event,
                 is_synthetic: false,

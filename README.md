@@ -61,7 +61,8 @@ fae connect work  # shows it in a window; closing that leaves the desktop runnin
 fae stop work     # or its number
 ```
 
-Ctrl+Alt+Enter switches to full screen and back. On a Mac it is Ctrl+Cmd+F.
+Ctrl+Alt+Enter switches to full screen and back. On a Mac it is Ctrl+Cmd+F. In full screen on
+Linux, shortcuts such as Alt+Tab go to the desktop instead of your own computer.
 
 From another computer, put what you would give to `ssh` in front. `fae` must be installed
 on both, and on the server be found by commands that run over SSH:
