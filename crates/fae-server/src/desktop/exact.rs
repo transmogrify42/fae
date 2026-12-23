@@ -6,7 +6,7 @@ use fae_protocol::Strip;
 use fae_protocol::color::count;
 use std::time::{Duration, Instant};
 
-/// A new picture has to wait while strips are made, so stop after this.
+/// A new picture has to wait while strips are made, so make no more after this.
 const LONG: Duration = Duration::from_millis(8);
 
 /// Knows which blocks of the picture the viewers have exactly.
@@ -15,6 +15,8 @@ pub struct Exact {
     /// How many blocks are in a row.
     across: usize,
     is_exact: Vec<bool>,
+    /// How long `strips` may take.
+    longest: Duration,
     /// The same, as the message has it.
     pub counts: Vec<u8>,
 }
@@ -27,6 +29,7 @@ impl Exact {
             width,
             across,
             is_exact: vec![false; across * height.div_ceil(SIDE)],
+            longest: LONG,
             counts: Vec::new(),
         }
     }
@@ -61,7 +64,7 @@ impl Exact {
             if is_exact.iter().all(|&is_exact| is_exact) {
                 continue;
             }
-            if bytes >= largest || start.elapsed() > LONG {
+            if bytes >= largest || start.elapsed() > self.longest {
                 break;
             }
             let picture = png(pixels, self.width, is_exact).map_err(|reason| reason.to_string())?;
@@ -120,6 +123,8 @@ mod tests {
     #[test]
     fn only_blocks_that_changed_are_sent_again() {
         let mut exact = Exact::new(SIZE);
+        // This computer may be busy.
+        exact.longest = Duration::MAX;
         let picture = vec![7; 330 * 214 * 4];
         let mut rows = 0;
         while let strips = exact.strips(&picture, 1)
