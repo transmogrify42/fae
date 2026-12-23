@@ -6,7 +6,7 @@ use super::records::Record;
 use super::viewers::Viewers;
 use super::{Desktop, compositor::Input};
 use calloop::channel::Sender;
-use fae_protocol::link::Secret;
+use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::web::WebSocket;
 use fae_protocol::{STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, send};
 use quinn::{Endpoint, Incoming};
@@ -48,7 +48,14 @@ struct Shared {
     input: Sender<Input>,
     /// None if they come through the desktop's folder, which only its owner can open. That
     /// is proof enough.
-    keys: Option<Arc<Keys>>,
+    door: Option<Arc<Door>>,
+}
+
+/// What strangers have to get through.
+struct Door {
+    keys: Keys,
+    /// The desktop's own certificate.
+    certificate: Fingerprint,
 }
 
 /// Everything through which people can connect.
@@ -73,12 +80,16 @@ impl Connections {
             title: desktop.title().into(),
             viewers,
             input,
-            keys: None,
+            door: None,
         };
         let keys = Keys::new(record.clone());
         keys.forget_all()?;
+        let door = desktop.network.as_ref().map(|network| Door {
+            keys,
+            certificate: network.fingerprint,
+        });
         let strangers = Shared {
-            keys: Some(Arc::new(keys)),
+            door: door.map(Arc::new),
             ..shared.clone()
         };
         let _ = std::fs::remove_file(record.folder.join("socket"));
@@ -281,8 +292,8 @@ async fn serve_remote(
     drop(place);
     if let Some(admitted) = admitted {
         talk(from, to, shared).await;
-        if let (Some(keys), Some(token)) = (&shared.keys, admitted.token) {
-            keys.renew(&token);
+        if let (Some(door), Some(token)) = (&shared.door, admitted.token) {
+            door.keys.renew(&token);
         }
     }
 }
@@ -349,7 +360,7 @@ async fn greet(
     to: &mut (impl AsyncWrite + Unpin),
     shared: &Shared,
 ) -> Option<Admitted> {
-    match timeout(PATIENCE, admit(from, shared)).await {
+    match timeout(PATIENCE, admit(from, to, shared)).await {
         Ok(Ok(admitted)) => {
             let size = shared.viewers.size();
             let welcome = ToClient::Welcome {
@@ -372,12 +383,21 @@ async fn greet(
 
 /// Checks that the other side is a Fae client that this version can talk to, and may
 /// connect.
-async fn admit(from: &mut (impl AsyncRead + Unpin), shared: &Shared) -> Result<Admitted, String> {
+async fn admit(
+    from: &mut (impl AsyncRead + Unpin),
+    to: &mut (impl AsyncWrite + Unpin),
+    shared: &Shared,
+) -> Result<Admitted, String> {
     let first = receive_first(from).await;
     let first = first
         .map_err(|reason| reason.to_string())?
         .ok_or("Nothing was sent")?;
-    let Ok(Some(ToServer::Hello { version, secret })) = first.to_server() else {
+    let Ok(Some(ToServer::Hello {
+        version,
+        secret,
+        password,
+    })) = first.to_server()
+    else {
         return Err("The client did not say hello".into());
     };
     if version != VERSION {
@@ -386,14 +406,41 @@ async fn admit(from: &mut (impl AsyncRead + Unpin), shared: &Shared) -> Result<A
              version {version}. Install the same version of Fae on both"
         ));
     }
-    let Some(keys) = &shared.keys else {
+    let Some(door) = &shared.door else {
         return Ok(Admitted { token: None });
     };
-    let token = keys.admit(secret).ok_or(
+    if !password.is_empty() {
+        return check_password(password, from, to, door).await;
+    }
+    let token = door.keys.admit(secret).ok_or(
         "This link has been used already or is too old. `fae link` on that computer makes \
          a new one",
     )?;
     Ok(Admitted { token: Some(token) })
+}
+
+async fn check_password(
+    first: &[u8],
+    from: &mut (impl AsyncRead + Unpin),
+    to: &mut (impl AsyncWrite + Unpin),
+    door: &Door,
+) -> Result<Admitted, String> {
+    let (check, answer) = door.keys.check_password(first, &door.certificate)?;
+    let lost = |reason: io::Error| reason.to_string();
+    let answer = ToClient::PasswordAnswer(&answer).to_bytes();
+    send(to, &answer).await.map_err(lost)?;
+    let proof = receive_first(from).await.map_err(lost)?;
+    let is_right = proof.is_some_and(|proof| match proof.to_server() {
+        Ok(Some(ToServer::PasswordProof(proof))) => check.is_right(proof, &door.certificate),
+        _ => false,
+    });
+    if !is_right {
+        return Err("The password is wrong".into());
+    }
+    let token = door.keys.admit_with_password();
+    Ok(Admitted {
+        token: Some(token.ok_or("The desktop can't write in its folder")?),
+    })
 }
 
 async fn listen(
@@ -437,7 +484,7 @@ async fn listen(
             }
             Some(ToServer::Scroll { x, y }) => held.pass_on(Input::Scroll { x, y }),
             // A newer client may send things that this version doesn't know.
-            Some(ToServer::Hello { .. }) | None => {}
+            Some(ToServer::Hello { .. } | ToServer::PasswordProof(_)) | None => {}
         }
     }
 }

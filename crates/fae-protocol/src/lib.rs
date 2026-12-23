@@ -10,6 +10,7 @@ pub mod link;
 #[rustfmt::skip]
 mod messages_capnp;
 pub mod names;
+pub mod password;
 pub mod web;
 
 use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
@@ -35,14 +36,37 @@ const LARGEST: usize = 64 << 20;
 /// A message from a client.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ToServer<'a> {
-    Hello { version: u16, secret: &'a [u8] },
-    Key { code: u16, down: bool },
-    Pointer { x: i32, y: i32 },
-    Button { code: u16, down: bool },
-    Scroll { x: i32, y: i32 },
-    Received { picture: u64 },
+    Hello {
+        version: u16,
+        secret: &'a [u8],
+        /// From [`password::Login`], for someone who has no secret.
+        password: &'a [u8],
+    },
+    Key {
+        code: u16,
+        down: bool,
+    },
+    Pointer {
+        x: i32,
+        y: i32,
+    },
+    Button {
+        code: u16,
+        down: bool,
+    },
+    Scroll {
+        x: i32,
+        y: i32,
+    },
+    Received {
+        picture: u64,
+    },
     StartOver,
-    Resize { width: u16, height: u16 },
+    Resize {
+        width: u16,
+        height: u16,
+    },
+    PasswordProof(&'a [u8]),
 }
 
 /// A message from the server.
@@ -60,6 +84,7 @@ pub enum ToClient<'a> {
     Picture(Picture<'a>),
     Cursor(Cursor<'a>),
     Ended(&'a str),
+    PasswordAnswer(&'a [u8]),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -147,6 +172,7 @@ impl Received {
                 ToServer::Hello {
                     version: hello.get_version(),
                     secret: hello.get_secret()?,
+                    password: hello.get_password()?,
                 }
             }
             Which::Key(key) => {
@@ -179,6 +205,7 @@ impl Received {
             }
             Which::Received(picture) => ToServer::Received { picture },
             Which::StartOver(()) => ToServer::StartOver,
+            Which::PasswordProof(proof) => ToServer::PasswordProof(proof?),
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -233,6 +260,7 @@ impl Received {
                 })
             }
             Which::Ended(reason) => ToClient::Ended(reason?.to_str()?),
+            Which::PasswordAnswer(answer) => ToClient::PasswordAnswer(answer?),
         }))
     }
 }
@@ -253,15 +281,23 @@ fn finish(message: &Builder<HeapAllocator>) -> Vec<u8> {
 impl ToServer<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
-            Self::Hello { secret, .. } => secret.len(),
+            Self::Hello {
+                secret, password, ..
+            } => secret.len() + password.len(),
+            Self::PasswordProof(proof) => proof.len(),
             _ => 0,
         });
         let mut message = builder.init_root::<to_server::Builder>();
         match *self {
-            Self::Hello { version, secret } => {
+            Self::Hello {
+                version,
+                secret,
+                password,
+            } => {
                 let mut hello = message.init_hello();
                 hello.set_version(version);
                 hello.set_secret(secret);
+                hello.set_password(password);
             }
             Self::Key { code, down } => {
                 let mut key = message.init_key();
@@ -285,6 +321,7 @@ impl ToServer<'_> {
             }
             Self::Received { picture } => message.set_received(picture),
             Self::StartOver => message.set_start_over(()),
+            Self::PasswordProof(proof) => message.set_password_proof(proof),
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -302,6 +339,7 @@ impl ToClient<'_> {
             Self::Refused(text) | Self::Ended(text) => text.len(),
             Self::Picture(picture) => picture.data.len(),
             Self::Cursor(cursor) => cursor.pixels.len(),
+            Self::PasswordAnswer(answer) => answer.len(),
         });
         let mut message = builder.init_root::<to_client::Builder>();
         match *self {
@@ -337,6 +375,7 @@ impl ToClient<'_> {
                 to.set_pixels(cursor.pixels);
             }
             Self::Ended(reason) => message.set_ended(reason),
+            Self::PasswordAnswer(answer) => message.set_password_answer(answer),
         }
         finish(&builder)
     }
@@ -356,6 +395,7 @@ mod tests {
             ToServer::Hello {
                 version: VERSION,
                 secret: &[7; 300],
+                password: &[8; 90],
             },
             ToServer::Key {
                 code: 30,
@@ -373,6 +413,7 @@ mod tests {
             },
             ToServer::Received { picture: u64::MAX },
             ToServer::StartOver,
+            ToServer::PasswordProof(&[5; 64]),
         ];
         let stream: Vec<u8> = messages.iter().flat_map(ToServer::to_bytes).collect();
         let mut stream = &stream[..];
@@ -395,6 +436,7 @@ mod tests {
                 token: &[9; 16],
             },
             ToClient::Refused("no"),
+            ToClient::PasswordAnswer(&[6; 320]),
             ToClient::Picture(Picture {
                 number: 9,
                 whole: true,

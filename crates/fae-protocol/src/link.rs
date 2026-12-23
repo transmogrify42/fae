@@ -11,36 +11,66 @@ pub type Secret = [u8; 16];
 /// The SHA-256 hash of a desktop's certificate.
 pub type Fingerprint = [u8; 32];
 
+pub const START: &str = "fae://";
+
+/// Where a desktop answers, such as `fae://server:8032`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    /// A name or an IP address, without brackets.
+    pub computer: String,
+    pub port: u16,
+}
+
+impl Display for Place {
+    fn fmt(&self, text: &mut Formatter) -> fmt::Result {
+        let Self { computer, port } = self;
+        if computer.contains(':') {
+            write!(text, "{START}[{computer}]:{port}")
+        } else {
+            write!(text, "{START}{computer}:{port}")
+        }
+    }
+}
+
+impl FromStr for Place {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        let read = || {
+            let place = text.strip_prefix(START)?;
+            let place = place.strip_suffix('/').unwrap_or(place);
+            let (computer, port) = place.rsplit_once(':')?;
+            let computer = computer.strip_prefix('[').unwrap_or(computer);
+            let computer = computer.strip_suffix(']').unwrap_or(computer);
+            Some(Self {
+                computer: (!computer.is_empty()).then(|| computer.to_owned())?,
+                port: port.parse().ok()?,
+            })
+        };
+        read().ok_or_else(|| "write the computer and the port, such as fae://server:8032".into())
+    }
+}
+
 /// A link such as `fae://server:8032/#...`. The part after `#` holds the secret and the
 /// fingerprint, so whoever has the link gets in, and only connects to the right desktop.
 #[derive(Clone, PartialEq)]
 pub struct Link {
-    /// A name or an IP address, without brackets.
-    pub computer: String,
-    pub port: u16,
+    pub place: Place,
     pub secret: Secret,
     pub fingerprint: Fingerprint,
 }
 
-pub const START: &str = "fae://";
-
 impl Display for Link {
     fn fmt(&self, text: &mut Formatter) -> fmt::Result {
-        let Self { computer, port, .. } = self;
         let proof = [&self.secret[..], &self.fingerprint].concat();
-        let proof = URL_SAFE_NO_PAD.encode(proof);
-        if computer.contains(':') {
-            write!(text, "{START}[{computer}]:{port}/#{proof}")
-        } else {
-            write!(text, "{START}{computer}:{port}/#{proof}")
-        }
+        write!(text, "{}/#{}", self.place, URL_SAFE_NO_PAD.encode(proof))
     }
 }
 
 /// Leaves out the secret, so that it can't end up in a log.
 impl fmt::Debug for Link {
     fn fmt(&self, text: &mut Formatter) -> fmt::Result {
-        write!(text, "{START}{}:{}/#...", self.computer, self.port)
+        write!(text, "{}/#...", self.place)
     }
 }
 
@@ -49,16 +79,11 @@ impl FromStr for Link {
 
     fn from_str(text: &str) -> Result<Self, String> {
         let read = || {
-            let (place, proof) = text.strip_prefix(START)?.split_once('#')?;
-            let place = place.strip_suffix('/').unwrap_or(place);
-            let (computer, port) = place.rsplit_once(':')?;
-            let computer = computer.strip_prefix('[').unwrap_or(computer);
-            let computer = computer.strip_suffix(']').unwrap_or(computer);
+            let (place, proof) = text.split_once('#')?;
             let proof = URL_SAFE_NO_PAD.decode(proof).ok()?;
             let (secret, fingerprint) = proof.split_first_chunk()?;
             Some(Self {
-                computer: (!computer.is_empty()).then(|| computer.to_owned())?,
-                port: port.parse().ok()?,
+                place: place.parse().ok()?,
                 secret: *secret,
                 fingerprint: fingerprint.try_into().ok()?,
             })
@@ -75,11 +100,14 @@ mod tests {
     fn links_can_be_written_and_read() {
         for computer in ["server.example", "10.0.0.7", "fe80::1"] {
             let link = Link {
-                computer: computer.into(),
-                port: 8032,
+                place: Place {
+                    computer: computer.into(),
+                    port: 8032,
+                },
                 secret: [200; 16],
                 fingerprint: [255; 32],
             };
+            assert_eq!(link.place.to_string().parse(), Ok(link.place.clone()));
             assert_eq!(link.to_string().parse(), Ok(link));
         }
     }

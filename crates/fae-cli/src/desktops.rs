@@ -1,5 +1,6 @@
 //! `fae start`, `fae link`, `fae list`, `fae stop` and `fae relay`.
 
+use crate::ask_password;
 use clap::Subcommand;
 use fae_server::desktop::{self, Desktop, Drawing, Name, Options, Size, Which};
 use std::ffi::OsString;
@@ -49,6 +50,16 @@ pub enum Command {
     Link {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
         desktop: Option<Which>,
+    },
+    /// Set a password for a desktop, for connecting without SSH. It works until the desktop
+    /// ends, or until you change it. Then whoever is connected stays, but needs the new one
+    /// to come back
+    Password {
+        /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
+        desktop: Option<Which>,
+        /// Remove the password
+        #[arg(long)]
+        remove: bool,
     },
     /// List your desktops on this computer
     List,
@@ -114,6 +125,7 @@ impl Command {
             Self::Link { desktop } => {
                 desktop::link(desktop.as_ref()).map(|link| format!("{link}\n"))
             }
+            Self::Password { desktop, remove } => password(desktop.as_ref(), remove),
             Self::List => desktop::list().map(|desktops| table(&desktops)),
             Self::Stop { desktop } => desktop::stop(desktop.as_ref())
                 .map(|desktop| format!("Stopped desktop {}\n", desktop.title())),
@@ -124,6 +136,21 @@ impl Command {
             }
         }
     }
+}
+
+fn password(desktop: Option<&Which>, remove: bool) -> Result<String, String> {
+    if remove {
+        desktop::set_password(desktop, None)?;
+        return Ok("Removed the password\n".into());
+    }
+    let password = ask_password("New password: ")?;
+    if ask_password("The same again: ")? != password {
+        return Err("The two passwords are different".into());
+    }
+    let place = desktop::set_password(desktop, Some(&password))?;
+    Ok(format!(
+        "Connect with this password from another computer:\n\n  fae connect {place}\n"
+    ))
 }
 
 fn relay(desktop: Option<&Which>) -> Result<(), String> {

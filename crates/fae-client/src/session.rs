@@ -1,5 +1,7 @@
 //! A connection to a desktop: decodes what arrives, and sends what the person does.
 
+use fae_protocol::link::Fingerprint;
+use fae_protocol::password::Login;
 use fae_protocol::{Cursor, Picture, ToClient, ToServer, VERSION, receive, send};
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
@@ -69,18 +71,31 @@ pub trait Route {
     fn open(&mut self) -> impl Future<Output = Result<(Self::From, Self::To), String>>;
 
     /// What may prove that this person can connect. The server accepts any one of them. An
-    /// empty one is for routes that already prove it.
-    fn secrets(&self) -> Vec<Vec<u8>> {
-        vec![Vec::new()]
+    /// empty secret is for routes that already prove it.
+    fn proofs(&self) -> Vec<Proof> {
+        vec![Proof::Secret(Vec::new())]
     }
 
-    /// Keeps the secret for coming back, for the next session.
-    fn keep(&self, _token: &[u8]) {}
+    /// The certificate that the other side has shown. Only passwords need it.
+    fn certificate(&self) -> Option<Fingerprint> {
+        None
+    }
+
+    /// Keeps the secret for coming back.
+    fn keep(&mut self, _token: &[u8]) {}
 
     /// Ends the last connection, and makes sure that the other side knows.
     fn close(&mut self) -> impl Future<Output = ()> {
         async {}
     }
+}
+
+/// Shows that someone may connect.
+#[derive(Clone)]
+pub enum Proof {
+    /// From a link, or a token.
+    Secret(Vec<u8>),
+    Password(String),
 }
 
 /// A session that is running.
@@ -112,7 +127,7 @@ pub fn start(
     let mut session = Session {
         remote: remote.clone(),
         to_send: Arc::new(Mutex::new(to_send)),
-        secrets: route.secrets().into(),
+        proofs: route.proofs().into(),
         can_come_back: false,
     };
     // The session decodes on its own thread. Sending happens on another, so that input
@@ -148,7 +163,7 @@ struct Session {
     remote: Remote,
     to_send: Arc<Mutex<UnboundedReceiver<Vec<u8>>>>,
     /// The first one is in use.
-    secrets: VecDeque<Vec<u8>>,
+    proofs: VecDeque<Proof>,
     can_come_back: bool,
 }
 
@@ -178,8 +193,8 @@ impl Session {
                     on_event(Event::Lost);
                     tokio::time::sleep(PAUSE).await;
                 }
-                End::Refused(_) if self.secrets.len() > 1 => {
-                    self.secrets.pop_front();
+                End::Refused(_) if self.proofs.len() > 1 => {
+                    self.proofs.pop_front();
                 }
                 End::Final(reason) | End::Refused(reason) | End::Lost(reason) => return reason,
             }
@@ -188,17 +203,14 @@ impl Session {
 
     async fn use_connection(
         &mut self,
-        route: &impl Route,
-        from: impl AsyncRead + Unpin,
+        route: &mut impl Route,
+        mut from: impl AsyncRead + Unpin,
         mut to: impl AsyncWrite + Unpin + Send + 'static,
         on_event: &mut impl FnMut(Event),
     ) -> End {
-        let hello = ToServer::Hello {
-            version: VERSION,
-            secret: self.secrets.front().map_or(&[], Vec::as_slice),
-        };
-        if let Err(reason) = send(&mut to, &hello.to_bytes()).await {
-            return End::Lost(format!("The connection was lost: {reason}"));
+        let proof = self.proofs.front().expect("one always stays");
+        if let Err(end) = say_hello(proof, route, &mut from, &mut to).await {
+            return end;
         }
         let to_send = Arc::clone(&self.to_send);
         let sending = tokio::spawn(async move {
@@ -220,7 +232,7 @@ impl Session {
 
     async fn receive_all(
         &mut self,
-        route: &impl Route,
+        route: &mut impl Route,
         mut from: impl AsyncRead + Unpin,
         on_event: &mut impl FnMut(Event),
     ) -> End {
@@ -244,7 +256,7 @@ impl Session {
                 })) => {
                     if !token.is_empty() {
                         route.keep(token);
-                        self.secrets = [token.to_vec()].into();
+                        self.proofs = [Proof::Secret(token.to_vec())].into();
                         self.can_come_back = true;
                     }
                     on_event(Event::Connected {
@@ -270,13 +282,54 @@ impl Session {
                 Ok(Some(ToClient::Refused(reason))) => return End::Refused(reason.to_owned()),
                 Ok(Some(ToClient::Ended(reason))) => return End::Final(reason.to_owned()),
                 // A newer server may send things that this version doesn't know.
-                Ok(None) => {}
+                Ok(Some(ToClient::PasswordAnswer(_)) | None) => {}
                 Err(reason) => {
                     return End::Final(format!("The server sent something damaged: {reason}"));
                 }
             }
         }
     }
+}
+
+/// Shows the server that this person may connect. Its answer comes later.
+async fn say_hello(
+    proof: &Proof,
+    route: &impl Route,
+    from: &mut (impl AsyncRead + Unpin),
+    to: &mut (impl AsyncWrite + Unpin),
+) -> Result<(), End> {
+    let lost = |reason: io::Error| End::Lost(format!("The connection was lost: {reason}"));
+    let password = match proof {
+        Proof::Secret(secret) => {
+            let hello = ToServer::Hello {
+                version: VERSION,
+                secret,
+                password: &[],
+            };
+            return send(to, &hello.to_bytes()).await.map_err(lost);
+        }
+        Proof::Password(password) => password,
+    };
+    let failed = |reason| End::Final(format!("Can't use this password: {reason}"));
+    let certificate = route.certificate();
+    let certificate = certificate.ok_or_else(|| failed("there is no certificate".into()))?;
+    let (login, first) = Login::start(password).map_err(|reason| failed(reason.to_string()))?;
+    let hello = ToServer::Hello {
+        version: VERSION,
+        secret: &[],
+        password: &first,
+    };
+    send(to, &hello.to_bytes()).await.map_err(lost)?;
+    let answer = receive(from).await.map_err(lost)?;
+    let answer = answer.ok_or_else(|| lost(io::ErrorKind::UnexpectedEof.into()))?;
+    let proof = match answer.to_client() {
+        Ok(Some(ToClient::PasswordAnswer(answer))) => login.finish(answer, &certificate),
+        Ok(Some(ToClient::Refused(reason))) => return Err(End::Refused(reason.to_owned())),
+        _ => return Err(failed("the server sent something unexpected".into())),
+    };
+    let proof = proof.ok_or_else(|| End::Refused("The password is wrong".into()))?;
+    let proof = ToServer::PasswordProof(&proof).to_bytes();
+    send(to, &proof).await.map_err(lost)
 }
 
 fn decode(decoder: &mut Decoder, picture: &Picture) -> Result<Option<Frame>, openh264::Error> {

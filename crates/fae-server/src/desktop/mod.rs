@@ -26,7 +26,7 @@ mod viewers;
 pub use fae_protocol::names::{Name, Which};
 pub use serve::serve;
 
-use fae_protocol::link::{Fingerprint, Link};
+use fae_protocol::link::{Fingerprint, Link, Place};
 use keys::Keys;
 use records::Record;
 use rustix::process::{Pid, Signal, kill_process};
@@ -124,6 +124,17 @@ pub struct Network {
     fingerprint: Fingerprint,
 }
 
+impl Network {
+    /// Under the name that this computer has for itself.
+    fn place(&self) -> Place {
+        let computer = rustix::system::uname();
+        Place {
+            computer: computer.nodename().to_string_lossy().into_owned(),
+            port: self.port,
+        }
+    }
+}
+
 /// What draws a desktop and its apps.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Drawing {
@@ -189,18 +200,31 @@ pub fn connect(which: Option<&Which>) -> Result<UnixStream, String> {
 /// Makes a link to a desktop that lets one person in, once. Uses the only desktop if
 /// `which` is not given.
 pub fn link(which: Option<&Which>) -> Result<Link, String> {
-    let desktop = find(which)?;
-    let network = desktop.network.as_ref().ok_or_else(|| {
-        let title = desktop.title();
-        format!("Desktop {title} was started with --local, so links can't reach it")
-    })?;
-    let computer = rustix::system::uname();
+    let (network, keys) = find_door(which)?;
     Ok(Link {
-        computer: computer.nodename().to_string_lossy().into_owned(),
-        port: network.port,
-        secret: Keys::new(Record::new(desktop.display)?).new_link()?,
+        place: network.place(),
+        secret: keys.new_link()?,
         fingerprint: network.fingerprint,
     })
+}
+
+/// Changes the password of a desktop, or of the only one if `which` is not given. None
+/// removes it. Returns where to connect with it.
+pub fn set_password(which: Option<&Which>, password: Option<&str>) -> Result<Place, String> {
+    let (network, keys) = find_door(which)?;
+    keys.set_password(password)?;
+    Ok(network.place())
+}
+
+/// How to reach a desktop over the network, and what lets people in.
+fn find_door(which: Option<&Which>) -> Result<(Network, Keys), String> {
+    let desktop = find(which)?;
+    let title = desktop.title();
+    let keys = Keys::new(Record::new(desktop.display)?);
+    let network = desktop.network.ok_or_else(|| {
+        format!("Desktop {title} was started with --local, so the network can't reach it")
+    })?;
+    Ok((network, keys))
 }
 
 /// Ends a desktop, or the only one if `which` is not given.

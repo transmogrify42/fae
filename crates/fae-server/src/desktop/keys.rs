@@ -1,31 +1,116 @@
-//! The secrets that let someone in over the network: links, which work once, and tokens,
+//! What lets someone in over the network: links, which work once, a password, and tokens,
 //! with which a client that was let in can come back.
 //!
-//! Each is an empty file in the desktop's folder, which only its owner can open. The
-//! name is a hash, so the files don't give the secrets away.
+//! All are files in the desktop's folder, which only its owner can open. For links and
+//! tokens the name is a hash, so the files don't give the secrets away. The password's file
+//! can only check it.
 
 use super::records::Record;
 use aws_lc_rs::digest::{SHA256, digest};
-use fae_protocol::link::Secret;
+use fae_protocol::link::{Fingerprint, Secret};
+use fae_protocol::password::{self, Check};
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// How long links and tokens can be used. For a token this starts again whenever it is
 /// used, and when that connection ends.
 const VALID: Duration = Duration::from_secs(24 * 60 * 60);
 
+const PASSWORD: &str = "password";
+
+const SHORTEST_PASSWORD: usize = 8;
+
+/// After this many wrong passwords, only one more can be tried each `PAUSE`. That is for
+/// everyone together, because a stranger can have many addresses.
+const GUESSES: f64 = 10.0;
+const PAUSE: Duration = Duration::from_secs(30);
+
 pub struct Keys {
     record: Record,
+    guesses: Mutex<Guesses>,
+}
+
+/// How many wrong passwords are still allowed.
+struct Guesses {
+    left: f64,
+    counted: Instant,
+}
+
+impl Guesses {
+    fn take(&mut self) -> bool {
+        let since = self.counted.elapsed().as_secs_f64() / PAUSE.as_secs_f64();
+        self.left = (self.left + since).min(GUESSES);
+        self.counted = Instant::now();
+        let is_allowed = self.left >= 1.0;
+        if is_allowed {
+            self.left -= 1.0;
+        }
+        is_allowed
+    }
 }
 
 impl Keys {
     pub fn new(record: Record) -> Self {
-        Self { record }
+        let guesses = Mutex::new(Guesses {
+            left: GUESSES,
+            counted: Instant::now(),
+        });
+        Self { record, guesses }
     }
 
-    /// Makes all links and tokens useless.
+    /// Forgets the password, and makes all links and tokens useless.
     pub fn forget_all(&self) -> Result<(), String> {
+        self.forget(&["link-", "token-", PASSWORD])
+    }
+
+    /// Changes the password, or removes it. Whoever was let in before must use the new one to
+    /// come back.
+    pub fn set_password(&self, password: Option<&str>) -> Result<(), String> {
+        let is_short = |password: &str| password.chars().count() < SHORTEST_PASSWORD;
+        if password.is_some_and(is_short) {
+            return Err(format!(
+                "Choose a password with at least {SHORTEST_PASSWORD} characters"
+            ));
+        }
+        self.forget(&["token-", PASSWORD])?;
+        if let Some(password) = password {
+            let check = password::Record::new(password);
+            let check = check.map_err(|reason| format!("Can't use this password: {reason}"))?;
+            self.record
+                .create(PASSWORD)?
+                .write_all(&check.to_bytes())
+                .map_err(|reason| format!("Can't save the password: {reason}"))?;
+        }
+        Ok(())
+    }
+
+    /// Starts to check a password, and returns what to answer.
+    pub fn check_password(
+        &self,
+        first: &[u8],
+        certificate: &Fingerprint,
+    ) -> Result<(Check, Vec<u8>), String> {
+        let kept = fs::read(self.record.folder.join(PASSWORD)).ok();
+        let kept = kept.and_then(|kept| password::Record::from_bytes(&kept));
+        let kept = kept.ok_or("This desktop has no password. `fae password` there sets one")?;
+        if !self.guesses.lock().expect("nothing panics").take() {
+            return Err("Too many wrong passwords. Wait a minute, or use a link".into());
+        }
+        kept.answer(first, certificate)
+            .map_err(|_| "The client sent something damaged".into())
+    }
+
+    /// Returns the token for someone who knew the password.
+    pub fn admit_with_password(&self) -> Option<Secret> {
+        self.guesses.lock().expect("nothing panics").left += 1.0;
+        self.make("token").ok()
+    }
+
+    /// Removes all files whose names start like one of these.
+    fn forget(&self, kinds: &[&str]) -> Result<(), String> {
         let problem = |reason| format!("Can't remove old links: {reason}");
         for file in fs::read_dir(&self.record.folder)
             .map_err(problem)?
@@ -33,7 +118,7 @@ impl Keys {
         {
             let name = file.file_name();
             let name = name.to_string_lossy();
-            if name.starts_with("link-") || name.starts_with("token-") {
+            if kinds.iter().any(|kind| name.starts_with(kind)) {
                 fs::remove_file(file.path()).map_err(problem)?;
             }
         }
@@ -128,6 +213,35 @@ mod tests {
         assert_eq!(keys.admit(&token), None);
         keys.renew(&token);
         assert_eq!(keys.admit(&token), None);
+        fs::remove_dir_all(&keys.record.folder).unwrap();
+    }
+
+    #[test]
+    fn a_password_can_be_guessed_only_a_few_times() {
+        let keys = keys("password");
+        let certificate = [1; 32];
+        let check = |password: &str| {
+            let (login, first) = password::Login::start(password).unwrap();
+            let (check, answer) = keys.check_password(&first, &certificate)?;
+            let proof = login.finish(&answer, &certificate).unwrap_or_default();
+            Ok::<_, String>(check.is_right(&proof, &certificate))
+        };
+        assert!(check("right one").unwrap_err().contains("no password"));
+        assert!(keys.set_password(Some("short")).is_err());
+        keys.set_password(Some("right one")).unwrap();
+        for _ in 0..20 {
+            assert_eq!(check("right one"), Ok(true));
+            keys.admit_with_password().unwrap();
+        }
+        let token = keys.admit_with_password().unwrap();
+        for _ in 0..10 {
+            assert_eq!(check("wrong one"), Ok(false));
+        }
+        assert!(check("right one").unwrap_err().contains("Too many"));
+        assert_eq!(keys.admit(&token), Some(token));
+        keys.set_password(None).unwrap();
+        assert_eq!(keys.admit(&token), None);
+        assert!(check("right one").unwrap_err().contains("no password"));
         fs::remove_dir_all(&keys.record.folder).unwrap();
     }
 

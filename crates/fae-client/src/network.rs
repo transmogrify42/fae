@@ -1,10 +1,10 @@
 //! Reaches a desktop over the network with QUIC, or with HTTPS where UDP is blocked.
 
 use crate::keychain;
-use crate::session::Route;
+use crate::session::{Proof, Route};
 use aws_lc_rs::digest::{SHA256, digest};
 use fae_protocol::ALPN;
-use fae_protocol::link::{Fingerprint, Link};
+use fae_protocol::link::{Fingerprint, Link, Place};
 use fae_protocol::web::{HTTP, WebSocket};
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::{ClientConfig, ConnectionError, Endpoint, TransportErrorCode};
@@ -35,11 +35,14 @@ const SILENCE: Duration = Duration::from_secs(10);
 /// How long saying goodbye may take.
 const FAREWELL: Duration = Duration::from_millis(300);
 
-/// The way to the desktop that a link leads to.
+/// The way to a desktop's port.
 pub struct Network {
-    link: Link,
-    /// From an earlier session.
-    token: Option<Vec<u8>>,
+    place: Place,
+    entry: Entry,
+    /// Only a desktop with this certificate is the right one. None while it isn't known.
+    expected: Option<Fingerprint>,
+    /// From the last connection.
+    seen: Option<Fingerprint>,
     /// None if the last connection uses HTTPS.
     endpoint: Option<Endpoint>,
 }
@@ -47,11 +50,36 @@ pub struct Network {
 impl Network {
     pub fn new(link: Link) -> Self {
         Self {
-            token: keychain::recall(&link),
-            link,
+            place: link.place.clone(),
+            expected: Some(link.fingerprint),
+            entry: Entry::Link {
+                token: keychain::recall(&link),
+                link,
+            },
+            seen: None,
             endpoint: None,
         }
     }
+
+    pub fn with_password(place: Place, password: String) -> Self {
+        Self {
+            place,
+            entry: Entry::Password(password),
+            expected: None,
+            seen: None,
+            endpoint: None,
+        }
+    }
+}
+
+/// How this person gets in.
+enum Entry {
+    Link {
+        link: Link,
+        /// From an earlier session.
+        token: Option<Vec<u8>>,
+    },
+    Password(String),
 }
 
 impl Route for Network {
@@ -59,20 +87,35 @@ impl Route for Network {
     type To = To;
 
     async fn open(&mut self) -> Result<(From, To), String> {
-        let (endpoint, from, to) = connect(&self.link).await?;
-        self.endpoint = endpoint;
-        Ok((from, to))
+        let connected = connect(&self.place, self.expected).await?;
+        self.seen = connected.certificate;
+        self.endpoint = connected.endpoint;
+        Ok((connected.from, connected.to))
     }
 
     /// The token goes first, so that a new link stays unused if it isn't needed.
-    fn secrets(&self) -> Vec<Vec<u8>> {
-        let link = self.link.secret.to_vec();
-        self.token.iter().cloned().chain([link]).collect()
+    fn proofs(&self) -> Vec<Proof> {
+        match &self.entry {
+            Entry::Link { link, token } => {
+                let link = link.secret.to_vec();
+                let secrets = token.iter().cloned().chain([link]);
+                secrets.map(Proof::Secret).collect()
+            }
+            Entry::Password(password) => vec![Proof::Password(password.clone())],
+        }
     }
 
-    fn keep(&self, token: &[u8]) {
-        if self.token.as_deref() != Some(token) {
-            keychain::keep(&self.link, token);
+    fn certificate(&self) -> Option<Fingerprint> {
+        self.seen
+    }
+
+    fn keep(&mut self, token: &[u8]) {
+        // Whoever knew the password has this certificate. Nobody else gets the token.
+        self.expected = self.seen.or(self.expected);
+        if let Entry::Link { link, token: kept } = &self.entry
+            && kept.as_deref() != Some(token)
+        {
+            keychain::keep(link, token);
         }
     }
 
@@ -86,17 +129,24 @@ impl Route for Network {
 
 type From = Box<dyn AsyncRead + Send + Unpin>;
 type To = Box<dyn AsyncWrite + Send + Unpin>;
-type Connected = (Option<Endpoint>, From, To);
 
-async fn connect(link: &Link) -> Result<Connected, String> {
-    let Link { computer, port, .. } = link;
+struct Connected {
+    certificate: Option<Fingerprint>,
+    /// None for HTTPS.
+    endpoint: Option<Endpoint>,
+    from: From,
+    to: To,
+}
+
+async fn connect(place: &Place, expected: Option<Fingerprint>) -> Result<Connected, String> {
+    let Place { computer, port } = place;
     let addresses = tokio::net::lookup_host((computer.as_str(), *port)).await;
     let addresses = addresses.map_err(|reason| format!("Can't find {computer}: {reason}"))?;
     let addresses: Vec<SocketAddr> = addresses.collect();
     let problem = |reason| format!("Can't reach {computer} on port {port}: {reason}");
 
-    let mut quic = pin!(first(&addresses, |address| with_quic(address, link)));
-    let mut https = pin!(first(&addresses, |address| with_https(address, link)));
+    let mut quic = pin!(first(&addresses, |address| with_quic(address, expected)));
+    let mut https = pin!(first(&addresses, |address| with_https(address, expected)));
     // If both fail, QUIC's reason is the one to show.
     let connected = match timeout(HEAD_START, &mut quic).await {
         Ok(Ok(connected)) => Ok(connected),
@@ -131,13 +181,16 @@ async fn first<F: Future<Output = Result<Connected, String>>>(
     Err(problem)
 }
 
-async fn with_quic(address: SocketAddr, link: &Link) -> Result<Connected, String> {
+async fn with_quic(
+    address: SocketAddr,
+    expected: Option<Fingerprint>,
+) -> Result<Connected, String> {
     let ours: SocketAddr = if address.is_ipv6() {
         (Ipv6Addr::UNSPECIFIED, 0).into()
     } else {
         (Ipv4Addr::UNSPECIFIED, 0).into()
     };
-    let config = quic_config(link.fingerprint).map_err(|reason| reason.to_string())?;
+    let config = quic_config(expected).map_err(|reason| reason.to_string())?;
     let endpoint = Endpoint::client(ours).map_err(|reason| reason.to_string())?;
     // The certificate is known, so its name doesn't matter.
     let connecting = endpoint
@@ -146,7 +199,14 @@ async fn with_quic(address: SocketAddr, link: &Link) -> Result<Connected, String
     let connection = connecting.await.map_err(|reason| explain(&reason))?;
     let streams = connection.open_bi().await;
     let (to, from) = streams.map_err(|reason| reason.to_string())?;
-    Ok((Some(endpoint), Box::new(from), Box::new(to)))
+    let identity = connection.peer_identity();
+    let chain = identity.and_then(|chain| chain.downcast::<Vec<CertificateDer>>().ok());
+    Ok(Connected {
+        certificate: chain.and_then(|chain| chain.first().map(fingerprint)),
+        endpoint: Some(endpoint),
+        from: Box::new(from),
+        to: Box::new(to),
+    })
 }
 
 fn explain(problem: &ConnectionError) -> String {
@@ -159,32 +219,49 @@ fn explain(problem: &ConnectionError) -> String {
     }
 }
 
-async fn with_https(address: SocketAddr, link: &Link) -> Result<Connected, String> {
+async fn with_https(
+    address: SocketAddr,
+    expected: Option<Fingerprint>,
+) -> Result<Connected, String> {
     let connect = async {
-        let tls = encryption(link.fingerprint, HTTP)?;
+        let tls = encryption(expected, HTTP)?;
         let stream = TcpStream::connect(address).await?;
         // Otherwise a key can wait until the server has confirmed the one before.
         stream.set_nodelay(true)?;
         let name = ServerName::try_from("fae")?;
         let connecting = TlsConnector::from(Arc::new(tls)).connect(name, stream);
-        Ok(WebSocket::connect(connecting.await?, &address.to_string()).await?)
+        let stream = connecting.await?;
+        let chain = stream.get_ref().1.peer_certificates();
+        let certificate = chain.and_then(|chain| chain.first().map(fingerprint));
+        let socket = WebSocket::connect(stream, &address.to_string()).await?;
+        Ok((socket, certificate))
     };
-    let socket = connect
+    let (socket, certificate) = connect
         .await
         .map_err(|reason: Box<dyn Error + Send + Sync>| reason.to_string())?;
     let (stream, passing) = socket.open();
     tokio::spawn(passing);
     let (from, to) = tokio::io::split(stream);
-    Ok((None, Box::new(from), Box::new(to)))
+    Ok(Connected {
+        certificate,
+        endpoint: None,
+        from: Box::new(from),
+        to: Box::new(to),
+    })
+}
+
+fn fingerprint(certificate: &CertificateDer) -> Fingerprint {
+    let hash = digest(&SHA256, certificate);
+    hash.as_ref().try_into().expect("SHA-256 has 32 bytes")
 }
 
 fn encryption(
-    fingerprint: Fingerprint,
+    expected: Option<Fingerprint>,
     protocol: &[u8],
 ) -> Result<rustls::ClientConfig, rustls::Error> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let verifier = OnlyThisOne {
-        fingerprint,
+        expected,
         provider: Arc::clone(&provider),
     };
     let mut tls = rustls::ClientConfig::builder_with_provider(provider)
@@ -196,8 +273,8 @@ fn encryption(
     Ok(tls)
 }
 
-fn quic_config(fingerprint: Fingerprint) -> Result<ClientConfig, Box<dyn Error>> {
-    let tls = encryption(fingerprint, ALPN)?;
+fn quic_config(expected: Option<Fingerprint>) -> Result<ClientConfig, Box<dyn Error>> {
+    let tls = encryption(expected, ALPN)?;
     let mut config = ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls)?));
     let mut transport = quinn::TransportConfig::default();
     transport
@@ -207,10 +284,11 @@ fn quic_config(fingerprint: Fingerprint) -> Result<ClientConfig, Box<dyn Error>>
     Ok(config)
 }
 
-/// Accepts only the certificate that the link names.
+/// Accepts only the certificate that the link names. With a password there is none yet, and
+/// the password then shows whether the certificate is the right one.
 #[derive(Debug)]
 struct OnlyThisOne {
-    fingerprint: Fingerprint,
+    expected: Option<Fingerprint>,
     provider: Arc<CryptoProvider>,
 }
 
@@ -223,7 +301,10 @@ impl ServerCertVerifier for OnlyThisOne {
         _: &[u8],
         _: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        if digest(&SHA256, certificate).as_ref() == self.fingerprint {
+        if self
+            .expected
+            .is_none_or(|expected| fingerprint(certificate) == expected)
+        {
             Ok(ServerCertVerified::assertion())
         } else {
             let problem = CertificateError::ApplicationVerificationFailure;

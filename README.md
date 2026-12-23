@@ -71,11 +71,20 @@ The desktop takes the size of the window.
 Without SSH, use the link that `fae start` prints, or make another with `fae link work`.
 A link lets one person in, once, within a day. If the connection drops, the window comes
 back by itself. If you close the window, the same link brings you back for another day, as
-long as your computer has a keychain. It still works nowhere else. Links use port 8000 plus the display number, such as 8032. Allow it for UDP
-in the server's firewall, and for TCP too: where a network blocks UDP, Fae uses HTTPS on
-the same port, which is slower when data gets lost. `fae start --port` picks another one, and `--local` opens
-none. The link has the server's own name for itself in it. If your computer doesn't know
-that name, replace it with the server's address.
+long as your computer has a keychain. It works nowhere else after that.
+
+Or give the desktop a password, and connect with that as often as you like:
+
+```sh
+fae password work           # on the server
+fae connect fae://server:8032
+```
+
+Both use port 8000 plus the display number, such as 8032 for `:32`. Allow it for UDP in the
+server's firewall, and for TCP too: where a network blocks UDP, Fae uses HTTPS on the same
+port, which is slower when data gets lost. `fae start --port` picks another one, and
+`--local` opens none. Links have the server's own name for itself in them. If your computer
+doesn't know that name, replace it with the server's address.
 
 A desktop runs as you, needs no root, and keeps running after you close the terminal.
 Your own terminals can open apps in it with `DISPLAY=:32` if `xauth` is installed.

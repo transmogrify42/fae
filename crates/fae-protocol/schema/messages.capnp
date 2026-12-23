@@ -20,6 +20,7 @@ struct ToServer {
     received @5 :UInt64;       # The number of the last picture that arrived.
     startOver @6 :Void;        # The client can't decode, and needs a whole picture.
     resize @7 :Extent;         # Pictures show whether and when the desktop does it.
+    passwordProof @8 :Data;    # OPAQUE's last message.
   }
 }
 
@@ -30,12 +31,14 @@ struct ToClient {
     picture @2 :Picture;
     cursor @3 :Cursor;
     ended @4 :Text;            # The desktop has ended, and why.
+    passwordAnswer @5 :Data;   # OPAQUE's second message, if hello had the first one.
   }
 }
 
 struct Hello {
   version @0 :UInt16;
   secret @1 :Data;             # From a link, or a token. Empty where the connection proves who it is.
+  password @2 :Data;           # Someone with a password sends OPAQUE's first message instead.
 }
 
 struct Welcome {

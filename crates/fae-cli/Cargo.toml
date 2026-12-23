@@ -15,4 +15,5 @@ clap.workspace = true
 fae-client.workspace = true
 fae-protocol.workspace = true
 fae-server.workspace = true
+rpassword = "7"
 serde_json.workspace = true

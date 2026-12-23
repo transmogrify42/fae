@@ -7,7 +7,7 @@ use fae_client::local::Local;
 use fae_client::network::Network;
 use fae_client::session::{self, Event, Frame};
 use fae_protocol::ToServer;
-use fae_protocol::link::Link;
+use fae_protocol::link::{Link, Place};
 use std::io::BufRead;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, channel};
@@ -61,6 +61,9 @@ fn main() {
     };
     let session = if let Ok(link) = place.parse::<Link>() {
         session::start(Network::new(link), on_event)
+    } else if let Ok(place) = place.parse::<Place>() {
+        let password = std::env::var("PASSWORD").expect("the password in PASSWORD");
+        session::start(Network::with_password(place, password), on_event)
     } else {
         let socket = UnixStream::connect(place).expect("the desktop is running");
         session::start(Local(Some(socket)), on_event)

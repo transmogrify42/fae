@@ -1,6 +1,6 @@
 //! How people say which desktop they mean, and where it is.
 
-use crate::link::{self, Link};
+use crate::link::{self, Link, Place};
 use serde::{Deserialize, Serialize};
 use std::fmt::{self, Display, Formatter};
 use std::str::FromStr;
@@ -70,6 +70,8 @@ pub enum Address {
         desktop: Option<Which>,
     },
     Link(Link),
+    /// Over the network with a password, such as `fae://server:8032`.
+    WithPassword(Place),
 }
 
 impl FromStr for Address {
@@ -77,7 +79,11 @@ impl FromStr for Address {
 
     fn from_str(text: &str) -> Result<Self, String> {
         if text.starts_with(link::START) {
-            return text.parse().map(Self::Link);
+            return if text.contains('#') {
+                text.parse().map(Self::Link)
+            } else {
+                text.parse().map(Self::WithPassword)
+            };
         }
         let (computer, desktop) = text.rsplit_once(':').unwrap_or(("", text));
         // As an option, it could make ssh run something.
@@ -138,7 +144,8 @@ mod tests {
             "a b:32",
             "server:a;b",
             "server:$(x)",
-            "fae://a:1",
+            "fae://a",
+            "fae://a:1/#short",
         ] {
             assert!(wrong.parse::<Address>().is_err(), "{wrong}");
         }

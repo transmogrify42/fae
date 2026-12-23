@@ -6,7 +6,7 @@ mod desktops;
 use clap::{Parser, Subcommand};
 use fae_protocol::names::Address;
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 /// Fae virtual desktops. Early development.
@@ -36,7 +36,7 @@ enum Command {
     Connect {
         /// Its name or number, such as work or 32. For one on another computer, put what
         /// you would give to ssh in front, such as server:32. A link from `fae link` works
-        /// too [default: your only desktop]
+        /// too, and so does fae://server:8032 if the desktop has a password [default: your only desktop]
         desktop: Option<Address>,
     },
     #[cfg(target_os = "linux")]
@@ -76,6 +76,10 @@ fn arguments(given: impl Iterator<Item = OsString>) -> Vec<OsString> {
 fn connect(address: Option<Address>) -> Result<(), String> {
     match address.unwrap_or(Address::Here(None)) {
         Address::Link(link) => fae_client::show_link(link),
+        Address::WithPassword(place) => {
+            let password = ask_password(&format!("Password for {place}: "))?;
+            fae_client::show_with_password(place, password)
+        }
         Address::OverSsh { computer, desktop } => {
             fae_client::show_over_ssh(&computer, desktop.as_ref())
         }
@@ -86,6 +90,20 @@ fn connect(address: Option<Address>) -> Result<(), String> {
             Err("Desktops run on Linux. Say on which computer, such as server:32".into())
         }
     }
+}
+
+/// Asks in the terminal without showing what is typed. Scripts can pass it through standard
+/// input.
+fn ask_password(question: &str) -> Result<String, String> {
+    let answer = if io::stdin().is_terminal() {
+        rpassword::prompt_password(question)
+    } else {
+        let mut line = String::new();
+        io::stdin()
+            .read_line(&mut line)
+            .map(|_| line.trim_end_matches(['\r', '\n']).to_owned())
+    };
+    answer.map_err(|reason| format!("Can't read the password: {reason}"))
 }
 
 fn finish(result: Result<String, String>) -> ExitCode {
