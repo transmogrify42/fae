@@ -1,12 +1,13 @@
 //! The part that the network can reach. It encrypts, and passes everything on to where people
 //! sign in.
 
-use super::{SOCKET, openid};
+use super::{SOCKET, allows_passwords, certificates, openid};
 use crate::desktop::certificates::{Certificates, Files};
 use crate::desktop::network;
-use crate::desktop::remote::{FAREWELL, Host, PATIENCE, Remote};
-use crate::desktop::strangers::{Guesses, Origin, Place};
+use crate::desktop::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
+use crate::desktop::strangers::{Guesses, Place};
 use fae_protocol::{ToClient, ToServer, VERSION, receive, receive_first, send};
+use fae_web::{Certificate, Ways};
 use std::borrow::Cow;
 use std::io;
 use std::io::Read;
@@ -56,7 +57,14 @@ pub fn run(settings: Settings) -> Result<(), String> {
         .build()
         .map_err(|reason| format!("Can't start: {reason}"))?;
     runtime.block_on(async {
-        let remote = Remote::listen(socket, certificates, Front::default());
+        // Unlike other settings, these only count from the next start.
+        let of_people = certificates::Settings::load()
+            .and_then(|settings| settings.map(|settings| settings.verifier()).transpose())
+            .unwrap_or_else(|reason| {
+                log!("{reason}");
+                None
+            });
+        let remote = Remote::listen(socket, certificates, of_people, Front::default());
         let remote = remote.map_err(|reason| format!("Can't accept connections: {reason}"))?;
         let _finish = remote.accept();
         log!("People can sign in on port {port}");
@@ -80,24 +88,31 @@ struct Front {
 }
 
 impl Host for Front {
-    fn page(&self) -> Cow<'static, str> {
-        // The part that signs people in has this in its log if it is wrong.
+    fn page(&self, person: &Stranger) -> Cow<'static, str> {
+        // The part that signs people in has it in its log if these are wrong.
         let provider = openid::Settings::load().ok().flatten();
-        let provider = provider.as_ref().map(|provider| fae_web::Provider {
-            name: &provider.name,
-            has_passwords: provider.passwords,
-        });
-        fae_web::service_page(banner().as_deref(), provider).into()
+        let certificates = certificates::Settings::load().ok().flatten();
+        let ways = Ways {
+            provider: provider.as_ref().map(|provider| provider.name.as_str()),
+            certificate: match &certificates {
+                Some(_) if person.certificates.is_empty() => Certificate::Missing,
+                Some(_) => Certificate::Here,
+                None => Certificate::NotUsed,
+            },
+            has_passwords: allows_passwords(provider.as_ref(), certificates.as_ref()),
+        };
+        fae_web::service_page(banner().as_deref(), &ways).into()
     }
 
     async fn serve(
         &self,
         from: &mut (impl AsyncRead + Unpin + Send),
         to: &mut (impl AsyncWrite + Unpin + Send),
-        origin: Origin,
+        person: Stranger,
         place: Place,
     ) -> Option<Place> {
-        let login = match timeout(PATIENCE, self.introduce(from, to, origin)).await {
+        let origin = person.origin;
+        let login = match timeout(PATIENCE, self.introduce(from, to, person)).await {
             Ok(Ok(login)) => login,
             Ok(Err(reason)) => {
                 let refused = ToClient::Refused(&reason).to_bytes();
@@ -127,21 +142,22 @@ impl Front {
         &self,
         from: &mut (impl AsyncRead + Unpin),
         to: &mut (impl AsyncWrite + Unpin),
-        origin: Origin,
+        person: Stranger,
     ) -> Result<UnixStream, String> {
         let first = receive_first(from)
             .await
             .map_err(|reason| reason.to_string())?
             .ok_or("Nothing was sent")?;
-        let wants_banner = match first.to_server() {
+        let (wants_banner, uses_certificate) = match first.to_server() {
             Ok(Some(ToServer::SignIn {
                 version,
                 token,
                 response,
+                uses_certificate,
                 ..
             })) if version == VERSION => {
                 // The others have seen it before they went to the provider.
-                token.is_empty() && response.is_empty()
+                (token.is_empty() && response.is_empty(), uses_certificate)
             }
             Ok(Some(ToServer::SignIn { version, .. })) => {
                 return Err(format!(
@@ -163,13 +179,18 @@ impl Front {
                 .await
                 .map_err(|reason| reason.to_string())?;
         }
-        if !self.guesses().take(origin) {
+        if !self.guesses().take(person.origin) {
             return Err("Too many failed attempts. Wait a minute, then try again.".into());
         }
         let introduce = async {
             let mut login = UnixStream::connect(SOCKET).await?;
-            let address = origin.to_string();
+            let address = person.origin.to_string();
             send(&mut login, &ToServer::ComesFrom(&address).to_bytes()).await?;
+            if uses_certificate {
+                let chain = person.certificates.iter().map(AsRef::as_ref);
+                let chain = ToServer::Certificates(chain.collect());
+                send(&mut login, &chain.to_bytes()).await?;
+            }
             send(&mut login, &first.into_bytes()).await?;
             Ok(login)
         };

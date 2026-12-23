@@ -220,6 +220,7 @@ async function connect(
   let last = Promise.resolve();
   const connection = new Connection(
     address,
+    service?.usesCertificate ?? false,
     () => (service ? service.begin((write) => connection.send(write)) : sayHello()),
     (message) => {
       last = last

@@ -938,6 +938,20 @@ All phases are in the first release. Each ends only when its tests pass.
   the browser that asked for it.
 - Not tested: Zitadel, Okta, Entra ID and Google. Google and others may want a separate client for
   Fae's own client, which `openid.toml` can't have yet.
+- Done: certificates for the managed service, from the browser, a PEM file or a smart card. The part
+  that the network can reach only checks that someone has the certificate's key. The part that
+  signs people in checks who vouches for it, its dates and purpose, and lists of revoked ones.
+  Accounts come from the same rules as with a provider. Pages of other sites can't use
+  someone's certificate, because Fae only answers its own page.
+- Tested: Chrome with a certificate of its own, and Fae's client with files and with software smart
+  cards (SoftHSM), each with RSA, P-256 and P-384. Refused: a revoked and an expired one, one from an
+  unknown authority, one for servers, one without an account, and a wrong PIN.
+- Not tested: real smart cards, their readers, OpenSC, and Active Directory's certificates.
+- Limits: someone who breaks into the part that the network can reach could sign in as people whose
+  certificates they know, because only that part sees the proof. Lists of revoked certificates are
+  files that the administrator keeps current; Fae doesn't fetch them or ask over OCSP. Fae's client
+  doesn't use the certificate stores of macOS and Windows yet. That comes with Phase 8. Browsers
+  that sign in with a certificate use a WebSocket until they connect again.
 - SAML waits until the end of this phase. The Rust library for it was rewritten in December 2026,
   and nobody has reviewed that yet. The version before needs C libraries that would read what
   strangers send as root. Organizations with only SAML can put Keycloak in between.

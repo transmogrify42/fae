@@ -136,7 +136,13 @@ export const ToServer_Which = {
 * computer, which pass a connection on.
 *
 */
-  COMES_FROM: 27
+  COMES_FROM: 27,
+  /**
+* Between the two parts of the managed service, after `comesFrom`: the certificate whose key
+* the person has, and those that vouch for it.
+*
+*/
+  CERTIFICATES: 28
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -168,6 +174,7 @@ export class ToServer extends $.Struct {
   static readonly OPEN_DESKTOP = ToServer_Which.OPEN_DESKTOP;
   static readonly START_DESKTOP = ToServer_Which.START_DESKTOP;
   static readonly COMES_FROM = ToServer_Which.COMES_FROM;
+  static readonly CERTIFICATES = ToServer_Which.CERTIFICATES;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -704,6 +711,36 @@ export class ToServer extends $.Struct {
   set comesFrom(value: string) {
     $.utils.setUint16(0, 27, this);
     $.utils.setText(0, value, this);
+  }
+  _adoptCertificates(value: $.Orphan<$.List<$.Data>>): void {
+    $.utils.setUint16(0, 28, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCertificates(): $.Orphan<$.List<$.Data>> {
+    return $.utils.disown(this.certificates);
+  }
+  /**
+* Between the two parts of the managed service, after `comesFrom`: the certificate whose key
+* the person has, and those that vouch for it.
+*
+*/
+  get certificates(): $.List<$.Data> {
+    $.utils.testWhich("certificates", $.utils.getUint16(0, this), 28, this);
+    return $.utils.getList(0, $.DataList, this);
+  }
+  _hasCertificates(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCertificates(length: number): $.List<$.Data> {
+    $.utils.setUint16(0, 28, this);
+    return $.utils.initList(0, $.DataList, length, this);
+  }
+  get _isCertificates(): boolean {
+    return $.utils.getUint16(0, this) === 28;
+  }
+  set certificates(value: $.List<$.Data>) {
+    $.utils.setUint16(0, 28, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
@@ -1350,6 +1387,16 @@ export class SignIn extends $.Struct {
   }
   set response(value: string) {
     $.utils.setText(3, value, this);
+  }
+  /**
+* They are who their certificate for this connection says.
+*
+*/
+  get usesCertificate(): boolean {
+    return $.utils.getBit(16, this);
+  }
+  set usesCertificate(value: boolean) {
+    $.utils.setBit(16, value, this);
   }
   toString(): string { return "SignIn_" + super.toString(); }
 }

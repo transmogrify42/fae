@@ -9,9 +9,11 @@ mod service;
 
 use clap::{Parser, Subcommand};
 use fae_client::Options;
+use fae_client::identity::Identity;
 use fae_protocol::names::Address;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 /// Fae virtual desktops. Early development.
@@ -51,6 +53,22 @@ enum Command {
         /// Never use more than this many megabits per second for the picture
         #[arg(long, value_name = "MBIT/S", value_parser = clap::value_parser!(u32).range(1..=1000))]
         limit: Option<u32>,
+        /// Sign in to the managed service with the certificate in this PEM file
+        #[arg(long, value_name = "FILE")]
+        certificate: Option<PathBuf>,
+        /// The certificate's key, if another file has it
+        #[arg(long, value_name = "FILE", requires = "certificate")]
+        key: Option<PathBuf>,
+        /// Sign in to the managed service with your smart card. If yours isn't found, say which
+        /// PKCS #11 library knows it
+        #[arg(
+            long,
+            value_name = "LIBRARY",
+            num_args = 0..=1,
+            require_equals = true,
+            conflicts_with = "certificate"
+        )]
+        smart_card: Option<Option<PathBuf>>,
     },
     /// Show a desktop on another computer in your browser, through SSH
     Tunnel {
@@ -87,9 +105,18 @@ fn main() -> ExitCode {
             desktop,
             less_data,
             limit,
+            certificate,
+            key,
+            smart_card,
         } => {
+            let proof = match (certificate, smart_card) {
+                (Some(certificate), _) => Some(Proof::Files(certificate, key)),
+                (None, Some(library)) => Some(Proof::Card(library)),
+                (None, None) => None,
+            };
             let shown = connect(
                 desktop,
+                proof,
                 Options {
                     less_data,
                     limit: limit.map(|limit| limit * 1000),
@@ -118,8 +145,18 @@ fn arguments(given: impl Iterator<Item = OsString>) -> Vec<OsString> {
     arguments
 }
 
-fn connect(address: Option<Address>, options: Options) -> Result<(), String> {
-    match address.unwrap_or(Address::Here(None)) {
+/// What someone has instead of a password.
+enum Proof {
+    Files(PathBuf, Option<PathBuf>),
+    Card(Option<PathBuf>),
+}
+
+fn connect(address: Option<Address>, proof: Option<Proof>, options: Options) -> Result<(), String> {
+    let address = address.unwrap_or(Address::Here(None));
+    if proof.is_some() && !matches!(address, Address::Service { .. }) {
+        return Err("Certificates are for the managed service, such as fae://server".into());
+    }
+    match address {
         Address::Link(link) => fae_client::show_link(link, options),
         Address::WithPassword(place) => {
             let answer = ask_password(&format!("Password or link for {place}: "))?;
@@ -134,11 +171,18 @@ fn connect(address: Option<Address>, options: Options) -> Result<(), String> {
             place,
             desktop,
         } => {
+            let identity = proof.map(|proof| match proof {
+                Proof::Files(certificate, key) => {
+                    Identity::from_files(&certificate, key.as_deref())
+                }
+                Proof::Card(library) => Identity::from_card(library, &mut Terminal),
+            });
             let desktop = desktop.as_ref();
             fae_client::show_from_service(
                 place,
                 account.as_deref(),
                 desktop,
+                identity.transpose()?,
                 &mut Terminal,
                 options,
             )

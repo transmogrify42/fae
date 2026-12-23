@@ -76,9 +76,9 @@ let needsSocket = !("WebTransport" in globalThis);
 /** After that, a failure says more about the network at that moment. */
 let transportHasWorked = false;
 
-async function open(address: string, listener: Listener): Promise<Way> {
+async function open(address: string, onlySocket: boolean, listener: Listener): Promise<Way> {
   // Without encryption this is `fae tunnel`, which has only TCP.
-  if (needsSocket || !address.startsWith("https:")) {
+  if (onlySocket || needsSocket || !address.startsWith("https:")) {
     return openSocket(address, listener);
   }
   try {
@@ -178,6 +178,7 @@ export class Connection {
   /** `onEnd` is called once, whatever happens. */
   constructor(
     address: string,
+    onlySocket: boolean,
     onOpen: () => void,
     onMessage: (message: ToClient) => void,
     onEnd: () => void,
@@ -194,7 +195,7 @@ export class Connection {
       // Until it is open, another way may still work.
       onEnd: () => this.#way && this.close(),
     };
-    open(address, listener).then(
+    open(address, onlySocket, listener).then(
       (way) => {
         this.#way = way;
         if (this.#hasEnded) {

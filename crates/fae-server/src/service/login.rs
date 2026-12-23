@@ -1,9 +1,10 @@
 //! The part that runs as root: finds out who someone is, and starts desktops as them.
 
+use super::accounts::Identity;
 use super::kept::{Kept, make_secret};
-use super::openid;
 use super::pam::Pam;
 use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people};
+use super::{allows_passwords, certificates, openid};
 use crate::desktop::account::{Account, Person};
 use crate::desktop::audit::Audit;
 use crate::desktop::policies::{Action, Policies, Subject, Verdict};
@@ -30,8 +31,8 @@ const LONGEST: u64 = 16 << 10;
 /// The most that the list of someone's desktops can take.
 const LONGEST_LIST: u64 = 1 << 20;
 
-/// After this long without use, people have to sign in again. Those who came from a provider have
-/// to after this long in any case, because they may have been removed there.
+/// After this long without use, people have to sign in again. Those that someone else vouches for
+/// have to after this long in any case, because they may have been removed there.
 const LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// How long someone can take on the provider's page.
@@ -73,8 +74,12 @@ pub fn login(arguments: &[&str]) -> Result<(), String> {
     fs::set_permissions(SOCKET, Permissions::from_mode(0o660)).map_err(problem(SOCKET))?;
     let fae = std::env::current_exe().map_err(problem("the fae command"))?;
     // Better now than when someone wants to sign in.
-    if let Err(reason) = openid::Settings::load() {
-        log!("{reason}");
+    let checked = certificates::Settings::load()
+        .and_then(|settings| settings.map_or(Ok(()), |settings| settings.check_files()));
+    for problem in [openid::Settings::load().map(|_| ()), checked] {
+        if let Err(reason) = problem {
+            log!("{reason}");
+        }
     }
     log!("People can sign in");
     for stream in listener.incoming() {
@@ -182,9 +187,9 @@ struct SignedIn<'a> {
     pam: Pam,
     person: Person,
     who: Grant,
-    /// The account's, and those from the provider.
+    /// The account's, and those that others vouch for.
     groups: Vec<String>,
-    has_provider: bool,
+    is_vouched_for: bool,
     origin: Origin,
     line: &'a Rc<RefCell<Line>>,
 }
@@ -196,20 +201,23 @@ struct Session {
     /// Another account could get the same name later.
     uid: u32,
     /// None if they signed in with their account's password.
-    provider: Option<FromProvider>,
+    vouched: Option<Vouched>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct FromProvider {
+struct Vouched {
     person: String,
     groups: Vec<String>,
 }
 
 /// What someone uses to sign in.
 enum Proof<'a> {
-    Password { account: &'a str },
+    Password {
+        account: &'a str,
+    },
     Token(&'a [u8]),
-    Provider(openid::Identity),
+    /// Someone whom the administrator trusts says who they are.
+    Identity(Identity),
 }
 
 fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), String> {
@@ -219,25 +227,34 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     };
     let origin: IpAddr = address.parse().map_err(|_| "That is no IP address")?;
     let origin = Origin::from(origin);
-    let second = line.borrow_mut().receive()?;
+    let mut next = line.borrow_mut().receive()?;
+    let mut chain = Vec::new();
+    if let Ok(Some(ToServer::Certificates(certificates))) = next.to_server() {
+        chain = certificates.into_iter().map(<[u8]>::to_vec).collect();
+        next = line.borrow_mut().receive()?;
+    }
     let Ok(Some(ToServer::SignIn {
         account,
         token,
         return_to,
         response,
+        uses_certificate,
         ..
-    })) = second.to_server()
+    })) = next.to_server()
     else {
         return Err("The client didn't sign in".into());
     };
     let provider = openid::Settings::load().map_err(broken)?;
+    let certificates = certificates::Settings::load().map_err(broken)?;
+    let has_passwords = allows_passwords(provider.as_ref(), certificates.as_ref());
     let started = Kept::new(Path::new(STATE).join("sign-ins"), SIGNING_IN)?;
     if let Some(provider) = &provider
         && !return_to.is_empty()
         // Someone who gives a name wants to use its password.
-        && (account.is_empty() || !provider.passwords)
+        && (account.is_empty() || !has_passwords)
         && token.is_empty()
         && response.is_empty()
+        && !uses_certificate
     {
         let (page, state, sign_in) = provider.start(return_to).map_err(broken)?;
         started.keep(state.secret().as_bytes(), &sign_in)?;
@@ -246,7 +263,8 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     }
 
     let mut account = account.to_owned();
-    if account.is_empty() && token.is_empty() && response.is_empty() {
+    let uses_password = token.is_empty() && response.is_empty() && !uses_certificate;
+    if uses_password && account.is_empty() {
         let answer = line.borrow_mut().ask("Username: ", false);
         account = answer.ok_or("They left")?;
     }
@@ -254,21 +272,30 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     let proof = if !token.is_empty() {
         Ok(Proof::Token(token))
     } else if !response.is_empty() {
-        come_back(provider.as_ref(), &started, response).map(Proof::Provider)
-    } else if let Some(provider) = provider.filter(|provider| !provider.passwords) {
-        let name = provider.name;
-        Err(format!("Passwords don't work here. Sign in with {name}."))
+        come_back(provider.as_ref(), &started, response).map(Proof::Identity)
+    } else if uses_certificate {
+        let certificates = certificates.ok_or("This computer doesn't use certificates")?;
+        let identity = certificates.identify(&chain).map_err(broken)?;
+        identity.map(Proof::Identity)
+    } else if !has_passwords {
+        let provider = provider.map(|provider| provider.name);
+        let certificate = certificates.map(|_| "your certificate".into());
+        let instead: Vec<_> = provider.into_iter().chain(certificate).collect();
+        let instead = instead.join(" or ");
+        Err(format!(
+            "Passwords don't work here. Sign in with {instead}."
+        ))
     } else {
         Ok(Proof::Password { account: &account })
     };
-    // The provider vouches for this name. Otherwise they may have typed their password in the
+    // Someone vouches for this name. Otherwise they may have typed their password in the
     // wrong place, so a name that isn't an account stays out of the log.
     let name = match &proof {
-        Ok(Proof::Provider(identity)) => identity.person.clone(),
+        Ok(Proof::Identity(identity)) => identity.person.clone(),
         _ => Person::find(&account).map_or(String::new(), |person| person.account.name),
     };
     let checked = proof.and_then(|proof| check(line, &tokens, proof, origin));
-    let (pam, person, provider) = checked.inspect_err(|reason| {
+    let (pam, person, vouched) = checked.inspect_err(|reason| {
         let audit = Audit::in_file(AUDIT.into(), None, &name);
         let about = json!({ "address": origin.to_string(), "reason": reason });
         audit.write("sign-in refused", about);
@@ -278,7 +305,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         let session = Session {
             account: person.account.name.clone(),
             uid: person.uid,
-            provider: provider.clone(),
+            vouched: vouched.clone(),
         };
         tokens.keep(&token, &session)?;
         token
@@ -287,11 +314,11 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     };
     let account = &person.account;
     let mut groups = account.groups.clone();
-    let has_provider = provider.is_some();
-    let name = match provider {
-        Some(provider) => {
-            groups.extend(provider.groups);
-            provider.person
+    let is_vouched_for = vouched.is_some();
+    let name = match vouched {
+        Some(vouched) => {
+            groups.extend(vouched.groups);
+            vouched.person
         }
         None => account.name.clone(),
     };
@@ -328,7 +355,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
             access: Access::Owner,
         },
         groups,
-        has_provider,
+        is_vouched_for,
         origin,
         line,
     };
@@ -360,7 +387,7 @@ fn come_back(
     provider: Option<&openid::Settings>,
     started: &Kept,
     response: &str,
-) -> Result<openid::Identity, String> {
+) -> Result<Identity, String> {
     let provider = provider.ok_or("This computer doesn't use single sign-on")?;
     let response = openid::Response::read(response)?;
     let started = started
@@ -380,11 +407,11 @@ fn check(
     tokens: &Kept,
     proof: Proof,
     origin: Origin,
-) -> Result<(Pam, Person, Option<FromProvider>), String> {
+) -> Result<(Pam, Person, Option<Vouched>), String> {
     let asking = Rc::clone(line);
     let ask = Box::new(move |text: &str, is_secret| asking.borrow_mut().ask(text, is_secret));
     let start = |account: &str| Pam::start(account, Some(&origin.to_string()), ask);
-    let (mut pam, uid, provider) = match proof {
+    let (mut pam, uid, vouched) = match proof {
         Proof::Password { account } => {
             let mut pam = start(account)?;
             // Which part of it is wrong is nobody's business.
@@ -394,27 +421,23 @@ fn check(
         }
         Proof::Token(token) => {
             let session: Session = tokens.find(token).ok_or(EXPIRED)?;
-            if session.provider.is_none() {
+            if session.vouched.is_none() {
                 tokens.renew(token);
             }
-            (
-                start(&session.account)?,
-                Some(session.uid),
-                session.provider,
-            )
+            (start(&session.account)?, Some(session.uid), session.vouched)
         }
-        Proof::Provider(identity) => {
+        Proof::Identity(identity) => {
             // PAM would only say that something is wrong.
             Person::find(&identity.account).ok_or_else(|| no_account(&identity.account))?;
-            let provider = FromProvider {
+            let vouched = Vouched {
                 person: identity.person,
                 groups: identity.groups,
             };
-            (start(&identity.account)?, None, Some(provider))
+            (start(&identity.account)?, None, Some(vouched))
         }
     };
     // It may be locked or have expired, also since they got their token.
-    pam.check_account(provider.is_none())?;
+    pam.check_account(vouched.is_none())?;
     let account = pam.account()?;
     let person = Person::find(&account).ok_or_else(|| no_account(&account))?;
     if person.uid == 0 {
@@ -423,7 +446,7 @@ fn check(
     if uid.is_some_and(|uid| uid != person.uid) {
         return Err(EXPIRED.into());
     }
-    Ok((pam, person, provider))
+    Ok((pam, person, vouched))
 }
 
 fn no_account(name: &str) -> String {
@@ -547,7 +570,7 @@ impl SignedIn<'_> {
             command: Vec::new(),
             screenshot: None,
             is_managed: true,
-            owner: self.has_provider.then(|| Account {
+            owner: self.is_vouched_for.then(|| Account {
                 name: self.who.name.clone(),
                 groups: self.groups.clone(),
             }),

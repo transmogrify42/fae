@@ -60,6 +60,9 @@ struct ToServer {
     comesFrom @27 :Text;
     # The IP address of the person, before hello. Only from programs on the desktop's own
     # computer, which pass a connection on.
+    certificates @28 :List(Data);
+    # Between the two parts of the managed service, after `comesFrom`: the certificate whose key
+    # the person has, and those that vouch for it.
   }
 }
 
@@ -117,6 +120,7 @@ struct SignIn {
   # Where the organization's provider can send the person's browser after they have signed in
   # there. Someone who gives an account does that only if passwords aren't allowed.
   response @4 :Text;           # What the provider added to that address after the question mark.
+  usesCertificate @5 :Bool;    # They are who their certificate for this connection says.
 }
 
 struct Question {

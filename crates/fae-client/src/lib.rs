@@ -3,6 +3,7 @@
 mod browser;
 mod clipboard;
 mod exact;
+pub mod identity;
 mod keychain;
 mod keys;
 mod layout;
@@ -19,6 +20,8 @@ mod window;
 
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Which;
+use identity::Identity;
+use std::sync::Arc;
 
 /// What the person wants from every desktop.
 #[derive(Debug, Default, Clone, Copy)]
@@ -63,6 +66,7 @@ pub fn show_from_service(
     place: Place,
     account: Option<&str>,
     desktop: Option<&Which>,
+    identity: Option<Identity>,
     terminal: &mut impl service::Terminal,
     options: Options,
 ) -> Result<(), String> {
@@ -72,6 +76,12 @@ pub fn show_from_service(
         .enable_all()
         .build()
         .map_err(|reason| format!("Can't connect: {reason}"))?;
-    let service = runtime.block_on(service::sign_in(place, account, desktop, terminal))?;
+    let service = runtime.block_on(service::sign_in(
+        place,
+        account,
+        desktop,
+        identity.map(Arc::new),
+        terminal,
+    ))?;
     window::show(service, options)
 }

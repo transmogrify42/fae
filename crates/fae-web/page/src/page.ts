@@ -3,7 +3,7 @@
 import type { Press, Proof, SignIn, ToPage, ToWorker } from "./between.ts";
 import { Account } from "./account.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
-import { Form } from "./form.ts";
+import { Form, type Other } from "./form.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
 import { Layout } from "./layout.ts";
 import { People } from "./people.ts";
@@ -262,14 +262,26 @@ let lastAccount = "";
 
 function askAccount(): void {
   Account.forget();
-  const { provider, noPasswords } = document.documentElement.dataset;
+  const { provider, certificate, noPasswords } = document.documentElement.dataset;
   const nothing = { account: "", password: "", token: new Uint8Array() };
   const returnTo = `${location.origin}/`;
-  const other = provider && {
-    text: `Sign in with ${provider}`,
-    between: "Or use your password for this computer:",
-    done: () => start([], { ...nothing, returnTo }),
-  };
+  const others: Other[] = [];
+  if (provider) {
+    others.push({
+      text: `Sign in with ${provider}`,
+      done: () => start([], { ...nothing, returnTo }),
+    });
+  }
+  if (certificate === "here") {
+    others.push({
+      text: "Sign in with your certificate",
+      done: () => start([], { ...nothing, usesCertificate: true }),
+    });
+  } else if (certificate && others.length === 0 && noPasswords !== undefined) {
+    status.textContent ||=
+      "You need your certificate to sign in. Put in your smart card, or add the certificate to " +
+      "your browser. Then close all of its windows and open this page again.";
+  }
   form.ask(
     noPasswords === undefined
       ? [
@@ -282,7 +294,8 @@ function askAccount(): void {
       lastAccount = account!.trim();
       start([], { ...nothing, account: lastAccount, password: password! });
     },
-    other || undefined,
+    others,
+    "Or use your password for this computer:",
   );
 }
 

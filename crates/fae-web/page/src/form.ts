@@ -10,12 +10,7 @@ export type Field = {
 };
 
 /** What someone can do instead of filling in the fields. */
-export type Other = {
-  text: string;
-  /** Leads from there to the fields. */
-  between: string;
-  done: () => void;
-};
+export type Other = { text: string; done: () => void };
 
 export class Form {
   #form: HTMLFormElement;
@@ -43,8 +38,15 @@ export class Form {
     this.#form.replaceChildren();
   }
 
-  /** Calls `done` with what the person has written in each field. */
-  ask(fields: Field[], button: string, done: (values: string[]) => void, other?: Other): void {
+  /** Calls `done` with what the person has written in each field. `others` come first, and
+   * `between` leads from them to the fields. */
+  ask(
+    fields: Field[],
+    button: string,
+    done: (values: string[]) => void,
+    others: Other[] = [],
+    between = "",
+  ): void {
     const parts: HTMLElement[] = fields.map(({ label, isSecret, value = "", kind }) => {
       const input = document.createElement("input");
       input.type = isSecret ? "password" : "text";
@@ -60,20 +62,23 @@ export class Form {
     const submit = document.createElement("button");
     submit.type = "submit";
     submit.textContent = button;
-    if (other) {
+    const buttons = others.map(({ text, done }, index) => {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "main";
-      button.textContent = other.text;
+      button.classList.toggle("main", index === 0);
+      button.textContent = text;
       button.addEventListener("click", () => {
         this.hide();
-        other.done();
+        done();
       });
-      const between = document.createElement("p");
-      between.textContent = other.between;
-      parts.unshift(button, ...(fields.length > 0 ? [between] : []));
+      return button;
+    });
+    if (fields.length === 0) {
+      return this.#show(buttons, undefined);
     }
-    this.#show(fields.length > 0 ? [...parts, submit] : parts, done);
+    const lead = document.createElement("p");
+    lead.textContent = between;
+    this.#show([...buttons, ...(others.length > 0 ? [lead] : []), ...parts, submit], done);
   }
 
   /** Offers these, with something smaller to say about each. Calls `done` with the position of

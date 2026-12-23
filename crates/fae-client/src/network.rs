@@ -1,5 +1,6 @@
 //! Reaches a desktop over the network with QUIC, or with HTTPS where UDP is blocked.
 
+use crate::identity::Identity;
 use crate::keychain;
 use crate::session::{Proof, Route};
 use aws_lc_rs::digest::{SHA256, digest};
@@ -102,7 +103,7 @@ impl Route for Network {
     type To = To;
 
     async fn open(&mut self) -> Result<(From, To), String> {
-        let connected = connect(&self.place, self.expected).await?;
+        let connected = connect(&self.place, self.expected, None).await?;
         self.seen = connected.certificate;
         self.endpoint = connected.endpoint;
         Ok((connected.from, connected.to))
@@ -158,6 +159,7 @@ pub(crate) struct Connected {
 pub(crate) async fn connect(
     place: &Place,
     expected: Option<Fingerprint>,
+    identity: Option<&Arc<Identity>>,
 ) -> Result<Connected, String> {
     let Place { computer, port } = place;
     let addresses = tokio::net::lookup_host((computer.as_str(), *port)).await;
@@ -165,8 +167,10 @@ pub(crate) async fn connect(
     let addresses: Vec<SocketAddr> = addresses.collect();
     let problem = |reason| format!("Can't reach {computer} on port {port}: {reason}");
 
-    let mut quic = pin!(first(&addresses, |address| with_quic(address, expected)));
-    let mut https = pin!(first(&addresses, |address| with_https(address, expected)));
+    let quic = |address| with_quic(address, expected, identity);
+    let https = |address| with_https(address, expected, identity);
+    let mut quic = pin!(first(&addresses, quic));
+    let mut https = pin!(first(&addresses, https));
     // If both fail, QUIC's reason is the one to show.
     let connected = match timeout(HEAD_START, &mut quic).await {
         Ok(Ok(connected)) => Ok(connected),
@@ -204,13 +208,14 @@ async fn first<F: Future<Output = Result<Connected, String>>>(
 async fn with_quic(
     address: SocketAddr,
     expected: Option<Fingerprint>,
+    identity: Option<&Arc<Identity>>,
 ) -> Result<Connected, String> {
     let ours: SocketAddr = if address.is_ipv6() {
         (Ipv6Addr::UNSPECIFIED, 0).into()
     } else {
         (Ipv4Addr::UNSPECIFIED, 0).into()
     };
-    let config = quic_config(expected).map_err(|reason| reason.to_string())?;
+    let config = quic_config(expected, identity).map_err(|reason| reason.to_string())?;
     let endpoint = Endpoint::client(ours).map_err(|reason| reason.to_string())?;
     // The certificate is known, so its name doesn't matter.
     let connecting = endpoint
@@ -242,9 +247,10 @@ fn explain(problem: &ConnectionError) -> String {
 async fn with_https(
     address: SocketAddr,
     expected: Option<Fingerprint>,
+    identity: Option<&Arc<Identity>>,
 ) -> Result<Connected, String> {
     let connect = async {
-        let tls = encryption(expected, HTTP)?;
+        let tls = encryption(expected, identity, HTTP)?;
         let stream = TcpStream::connect(address).await?;
         // Otherwise a key can wait until the server has confirmed the one before.
         stream.set_nodelay(true)?;
@@ -277,6 +283,7 @@ fn fingerprint(certificate: &CertificateDer) -> Fingerprint {
 
 fn encryption(
     expected: Option<Fingerprint>,
+    identity: Option<&Arc<Identity>>,
     protocol: &[u8],
 ) -> Result<rustls::ClientConfig, rustls::Error> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
@@ -284,17 +291,23 @@ fn encryption(
         expected,
         provider: Arc::clone(&provider),
     };
-    let mut tls = rustls::ClientConfig::builder_with_provider(provider)
+    let tls = rustls::ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(verifier))
-        .with_no_client_auth();
+        .with_custom_certificate_verifier(Arc::new(verifier));
+    let mut tls = match identity {
+        Some(identity) => tls.with_client_cert_resolver(Arc::clone(identity) as _),
+        None => tls.with_no_client_auth(),
+    };
     tls.alpn_protocols = vec![protocol.to_vec()];
     Ok(tls)
 }
 
-fn quic_config(expected: Option<Fingerprint>) -> Result<ClientConfig, Box<dyn Error>> {
-    let tls = encryption(expected, ALPN)?;
+fn quic_config(
+    expected: Option<Fingerprint>,
+    identity: Option<&Arc<Identity>>,
+) -> Result<ClientConfig, Box<dyn Error>> {
+    let tls = encryption(expected, identity, ALPN)?;
     let mut config = ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls)?));
     let mut transport = quinn::TransportConfig::default();
     transport

@@ -5,6 +5,7 @@
 //!
 //! viewer SOCKET-OR-ADDRESS < commands
 
+use fae_client::identity::Identity;
 use fae_client::local::Local;
 use fae_client::network::Network;
 use fae_client::service;
@@ -15,6 +16,7 @@ use fae_protocol::names::Address;
 use fae_protocol::{Access, Person, ToServer};
 use std::io::BufRead;
 use std::os::unix::net::UnixStream;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -120,7 +122,26 @@ fn main() {
     }) = place.parse()
     {
         let mut answers = Answers;
-        let sign_in = service::sign_in(place, account.as_deref(), desktop.as_ref(), &mut answers);
+        let identity = if let Ok(file) = std::env::var("CERTIFICATE") {
+            Some(Identity::from_files(file.as_ref(), None))
+        } else if let Ok(library) = std::env::var("SMART_CARD") {
+            Some(Identity::from_card(Some(library.into()), &mut answers))
+        } else {
+            None
+        };
+        let identity = identity.map(|identity| {
+            identity.map(Arc::new).unwrap_or_else(|reason| {
+                println!("refused: {reason}");
+                std::process::exit(1);
+            })
+        });
+        let sign_in = service::sign_in(
+            place,
+            account.as_deref(),
+            desktop.as_ref(),
+            identity,
+            &mut answers,
+        );
         let service = runtime.block_on(sign_in).unwrap_or_else(|reason| {
             println!("refused: {reason}");
             std::process::exit(1);

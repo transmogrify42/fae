@@ -23,6 +23,8 @@ tokio-rustls.workspace = true
 url = "2.5"
 wgpu = "31"
 winit = "0.30"
+cryptoki = "0.12"
+x509-parser = { version = "0.18", default-features = false }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }

@@ -1,6 +1,7 @@
 //! Signs in to the managed service on another computer, and reaches a desktop through it.
 
 use crate::browser::{self, Browser};
+use crate::identity::Identity;
 use crate::network::{Connected, From, To, connect};
 use crate::session::Route;
 use fae_protocol::link::{Fingerprint, Place};
@@ -8,6 +9,7 @@ use fae_protocol::names::Which;
 use fae_protocol::{Direct, OwnDesktop, Received, ToClient, ToServer, VERSION, receive, send};
 use quinn::Endpoint;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::timeout;
 
@@ -41,25 +43,28 @@ pub struct Service {
 
 /// Signs in and opens a desktop. Without a name or number that is the only one, or a new one if
 /// there is none. Without an account the server asks for one, or for the organization's own
-/// sign-in.
+/// sign-in. With an identity, that says who they are.
 pub async fn sign_in(
     place: Place,
     account: Option<&str>,
     desktop: Option<&Which>,
+    identity: Option<Arc<Identity>>,
     terminal: &mut impl Terminal,
 ) -> Result<Service, String> {
     let known = Known::new(&place)?;
     let expected = known.certificate()?;
-    let connected = connect(&place, expected).await.map_err(|reason| {
-        if expected.is_some() {
-            format!(
-                "{reason}. If its certificate was replaced, remove {}",
-                known.file.display()
-            )
-        } else {
-            reason
-        }
-    })?;
+    let connected = connect(&place, expected, identity.as_ref())
+        .await
+        .map_err(|reason| {
+            if expected.is_some() {
+                format!(
+                    "{reason}. If its certificate was replaced, remove {}",
+                    known.file.display()
+                )
+            } else {
+                reason
+            }
+        })?;
     let Connected {
         certificate,
         endpoint,
@@ -93,6 +98,7 @@ pub async fn sign_in(
         token: &[],
         return_to: &browser.address,
         response: "",
+        uses_certificate: identity.is_some(),
     })
     .await?;
     let (token, desktops) = loop {
@@ -110,7 +116,7 @@ pub async fn sign_in(
                 ));
                 browser::open(page);
                 let response = browser.wait(page).await?;
-                let connected = connect(&place, Some(certificate)).await?;
+                let connected = connect(&place, Some(certificate), None).await?;
                 endpoint = connected.endpoint;
                 line = Line {
                     from: connected.from,
@@ -122,6 +128,7 @@ pub async fn sign_in(
                     token: &[],
                     return_to: "",
                     response: &response,
+                    uses_certificate: false,
                 })
                 .await?;
             }
@@ -227,7 +234,7 @@ impl Route for Service {
         if let Some(ready) = self.ready.take() {
             return Ok(ready);
         }
-        let connected = connect(&self.place, Some(self.certificate)).await?;
+        let connected = connect(&self.place, Some(self.certificate), None).await?;
         self.endpoint = connected.endpoint;
         let mut line = Line {
             from: connected.from,
@@ -239,6 +246,7 @@ impl Route for Service {
             token: &self.token,
             return_to: "",
             response: "",
+            uses_certificate: false,
         })
         .await?;
         line.open(&ToServer::OpenDesktop(self.display)).await?;

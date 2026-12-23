@@ -29,32 +29,42 @@ pub const DESKTOP: &str = include_str!("../built/index.html");
 
 /// The page of the managed service, where people sign in with their account. `banner` is what
 /// they should read before, in Markdown.
-pub fn service_page(banner: Option<&str>, provider: Option<Provider>) -> String {
+pub fn service_page(banner: Option<&str>, ways: &Ways) -> String {
     let mut page = include_str!("../built/service.html").to_owned();
     if let Some(banner) = banner {
         page = page.replacen(BANNER, &format!("<article>{}</article>", render(banner)), 1);
     }
-    if let Some(Provider {
-        name,
-        has_passwords,
-    }) = provider
-    {
-        let mut attribute = String::from("<html data-provider=\"");
-        pulldown_cmark_escape::escape_html(&mut attribute, name)
+    let mut html = String::from("<html");
+    if let Some(name) = ways.provider {
+        html += " data-provider=\"";
+        pulldown_cmark_escape::escape_html(&mut html, name)
             .expect("writing to a string can't fail");
-        attribute.push('"');
-        if !has_passwords {
-            attribute += " data-no-passwords";
-        }
-        page = page.replacen("<html", &attribute, 1);
+        html.push('"');
     }
-    page
+    html += match ways.certificate {
+        Certificate::NotUsed => "",
+        Certificate::Missing => " data-certificate=\"missing\"",
+        Certificate::Here => " data-certificate=\"here\"",
+    };
+    if !ways.has_passwords {
+        html += " data-no-passwords";
+    }
+    page.replacen("<html", &html, 1)
 }
 
-/// Where people can sign in instead of with their account's password.
-pub struct Provider<'a> {
-    pub name: &'a str,
+/// How people can sign in.
+pub struct Ways<'a> {
+    /// The name of the organization's provider, if there is one.
+    pub provider: Option<&'a str>,
+    pub certificate: Certificate,
     pub has_passwords: bool,
+}
+
+/// Whether this person's browser has sent a certificate.
+pub enum Certificate {
+    NotUsed,
+    Missing,
+    Here,
 }
 
 /// Where that goes in the page.
@@ -118,6 +128,11 @@ pub async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
             .headers
             .iter()
             .any(|header| header.name.eq_ignore_ascii_case("upgrade"));
+        if wants_socket && is_from_elsewhere(request.headers) {
+            // Browsers use someone's certificate no matter which page asks.
+            send(&mut stream, None).await?;
+            return Ok(None);
+        }
         if wants_socket {
             let (from, to) = tokio::io::split(stream);
             // It reads the request again.
@@ -159,6 +174,18 @@ async fn send(
     );
     stream.write_all(&[head.as_bytes(), body].concat()).await?;
     stream.flush().await
+}
+
+/// Whether a page from another place asks. Browsers say where a page is from, and Fae's own client
+/// doesn't.
+fn is_from_elsewhere(headers: &[httparse::Header]) -> bool {
+    let find = |name: &str| {
+        let mut found = headers.iter();
+        let header = found.find(|header| header.name.eq_ignore_ascii_case(name))?;
+        std::str::from_utf8(header.value).ok()
+    };
+    let origin = find("origin").map(|origin| origin.split_once("://").map(|(_, place)| place));
+    origin.is_some_and(|place| place != find("host"))
 }
 
 /// Reads until there is a whole request, and returns its length. None if there are no more.
@@ -222,15 +249,23 @@ mod tests {
     fn a_banner_is_rendered_without_its_html() {
         let page = service_page(
             Some("# Notice\n\nBe *kind* <script>x()</script>\n\n<b>x</b>"),
-            Some(Provider {
-                name: "\"><b>",
+            &Ways {
+                provider: Some("\"><b>"),
+                certificate: Certificate::Here,
                 has_passwords: false,
-            }),
+            },
         );
-        assert!(page.contains("data-provider=\"&quot;&gt;&lt;b&gt;\" data-no-passwords"));
+        assert!(page.contains(
+            "data-provider=\"&quot;&gt;&lt;b&gt;\" data-certificate=\"here\" data-no-passwords"
+        ));
         assert!(page.contains("<article><h1>Notice</h1>\n<p>Be <em>kind</em> &lt;script&gt;x()"));
         assert!(!page.contains("<b>") && !page.contains(BANNER));
-        assert!(!service_page(None, None).contains("<article>"));
+        let plain = Ways {
+            provider: None,
+            certificate: Certificate::NotUsed,
+            has_passwords: true,
+        };
+        assert!(!service_page(None, &plain).contains("<article>"));
     }
 
     #[tokio::test]
@@ -254,6 +289,25 @@ mod tests {
         let mut hello = [0; 5];
         desktop.read_exact(&mut hello).await.unwrap();
         assert_eq!(&hello, b"hello");
+    }
+
+    #[tokio::test]
+    async fn other_pages_get_no_socket() {
+        let asks = async |origin: &str| {
+            let (mut browser, desktop) = duplex(1000);
+            let request = format!(
+                "GET / HTTP/1.1\r\nHost: server:8032\r\n{origin}Connection: Upgrade\r\n\
+                 Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+                 Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+            );
+            browser.write_all(request.as_bytes()).await.unwrap();
+            answer(desktop, DESKTOP, None).await.unwrap().is_some()
+        };
+        assert!(asks("").await);
+        assert!(asks("Origin: https://server:8032\r\n").await);
+        for other in ["https://evil.com", "https://server", "null", ""] {
+            assert!(!asks(&format!("Origin: {other}\r\n")).await, "{other}");
+        }
     }
 
     #[tokio::test]

@@ -117,6 +117,7 @@ pub enum ToServer<'a> {
         return_to: &'a str,
         /// What came back from the provider.
         response: &'a str,
+        uses_certificate: bool,
     },
     /// To `ToClient::Question`.
     Answer(&'a str),
@@ -132,6 +133,9 @@ pub enum ToServer<'a> {
     /// Before hello, from a program on the same computer: the address of the person whose
     /// connection it passes on.
     ComesFrom(&'a str),
+    /// The certificate whose key the person has, and those that vouch for it. Only between the two
+    /// parts of the managed service.
+    Certificates(Vec<&'a [u8]>),
 }
 
 /// The largest text that the clipboard carries, in bytes. Pictures wait while it is on its way.
@@ -449,6 +453,7 @@ impl Received {
                     token: sign_in.get_token()?,
                     return_to: sign_in.get_return_to()?.to_str()?,
                     response: sign_in.get_response()?.to_str()?,
+                    uses_certificate: sign_in.get_uses_certificate(),
                 }
             }
             Which::Answer(text) => ToServer::Answer(text?.to_str()?),
@@ -463,6 +468,9 @@ impl Received {
                 }
             }
             Which::ComesFrom(address) => ToServer::ComesFrom(address?.to_str()?),
+            Which::Certificates(chain) => {
+                ToServer::Certificates(chain?.iter().collect::<Result<_, Error>>()?)
+            }
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -614,6 +622,7 @@ impl ToServer<'_> {
             | Self::Clipboard(text)
             | Self::Answer(text)
             | Self::ComesFrom(text) => text.len(),
+            Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::SignIn {
                 account,
                 token,
@@ -696,6 +705,7 @@ impl ToServer<'_> {
                 token,
                 return_to,
                 response,
+                uses_certificate,
             } => {
                 let mut sign_in = message.init_sign_in();
                 sign_in.set_version(version);
@@ -703,6 +713,7 @@ impl ToServer<'_> {
                 sign_in.set_token(token);
                 sign_in.set_return_to(return_to);
                 sign_in.set_response(response);
+                sign_in.set_uses_certificate(uses_certificate);
             }
             Self::Answer(text) => message.set_answer(text),
             Self::OpenDesktop(display) => message.set_open_desktop(display),
@@ -718,6 +729,12 @@ impl ToServer<'_> {
                 size.set_height(height);
             }
             Self::ComesFrom(address) => message.set_comes_from(address),
+            Self::Certificates(ref chain) => {
+                let mut list = message.init_certificates(chain.len() as u32);
+                for (index, one) in (0..).zip(chain) {
+                    list.set(index, one);
+                }
+            }
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -905,6 +922,7 @@ mod tests {
                 token: &[4; 32],
                 return_to: "http://localhost:4000/",
                 response: "code=1&state=2",
+                uses_certificate: true,
             },
             ToServer::Answer("a password"),
             ToServer::OpenDesktop(32),
@@ -914,6 +932,7 @@ mod tests {
                 name: "work",
             },
             ToServer::ComesFrom("10.0.0.7"),
+            ToServer::Certificates(vec![&[5; 9], &[6; 700]]),
             ToServer::Characters(vec![
                 Character {
                     code: 39,

@@ -1,12 +1,13 @@
 //! Accepts connections from the network, whatever is behind them.
 
 use super::certificates::{Certificates, hash};
-use super::network::{self, Port};
+use super::network::{self, OfPeople, Port};
 use super::strangers::{Origin, Place, Places};
 use super::web_transport::{self, HTTP3};
 use fae_protocol::link::Fingerprint;
 use quinn::crypto::rustls::HandshakeData;
 use quinn::{Endpoint, Incoming};
+use rustls::pki_types::CertificateDer;
 use std::borrow::Cow;
 use std::error::Error;
 use std::sync::Arc;
@@ -23,10 +24,18 @@ pub const PATIENCE: Duration = Duration::from_secs(10);
 /// How long someone gets to receive the last messages.
 pub const FAREWELL: Duration = Duration::from_secs(1);
 
+/// Someone who has connected.
+pub struct Stranger {
+    pub origin: Origin,
+    /// The certificate whose key they have, and those that should vouch for it. Nobody has
+    /// checked those. Empty if they have none.
+    pub certificates: Vec<CertificateDer<'static>>,
+}
+
 /// What people connect to.
 pub trait Host: Clone + Send + Sync + 'static {
     /// The page that browsers get.
-    fn page(&self) -> Cow<'static, str>;
+    fn page(&self, person: &Stranger) -> Cow<'static, str>;
 
     /// Serves someone who has to prove that they may connect. Until then they take one of the
     /// places for strangers. If they never do, this returns it, to keep until the connection has
@@ -35,7 +44,7 @@ pub trait Host: Clone + Send + Sync + 'static {
         &self,
         from: &mut (impl AsyncRead + Unpin + Send),
         to: &mut (impl AsyncWrite + Unpin + Send),
-        origin: Origin,
+        person: Stranger,
         place: Place,
     ) -> impl Future<Output = Option<Place>> + Send;
 }
@@ -53,13 +62,14 @@ impl<H: Host> Remote<H> {
     pub fn listen(
         port: Port,
         certificates: Arc<Certificates>,
+        of_people: Option<OfPeople>,
         host: H,
     ) -> Result<Self, Box<dyn Error>> {
         port.tcp.set_nonblocking(true)?;
         Ok(Self {
-            quic: network::quic(port.udp, &certificates)?,
+            quic: network::quic(port.udp, &certificates, of_people.clone())?,
             tcp: TcpListener::from_std(port.tcp)?,
-            tls: network::https(&certificates)?,
+            tls: network::https(&certificates, of_people)?,
             certificates,
             host,
         })
@@ -151,7 +161,13 @@ async fn serve_quic(incoming: Incoming, origin: Origin, host: impl Host, place: 
     let Ok(Some((connection, session, mut from, mut to))) = timeout(PATIENCE, connect).await else {
         return;
     };
-    let _place = host.serve(&mut from, &mut to, origin, place).await;
+    let chain = connection.peer_identity();
+    let chain = chain.and_then(|chain| chain.downcast::<Vec<CertificateDer>>().ok());
+    let person = Stranger {
+        origin,
+        certificates: chain.map_or(Vec::new(), |chain| *chain),
+    };
+    let _place = host.serve(&mut from, &mut to, person, place).await;
     // Closing it at once would lose what is still on the way.
     if to.finish().is_ok() {
         let _ = timeout(FAREWELL, to.stopped()).await;
@@ -178,17 +194,23 @@ async fn serve_https<H: Host>(
         // works if the system has it and lets everyone use it.
         let _ = rustix::net::sockopt::set_tcp_congestion(&stream, "bbr");
         let stream = tls.accept(stream).await.ok()?;
-        fae_web::answer(stream, &host.page(), certificate.as_ref())
+        let chain = stream.get_ref().1.peer_certificates();
+        let person = Stranger {
+            origin,
+            certificates: chain.map_or(Vec::new(), <[_]>::to_vec),
+        };
+        let socket = fae_web::answer(stream, &host.page(&person), certificate.as_ref())
             .await
-            .ok()?
+            .ok()??;
+        Some((socket, person))
     };
-    let Ok(Some(socket)) = timeout(PATIENCE, connect).await else {
+    let Ok(Some((socket, person))) = timeout(PATIENCE, connect).await else {
         return;
     };
     let (stream, passing) = socket.open();
     let serving = async {
         let (mut from, mut to) = tokio::io::split(stream);
-        host.serve(&mut from, &mut to, origin, place).await
+        host.serve(&mut from, &mut to, person, place).await
     };
     let _place = tokio::join!(serving, passing);
 }

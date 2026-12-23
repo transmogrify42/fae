@@ -40,6 +40,8 @@ export type SignIn = {
   returnTo?: string;
   /** What the provider has added to it. */
   response?: string;
+  /** They are who their certificate says. Browsers only send one over a WebSocket. */
+  usesCertificate?: boolean;
   /** The desktop to open without asking, if it is still there. */
   display?: number;
 };

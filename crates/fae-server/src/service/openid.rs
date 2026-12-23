@@ -1,5 +1,6 @@
 //! Signing in with an organization's OpenID Connect provider, on its own page.
 
+use super::accounts::{self, Identity, Rule};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use openidconnect::core::{
@@ -14,7 +15,6 @@ use openidconnect::{
 use rustls_native_certs::load_native_certs;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -46,20 +46,12 @@ pub struct Settings {
     /// If the provider says `zoe@example.com` and this is `example.com`, she is `zoe` here.
     domain: Option<String>,
     /// Whether people can also use the password of their account.
-    #[serde(default = "yes")]
+    #[serde(default = "accounts::yes")]
     pub passwords: bool,
     /// Which account people get. The first one that fits counts. Without any, it is the one
     /// with their name.
     #[serde(default)]
     accounts: Vec<Rule>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Rule {
-    person: Option<String>,
-    group: Option<String>,
-    account: String,
 }
 
 fn default_scopes() -> Vec<String> {
@@ -72,18 +64,6 @@ fn default_person_claim() -> String {
 
 fn default_groups_claim() -> String {
     "groups".into()
-}
-
-fn yes() -> bool {
-    true
-}
-
-/// Who the provider says someone is, and what that means here.
-#[derive(Debug, PartialEq)]
-pub struct Identity {
-    pub person: String,
-    pub groups: Vec<String>,
-    pub account: String,
 }
 
 /// A sign-in that someone has started.
@@ -104,19 +84,7 @@ pub struct Response {
 impl Settings {
     /// None if the administrator has set up no provider.
     pub fn load() -> Result<Option<Self>, String> {
-        Self::from_file(Path::new(FILE))
-    }
-
-    fn from_file(file: &Path) -> Result<Option<Self>, String> {
-        let problem = |reason: String| format!("Can't use {}: {reason}", file.display());
-        let text = match std::fs::read_to_string(file) {
-            Ok(text) => text,
-            Err(reason) if reason.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(reason) => return Err(problem(reason.to_string())),
-        };
-        let settings: Self = toml::from_str(&text).map_err(|reason| problem(reason.to_string()))?;
-        settings.check().map_err(problem)?;
-        Ok(Some(settings))
+        accounts::load(Path::new(FILE), Self::check)
     }
 
     fn check(&self) -> Result<(), String> {
@@ -126,11 +94,7 @@ impl Settings {
         if issuer.scheme() != "https" && !is_here {
             return Err("issuer: it has to start with https://".into());
         }
-        let is_empty = |rule: &Rule| rule.person.is_none() && rule.group.is_none();
-        if self.accounts.iter().any(is_empty) {
-            return Err("accounts: each one needs a person or a group".into());
-        }
-        Ok(())
+        accounts::check(&self.accounts)
     }
 
     /// Returns the address of the provider's page for someone, and what has to be kept until
@@ -241,33 +205,7 @@ impl Settings {
             Value::String(group) => vec![group.clone()],
             _ => Vec::new(),
         };
-        if self.accounts.is_empty() {
-            let account = self
-                .domain
-                .as_ref()
-                .and_then(|domain| person.strip_suffix(domain)?.strip_suffix('@'))
-                .unwrap_or(person);
-            return Ok(Identity {
-                person: account.into(),
-                account: account.into(),
-                groups,
-            });
-        }
-        let fits = |rule: &&Rule| {
-            rule.person.as_ref().is_none_or(|wanted| wanted == person)
-                && rule
-                    .group
-                    .as_ref()
-                    .is_none_or(|wanted| groups.contains(wanted))
-        };
-        let rule = self.accounts.iter().find(fits).ok_or_else(|| {
-            format!("{person} can't use this computer. Ask your administrator for access.")
-        })?;
-        Ok(Identity {
-            person: person.into(),
-            account: rule.account.clone(),
-            groups,
-        })
+        accounts::find(&self.accounts, self.domain.as_deref(), person, groups)
     }
 }
 
@@ -370,7 +308,7 @@ mod tests {
     }
 
     #[test]
-    fn people_get_their_own_account() {
+    fn claims_say_who_someone_is() {
         let named = settings("");
         let same = |name: &str| Some((name.into(), name.into()));
         assert_eq!(
@@ -386,43 +324,27 @@ mod tests {
         }
         let mail = settings("person-claim = \"email\"\ndomain = \"example.com\"");
         let claims =
-            |email: &str, is_verified: bool| json!({"email": email, "email_verified": is_verified});
-        assert_eq!(account(&mail, claims("zoe@example.com", true)), same("zoe"));
-        assert_eq!(account(&mail, claims("zoe@example.com", false)), None);
-        // It isn't the zoe of this organization.
-        for other in [
-            "zoe@evil.com",
-            "zoe@evilexample.com",
-            "zoe@evil.com@evil-example.com",
-        ] {
-            assert_eq!(account(&mail, claims(other, true)), same(other));
-        }
+            |is_verified: Value| json!({"email": "zoe@example.com", "email_verified": is_verified});
+        assert_eq!(account(&mail, claims(json!(true))), same("zoe"));
+        assert_eq!(account(&mail, claims(json!(false))), None);
+        assert_eq!(account(&mail, claims(json!("false"))), None);
     }
 
     #[test]
-    fn rules_decide_the_account() {
-        let shared = settings(
-            r#"[[accounts]]
-            person = "ana"
-            group = "admins"
-            account = "admin"
-            [[accounts]]
-            group = "engineers"
-            account = "ec2-user""#,
-        );
-        let who = |name: &str, groups: Value| json!({"preferred_username": name, "groups": groups});
-        let find = |name, groups| account(&shared, who(name, groups)).map(|found| found.1);
-        assert_eq!(
-            find("ana", json!(["engineers", "admins"])).unwrap(),
-            "admin"
-        );
-        assert_eq!(find("ana", json!(["engineers"])).unwrap(), "ec2-user");
-        assert_eq!(
-            find("bo", json!({"engineers": {}, "admins": {}})).unwrap(),
-            "ec2-user"
-        );
-        assert_eq!(find("bo", json!([])), None);
-        assert_eq!(find("ec2-user", json!(["other"])), None);
+    fn groups_come_in_several_forms() {
+        let shared = settings("[[accounts]]\ngroup = \"engineers\"\naccount = \"ec2-user\"");
+        let find = |groups: Value| {
+            let claims = json!({"preferred_username": "bo", "groups": groups});
+            account(&shared, claims).map(|found| found.1)
+        };
+        for groups in [
+            json!(["engineers"]),
+            json!({"engineers": {}}),
+            json!("engineers"),
+        ] {
+            assert_eq!(find(groups).unwrap(), "ec2-user");
+        }
+        assert_eq!(find(json!([])), None);
     }
 
     #[test]

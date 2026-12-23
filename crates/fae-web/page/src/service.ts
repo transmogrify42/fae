@@ -16,10 +16,14 @@ export class Service {
     this.#tell = tell;
   }
 
+  get usesCertificate(): boolean {
+    return this.#signIn.usesCertificate ?? false;
+  }
+
   /** Starts on a new connection. */
   begin(send: Send): void {
     this.#send = send;
-    const { account, token, returnTo = "", response = "" } = this.#signIn;
+    const { account, token, returnTo = "", response = "", usesCertificate = false } = this.#signIn;
     send((message) => {
       const signIn = message._initSignIn();
       signIn.version = VERSION;
@@ -27,6 +31,7 @@ export class Service {
       signIn._initToken(token.length).copyBuffer(token);
       signIn.returnTo = returnTo;
       signIn.response = response;
+      signIn.usesCertificate = usesCertificate;
     });
   }
 

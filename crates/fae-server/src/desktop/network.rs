@@ -7,6 +7,8 @@ use fae_protocol::web::HTTP;
 use quinn::congestion::BbrConfig;
 use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Endpoint, EndpointConfig, ServerConfig, TokioRuntime, VarInt};
+use rustls::server::NoClientAuth;
+use rustls::server::danger::ClientCertVerifier;
 use std::error::Error;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener, UdpSocket};
@@ -37,27 +39,38 @@ pub fn open_port(port: u16) -> io::Result<Port> {
     })
 }
 
+/// Checks the certificates that people have for themselves.
+pub type OfPeople = Arc<dyn ClientCertVerifier>;
+
 fn encryption(
     certificates: &Arc<Certificates>,
+    of_people: Option<OfPeople>,
     protocols: &[&[u8]],
 ) -> Result<rustls::ServerConfig, rustls::Error> {
     let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(provider()))
         .with_protocol_versions(&[&rustls::version::TLS13])?
-        .with_no_client_auth()
+        .with_client_cert_verifier(of_people.unwrap_or_else(|| Arc::new(NoClientAuth)))
         .with_cert_resolver(certificates.clone());
     tls.alpn_protocols = protocols.iter().map(|name| name.to_vec()).collect();
     Ok(tls)
 }
 
 /// Encrypts connections over TCP.
-pub fn https(certificates: &Arc<Certificates>) -> Result<TlsAcceptor, rustls::Error> {
-    let tls = encryption(certificates, &[HTTP])?;
+pub fn https(
+    certificates: &Arc<Certificates>,
+    of_people: Option<OfPeople>,
+) -> Result<TlsAcceptor, rustls::Error> {
+    let tls = encryption(certificates, of_people, &[HTTP])?;
     Ok(TlsAcceptor::from(Arc::new(tls)))
 }
 
 /// Starts answering with QUIC. Must be called while a runtime is running.
-pub fn quic(port: UdpSocket, certificates: &Arc<Certificates>) -> Result<Endpoint, Box<dyn Error>> {
-    let tls = encryption(certificates, &[ALPN, HTTP3])?;
+pub fn quic(
+    port: UdpSocket,
+    certificates: &Arc<Certificates>,
+    of_people: Option<OfPeople>,
+) -> Result<Endpoint, Box<dyn Error>> {
+    let tls = encryption(certificates, of_people, &[ALPN, HTTP3])?;
     let mut config = ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls)?));
     let mut transport = quinn::TransportConfig::default();
     // Everything goes through one stream that the client opens. Browsers need another one to

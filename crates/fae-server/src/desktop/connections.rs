@@ -6,7 +6,7 @@ use super::keys::{Grant, Keys};
 use super::network::Port;
 use super::policies::Action;
 use super::records::Record;
-use super::remote::{FAREWELL, Host, PATIENCE, Remote};
+use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
 use super::strangers::{Origin, Place};
 use super::viewers::Viewers;
 use super::{Desktop, input::Input};
@@ -124,7 +124,9 @@ impl Connections {
         let remote = {
             let _running = runtime.enter();
             network
-                .map(|(port, certificates)| Remote::listen(port, certificates, shared.clone()))
+                .map(|(port, certificates)| {
+                    Remote::listen(port, certificates, None, shared.clone())
+                })
                 .transpose()
                 .map_err(|reason| format!("Can't accept connections: {reason}"))?
         };
@@ -202,7 +204,7 @@ async fn accept_local(listener: UnixListener, shared: Shared, running: TaskTrack
 }
 
 impl Host for Shared {
-    fn page(&self) -> Cow<'static, str> {
+    fn page(&self, _: &Stranger) -> Cow<'static, str> {
         DESKTOP.into()
     }
 
@@ -210,10 +212,10 @@ impl Host for Shared {
         &self,
         from: &mut (impl AsyncRead + Unpin + Send),
         to: &mut (impl AsyncWrite + Unpin + Send),
-        origin: Origin,
+        person: Stranger,
         place: Place,
     ) -> Option<Place> {
-        let Some(admitted) = greet(from, to, self, Some(origin)).await else {
+        let Some(admitted) = greet(from, to, self, Some(person.origin)).await else {
             return Some(place);
         };
         drop(place);
@@ -590,7 +592,8 @@ async fn listen(
             | ToServer::Answer(_)
             | ToServer::OpenDesktop(_)
             | ToServer::StartDesktop { .. }
-            | ToServer::ComesFrom(_) => {}
+            | ToServer::ComesFrom(_)
+            | ToServer::Certificates(_) => {}
         }
     }
 }

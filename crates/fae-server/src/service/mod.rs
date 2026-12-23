@@ -8,6 +8,8 @@
 //! What a person and their desktop say to each other doesn't go through anything that runs as
 //! root: a program that runs as that person passes it on.
 
+mod accounts;
+mod certificates;
 mod front;
 mod kept;
 mod limits;
@@ -31,3 +33,13 @@ const SOCKET: &str = "/run/fae/login";
 const STATE: &str = "/run/fae/private";
 
 const AUDIT: &str = "/var/log/fae/audit.jsonl";
+
+/// Whether people can use the password of their account. Each other way to sign in can turn that
+/// off.
+fn allows_passwords(
+    provider: Option<&openid::Settings>,
+    certificates: Option<&certificates::Settings>,
+) -> bool {
+    provider.is_none_or(|provider| provider.passwords)
+        && certificates.is_none_or(|certificates| certificates.passwords)
+}

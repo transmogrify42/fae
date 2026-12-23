@@ -195,6 +195,7 @@ fae connect fae://zoe@server/work   # opens one of several
 | `/etc/fae/banner.md` | What people read before they sign in, such as a legal notice, in Markdown |
 | `/etc/fae/policy.cedar` | Who may do what, and how many desktops can run |
 | `/etc/fae/openid.toml` | Signing in with your organization's provider. See below |
+| `/etc/fae/certificates.toml` | Signing in with a certificate or a smart card. See below |
 | `/etc/pam.d/fae` | How people sign in with their password, and who may at all |
 | `/var/log/fae/audit.jsonl` | The audit log, which only root can read and change |
 
@@ -249,7 +250,39 @@ account = "ec2-user"
 People who share an account have their own desktops, and the audit log has their own names. They
 still share the account's files and can reach each other's programs.
 
-Someone who is removed at the provider can come back for up to 24 hours after they signed in.
+### Certificates and smart cards
+
+People can sign in with a personal certificate from an authority that you trust. Write
+`/etc/fae/certificates.toml`:
+
+```toml
+authorities = "/etc/fae/people-ca.pem"      # who vouches for people
+revoked = ["/etc/fae/revoked.pem"]          # lists of certificates that don't count any more
+
+# The rest is optional, and works as above. Groups are the certificate's organizational units.
+person = "common-name"                      # or "email", or "principal-name" from Active Directory
+domain = "example.com"
+passwords = false
+```
+
+The account `fae` has to be able to read the authorities. Restart it with `systemctl restart fae`
+after changing them. New lists of revoked certificates count right away. Keep them current,
+because nobody gets in with a certificate once a list is too old.
+
+Browsers offer the certificates that they or the system know, also from smart cards. Fae's own
+client takes a PEM file or a smart card:
+
+```sh
+fae connect --certificate zoe.pem fae://server
+fae connect --smart-card fae://server
+```
+
+Smart cards need [OpenSC](https://github.com/OpenSC/OpenSC), or the PKCS #11 library of the card's
+maker: `--smart-card=/usr/lib/library.so`.
+
+### Removing people
+
+Someone who is removed at the provider, or whose certificate is revoked, can come back for up to 24 hours after they signed in.
 Expire their account with `usermod --expiredate 1 zoe` to stop that now.
 
 ## Checking a GPU
