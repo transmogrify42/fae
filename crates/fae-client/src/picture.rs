@@ -1,5 +1,6 @@
 //! Draws the desktop's picture in a window, on this computer's GPU.
 
+use crate::exact::{Row, SIDE};
 use crate::session::Frame;
 use std::sync::Arc;
 use wgpu::{CurrentSurfaceTexture, PresentMode, TextureFormat};
@@ -24,6 +25,9 @@ struct Picture {
     planes: [wgpu::Texture; 3],
     /// What is in them. None at first.
     data: [Option<Arc<Vec<u8>>>; 3],
+    /// The original pixels, where there are any, and what is in there.
+    exact: wgpu::Texture,
+    rows: Vec<Option<Row>>,
     bindings: wgpu::BindGroup,
 }
 
@@ -178,31 +182,50 @@ impl Painter {
             self.queue
                 .write_texture(texture.as_image_copy(), data, layout, texture.size());
         }
+        for ((row, old), new) in (0..).zip(&mut picture.rows).zip(&frame.exact) {
+            let is_same = match (&*old, new) {
+                (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+                (None, None) => true,
+                _ => false,
+            };
+            if is_same {
+                continue;
+            }
+            old.clone_from(new);
+            let top = row * SIDE as u32;
+            let area = wgpu::Extent3d {
+                width: frame.width,
+                height: (frame.height - top).min(SIDE as u32),
+                depth_or_array_layers: 1,
+            };
+            let mut place = picture.exact.as_image_copy();
+            place.origin.y = top;
+            let layout = wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(frame.width * 4),
+                rows_per_image: None,
+            };
+            let nothing = vec![
+                0;
+                if new.is_none() {
+                    (area.width * area.height * 4) as usize
+                } else {
+                    0
+                }
+            ];
+            let pixels = new.as_deref().unwrap_or(&nothing);
+            self.queue.write_texture(place, pixels, layout, area);
+        }
     }
 
     fn new_picture(&self, (width, height): (u32, u32), full_color: bool) -> Picture {
         let shared = if full_color { 1 } else { 2 };
         let color = (width.div_ceil(shared), height.div_ceil(shared));
-        let planes = [(width, height), color, color].map(|(width, height)| {
-            self.device.create_texture(&wgpu::TextureDescriptor {
-                label: None,
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: TextureFormat::R8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-        });
-        let views = planes
-            .each_ref()
-            .map(|plane| plane.create_view(&Default::default()));
+        let planes = [(width, height), color, color]
+            .map(|(width, height)| self.new_texture(width, height, TextureFormat::R8Unorm));
+        let exact = self.new_texture(width, height, TextureFormat::Rgba8Unorm);
+        let [y, blue, red] = &planes;
+        let views = [y, blue, red, &exact].map(|plane| plane.create_view(&Default::default()));
         let mut entries = vec![wgpu::BindGroupEntry {
             binding: 0,
             resource: wgpu::BindingResource::Sampler(&self.sampler),
@@ -225,8 +248,28 @@ impl Painter {
             full_color,
             planes,
             data: [None, None, None],
+            exact,
+            rows: vec![None; height.div_ceil(SIDE as u32) as usize],
             bindings,
         }
+    }
+
+    fn new_texture(&self, width: u32, height: u32, format: TextureFormat) -> wgpu::Texture {
+        self.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
     }
 
     /// Returns whether it has to be tried again.

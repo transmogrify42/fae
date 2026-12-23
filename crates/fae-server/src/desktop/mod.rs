@@ -15,10 +15,12 @@ macro_rules! log {
 
 mod compositor;
 mod connections;
+mod converting;
 mod details;
 mod drm;
 mod encoders;
 mod encoding;
+mod exact;
 mod gpu;
 mod keymap;
 mod keys;

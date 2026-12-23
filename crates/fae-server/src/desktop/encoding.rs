@@ -86,6 +86,7 @@ impl Encoding {
             // Nothing to sharpen until there is a picture.
             sharp_rows: 0,
             rows: 0,
+            is_finished: true,
             bytes_per_row: 0,
             budget: Budget::new(Instant::now()),
             viewers,
@@ -175,6 +176,8 @@ struct Work {
     sharp_rows: u32,
     /// How many there are.
     rows: u32,
+    /// Nothing about the picture can be improved until the next one.
+    is_finished: bool,
     /// How much that took for each row of the last strip.
     bytes_per_row: usize,
     budget: Budget,
@@ -189,7 +192,7 @@ impl Work {
     fn run(mut self, frames: &Receiver<Frame>, give_back: &SyncSender<Frame>) {
         let mut wait = STILL;
         loop {
-            let frame = if self.sharp_rows >= self.rows {
+            let frame = if self.is_finished {
                 frames.recv().map_err(|_| RecvTimeoutError::Disconnected)
             } else {
                 frames.recv_timeout(wait)
@@ -231,6 +234,7 @@ impl Work {
     /// Sends a new picture, unless nobody can take it.
     fn show(&mut self) {
         // Even if nobody gets it now, someone may soon.
+        self.is_finished = false;
         self.sharp_rows = 0;
         self.bytes_per_row = usize::from(self.size.width) / 2;
         let Some(next) = self.viewers.choose() else {
@@ -238,11 +242,12 @@ impl Work {
         };
         let largest = self.budget.next(next.kilobits_per_second, Instant::now());
         let whole = next.whole || self.is_new;
-        self.send(whole, |encoder| encoder.show(whole, largest));
+        self.send(whole, |encoder| encoder.show(whole, largest).map(Some));
         self.rows = self.encoder.as_ref().map_or(0, |encoder| encoder.rows());
     }
 
-    /// Improves the next strip of the last picture.
+    /// Improves the next strip of the last picture, first in the video, and then with the
+    /// original pixels.
     fn sharpen(&mut self) {
         let Some(next) = self.viewers.choose() else {
             return;
@@ -251,13 +256,20 @@ impl Work {
             return self.show();
         }
         let largest = self.budget.next(next.kilobits_per_second, Instant::now());
+        if self.sharp_rows >= self.rows {
+            let finished = self.send(false, |encoder| encoder.finish(largest));
+            self.is_finished = finished.is_none();
+            return;
+        }
         // The next strip may be harder to encode than the last one, which can have been
         // empty or sharp already.
         let bytes_per_row = self.bytes_per_row.max(usize::from(self.size.width) / 16);
         let blocks = (largest / bytes_per_row / 16).clamp(1, 1024) as u32;
         let top = self.sharp_rows;
         let bottom = (top + blocks * 16).min(self.rows);
-        let improved = self.send(false, |encoder| encoder.improve(top..bottom, SHARP));
+        let improved = self.send(false, |encoder| {
+            encoder.improve(top..bottom, SHARP).map(Some)
+        });
         if let Some(bytes) = improved {
             self.bytes_per_row = bytes / (bottom - top) as usize;
             self.sharp_rows = bottom;
@@ -268,35 +280,31 @@ impl Work {
     fn give_up(&mut self, reason: &str) {
         log!("The video encoder failed: {reason}");
         self.encoder = None;
-        // Nothing to sharpen.
-        self.rows = 0;
+        self.is_finished = true;
         self.is_broken.store(true, Relaxed);
         // If the next one fails too, this must not keep the computer busy.
         std::thread::sleep(Duration::from_millis(100));
         self.viewers.wake();
     }
 
-    /// Sends the frame that `encode` makes to those that were chosen. Returns its size.
+    /// Sends the frame that `encode` makes to those that were chosen. Returns its size, or
+    /// None if there is none.
     fn send(
         &mut self,
         whole: bool,
-        encode: impl FnOnce(&mut dyn Encoder) -> Result<Video<'_>, String>,
+        encode: impl FnOnce(&mut dyn Encoder) -> Result<Option<Video<'_>>, String>,
     ) -> Option<usize> {
         let encoder = self.encoder.as_mut()?;
-        let Video {
-            data,
-            color,
-            coarse,
-        } = match self.encoding.measure(|| encode(encoder.as_mut())) {
-            Ok(video) => video,
+        let video = match self.encoding.measure(|| encode(encoder.as_mut())) {
+            Ok(video) => video?,
             Err(reason) => {
                 self.give_up(&reason);
                 return None;
             }
         };
+        let bytes = video.bytes();
         self.is_new = false;
         self.number += 1;
-        let bytes = data.len() + color.len() + coarse.len();
         self.bytes += bytes as u64;
         self.budget.spend(bytes);
         let message = ToClient::Picture(Message {
@@ -304,9 +312,11 @@ impl Work {
             whole,
             width: self.size.width,
             height: self.size.height,
-            data,
-            color,
-            coarse,
+            data: video.data,
+            color: video.color,
+            coarse: video.coarse,
+            strips: video.strips,
+            exact: video.exact,
         });
         self.viewers
             .send_picture(self.number, whole, message.to_bytes().into());

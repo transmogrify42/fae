@@ -13,6 +13,7 @@ openh264 = "0.9"
 pollster = "0.4"
 quinn.workspace = true
 aws-lc-rs.workspace = true
+png.workspace = true
 rustls.workspace = true
 tokio = { workspace = true, features = ["net", "process", "macros", "rt-multi-thread", "sync"] }
 tokio-rustls.workspace = true
@@ -30,5 +31,4 @@ x11rb = { version = "0.13", features = ["xkb"] }
 windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse"] }
 
 [dev-dependencies]
-png.workspace = true
 tokio = { workspace = true, features = ["net"] }

@@ -108,6 +108,20 @@ struct Picture {
   # Counts blocks of 16 by 16 pixels in rows from the top, those at the edges too: one byte
   # for how many are up to date, the next for how many are not, and so on. More than 255 are
   # 255, 0 and the rest. After the last byte, all are up to date.
+
+  strips @7 :List(Strip);
+  # The original pixels of blocks that are still. They cover the video there.
+  exact @8 :Data;
+  # Which blocks have that now, counted in the same way: first how many don't. In all others,
+  # the video counts again.
+}
+
+struct Strip {
+  row @0 :UInt16;              # Of blocks, from the top.
+  blocks @1 :Data;             # Which ones in this row, counted in the same way.
+  pixels @2 :Data;
+  # A PNG picture of the whole row, with 8 bits each for red, green and blue. Only the pixels
+  # of these blocks matter.
 }
 
 struct Cursor {

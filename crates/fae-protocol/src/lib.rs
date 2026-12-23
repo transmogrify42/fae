@@ -18,6 +18,7 @@ use crate::link::Fingerprint;
 use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
 use capnp::{Error, Word};
 use messages_capnp::{to_client, to_server};
+use std::borrow::Cow;
 use std::io;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -87,7 +88,7 @@ pub struct Direct {
 }
 
 /// A message from the server.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ToClient<'a> {
     Welcome {
         version: u16,
@@ -106,7 +107,7 @@ pub enum ToClient<'a> {
     PasswordAnswer(&'a [u8]),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Picture<'a> {
     pub number: u64,
     pub whole: bool,
@@ -117,6 +118,18 @@ pub struct Picture<'a> {
     pub color: &'a [u8],
     /// Where that is out of date, as `color::count` writes it.
     pub coarse: &'a [u8],
+    pub strips: Vec<Strip<'a>>,
+    /// Which blocks have their original pixels now, as `color::count` writes it.
+    pub exact: &'a [u8],
+}
+
+/// The original pixels of some blocks in a row of them, as a PNG picture of the whole row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Strip<'a> {
+    pub row: u16,
+    /// Which ones, as `color::count` writes it.
+    pub blocks: Cow<'a, [u8]>,
+    pub pixels: Cow<'a, [u8]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -281,6 +294,18 @@ impl Received {
                     data: picture.get_data()?,
                     color: picture.get_color()?,
                     coarse: picture.get_coarse()?,
+                    strips: picture
+                        .get_strips()?
+                        .iter()
+                        .map(|strip| {
+                            Ok(Strip {
+                                row: strip.get_row(),
+                                blocks: strip.get_blocks()?.into(),
+                                pixels: strip.get_pixels()?.into(),
+                            })
+                        })
+                        .collect::<Result<_, Error>>()?,
+                    exact: picture.get_exact()?,
                 })
             }
             Which::Cursor(cursor) => {
@@ -382,7 +407,11 @@ impl ToClient<'_> {
             Self::Welcome { title, token, .. } => title.len() + token.len(),
             Self::Refused(text) | Self::Ended(text) => text.len(),
             Self::Picture(picture) => {
-                picture.data.len() + picture.color.len() + picture.coarse.len()
+                let strips = picture.strips.iter();
+                // Each has numbers and pointers too, and fills its last words up.
+                let strips = strips.map(|strip| strip.pixels.len() + strip.blocks.len() + 48);
+                let video = picture.data.len() + picture.color.len();
+                video + picture.coarse.len() + picture.exact.len() + strips.sum::<usize>()
             }
             Self::Cursor(cursor) => cursor.pixels.len(),
             Self::PasswordAnswer(answer) => answer.len(),
@@ -409,7 +438,7 @@ impl ToClient<'_> {
                 }
             }
             Self::Refused(reason) => message.set_refused(reason),
-            Self::Picture(picture) => {
+            Self::Picture(ref picture) => {
                 let mut to = message.init_picture();
                 to.set_number(picture.number);
                 to.set_whole(picture.whole);
@@ -418,6 +447,14 @@ impl ToClient<'_> {
                 to.set_data(picture.data);
                 to.set_color(picture.color);
                 to.set_coarse(picture.coarse);
+                to.set_exact(picture.exact);
+                let mut strips = to.init_strips(picture.strips.len() as u32);
+                for (index, strip) in (0..).zip(&picture.strips) {
+                    let mut to = strips.reborrow().get(index);
+                    to.set_row(strip.row);
+                    to.set_blocks(&strip.blocks);
+                    to.set_pixels(&strip.pixels);
+                }
             }
             Self::Cursor(cursor) => {
                 let mut to = message.init_cursor();
@@ -506,6 +543,15 @@ mod tests {
                 data: &data,
                 color: &data[..90_000],
                 coarse: &[7, 9],
+                strips: vec![
+                    Strip {
+                        row: 3,
+                        blocks: [0, 120].as_slice().into(),
+                        pixels: data[..2_001].into(),
+                    };
+                    200
+                ],
+                exact: &[1, 2, 3],
             }),
             ToClient::Cursor(Cursor {
                 width: 2,

@@ -1,5 +1,6 @@
 //! A connection to a desktop: decodes what arrives, and sends what the person does.
 
+use crate::exact::{Exact, Row};
 use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::Fingerprint;
 use fae_protocol::password::Login;
@@ -48,6 +49,9 @@ pub struct Frame {
     /// Every pixel has its own color. Otherwise four share one, and U and V are half as wide
     /// and half as high.
     pub full_color: bool,
+    /// Original pixels for rows of blocks, which cover the others. One that hasn't changed is
+    /// the same as in the last frame.
+    pub exact: Vec<Option<Row>>,
 }
 
 /// The mouse cursor, as RGBA rows. Color is not multiplied by alpha. Empty when hidden.
@@ -312,7 +316,7 @@ impl Session {
                     match decoders.decode(&picture) {
                         Ok(Some(frame)) => on_event(Event::Frame(frame)),
                         Ok(None) => {}
-                        Err(_) => self.remote.send(ToServer::StartOver),
+                        Err(()) => self.remote.send(ToServer::StartOver),
                     }
                     // Only now, so that the server doesn't send more than this can decode.
                     self.remote.send(ToServer::Received {
@@ -388,6 +392,7 @@ struct Decoders {
     coarse: Vec<u8>,
     /// U and V as a frame has them, if they are still right.
     colors: Option<[Arc<Vec<u8>>; 2]>,
+    exact: Exact,
 }
 
 struct Decoded {
@@ -414,10 +419,12 @@ impl Decoders {
             details: None,
             coarse: Vec::new(),
             colors: None,
+            exact: Exact::default(),
         })
     }
 
-    fn decode(&mut self, picture: &Picture) -> Result<Option<Frame>, openh264::Error> {
+    /// Fails if something is damaged or missing.
+    fn decode(&mut self, picture: &Picture) -> Result<Option<Frame>, ()> {
         if picture.whole {
             self.average = None;
             self.details = None;
@@ -432,7 +439,10 @@ impl Decoders {
             (data, color.unwrap_or(Ok(None)))
         });
         // Even if one failed, the other one has to go on from here.
-        let (data, color) = (data?, color?);
+        let exact = self.exact.update(picture).ok_or(())?;
+        let (Ok(data), Ok(color)) = (data, color) else {
+            return Err(());
+        };
         if let Some(data) = data {
             let old = self.average.as_ref();
             if old.is_none_or(|old| old.planes[1..] != data.planes[1..]) {
@@ -451,7 +461,10 @@ impl Decoders {
         Ok(self.average.as_ref().map(|average| {
             let details = self.details.as_ref();
             let details = details.filter(|details| details.size == average.size);
-            join(average, details, &self.coarse, &mut self.colors)
+            Frame {
+                exact,
+                ..join(average, details, &self.coarse, &mut self.colors)
+            }
         }))
     }
 }
@@ -499,6 +512,7 @@ fn join(
         planes: [y, blue, red].map(Arc::clone),
         strides: strides.map(|stride| stride as u32),
         full_color: details.is_some(),
+        exact: Vec::new(),
     }
 }
 

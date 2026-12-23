@@ -1,5 +1,6 @@
 //! Desktop client for the Fae virtual desktop system.
 
+mod exact;
 mod keychain;
 mod keys;
 mod layout;

@@ -23,22 +23,22 @@ pub enum Channel {
     Red,
 }
 
-/// Splits the full U or V plane of a picture, where colors go from 16 to 240. `average` and the U and V of `details` have a
-/// quarter of its pixels. There are no gaps between rows. Both sides must be even.
+/// Splits some rows of the full U or V plane of a picture, where colors go from 16 to 240.
+/// `details` are their `across`, `down` and `diagonal`. The first two have the same rows for U
+/// and V, next to each other, and this changes only one half. The third one and `average` have
+/// a quarter of the pixels. There are no gaps between rows. Both sides must be even.
 pub fn split(
     channel: Channel,
     full: &[u8],
     width: usize,
     average: &mut [u8],
-    details: &mut [Vec<u8>; 3],
+    [across, down, diagonal]: [&mut [u8]; 3],
 ) {
     let half = width / 2;
-    let [places, blue, red] = details;
-    let (from, diagonal) = match channel {
-        Channel::Blue => (0, blue),
-        Channel::Red => (half, red),
+    let from = match channel {
+        Channel::Blue => 0,
+        Channel::Red => half,
     };
-    let (across, down) = places.split_at_mut(full.len() / 2);
     let averages = average.chunks_exact_mut(half);
     let details = across
         .chunks_exact_mut(width)
@@ -99,14 +99,15 @@ pub fn merge(
     full
 }
 
-/// Counts blocks in the order that they have in the picture.
-pub fn count(is_coarse: impl IntoIterator<Item = bool>) -> Vec<u8> {
+/// Counts blocks in the order that they have in the picture: first how many are not chosen,
+/// then how many are, and so on.
+pub fn count(chosen: impl IntoIterator<Item = bool>) -> Vec<u8> {
     let mut counts = vec![0];
     let mut counting = false;
-    for is_coarse in is_coarse {
-        if is_coarse != counting {
+    for chosen in chosen {
+        if chosen != counting {
             counts.push(0);
-            counting = is_coarse;
+            counting = chosen;
         } else if counts.last() == Some(&u8::MAX) {
             counts.extend([0, 0]);
         }
@@ -118,27 +119,30 @@ pub fn count(is_coarse: impl IntoIterator<Item = bool>) -> Vec<u8> {
     counts
 }
 
+/// The opposite of `count`, for this many blocks.
+pub fn chosen(counts: &[u8], blocks: usize) -> impl Iterator<Item = bool> {
+    let counted = counts.iter().enumerate();
+    let chosen = counted.flat_map(|(i, &count)| std::iter::repeat_n(i % 2 == 1, count.into()));
+    chosen.chain(std::iter::repeat(false)).take(blocks)
+}
+
 /// Replaces the color of the blocks that are `coarse` with one for every four pixels.
 pub fn soften(full: &mut [u8], average: Plane, coarse: &[u8], (width, height): (usize, usize)) {
-    let blocks_across = width.div_ceil(16);
-    let blocks = blocks_across * height.div_ceil(16);
-    let mut block = 0;
-    for counts in coarse.chunks(2) {
-        let start = block + usize::from(counts[0]);
-        let end = start + counts.get(1).map_or(0, |&count| count.into());
-        // A damaged message can count more than there are.
-        for block in start..end.min(blocks) {
-            let (left, top) = (block % blocks_across * 16, block / blocks_across * 16);
-            let columns = left..(left + 16).min(width);
-            for y in top..(top + 16).min(height) {
-                let colors = average.row(y / 2, left / 2, columns.len() / 2);
-                let row = &mut full[y * width..][columns.clone()];
-                for (pair, color) in row.as_chunks_mut::<2>().0.iter_mut().zip(colors) {
-                    *pair = [*color; 2];
-                }
+    let across = width.div_ceil(16);
+    let blocks = across * height.div_ceil(16);
+    for (block, is_coarse) in chosen(coarse, blocks).enumerate() {
+        if !is_coarse {
+            continue;
+        }
+        let (left, top) = (block % across * 16, block / across * 16);
+        let columns = left..(left + 16).min(width);
+        for y in top..(top + 16).min(height) {
+            let colors = average.row(y / 2, left / 2, columns.len() / 2);
+            let row = &mut full[y * width..][columns.clone()];
+            for (pair, color) in row.as_chunks_mut::<2>().0.iter_mut().zip(colors) {
+                *pair = [*color; 2];
             }
         }
-        block = end;
     }
 }
 
@@ -162,6 +166,18 @@ fn merge_row(
 mod tests {
     use super::*;
 
+    fn split_all(
+        channel: Channel,
+        full: &[u8],
+        width: usize,
+        average: &mut [u8],
+        [places, blue, red]: &mut [Vec<u8>; 3],
+    ) {
+        let (across, down) = places.split_at_mut(full.len() / 2);
+        let diagonal = if channel == Channel::Blue { blue } else { red };
+        split(channel, full, width, average, [across, down, diagonal]);
+    }
+
     #[test]
     fn colors_come_back() {
         // Hard edges, which are the largest differences there can be, and everything between.
@@ -184,7 +200,7 @@ mod tests {
         let mut details = [vec![0; pixels], vec![0; pixels / 4], vec![0; pixels / 4]];
         let averages = full.each_ref().map(|(channel, full)| {
             let mut average = vec![0; pixels / 4];
-            split(*channel, full, SIZE.0, &mut average, &mut details);
+            split_all(*channel, full, SIZE.0, &mut average, &mut details);
             average
         });
         let half = SIZE.0 / 2;
@@ -227,7 +243,7 @@ mod tests {
         let mut details = [vec![0; 64], vec![0; 16], vec![0; 16]];
         for channel in [Channel::Blue, Channel::Red] {
             let mut average = [0; 16];
-            split(channel, &[128; 64], 8, &mut average, &mut details);
+            split_all(channel, &[128; 64], 8, &mut average, &mut details);
             assert_eq!(average, [128; 16]);
         }
         assert!(details.iter().flatten().all(|&detail| detail == 128));

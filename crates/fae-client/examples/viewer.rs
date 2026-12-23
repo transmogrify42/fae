@@ -174,7 +174,13 @@ fn save(frame: &Frame, file: &str) {
     let mut pixels = Vec::new();
     let shared = if frame.full_color { 0 } else { 1 };
     for y in 0..frame.height {
+        let row = frame.exact[y as usize / 16].as_deref();
         for x in 0..frame.width {
+            let at = ((y % 16 * frame.width + x) * 4) as usize;
+            if let Some(&[red, green, blue, 255]) = row.map(|row| &row[at..at + 4]) {
+                pixels.extend([red, green, blue]);
+                continue;
+            }
             let [luma, blue, red] =
                 [(0, 0), (1, shared), (2, shared)].map(|(plane, shift): (usize, u32)| {
                     let at = (y >> shift) * frame.strides[plane] + (x >> shift);
