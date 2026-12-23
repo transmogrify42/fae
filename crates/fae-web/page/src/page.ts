@@ -78,6 +78,8 @@ const overlay = new Overlay();
 const hanging = document.querySelector<HTMLElement>("#island")!;
 const faces = island.find<HTMLButtonElement>("#faces");
 let isListOpen = false;
+/** The part of the window above the desktop that it doesn't get. */
+let strip = 0;
 
 /** Gives it the shape that fits now. */
 function shape(change = (): void => {}): void {
@@ -91,9 +93,14 @@ function shape(change = (): void => {}): void {
     } else if (people.hasQuestion) {
       island.setShape("question");
     } else {
-      island.setShape(pen.isUp ? "pen" : "faces");
+      island.setShape(pen.isUp ? "pen" : island.isAway() ? "line" : "faces");
     }
   });
+  if (strip !== island.strip()) {
+    strip = island.strip();
+    place();
+    fitDesktop();
+  }
 }
 
 function openList(isOpen: boolean): void {
@@ -105,6 +112,13 @@ function openList(isOpen: boolean): void {
   }
 }
 
+island.setUp((hasChosen) => {
+  // Someone who hides it wants to see that.
+  if (hasChosen && island.isHidden()) {
+    openList(false);
+  }
+  shape();
+});
 faces.addEventListener("click", () => openList(!isListOpen));
 hanging.addEventListener("keydown", ({ key }) => {
   if (key === "Escape") {
@@ -166,21 +180,22 @@ function place(): void {
   if (width === 0 || height === 0) {
     return;
   }
-  let scale = Math.min(innerWidth / width, innerHeight / height);
+  const room = innerHeight - strip;
+  let scale = Math.min(innerWidth / width, room / height);
   // Desktops have even sizes. Pixels stay sharp if one row or column of the window is empty.
-  if (scale > 1 && innerWidth - width < 2 && innerHeight - height < 2) {
+  if (scale > 1 && innerWidth - width < 2 && room - height < 2) {
     scale = 1;
   }
   canvas.style.width = `${width * scale}px`;
   canvas.style.height = `${height * scale}px`;
   canvas.style.left = `${Math.floor((innerWidth - width * scale) / 2)}px`;
-  canvas.style.top = `${Math.floor((innerHeight - height * scale) / 2)}px`;
+  canvas.style.top = `${strip + Math.floor((room - height * scale) / 2)}px`;
   overlay.place(canvas, desktop);
 }
 
 function fitDesktop(): void {
   if (innerWidth > 0 && innerHeight > 0) {
-    tell({ does: "resize", width: innerWidth, height: innerHeight });
+    tell({ does: "resize", width: innerWidth, height: innerHeight - strip });
   }
 }
 
@@ -274,6 +289,10 @@ function hear({ data }: MessageEvent<ToPage>): void {
 
 function showPeople(all: Person[]): void {
   let news: string | undefined;
+  const known = people.numbers;
+  if (all.some(({ number, isYou }) => !isYou && !known.has(number))) {
+    island.showNews(shape);
+  }
   shape(() => {
     news = people.show(all);
     overlay.setPeople(all);

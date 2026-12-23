@@ -3,9 +3,114 @@
 
 const CALM = matchMedia("(prefers-reduced-motion: reduce)");
 
+const over = document.querySelector<HTMLElement>("#over")!;
 const island = document.querySelector<HTMLElement>("#island")!;
+const faces = find("#faces");
 
-export type Shape = "faces" | "question" | "list" | "pen";
+/** The line is what is left of it when someone hides it. Nobody is watched without a sign. */
+export type Shape = "faces" | "question" | "list" | "pen" | "line";
+
+/** Where the browser keeps what this person has chosen. */
+const PLACE = "people";
+const SIDE = "people-side";
+
+/** How far a finger or the mouse can slip in a click. */
+const SLIP = 4;
+
+/** How far an arrow key moves it, as a share of the way. */
+const STEP = 0.05;
+
+/** How long it shows itself when someone joins. */
+const NEWS = 4000;
+
+let isNear = false;
+let news: number | undefined;
+
+/** Lets people choose where it is, and tells when it may need another shape. */
+export function setUp(onChange: (hasChosen: boolean) => void): void {
+  const places = [...island.querySelectorAll<HTMLInputElement>("[name=place]")];
+  const kept = places.find(({ value }) => value === localStorage.getItem(PLACE)) ?? places[0]!;
+  kept.checked = true;
+  over.dataset.place = kept.value;
+  for (const place of places) {
+    place.addEventListener("change", () => {
+      localStorage.setItem(PLACE, place.value);
+      over.dataset.place = place.value;
+      onChange(true);
+    });
+  }
+  for (const [name, near] of [["pointerenter", true], ["pointerleave", false]] as const) {
+    island.addEventListener(name, () => {
+      isNear = near;
+      onChange(false);
+    });
+  }
+  faces.addEventListener("focus", () => onChange(false));
+  faces.addEventListener("blur", () => onChange(false));
+  move(Number(localStorage.getItem(SIDE) ?? 0.5));
+  followDrags();
+}
+
+/** From zero at the left to one at the right. */
+function move(side: number): void {
+  const inside = Math.min(1, Math.max(0, side || 0));
+  island.style.setProperty("--side", String(inside));
+  localStorage.setItem(SIDE, String(inside));
+}
+
+function followDrags(): void {
+  const side = (): number => Number(island.style.getPropertyValue("--side"));
+  let from: { x: number; side: number } | undefined;
+  let hasMoved = false;
+  faces.addEventListener("pointerdown", (event) => {
+    hasMoved = false;
+    from = event.button === 0 ? { x: event.clientX, side: side() } : undefined;
+    // A fast mouse is somewhere else before the first move.
+    faces.setPointerCapture(event.pointerId);
+  });
+  faces.addEventListener("pointermove", ({ clientX }) => {
+    if (from && (hasMoved || Math.abs(clientX - from.x) > SLIP)) {
+      hasMoved = true;
+      move(from.side + (clientX - from.x) / (over.clientWidth - island.offsetWidth));
+    }
+  });
+  for (const name of ["pointerup", "pointercancel"]) {
+    faces.addEventListener(name, () => (from = undefined));
+  }
+  // The end of a drag is no click.
+  faces.addEventListener("click", (event) => hasMoved && event.stopImmediatePropagation());
+  faces.addEventListener("keydown", ({ key }) => {
+    hasMoved = false;
+    if (key === "ArrowLeft" || key === "ArrowRight") {
+      move(side() + (key === "ArrowLeft" ? -STEP : STEP));
+    }
+  });
+}
+
+export function isHidden(): boolean {
+  return over.dataset.place === "hide";
+}
+
+/** Whether only the line should show. */
+export function isAway(): boolean {
+  const isWanted = isNear || news !== undefined || faces.matches(":focus-visible");
+  return isHidden() && !isWanted;
+}
+
+/** Shows it for a moment even if it is hidden. */
+export function showNews(onChange: () => void): void {
+  clearTimeout(news);
+  news = setTimeout(() => {
+    news = undefined;
+    onChange();
+  }, NEWS);
+}
+
+/** How much of the window it takes away from the desktop. */
+export function strip(): number {
+  const isDocked = over.dataset.place === "dock" && !island.hidden;
+  return isDocked ? 3 * parseFloat(getComputedStyle(document.documentElement).fontSize) : 0;
+}
 
 /** Changes what is in it, and lets it grow or shrink into that. */
 export function reshape(change: () => void): void {
@@ -31,8 +136,9 @@ export function setShape(shape: Shape): void {
   island.dataset.shape = shape;
 }
 
+/** Whether something is a part of it, or of the strip that it is in. */
 export function has(target: EventTarget | null): boolean {
-  return target instanceof Node && island.contains(target);
+  return target instanceof Node && over.contains(target);
 }
 
 export function find<Kind extends HTMLElement>(what: string): Kind {

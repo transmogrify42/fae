@@ -63,6 +63,10 @@ export class People {
     return this.#people.length > 1;
   }
 
+  get numbers(): Set<bigint> {
+    return new Set(this.#people.map(({ number }) => number));
+  }
+
   get hasQuestion(): boolean {
     return whoAsks(this.#people).length > 0;
   }

@@ -130,7 +130,7 @@ textarea:placeholder-shown {
   inset: 0.5rem 0.5rem auto;
   display: grid;
   gap: 0.5rem;
-  justify-items: center;
+  justify-items: start;
   font-size: 0.9375rem;
   line-height: 1.25rem;
   color: var(--text);
@@ -152,8 +152,72 @@ textarea:placeholder-shown {
 }
 
 #island {
+  /* The same share of it and of the row is on the left, so that it always stays inside. */
+  position: relative;
+  left: calc(var(--side, 0.5) * 100%);
+  translate: calc(var(--side, 0.5) * -100%);
   overflow: hidden;
   pointer-events: auto;
+}
+
+/* In a strip above the desktop. The strip takes the clicks, so that a miss does nothing. */
+#over[data-place="dock"] {
+  top: 0;
+  grid-template-rows: minmax(3rem, auto);
+  align-items: center;
+
+  &:has(#island:not([hidden]))::before {
+    content: "";
+    position: absolute;
+    inset: 0 -0.5rem auto;
+    height: 3rem;
+    background: light-dark(#e6e6ea, #2c2c31);
+    pointer-events: auto;
+  }
+
+  #island[data-shape="list"] {
+    margin-top: 0.375rem;
+  }
+
+  #island[data-shape="faces"] {
+    box-shadow: 0 0 0 1px light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.14));
+  }
+}
+
+/* It comes out of the edge, so there is no gap where the mouse would lose it. */
+#over[data-place="hide"] {
+  top: 0;
+
+  #island {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+}
+
+#island[data-shape="line"] {
+  background: none;
+  box-shadow: none;
+
+  #faces {
+    display: block;
+    width: 2.25rem;
+    height: 0.75rem;
+    padding: 0;
+  }
+
+  #faces i {
+    display: none;
+  }
+
+  #faces::before {
+    content: "";
+    display: block;
+    height: 0.25rem;
+    background: #1d1d1f;
+    border-radius: 0 0 0.25rem 0.25rem;
+    /* Dark on bright desktops, with a bright edge on dark ones. */
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.85);
+  }
 }
 
 /* Only one of them at a time. */
@@ -226,6 +290,7 @@ textarea:placeholder-shown {
   border: 0;
   border-radius: 1.125rem;
   cursor: pointer;
+  touch-action: none;
 }
 
 /* Each lies on the one before, and is cut out of it. */
@@ -443,8 +508,47 @@ textarea:placeholder-shown {
   flex: 1;
 }
 
+#list fieldset {
+  display: flex;
+  margin: 0 1.125rem 1.125rem;
+  padding: 0.1875rem;
+  background: var(--fill);
+  border: 0;
+  border-radius: 1.125rem;
+}
+
+#list label {
+  flex: 1;
+  height: 1.875rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.875rem;
+  text-align: center;
+  color: var(--dim);
+  border-radius: 1rem;
+  cursor: pointer;
+
+  &:has(:checked) {
+    color: var(--text);
+    background: light-dark(#fff, #55555c);
+    box-shadow: 0 0.0625rem 0.25rem rgb(0 0 0 / 0.18);
+  }
+
+  &:has(:focus-visible) {
+    outline: 2px solid var(--focus);
+  }
+
+  input {
+    position: absolute;
+    margin: 0;
+    appearance: none;
+    outline: 0;
+  }
+}
+
 /* What someone should know, for a moment. */
 #over aside {
+  justify-self: center;
   width: max-content;
   max-width: min(100%, 30rem);
   padding: 0.5rem 1rem;
@@ -632,7 +736,7 @@ form {
 }
 
 /* Each field has its name inside. Fields that belong together are one piece. */
-label {
+form label {
   display: grid;
   gap: 0.125rem;
   padding: 0.75rem 1rem 0.625rem;
@@ -647,18 +751,18 @@ label {
   box-shadow: inset 0 0 0 1px var(--edge);
 }
 
-label:has(+ label) {
+form label:has(+ label) {
   border-end-start-radius: 0;
   border-end-end-radius: 0;
 }
 
-label + label {
+form label + label {
   margin-top: calc(-0.875rem - 1px);
   border-start-start-radius: 0;
   border-start-end-radius: 0;
 }
 
-label:focus-within {
+form label:focus-within {
   z-index: 1;
   outline: 2px solid var(--focus);
 }
@@ -779,7 +883,7 @@ article a {
 }
 
 /* A theme is a dot in its own two colors. */
-fieldset {
+main fieldset {
   display: flex;
   gap: 0.75rem;
   margin: 0;
