@@ -632,7 +632,9 @@ All phases are in the first release. Each ends only when its tests pass.
   tries QUIC first and HTTPS a second later. Scrolling text over a simulated 80 ms link
   with 1% loss reaches 59 fps, and 43 fps at 200 ms, 3% loss and 5 Mbit/s. Real TCP slows
   down more after losses than this simulation. Proxies that need CONNECT don't work yet.
-- Build next: keep the token for coming back in the system's keychain; a password. `fae host:32` gets a
+- Done: the token for coming back is kept in the system's keychain, so the same link works
+  again on that computer after the window was closed. Tested with GNOME's keychain only.
+- Build next: a password. `fae host:32` gets a
   link over SSH and then uses QUIC, if the network allows it.
 - Done: the desktop takes the size of the client's window, in the units that the client's
   own apps use. On a high-density screen that makes the picture a little soft. Sharp text

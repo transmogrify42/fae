@@ -16,12 +16,12 @@ use winit::window::{CustomCursor, Window, WindowId};
 
 /// Shows the desktop that `route` leads to, until the person closes the window or the
 /// session ends. Must be called on the program's main thread.
-pub fn show(route: impl Route + Send + 'static, secret: Vec<u8>) -> Result<(), String> {
+pub fn show(route: impl Route + Send + 'static) -> Result<(), String> {
     let events = EventLoop::with_user_event()
         .build()
         .map_err(|reason| format!("Can't open a window: {reason}"))?;
     let proxy = events.create_proxy();
-    let session = session::start(route, secret, move |event| {
+    let session = session::start(route, move |event| {
         // This only fails after the window has closed.
         let _ = proxy.send_event(event);
     })

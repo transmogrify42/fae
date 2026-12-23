@@ -3,6 +3,7 @@
 use fae_protocol::{Cursor, Picture, ToClient, ToServer, VERSION, receive, send};
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
+use std::collections::VecDeque;
 use std::io;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -67,6 +68,15 @@ pub trait Route {
     /// Makes a new connection.
     fn open(&mut self) -> impl Future<Output = Result<(Self::From, Self::To), String>>;
 
+    /// What may prove that this person can connect. The server accepts any one of them. An
+    /// empty one is for routes that already prove it.
+    fn secrets(&self) -> Vec<Vec<u8>> {
+        vec![Vec::new()]
+    }
+
+    /// Keeps the secret for coming back, for the next session.
+    fn keep(&self, _token: &[u8]) {}
+
     /// Ends the last connection, and makes sure that the other side knows.
     fn close(&mut self) -> impl Future<Output = ()> {
         async {}
@@ -90,13 +100,11 @@ impl Running {
 }
 
 /// Starts a session on its own threads. `on_event` is called for everything that happens.
-/// `secret` is empty if the route already proves who the person is.
 ///
 /// If the server gave out a token, the session comes back by itself after the connection
 /// is lost, and tries that until it works.
 pub fn start(
     mut route: impl Route + Send + 'static,
-    secret: Vec<u8>,
     mut on_event: impl FnMut(Event) + Send + 'static,
 ) -> io::Result<Running> {
     let (messages, to_send) = unbounded_channel();
@@ -104,7 +112,7 @@ pub fn start(
     let mut session = Session {
         remote: remote.clone(),
         to_send: Arc::new(Mutex::new(to_send)),
-        secret,
+        secrets: route.secrets().into(),
         can_come_back: false,
     };
     // The session decodes on its own thread. Sending happens on another, so that input
@@ -139,7 +147,8 @@ pub fn start(
 struct Session {
     remote: Remote,
     to_send: Arc<Mutex<UnboundedReceiver<Vec<u8>>>>,
-    secret: Vec<u8>,
+    /// The first one is in use.
+    secrets: VecDeque<Vec<u8>>,
     can_come_back: bool,
 }
 
@@ -147,6 +156,8 @@ struct Session {
 enum End {
     /// The server ended it.
     Final(String),
+    /// The server didn't accept the secret.
+    Refused(String),
     /// The connection failed. Another one may work.
     Lost(String),
 }
@@ -159,7 +170,7 @@ impl Session {
     async fn run(&mut self, route: &mut impl Route, on_event: &mut impl FnMut(Event)) -> String {
         loop {
             let end = match route.open().await {
-                Ok((from, to)) => self.use_connection(from, to, on_event).await,
+                Ok((from, to)) => self.use_connection(route, from, to, on_event).await,
                 Err(reason) => End::Lost(reason),
             };
             match end {
@@ -167,20 +178,24 @@ impl Session {
                     on_event(Event::Lost);
                     tokio::time::sleep(PAUSE).await;
                 }
-                End::Final(reason) | End::Lost(reason) => return reason,
+                End::Refused(_) if self.secrets.len() > 1 => {
+                    self.secrets.pop_front();
+                }
+                End::Final(reason) | End::Refused(reason) | End::Lost(reason) => return reason,
             }
         }
     }
 
     async fn use_connection(
         &mut self,
+        route: &impl Route,
         from: impl AsyncRead + Unpin,
         mut to: impl AsyncWrite + Unpin + Send + 'static,
         on_event: &mut impl FnMut(Event),
     ) -> End {
         let hello = ToServer::Hello {
             version: VERSION,
-            secret: &self.secret,
+            secret: self.secrets.front().map_or(&[], Vec::as_slice),
         };
         if let Err(reason) = send(&mut to, &hello.to_bytes()).await {
             return End::Lost(format!("The connection was lost: {reason}"));
@@ -197,7 +212,7 @@ impl Session {
                 }
             }
         });
-        let end = self.receive_all(from, on_event).await;
+        let end = self.receive_all(route, from, on_event).await;
         sending.abort();
         let _ = sending.await;
         end
@@ -205,6 +220,7 @@ impl Session {
 
     async fn receive_all(
         &mut self,
+        route: &impl Route,
         mut from: impl AsyncRead + Unpin,
         on_event: &mut impl FnMut(Event),
     ) -> End {
@@ -227,7 +243,8 @@ impl Session {
                     ..
                 })) => {
                     if !token.is_empty() {
-                        self.secret = token.to_vec();
+                        route.keep(token);
+                        self.secrets = [token.to_vec()].into();
                         self.can_come_back = true;
                     }
                     on_event(Event::Connected {
@@ -250,9 +267,8 @@ impl Session {
                 Ok(Some(ToClient::Cursor(cursor))) => {
                     on_event(Event::Cursor(read_cursor(&cursor)));
                 }
-                Ok(Some(ToClient::Refused(reason) | ToClient::Ended(reason))) => {
-                    return End::Final(reason.to_owned());
-                }
+                Ok(Some(ToClient::Refused(reason))) => return End::Refused(reason.to_owned()),
+                Ok(Some(ToClient::Ended(reason))) => return End::Final(reason.to_owned()),
                 // A newer server may send things that this version doesn't know.
                 Ok(None) => {}
                 Err(reason) => {

@@ -60,11 +60,10 @@ fn main() {
         let _ = send.send((Instant::now(), event));
     };
     let session = if let Ok(link) = place.parse::<Link>() {
-        let secret = link.secret.to_vec();
-        session::start(Network::new(link), secret, on_event)
+        session::start(Network::new(link), on_event)
     } else {
         let socket = UnixStream::connect(place).expect("the desktop is running");
-        session::start(Local(Some(socket)), Vec::new(), on_event)
+        session::start(Local(Some(socket)), on_event)
     }
     .unwrap();
     let remote = session.remote.clone();

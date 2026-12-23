@@ -1,16 +1,17 @@
 //! Reaches a desktop over the network with QUIC, or with HTTPS where UDP is blocked.
 
+use crate::keychain;
 use crate::session::Route;
 use aws_lc_rs::digest::{SHA256, digest};
 use fae_protocol::ALPN;
 use fae_protocol::link::{Fingerprint, Link};
 use fae_protocol::web::{HTTP, WebSocket};
 use quinn::crypto::rustls::QuicClientConfig;
-use quinn::{ClientConfig, Endpoint};
+use quinn::{ClientConfig, ConnectionError, Endpoint, TransportErrorCode};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{CertificateError, DigitallySignedStruct, SignatureScheme};
+use rustls::{AlertDescription, CertificateError, DigitallySignedStruct, SignatureScheme};
 use std::error::Error;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::pin::pin;
@@ -37,6 +38,8 @@ const FAREWELL: Duration = Duration::from_millis(300);
 /// The way to the desktop that a link leads to.
 pub struct Network {
     link: Link,
+    /// From an earlier session.
+    token: Option<Vec<u8>>,
     /// None if the last connection uses HTTPS.
     endpoint: Option<Endpoint>,
 }
@@ -44,6 +47,7 @@ pub struct Network {
 impl Network {
     pub fn new(link: Link) -> Self {
         Self {
+            token: keychain::recall(&link),
             link,
             endpoint: None,
         }
@@ -58,6 +62,18 @@ impl Route for Network {
         let (endpoint, from, to) = connect(&self.link).await?;
         self.endpoint = endpoint;
         Ok((from, to))
+    }
+
+    /// The token goes first, so that a new link stays unused if it isn't needed.
+    fn secrets(&self) -> Vec<Vec<u8>> {
+        let link = self.link.secret.to_vec();
+        self.token.iter().cloned().chain([link]).collect()
+    }
+
+    fn keep(&self, token: &[u8]) {
+        if self.token.as_deref() != Some(token) {
+            keychain::keep(&self.link, token);
+        }
     }
 
     async fn close(&mut self) {
@@ -127,10 +143,20 @@ async fn with_quic(address: SocketAddr, link: &Link) -> Result<Connected, String
     let connecting = endpoint
         .connect_with(config, address, "fae")
         .map_err(|reason| reason.to_string())?;
-    let connection = connecting.await.map_err(|reason| reason.to_string())?;
+    let connection = connecting.await.map_err(|reason| explain(&reason))?;
     let streams = connection.open_bi().await;
     let (to, from) = streams.map_err(|reason| reason.to_string())?;
     Ok((Some(endpoint), Box::new(from), Box::new(to)))
+}
+
+fn explain(problem: &ConnectionError) -> String {
+    let wrong_desktop = TransportErrorCode::crypto(AlertDescription::AccessDenied.into());
+    match problem {
+        ConnectionError::TransportError(error) if error.code == wrong_desktop => {
+            "the desktop there is not the one from the link, which has probably ended".into()
+        }
+        other => other.to_string(),
+    }
 }
 
 async fn with_https(address: SocketAddr, link: &Link) -> Result<Connected, String> {
