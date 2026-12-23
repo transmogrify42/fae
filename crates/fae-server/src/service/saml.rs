@@ -164,18 +164,11 @@ impl Settings {
         Ok((page, started))
     }
 
-    /// Whether someone can come back here. No provider checks this address, and whoever gets the
-    /// browser there gets the code.
-    pub fn is_safe(&self, return_to: &str) -> bool {
-        let Ok(place) = Url::parse(return_to) else {
-            return false;
-        };
-        let is_page = Url::parse(&self.address).is_ok_and(|address| address == place);
-        // Fae's own client waits there, on the person's computer.
-        let is_client = place.scheme() == "http"
-            && place.host_str() == Some("localhost")
-            && place.as_str() == format!("http://localhost:{}/", place.port().unwrap_or(80));
-        is_page || is_client
+    /// Whether this is the service's page. No provider checks where people go from here, and
+    /// whoever gets the browser there gets the code.
+    pub fn is_page(&self, return_to: &str) -> bool {
+        let address = Url::parse(&self.address).ok();
+        address.is_some_and(|address| address.as_str() == return_to)
     }
 
     /// Finds out who has come back. The outer error is for the administrator, and the inner one
@@ -592,23 +585,18 @@ mod tests {
     }
 
     #[test]
-    fn people_only_come_back_to_the_service_or_their_own_computer() {
+    fn people_only_come_back_to_the_service() {
         let issuer = Issuer::new();
         let settings = settings(&issuer, "back");
-        for safe in ["https://server.example.com/", "http://localhost:4321/"] {
-            assert!(settings.is_safe(safe), "{safe}");
-        }
+        assert!(settings.is_page("https://server.example.com/"));
         for wrong in [
             "",
             "https://server.example.com/other",
             "https://server.example.com:8443/",
             "https://server.example.com.evil.example/",
-            "http://localhost.evil.example/",
-            "http://a@localhost:4321/",
-            "http://localhost:4321/?a=b",
-            "https://localhost:4321/",
+            "http://localhost:4321/",
         ] {
-            assert!(!settings.is_safe(wrong), "{wrong}");
+            assert!(!settings.is_page(wrong), "{wrong}");
         }
         let (page, _) = settings
             .start("https://server.example.com/", "state", "00")

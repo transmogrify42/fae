@@ -222,10 +222,8 @@ when { context.desktopsOnComputer >= 10 };
 ### Single sign-on
 
 People can sign in on the page of an OpenID Connect provider, such as Keycloak, Okta, Entra ID or
-Google. Register Fae there as a client with these redirect addresses:
-
-- `https://server/` for browsers. It has to be the address that people use.
-- `http://localhost/`, with any port, for Fae's own client.
+Google. Register Fae there as a client with the redirect address `https://server/`. It has to be the
+address that people use, also with Fae's own client.
 
 Then write `/etc/fae/openid.toml`. Changes count right away:
 
@@ -244,7 +242,11 @@ domain = "example.com"                      # zoe@example.com is zoe here
 ```
 
 People need an account on the computer, and get the one with their name. Choose a claim that
-people can't change themselves at the provider.
+people can't change themselves at the provider. Accounts of programs, with a number below 1000, are
+never used this way.
+
+Fae's own client opens the browser, which asks whether both show the same number. If you haven't
+just started the client yourself, don't continue.
 
 Without accounts for everyone, these rules say who uses which. The first one that fits counts,
 and nobody else gets in:
@@ -383,8 +385,19 @@ fae connect --device-certificate laptop.pem fae://server
 
 ### Removing people
 
-Someone who is removed at the provider, or whose certificate is revoked, can come back for up to 24 hours after they signed in.
-Expire their account with `usermod --expiredate 1 zoe` to stop that now.
+Someone who is removed at the provider, or whose certificate is revoked, can come back for up to 24
+hours after they signed in. This stops it now:
+
+```sh
+sudo fae service sign-out zoe       # their name at the provider, or their account
+```
+
+Someone who signed in with a password has to sign in again after 24 hours without using it, after 7
+days in any case, and as soon as the password changes or is locked. For accounts from a directory
+such as Active Directory, Fae can't see that, so use `sign-out` too.
+
+Neither ends their desktops, or closes connections that are open. `loginctl terminate-user zoe` ends
+everything that runs in the account.
 
 ## Checking a GPU
 

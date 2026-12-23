@@ -96,8 +96,8 @@ impl Settings {
     }
 
     /// Returns the address of the provider's page for someone, and what has to be kept until
-    /// they come back, with the secret that finds it.
-    pub fn start(&self, return_to: &str) -> Result<(Url, CsrfToken, Started), String> {
+    /// they come back. `state` finds it.
+    pub fn start(&self, return_to: &str, state: &str) -> Result<(Url, Started), String> {
         let return_to = RedirectUrl::new(return_to.into()).map_err(|reason| reason.to_string())?;
         let client = CoreClient::from_provider_metadata(
             self.ask_about_provider()?,
@@ -106,10 +106,11 @@ impl Settings {
         )
         .set_redirect_uri(return_to.clone());
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-        let (page, state, nonce) = client
+        let state = CsrfToken::new(state.into());
+        let (page, _, nonce) = client
             .authorize_url(
                 CoreAuthenticationFlow::AuthorizationCode,
-                CsrfToken::new_random,
+                move || state,
                 Nonce::new_random,
             )
             .add_scopes(self.scopes.iter().cloned().map(Scope::new))
@@ -120,7 +121,7 @@ impl Settings {
             verifier,
             return_to,
         };
-        Ok((page, state, started))
+        Ok((page, started))
     }
 
     /// Finds out who has come back. The outer error is for the administrator, and the inner one

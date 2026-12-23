@@ -15,6 +15,12 @@ pub enum Command {
     Setup,
     /// Stop the service and remove it. Desktops keep running
     Remove,
+    /// Make someone sign in again everywhere, for example after removing them at your provider.
+    /// Desktops keep running
+    SignOut {
+        /// Their name at the provider, or their account's
+        name: String,
+    },
     /// Let people sign in over the network. This runs as an account of its own
     Run {
         #[arg(long, default_value = "443")]
@@ -41,6 +47,13 @@ impl Command {
         match self {
             Self::Setup => return service::setup(),
             Self::Remove => return service::remove(),
+            Self::SignOut { name } => {
+                return service::sign_out(&name).map(|count| match count {
+                    0 => format!("{name} isn't signed in\n"),
+                    1 => format!("Signed {name} out in 1 place\n"),
+                    _ => format!("Signed {name} out in {count} places\n"),
+                });
+            }
             Self::Run {
                 port,
                 certificate,

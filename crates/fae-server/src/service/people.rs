@@ -5,7 +5,7 @@ use rustix::process::{Gid, Uid};
 use rustix::thread::{set_thread_gid, set_thread_groups, set_thread_uid};
 use std::ffi::OsStr;
 use std::os::unix::process::CommandExt;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Where programs are if the account's own settings don't say it.
 const PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin";
@@ -22,7 +22,9 @@ pub fn command(person: &Person, program: impl AsRef<OsStr>) -> Command {
         .env("LOGNAME", &person.account.name)
         .env("SHELL", &person.shell)
         .env("PATH", PATH)
-        .current_dir("/");
+        .current_dir("/")
+        // What they say doesn't belong in the log of a program that runs as root.
+        .stderr(Stdio::null());
     let uid = Uid::from_raw(person.uid);
     let gid = Gid::from_raw(person.gid);
     let groups: Vec<_> = person

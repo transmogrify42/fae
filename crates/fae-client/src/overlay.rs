@@ -15,6 +15,9 @@ const COLORS: [u32; 8] = [
     0xc2185b, 0x1565c0, 0xb35900, 0x1b7f5c, 0x7b3fc4, 0x8a6d00, 0x007a8a, 0xc0392b,
 ];
 
+/// More than anyone could tell apart.
+const MOST_POINTERS: usize = 1000;
+
 const WHITE: u32 = 0xffffff;
 
 /// In units that this computer's own apps use.
@@ -28,6 +31,9 @@ const THROUGH: f32 = 0.35;
 
 /// How dark it is around a light.
 const DARK: f32 = 0.68;
+
+/// More than people can draw. A GPU doesn't take any number of them.
+const MOST_STROKES: usize = 1_000_000;
 
 /// No line goes on there.
 const NOWHERE: Place = [1e9, 1e9];
@@ -143,6 +149,9 @@ impl Overlay {
         };
         let mut strokes = Vec::new();
         for line in &self.lines {
+            if strokes.len() > MOST_STROKES {
+                break;
+            }
             let color = color(line.person);
             let styles = if line.tool == Tool::Marker {
                 &[Style {
@@ -174,7 +183,7 @@ impl Overlay {
             stroke[11] = 1.0;
             strokes.push(stroke);
         }
-        for (person, (point, _)) in &self.pointers {
+        for (person, (point, _)) in self.pointers.iter().take(MOST_POINTERS) {
             let place = [place(middle(point))];
             strokes.extend(solid(POINTER + EDGE, WHITE).strokes(&place));
             strokes.extend(solid(POINTER, color(*person)).strokes(&place));
@@ -307,5 +316,16 @@ mod tests {
             ..Shown::default()
         });
         assert!(overlay.lines.is_empty());
+
+        // A server that wants to do harm can send any number of these.
+        let oval = Line {
+            tool: Tool::Oval,
+            ..line(true, &[(1, 1)])
+        };
+        overlay.add(Shown {
+            lines: vec![oval; 50_000],
+            ..Shown::default()
+        });
+        assert!(overlay.strokes((100, 50), area, 2.0).len() < 2 * MOST_STROKES);
     }
 }

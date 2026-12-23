@@ -3,7 +3,7 @@
 use super::certificates::Certificates;
 use super::client::Client;
 use super::clipboard::Clipboard;
-use super::keys::{Grant, Keys};
+use super::keys::{Grant, Keys, Password};
 use super::network::Port;
 use super::policies::Action;
 use super::records::Record;
@@ -15,7 +15,7 @@ use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{
     Access, Character, Direct, Person, Point, Received, STILL_DOWN, ToClient, ToServer, VERSION,
-    receive, receive_first, send,
+    receive, receive_first, receive_from_client, send,
 };
 use fae_web::DESKTOP;
 use std::borrow::Cow;
@@ -458,6 +458,7 @@ async fn admit(
     let (token, who) =
         found.inspect_err(|reason: &String| shared.viewers.refused(origin, reason))?;
     shared.viewers.may_join(&who, client)?;
+    shared.viewers.have_room(&who, &token)?;
     Ok(Some(Admitted {
         who,
         client,
@@ -483,7 +484,7 @@ async fn check_password(
     origin: Origin,
 ) -> Result<(Secret, Grant), String> {
     let checked = keys.check_password(first, certificate, origin);
-    let (check, answer) = checked?;
+    let (check, password, answer) = checked?;
     let lost = |reason: io::Error| reason.to_string();
     let answer = ToClient::PasswordAnswer(&answer).to_bytes();
     send(to, &answer).await.map_err(lost)?;
@@ -492,7 +493,7 @@ async fn check_password(
         Ok(Some(ToServer::PasswordProof(proof))) => check.is_right(proof, certificate),
         _ => false,
     });
-    admit_with_password(is_right, keys, origin)
+    admit_with_password(is_right.then_some(password), keys, origin)
 }
 
 async fn check_plain_password(
@@ -504,19 +505,16 @@ async fn check_plain_password(
     // Others are served meanwhile.
     let checked =
         tokio::task::spawn_blocking(move || checking.is_password(&password, origin)).await;
-    let is_right = checked.map_err(|reason| reason.to_string())??;
-    admit_with_password(is_right, keys, origin)
+    let right = checked.map_err(|reason| reason.to_string())??;
+    admit_with_password(right, keys, origin)
 }
 
 fn admit_with_password(
-    is_right: bool,
+    right: Option<Password>,
     keys: &Keys,
     origin: Origin,
 ) -> Result<(Secret, Grant), String> {
-    if !is_right {
-        return Err("Incorrect password".into());
-    }
-    keys.admit_with_password(origin)
+    keys.admit_with_password(&right.ok_or("Incorrect password")?, origin)
 }
 
 async fn listen(
@@ -528,7 +526,7 @@ async fn listen(
     let mut confirmed = Instant::now();
     loop {
         let message = {
-            let mut next = pin!(receive(from));
+            let mut next = pin!(receive_from_client(from));
             loop {
                 if held.pressed.is_empty() {
                     break next.await?;
@@ -714,7 +712,11 @@ impl Held {
         }
     }
 
-    fn set_layout(&mut self, input: Input) {
+    fn set_layout(&mut self, mut input: Input) {
+        if let Input::Characters(characters) = &mut input {
+            // Comparing more than that would take long, and hold up everyone else.
+            characters.truncate(MOST_CHARACTERS);
+        }
         self.remember(input.clone());
         // Nobody else is typing, so programs can know it early.
         if self.may_control() && self.viewers.is_typist(self.id) {

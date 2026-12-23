@@ -779,10 +779,21 @@ document
 
 const kept = isService ? Account.recall() : undefined;
 /** From the organization's provider, where the person has just signed in. */
+const client = isService ? Account.findClient() : undefined;
 const response = isService ? Account.comeBack() : undefined;
 const proofs = isService ? [] : secrets();
 if (!("VideoDecoder" in window)) {
   end("This browser isn't supported. Update it, or try another one.");
+} else if (client) {
+  // Someone else could have started it, and would then be signed in as this person.
+  showBanner(false);
+  document.querySelector("h1")!.textContent = client.number;
+  status.textContent =
+    `Go back to the window where you started Fae for ${location.hostname}. If it shows this ` +
+    "number too, press the button. If it doesn't, close this page, because someone else may be " +
+    "trying to sign in as you.";
+  const go = { text: "The numbers match", done: () => location.assign(client.address) };
+  form.ask([], "", () => {}, [go]);
 } else if (response !== undefined) {
   showBanner(false);
   if (response) {

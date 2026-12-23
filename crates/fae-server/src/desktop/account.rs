@@ -1,6 +1,7 @@
 //! Accounts on this computer. `id` and `getent` know those from directories too, which
 //! `/etc/passwd` doesn't have.
 
+use super::certificates::hash_of;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::process::Command;
@@ -51,8 +52,9 @@ pub struct Person {
 impl Person {
     /// None if there is no such account.
     pub fn find(name: &str) -> Option<Self> {
-        // These would also take a number for a name, and names aren't numbers.
-        if name.is_empty() || name.chars().all(|letter| letter.is_ascii_digit()) {
+        // These would also take a number for a name, with a sign or spaces before it.
+        let number = name.trim_start().trim_start_matches(['+', '-']);
+        if number.is_empty() || number.chars().all(|letter| letter.is_ascii_digit()) {
             return None;
         }
         let entry = run(Command::new("getent").args(["passwd", "--", name]));
@@ -82,6 +84,16 @@ impl Person {
     }
 }
 
+/// Something that changes when the account's password does, or when it is locked. None if this
+/// computer doesn't have the password. Only root can ask.
+pub fn password_mark(name: &str) -> Option<[u8; 32]> {
+    let entry = run(Command::new("getent").args(["shadow", "--", name]));
+    let mut parts = entry.split(':');
+    let password = parts.nth(1)?;
+    let changed = parts.next()?;
+    Some(hash_of(format!("{password}:{changed}").as_bytes()))
+}
+
 fn id(what: &[&str]) -> Vec<String> {
     run(Command::new("id").args(what))
         .split(['\0', '\n'])
@@ -104,7 +116,17 @@ mod tests {
         let root = Person::find("root").unwrap();
         assert_eq!((root.uid, &root.account.name[..]), (0, "root"));
         assert!(root.group_ids.contains(&0) && root.account.groups.contains(&"root".into()));
-        for wrong in ["", "0", "nobody-has-this-name", "-x", "root:"] {
+        for wrong in [
+            "",
+            "0",
+            "+0",
+            " 0",
+            "-0",
+            " +0",
+            "nobody-has-this-name",
+            "-x",
+            "root:",
+        ] {
             assert!(Person::find(wrong).is_none(), "{wrong}");
         }
     }

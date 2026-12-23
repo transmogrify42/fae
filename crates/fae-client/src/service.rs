@@ -107,14 +107,20 @@ pub async fn sign_in(
     } else {
         Vec::new()
     };
+    // Its page sends the browser on to this client.
+    let return_to = match place.port {
+        443 => format!("https://{}/", place.computer),
+        port => format!("https://{}:{port}/", place.computer),
+    };
     line.send(&ToServer::SignIn {
         version: VERSION,
         account: account.unwrap_or(""),
         token: &[],
-        return_to: &browser.address,
+        return_to: &return_to,
         response: "",
         uses_certificate: identity.is_some(),
         ticket: &ticket,
+        client_port: browser.port,
     })
     .await?;
     let (token, desktops) = loop {
@@ -126,9 +132,11 @@ pub async fn sign_in(
                 line.send(&ToServer::Answer(&answer)).await?;
             }
             Some(ToClient::SignInAt(page)) => {
+                let number = browser::number_in(page).ok_or("The server is too old")?;
                 terminal.tell(&format!(
-                    "Sign in with your browser. If it doesn't open, go to this address on this \
-                     computer:\n\n  {page}\n"
+                    "Sign in with your browser. Check that it shows this number at the end:\n\n  \
+                     {number}\n\nIf it doesn't open, go to this address on this computer:\n\n  \
+                     {page}\n"
                 ));
                 browser::open(page);
                 let response = browser.wait(page).await?;
@@ -146,6 +154,7 @@ pub async fn sign_in(
                     response: &response,
                     uses_certificate: false,
                     ticket: &[],
+                    client_port: 0,
                 })
                 .await?;
             }
@@ -266,6 +275,7 @@ impl Route for Service {
             response: "",
             uses_certificate: false,
             ticket: &[],
+            client_port: 0,
         })
         .await?;
         line.open(&ToServer::OpenDesktop(self.display)).await?;

@@ -5,8 +5,8 @@ use super::kept::{Kept, make_secret};
 use super::pam::Pam;
 use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people};
 use super::{Ways, openid, saml};
-use crate::desktop::account::{Account, Person};
-use crate::desktop::audit::Audit;
+use crate::desktop::account::{Account, Person, password_mark};
+use crate::desktop::audit::{self, Audit};
 use crate::desktop::policies::{Action, Policies, Subject, Verdict};
 use crate::desktop::{self, Client, Desktop, Grant, Options, Origin, Size};
 use base64::Engine;
@@ -27,7 +27,8 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::time::timeout;
 
 /// The longest line for the audit log that a desktop can send.
 const LONGEST: u64 = 16 << 10;
@@ -39,11 +40,29 @@ const LONGEST_LIST: u64 = 1 << 20;
 /// have to after this long in any case, because they may have been removed there.
 const LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// After this long they have to in any case.
+const LONGEST_SESSION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// How many browsers and clients someone can be signed in with. The oldest have to sign in again.
+const SESSIONS: usize = 100;
+
+/// How long someone can take to answer a question.
+const ANSWERING: Duration = Duration::from_secs(2 * 60);
+
+/// The addresses that people have for the service are shorter. These are kept for a while.
+const LONGEST_ADDRESS: usize = 300;
+
+/// Below this are the accounts of programs.
+const FIRST_PERSON: u32 = 1000;
+
 /// How long someone can take on the provider's page.
 const SIGNING_IN: Duration = Duration::from_secs(10 * 60);
 
-/// How long a browser can take from the provider's answer to the code for it.
-const COMING_BACK: Duration = Duration::from_secs(60);
+/// How long someone can take from the provider's answer until the page or the client uses it. The
+/// page can ask them something before.
+const COMING_BACK: Duration = Duration::from_secs(5 * 60);
+
+const NOT_ROOT: &str = "Root can't sign in here. Use your own account.";
 
 const NO_PROVIDER: &str = "This computer doesn't use single sign-on";
 
@@ -178,7 +197,9 @@ impl Line {
 
     fn ask(&mut self, text: &str, is_secret: bool) -> Option<String> {
         self.send(&ToClient::Question { text, is_secret });
-        match self.receive().ok()?.to_server() {
+        let stream = self.stream.as_mut()?;
+        let answer = async { timeout(ANSWERING, receive_first(stream)).await };
+        match self.runtime.block_on(answer).ok()?.ok()??.to_server() {
             Ok(Some(ToServer::Answer(answer))) => Some(answer.to_owned()),
             _ => None,
         }
@@ -213,8 +234,44 @@ struct Session {
     account: String,
     /// Another account could get the same name later.
     uid: u32,
+    /// When it was made, in seconds.
+    since: u64,
+    /// Of a password that they signed in with. It ends when that changes, or is locked.
+    password: Option<[u8; 32]>,
     /// None if they signed in with their account's password.
     vouched: Option<Vouched>,
+}
+
+impl Session {
+    /// Several people can share an account.
+    fn person(&self) -> &str {
+        let vouched = self.vouched.as_ref();
+        vouched.map_or(&self.account, |vouched| &vouched.person)
+    }
+
+    fn is_of_same(&self, other: &Self) -> bool {
+        self.uid == other.uid && self.person() == other.person()
+    }
+}
+
+/// Makes someone sign in again everywhere, with their own name or their account's. Returns how
+/// many places that is.
+pub fn sign_out(name: &str) -> Result<usize, String> {
+    if !rustix::process::geteuid().is_root() {
+        return Err("Only root can sign other people out".into());
+    }
+    let is_theirs = |session: &Session| session.account == name || session.person() == name;
+    Ok(tokens()?.forget(is_theirs, 0))
+}
+
+fn tokens() -> Result<Kept, String> {
+    Kept::new(Path::new(STATE).join("tokens"), LIFETIME)
+}
+
+/// In seconds.
+fn now() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |now| now.as_secs())
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -266,6 +323,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         response,
         uses_certificate,
         ticket,
+        client_port,
         ..
     })) = next.to_server()
     else {
@@ -281,13 +339,8 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         .as_ref()
         .is_some_and(|devices| devices.vouches_for(&chain));
     let started = sign_ins()?;
-    if ways.provider_name().is_some()
-        && !return_to.is_empty()
-        // Someone who gives a name wants to use its password.
-        && (account.is_empty() || !has_passwords)
-        && !has_proof
-    {
-        let page = leave(&ways, &started, return_to)?;
+    if !has_proof && ways.leads_away(account, return_to) {
+        let page = leave(&ways, &started, return_to, client_port)?;
         line.borrow_mut().send(&ToClient::SignInAt(page.as_str()));
         return Ok(());
     }
@@ -297,7 +350,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         let answer = line.borrow_mut().ask("Username: ", false);
         account = answer.ok_or("They left")?;
     }
-    let tokens = Kept::new(Path::new(STATE).join("tokens"), LIFETIME)?;
+    let tokens = tokens()?;
     let proof = if !token.is_empty() {
         Ok(Proof::Token(token))
     } else if !response.is_empty() {
@@ -331,7 +384,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         Ok(Proof::Identity(identity)) => identity.person.clone(),
         _ => Person::find(&account).map_or(String::new(), |person| person.account.name),
     };
-    let checked = proof.and_then(|proof| check(line, &tokens, proof, origin));
+    let checked = proof.and_then(|proof| check(line, &tokens, proof, origin, has_passwords));
     let (pam, person, vouched) = checked.inspect_err(|reason| {
         let audit = Audit::in_file(AUDIT.into(), None, &name);
         let about = json!({ "address": origin.to_string(), "reason": reason });
@@ -342,8 +395,14 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         let session = Session {
             account: person.account.name.clone(),
             uid: person.uid,
+            since: now(),
+            password: vouched
+                .is_none()
+                .then(|| password_mark(&person.account.name))
+                .flatten(),
             vouched: vouched.clone(),
         };
+        tokens.forget(|other| session.is_of_same(other), SESSIONS - 1);
         tokens.keep(&token, &session)?;
         token
     } else {
@@ -447,17 +506,29 @@ struct SentBack {
 }
 
 /// Returns the address of the provider's page.
-fn leave(ways: &Ways, started: &Kept, return_to: &str) -> Result<Url, String> {
+fn leave(ways: &Ways, started: &Kept, return_to: &str, client_port: u16) -> Result<Url, String> {
+    if return_to.len() > LONGEST_ADDRESS || !return_to.starts_with("https://") {
+        return Err("The client gave a wrong address for coming back".into());
+    }
+    let mut state = make_code()?;
+    if client_port != 0 {
+        // The page and the client both show the number, so that people notice if someone else's
+        // client wants them to sign in.
+        let mut number = [0; 4];
+        rustix::rand::getrandom(&mut number, rustix::rand::GetRandomFlags::empty())
+            .map_err(|reason| broken(reason.to_string()))?;
+        let number = u32::from_ne_bytes(number) % 1_000_000;
+        state = format!("{client_port}.{number:06}.{state}");
+    }
     if let Some(provider) = &ways.provider {
-        let (page, state, sign_in) = provider.start(return_to).map_err(broken)?;
-        started.keep(state.secret().as_bytes(), &sign_in)?;
+        let (page, sign_in) = provider.start(return_to, &state).map_err(broken)?;
+        started.keep(state.as_bytes(), &sign_in)?;
         return Ok(page);
     }
     let provider = ways.saml.as_ref().ok_or(NO_PROVIDER)?;
-    if !provider.is_safe(return_to) {
-        return Err(format!("Open {} to sign in.", provider.address));
+    if !provider.is_page(return_to) {
+        return Err(format!("Use {} to sign in.", provider.address));
     }
-    let state = make_code()?;
     let (page, sign_in) = provider
         .start(return_to, &state, &make_code()?)
         .map_err(broken)?;
@@ -522,12 +593,17 @@ fn check(
     tokens: &Kept,
     proof: Proof,
     origin: Origin,
+    has_passwords: bool,
 ) -> Result<(Pam, Person, Option<Vouched>), String> {
     let asking = Rc::clone(line);
     let ask = Box::new(move |text: &str, is_secret| asking.borrow_mut().ask(text, is_secret));
     let start = |account: &str| Pam::start(account, Some(&origin.to_string()), ask);
     let (mut pam, uid, vouched) = match proof {
         Proof::Password { account } => {
+            // Before anyone can find out whether the password is right.
+            if Person::find(account).is_some_and(|person| person.uid == 0) {
+                return Err(NOT_ROOT.into());
+            }
             let mut pam = start(account)?;
             // Which part of it is wrong is nobody's business.
             pam.authenticate()
@@ -537,13 +613,20 @@ fn check(
         Proof::Token(token) => {
             let session: Session = tokens.find(token).ok_or(EXPIRED)?;
             if session.vouched.is_none() {
+                let is_same = password_mark(&session.account) == session.password;
+                let age = Duration::from_secs(now().saturating_sub(session.since));
+                if !has_passwords || !is_same || age > LONGEST_SESSION {
+                    return Err(EXPIRED.into());
+                }
                 tokens.renew(token);
             }
             (start(&session.account)?, Some(session.uid), session.vouched)
         }
         Proof::Identity(identity) => {
             // PAM would only say that something is wrong.
-            Person::find(&identity.account).ok_or_else(|| no_account(&identity.account))?;
+            Person::find(&identity.account)
+                .filter(|person| person.uid == 0 || person.uid >= FIRST_PERSON)
+                .ok_or_else(|| no_account(&identity.account))?;
             let vouched = Vouched {
                 person: identity.person,
                 groups: identity.groups,
@@ -558,7 +641,7 @@ fn check(
     let account = pam.account()?;
     let person = Person::find(&account).ok_or_else(|| no_account(&account))?;
     if person.uid == 0 {
-        return Err("Root can't sign in here. Use your own account.".into());
+        return Err(NOT_ROOT.into());
     }
     if uid.is_some_and(|uid| uid != person.uid) {
         return Err(EXPIRED.into());
@@ -713,8 +796,9 @@ impl SignedIn<'_> {
         // Reading ends with the desktop's process, because nothing else has the other end.
         let mut lines = BufReader::new(process.stderr.take().expect("it is piped"));
         let mut line = Vec::new();
+        let mut received = audit::Received::default();
         while let Ok(1..) = (&mut lines).take(LONGEST).read_until(b'\n', &mut line) {
-            audit.pass_on(&String::from_utf8_lossy(&line));
+            audit.pass_on(&String::from_utf8_lossy(&line), &mut received);
             line.clear();
         }
         let _ = process.wait();

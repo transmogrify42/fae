@@ -1652,8 +1652,8 @@ export class SignIn extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(1, this));
   }
   /**
-* Where the organization's provider can send the person's browser after they have signed in
-* there. Someone who gives an account does that only if passwords aren't allowed.
+* The service's own page, where the organization's provider can send the person's browser after
+* they have signed in there. Someone who gives an account does that only if passwords aren't allowed.
 *
 */
   get returnTo(): string {
@@ -1703,6 +1703,17 @@ export class SignIn extends $.Struct {
   }
   set ticket(value: $.Data) {
     $.utils.copyFrom(value, $.utils.getPointer(4, this));
+  }
+  /**
+* Where Fae's own client waits for the browser, on the person's computer. The page there sends it
+* on after asking them. Zero for browsers.
+*
+*/
+  get clientPort(): number {
+    return $.utils.getUint16(4, this);
+  }
+  set clientPort(value: number) {
+    $.utils.setUint16(4, value, this);
   }
   toString(): string { return "SignIn_" + super.toString(); }
 }

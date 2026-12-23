@@ -23,8 +23,9 @@ const DONE: &str = "<!doctype html><meta charset=utf-8><title>Fae</title>\
 
 pub struct Browser {
     listener: TcpListener,
-    /// Where the provider sends the browser.
-    pub address: String,
+    /// Where the service's page sends the browser.
+    address: String,
+    pub port: u16,
 }
 
 impl Browser {
@@ -35,8 +36,8 @@ impl Browser {
         let port = listener.local_addr().map_err(problem)?.port();
         Ok(Self {
             listener,
-            // Some providers only accept this name, and not the address.
             address: format!("http://localhost:{port}/"),
+            port,
         })
     }
 
@@ -96,6 +97,14 @@ fn state_of(address: &Url) -> Option<String> {
     (!state.is_empty()).then(|| state.into_owned())
 }
 
+/// The number that the service's page shows too. None if the server doesn't make one.
+pub fn number_in(page: &str) -> Option<String> {
+    let state = state_of(&Url::parse(page).ok()?)?;
+    let number = state.split('.').nth(1)?;
+    let is_right = number.len() == 6 && number.bytes().all(|digit| digit.is_ascii_digit());
+    is_right.then(|| format!("{} {}", &number[..3], &number[3..]))
+}
+
 /// Opens a page in the person's browser, if that is possible here. The server has sent the
 /// address, so nothing but a web page can be opened.
 pub fn open(page: &str) {
@@ -149,5 +158,8 @@ mod tests {
         let (answer, ()) = tokio::join!(browser.wait(page), visit);
         assert_eq!(answer.unwrap(), "code=3&state=right");
         assert!(browser.wait("https://id.example.com/").await.is_err());
+        let page = |state: &str| number_in(&format!("https://id.example.com/?RelayState={state}"));
+        assert_eq!(page("4321.012345.abc").as_deref(), Some("012 345"));
+        assert_eq!((page("abc"), page("1.\u{1b}[2J.a")), (None, None));
     }
 }

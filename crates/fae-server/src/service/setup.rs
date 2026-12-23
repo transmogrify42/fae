@@ -5,7 +5,7 @@ use crate::desktop::account::Person;
 use std::fmt::Write;
 use std::fs;
 use std::io::ErrorKind;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -40,6 +40,13 @@ pub fn setup() -> Result<String, String> {
         return Err(format!(
             "Not everyone can run {0}. Put it where they can, for example with:\n\n  \
              install {0} /usr/local/bin/fae\n\nThen run `/usr/local/bin/fae service setup`",
+            fae.display()
+        ));
+    }
+    if can_others_change(&fae) {
+        return Err(format!(
+            "Others than root can change {}, which is going to run as root. Its folders and the file \
+             have to belong to root, and only root should be able to write to them",
             fae.display()
         ));
     }
@@ -138,6 +145,16 @@ fn can_everyone_run(program: &Path) -> bool {
     program
         .ancestors()
         .all(|part| fs::metadata(part).is_ok_and(|about| about.permissions().mode() & 0o001 != 0))
+}
+
+/// Debian lets the group `staff` write to `/usr/local`, so groups are the administrator's choice.
+fn can_others_change(program: &Path) -> bool {
+    program.ancestors().any(|part| {
+        let about = fs::metadata(part);
+        about.map_or(true, |about| {
+            about.uid() != 0 || about.permissions().mode() & 0o002 != 0
+        })
+    })
 }
 
 fn write(path: &str, text: &str) -> Result<(), String> {

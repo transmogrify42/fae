@@ -57,7 +57,8 @@ impl Viewers {
             // Some systems do this to a window that is minimized.
             viewer.window = Some(window).filter(|window| window.0 > 0 && window.1 > 0);
         }
-        list.offer_fit();
+        // Owners hear of it with what people show, and so not too often.
+        self.shows.notify_one();
         list.most.map_or(window, |most| smaller(window, most))
     }
 
@@ -102,6 +103,8 @@ mod tests {
         let guest = Grant::guest("Bo", Access::Watching).unwrap();
         let (guest, mut to_guest) = viewers.join(guest, Client::default(), None);
         viewers.has_window(guest.id, (1280, 1200));
+        assert_eq!(told(&mut to_owner).await, []);
+        viewers.list().show();
         assert_eq!(told(&mut to_owner).await, [((1280, 1000), false)]);
         // It changes nothing until the owner says so.
         assert_eq!(viewers.has_window(owner.id, (1920, 1000)), (1920, 1000));
@@ -111,6 +114,7 @@ mod tests {
         assert_eq!(viewers.has_window(owner.id, (1920, 1000)), (1280, 1000));
         // Then a phone's window changes nothing by itself.
         viewers.has_window(guest.id, (390, 800));
+        viewers.list().show();
         assert_eq!(told(&mut to_owner).await, [((1024, 800), true)]);
         assert_eq!(viewers.has_window(owner.id, (1920, 1000)), (1280, 1000));
 

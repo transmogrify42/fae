@@ -59,6 +59,10 @@ struct Person {
     said: String,
 }
 
+/// Many systems let accounts without a password in, which is only meant for people who sit at the
+/// computer.
+const NO_EMPTY_PASSWORDS: c_int = 1;
+
 /// Someone who signs in, and later their session.
 pub struct Pam {
     library: Library,
@@ -131,13 +135,13 @@ impl Pam {
 
     /// Checks that they are who they say.
     pub fn authenticate(&mut self) -> Result<(), String> {
-        self.call(b"pam_authenticate", 0)
+        self.call(b"pam_authenticate", NO_EMPTY_PASSWORDS)
     }
 
     /// Checks that they may use this computer now. If they use their password and it is too old,
     /// they have to choose another one.
     pub fn check_account(&mut self, has_password: bool) -> Result<(), String> {
-        match self.call(b"pam_acct_mgmt", 0) {
+        match self.call(b"pam_acct_mgmt", NO_EMPTY_PASSWORDS) {
             Err(_) if self.last == NEW_PASSWORD_NEEDED && !has_password => Ok(()),
             Err(reason) if self.last == NEW_PASSWORD_NEEDED => {
                 // So that they know why they have to.

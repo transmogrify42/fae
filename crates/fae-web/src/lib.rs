@@ -323,10 +323,13 @@ async fn receive_request(
     received: &mut Vec<u8>,
 ) -> io::Result<Option<usize>> {
     const END: &[u8] = b"\r\n\r\n";
+    let mut searched = 0;
     loop {
-        if let Some(start) = received.windows(END.len()).position(|end| end == END) {
-            return Ok(Some(start + END.len()));
+        let rest = &received[searched..];
+        if let Some(start) = rest.windows(END.len()).position(|end| end == END) {
+            return Ok(Some(searched + start + END.len()));
         }
+        searched = received.len().saturating_sub(END.len() - 1);
         if received.len() >= LARGEST {
             return Err(io::ErrorKind::InvalidData.into());
         }

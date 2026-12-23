@@ -137,11 +137,14 @@ struct SignIn {
   account @1 :Text;            # On the server. It asks if this is empty.
   token @2 :Data;              # From an earlier `signedIn`, instead of an account and questions.
   returnTo @3 :Text;
-  # Where the organization's provider can send the person's browser after they have signed in
-  # there. Someone who gives an account does that only if passwords aren't allowed.
+  # The service's own page, where the organization's provider can send the person's browser after
+  # they have signed in there. Someone who gives an account does that only if passwords aren't allowed.
   response @4 :Text;           # What the provider added to that address after the question mark.
   usesCertificate @5 :Bool;    # They are who their certificate for this connection says.
   ticket @6 :Data;             # From Kerberos, for the service `HTTP` on the server.
+  clientPort @7 :UInt16;
+  # Where Fae's own client waits for the browser, on the person's computer. The page there sends it
+  # on after asking them. Zero for browsers.
 }
 
 struct Question {

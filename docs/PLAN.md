@@ -925,8 +925,8 @@ All phases are in the first release. Each ends only when its tests pass.
   their own. Pictures and keys never go through anything that runs as root.
 - Done: signing in with the browser and with `fae connect fae://person@server`. PAM can ask more
   than a password, such as for a code. Coming back needs no password for 24 hours after the last
-  use, and an account that was locked meanwhile doesn't get in. The browser forgets it with its
-  tab.
+  use, for at most 7 days, and until the password changes or is locked. The browser forgets it with
+  its tab.
 - Done: OpenID Connect for the managed service, from the browser and from Fae's client, which opens
   the person's own browser. People get the account with their name, or the one that the
   administrator's rules give to them or their group. People who share an account each see only
@@ -936,8 +936,10 @@ All phases are in the first release. Each ends only when its tests pass.
   group that fits, a system account, two people in one account, a wrong secret, a provider that is
   down and one with an unknown certificate. An answer from the provider works once, and only in
   the browser that asked for it.
-- Not tested: Zitadel, Okta, Entra ID and Google. Google and others may want a separate client for
-  Fae's own client, which `openid.toml` can't have yet.
+- Fae's own client comes back through the service's page, which asks whether both show the same
+  number. So someone else's client can't get a person to sign it in, and providers only need one
+  address.
+- Not tested: Zitadel, Okta, Entra ID and Google.
 - Done: certificates for the managed service, from the browser, a PEM file or a smart card. The part
   that the network can reach only checks that someone has the certificate's key. The part that
   signs people in checks who vouches for it, its dates and purpose, and lists of revoked ones.
@@ -971,7 +973,8 @@ All phases are in the first release. Each ends only when its tests pass.
   unsigned, signed by someone else, and with a second person hidden beside or inside the signed one.
   Not tested: other providers. Limits: no encrypted answers, no signed questions, and people can't
   start at the provider.
-- Limits: someone removed at the provider can come back for up to 24 hours after signing in. With
+- Limits: someone removed at the provider can come back for up to 24 hours after signing in, unless
+  the administrator uses `fae service sign-out`. With
   another port than 443, Fae's client needs a name in the address, such as
   `fae://me@server:8443`, and then only uses the provider if passwords are off.
 - Done: limits on how many desktops run, as Cedar policies with a message for people. Two requests
@@ -981,10 +984,11 @@ All phases are in the first release. Each ends only when its tests pass.
 - Tested: both parts restarted while someone was connected, who came back by themselves, and the
   count of desktops stayed right. A desktop that ends says so, and none starts by itself instead.
   Another account can't reach the part that runs as root.
-- Tested: an expired password, which people replace while they sign in.
+- Tested: an expired password, which people replace while they sign in, and a code from an
+  authenticator app after the password, with `pam_oath` and the browser.
 - Tested under systemd on Rocky Linux 8: `fae service setup`, signing in, a login session of its own
   for each desktop, a restart of the service with a desktop open, and `fae service remove`.
-- Not tested: directories such as Active Directory, one-time codes, SELinux, and an administrator's
+- Not tested: directories such as Active Directory, Duo, SELinux, and an administrator's
   own certificate for the service.
 - Limits: owners run their desktops, so they can still get around policies with their own programs.
   Policies hold for guests and for what Fae itself does. Desktops from `fae start` don't count.
@@ -1045,6 +1049,23 @@ All phases are in the first release. Each ends only when its tests pass.
   the sign-in, so a copied session would keep it until then. Tested in Chromium and with Fae's
   client: no certificate, and revoked, expired and unknown ones, are refused, and so is someone whose
   token from Keycloak lacks the claim. Not tested: a real device manager, and other providers.
+- Done: an independent security review, by two AI models that hadn't worked on the code, one for the
+  managed service and one for a single desktop and its clients. Neither found a way in for a stranger
+  where everyone has a password, or a way for people who only watch to type or copy. What they found
+  is fixed:
+  - Someone with an account on the same computer could have finished a sign-in with a provider that
+    another person started there.
+  - Accounts without a password got in. Tokens outlived a change of the password.
+  - A few strangers could keep everyone from signing in, or fill the service's folder.
+  - Someone who only watches could freeze a desktop, throw its owner out, crash other people's
+    clients with drawings, or make the video worse for everyone.
+  - Someone who knew an old password could still use a login that they had started before it changed.
+  - A changed server could read what someone copied in their other programs.
+  - An owner could push what others did out of the administrator's audit log.
+- Limits after the review: strangers with very many networks can still keep newcomers out while they
+  try. Large companies behind one address can get ten wrong passwords at once, and then one each 30
+  seconds. A desktop that someone else controls gets what is in the clipboard when a person goes to
+  its window. The reviews didn't cover the GPU's code, macOS or Windows.
 - The native client reads the computer's certificate from a file. Reading the certificate stores of
   Windows and macOS, where device managers put them, comes with those clients in Phase 8.
 - Test: a modified client tries to type while view-only, claim to be the owner,

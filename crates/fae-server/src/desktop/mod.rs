@@ -60,7 +60,7 @@ use rustix::process::{Pid, Signal, kill_process};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::ffi::OsString;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::IpAddr;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -197,6 +197,9 @@ pub enum Drawing {
     NvidiaNeedsModeset,
 }
 
+/// The most that a login shell can say before the desktop answers.
+const LONGEST_ANSWER: u64 = 1 << 20;
+
 /// Starts a desktop in the background and waits until it is ready.
 pub fn start(options: &Options, mut fae: Command) -> Result<Desktop, String> {
     // It opens its own log, and reports anything before that in its answer.
@@ -219,7 +222,7 @@ pub(crate) fn launch(options: &Options, fae: &mut Command) -> Result<(Desktop, C
 
     let output = child.stdout.take().expect("the output is piped");
     // A login shell can say something else before.
-    let answer: Result<Desktop, String> = BufReader::new(output)
+    let answer: Result<Desktop, String> = BufReader::new(output.take(LONGEST_ANSWER))
         .lines()
         .map_while(Result::ok)
         .find_map(|line| serde_json::from_str(&line).ok())

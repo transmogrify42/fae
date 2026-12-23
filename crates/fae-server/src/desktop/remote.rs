@@ -117,11 +117,11 @@ impl<H: Host> Remote<H> {
 async fn accept_quic(endpoint: Endpoint, host: impl Host, places: Places) {
     while let Some(incoming) = endpoint.accept().await {
         // It is easy to send a packet with someone else's address on it.
-        if places.are_scarce() && !incoming.remote_address_validated() {
+        let origin = incoming.remote_address().ip().into();
+        if places.are_scarce(origin) && !incoming.remote_address_validated() {
             let _ = incoming.retry();
             continue;
         }
-        let origin = incoming.remote_address().ip().into();
         match places.take(origin) {
             Some(place) => {
                 tokio::spawn(serve_quic(incoming, origin, host.clone(), place));

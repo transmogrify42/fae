@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 /// More than this at once isn't people who sign in.
-const MOST: usize = 100_000;
+const MOST: usize = 20_000;
 
 /// There is a file for each. Its name is the secret's hash, so the files don't help anyone who
 /// can read them.
@@ -49,6 +49,28 @@ impl Kept {
         let found = self.find(secret)?;
         fs::remove_file(self.file(secret)).ok()?;
         Some(found)
+    }
+
+    /// Forgets all but the newest of those that `belongs` says.
+    pub fn forget<T: DeserializeOwned>(
+        &self,
+        belongs: impl Fn(&T) -> bool,
+        newest: usize,
+    ) -> usize {
+        self.sweep();
+        let files = fs::read_dir(&self.folder).into_iter().flatten().flatten();
+        let mut found: Vec<_> = files
+            .filter_map(|file| {
+                let what = serde_json::from_slice(&fs::read(file.path()).ok()?).ok()?;
+                let changed = file.metadata().and_then(|about| about.modified()).ok()?;
+                belongs(&what).then(|| (changed, file.path()))
+            })
+            .collect();
+        found.sort_unstable();
+        let older = found.len().saturating_sub(newest);
+        let gone = found[..older].iter();
+        gone.filter(|(_, file)| fs::remove_file(file).is_ok())
+            .count()
     }
 
     /// Its time starts again.
@@ -114,6 +136,16 @@ mod tests {
         kept.keep(&secret, &"zo").unwrap();
         assert_eq!(kept.take(&secret), Some("zo".to_owned()));
         assert_eq!(kept.take::<String>(&secret), None);
+
+        for (name, number) in [("jdf", 1), ("zo", 2), ("jdf", 3), ("jdf", 4)] {
+            kept.keep(&[number], &name).unwrap();
+            let file = File::options().write(true).open(kept.file(&[number]));
+            let before = SystemTime::now() - Duration::from_secs(40 - u64::from(number));
+            file.unwrap().set_modified(before).unwrap();
+        }
+        assert_eq!(kept.forget(|name: &String| name == "jdf", 2), 1);
+        let left = [1, 2, 3, 4].map(|number| kept.find::<String>(&[number]).is_some());
+        assert_eq!(left, [false, true, true, true]);
         fs::remove_dir_all(folder).unwrap();
     }
 }

@@ -31,7 +31,8 @@ fn run(remote: &Remote, changes: &Receiver<Change>) {
     let Ok(mut clipboard) = arboard::Clipboard::new() else {
         return;
     };
-    // What both sides have, or this one has offered.
+    // What both sides have, or this one has offered. That is what the clipboard had when the window
+    // last got the person's attention.
     let mut known = String::new();
     let mut is_offered = false;
     for change in changes {
@@ -54,11 +55,11 @@ fn run(remote: &Remote, changes: &Receiver<Change>) {
                 known.clone_from(&text);
                 let _ = clipboard.set_text(text);
             }
-            // As it is now, even if that is newer than the offer.
+            // Only what was offered. The desktop has no business with what someone copies in their
+            // other programs meanwhile.
             Change::Wanted => {
-                let text = clipboard.get_text().unwrap_or_default();
-                remote.send(ToServer::Clipboard(&text));
-                known = text;
+                let text = if is_offered { &known[..] } else { "" };
+                remote.send(ToServer::Clipboard(text));
             }
         }
     }

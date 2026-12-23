@@ -20,7 +20,7 @@ use showing::Drawings;
 use std::cell::LazyCell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::{Notify, mpsc};
 
 /// How many messages may wait for a connection. One that falls further behind is stuck.
@@ -70,6 +70,10 @@ struct List {
     portrait: Vec<u8>,
 }
 
+/// Someone gets a whole picture at most this often because they ask. Whole ones are large, and the
+/// others get them too.
+const WHOLE_PAUSE: Duration = Duration::from_secs(1);
+
 struct Viewer {
     id: u64,
     member: Member,
@@ -83,8 +87,13 @@ struct Viewer {
     is_next: bool,
     /// Has missed a picture, so the next one must be whole.
     needs_whole: bool,
+    /// When they last asked for one, and whether they have again since.
+    asked_whole: Option<Instant>,
+    asks_again: bool,
     /// Gets only `Picture::data`.
     wants_less: bool,
+    /// The same from the next whole one that they have asked for.
+    wants_less_next: bool,
     /// The most that this person allows, in kilobits per second. Zero for no limit.
     limit: u32,
     /// Where they point, until the others know it.
@@ -273,7 +282,10 @@ impl Viewers {
             arriving: Timing::default(),
             is_next: false,
             needs_whole: true,
+            asked_whole: None,
+            asks_again: false,
             wants_less: false,
+            wants_less_next: false,
             limit: 0,
             moved_to: None,
             look: Look::default(),
@@ -423,24 +435,45 @@ impl Viewers {
 
     pub fn start_over(&self, id: u64) {
         let mut list = self.list();
-        if let Some(viewer) = list.find_mut(id) {
-            viewer.needs_whole = true;
+        let Some(viewer) = list.find_mut(id).filter(|viewer| !viewer.asks_again) else {
+            return;
+        };
+        let wait = viewer
+            .asked_whole
+            .and_then(|asked| WHOLE_PAUSE.checked_sub(asked.elapsed()));
+        if let Some(wait) = wait {
+            viewer.asks_again = true;
+            let viewers = self.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(wait).await;
+                viewers.start_over_now(id);
+            });
+            return;
         }
         drop(list);
+        self.start_over_now(id);
+    }
+
+    fn start_over_now(&self, id: u64) {
+        if let Some(viewer) = self.list().find_mut(id) {
+            viewer.asked_whole = Some(Instant::now());
+            viewer.asks_again = false;
+            viewer.wants_less = viewer.wants_less_next;
+            viewer.needs_whole = true;
+        }
         self.wake();
     }
 
     pub fn want_less_data(&self, id: u64, less: bool) {
         let mut list = self.list();
         let viewer = list.find_mut(id);
-        let Some(viewer) = viewer.filter(|viewer| viewer.wants_less != less) else {
+        let Some(viewer) = viewer.filter(|viewer| viewer.wants_less_next != less) else {
             return;
         };
-        viewer.wants_less = less;
-        // It has to forget, or get, everything else.
-        viewer.needs_whole = true;
+        viewer.wants_less_next = less;
         drop(list);
-        self.wake();
+        // It has to forget, or get, everything else.
+        self.start_over(id);
     }
 
     /// Shows someone that the connection still works. If too much is waiting already, that will
@@ -603,8 +636,8 @@ mod tests {
         assert_eq!(rate(Group::Main), 2_000);
     }
 
-    #[test]
-    fn someone_can_have_less_data_than_others() {
+    #[tokio::test]
+    async fn someone_can_have_less_data_than_others() {
         let viewers = nobody();
         let (less, mut to_less) = join(&viewers);
         viewers.want_less_data(less.id, true);
@@ -623,7 +656,11 @@ mod tests {
         assert!(to_less.try_recv().is_err() && to_all.try_recv().is_ok());
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
 
+        // Asking all the time doesn't make the video worse for the others.
         viewers.want_less_data(less.id, false);
+        assert_eq!(viewers.whole_needed(Group::Main), Some(false));
+        tokio::time::sleep(WHOLE_PAUSE).await;
+        viewers.received(less.id, 2);
         assert_eq!(viewers.whole_needed(Group::Main), Some(true));
     }
 

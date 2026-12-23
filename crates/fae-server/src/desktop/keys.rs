@@ -58,8 +58,8 @@ impl Grant {
 }
 
 /// What the password's file has.
-#[derive(Serialize, Deserialize)]
-struct Password {
+#[derive(Serialize, Deserialize, PartialEq)]
+pub struct Password {
     check: Vec<u8>,
     access: Access,
 }
@@ -82,7 +82,9 @@ impl Keys {
 
     /// Forgets the password, and makes all links and tokens useless.
     pub fn forget_all(&self) -> Result<(), String> {
-        self.forget(&["link-", "token-", PASSWORD])
+        // First, so that nobody gets a token for it after the others are gone.
+        self.forget(&[PASSWORD])?;
+        self.forget(&["link-", "token-"])
     }
 
     /// Changes the password and what people may do with it, or removes it. Links and tokens
@@ -111,28 +113,27 @@ impl Keys {
         first: &[u8],
         certificate: &Fingerprint,
         origin: Origin,
-    ) -> Result<(Check, Vec<u8>), String> {
-        let (kept, _) = self.password()?;
-        let answer = kept
+    ) -> Result<(Check, Password, Vec<u8>), String> {
+        let (kept, password) = self.password()?;
+        let (check, answer) = kept
             .answer(first, certificate)
             .map_err(|_| "The client sent something damaged")?;
         self.guess(origin)?;
-        Ok(answer)
+        Ok((check, password, answer))
     }
 
-    /// Checks a password that someone has told. This takes a while.
-    pub fn is_password(&self, password: &str, origin: Origin) -> Result<bool, String> {
-        let (kept, _) = self.password()?;
+    /// Checks a password that someone has told, and returns it if it is right. This takes a while.
+    pub fn is_password(&self, told: &str, origin: Origin) -> Result<Option<Password>, String> {
+        let (kept, password) = self.password()?;
         self.guess(origin)?;
         // One at a time, so that strangers can't use up this computer's memory.
         let _turn = self.checking.lock().expect("nothing panics");
-        Ok(kept.accepts(password))
+        Ok(kept.accepts(told).then_some(password))
     }
 
-    fn password(&self) -> Result<(password::Record, Access), String> {
+    fn password(&self) -> Result<(password::Record, Password), String> {
         let kept: Option<Password> = read(&self.record.folder.join(PASSWORD));
-        let kept =
-            kept.and_then(|kept| Some((password::Record::from_bytes(&kept.check)?, kept.access)));
+        let kept = kept.and_then(|kept| Some((password::Record::from_bytes(&kept.check)?, kept)));
         kept.ok_or_else(|| "This desktop has no password. `fae password` there sets one".into())
     }
 
@@ -145,16 +146,28 @@ impl Keys {
         }
     }
 
-    /// Returns the token for someone who knew the password.
-    pub fn admit_with_password(&self, origin: Origin) -> Result<(Secret, Grant), String> {
+    /// Returns the token for someone who knew this password.
+    pub fn admit_with_password(
+        &self,
+        password: &Password,
+        origin: Origin,
+    ) -> Result<(Secret, Grant), String> {
         let mut guesses = self.guesses.lock().expect("nothing panics");
         guesses.give_back(origin);
         drop(guesses);
         let grant = Grant {
             name: format!("Guest from {origin}"),
-            access: self.password()?.1,
+            access: password.access,
         };
-        Ok((self.new_token(&grant)?, grant))
+        let token = self.new_token(&grant)?;
+        // The owner could have changed it since the check started. This comes after making the
+        // token, because changing it removes all tokens that there are.
+        if self.password().is_ok_and(|(_, now)| now == *password) {
+            Ok((token, grant))
+        } else {
+            self.revoke(&token)?;
+            Err("The password has changed".into())
+        }
     }
 
     /// Makes a token for someone who has proved in another way that they may connect.
@@ -335,7 +348,7 @@ mod tests {
         let origin = Origin::from(std::net::IpAddr::from([10, 0, 0, 1]));
         let check = |password: &str| {
             let (login, first) = password::Login::start(password).unwrap();
-            let (check, answer) = keys.check_password(&first, &certificate, origin)?;
+            let (check, _, answer) = keys.check_password(&first, &certificate, origin)?;
             let proof = login.finish(&answer, &certificate).unwrap_or_default();
             Ok::<_, String>(check.is_right(&proof, &certificate))
         };
@@ -345,11 +358,12 @@ mod tests {
         let link = keys.new_link(&guest()).unwrap();
         keys.set_password(Some("right one"), watching).unwrap();
         assert_eq!(keys.admit(&link), None);
+        let old = keys.password().unwrap().1;
         for _ in 0..20 {
             assert_eq!(check("right one"), Ok(true));
-            keys.admit_with_password(origin).unwrap();
+            keys.admit_with_password(&old, origin).unwrap();
         }
-        let (token, grant) = keys.admit_with_password(origin).unwrap();
+        let (token, grant) = keys.admit_with_password(&old, origin).unwrap();
         assert_eq!(grant.name, "Guest from 10.0.0.1");
         assert_eq!(grant.access, watching);
         for _ in 0..10 {
@@ -357,6 +371,13 @@ mod tests {
         }
         assert!(check("right one").unwrap_err().contains("Too many"));
         assert_eq!(keys.admit(&token), Some((token, grant)));
+        // Someone who has started to use the old one doesn't get what the new one allows.
+        keys.set_password(Some("another one"), Access::Control)
+            .unwrap();
+        assert!(keys.admit_with_password(&old, origin).is_err());
+        let files = fs::read_dir(&keys.record.folder).unwrap().flatten();
+        let mut names = files.map(|file| file.file_name().into_string().unwrap());
+        assert!(!names.any(|name| name.starts_with("token-")));
         keys.set_password(None, watching).unwrap();
         assert_eq!(keys.admit(&token), None);
         assert!(check("right one").unwrap_err().contains("no password"));

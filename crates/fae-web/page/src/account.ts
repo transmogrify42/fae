@@ -49,6 +49,22 @@ export class Account {
     }
   }
 
+  /** Fae's own client on this computer, if it has started the sign-in that this page's address is
+   * the answer to. */
+  static findClient(): { number: string; address: string } | undefined {
+    const { search, pathname } = location;
+    const state = new URLSearchParams(search).get("state") ?? "";
+    const [, port, number] = /^(\d{1,5})\.(\d{6})\./.exec(state) ?? [];
+    if (!port || !number) {
+      return undefined;
+    }
+    history.replaceState(null, "", pathname);
+    return {
+      number: `${number.slice(0, 3)} ${number.slice(3)}`,
+      address: `http://localhost:${port}/${search}`,
+    };
+  }
+
   /** What the provider has sent the person back with. Undefined if they don't come from there, and
    * empty if this browser hasn't sent them. Then someone else could have made the link, to get
    * them into the wrong account. */

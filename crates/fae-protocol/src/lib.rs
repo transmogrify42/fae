@@ -36,6 +36,9 @@ pub const STILL_DOWN: Duration = Duration::from_millis(200);
 /// The largest message that either side accepts, in bytes.
 const LARGEST: usize = 64 << 20;
 
+/// The same from clients. The largest that they need is a copied text.
+const LARGEST_FROM_CLIENT: usize = 2 * LARGEST_TEXT;
+
 /// The same from strangers. Some providers answer a sign-in with a few kilobytes.
 const LARGEST_FIRST: usize = 64 << 10;
 
@@ -122,6 +125,9 @@ pub enum ToServer<'a> {
         uses_certificate: bool,
         /// From Kerberos.
         ticket: &'a [u8],
+        /// Where Fae's own client waits for the browser, on the person's computer. Zero for
+        /// browsers.
+        client_port: u16,
     },
     /// To `ToClient::Question`.
     Answer(&'a str),
@@ -567,6 +573,13 @@ pub async fn receive(from: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<R
     receive_up_to(LARGEST, from).await
 }
 
+/// The same from a client, which may belong to someone who can only watch.
+pub async fn receive_from_client(
+    from: &mut (impl AsyncRead + Unpin),
+) -> io::Result<Option<Received>> {
+    receive_up_to(LARGEST_FROM_CLIENT, from).await
+}
+
 /// Waits for the first message, from someone who may be a stranger. It has to be small, so
 /// that they can't make this program use much memory.
 pub async fn receive_first(from: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<Received>> {
@@ -700,6 +713,7 @@ impl Received {
                     response: sign_in.get_response()?.to_str()?,
                     uses_certificate: sign_in.get_uses_certificate(),
                     ticket: sign_in.get_ticket()?,
+                    client_port: sign_in.get_client_port(),
                 }
             }
             Which::Answer(text) => ToServer::Answer(text?.to_str()?),
@@ -979,6 +993,7 @@ impl ToServer<'_> {
                 response,
                 uses_certificate,
                 ticket,
+                client_port,
             } => {
                 let mut sign_in = message.init_sign_in();
                 sign_in.set_version(version);
@@ -988,6 +1003,7 @@ impl ToServer<'_> {
                 sign_in.set_response(response);
                 sign_in.set_uses_certificate(uses_certificate);
                 sign_in.set_ticket(ticket);
+                sign_in.set_client_port(client_port);
             }
             Self::Answer(text) => message.set_answer(text),
             Self::OpenDesktop(display) => message.set_open_desktop(display),
@@ -1243,6 +1259,7 @@ mod tests {
                 response: "code=1&state=2",
                 uses_certificate: true,
                 ticket: &[5; 9000],
+                client_port: 4321,
             },
             ToServer::Answer("a password"),
             ToServer::AskForControl,

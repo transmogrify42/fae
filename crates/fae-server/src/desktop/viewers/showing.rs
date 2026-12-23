@@ -15,6 +15,12 @@ const PAUSE: Duration = Duration::from_millis(33);
 /// How many points all drawings together can have.
 const MOST_POINTS: usize = 50_000;
 
+/// How many drawings there can be. Clients turn some of them into many small lines.
+const MOST_LINES: usize = 1000;
+
+/// The part of both that one person can have.
+const EACH: usize = 2;
+
 /// All drawings, and what the others don't know yet.
 #[derive(Default)]
 pub(super) struct Drawings {
@@ -48,8 +54,15 @@ impl Drawn {
 impl Drawings {
     /// Returns whether there was room for it.
     fn add(&mut self, new: Line) -> bool {
-        let all: usize = self.lines.iter().map(|drawn| drawn.line.points.len()).sum();
-        if new.points.is_empty() || all + new.points.len() > MOST_POINTS {
+        let is_full = |share, whose: Option<u64>| {
+            let lines = self.lines.iter().map(|drawn| &drawn.line);
+            let lines = lines.filter(|line| whose.is_none_or(|whose| line.person == whose));
+            let (count, points) = lines.fold((0, new.points.len()), |(count, points), line| {
+                (count + 1, points + line.points.len())
+            });
+            count >= MOST_LINES / share && new.starts || points > MOST_POINTS / share
+        };
+        if new.points.is_empty() || is_full(1, None) || is_full(EACH, Some(new.person)) {
             return false;
         }
         let mut lines = self.lines.iter_mut();
@@ -115,7 +128,8 @@ impl List {
     }
 
     /// Sends everyone what is new from the others.
-    fn show(&mut self) {
+    pub(super) fn show(&mut self) {
+        self.offer_fit();
         let Drawings {
             lines,
             cleared,
@@ -331,7 +345,13 @@ mod tests {
 
         viewers.draw(ana.id, line(true, &vec![0; MOST_POINTS + 1]));
         assert!(viewers.list().drawings.lines.is_empty());
-        viewers.draw(ana.id, line(true, &[1]));
+        for _ in 0..MOST_LINES {
+            viewers.draw(ana.id, line(true, &[1]));
+        }
+        // There is room for others.
+        viewers.draw(bo.id, line(true, &[1]));
+        assert_eq!(viewers.list().drawings.lines.len(), MOST_LINES / EACH + 1);
+        viewers.clear_drawings(bo.id);
         drop(ana);
         assert!(viewers.list().drawings.lines.is_empty());
     }

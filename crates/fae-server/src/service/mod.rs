@@ -27,7 +27,7 @@ mod signed_xml;
 use authorities::Authorities;
 
 pub use front::{Settings, run};
-pub use login::{login, login_one};
+pub use login::{login, login_one, sign_out};
 pub use setup::{remove, setup};
 
 /// The account of the part that the network can reach.
@@ -71,6 +71,14 @@ impl Ways {
         let openid = self.provider.as_ref().map(|provider| &provider.name);
         let name = openid.or(self.saml.as_ref().map(|provider| &provider.name));
         name.map(String::as_str)
+    }
+
+    /// Whether someone who says this goes to the provider's page. Someone who gives a name wants to
+    /// use its password.
+    fn leads_away(&self, account: &str, return_to: &str) -> bool {
+        self.provider_name().is_some()
+            && !return_to.is_empty()
+            && (account.is_empty() || !self.has_passwords())
     }
 
     /// Everyone whose certificates mean something here.

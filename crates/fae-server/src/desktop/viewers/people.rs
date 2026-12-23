@@ -16,6 +16,12 @@ use std::sync::Arc;
 const CAPTURED: &str =
     "This desktop blocks screen capture. To connect, use the Fae client on Windows";
 
+/// Guests who are connected at once. Each one costs memory.
+const MOST_GUESTS: usize = 100;
+
+/// Connections of the same person, such as with several tabs.
+const MOST_EACH: usize = 8;
+
 const TOO_LARGE: &str = "This text is too large to copy. The limit is 1 MiB";
 
 const NO_LONGER: &str = "You no longer have permission to use this desktop";
@@ -140,6 +146,21 @@ impl Viewers {
     /// Everyone who is connected, as a message.
     pub fn people(&self) -> Vec<u8> {
         ToClient::People(self.list().people(None)).to_bytes()
+    }
+
+    /// Fails if there are too many guests, or too many connections with this token.
+    pub fn have_room(&self, who: &Grant, token: &Secret) -> Result<(), String> {
+        let list = self.list();
+        let count = |is_one: &dyn Fn(&Member) -> bool| {
+            let members = list.viewers.iter().map(|viewer| &viewer.member);
+            members.filter(|member| is_one(member)).count()
+        };
+        let is_full = who.access != Access::Owner
+            && count(&|member| member.who.access != Access::Owner) >= MOST_GUESTS;
+        if is_full || count(&|member| member.token.as_ref() == Some(token)) >= MOST_EACH {
+            return Err("Too many people are connected to this desktop. Try again later".into());
+        }
+        Ok(())
     }
 
     /// Fails with a reason for someone who may not connect.

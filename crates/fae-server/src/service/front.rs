@@ -5,7 +5,7 @@ use super::{SOCKET, Ways, accounts, certificates};
 use crate::desktop::certificates::{Certificates, Files};
 use crate::desktop::network;
 use crate::desktop::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
-use crate::desktop::strangers::{Guesses, Place};
+use crate::desktop::strangers::{EACH, Guesses, Limit, Place};
 use fae_protocol::{Received, ToClient, ToServer, VERSION, receive, receive_first, send};
 use fae_web::{Certificate, Theme};
 use serde::Deserialize;
@@ -105,9 +105,25 @@ fn banner() -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
 
-#[derive(Clone, Default)]
+/// How often people from the same network can use something that nobody can guess, or start to sign
+/// in at the provider. Large offices have one address for everyone.
+const WITHOUT_PASSWORD: Limit = (300.0, Duration::from_secs(1));
+
+#[derive(Clone)]
 struct Front {
     guesses: Arc<Mutex<Guesses>>,
+    /// Attempts without a password.
+    others: Arc<Mutex<Guesses>>,
+}
+
+impl Default for Front {
+    fn default() -> Self {
+        let attempts = |limit| Arc::new(Mutex::new(Guesses::of_each(limit)));
+        Self {
+            guesses: attempts(EACH),
+            others: attempts(WITHOUT_PASSWORD),
+        }
+    }
 }
 
 impl Host for Front {
@@ -136,7 +152,7 @@ impl Host for Front {
     async fn receive_form(&self, form: &[u8], person: &Stranger) -> Option<String> {
         // The page says to try again.
         const FAILED: &str = "/?state=";
-        if !self.guesses().take(person.origin) {
+        if !count(&self.others).take(person.origin) {
             return Some(FAILED.into());
         }
         let ask = async {
@@ -152,7 +168,7 @@ impl Host for Front {
         else {
             return Some(FAILED.into());
         };
-        self.guesses().give_back(person.origin);
+        count(&self.others).give_back(person.origin);
         Some(page.into())
     }
 
@@ -164,8 +180,8 @@ impl Host for Front {
         place: Place,
     ) -> Option<Place> {
         let origin = person.origin;
-        let login = match timeout(PATIENCE, self.introduce(from, to, person)).await {
-            Ok(Ok(login)) => login,
+        let (login, attempts) = match timeout(PATIENCE, self.introduce(from, to, person)).await {
+            Ok(Ok(introduced)) => introduced,
             Ok(Err(reason)) => {
                 let refused = ToClient::Refused(&reason).to_bytes();
                 let _ = timeout(FAREWELL, send(to, &refused)).await;
@@ -175,7 +191,7 @@ impl Host for Front {
         };
         let mut place = Some(place);
         let not_a_guess = || {
-            self.guesses().give_back(origin);
+            count(&attempts).give_back(origin);
             place = None;
         };
         // It fails when either side has gone.
@@ -184,31 +200,44 @@ impl Host for Front {
     }
 }
 
-impl Front {
-    fn guesses(&self) -> std::sync::MutexGuard<'_, Guesses> {
-        self.guesses.lock().expect("nothing panics")
-    }
+/// Those who have tried something, until it is right.
+type Attempts = Arc<Mutex<Guesses>>;
 
+fn count(attempts: &Attempts) -> std::sync::MutexGuard<'_, Guesses> {
+    attempts.lock().expect("nothing panics")
+}
+
+impl Front {
     /// Starts signing someone in.
     async fn introduce(
         &self,
         from: &mut (impl AsyncRead + Unpin),
         to: &mut (impl AsyncWrite + Unpin),
         person: Stranger,
-    ) -> Result<UnixStream, String> {
+    ) -> Result<(UnixStream, Attempts), String> {
         let first = receive_first(from)
             .await
             .map_err(|reason| reason.to_string())?
             .ok_or("Nothing was sent")?;
-        let wants_banner = match first.to_server() {
+        let ways = Ways::load().unwrap_or_default();
+        let (wants_banner, has_password) = match first.to_server() {
             Ok(Some(ToServer::SignIn {
                 version,
                 token,
                 response,
+                account,
+                return_to,
+                uses_certificate,
+                ticket,
                 ..
             })) if version == VERSION => {
                 // The others have seen it before they went to the provider.
-                token.is_empty() && response.is_empty()
+                let wants_banner = token.is_empty() && response.is_empty();
+                let has_password = wants_banner
+                    && ticket.is_empty()
+                    && !uses_certificate
+                    && !ways.leads_away(account, return_to);
+                (wants_banner, has_password)
             }
             Ok(Some(ToServer::SignIn { version, .. })) => {
                 return Err(format!(
@@ -230,7 +259,12 @@ impl Front {
                 .await
                 .map_err(|reason| reason.to_string())?;
         }
-        if !self.guesses().take(person.origin) {
+        let attempts = if has_password {
+            &self.guesses
+        } else {
+            &self.others
+        };
+        if !count(attempts).take(person.origin) {
             return Err("Too many attempts. Try again in a minute.".into());
         }
         let introduce = async {
@@ -241,7 +275,7 @@ impl Front {
                 send(&mut login, &chain.to_bytes()).await?;
             }
             send(&mut login, &first.into_bytes()).await?;
-            Ok(login)
+            Ok((login, attempts.clone()))
         };
         introduce.await.map_err(|reason: io::Error| {
             log!("Can't reach {SOCKET}: {reason}");
@@ -259,7 +293,7 @@ async fn connect_login(person: &Stranger) -> io::Result<UnixStream> {
 }
 
 /// Passes on what both sides say, until one of them ends it. Calls `not_a_guess` once the person
-/// has signed in, or goes to a provider, where they can't guess anything here.
+/// has signed in.
 async fn pass_on(
     from: &mut (impl AsyncRead + Unpin),
     to: &mut (impl AsyncWrite + Unpin),
@@ -294,7 +328,8 @@ async fn pass_on(
             let mut not_a_guess = Some(not_a_guess);
             while let Some(message) = receive(&mut from_login).await? {
                 let is_desktop = match message.to_client() {
-                    Ok(Some(ToClient::SignedIn { .. } | ToClient::SignInAt(_))) => {
+                    // Going to a provider isn't given back, because root keeps something for it.
+                    Ok(Some(ToClient::SignedIn { .. })) => {
                         if let Some(not_a_guess) = not_a_guess.take() {
                             not_a_guess();
                         }

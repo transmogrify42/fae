@@ -4,12 +4,14 @@
 
 use super::account::account;
 use super::records;
+use super::strangers::{Allowance, Limit};
 use serde_json::{Map, Value, json};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -34,6 +36,13 @@ enum To {
     /// The managed service, which keeps the log where the owner can't change it.
     Service(File),
 }
+
+/// How many bytes a desktop can send at once, and how fast it can go on. That is plenty for what
+/// really happens there, and its owner can't push what others did out of the log.
+const FROM_DESKTOP: Limit = (200_000.0, Duration::from_millis(10));
+
+/// What a desktop doesn't decide itself.
+const FROM_SERVICE: [&str; 4] = ["signed in", "sign-in refused", "started", "ended"];
 
 /// Only the one who writes the log decides these.
 const FIXED: [&str; 4] = ["time", "desktop", "owner", "event"];
@@ -95,14 +104,39 @@ impl Audit {
         }
     }
 
-    /// Writes a line that a desktop has sent. Its owner could have changed what it says, but
-    /// not whose desktop it is about.
-    pub fn pass_on(&self, line: &str) {
+    /// Writes a line that a desktop has sent, if it hasn't sent too many. Its owner could have
+    /// changed what it says, but not whose desktop it is about.
+    pub fn pass_on(&self, line: &str, left: &mut Received) {
+        if !left.allowance.take(line.len() as f64, FROM_DESKTOP) {
+            if !left.is_too_much {
+                self.write("too many events", json!({}));
+            }
+            left.is_too_much = true;
+            return;
+        }
+        left.is_too_much = false;
         let Ok(Value::Object(line)) = serde_json::from_str(line) else {
             return;
         };
-        if let Some(Value::String(event)) = line.get("event").cloned() {
+        if let Some(Value::String(event)) = line.get("event").cloned()
+            && !FROM_SERVICE.contains(&event.as_str())
+        {
             self.write(&event, Value::Object(line));
+        }
+    }
+}
+
+/// How much a desktop has sent for the log.
+pub struct Received {
+    allowance: Allowance,
+    is_too_much: bool,
+}
+
+impl Default for Received {
+    fn default() -> Self {
+        Self {
+            allowance: Allowance::new(FROM_DESKTOP),
+            is_too_much: false,
         }
     }
 }
@@ -141,8 +175,11 @@ mod tests {
         let path = folder.join("audit.jsonl");
         let audit = Audit::in_file(path.clone(), Some(1), "jdf");
         audit.write("joined", json!({"person": "Zo\u{eb}\n", "address": null}));
-        audit.pass_on(r#"{"owner": "someone", "desktop": 7, "event": "left", "bytes": 5}"#);
-        audit.pass_on("not a line");
+        let left = &mut Received::default();
+        let line = r#"{"owner": "someone", "desktop": 7, "event": "left", "bytes": 5}"#;
+        audit.pass_on(line, left);
+        audit.pass_on("not a line", left);
+        audit.pass_on(r#"{"event": "signed in"}"#, left);
         let text = fs::read_to_string(&path).unwrap();
         let lines: Vec<Value> = text
             .lines()
@@ -166,6 +203,12 @@ mod tests {
         audit.write("left", json!({}));
         assert!(fs::metadata(&path).unwrap().len() < 200);
         assert_eq!(fs::metadata(old(&path, 1)).unwrap().len(), LARGEST + 1);
+        for _ in 0..10_000 {
+            audit.pass_on(line, left);
+        }
+        assert!(fs::metadata(&path).unwrap().len() < 500_000);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("too many events"));
         fs::remove_dir_all(folder).unwrap();
     }
 }
