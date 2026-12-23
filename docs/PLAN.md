@@ -900,8 +900,12 @@ All phases are in the first release. Each ends only when its tests pass.
   of each connection. Tested with a client that ignores the rules: it couldn't type, click,
   resize, make itself the owner, give itself control or remove someone.
 - Done: each person's keyboard layout counts when they type, and only the owner's window
-  decides the desktop's size while an owner is connected. Two different layouts at once are
-  not tested yet.
+  decides the desktop's size while an owner is connected. Tested with a German and an
+  American keyboard that took turns on the same key.
+- Measured without a GPU, with scrolling text at 1920x1080: the owner gets 56 fps alone and
+  58 with someone else on the poor link, who gets 44. Four people together get 51, and 44 with
+  one of them on the poor link. All four ran on the desktop's own four CPUs, which were full,
+  so the test with four has to be repeated with viewers on other computers.
 - Done: the text clipboard in both directions, up to 1 MiB, for the owner. Without policies
   nobody else can use it. The desktop decides that, and tells them why. What someone copies at
   home is only fetched when an app in the desktop pastes it. Browsers can't be asked, so the
