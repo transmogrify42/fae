@@ -66,6 +66,9 @@ function write(input: Input, message: ToServer): void {
       });
       break;
     }
+    case "write":
+      message.text = input.text;
+      break;
     case "resize": {
       const size = message._initResize();
       size.width = input.width;

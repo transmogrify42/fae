@@ -87,6 +87,8 @@ pub enum ToServer<'a> {
     /// What keys type, from a client that only learns that from pressing them.
     Characters(Vec<Character>),
     AreYouThere,
+    /// What someone has written without a key for each character.
+    Text(&'a str),
 }
 
 /// The schema says what these mean.
@@ -269,6 +271,7 @@ impl Received {
             Which::LessData(less) => ToServer::LessData(less),
             Which::Limit(limit) => ToServer::Limit(limit),
             Which::AreYouThere(()) => ToServer::AreYouThere,
+            Which::Text(text) => ToServer::Text(text?.to_str()?),
             Which::Characters(characters) => {
                 let characters = characters?.iter().map(|character| Character {
                     code: character.get_code(),
@@ -383,7 +386,7 @@ impl ToServer<'_> {
                 ..
             } => secret.len() + password.len() + plain_password.len(),
             Self::PasswordProof(proof) => proof.len(),
-            Self::Layout(text) | Self::Keymap(text) => text.len(),
+            Self::Layout(text) | Self::Keymap(text) | Self::Text(text) => text.len(),
             Self::Characters(characters) => characters.len() * size_of::<Character>() + 8,
             _ => 0,
         });
@@ -432,6 +435,7 @@ impl ToServer<'_> {
             Self::LessData(less) => message.set_less_data(less),
             Self::Limit(limit) => message.set_limit(limit),
             Self::AreYouThere => message.set_are_you_there(()),
+            Self::Text(text) => message.set_text(text),
             Self::Characters(ref characters) => {
                 let mut list = message.init_characters(characters.len() as u32);
                 for (i, character) in characters.iter().enumerate() {
@@ -564,6 +568,7 @@ mod tests {
             ToServer::LessData(true),
             ToServer::Limit(5000),
             ToServer::AreYouThere,
+            ToServer::Text("\u{65e5}\u{672c}"),
             ToServer::Characters(vec![
                 Character {
                     code: 39,

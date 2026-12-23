@@ -39,6 +39,9 @@ struct ToServer {
     areYouThere @15 :Void;
     # From a client that has heard nothing for a while, and can't see that the connection still
     # works in another way.
+    text @16 :Text;
+    # What someone has written without a key for each character, for example with an input
+    # method. The desktop types it.
   }
 }
 

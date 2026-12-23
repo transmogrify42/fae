@@ -49,9 +49,7 @@ const LEVELS: usize = 4;
 /// Changes a complete keymap so that its first layout types these characters. None if it does
 /// already, or can't.
 pub fn with_characters(keymap: String, characters: &[Character]) -> Option<String> {
-    let context = Context::new(CONTEXT_NO_FLAGS);
-    let format = KEYMAP_FORMAT_TEXT_V1;
-    let keymap = Keymap::new_from_string(&context, keymap, format, COMPILE_NO_FLAGS)?;
+    let keymap = compile(keymap)?;
     let types = |code: Keycode, level| match keymap.key_get_syms_by_level(code, 0, level) {
         [one] => *one,
         _ => Keysym::NoSymbol,
@@ -110,10 +108,38 @@ pub fn with_characters(keymap: String, characters: &[Character]) -> Option<Strin
     if lines.is_empty() {
         return None;
     }
+    with_lines(&keymap, &lines)
+}
+
+/// Changes a complete keymap so that these keys type these characters, whatever else is down.
+pub fn with_text(keymap: String, keys: &[(u16, char)]) -> Option<String> {
+    let keymap = compile(keymap)?;
+    let mut lines = String::new();
+    for &(code, character) in keys {
+        let name = keymap.key_get_name(Keycode::new(u32::from(code) + 8))?;
+        let symbol = xkb::keysym_get_name(Keysym::from_char(character));
+        // This type takes notice of Shift and Caps Lock. Otherwise apps would make a capital
+        // letter by themselves.
+        let _ = writeln!(
+            lines,
+            "key <{name}> {{ type[Group1] = \"ALPHABETIC\", \
+             symbols[Group1] = [ {symbol}, {symbol} ] }};"
+        );
+    }
+    with_lines(&keymap, &lines)
+}
+
+fn compile(keymap: String) -> Option<Keymap> {
+    let context = Context::new(CONTEXT_NO_FLAGS);
+    Keymap::new_from_string(&context, keymap, KEYMAP_FORMAT_TEXT_V1, COMPILE_NO_FLAGS)
+}
+
+/// Adds these to the symbols.
+fn with_lines(keymap: &Keymap, lines: &str) -> Option<String> {
     // What comes last counts, and the symbols are the last section.
-    let mut text = keymap.get_as_string(format);
+    let mut text = keymap.get_as_string(KEYMAP_FORMAT_TEXT_V1);
     let last_section = text.rfind("};").and_then(|end| text[..end].rfind("};"))?;
-    text.insert_str(last_section, &lines);
+    text.insert_str(last_section, lines);
     Some(text)
 }
 
@@ -141,6 +167,14 @@ fn symbol(character: u32) -> Option<Keysym> {
         }
     };
     Some(dead.into())
+}
+
+/// Whether a key has a name but types nothing.
+#[cfg(test)]
+pub fn is_unused(keymap: &str, code: u16) -> bool {
+    let keymap = compile(keymap.into()).unwrap();
+    let code = Keycode::new(u32::from(code) + 8);
+    keymap.key_get_name(code).is_some() && keymap.num_layouts_for_key(code) == 0
 }
 
 #[cfg(test)]
@@ -181,10 +215,7 @@ mod tests {
 
     /// What this keymap types with these keys held down.
     fn typed(keymap: &str, held: &[u32], code: u16) -> Keysym {
-        let context = Context::new(CONTEXT_NO_FLAGS);
-        let format = KEYMAP_FORMAT_TEXT_V1;
-        let keymap = Keymap::new_from_string(&context, keymap.into(), format, COMPILE_NO_FLAGS);
-        let mut state = xkb::State::new(&keymap.expect("it is right"));
+        let mut state = xkb::State::new(&compile(keymap.into()).expect("it is right"));
         for key in held {
             state.update_key((key + 8).into(), xkb::KeyDirection::Down);
         }
@@ -221,6 +252,21 @@ mod tests {
         let more = with_characters(keymap, &[learned(18, 2, '\u{20ac}')]).unwrap();
         assert_eq!(typed(&more, &[ALT_GR], 18).key_char(), Some('\u{20ac}'));
         assert_eq!(typed(&more, &[ALT_GR], 38).key_char(), Some('@'));
+    }
+
+    #[test]
+    fn spare_keys_type_text() {
+        let us = with_layout("us").unwrap();
+        let text = [(95, '\u{65e5}'), (112, '\u{e9}'), (141, '\u{1f600}')];
+        let keymap = with_text(us, &text).unwrap();
+        for (code, character) in text {
+            for held in [&[][..], &[42], &[58]] {
+                assert_eq!(typed(&keymap, held, code).key_char(), Some(character));
+            }
+        }
+        let again = with_text(keymap, &[(95, 'x')]).unwrap();
+        assert_eq!(typed(&again, &[], 95).key_char(), Some('x'));
+        assert_eq!(typed(&again, &[], 112).key_char(), Some('\u{e9}'));
     }
 
     #[test]

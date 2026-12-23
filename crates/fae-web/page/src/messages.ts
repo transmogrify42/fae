@@ -75,7 +75,13 @@ export const ToServer_Which = {
 * works in another way.
 *
 */
-  ARE_YOU_THERE: 15
+  ARE_YOU_THERE: 15,
+  /**
+* What someone has written without a key for each character, for example with an input
+* method. The desktop types it.
+*
+*/
+  TEXT: 16
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -95,6 +101,7 @@ export class ToServer extends $.Struct {
   static readonly LIMIT = ToServer_Which.LIMIT;
   static readonly CHARACTERS = ToServer_Which.CHARACTERS;
   static readonly ARE_YOU_THERE = ToServer_Which.ARE_YOU_THERE;
+  static readonly TEXT = ToServer_Which.TEXT;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -427,6 +434,22 @@ export class ToServer extends $.Struct {
   }
   set areYouThere(_: true) {
     $.utils.setUint16(0, 15, this);
+  }
+  /**
+* What someone has written without a key for each character, for example with an input
+* method. The desktop types it.
+*
+*/
+  get text(): string {
+    $.utils.testWhich("text", $.utils.getUint16(0, this), 16, this);
+    return $.utils.getText(0, this);
+  }
+  get _isText(): boolean {
+    return $.utils.getUint16(0, this) === 16;
+  }
+  set text(value: string) {
+    $.utils.setUint16(0, 16, this);
+    $.utils.setText(0, value, this);
   }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {

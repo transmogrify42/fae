@@ -29,6 +29,8 @@ interface Extras {
 }
 
 let canvas = document.querySelector("canvas")!;
+/** Has the keyboard, because input methods only write into something like this. */
+const writing = document.querySelector("textarea")!;
 /** Covers the desktop while there is something to say. */
 const cover = document.querySelector("main")!;
 const status = document.querySelector("p")!;
@@ -138,7 +140,10 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "size":
       desktop = data;
-      cover.hidden = true;
+      if (!isActive()) {
+        cover.hidden = true;
+        writing.focus();
+      }
       place();
       break;
     case "color":
@@ -195,10 +200,44 @@ function letGo(): void {
   held.clear();
 }
 
+/** Whether an input method has this key. Not all browsers say it in the same way. */
+function isComposing(event: KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === 229;
+}
+
+/** Gives the desktop what an input method has written. */
+function write(): void {
+  const text = writing.value;
+  writing.value = "";
+  writing.style.width = "";
+  if (text !== "" && isActive()) {
+    tell({ does: "write", text });
+  }
+}
+
+writing.addEventListener("compositionstart", () => {
+  // The input method may keep the end of a key press for itself.
+  letGo();
+});
+writing.addEventListener("compositionend", write);
+writing.addEventListener("input", (event) => {
+  if ((event as InputEvent).isComposing) {
+    writing.style.width = `${writing.scrollWidth}px`;
+  } else {
+    // For example from a list of emoji.
+    write();
+  }
+});
+
 setInterval(() => held.forEach((input) => tell(input)), STILL_DOWN);
 addEventListener("blur", letGo);
 // Someone may choose another layout while this window doesn't have the keyboard.
-addEventListener("focus", () => void sayLayout());
+addEventListener("focus", () => {
+  void sayLayout();
+  if (isActive()) {
+    writing.focus();
+  }
+});
 
 const layout = new Layout(IS_MAC);
 
@@ -233,7 +272,7 @@ async function switchFullScreen(): Promise<void> {
 }
 
 addEventListener("keydown", (event) => {
-  if (!isActive()) {
+  if (!isActive() || isComposing(event)) {
     return;
   }
   event.preventDefault();
@@ -296,6 +335,10 @@ for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
     if (code !== undefined) {
       point(event);
       press("button", code, down);
+      // Most people click where they want to write.
+      writing.style.left = `${event.clientX}px`;
+      writing.style.top = `${event.clientY}px`;
+      writing.focus();
     }
   });
 }

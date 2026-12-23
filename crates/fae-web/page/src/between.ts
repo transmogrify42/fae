@@ -9,6 +9,7 @@ export type Character = { code: number; level: number; character: number };
 export type Input =
   | Press
   | { does: "learn"; characters: Character[] }
+  | { does: "write"; text: string }
   | { does: "point" | "scroll"; x: number; y: number }
   | { does: "resize"; width: number; height: number };
 

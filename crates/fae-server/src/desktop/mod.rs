@@ -36,6 +36,7 @@ mod sessions;
 mod shader;
 mod strangers;
 mod timing;
+mod typing;
 mod viewers;
 mod web_transport;
 

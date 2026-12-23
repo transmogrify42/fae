@@ -717,8 +717,18 @@ All phases are in the first release. Each ends only when its tests pass.
   people connected, the last change counts for all.
 - Tested: German, French and US-international layouts type the right characters from a
   Linux client on X11, with AltGr and dead keys. Switching between US and German works on
-  X11 and Wayland. Not tested yet: macOS and Windows clients, desktops that set a layout
-  themselves, such as GNOME, and an input method.
+  X11 and Wayland. Not tested yet: macOS and Windows clients, and desktops that set a
+  layout themselves, such as GNOME.
+- Done: input methods on the client's own computer, for example for Chinese, Japanese and
+  Korean, in the native client and in browsers. The desktop types what they write with 15
+  keys that keyboards don't have, about 140 different characters per second. The text shows
+  near the last click in browsers and in the window's title in the native client, until it is
+  done. This changes the keyboard layout, so it can undo one that someone chose in the
+  desktop's own settings.
+- Tested: 400 random Chinese characters arrive exactly in xterm and in a GTK app. Pinyin and
+  Hangul with IBus on X11 in the native client, and simulated input in Chromium. An input
+  method that runs in the desktop works too. Not tested: Wayland, macOS, Windows, other
+  browsers with a real input method, and Qt apps.
 - Done when: a person can work in it for a full day, and the security review has
   no serious open findings.
 

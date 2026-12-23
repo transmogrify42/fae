@@ -15,6 +15,28 @@ canvas {
   touch-action: none;
 }
 
+textarea {
+  position: absolute;
+  box-sizing: border-box;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  overflow: hidden;
+  resize: none;
+  white-space: pre;
+  font: inherit;
+  color: CanvasText;
+  background: Canvas;
+  pointer-events: none;
+}
+
+/* While it is empty. */
+textarea:placeholder-shown {
+  opacity: 0;
+}
+
 main {
   position: absolute;
   inset: 0;

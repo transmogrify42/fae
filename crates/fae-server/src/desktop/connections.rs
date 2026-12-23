@@ -581,6 +581,7 @@ async fn listen(
             }
             Some(ToServer::AreYouThere) => viewers.answer(id),
             Some(ToServer::Characters(new)) => held.pass_on(Input::Characters(new)),
+            Some(ToServer::Text(text)) => held.pass_on(Input::Text(text.to_owned())),
             // A newer client may send things that this version doesn't know.
             Some(ToServer::Hello { .. } | ToServer::PasswordProof(_)) | None => {}
         }

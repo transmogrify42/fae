@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
+use winit::event::{ElementState, Ime, KeyEvent, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{CustomCursor, Fullscreen, Window, WindowId};
@@ -38,11 +38,13 @@ pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), 
         sent_layout: None,
         shown: None,
         title: String::new(),
+        composing: String::new(),
         fit_at: None,
         desktop: (0, 0),
         held: HashSet::new(),
         confirm_at: Instant::now(),
         scrolled: (0.0, 0.0),
+        pointer: PhysicalPosition::default(),
         result: Ok(()),
     };
     let ran = events.run_app(&mut app);
@@ -64,6 +66,8 @@ struct App {
     /// The window opens once there is a desktop to show.
     shown: Option<Shown>,
     title: String,
+    /// What someone is writing with an input method, until it is done.
+    composing: String,
     only_ssh: bool,
     /// Whether the last picture had a color for each pixel.
     full_color: bool,
@@ -77,6 +81,8 @@ struct App {
     confirm_at: Instant,
     /// Scrolling that is too small to send yet.
     scrolled: (f64, f64),
+    /// Where the pointer is in the window.
+    pointer: PhysicalPosition<f64>,
     result: Result<(), String>,
 }
 
@@ -123,6 +129,8 @@ impl App {
         let window = events
             .create_window(options)
             .map_err(|reason| format!("Can't open a window: {reason}"))?;
+        // Without this, input methods stay off.
+        window.set_ime_allowed(true);
         let window = Arc::new(window);
         let painter = Painter::new(Arc::clone(&window), events.owned_display_handle())?;
         self.shown = Some(Shown {
@@ -137,6 +145,9 @@ impl App {
     /// Also says what is worse than usual.
     fn full_title(&self) -> String {
         let mut title = self.title.clone();
+        if !self.composing.is_empty() {
+            title = format!("{} - {title}", self.composing);
+        }
         if self.only_ssh {
             title.push_str(" (over SSH)");
         }
@@ -257,6 +268,34 @@ impl App {
     fn let_go(&mut self) {
         for what in std::mem::take(&mut self.held) {
             self.remote.send(what.message(false));
+        }
+    }
+
+    fn compose(&mut self, event: Ime) {
+        let composing = match event {
+            Ime::Preedit(text, _) => text,
+            Ime::Commit(text) => {
+                self.remote.send(ToServer::Text(&text));
+                String::new()
+            }
+            Ime::Enabled | Ime::Disabled => String::new(),
+        };
+        if !composing.is_empty() {
+            // The input method may keep the end of a key press for itself.
+            self.let_go();
+        }
+        if composing != self.composing {
+            self.composing = composing;
+            self.show_title();
+        }
+    }
+
+    /// Puts the input method's list of words near the last click, which is where most people
+    /// want to write.
+    fn write_here(&self) {
+        if let Some(shown) = &self.shown {
+            let line = LogicalSize::new(1, 20);
+            shown.window.set_ime_cursor_area(self.pointer, line);
         }
     }
 
@@ -407,10 +446,15 @@ impl ApplicationHandler<Event> for App {
                 is_synthetic: false,
                 ..
             } => self.key(&event),
-            WindowEvent::CursorMoved { position, .. } => self.point(position),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.pointer = position;
+                self.point(position);
+            }
+            WindowEvent::Ime(event) => self.compose(event),
             WindowEvent::MouseInput { state, button, .. } => {
                 let down = state == ElementState::Pressed;
                 self.press(Held::Button(keys::button(button)), down);
+                self.write_here();
             }
             WindowEvent::MouseWheel { delta, .. } => self.scroll(delta),
             _ => {}
