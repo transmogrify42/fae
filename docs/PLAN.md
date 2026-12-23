@@ -194,10 +194,15 @@ Design:
   folder, user services and clean shutdown. Fae doesn't need GDM, which can keep
   running for a physical monitor. Start with one Fae session per user.
 - Each session has its own X access key, so other local users can't connect to it.
-- Fae locks at the connection, the same way for every desktop: disconnecting,
-  locking or being idle too long means signing in to Fae again, by the same method.
-- The desktop's own lock screen is off in Fae sessions. GNOME's depends on GDM, and
-  any of them could ask SSO users for a password they don't have.
+- Fae never changes a user's desktop settings. Screen savers, idle timers, lock
+  screens, themes and extensions work as the user set them.
+- Fae protects the connection separately: after a disconnect, coming back means
+  signing in to Fae or using a sign-in that is still valid.
+- A fresh sign-in by the session's owner also unlocks the desktop, through logind's
+  standard unlock signal. This lets SSO users with no local password back in. A
+  remembered sign-in or a guest never unlocks it.
+- GNOME's lock screen needs GDM running to check a password. Fae reports when it is
+  missing and doesn't work around it.
 
 Proposed acceptance test for sign-in: a user signs in through a test identity provider,
 such as Keycloak, from both clients and lands in their own desktop, running as
