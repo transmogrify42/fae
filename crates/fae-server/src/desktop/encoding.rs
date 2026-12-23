@@ -1,14 +1,16 @@
 //! Turns the desktop's frames into video, on a thread of its own.
 
 use super::Size;
+use super::timing::Timing;
 use super::viewers::Viewers;
 use fae_protocol::{Picture as Message, ToClient};
 use fae_x264::{Encoder, Picture, Settings};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel};
+use std::thread::JoinHandle;
 use std::time::Duration;
 use yuv::{
     BufferStoreMut, YuvConversionMode, YuvPlanarImageMut, YuvRange, YuvStandardMatrix,
-    rgba_to_yuv420,
+    bgra_to_yuv420,
 };
 
 /// How long the desktop has to be still before its picture is sent once more, sharper.
@@ -24,7 +26,21 @@ const KILOBITS_PER_SECOND: u32 = 50_000;
 pub struct Encoding {
     /// Buffers that are free. While the encoder works on the only one, there is none.
     free: Receiver<Vec<u8>>,
-    frames: SyncSender<Vec<u8>>,
+    /// The buffer that is being filled. It stays here if that fails.
+    buffer: Option<Vec<u8>>,
+    /// Both are None only while it ends.
+    frames: Option<SyncSender<Vec<u8>>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// Waits for the thread, so that it can print what it measured.
+impl Drop for Encoding {
+    fn drop(&mut self) {
+        drop(self.frames.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 impl Encoding {
@@ -51,27 +67,53 @@ impl Encoding {
             encoder,
             viewers,
             number: 0,
+            converting: Timing::default(),
+            encoding: Timing::default(),
+            bytes: 0,
         };
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("encoding".into())
             .spawn(move || work.run(&new_frames, &give_back))
             .map_err(|reason| format!("Can't start encoding: {reason}"))?;
-        Ok(Self { free, frames })
+        Ok(Self {
+            free,
+            buffer: None,
+            frames: Some(frames),
+            thread: Some(thread),
+        })
     }
 
-    /// Encodes the frame that `fill` writes, as RGBA rows from the top. Returns whether it
+    /// Encodes the frame that `fill` writes, as rows from the top. Each pixel is
+    /// blue, green, red and an unused byte. Returns whether it
     /// was taken. It is not while the encoder is still busy with the last one.
-    pub fn offer<E>(&self, fill: impl FnOnce(&mut [u8]) -> Result<(), E>) -> Result<bool, E> {
-        let mut buffer = match self.free.try_recv() {
-            Ok(buffer) => buffer,
-            Err(TryRecvError::Empty) => return Ok(false),
-            Err(TryRecvError::Disconnected) => panic!("the encoding thread has crashed"),
-        };
-        fill(&mut buffer)?;
-        self.frames
-            .send(buffer)
-            .expect("the encoding thread waits for frames");
+    pub fn offer<E>(&mut self, fill: impl FnOnce(&mut [u8]) -> Result<(), E>) -> Result<bool, E> {
+        if self.buffer.is_none() {
+            self.buffer = match self.free.try_recv() {
+                Ok(buffer) => Some(buffer),
+                Err(TryRecvError::Empty) => return Ok(false),
+                Err(TryRecvError::Disconnected) => panic!("the encoding thread has crashed"),
+            };
+        }
+        if let Some(buffer) = &mut self.buffer {
+            fill(buffer)?;
+        }
+        let frames = self.frames.as_ref().expect("it has not ended");
+        if let Some(buffer) = self.buffer.take() {
+            frames
+                .send(buffer)
+                .expect("the encoding thread waits for frames");
+        }
         Ok(true)
+    }
+}
+
+/// Prints what it measured.
+impl Drop for Work {
+    fn drop(&mut self) {
+        eprintln!("Converting color: {}", self.converting);
+        eprintln!("Encoding: {}", self.encoding);
+        let average = self.bytes / self.number.max(1) / 1024;
+        eprintln!("Average video frame: {average} KB");
     }
 }
 
@@ -80,6 +122,9 @@ struct Work {
     encoder: Encoder,
     viewers: Viewers,
     number: u64,
+    converting: Timing,
+    encoding: Timing,
+    bytes: u64,
 }
 
 impl Work {
@@ -97,20 +142,23 @@ impl Work {
             };
             match frame {
                 Ok(frame) => {
-                    let converted = rgba_to_yuv420(
-                        &mut picture,
-                        &frame,
-                        width * 4,
-                        YuvRange::Limited,
-                        YuvStandardMatrix::Bt709,
-                        YuvConversionMode::Balanced,
-                    );
+                    let converted = self.converting.measure(|| {
+                        bgra_to_yuv420(
+                            &mut picture,
+                            &frame,
+                            width * 4,
+                            YuvRange::Limited,
+                            YuvStandardMatrix::Bt709,
+                            YuvConversionMode::Balanced,
+                        )
+                    });
                     converted.expect("the frame has the size of the desktop");
                     self.encode(&picture, None);
                     is_sharp = false;
                     if give_back.send(frame).is_err() {
                         return;
                     }
+                    self.viewers.wake();
                 }
                 Err(RecvTimeoutError::Timeout) => is_sharp = self.encode(&picture, Some(SHARP)),
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -129,11 +177,16 @@ impl Work {
                 .map(BufferStoreMut::borrow),
             strides: strides.map(|stride| stride as usize),
         };
-        let Some(data) = self.encoder.encode(picture, whole, quality) else {
+        let encoder = &mut self.encoder;
+        let encoded = self
+            .encoding
+            .measure(|| encoder.encode(picture, whole, quality));
+        let Some(data) = encoded else {
             eprintln!("The video encoder failed on a frame");
             return false;
         };
         self.number += 1;
+        self.bytes += data.len() as u64;
         let message = ToClient::Picture(Message {
             number: self.number,
             whole,

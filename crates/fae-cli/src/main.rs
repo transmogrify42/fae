@@ -4,11 +4,14 @@
 mod desktops;
 
 use clap::{Parser, Subcommand};
+use fae_protocol::names::Address;
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-/// Fae virtual desktops. Early development: desktops run, but nothing can connect to
-/// them yet.
+/// Fae virtual desktops. Early development.
+///
+/// `fae server:32` is short for `fae connect server:32`.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -29,13 +32,19 @@ enum Command {
         #[arg(long)]
         sessions: bool,
     },
+    /// Show a desktop in a window
+    Connect {
+        /// Its name or number, such as work or 32. For one on another computer, put what
+        /// you would give to ssh in front, such as server:32 [default: your only desktop]
+        desktop: Option<Address>,
+    },
     #[cfg(target_os = "linux")]
     #[command(flatten)]
     Desktops(desktops::Command),
 }
 
 fn main() -> ExitCode {
-    match Cli::parse().command {
+    match Cli::parse_from(arguments(std::env::args_os())).command {
         Command::Probe { json, sessions } => {
             let report = fae_server::probe::run(sessions);
             if json {
@@ -46,14 +55,41 @@ fn main() -> ExitCode {
                 print(&report.to_string())
             }
         }
+        Command::Connect { desktop } => finish(connect(desktop).map(|()| String::new())),
         #[cfg(target_os = "linux")]
-        Command::Desktops(command) => match command.run() {
-            Ok(text) => print(&text),
-            Err(reason) => {
-                eprintln!("fae: {reason}");
-                ExitCode::FAILURE
-            }
-        },
+        Command::Desktops(command) => finish(command.run()),
+    }
+}
+
+/// Puts `connect` in front of an address that is given instead of a command. No command
+/// has a colon in it.
+fn arguments(given: impl Iterator<Item = OsString>) -> Vec<OsString> {
+    let mut arguments: Vec<OsString> = given.collect();
+    let first = arguments.get(1).and_then(|first| first.to_str());
+    if first.is_some_and(|first| first.contains(':') && !first.starts_with('-')) {
+        arguments.insert(1, "connect".into());
+    }
+    arguments
+}
+
+fn connect(address: Option<Address>) -> Result<(), String> {
+    let (computer, desktop) = address.map_or((None, None), |to| (to.computer, to.desktop));
+    match computer {
+        Some(computer) => fae_client::show_over_ssh(&computer, desktop.as_ref()),
+        #[cfg(target_os = "linux")]
+        None => fae_client::show(fae_server::desktop::connect(desktop.as_ref())?),
+        #[cfg(not(target_os = "linux"))]
+        None => Err("Desktops run on Linux. Say on which computer, such as server:32".into()),
+    }
+}
+
+fn finish(result: Result<String, String>) -> ExitCode {
+    match result {
+        Ok(text) => print(&text),
+        Err(reason) => {
+            eprintln!("fae: {reason}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -67,5 +103,19 @@ fn print(text: &str) -> ExitCode {
             ExitCode::FAILURE
         }
         _ => ExitCode::SUCCESS,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_alone_means_connect() {
+        let read = |text: &str| arguments(text.split(' ').map(OsString::from)).join(" ".as_ref());
+        assert_eq!(read("fae server:32"), "fae connect server:32");
+        assert_eq!(read("fae :32"), "fae connect :32");
+        assert_eq!(read("fae start :32"), "fae start :32");
+        assert_eq!(read("fae --x=a:b"), "fae --x=a:b");
     }
 }

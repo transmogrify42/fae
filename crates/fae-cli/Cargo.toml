@@ -12,5 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
+fae-client.workspace = true
+fae-protocol.workspace = true
 fae-server.workspace = true
 serde_json.workspace = true

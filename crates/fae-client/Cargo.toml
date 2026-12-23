@@ -10,7 +10,7 @@ repository.workspace = true
 fae-protocol.workspace = true
 openh264 = "0.9"
 pollster = "0.4"
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
+tokio = { workspace = true, features = ["net", "process", "macros", "rt-multi-thread", "sync"] }
 wgpu = "31"
 winit = "0.30"
 

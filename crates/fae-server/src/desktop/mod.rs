@@ -13,16 +13,18 @@ mod programs;
 mod records;
 mod serve;
 mod sessions;
+mod timing;
 mod viewers;
 
+pub use fae_protocol::names::{Name, Which};
 pub use serve::serve;
 
 use records::Record;
 use rustix::process::{Pid, Signal, kill_process};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
-use std::fmt::{self, Display, Formatter};
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::str::FromStr;
@@ -41,57 +43,6 @@ pub struct Options {
     pub command: Vec<OsString>,
     /// Where to save a picture of the desktop when it ends.
     pub screenshot: Option<PathBuf>,
-}
-
-/// What a person calls a desktop, such as `work`. Two people can use the same name.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Name(String);
-
-impl FromStr for Name {
-    type Err = String;
-
-    fn from_str(text: &str) -> Result<Self, String> {
-        let allowed = |letter: char| letter.is_alphanumeric() || "-_".contains(letter);
-        // A slash will separate a person from their desktop, as in `jdf/work`.
-        if text.is_empty() || text.len() > 64 || !text.chars().all(allowed) {
-            return Err("use up to 64 letters, digits, - and _".into());
-        }
-        if text.starts_with('-') || text.chars().all(|letter| letter.is_ascii_digit()) {
-            return Err("it can't start with - or be a number, which means a display".into());
-        }
-        Ok(Self(text.to_owned()))
-    }
-}
-
-impl Display for Name {
-    fn fmt(&self, text: &mut Formatter) -> fmt::Result {
-        text.write_str(&self.0)
-    }
-}
-
-/// A person's way to say which desktop they mean.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Which {
-    Display(u32),
-    Name(Name),
-}
-
-impl Which {
-    fn is(&self, desktop: &Desktop) -> bool {
-        match self {
-            Self::Display(display) => desktop.display == *display,
-            Self::Name(name) => desktop.name.as_ref() == Some(name),
-        }
-    }
-}
-
-impl Display for Which {
-    fn fmt(&self, text: &mut Formatter) -> fmt::Result {
-        match self {
-            Self::Display(display) => write!(text, ":{display}"),
-            Self::Name(name) => write!(text, "{name}"),
-        }
-    }
 }
 
 /// A desktop's width and height in pixels.
@@ -180,27 +131,33 @@ pub fn list() -> Result<Vec<Desktop>, String> {
     records::running()
 }
 
+/// Finds a desktop, or the only one if `which` is not given.
+fn find(which: Option<&Which>) -> Result<Desktop, String> {
+    let mut running = list()?;
+    running.retain(|desktop| match which {
+        Some(Which::Display(display)) => desktop.display == *display,
+        Some(Which::Name(name)) => desktop.name.as_ref() == Some(name),
+        None => true,
+    });
+    match (running.pop(), running.is_empty(), which) {
+        (Some(desktop), true, _) => Ok(desktop),
+        (Some(_), false, _) => {
+            Err("You have several desktops. Say which one. `fae list` shows them".into())
+        }
+        (None, _, Some(which)) => Err(format!("You have no desktop {which} on this computer")),
+        (None, _, None) => Err("You have no desktops on this computer".into()),
+    }
+}
+
+/// Connects to a desktop, or the only one if `which` is not given.
+pub fn connect(which: Option<&Which>) -> Result<UnixStream, String> {
+    let desktop = find(which)?;
+    connections::connect_local(&Record::new(desktop.display)?)
+}
+
 /// Ends a desktop, or the only one if `which` is not given.
 pub fn stop(which: Option<&Which>) -> Result<Desktop, String> {
-    let mut running = list()?;
-    if let Some(which) = which {
-        running.retain(|desktop| which.is(desktop));
-    }
-    let desktop = match (running.pop(), running.is_empty(), which) {
-        (Some(desktop), true, _) => desktop,
-        (Some(_), false, _) => {
-            return Err(
-                "You have several desktops. Say which one, as in `fae stop 1`. \
-                        `fae list` shows them"
-                    .into(),
-            );
-        }
-        (None, _, Some(which)) => {
-            return Err(format!("You have no desktop {which} on this computer"));
-        }
-        (None, _, None) => return Err("You have no desktops on this computer".into()),
-    };
-
+    let desktop = find(which)?;
     let pid = Pid::from_raw(desktop.pid).ok_or("The desktop's record is damaged")?;
     kill_process(pid, Signal::TERM)
         .map_err(|reason| format!("Can't stop desktop :{}: {reason}", desktop.display))?;
@@ -218,16 +175,6 @@ pub fn stop(which: Option<&Which>) -> Result<Desktop, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn names_are_checked() {
-        for right in ["work", "gpu-2", "büro", "3d"] {
-            assert!(right.parse::<Name>().is_ok(), "{right}");
-        }
-        for wrong in ["", "32", ":32", "jdf/work", "..", "-x", "a b"] {
-            assert!(wrong.parse::<Name>().is_err(), "{wrong}");
-        }
-    }
 
     #[test]
     fn sizes_are_checked() {

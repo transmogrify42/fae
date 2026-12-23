@@ -5,9 +5,9 @@ It aims to be an alternative to Amazon DCV (formerly NICE DCV): full desktops
 that run on a server, use its GPU, and are reached from a desktop client or a
 browser.
 
-**Fae is at an early stage and is not usable yet.** It can run desktops on Linux, but
-nothing can connect to one so far. Everything under Goals is a goal, not a working
-feature.
+**Fae is at an early stage.** It can run desktops on Linux and show them in a window,
+on the same computer or over SSH. Video is encoded on the CPU for now, and there is no
+sound or clipboard yet. Everything under Goals is a goal, not a working feature.
 
 ## Goals
 
@@ -36,8 +36,9 @@ See [docs/PLAN.md](docs/PLAN.md) for the full plan.
 
 ## Building
 
-With a current stable [Rust toolchain](https://rustup.rs), and on Linux a C compiler and
-the development files for xkbcommon (`libxkbcommon-devel` or `libxkbcommon-dev`):
+With a current stable [Rust toolchain](https://rustup.rs) and a C and C++ compiler. Linux
+also needs `make`, `nasm` and the development files for xkbcommon (`libxkbcommon-devel`
+or `libxkbcommon-dev`):
 
 ```sh
 cargo build
@@ -53,7 +54,16 @@ fae start         # a desktop on the next free display number
 fae start 32      # or on :32
 fae start --name work
 fae list
+fae connect work  # shows it in a window; closing that leaves the desktop running
 fae stop work     # or its number
+```
+
+From another computer, put what you would give to `ssh` in front. `fae` must be installed
+on both, and on the server be found by commands that run over SSH:
+
+```sh
+fae connect me@server:work
+fae server:32     # the same, shorter
 ```
 
 A desktop runs as you, needs no root, and keeps running after you close the terminal.
@@ -63,6 +73,9 @@ Other users can't open the display. `fae start --help` lists the options.
 Without a usable GPU it draws on the CPU, and says so. On NVIDIA, the driver's
 `nvidia-drm` module must be loaded with `modeset=1`. GNOME needs you to be logged in
 properly, for example over SSH, and not through `sudo` or `su`.
+
+`scripts/benchmark.sh` measures frame rate, delay and CPU use on your computer
+([results without a GPU](docs/results/streaming-cpu.md)).
 
 ## Checking a GPU
 

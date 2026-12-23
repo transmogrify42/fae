@@ -1,0 +1,282 @@
+//! Draws the desktop's picture in a window, on this computer's GPU.
+
+use crate::session::Frame;
+use std::sync::Arc;
+use wgpu::{CurrentSurfaceTexture, PresentMode, TextureFormat};
+use winit::dpi::PhysicalSize;
+use winit::event_loop::OwnedDisplayHandle;
+use winit::window::Window;
+
+pub struct Painter {
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    pipeline: wgpu::RenderPipeline,
+    sampler: wgpu::Sampler,
+    picture: Option<Picture>,
+}
+
+/// The last frame, on the GPU.
+struct Picture {
+    size: (u32, u32),
+    planes: [wgpu::Texture; 3],
+    bindings: wgpu::BindGroup,
+}
+
+/// Where the picture is in the window, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Area {
+    /// As large as fits in the window without changing the picture's shape, in the middle.
+    pub fn fit(picture: (u32, u32), window: (u32, u32)) -> Self {
+        let [across, down] = [(window.0, picture.0), (window.1, picture.1)]
+            .map(|(window, picture)| window as f32 / picture.max(1) as f32);
+        let scale = across.min(down);
+        // Whole pixels, so that a picture shown at its own size stays sharp.
+        let width = (picture.0 as f32 * scale).round();
+        let height = (picture.1 as f32 * scale).round();
+        Self {
+            x: ((window.0 as f32 - width) / 2.0).floor(),
+            y: ((window.1 as f32 - height) / 2.0).floor(),
+            width,
+            height,
+        }
+    }
+}
+
+impl Painter {
+    pub fn new(window: Arc<Window>, display: OwnedDisplayHandle) -> Result<Self, String> {
+        let size = window.inner_size();
+        let mut options = wgpu::InstanceDescriptor::new_without_display_handle();
+        options.display = Some(Box::new(display));
+        let instance = wgpu::Instance::new(options);
+        let surface = instance
+            .create_surface(window)
+            .map_err(|reason| format!("Can't draw in a window: {reason}"))?;
+        let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions {
+            compatible_surface: Some(&surface),
+            ..Default::default()
+        });
+        let adapter = pollster::block_on(adapter)
+            .map_err(|reason| format!("Found nothing to draw with: {reason}"))?;
+        let limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
+        let device = adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: limits,
+            ..Default::default()
+        });
+        let (device, queue) = pollster::block_on(device)
+            .map_err(|reason| format!("Can't use the graphics driver: {reason}"))?;
+
+        let mut config = surface
+            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .ok_or("The graphics driver can't draw in this window")?;
+        let can = surface.get_capabilities(&adapter);
+        // The picture's colors are ready for the screen, so nothing may convert them.
+        if let Some(plain) = can
+            .formats
+            .iter()
+            .find(|format| format.remove_srgb_suffix() == **format)
+        {
+            config.format = *plain;
+        }
+        // The newest picture replaces one that is still waiting, without tearing.
+        config.present_mode = if can.present_modes.contains(&PresentMode::Mailbox) {
+            PresentMode::Mailbox
+        } else {
+            PresentMode::Fifo
+        };
+        config.desired_maximum_frame_latency = 1;
+        surface.configure(&device, &config);
+
+        let shader = device.create_shader_module(wgpu::include_wgsl!("picture.wgsl"));
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: None,
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: None,
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: None,
+                compilation_options: Default::default(),
+                targets: &[Some(config.format.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        Ok(Self {
+            surface,
+            config,
+            device,
+            queue,
+            pipeline,
+            sampler,
+            picture: None,
+        })
+    }
+
+    pub fn resize(&mut self, size: PhysicalSize<u32>) {
+        if size.width > 0 && size.height > 0 {
+            (self.config.width, self.config.height) = (size.width, size.height);
+            self.surface.configure(&self.device, &self.config);
+        }
+    }
+
+    /// Where the picture is in the window. None before the first one.
+    pub fn area(&self) -> Option<Area> {
+        let picture = self.picture.as_ref()?;
+        let window = (self.config.width, self.config.height);
+        Some(Area::fit(picture.size, window))
+    }
+
+    pub fn set(&mut self, frame: &Frame) {
+        let size = (frame.width, frame.height);
+        if self.picture.as_ref().is_none_or(|old| old.size != size) {
+            self.picture = Some(self.new_picture(size));
+        }
+        let Some(picture) = &self.picture else {
+            return;
+        };
+        for ((texture, data), stride) in picture.planes.iter().zip(&frame.planes).zip(frame.strides)
+        {
+            let layout = wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(stride),
+                rows_per_image: None,
+            };
+            self.queue
+                .write_texture(texture.as_image_copy(), data, layout, texture.size());
+        }
+    }
+
+    fn new_picture(&self, (width, height): (u32, u32)) -> Picture {
+        let half = (width.div_ceil(2), height.div_ceil(2));
+        let planes = [(width, height), half, half].map(|(width, height)| {
+            self.device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: TextureFormat::R8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        });
+        let views = planes
+            .each_ref()
+            .map(|plane| plane.create_view(&Default::default()));
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::Sampler(&self.sampler),
+        }];
+        entries.extend(
+            (1..)
+                .zip(&views)
+                .map(|(binding, view)| wgpu::BindGroupEntry {
+                    binding,
+                    resource: wgpu::BindingResource::TextureView(view),
+                }),
+        );
+        let bindings = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.pipeline.get_bind_group_layout(0),
+            entries: &entries,
+        });
+        Picture {
+            size: (width, height),
+            planes,
+            bindings,
+        }
+    }
+
+    /// Returns whether it has to be tried again.
+    pub fn paint(&mut self, window: &Window) -> bool {
+        let (target, retry) = match self.surface.get_current_texture() {
+            CurrentSurfaceTexture::Success(target) => (target, false),
+            CurrentSurfaceTexture::Suboptimal(target) => (target, true),
+            CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => {
+                self.surface.configure(&self.device, &self.config);
+                return true;
+            }
+            CurrentSurfaceTexture::Timeout => return true,
+            CurrentSurfaceTexture::Occluded | CurrentSurfaceTexture::Validation => return false,
+        };
+        let view = target.texture.create_view(&Default::default());
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        if let (Some(picture), Some(area)) = (&self.picture, self.area()) {
+            pass.set_viewport(area.x, area.y, area.width, area.height, 0.0, 1.0);
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &picture.bindings, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        drop(pass);
+        self.queue.submit([encoder.finish()]);
+        window.pre_present_notify();
+        self.queue.present(target);
+        if retry {
+            self.surface.configure(&self.device, &self.config);
+        }
+        retry
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_keeps_its_shape_and_its_own_size_is_exact() {
+        let area = |x, y, width, height| Area {
+            x,
+            y,
+            width,
+            height,
+        };
+        let picture = (1920, 1080);
+        assert_eq!(Area::fit(picture, picture), area(0.0, 0.0, 1920.0, 1080.0));
+        assert_eq!(
+            Area::fit(picture, (960, 1000)),
+            area(0.0, 230.0, 960.0, 540.0)
+        );
+        assert_eq!(
+            Area::fit(picture, (3840, 1080)),
+            area(960.0, 0.0, 1920.0, 1080.0)
+        );
+    }
+}

@@ -1,5 +1,6 @@
 //! Everyone who is connected to a desktop, and what each of them may be sent next.
 
+use calloop::ping::Ping;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -13,8 +14,11 @@ const LATE: Duration = Duration::from_millis(50);
 const WAITING: usize = 256;
 
 /// The people connected to one desktop. Copies share the same list.
-#[derive(Clone, Default)]
-pub struct Viewers(Arc<Mutex<List>>);
+#[derive(Clone)]
+pub struct Viewers {
+    list: Arc<Mutex<List>>,
+    wake: Ping,
+}
 
 #[derive(Default)]
 struct List {
@@ -55,8 +59,18 @@ impl Drop for Joined {
 }
 
 impl Viewers {
+    /// `wake` is used when someone may be able to take a picture again.
+    pub fn new(wake: Ping) -> Self {
+        let list = Arc::default();
+        Self { list, wake }
+    }
+
+    pub fn wake(&self) {
+        self.wake.ping();
+    }
+
     fn list(&self) -> MutexGuard<'_, List> {
-        self.0.lock().expect("nothing panics while holding it")
+        self.list.lock().expect("nothing panics while holding it")
     }
 
     /// Adds someone, and returns the messages to send them.
@@ -75,6 +89,8 @@ impl Viewers {
             fastest: Duration::ZERO,
             needs_whole: true,
         });
+        drop(list);
+        self.wake();
         let viewers = self.clone();
         (Joined { id, viewers }, to_send)
     }
@@ -122,6 +138,8 @@ impl Viewers {
                 viewer.fastest = took;
             }
         }
+        drop(list);
+        self.wake();
     }
 
     pub fn start_over(&self, id: u64) {
@@ -129,6 +147,8 @@ impl Viewers {
         if let Some(viewer) = list.viewers.iter_mut().find(|v| v.id == id) {
             viewer.needs_whole = true;
         }
+        drop(list);
+        self.wake();
     }
 
     /// Tells everyone that the desktop has ended, and removes them.
@@ -143,13 +163,17 @@ impl Viewers {
 mod tests {
     use super::*;
 
+    fn nobody() -> Viewers {
+        Viewers::new(calloop::ping::make_ping().unwrap().0)
+    }
+
     fn message() -> Arc<[u8]> {
         Arc::from([1, 2, 3])
     }
 
     #[test]
     fn someone_new_gets_a_whole_picture_first() {
-        let viewers = Viewers::default();
+        let viewers = nobody();
         assert_eq!(viewers.whole_needed(), None);
         let (_joined, mut sent) = viewers.join();
         assert_eq!(viewers.whole_needed(), Some(true));
@@ -162,7 +186,7 @@ mod tests {
 
     #[test]
     fn a_slow_viewer_holds_up_nobody_and_catches_up() {
-        let viewers = Viewers::default();
+        let viewers = nobody();
         let (slow, _slow_messages) = viewers.join();
         let (fast, _fast_messages) = viewers.join();
         viewers.send_picture(1, true, message());
@@ -178,7 +202,7 @@ mod tests {
 
     #[test]
     fn leaving_and_getting_stuck_both_remove_someone() {
-        let viewers = Viewers::default();
+        let viewers = nobody();
         let (joined, _messages) = viewers.join();
         drop(joined);
         assert_eq!(viewers.whole_needed(), None);

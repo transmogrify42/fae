@@ -8,11 +8,12 @@ use fae_protocol::{ToClient, ToServer, VERSION, receive, send};
 use std::collections::HashSet;
 use std::io;
 use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::net::UnixListener;
 use tokio::time::timeout;
 
 /// How long someone has to say hello after connecting.
@@ -74,9 +75,9 @@ pub fn accept_local(
 }
 
 /// Connects to one of this person's desktops on this computer.
-pub async fn connect_local(record: &Record) -> Result<UnixStream, String> {
+pub fn connect_local(record: &Record) -> Result<UnixStream, String> {
     let short = ShortPath::new(record)?;
-    let connected = UnixStream::connect(short.path()).await;
+    let connected = UnixStream::connect(short.path());
     connected.map_err(|reason| format!("Can't connect to the desktop: {reason}"))
 }
 

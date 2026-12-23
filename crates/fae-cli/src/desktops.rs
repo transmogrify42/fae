@@ -1,9 +1,13 @@
-//! `fae start`, `fae list` and `fae stop`.
+//! `fae start`, `fae list`, `fae stop` and `fae relay`.
 
 use clap::Subcommand;
 use fae_server::desktop::{self, Desktop, Drawing, Name, Options, Size, Which};
 use std::ffi::OsString;
 use std::fmt::Write;
+use std::fs::File;
+use std::io::{self, Read};
+use std::net::Shutdown;
+use std::os::fd::AsFd;
 use std::path::PathBuf;
 
 /// The hidden command that runs a desktop in the background.
@@ -38,9 +42,12 @@ pub enum Command {
     /// End one of your desktops, and the apps in it
     Stop {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
-        #[arg(value_parser = which)]
         desktop: Option<Which>,
     },
+    /// Pass a desktop's connection through standard input and output. `fae connect` runs
+    /// this on the other computer
+    #[command(hide = true)]
+    Relay { desktop: Option<Which> },
     #[command(name = SERVE, hide = true)]
     Serve,
 }
@@ -48,7 +55,7 @@ pub enum Command {
 fn display(text: &str) -> Result<u32, String> {
     let number = match text.rsplit_once(':') {
         Some((computer, _)) if !computer.is_empty() => {
-            return Err("Fae can't reach other computers yet".into());
+            return Err("run `fae start` on that computer, for example with ssh".into());
         }
         Some((_, number)) => number,
         None => text,
@@ -56,15 +63,6 @@ fn display(text: &str) -> Result<u32, String> {
     number
         .parse()
         .map_err(|_| "write a number, such as 32 or :32".into())
-}
-
-fn which(text: &str) -> Result<Which, String> {
-    match text.parse() {
-        Ok(name) => Ok(Which::Name(name)),
-        Err(_) => display(text)
-            .map(Which::Display)
-            .map_err(|_| "write a name, such as work, or a number, such as 32".into()),
-    }
 }
 
 impl Command {
@@ -100,10 +98,48 @@ impl Command {
             Self::List => desktop::list().map(|desktops| table(&desktops)),
             Self::Stop { desktop } => desktop::stop(desktop.as_ref())
                 .map(|desktop| format!("Stopped desktop {}\n", desktop.title())),
+            Self::Relay { desktop } => relay(desktop.as_ref()).map(|()| String::new()),
             Self::Serve => {
                 desktop::serve();
                 Ok(String::new())
             }
+        }
+    }
+}
+
+fn relay(desktop: Option<&Which>) -> Result<(), String> {
+    let mut from_desktop = desktop::connect(desktop)?;
+    let failed = |reason| format!("Can't pass the connection on: {reason}");
+    let mut to_desktop = from_desktop.try_clone().map_err(failed)?;
+    // As files, because Rust's own standard output waits for the end of a line.
+    let [mut input, mut output] = [
+        io::stdin().as_fd().try_clone_to_owned(),
+        io::stdout().as_fd().try_clone_to_owned(),
+    ]
+    .map(|file| file.map(File::from));
+    std::thread::spawn(move || {
+        if let Ok(input) = &mut input {
+            let _ = pass_on(input, &mut to_desktop);
+        }
+        // The client has gone, so the desktop's side ends too, which ends this program.
+        let _ = to_desktop.shutdown(Shutdown::Both);
+    });
+    let output = output
+        .as_mut()
+        .map_err(|reason| failed(reason.kind().into()))?;
+    // An error here means that the client has gone.
+    let _ = pass_on(&mut from_desktop, output);
+    Ok(())
+}
+
+/// Copies until the end. `io::copy` would let the kernel move the data, but that locks a
+/// pipe while it waits for more. The other end then can't read what is already in it.
+fn pass_on(from: &mut impl Read, to: &mut impl io::Write) -> io::Result<()> {
+    let mut buffer = vec![0; 64 << 10];
+    loop {
+        match from.read(&mut buffer)? {
+            0 => return Ok(()),
+            length => to.write_all(&buffer[..length])?,
         }
     }
 }
@@ -130,7 +166,7 @@ fn started(desktop: &Desktop) -> String {
     };
     format!(
         "Started desktop {title}, running {program}\n{drawing}\n\
-         Fae can't show it to you yet. End it with `fae stop {stop}`\n"
+         See it with `fae connect {stop}`. End it with `fae stop {stop}`\n"
     )
 }
 

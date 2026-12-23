@@ -11,11 +11,10 @@ use super::viewers::Viewers;
 use super::{Desktop, Drawing, Options};
 use calloop::channel::Event;
 use calloop::generic::Generic;
-use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, Interest, Mode, PostAction};
 use fae_protocol::ToClient;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-use smithay::reexports::wayland_server::Display;
+use smithay::reexports::wayland_server::{Display, DisplayHandle};
 use std::error::Error;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
@@ -29,8 +28,6 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
-
-const FRAME: Duration = Duration::from_nanos(1_000_000_000 / FRAMES_PER_SECOND as u64);
 
 /// Xfce's window manager uses a GLX feature that NVIDIA's driver leaves out under
 /// Xwayland, and crashes. This turns that off in Fae's desktops only. It has to be locked:
@@ -55,7 +52,7 @@ pub fn serve() {
         rustix::stdio::dup2_stdout(rustix::stdio::stderr())?;
         running.until_it_ends()?;
         if let Some(path) = screenshot {
-            running.compositor.gpu.screenshot(&path)?;
+            running.compositor.screenshot(&path)?;
         }
         Ok(())
     });
@@ -143,6 +140,7 @@ struct Running {
     xwayland: Program,
     _key: Key,
     events: EventLoop<'static, Compositor>,
+    clients: DisplayHandle,
     compositor: Compositor,
     /// Set when the desktop is asked to end.
     stopping: Arc<AtomicBool>,
@@ -169,7 +167,10 @@ impl Running {
         let is_nvidia = gpu.is_nvidia;
         let apps: Display<Compositor> = Display::new()?;
         let mut clients = apps.handle();
-        let viewers = Viewers::default();
+        let (wake, woken) = calloop::ping::make_ping()?;
+        // Being woken is enough: the desktop then looks at what it can do.
+        events.handle().insert_source(woken, |(), &mut (), _| {})?;
+        let viewers = Viewers::new(wake);
         let encoding = Encoding::start(options.size, FRAMES_PER_SECOND as u16, viewers.clone())?;
         let compositor = Compositor::new(&clients, gpu, viewers.clone(), encoding, size)?;
 
@@ -184,18 +185,6 @@ impl Running {
                 Ok(PostAction::Continue)
             },
         )?;
-        events
-            .handle()
-            .insert_source(Timer::immediate(), move |due, _, compositor| {
-                if let Err(reason) = compositor.tick() {
-                    eprintln!("Could not draw a frame: {reason}");
-                }
-                if let Err(reason) = clients.flush_clients() {
-                    eprintln!("Could not answer Xwayland: {reason}");
-                }
-                TimeoutAction::ToInstant((due + FRAME).max(Instant::now()))
-            })?;
-
         let (input, inputs) = calloop::channel::channel();
         events
             .handle()
@@ -225,7 +214,7 @@ impl Running {
             if started.elapsed() > Duration::from_secs(20) {
                 return Err("Xwayland did not start in time".into());
             }
-            events.dispatch(FRAME, &mut compositor)?;
+            update(&mut events, &mut compositor, &mut clients)?;
         }
         let desktop = Program::start(&mut command)?;
         let running = Self {
@@ -233,6 +222,7 @@ impl Running {
             xwayland,
             _key: key,
             events,
+            clients,
             compositor,
             stopping,
             _claims: claims,
@@ -259,23 +249,40 @@ impl Running {
     fn run_for(&mut self, time: Duration) -> Result<()> {
         let started = Instant::now();
         while started.elapsed() < time && !self.has_ended() {
-            self.events.dispatch(FRAME, &mut self.compositor)?;
+            update(&mut self.events, &mut self.compositor, &mut self.clients)?;
         }
         Ok(())
     }
 
     fn until_it_ends(&mut self) -> Result<()> {
         while !self.has_ended() {
-            self.events.dispatch(FRAME, &mut self.compositor)?;
+            update(&mut self.events, &mut self.compositor, &mut self.clients)?;
         }
         let goodbye = ToClient::Ended("The desktop has ended").to_bytes();
         self.compositor.viewers.end(goodbye.into());
         eprintln!(
-            "Ended after {} frames, with {} buffers shared on the GPU",
-            self.compositor.frames, self.compositor.gpu_buffers
+            "Ended, with {} buffers shared on the GPU",
+            self.compositor.gpu_buffers
         );
+        eprintln!("Drawing: {}", self.compositor.drawing);
         Ok(())
     }
+}
+
+/// Waits until something happens or is due, and does it.
+fn update(
+    events: &mut EventLoop<Compositor>,
+    compositor: &mut Compositor,
+    clients: &mut DisplayHandle,
+) -> Result<()> {
+    let wait = compositor.update().unwrap_or_else(|reason| {
+        eprintln!("Could not draw a frame: {reason}");
+        Duration::from_millis(100)
+    });
+    // Apps have to see what was just done before this waits.
+    clients.flush_clients()?;
+    events.dispatch(wait, compositor)?;
+    Ok(())
 }
 
 fn start_xwayland(display: u32, key: &Path, connection: UnixStream) -> Result<Program> {

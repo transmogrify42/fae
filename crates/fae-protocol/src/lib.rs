@@ -7,6 +7,7 @@
 
 #[allow(clippy::all, clippy::pedantic, unused)]
 #[rustfmt::skip]
+pub mod names;
 mod messages_capnp;
 
 use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};

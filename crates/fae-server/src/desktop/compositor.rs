@@ -1,8 +1,8 @@
 //! The Wayland side: just enough for a full-screen Xwayland to run on.
 
 use super::drm;
-use super::gpu::Gpu;
-use super::{encoding::Encoding, viewers::Viewers};
+use super::gpu::{Gpu, Image};
+use super::{encoding::Encoding, timing::Timing, viewers::Viewers};
 use fae_protocol::{Cursor, ToClient};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
@@ -19,7 +19,6 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::backend::ClientData;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
-use smithay::reexports::wayland_server::protocol::wl_shm::Format;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, DisplayHandle};
 use smithay::utils::{Physical, SERIAL_COUNTER, Serial, Size, Transform};
@@ -35,7 +34,7 @@ use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
 };
-use smithay::wayland::shm::{ShmHandler, ShmState, with_buffer_contents};
+use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::{
     delegate_compositor, delegate_dmabuf, delegate_output, delegate_seat, delegate_shm,
@@ -43,9 +42,14 @@ use smithay::{
 };
 use std::error::Error;
 use std::os::unix::fs::MetadataExt;
-use std::time::Instant;
+use std::path::Path;
+use std::time::{Duration, Instant};
 
 pub const FRAMES_PER_SECOND: u32 = 60;
+const FRAME: Duration = Duration::from_nanos(1_000_000_000 / FRAMES_PER_SECOND as u64);
+
+/// How long to wait when there is nothing to do.
+const REST: Duration = Duration::from_millis(250);
 
 /// What a viewer does.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -59,16 +63,17 @@ pub enum Input {
 pub struct Compositor {
     pub gpu: Gpu,
     pub viewers: Viewers,
+    pub drawing: Timing,
     encoding: Encoding,
-    /// Whether the last frame has not reached the encoder yet.
-    unsent: bool,
     /// Where apps draw the mouse cursor, if they do.
     cursor: Option<WlSurface>,
-    /// Frames drawn so far. A still desktop draws none.
-    pub frames: u64,
     /// How many of the buffers that apps sent stayed on the GPU.
     pub gpu_buffers: u64,
+    /// Whether the picture has changed since the encoder last got it.
     changed: bool,
+    /// Whether an app has handed over something since the last frame.
+    committed: bool,
+    last_frame: Instant,
     started: Instant,
     size: Size<i32, Physical>,
     compositor: CompositorState,
@@ -124,12 +129,13 @@ impl Compositor {
         Ok(Self {
             gpu,
             viewers,
+            drawing: Timing::default(),
             encoding,
-            unsent: false,
             cursor: None,
-            frames: 0,
             gpu_buffers: 0,
             changed: true,
+            committed: true,
+            last_frame: Instant::now(),
             started: Instant::now(),
             size,
             compositor: CompositorState::new::<Self>(display),
@@ -144,25 +150,54 @@ impl Compositor {
         })
     }
 
-    /// Draws a frame if anything changed, and lets apps draw their next one.
-    pub fn tick(&mut self) -> Result<(), Box<dyn Error>> {
-        let windows: Vec<WlSurface> = self
-            .shell
-            .toplevel_surfaces()
-            .iter()
-            .map(|window| window.wl_surface().clone())
-            .collect();
-        if std::mem::take(&mut self.changed) {
-            self.gpu.draw(&windows)?;
-            self.frames += 1;
-            self.unsent = true;
+    /// Does what is due, and returns how long to wait before calling this again if nothing
+    /// happens until then.
+    pub fn update(&mut self) -> Result<Duration, Box<dyn Error>> {
+        let since_last = self.last_frame.elapsed();
+        if since_last < FRAME {
+            return Ok(FRAME - since_last);
         }
-        self.send_frame()?;
-        let time = self.time();
-        for window in windows.iter().chain(&self.cursor) {
-            send_frame_callbacks(window, time);
+        if self.committed {
+            self.committed = false;
+            self.last_frame += FRAME;
+            // Being a little late must not slow down all later frames.
+            if self.last_frame.elapsed() > FRAME {
+                self.last_frame = Instant::now();
+            }
+            // Apps draw their next frame when they get this.
+            let time = self.time();
+            for window in self.windows().iter().chain(&self.cursor) {
+                send_frame_callbacks(window, time);
+            }
+        }
+        self.send_picture()?;
+        Ok(REST)
+    }
+
+    /// Sends the desktop's picture to the encoder if it changed and someone can take it.
+    fn send_picture(&mut self) -> Result<(), Box<dyn Error>> {
+        let Some(whole) = self.viewers.whole_needed() else {
+            return Ok(());
+        };
+        if self.changed || whole {
+            let windows = self.windows();
+            let (gpu, timing) = (&mut self.gpu, &mut self.drawing);
+            let taken = self
+                .encoding
+                .offer(|pixels| timing.measure(|| gpu.picture(&windows, pixels)))?;
+            self.changed &= !taken;
         }
         Ok(())
+    }
+
+    pub fn screenshot(&mut self, path: &Path) -> Result<(), Box<dyn Error>> {
+        let windows = self.windows();
+        self.gpu.screenshot(&windows, path)
+    }
+
+    fn windows(&self) -> Vec<WlSurface> {
+        let windows = self.shell.toplevel_surfaces().iter();
+        windows.map(|window| window.wl_surface().clone()).collect()
     }
 }
 
@@ -170,20 +205,6 @@ impl Compositor {
     /// Milliseconds since the desktop started, as apps expect to see the time.
     fn time(&self) -> u32 {
         self.started.elapsed().as_millis() as u32
-    }
-
-    /// Sends the desktop's picture to the encoder if someone is waiting for it. Without
-    /// viewers this costs nothing.
-    fn send_frame(&mut self) -> Result<(), Box<dyn Error>> {
-        let Some(whole) = self.viewers.whole_needed() else {
-            return Ok(());
-        };
-        if self.unsent || whole {
-            let gpu = &mut self.gpu;
-            let taken = self.encoding.offer(|pixels| gpu.read(pixels))?;
-            self.unsent &= !taken;
-        }
-        Ok(())
     }
 
     pub fn handle(&mut self, input: Input) {
@@ -282,33 +303,18 @@ impl Compositor {
     }
 }
 
-/// Copies a small picture that an app has put in shared memory, as RGBA.
+/// Copies the picture of a cursor, as RGBA.
 fn read_image(buffer: &WlBuffer) -> Option<(u16, u16, Vec<u8>)> {
-    with_buffer_contents(buffer, |start, length, data| {
-        let (width, height) = (data.width.try_into().ok()?, data.height.try_into().ok()?);
-        let row = usize::from(width) * 4;
-        let (offset, stride): (usize, usize) =
-            (data.offset.try_into().ok()?, data.stride.try_into().ok()?);
-        let is_small = width > 0 && height > 0 && width <= 512 && height <= 512;
-        let end = offset.checked_add(stride.checked_mul(usize::from(height))?)?;
-        if !is_small || stride < row || end > length || data.format != Format::Argb8888 {
+    let image = Image::in_shared_memory(buffer, |image| {
+        if image.width > 512 || image.height > 512 {
             return None;
         }
-        let mut pixels = vec![0; row * usize::from(height)];
-        for (y, line) in pixels.chunks_exact_mut(row).enumerate() {
-            // SAFETY: the picture was checked to end inside the shared memory. An app may
-            // write to it at the same time, so it is copied without making a reference.
-            unsafe {
-                let from = start.add(offset + y * stride);
-                std::ptr::copy_nonoverlapping(from, line.as_mut_ptr(), row);
-            }
-        }
-        // The app's order is blue, green, red, alpha.
+        let mut pixels = vec![0; image.width as usize * image.height as usize * 4];
+        image.copy(&mut pixels);
         pixels.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
-        Some((width, height, pixels))
-    })
-    .ok()
-    .flatten()
+        Some((image.width as u16, image.height as u16, pixels))
+    });
+    image.flatten()
 }
 
 fn send_frame_callbacks(window: &WlSurface, time: u32) {
@@ -343,6 +349,7 @@ impl CompositorHandler for Compositor {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        self.committed = true;
         if self.cursor.as_ref() == Some(surface) {
             self.read_cursor(surface);
         } else {

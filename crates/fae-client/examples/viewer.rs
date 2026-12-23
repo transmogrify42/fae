@@ -1,5 +1,5 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
-//! `wait MS`, `move X Y`, `click`, `key CODE`, `save FILE`. Prints what it measured.
+//! `wait MS`, `move X Y`, `click`, `key CODE`, `delay CODE TIMES`, `save FILE`. Prints what it measured.
 //!
 //! viewer SOCKET < commands
 
@@ -74,8 +74,16 @@ fn main() {
                 seen.frames.clear();
                 let time = Duration::from_millis(number(1) as u64);
                 seen.wait(time);
+                let mut gaps: Vec<_> = seen.frames.windows(2).map(|w| w[1] - w[0]).collect();
+                gaps.sort_unstable();
+                let slow = gaps
+                    .get(gaps.len() * 99 / 100)
+                    .map_or(0, Duration::as_millis);
                 let rate = seen.frames.len() as f64 / time.as_secs_f64();
-                println!("{} frames, {rate:.1} per second", seen.frames.len());
+                println!(
+                    "{} frames, {rate:.1} per second, 99% at most {slow} ms apart",
+                    seen.frames.len()
+                );
             }
             ["move", _, _] => remote.send(ToServer::Pointer {
                 x: number(1),
@@ -85,6 +93,31 @@ fn main() {
                 for down in [true, false] {
                     remote.send(ToServer::Button { code: 0x110, down });
                 }
+            }
+            // Presses a key many times, and shows how long a new picture takes to come.
+            ["delay", _, _] => {
+                let mut times = Vec::new();
+                for _ in 0..number(2) {
+                    while seen.events.recv_timeout(Duration::from_millis(300)).is_ok() {}
+                    let start = Instant::now();
+                    for down in [true, false] {
+                        let code = number(1) as u16;
+                        remote.send(ToServer::Key { code, down });
+                    }
+                    while let Ok((at, event)) = seen.events.recv_timeout(Duration::from_secs(1)) {
+                        if matches!(event, Event::Frame(_)) {
+                            times.push(at.duration_since(start).as_micros() / 100);
+                            break;
+                        }
+                    }
+                }
+                times.sort_unstable();
+                let at = |i: usize| times.get(i).map_or(0.0, |t| *t as f64 / 10.0);
+                let (middle, slowest) = (at(times.len() / 2), at(times.len().max(1) - 1));
+                println!(
+                    "key to decoded picture: {middle} ms, slowest {slowest} ms, {} times",
+                    times.len()
+                );
             }
             ["key", _] => {
                 seen.wait(Duration::from_millis(20));
