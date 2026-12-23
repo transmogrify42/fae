@@ -4,6 +4,7 @@
 //! GPU with no monitor. See "Phase 2" in docs/PLAN.md.
 
 mod compositor;
+mod drm;
 mod gpu;
 
 use clap::Parser;

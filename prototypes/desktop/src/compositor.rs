@@ -1,9 +1,10 @@
 //! The Wayland side: just enough for a full-screen Xwayland to run on.
 
+use crate::drm;
 use crate::gpu::Gpu;
 use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
-use smithay::backend::renderer::{ImportDma, ImportEgl};
 use smithay::input::pointer::CursorImageStatus;
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
@@ -62,7 +63,7 @@ pub struct Compositor {
 impl Compositor {
     pub fn new(
         display: &DisplayHandle,
-        mut gpu: Gpu,
+        gpu: Gpu,
         size: Size<i32, Physical>,
     ) -> Result<Self, Box<dyn Error>> {
         let output = Output::new(
@@ -88,11 +89,7 @@ impl Compositor {
             let device = std::fs::metadata(node)?.rdev();
             let feedback = DmabufFeedbackBuilder::new(device, gpu.renderer.dmabuf_formats());
             dmabuf.create_global_with_default_feedback::<Self>(display, &feedback.build()?);
-            // Older Xwaylands, such as the one in RHEL 8, only know Mesa's own protocol.
-            // Drivers without it are fine, because newer Xwaylands don't need it.
-            if let Err(reason) = gpu.renderer.bind_wl_display(display) {
-                eprintln!("No wl_drm support: {reason}");
-            }
+            drm::offer(display, node.clone());
         }
 
         let mut seats = SeatState::new();
