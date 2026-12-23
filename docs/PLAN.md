@@ -650,7 +650,9 @@ All phases are in the first release. Each ends only when its tests pass.
 - Build: `fae start` sets up Chrome and Xfce for NVIDIA by itself: the video flag, video
   driver and libva for Chrome, and `vblank_mode=off` for Xfce. The user changes nothing.
 - Build: a CPU encoder first, using x264 and splitting each frame across cores. It works
-  on every computer. NVENC comes next.
+  on every computer.
+- Built, not tested on a GPU yet: NVENC. The picture stays on the GPU from drawing to
+  encoding. Without NVENC, or for a size it refuses, the CPU encodes.
 - Test: on a computer with no GPU, a 1080p desktop reaches 60 fps while scrolling text
   and playing video. Record the CPU used and the number of cores.
 - Test: in an X11 desktop on NVIDIA, Chrome has WebGPU and video decoding together. So

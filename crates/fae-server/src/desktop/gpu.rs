@@ -1,5 +1,7 @@
 //! Picks a GPU and draws on it with no monitor attached.
 
+use super::encoders::{Encoder, OnCpu, Pixels};
+use super::nvidia::Nvidia;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::egl::{EGLContext, EGLDevice, EGLDisplay};
 use smithay::backend::renderer::element::Kind;
@@ -21,6 +23,9 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 pub struct Gpu {
+    /// None if NVIDIA's encoder can't be used. It reads from the renderer, so it is dropped
+    /// first.
+    nvidia: Option<Nvidia>,
     pub renderer: GlesRenderer,
     /// The GPU's name, as apps see it.
     pub name: String,
@@ -66,12 +71,17 @@ impl Gpu {
         };
         let name = text(ffi::RENDERER)?;
         let is_nvidia = text(ffi::VENDOR)?.contains("NVIDIA");
+        let nvidia = render_node.as_ref().filter(|_| is_nvidia).and_then(|node| {
+            let opened = Nvidia::open(node);
+            opened.map_err(on_cpu_instead).ok()
+        });
         let screen = renderer.create_buffer(Fourcc::Argb8888, (size.w, size.h).into())?;
         Ok(Self {
             renderer,
             name,
             is_nvidia,
             render_node,
+            nvidia,
             screen,
             size,
         })
@@ -84,13 +94,46 @@ impl Gpu {
         Ok(())
     }
 
-    /// Copies a picture of the windows, last on top, as rows from the top. Each pixel is
-    /// blue, green, red and an unused byte.
+    /// Starts the best encoder for the desktop's size, with room for a picture.
+    pub fn encoder(
+        &mut self,
+        frames_per_second: u16,
+    ) -> Result<(Pixels, Box<dyn Encoder>), String> {
+        let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
+        if let Some(nvidia) = &mut self.nvidia {
+            match nvidia.start(&mut self.renderer, size, frames_per_second) {
+                Ok((memory, encoder)) => {
+                    eprintln!("The GPU encodes the video");
+                    return Ok((Pixels::OnNvidia(memory), Box::new(encoder)));
+                }
+                Err(reason) => on_cpu_instead(reason),
+            }
+        }
+        let (pixels, encoder) = OnCpu::new(size, frames_per_second)?;
+        Ok((pixels, Box::new(encoder)))
+    }
+
+    /// Takes a picture of the windows, last on top.
     pub fn picture(
         &mut self,
         windows: &[WlSurface],
-        pixels: &mut [u8],
+        pixels: &mut Pixels,
     ) -> Result<(), Box<dyn Error>> {
+        match pixels {
+            Pixels::InMemory(pixels) => self.copy(windows, pixels),
+            Pixels::OnNvidia(memory) => {
+                self.draw(windows)?;
+                let picture = self.screen.tex_id();
+                let nvidia = self.nvidia.as_mut();
+                let nvidia = nvidia.expect("only it hands out this kind of memory");
+                Ok(nvidia.capture(&mut self.renderer, picture, memory)?)
+            }
+        }
+    }
+
+    /// Copies a picture of the windows, as rows from the top. Each pixel is blue, green,
+    /// red and an unused byte.
+    fn copy(&mut self, windows: &[WlSurface], pixels: &mut [u8]) -> Result<(), Box<dyn Error>> {
         // Without a GPU, the window that fills the desktop already is the picture.
         if let [window] = windows
             && self.render_node.is_none()
@@ -149,7 +192,7 @@ impl Gpu {
             .render(&mut target, self.size, Transform::Normal)?;
         frame.clear(Color32F::BLACK, &[everything])?;
         draw_render_elements(&mut frame, 1.0, &elements, &[everything])?;
-        // Reading the picture waits for it.
+        // Whatever reads the picture waits for it.
         let _ = frame.finish()?;
         Ok(())
     }
@@ -157,7 +200,7 @@ impl Gpu {
     /// Saves a picture of the windows.
     pub fn screenshot(&mut self, windows: &[WlSurface], path: &Path) -> Result<(), Box<dyn Error>> {
         let mut pixels = vec![0; self.size.w as usize * self.size.h as usize * 4];
-        self.picture(windows, &mut pixels)?;
+        self.copy(windows, &mut pixels)?;
         for pixel in pixels.chunks_exact_mut(4) {
             pixel.swap(0, 2);
             pixel[3] = 255;
@@ -168,6 +211,10 @@ impl Gpu {
         image.write_header()?.write_image_data(&pixels)?;
         Ok(())
     }
+}
+
+fn on_cpu_instead(reason: String) {
+    eprintln!("The CPU encodes the video: {reason}");
 }
 
 /// A picture that an app has put in memory it shares with the desktop. Each pixel is blue,
@@ -215,6 +262,83 @@ impl Image {
                 let from = self.start.add(y * self.stride);
                 std::ptr::copy_nonoverlapping(from, line.as_mut_ptr(), row);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::planes::Planes;
+    use super::*;
+    use smithay::backend::renderer::ImportMem;
+    use yuv::{
+        YuvChromaSubsampling, YuvConversionMode, YuvPlanarImageMut, YuvRange, YuvStandardMatrix,
+        bgra_to_yuv420,
+    };
+
+    /// Both ways to convert color have to agree, or the picture would change with the GPU.
+    #[test]
+    fn color_is_the_same_from_the_gpu_and_the_cpu() {
+        const WIDTH: usize = 64;
+        const HEIGHT: usize = 36;
+        let mut gpu = Gpu::open(None, (WIDTH as i32, HEIGHT as i32).into()).unwrap();
+        // Every color at some brightness, and hard edges.
+        let pixels: Vec<u8> = (0..WIDTH * HEIGHT)
+            .flat_map(|i| {
+                let (x, y) = (i % WIDTH, i / WIDTH);
+                let edge = if x > 40 && x % 3 == 0 { 255 } else { 0 };
+                [
+                    (x * 4) as u8 | edge,
+                    (y * 7) as u8,
+                    255 - (x * 4) as u8,
+                    255,
+                ]
+            })
+            .collect();
+        let size = (WIDTH as i32, HEIGHT as i32);
+        let picture = gpu
+            .renderer
+            .import_memory(&pixels, Fourcc::Argb8888, size.into(), false)
+            .unwrap();
+        let name = picture.tex_id();
+        let mut bytes = vec![0_u8; WIDTH * HEIGHT * 3 / 2 * 4];
+        let drawn = gpu.renderer.with_context(|gl| {
+            // SAFETY: the context is current in here, and `bytes` has room for all pixels.
+            unsafe {
+                let planes = Planes::new(gl, size.0, size.1).unwrap();
+                planes.draw(gl, name);
+                let mut target = 0;
+                gl.GenFramebuffers(1, &mut target);
+                gl.BindFramebuffer(ffi::FRAMEBUFFER, target);
+                let (kind, texture) = (ffi::TEXTURE_2D, planes.texture);
+                gl.FramebufferTexture2D(ffi::FRAMEBUFFER, ffi::COLOR_ATTACHMENT0, kind, texture, 0);
+                let rows = size.1 * 3 / 2;
+                let to = bytes.as_mut_ptr().cast();
+                gl.ReadPixels(0, 0, size.0, rows, ffi::RGBA, ffi::UNSIGNED_BYTE, to);
+                planes.delete(gl);
+                gl.GetError()
+            }
+        });
+        assert_eq!(drawn.unwrap(), 0);
+        let on_gpu: Vec<u8> = bytes.chunks_exact(4).map(|pixel| pixel[0]).collect();
+
+        let (width, height) = (WIDTH as u32, HEIGHT as u32);
+        let mut on_cpu = YuvPlanarImageMut::alloc(width, height, YuvChromaSubsampling::Yuv420);
+        bgra_to_yuv420(
+            &mut on_cpu,
+            &pixels,
+            width * 4,
+            YuvRange::Limited,
+            YuvStandardMatrix::Bt709,
+            YuvConversionMode::Balanced,
+        )
+        .unwrap();
+        let (u, v) = (on_cpu.u_plane.borrow(), on_cpu.v_plane.borrow());
+        let colors = u.iter().zip(v).flat_map(|(u, v)| [*u, *v]);
+        let expected = on_cpu.y_plane.borrow().iter().copied().chain(colors);
+        for (i, (gpu, cpu)) in on_gpu.iter().zip(expected).enumerate() {
+            let (x, y) = (i % WIDTH, i / WIDTH);
+            assert!(gpu.abs_diff(cpu) <= 2, "{x}, {y}: {gpu} instead of {cpu}");
         }
     }
 }

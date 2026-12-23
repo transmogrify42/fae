@@ -12,6 +12,7 @@ serde.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 calloop.workspace = true
 fae-protocol.workspace = true
+fae-nvenc.workspace = true
 fae-x264.workspace = true
 libloading.workspace = true
 png.workspace = true

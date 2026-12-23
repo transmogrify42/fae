@@ -1,0 +1,10 @@
+[package]
+name = "fae-nvenc"
+description = "Encodes the Fae virtual desktop system's video on NVIDIA GPUs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+libloading.workspace = true

@@ -178,10 +178,9 @@ impl Compositor {
         };
         if self.changed || whole {
             let windows = self.windows();
+            let size = self.viewers.size();
             let (gpu, timing) = (&mut self.gpu, &mut self.drawing);
-            let taken = self.encoding.offer(self.viewers.size(), |pixels| {
-                timing.measure(|| gpu.picture(&windows, pixels))
-            })?;
+            let taken = self.encoding.offer(size, gpu, &windows, timing)?;
             self.changed &= !taken;
         }
         Ok(())

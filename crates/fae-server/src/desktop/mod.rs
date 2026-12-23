@@ -7,10 +7,13 @@
 mod compositor;
 mod connections;
 mod drm;
+mod encoders;
 mod encoding;
 mod gpu;
 mod keys;
 mod network;
+mod nvidia;
+mod planes;
 mod programs;
 mod rate;
 mod records;

@@ -5,9 +5,9 @@
 //! that anyone can build a compatible client. Do not add GPL or LGPL code or
 //! dependencies to it.
 
+pub mod link;
 #[allow(clippy::all, clippy::pedantic, unused)]
 #[rustfmt::skip]
-pub mod link;
 mod messages_capnp;
 pub mod names;
 

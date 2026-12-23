@@ -194,7 +194,7 @@ impl Running {
         }
 
         let size = (options.size.width.into(), options.size.height.into()).into();
-        let gpu = Gpu::open(options.gpu.as_deref(), size)?;
+        let mut gpu = Gpu::open(options.gpu.as_deref(), size)?;
         let renderer = gpu.name.clone();
         let is_nvidia = gpu.is_nvidia;
         let apps: Display<Compositor> = Display::new()?;
@@ -203,7 +203,12 @@ impl Running {
         // Being woken is enough: the desktop then looks at what it can do.
         events.handle().insert_source(woken, |(), &mut (), _| {})?;
         let viewers = Viewers::new(options.size, wake);
-        let encoding = Encoding::start(options.size, FRAMES_PER_SECOND as u16, viewers.clone())?;
+        let encoding = Encoding::start(
+            options.size,
+            FRAMES_PER_SECOND as u16,
+            &mut gpu,
+            viewers.clone(),
+        )?;
         let compositor = Compositor::new(&clients, gpu, viewers.clone(), encoding, size)?;
 
         // Xwayland is the only client, so there is no socket that others could find.
