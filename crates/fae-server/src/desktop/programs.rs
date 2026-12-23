@@ -45,6 +45,23 @@ impl Drop for Program {
     }
 }
 
+/// Checks that this computer has what every desktop needs.
+pub fn check() -> Result<(), String> {
+    if find("Xwayland").is_none() {
+        return Err(
+            "Xwayland is not installed. It comes in a package called xorg-x11-server-Xwayland \
+             or xwayland"
+                .into(),
+        );
+    }
+    // SAFETY: loading it only runs its own setup, which every program that draws relies on.
+    unsafe { libloading::Library::new("libEGL.so.1") }.map_err(|_| {
+        "The graphics library EGL is not installed. It comes in packages called \
+         mesa-libEGL and libglvnd-egl, or libegl1"
+    })?;
+    Ok(())
+}
+
 /// Finds a program the way a shell does.
 pub fn find(name: &str) -> Option<PathBuf> {
     let folders = std::env::var_os("PATH")?;

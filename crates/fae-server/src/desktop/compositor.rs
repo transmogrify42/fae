@@ -9,7 +9,6 @@ use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
 use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
-use smithay::input::keyboard::FilterResult;
 use smithay::input::pointer::{
     AxisFrame, ButtonEvent, CursorImageStatus, CursorImageSurfaceData, MotionEvent,
 };
@@ -253,9 +252,11 @@ impl Compositor {
                     KeyState::Released
                 };
                 let code = (u32::from(code) + 8).into();
-                keyboard.input::<(), _>(self, code, state, serial, time, |_, _, _| {
-                    FilterResult::Forward
-                });
+                // Xwayland works out the modifiers itself, with the layout that the desktop
+                // has chosen. This compositor doesn't know that layout, so its own idea of
+                // them would for example turn AltGr into Alt.
+                let modifiers_changed = false;
+                keyboard.input_forward(self, code, state, serial, time, modifiers_changed);
             }
             Input::Key { .. } => {}
             Input::Resize { width, height } => {

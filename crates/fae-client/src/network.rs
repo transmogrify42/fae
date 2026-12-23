@@ -125,7 +125,7 @@ impl Route for Network {
         self.seen
     }
 
-    fn keep(&mut self, token: &[u8], _: Option<Direct>) -> bool {
+    fn welcome(&mut self, token: &[u8], _: Option<Direct>) -> bool {
         // Whoever knew the password has this certificate. Nobody else gets the token.
         self.expected = self.seen.or(self.expected);
         if let Entry::Link { link, token: kept } = &self.entry

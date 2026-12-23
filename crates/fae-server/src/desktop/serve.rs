@@ -59,6 +59,7 @@ fn answer(answer: std::result::Result<&Desktop, &str>) {
 
 fn prepare() -> Result<(Running, Record, Desktop, Option<PathBuf>)> {
     let options: Options = serde_json::from_reader(std::io::stdin())?;
+    programs::check()?;
     let mut claims = Vec::new();
     if let Some(name) = &options.name {
         let claim = Record::new(name)?.claim()?;
@@ -318,11 +319,6 @@ fn update(
 }
 
 fn start_xwayland(display: u32, key: &Path, connection: UnixStream) -> Result<Program> {
-    if programs::find("Xwayland").is_none() {
-        return Err("Xwayland is not installed. It comes in a package called \
-                    xorg-x11-server-Xwayland or xwayland"
-            .into());
-    }
     let mut command = Command::new("Xwayland");
     command
         .arg(format!(":{display}"))

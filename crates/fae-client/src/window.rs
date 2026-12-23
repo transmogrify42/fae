@@ -245,6 +245,12 @@ impl ApplicationHandler<Event> for App {
                     self.finish(events, Err(reason));
                 }
             }
+            Event::OnlySsh => {
+                self.title.push_str(" (over SSH)");
+                if let Some(shown) = &self.shown {
+                    shown.window.set_title(&self.title);
+                }
+            }
             Event::Lost => {
                 if let Some(shown) = &self.shown {
                     let title = format!("Reconnecting - {}", self.title);

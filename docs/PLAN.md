@@ -665,27 +665,34 @@ All phases are in the first release. Each ends only when its tests pass.
   on every computer.
 - Built, not tested on a GPU yet: NVENC. The picture stays on the GPU from drawing to
   encoding. Without NVENC, or for a size it refuses, the CPU encodes.
-- Test: on a computer with no GPU, a 1080p desktop reaches 60 fps while scrolling text
-  and playing video. Record the CPU used and the number of cores.
+- Tested: on a computer with no GPU and 4 CPUs, a 1080p desktop reaches 60 fps while
+  scrolling text and while Chrome plays a 1080p60 video. Fae uses 0.67 of one CPU for the
+  video.
 - Test: in an X11 desktop on NVIDIA, Chrome has WebGPU and video decoding together. So
   far it gets one or the other. Chrome's code allows WebGPU next to OpenGL only when it runs
   as a Wayland app, and there it has both. If no flags help, Fae could show Wayland apps as
   windows in X11 desktops. That is a larger piece of work.
-- Build: `fae` as a single executable that runs on RHEL 8 and later. Decide whether it
-  carries its own Xwayland or uses the computer's.
+- Done: `fae` as a single executable of 24 MB, from `scripts/build-release.sh`. It runs on
+  Rocky 8, 9 and 10 and on Ubuntu 24.04. It uses the computer's own Xwayland, because
+  carrying one would mean carrying its graphics and font libraries and all their security
+  fixes. On a computer without Xwayland, someone has to install it first, and Fae says so.
 - Test: an ordinary user on a machine they don't administer gets from install to a
   working desktop with `fae start` and `fae connect`.
 - Test: wrong passwords, expired tokens, malformed messages and another user's
   session are all refused.
 - Test: SSH with keys, an agent, a password and a jump host, with every Fae port
-  blocked. The user lands in their own desktop and can't reach anyone else's.
+  blocked. Keys, an agent and a jump host work. A password is not tested yet. The user lands in their own desktop and can't reach anyone else's.
 - Test: SSH on all three links, compared with QUIC. The client shows it is using
   SSH and that a lossy link will be slower.
-- Test: a dropped SSH connection leaves the desktop running, and no tunnel
-  process is left behind.
+- Tested: a dropped SSH connection leaves the desktop running, and no tunnel process is
+  left behind. The same when the client is killed.
 - Test: Ctrl+W, Ctrl+N, Ctrl+T, Ctrl+Q and Alt shortcuts reach Emacs from the desktop
-  client, in a window and in full screen.
-- Test: non-US keyboard layouts and an input method type the right characters.
+  client, in a window and in full screen. They reach a terminal from a window on Linux.
+- Tested: German, French and US-international layouts type the right characters, with
+  AltGr and dead keys, if the desktop has the same layout as the client. An input method
+  is not tested yet.
+- Build: the desktop takes over the client's keyboard layout. Until then the person picks
+  it in the desktop's own settings.
 - Done when: a person can work in it for a full day, and the security review has
   no serious open findings.
 

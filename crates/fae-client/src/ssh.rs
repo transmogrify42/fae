@@ -75,28 +75,25 @@ impl Route for Ssh {
         vec![Proof::Secret(Vec::new())]
     }
 
-    fn keep(&mut self, token: &[u8], direct: Option<Direct>) -> bool {
+    fn welcome(&mut self, token: &[u8], direct: Option<Direct>) -> bool {
         if let Some(network) = &mut self.direct {
-            return network.keep(token, direct);
+            return network.welcome(token, direct);
         }
-        if let Some(direct) = direct {
-            let attempt = connect_directly(self.computer.clone(), direct, token.to_vec());
-            self.trying = Some(tokio::spawn(attempt));
-        }
+        let attempt = connect_directly(self.computer.clone(), direct, token.to_vec());
+        self.trying = Some(tokio::spawn(attempt));
         false
     }
 
-    async fn improved(&mut self) -> Vec<u8> {
-        if let Some(trying) = &mut self.trying {
-            let result = trying.await;
-            self.trying = None;
-            if let Ok(Some(better)) = result {
-                self.direct = Some(better.network);
-                self.ready = Some(better.connection);
-                return better.token;
-            }
-        }
-        pending().await
+    async fn improved(&mut self) -> Option<Vec<u8>> {
+        let Some(trying) = &mut self.trying else {
+            return pending().await;
+        };
+        let result = trying.await;
+        self.trying = None;
+        let better = result.ok()??;
+        self.direct = Some(better.network);
+        self.ready = Some(better.connection);
+        Some(better.token)
     }
 
     async fn close(&mut self) {
@@ -106,7 +103,12 @@ impl Route for Ssh {
     }
 }
 
-async fn connect_directly(computer: String, direct: Direct, token: Vec<u8>) -> Option<Better> {
+async fn connect_directly(
+    computer: String,
+    direct: Option<Direct>,
+    token: Vec<u8>,
+) -> Option<Better> {
+    let direct = direct?;
     let place = Place {
         computer: real_name(&computer).await?,
         port: direct.port,

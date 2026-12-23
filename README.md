@@ -47,6 +47,9 @@ cargo run -p fae-cli -- probe
 
 ## Desktops
 
+`scripts/build-release.sh` builds `fae` as one file that runs on RHEL 8 and later, and on
+other Linux systems from 2018 on. It needs no installation.
+
 On Linux, with Xwayland and an X11 desktop such as Xfce installed:
 
 ```sh

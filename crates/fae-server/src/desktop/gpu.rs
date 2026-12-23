@@ -56,7 +56,14 @@ impl Gpu {
             .filter(|_| !device.is_software());
 
         // SAFETY: the device came from EGL and has no window system to outlive.
-        let display = unsafe { EGLDisplay::new(device)? };
+        let display = unsafe { EGLDisplay::new(device) }.map_err(|reason| {
+            if render_node.is_some() {
+                return reason.to_string();
+            }
+            "Mesa can't draw on the CPU here. That part of it comes in a package called \
+             mesa-dri-drivers or libgl1-mesa-dri"
+                .into()
+        })?;
         let context = EGLContext::new(&display)?;
         // SAFETY: the context is new, so no other renderer uses it.
         let mut renderer = unsafe { GlesRenderer::new(context)? };

@@ -8,6 +8,7 @@ use openh264::formats::YUVSource;
 use std::collections::VecDeque;
 use std::future::pending;
 use std::io;
+use std::pin::pin;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -26,6 +27,8 @@ pub enum Event {
     },
     Frame(Frame),
     Cursor(CursorImage),
+    /// The desktop can only be reached over SSH, which is slower when data gets lost.
+    OnlySsh,
     /// The connection is lost, and the session is trying to come back.
     Lost,
     /// The session is over, and why. Nothing follows this.
@@ -85,15 +88,17 @@ pub trait Route {
     /// Whether to ask the server for a direct way.
     const WANTS_DIRECT: bool = false;
 
-    /// Keeps the secret for coming back. `direct` is where it works, if not here. Returns
-    /// whether [`Route::open`] leads there now.
-    fn keep(&mut self, _token: &[u8], _direct: Option<Direct>) -> bool {
-        true
+    /// The server has let this person in. `token` is the secret for coming back, or empty,
+    /// and `direct` is where it works, if not here. Returns whether [`Route::open`] leads
+    /// there now.
+    fn welcome(&mut self, _token: &[u8], _direct: Option<Direct>) -> bool {
+        false
     }
 
     /// Waits until there is a better connection, which [`Route::open`] then returns. This
-    /// is the secret for it. Waiting can stop and start again.
-    fn improved(&mut self) -> impl Future<Output = Vec<u8>> {
+    /// is the secret for it. None if this one turns out to be the best. Waiting can stop
+    /// and start again.
+    fn improved(&mut self) -> impl Future<Output = Option<Vec<u8>>> {
         pending()
     }
 
@@ -262,10 +267,19 @@ impl Session {
             Err(reason) => return End::Final(format!("Can't decode video: {reason}")),
         };
         loop {
-            let message = tokio::select! {
-                message = receive(&mut from) => message,
-                // A message may have arrived in part, but the new connection starts over.
-                token = route.improved() => return End::Improved(token),
+            let message = {
+                // Kept while waiting, because it may already have part of a message.
+                let mut next = pin!(receive(&mut from));
+                loop {
+                    tokio::select! {
+                        message = &mut next => break message,
+                        token = route.improved() => match token {
+                            // The new connection starts over.
+                            Some(token) => return End::Improved(token),
+                            None => on_event(Event::OnlySsh),
+                        },
+                    }
+                }
             };
             let message = match message {
                 Ok(Some(message)) => message,
@@ -281,7 +295,7 @@ impl Session {
                     direct,
                     ..
                 })) => {
-                    if !token.is_empty() && route.keep(token, direct) {
+                    if route.welcome(token, direct) {
                         self.use_token(token.to_vec());
                     }
                     on_event(Event::Connected {

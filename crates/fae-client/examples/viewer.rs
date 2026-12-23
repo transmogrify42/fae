@@ -43,6 +43,7 @@ impl Seen {
                     self.cursors += 1;
                     println!("cursor {}x{}", cursor.width, cursor.height);
                 }
+                Event::OnlySsh => println!("only over SSH"),
                 Event::Lost => println!("lost"),
                 Event::Ended(reason) => {
                     println!("ended: {reason}");
