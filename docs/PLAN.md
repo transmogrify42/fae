@@ -172,7 +172,10 @@ Design:
 - Use the provider's own login page, including its multi-factor login. Fae
   never sees the user's SSO password.
 - The desktop client signs in through the system browser.
-- Map each SSO identity to a local user account, with groups deciding who can
+- SSO only proves who someone is. They must already have an account on the machine,
+  local or from a directory such as Active Directory or LDAP. Fae uses that account
+  as it is, and refuses the sign-in if there isn't one. It never creates accounts.
+- Map each SSO identity to that account, with groups deciding who can
   log in, who can administer and who can join shared sessions.
 - Use well-reviewed libraries for authentication. Don't write our own crypto
   or token validation.
@@ -454,7 +457,7 @@ SSH tunnel:
 - One heavy user can slow down everyone else on a shared GPU. Find out what
   per-session limits each vendor's driver supports.
 - With SSO, the OS never receives the user's password. That can leave desktop
-  keyrings locked, leave users unable to unlock their own lock screen, and break network home folders that need a Kerberos ticket.
+  keyrings locked and break network home folders that need a Kerberos ticket.
   Find out how to handle this on each host OS.
 - Linux binaries must run on RHEL 8 (glibc 2.28). Check that current Chrome
   still supports RHEL 8 too.
