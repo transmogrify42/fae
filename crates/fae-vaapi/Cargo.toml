@@ -1,0 +1,13 @@
+[package]
+name = "fae-vaapi"
+description = "Video decoding for Chrome in the Fae virtual desktop system on NVIDIA GPUs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+libloading.workspace = true

@@ -1,0 +1,93 @@
+#!/bin/bash
+# Runs every test from docs/GPU-TESTS.md on this computer. Run it as an ordinary user after
+# `cargo build --release --workspace --examples`:
+#
+#   scripts/test-gpu.sh [FOLDER WITH fae AND examples/viewer] [FOLDER FOR RESULTS]
+#
+# It needs an NVIDIA GPU, Xfce, Chrome, xterm, glxgears and Python 3. It takes about three
+# minutes and keeps going after a failure, so that one run answers everything.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+built=$(realpath "${1:-target/release}")
+results=${2:-gpu-results}
+mkdir -p "$results"
+results=$(realpath "$results")
+
+stop() { "$built/fae" stop "$1" >/dev/null 2>&1; }
+folder_of() { echo ~/.local/state/fae/"$(uname -n)/$1"; }
+view() { # NUMBER COMMANDS
+    printf "$2" | timeout 60 "$built/examples/viewer" "$(folder_of "$1")/socket" 2>&1
+}
+start_xfce() { # NUMBER PROGRAM: runs it in an Xfce desktop
+    "$built/fae" start "$1" --size 1920x1080 -- bash -c "startxfce4 & sleep 8; $2; sleep 1000"
+}
+finished() { # FILE: waits for the last line of a check
+    timeout 80 bash -c 'until grep -q "^DONE" "$0" 2>/dev/null; do sleep 1; done' "$1"
+    cat "$1"
+}
+
+echo "== The computer"
+"$built/fae" probe
+nvidia-smi --query-gpu=name,driver_version,utilization.encoder --format=csv
+
+echo "== The encoder alone"
+if command -v cargo >/dev/null; then
+    (cd "$here/.." && cargo test --release -p fae-nvenc -- --ignored --test-threads=1 --nocapture)
+else
+    echo "Not tested: cargo is not installed"
+fi
+
+echo "== One desktop at 1080p"
+"$here/benchmark.sh" "$built" 1920x1080
+echo "== One desktop at 3840x2160"
+"$here/benchmark.sh" "$built" 3840x2160
+
+echo "== Chrome as Fae starts it, in two desktops at once"
+for number in 91 92; do
+    out=$results/chrome-$number.txt
+    rm -f "$out"
+    start_xfce $number "'$here/check-chrome.py' --hold 5 > '$out' 2>&1; echo DONE >> '$out'"
+done
+for number in 91 92; do
+    finished "$results/chrome-$number.txt" | grep -E '^(Browser|PASS|FAIL|Gave)'
+    view $number "wait 500\nsave $results/desktop-$number.png\n"
+    grep encodes "$(folder_of $number)/log"
+    stop $number
+done
+
+echo "== Two desktops encoding at once"
+for number in 91 92; do
+    "$built/fae" start $number --size 1920x1080 -- glxgears -geometry 1920x1080+0+0 >/dev/null
+done
+sleep 1
+for number in 91 92; do view $number "wait 500\nwait 6000\n" >"$results/both-$number.txt" & done
+sleep 3
+nvidia-smi --query-gpu=utilization.gpu,utilization.encoder,encoder.stats.sessionCount --format=csv
+wait
+for number in 91 92; do
+    grep frames "$results/both-$number.txt" | tail -1
+    grep encodes "$(folder_of $number)/log"
+    stop $number
+done
+
+# Chrome allows WebGPU next to OpenGL only in Wayland, so X11 needs another way.
+echo "== WebGPU and video together in X11"
+attempt() { # NAME FLAGS
+    local out=$results/x11-$1.txt chrome=$results/x11-$1
+    # Later flags win over the ones that Fae's script sets.
+    printf '#!/bin/sh\nexec google-chrome %s "$@"\n' "$2" >"$chrome"
+    chmod +x "$chrome"
+    rm -f "$out"
+    start_xfce 93 "'$here/check-chrome.py' --chrome '$chrome' > '$out' 2>&1; echo DONE >> '$out'" \
+        >/dev/null
+    echo "-- $1: $2"
+    finished "$out" | grep -E '^(PASS|FAIL|Gave)'
+    stop 93
+}
+webgpu="--enable-unsafe-webgpu"
+video="VaapiOnNvidiaGPUs,VaapiIgnoreDriverChecks"
+vulkan="Vulkan,VulkanFromANGLE,DefaultANGLEVulkan"
+attempt opengl "$webgpu --use-webgpu-adapter=opengles"
+attempt vulkan "$webgpu --enable-features=$video,$vulkan --use-angle=vulkan"
+attempt mixed "$webgpu --enable-features=$video,Vulkan,ForceEnableWebGpuInterop"
+echo "== Done. More is in $results"

@@ -647,8 +647,9 @@ All phases are in the first release. Each ends only when its tests pass.
   delay at 1080p60 on the LAN link.
 - Test: kill the client, network and encoder in turn. The desktop and its open
   apps survive.
-- Build: `fae start` sets up Chrome and Xfce for NVIDIA by itself: the video flag, video
-  driver and libva for Chrome, and `vblank_mode=off` for Xfce. The user changes nothing.
+- Built, not tested on a GPU yet: `fae start` sets up Chrome and Xfce for NVIDIA by
+  itself. Fae brings the video driver and libva, and starts Chrome with them through
+  scripts that come first in the desktop's PATH and menu. The user changes nothing.
 - Build: a CPU encoder first, using x264 and splitting each frame across cores. It works
   on every computer.
 - Built, not tested on a GPU yet: NVENC. The picture stays on the GPU from drawing to
@@ -656,7 +657,9 @@ All phases are in the first release. Each ends only when its tests pass.
 - Test: on a computer with no GPU, a 1080p desktop reaches 60 fps while scrolling text
   and playing video. Record the CPU used and the number of cores.
 - Test: in an X11 desktop on NVIDIA, Chrome has WebGPU and video decoding together. So
-  far it gets one or the other.
+  far it gets one or the other. Chrome's code allows WebGPU next to OpenGL only when it runs
+  as a Wayland app, and there it has both. If no flags help, Fae could show Wayland apps as
+  windows in X11 desktops. That is a larger piece of work.
 - Build: `fae` as a single executable that runs on RHEL 8 and later. Decide whether it
   carries its own Xwayland or uses the computer's.
 - Test: an ordinary user on a machine they don't administer gets from install to a

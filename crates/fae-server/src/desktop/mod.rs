@@ -13,6 +13,7 @@ mod gpu;
 mod keys;
 mod network;
 mod nvidia;
+mod nvidia_apps;
 mod planes;
 mod programs;
 mod rate;

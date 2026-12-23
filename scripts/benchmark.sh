@@ -26,7 +26,7 @@ measure() { # NAME VIEWER-COMMANDS PROGRAM...
     after=$(awk '{print $14 + $15}' "/proc/$process/stat")
     echo "Fae's CPU time: $((after - before))0 ms"
     "$built/fae" stop $number >/dev/null
-    grep -E '^(Drawing|Converting|Encoding|Average|Sending)' "$folder/log"
+    grep -E '^(Drawing|Loading|Encoding|The GPU encodes|The CPU encodes|Average|Sending)' "$folder/log"
 }
 
 echo "$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2), $(nproc) CPUs, $size"

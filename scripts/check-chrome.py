@@ -2,7 +2,8 @@
 """Checks that Chrome uses the real GPU inside a Fae desktop.
 
 Run it inside the desktop, as an ordinary user. It starts Chrome with its sandbox on and
-no graphics flags, then asks Chrome what it is using. Works with Python 3.6.
+no graphics flags, then asks Chrome what it is using, also for two videos that it plays.
+Works with Python 3.6.
 """
 
 import argparse
@@ -43,7 +44,44 @@ async function facts() {
     fps: gl ? (window.frames_drawn - start) / 2 : 0,
     webgpu: a ? [a.vendor, a.architecture, a.device, a.description].join(' ').trim() : null,
   });
+}
+// Records a moving picture and plays it, so that Chrome has to choose a decoder.
+async function play(type) {
+  if (!MediaRecorder.isTypeSupported(type)) return false;
+  const big = document.createElement('canvas');
+  big.width = 1280; big.height = 720;
+  const pen = big.getContext('2d');
+  const timer = setInterval(() => {
+    pen.fillStyle = `hsl(${performance.now() / 5 % 360} 80% 50%)`;
+    pen.fillRect(performance.now() % 1200, 0, 300, 720);
+  }, 16);
+  const recorder = new MediaRecorder(big.captureStream(60), {mimeType: type});
+  const parts = [];
+  recorder.ondataavailable = event => parts.push(event.data);
+  const recorded = new Promise(done => recorder.onstop = done);
+  recorder.start();
+  await new Promise(done => setTimeout(done, 1500));
+  recorder.stop();
+  await recorded;
+  clearInterval(timer);
+  const video = document.createElement('video');
+  video.muted = true; video.width = 640;
+  document.body.append(video);
+  video.src = URL.createObjectURL(new Blob(parts, {type}));
+  const ended = new Promise((done, failed) => {
+    video.onended = () => done(true);
+    video.onerror = () => failed(video.error.message);
+  });
+  await video.play();
+  await ended;
+  video.remove();
+  return true;
 }</script>"""
+
+VIDEOS = [
+    ("H.264 video", "video/mp4;codecs=avc1.42001f"),
+    ("VP9 video", "video/webm;codecs=vp9"),
+]
 
 
 class DevTools:
@@ -63,6 +101,7 @@ class DevTools:
         while self.stream.readline().strip():
             pass
         self.last = 0
+        self.events = []
 
     def ask(self, method, **params):
         self.last += 1
@@ -76,6 +115,7 @@ class DevTools:
                 if "error" in answer:
                     raise RuntimeError(answer["error"]["message"])
                 return answer["result"]
+            self.events.append(answer)
 
     def message(self):
         text = b""
@@ -168,6 +208,24 @@ def main():
     return 1 if failed else 0
 
 
+def decoder(page, kind):
+    """Plays a video of this kind. Returns whether the GPU decoded it, and what did."""
+    page.events.clear()
+    answer = page.ask("Runtime.evaluate", expression="play(%s)" % json.dumps(kind),
+                      awaitPromise=True, userGesture=True)
+    if "exceptionDetails" in answer:
+        return False, "did not play: %s" % answer["result"].get("value", "no reason")
+    if not answer["result"].get("value"):
+        return False, "this browser can't record it"
+    found = {}
+    for event in page.events:
+        if event.get("method") == "Media.playerPropertiesChanged":
+            for item in event["params"]["properties"]:
+                found[item["name"]] = item["value"]
+    name = found.get("kVideoDecoderName", "unknown decoder")
+    return found.get("kIsPlatformVideoDecoder") == "true", name
+
+
 def check(chrome, profile, address):
     port_file = os.path.join(profile, "DevToolsActivePort")
 
@@ -203,7 +261,8 @@ def check(chrome, profile, address):
     browser = DevTools(port, browser_path)
     gpu = browser.ask("SystemInfo.getInfo")["gpu"]
     features = gpu.get("featureStatus", {})
-    decoders = sorted({d["profile"] for d in gpu.get("videoDecoding", [])})
+    page.ask("Media.enable")
+    videos = [(name, *decoder(page, kind)) for name, kind in VIDEOS]
 
     print("Browser          " + browser.ask("Browser.getVersion")["product"])
     results = [("Sandbox", sandboxed(profile), "on" if sandboxed(profile) else "OFF")]
@@ -213,7 +272,7 @@ def check(chrome, profile, address):
     webgl = "%s, %.0f frames per second" % (facts["webgl"], facts["fps"])
     results.append(("WebGL", is_hardware(facts["webgl"]), webgl))
     results.append(("WebGPU", is_hardware(facts["webgpu"]), facts["webgpu"] or "no adapter"))
-    results.append(("Video decoding", bool(decoders), ", ".join(decoders) or "none"))
+    results.extend(videos)
     for name, good, detail in results:
         print("%-5s %-15s %s" % ("PASS" if good else "FAIL", name, detail))
     return [name for name, good, _ in results if not good]

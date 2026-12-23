@@ -9,7 +9,7 @@ use super::programs::{self, Program};
 use super::records::{Claim, Record};
 use super::sessions::Session;
 use super::viewers::Viewers;
-use super::{Desktop, Drawing, Network, Options};
+use super::{Desktop, Drawing, Network, Options, nvidia_apps};
 use calloop::channel::Event;
 use calloop::generic::Generic;
 use calloop::{EventLoop, Interest, Mode, PostAction};
@@ -30,18 +30,6 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
-
-/// Xfce's window manager uses a GLX feature that NVIDIA's driver leaves out under
-/// Xwayland, and crashes. This turns that off in Fae's desktops only. It has to be locked:
-/// Xfce saves `auto` as the person's own setting the first time it runs.
-/// `unlocked="nobody"` means locked for everyone.
-const XFWM4_SETTINGS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<channel name="xfwm4" version="1.0">
-  <property name="general" type="empty">
-    <property name="vblank_mode" type="string" value="off" unlocked="nobody"/>
-  </property>
-</channel>
-"#;
 
 /// Runs the desktop that [`super::start`] describes on standard input. Answers once on
 /// standard output, when the desktop is ready or has failed, and returns when it ends.
@@ -196,7 +184,7 @@ impl Running {
         let size = (options.size.width.into(), options.size.height.into()).into();
         let mut gpu = Gpu::open(options.gpu.as_deref(), size)?;
         let renderer = gpu.name.clone();
-        let is_nvidia = gpu.is_nvidia;
+        let nvidia = gpu.render_node.clone().filter(|_| gpu.is_nvidia);
         let apps: Display<Compositor> = Display::new()?;
         let mut clients = apps.handle();
         let (wake, woken) = calloop::ping::make_ping()?;
@@ -237,8 +225,8 @@ impl Running {
         let ready = when_ready(&mut xwayland);
         let (program, mut command) = choose_program(&options.command)?;
         prepare_program(&mut command, display, &key.file);
-        if is_nvidia {
-            command.env("XDG_CONFIG_DIRS", nvidia_settings(&record.folder)?);
+        if let Some(node) = nvidia {
+            nvidia_apps::prepare(&mut command, &record.folder, &node)?;
         }
 
         let mut events = events;
@@ -415,20 +403,6 @@ fn prepare_program(command: &mut Command, display: u32, key: &Path) {
     ] {
         command.env_remove(other);
     }
-}
-
-/// Writes settings for apps that need them on NVIDIA, and says where apps should look for
-/// settings now.
-fn nvidia_settings(folder: &Path) -> Result<OsString> {
-    let settings = folder.join("xdg");
-    let xfce = settings.join("xfce4/xfconf/xfce-perchannel-xml");
-    std::fs::create_dir_all(&xfce)?;
-    std::fs::write(xfce.join("xfwm4.xml"), XFWM4_SETTINGS)?;
-    let usual = std::env::var_os("XDG_CONFIG_DIRS")
-        .filter(|folders| !folders.is_empty())
-        .unwrap_or_else(|| "/etc/xdg".into());
-    let folders = std::iter::once(settings).chain(std::env::split_paths(&usual));
-    Ok(std::env::join_paths(folders)?)
 }
 
 /// The secret that apps need to open windows on this display.

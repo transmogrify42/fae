@@ -14,6 +14,7 @@ fae-client = { path = "crates/fae-client" }
 fae-protocol = { path = "crates/fae-protocol" }
 fae-nvenc = { path = "crates/fae-nvenc" }
 fae-x264 = { path = "crates/fae-x264" }
+fae-vaapi = { path = "crates/fae-vaapi" }
 fae-server = { path = "crates/fae-server", version = "0.0.0" }
 calloop = "0.14"
 clap = { version = "4.6", features = ["derive"] }

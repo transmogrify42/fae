@@ -830,6 +830,7 @@ dependencies = [
  "calloop 0.14.5",
  "fae-nvenc",
  "fae-protocol",
+ "fae-vaapi",
  "fae-x264",
  "libloading 0.9.1",
  "objc2-metal 0.3.2",
@@ -845,6 +846,14 @@ dependencies = [
  "tokio",
  "wayland-scanner",
  "yuv",
+]
+
+[[package]]
+name = "fae-vaapi"
+version = "0.0.0"
+dependencies = [
+ "cc",
+ "libloading 0.9.1",
 ]
 
 [[package]]
