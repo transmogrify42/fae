@@ -2,6 +2,7 @@
 
 use crate::exact::{Row, SIDE};
 use crate::overlay::{Overlay, Pen};
+use crate::panel::Layer;
 use crate::session::Frame;
 use std::sync::Arc;
 use wgpu::{CurrentSurfaceTexture, PresentMode, TextureFormat};
@@ -16,6 +17,7 @@ pub struct Painter {
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
     pen: Pen,
+    panels: egui_wgpu::Renderer,
     sampler: wgpu::Sampler,
     picture: Option<Picture>,
 }
@@ -133,6 +135,7 @@ impl Painter {
         });
         Ok(Self {
             pen: Pen::new(&device, config.format),
+            panels: egui_wgpu::Renderer::new(&device, config.format, Default::default()),
             surface,
             config,
             device,
@@ -271,12 +274,18 @@ impl Painter {
             format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
-            texture_binding_view_dimension: None,
         })
     }
 
     /// Returns whether it has to be tried again.
-    pub fn paint(&mut self, window: &Window, overlay: &Overlay) -> bool {
+    pub fn paint(&mut self, window: &Window, overlay: &Overlay, layer: Option<Layer>) -> bool {
+        // Even if nothing can be painted now, because these don't come again.
+        for (id, changes) in layer.iter().flat_map(|layer| &layer.textures.set) {
+            for change in changes {
+                self.panels
+                    .update_texture(&self.device, &self.queue, *id, change);
+            }
+        }
         let (target, retry) = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(target) => (target, false),
             CurrentSurfaceTexture::Suboptimal(target) => (target, true),
@@ -289,6 +298,13 @@ impl Painter {
         };
         let view = target.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        let screen = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [self.config.width, self.config.height],
+            pixels_per_point: layer.as_ref().map_or(1.0, |layer| layer.pixels_per_point),
+        };
+        let shapes = layer.as_ref().map_or(&[][..], |layer| &layer.shapes);
+        self.panels
+            .update_buffers(&self.device, &self.queue, &mut encoder, shapes, &screen);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
@@ -310,8 +326,21 @@ impl Painter {
             let size = (self.config.width, self.config.height);
             self.pen.draw(&self.device, &mut pass, size, &strokes);
         }
+        let mut pass = pass.forget_lifetime();
+        pass.set_viewport(
+            0.0,
+            0.0,
+            self.config.width as f32,
+            self.config.height as f32,
+            0.0,
+            1.0,
+        );
+        self.panels.render(&mut pass, shapes, &screen);
         drop(pass);
         self.queue.submit([encoder.finish()]);
+        for id in layer.iter().flat_map(|layer| &layer.textures.free) {
+            self.panels.free_texture(id);
+        }
         window.pre_present_notify();
         self.queue.present(target);
         if retry {

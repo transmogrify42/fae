@@ -13,6 +13,9 @@ fae-protocol.workspace = true
 fae-web.workspace = true
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 cryptoki = "0.12"
+egui = { version = "0.38", default-features = false }
+egui-wgpu = { version = "0.38", default-features = false }
+egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "wayland", "x11"] }
 keyring = "4.2"
 openh264 = "0.9"
 pollster = "0.4"
@@ -23,7 +26,7 @@ rustls.workspace = true
 tokio = { workspace = true, features = ["net", "process", "macros", "rt-multi-thread", "sync"] }
 tokio-rustls.workspace = true
 url = "2.5"
-wgpu = "31"
+wgpu = "30"
 winit = "0.30"
 x509-parser = { version = "0.18", default-features = false }
 

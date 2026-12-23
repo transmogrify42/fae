@@ -69,9 +69,9 @@ pixels of still pictures. The window's title then says "reduced color".
 `--limit 5` keeps the picture to 5 megabits per second. Others who watch the same desktop
 aren't affected by either.
 
-In the browser, these choices and a list of resolutions are in the settings. Rest the mouse at the
-top edge of the desktop and choose **Settings**, or press Ctrl+Alt+Comma. On a Mac it is
-Ctrl+Cmd+Comma. While others are connected, the gear next to your name opens them.
+These choices and a list of resolutions are also in the settings. Rest the mouse at the top edge
+of the desktop and choose **Settings**, or press Ctrl+Alt+Comma. On a Mac it is Ctrl+Cmd+Comma.
+In the browser, while others are connected, the gear next to your name opens them.
 
 Ctrl+Alt+Enter switches to full screen and back. On a Mac it is Ctrl+Cmd+F. In full screen on
 Linux, shortcuts such as Alt+Tab go to the desktop instead of your own computer.

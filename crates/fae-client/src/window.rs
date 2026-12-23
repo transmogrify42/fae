@@ -6,9 +6,11 @@ use crate::clipboard::{self, Change};
 use crate::keys;
 use crate::layout::{Known, Layout};
 use crate::overlay::Overlay;
+use crate::panel::{Choices, Panel};
 use crate::picture::Painter;
 use crate::session::{self, CursorImage, Event, Remote, Route};
 use crate::shortcuts::Shortcuts;
+use egui_winit::accesskit_winit;
 use fae_protocol::{Access, Person, STILL_DOWN, ToServer};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -17,7 +19,7 @@ use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, Ime, KeyEvent, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::PhysicalKey;
 use winit::window::{CustomCursor, Fullscreen, Window, WindowId};
 
@@ -28,16 +30,24 @@ pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), 
         .build()
         .map_err(|reason| format!("Can't open a window: {reason}"))?;
     let proxy = events.create_proxy();
+    let for_reader = events.create_proxy();
     let session = session::start(route, move |event| {
         // This only fails after the window has closed.
-        let _ = proxy.send_event(event);
+        let _ = proxy.send_event(Happened::Session(event));
     })
     .map_err(|reason| format!("Can't start a session: {reason}"))?;
     let mut app = App {
         remote: session.remote.clone(),
         clipboard: clipboard::start(session.remote.clone()),
         notice: None,
-        options,
+        proxy: for_reader,
+        choices: Choices {
+            limit: options.limit.unwrap_or(0),
+            less_data: options.less_data,
+            ..Choices::default()
+        },
+        can_resize: true,
+        cursor: None,
         only_ssh: false,
         full_color: true,
         layout: Layout::watch(events.owned_display_handle()),
@@ -71,12 +81,30 @@ const SETTLED: Duration = Duration::from_millis(150);
 /// How long the title says what isn't allowed.
 const NOTICE: Duration = Duration::from_secs(6);
 
+/// What can happen apart from the window's own events.
+enum Happened {
+    Session(Event),
+    Reader(accesskit_winit::Event),
+}
+
+impl From<accesskit_winit::Event> for Happened {
+    fn from(event: accesskit_winit::Event) -> Self {
+        Self::Reader(event)
+    }
+}
+
 struct App {
     remote: Remote,
     clipboard: Sender<Change>,
     /// What isn't allowed, and until when to show it.
     notice: Option<(String, Instant)>,
-    options: Options,
+    /// For a screen reader.
+    proxy: EventLoopProxy<Happened>,
+    /// What this person has chosen in the settings, or when starting this.
+    choices: Choices,
+    can_resize: bool,
+    /// What the desktop's cursor looks like. None if it is hidden.
+    cursor: Option<CustomCursor>,
     layout: Layout,
     /// The keyboard layout that the desktop knows about.
     sent_layout: Option<Known>,
@@ -132,6 +160,13 @@ struct Shown {
     shortcuts: Shortcuts,
     window: Arc<Window>,
     painter: Painter,
+    panel: Panel,
+}
+
+impl Shown {
+    fn is_full_screen(&self) -> bool {
+        self.window.fullscreen().is_some()
+    }
 }
 
 impl App {
@@ -151,7 +186,9 @@ impl App {
         let options = Window::default_attributes()
             .with_title(self.full_title())
             .with_inner_size(size)
-            .with_min_inner_size(LogicalSize::new(320, 200));
+            .with_min_inner_size(LogicalSize::new(320, 200))
+            // Screen readers have to know it before it shows.
+            .with_visible(false);
         let window = events
             .create_window(options)
             .map_err(|reason| format!("Can't open a window: {reason}"))?;
@@ -159,11 +196,17 @@ impl App {
         window.set_ime_allowed(true);
         capture::block(&window, self.blocks_capture)?;
         let window = Arc::new(window);
-        let painter = Painter::new(Arc::clone(&window), events.owned_display_handle())?;
+        let display = events.owned_display_handle();
+        let proxy = self.proxy.clone();
+        let mut panel = Panel::new(events, &display, &window, proxy, self.choices);
+        panel.can_resize = self.can_resize;
+        let painter = Painter::new(Arc::clone(&window), display)?;
+        window.set_visible(true);
         self.shown = Some(Shown {
             shortcuts: Shortcuts::default(),
             window,
             painter,
+            panel,
         });
         self.fit_at = Some(Instant::now() + SETTLED);
         Ok(())
@@ -205,16 +248,14 @@ impl App {
 
     /// Gives the desktop the window's size, in units that this computer's own apps use, so
     /// that text is as large as it is in those.
-    fn fit_desktop(&mut self) {
+    fn fit_desktop(&self) {
         let Some(shown) = &self.shown else { return };
         let window = &shown.window;
         let size: LogicalSize<u16> = window.inner_size().to_logical(window.scale_factor());
+        let (width, height) = self.choices.size.unwrap_or(size.into());
         // Some systems do this to a window that is minimized.
-        if size.width > 0 && size.height > 0 {
-            self.remote.send(ToServer::Resize {
-                width: size.width,
-                height: size.height,
-            });
+        if width > 0 && height > 0 {
+            self.remote.send(ToServer::Resize { width, height });
         }
     }
 
@@ -247,6 +288,10 @@ impl App {
         let Some(code) = keys::key(code) else {
             return;
         };
+        if down && self.is_settings_shortcut(code) {
+            self.open_settings();
+            return;
+        }
         if down && self.is_full_screen_shortcut(code) {
             if !event.repeat {
                 self.switch_full_screen();
@@ -260,29 +305,101 @@ impl App {
     /// Control, Command and F on a Mac, as in its own apps. Elsewhere Control, Alt and Enter,
     /// because apps in the desktop use F11 themselves.
     fn is_full_screen_shortcut(&self, code: u16) -> bool {
+        let last: &[u16] = if cfg!(target_os = "macos") {
+            &[keys::F]
+        } else {
+            &[keys::ENTER, keys::KEYPAD_ENTER]
+        };
+        self.holds_shortcut_keys() && last.contains(&code)
+    }
+
+    /// Many programs open their settings with Control and a comma, so those in the desktop
+    /// keep that.
+    fn is_settings_shortcut(&self, code: u16) -> bool {
+        self.holds_shortcut_keys() && code == keys::COMMA
+    }
+
+    fn holds_shortcut_keys(&self) -> bool {
         let holds = |keys: &[u16]| keys.iter().any(|key| self.held.contains(&Held::Key(*key)));
-        let (command, last): (&[u16], &[u16]) = if cfg!(target_os = "macos") {
-            (&[keys::LEFT_SUPER, keys::RIGHT_SUPER], &[keys::F])
+        let command: &[u16] = if cfg!(target_os = "macos") {
+            &[keys::LEFT_SUPER, keys::RIGHT_SUPER]
         } else {
             // The right one is often AltGr, which types characters.
-            (&[keys::LEFT_ALT], &[keys::ENTER, keys::KEYPAD_ENTER])
+            &[keys::LEFT_ALT]
         };
-        holds(&[keys::LEFT_CONTROL, keys::RIGHT_CONTROL]) && holds(command) && last.contains(&code)
+        holds(&[keys::LEFT_CONTROL, keys::RIGHT_CONTROL]) && holds(command)
+    }
+
+    fn open_settings(&mut self) {
+        self.let_go();
+        if let Some(shown) = &mut self.shown {
+            shown.panel.open(&shown.window);
+            shown.window.request_redraw();
+        }
+    }
+
+    /// Draws everything, and then does what this person has chosen in the settings.
+    fn paint(&mut self) {
+        let Some(shown) = &mut self.shown else { return };
+        let had_pointer = shown.panel.has_pointer();
+        let layer = shown
+            .panel
+            .is_visible()
+            .then(|| shown.panel.draw(&shown.window));
+        if shown.painter.paint(&shown.window, &self.overlay, layer) {
+            shown.window.request_redraw();
+        }
+        let is_open = shown.panel.is_open;
+        if is_open {
+            // It may just have opened, and then the desktop doesn't hear when these go up.
+            self.let_go();
+        } else if had_pointer {
+            self.show_cursor();
+        }
+        self.follow_choices();
+    }
+
+    fn follow_choices(&mut self) {
+        let Some(shown) = &self.shown else { return };
+        let old = std::mem::replace(&mut self.choices, shown.panel.choices);
+        let new = self.choices;
+        if new.size != old.size {
+            self.fit_desktop();
+        }
+        if new.full_screen != old.full_screen && new.full_screen != shown.is_full_screen() {
+            self.switch_full_screen();
+        }
+        if new.limit != old.limit {
+            self.remote.send(ToServer::Limit(new.limit));
+        }
+        if new.less_data != old.less_data {
+            self.remote.send(ToServer::LessData(new.less_data));
+        }
+    }
+
+    fn show_cursor(&self) {
+        let Some(shown) = &self.shown else { return };
+        if shown.panel.has_pointer() {
+            return;
+        }
+        shown.window.set_cursor_visible(self.cursor.is_some());
+        if let Some(cursor) = &self.cursor {
+            shown.window.set_cursor(cursor.clone());
+        }
     }
 
     /// In full screen, the desktop gets all of this computer's shortcuts, as if the person
     /// sat in front of it.
     fn share_shortcuts(&mut self, has_focus: bool) {
         if let Some(shown) = &mut self.shown {
-            let wanted = has_focus && shown.window.fullscreen().is_some();
+            let wanted = has_focus && shown.is_full_screen();
             shown.shortcuts.take(&shown.window, wanted);
         }
     }
 
     fn switch_full_screen(&self) {
         let Some(shown) = &self.shown else { return };
-        let is_full = shown.window.fullscreen().is_some();
-        let wanted = (!is_full).then_some(Fullscreen::Borderless(None));
+        let wanted = (!shown.is_full_screen()).then_some(Fullscreen::Borderless(None));
         shown.window.set_fullscreen(wanted);
     }
 
@@ -396,6 +513,12 @@ impl App {
         let you = people.iter().find(|person| person.is_you);
         self.can_control = you.is_none_or(|you| you.access > Access::Watching);
         let is_owner = you.is_some_and(|you| you.access == Access::Owner);
+        // Guests don't decide how large the owner's windows are. The desktop makes sure of it.
+        let has_owner = people.iter().any(|person| person.access == Access::Owner);
+        self.can_resize = is_owner || (self.can_control && !has_owner);
+        if let Some(shown) = &mut self.shown {
+            shown.panel.can_resize = self.can_resize;
+        }
         let asking = people
             .iter()
             .filter(|person| is_owner && person.asks_for_control);
@@ -421,19 +544,17 @@ impl App {
         self.show_title();
     }
 
-    fn set_cursor(&self, events: &ActiveEventLoop, cursor: CursorImage) {
-        let Some(shown) = &self.shown else { return };
+    fn set_cursor(&mut self, events: &ActiveEventLoop, cursor: CursorImage) {
         let (width, height) = (cursor.width, cursor.height);
-        shown.window.set_cursor_visible(width > 0);
         let (x, y) = cursor.hotspot;
-        // It fails for an empty one, which was hidden above.
-        if let Ok(source) = CustomCursor::from_rgba(cursor.pixels, width, height, x, y) {
-            shown.window.set_cursor(events.create_custom_cursor(source));
-        }
+        // It fails for an empty one, which is hidden.
+        let source = CustomCursor::from_rgba(cursor.pixels, width, height, x, y).ok();
+        self.cursor = source.map(|source| events.create_custom_cursor(source));
+        self.show_cursor();
     }
 }
 
-impl ApplicationHandler<Event> for App {
+impl ApplicationHandler<Happened> for App {
     fn resumed(&mut self, _: &ActiveEventLoop) {}
 
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
@@ -460,7 +581,19 @@ impl ApplicationHandler<Event> for App {
         if self.overlay.fade() {
             self.redraw();
         }
+        let (mut draws, mut asks, mut panel_next) = (false, false, None);
+        if let Some(shown) = &mut self.shown {
+            (draws, asks) = shown.panel.wait();
+            panel_next = shown.panel.next();
+        }
+        if draws {
+            self.redraw();
+        }
+        if asks {
+            self.remote.send(ToServer::AskForQuality);
+        }
         let next = [
+            panel_next,
             self.fit_at,
             confirm_at,
             notice_until,
@@ -470,7 +603,17 @@ impl ApplicationHandler<Event> for App {
         events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
-    fn user_event(&mut self, events: &ActiveEventLoop, event: Event) {
+    fn user_event(&mut self, events: &ActiveEventLoop, event: Happened) {
+        let event = match event {
+            Happened::Session(event) => event,
+            Happened::Reader(event) => {
+                if let Some(shown) = &mut self.shown {
+                    shown.panel.read(event.window_event);
+                    shown.window.request_redraw();
+                }
+                return;
+            }
+        };
         match event {
             Event::Connected {
                 title,
@@ -482,10 +625,10 @@ impl ApplicationHandler<Event> for App {
                 self.sent_layout = None;
                 self.send_layout();
                 self.tell_clipboard(Change::Connected);
-                if let Some(limit) = self.options.limit {
-                    self.remote.send(ToServer::Limit(limit));
+                if self.choices.limit > 0 {
+                    self.remote.send(ToServer::Limit(self.choices.limit));
                 }
-                if self.options.less_data {
+                if self.choices.less_data {
                     self.remote.send(ToServer::LessData(true));
                 }
                 self.desktop = (width.into(), height.into());
@@ -513,6 +656,8 @@ impl ApplicationHandler<Event> for App {
                     self.show_title();
                 }
                 if let Some(shown) = &mut self.shown {
+                    shown.panel.full_color = frame.full_color;
+                    shown.panel.count(frame.bytes);
                     shown.painter.set(&frame);
                     shown.window.request_redraw();
                 }
@@ -524,6 +669,12 @@ impl ApplicationHandler<Event> for App {
             Event::Shown(shown) => {
                 self.overlay.add(shown);
                 self.redraw();
+            }
+            Event::Quality(quality) => {
+                if let Some(shown) = &mut self.shown {
+                    shown.panel.set_quality(quality);
+                    shown.window.request_redraw();
+                }
             }
             Event::Blocked(reason) => self.tell(reason),
             Event::BlockCapture(is_on) => {
@@ -541,6 +692,28 @@ impl ApplicationHandler<Event> for App {
     }
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if let Some(shown) = &mut self.shown {
+            let had_pointer = shown.panel.has_pointer();
+            if shown.panel.hear(&shown.window, &event) {
+                shown.window.request_redraw();
+            }
+            if had_pointer != shown.panel.has_pointer() {
+                self.show_cursor();
+            }
+        }
+        if self.shown.as_ref().is_some_and(|shown| shown.panel.is_open) {
+            // The desktop gets nothing until it closes.
+            if matches!(
+                event,
+                WindowEvent::KeyboardInput { .. }
+                    | WindowEvent::CursorMoved { .. }
+                    | WindowEvent::Ime(_)
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::MouseWheel { .. }
+            ) {
+                return;
+            }
+        }
         match event {
             WindowEvent::CloseRequested | WindowEvent::Destroyed => self.finish(events, Ok(())),
             WindowEvent::Resized(size) => {
@@ -552,13 +725,7 @@ impl ApplicationHandler<Event> for App {
                     self.share_shortcuts(has_focus);
                 }
             }
-            WindowEvent::RedrawRequested => {
-                if let Some(shown) = &mut self.shown
-                    && shown.painter.paint(&shown.window, &self.overlay)
-                {
-                    shown.window.request_redraw();
-                }
-            }
+            WindowEvent::RedrawRequested => self.paint(),
             WindowEvent::Focused(has_focus) => {
                 self.share_shortcuts(has_focus);
                 if has_focus {
@@ -578,7 +745,10 @@ impl ApplicationHandler<Event> for App {
             }
             WindowEvent::Ime(event) => self.compose(event),
             WindowEvent::MouseInput { state, button, .. } => {
-                let down = state == ElementState::Pressed;
+                // What starts on the button isn't for the desktop.
+                let is_on_panel =
+                    (self.shown.as_ref()).is_some_and(|shown| shown.panel.has_pointer());
+                let down = state == ElementState::Pressed && !is_on_panel;
                 self.press(Held::Button(keys::button(button)), down);
                 self.write_here();
             }

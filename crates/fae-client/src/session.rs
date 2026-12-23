@@ -6,7 +6,7 @@ use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::Fingerprint;
 use fae_protocol::password::Login;
 use fae_protocol::{
-    Cursor, Direct, Person, Picture, Shown, ToClient, ToServer, VERSION, receive, send,
+    Cursor, Direct, Person, Picture, Quality, Shown, ToClient, ToServer, VERSION, receive, send,
 };
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
@@ -42,6 +42,8 @@ pub enum Event {
     ClipboardWanted,
     /// Something this person tried isn't allowed, and why.
     Blocked(String),
+    /// How this person gets the picture, after `ToServer::AskForQuality`.
+    Quality(Quality),
     /// Whether other programs may not capture the window. This comes before the first picture.
     BlockCapture(bool),
     /// The desktop can only be reached over SSH, which is slower when data gets lost.
@@ -67,6 +69,8 @@ pub struct Frame {
     /// Original pixels for rows of blocks, which cover the others. One that hasn't changed is
     /// the same as in the last frame.
     pub exact: Vec<Option<Row>>,
+    /// How much of the connection it took.
+    pub bytes: usize,
 }
 
 /// The mouse cursor, as RGBA rows. Color is not multiplied by alpha. Empty when hidden.
@@ -349,6 +353,7 @@ impl Session {
                 Ok(Some(ToClient::Clipboard(text))) => on_event(Event::Copied(text.to_owned())),
                 Ok(Some(ToClient::WantClipboard)) => on_event(Event::ClipboardWanted),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
+                Ok(Some(ToClient::Quality(quality))) => on_event(Event::Quality(quality)),
                 Ok(Some(ToClient::Blocked(reason))) => {
                     on_event(Event::Blocked(reason.to_owned()));
                 }
@@ -364,7 +369,6 @@ impl Session {
                         | ToClient::OpenedDesktop(_)
                         // There is nothing to choose it with yet.
                         | ToClient::Fit(_)
-                        | ToClient::Quality(_)
                         | ToClient::SignInAt(_)
                         | ToClient::SignedIn { .. },
                     )
@@ -523,6 +527,7 @@ impl Decoders {
             let details = details.filter(|details| details.size == average.size);
             Frame {
                 exact,
+                bytes: picture.data.len() + picture.color.len(),
                 ..join(average, details, &self.coarse, &mut self.colors)
             }
         }))
@@ -573,6 +578,7 @@ fn join(
         strides: strides.map(|stride| stride as u32),
         full_color: details.is_some(),
         exact: Vec::new(),
+        bytes: 0,
     }
 }
 

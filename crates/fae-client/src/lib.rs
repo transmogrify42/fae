@@ -12,6 +12,7 @@ mod layout;
 pub mod local;
 pub mod network;
 mod overlay;
+mod panel;
 mod picture;
 pub mod service;
 pub mod session;

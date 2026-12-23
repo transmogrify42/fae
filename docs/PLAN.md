@@ -1099,12 +1099,19 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
   as it does now. The panel with the people stays small, so none of this goes there. Next to it
   is what is happening now: delay, frames per second, encoder, color mode and what limits
   quality. It follows each system's own style.
-  Done in the browser. The native client doesn't have it yet.
+  Done in the browser and the native client, where egui draws it over the desktop, so that it
+  works in full screen too. egui made `fae` 9 MB larger, 65 MB in all, and needs wgpu 30 instead
+  of 31. The browser remembers the choices. The native client forgets them when its window
+  closes, until the start window has a place to keep them. Not tested: a real screen reader, and
+  the native window on macOS, Windows and Wayland.
+- Later: once Phase 7 brings settings for folders, sound, printing and devices, one page gets
+  too long. Then they get a list of sections on the left, like the settings of macOS.
 - Build: a small gear opens it, in the panel with the people, to the right of the person's own
   name. That panel only shows while others are connected, so someone alone needs a way too.
-  Done in the browser: someone alone sees a Settings button for a few seconds after connecting,
+  Done: someone alone sees a Settings button for a few seconds after connecting,
   and again when the mouse rests at the top edge. Ctrl+Alt+Comma opens it too, or Ctrl+Cmd+Comma
-  on a Mac. The browser has nothing to choose about the keyboard, because only full screen
+  on a Mac. The native client shows that button while others are connected too, because it doesn't
+  have the panel with the people yet. The browser has nothing to choose about the keyboard, because only full screen
   changes which keys reach the desktop.
 - Build: a start window, so that nobody needs a terminal. It lists recent desktops and takes
   an address. Command-line options stay.

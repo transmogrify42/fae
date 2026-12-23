@@ -72,6 +72,7 @@ impl Seen {
                 }
                 Event::Shown(shown) => println!("shown: {shown:?}"),
                 Event::Blocked(reason) => println!("blocked: {reason}"),
+                Event::Quality(quality) => println!("{quality:?}"),
                 Event::BlockCapture(is_on) => println!("blocks capture: {is_on}"),
                 Event::OnlySsh => println!("only over SSH"),
                 Event::Lost => println!("lost"),
