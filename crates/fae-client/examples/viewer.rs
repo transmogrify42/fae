@@ -1,5 +1,5 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
-//! `wait MS`, `move X Y`, `click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `delay CODE TIMES`, `save FILE`. Prints what it measured.
+//! `wait MS`, `move X Y`, `click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`. Prints what it measured.
 //!
 //! viewer SOCKET-OR-LINK < commands
 
@@ -136,6 +136,11 @@ fn main() {
                     times.len()
                 );
             }
+            // Presses it and never lets go.
+            ["hold", _] => remote.send(ToServer::Key {
+                code: number(1) as u16,
+                down: true,
+            }),
             ["key", _] => {
                 seen.wait(Duration::from_millis(20));
                 seen.frames.clear();

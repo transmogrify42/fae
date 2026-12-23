@@ -14,6 +14,8 @@ struct ToServer {
     key @1 :Key;
     pointer @2 :Point;
     button @3 :Button;
+    # While a key or button is down, the client repeats that message several times a second.
+    # When it stops, the server lets go, so that a lost connection doesn't leave it down.
     scroll @4 :Scroll;
     received @5 :UInt64;       # The number of the last picture that arrived.
     startOver @6 :Void;        # The client can't decode, and needs a whole picture.

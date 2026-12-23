@@ -633,8 +633,8 @@ All phases are in the first release. Each ends only when its tests pass.
 - Done: the desktop takes the size of the client's window, in the units that the client's
   own apps use. On a high-density screen that makes the picture a little soft. Sharp text
   there needs the desktop to draw larger, which each desktop environment sets differently.
-- Test: a key that is held when the network fails must not repeat until the desktop
-  notices, which takes up to 15 seconds now.
+- Done: when the network fails while a key is held, the desktop lets go of it after one
+  second. Otherwise it would repeat until the connection ends.
 - Build: GNOME opens without asking for an administrator's password for a "color managed
   device".
 - Build: SSH as a third way to connect, next to QUIC and HTTPS. `fae connect

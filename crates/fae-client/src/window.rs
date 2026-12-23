@@ -3,7 +3,7 @@
 use crate::keys;
 use crate::picture::Painter;
 use crate::session::{self, CursorImage, Event, Remote, Route};
-use fae_protocol::ToServer;
+use fae_protocol::{STILL_DOWN, ToServer};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -32,7 +32,8 @@ pub fn show(route: impl Route + Send + 'static, secret: Vec<u8>) -> Result<(), S
         title: String::new(),
         fit_at: None,
         desktop: (0, 0),
-        keys: HashSet::new(),
+        held: HashSet::new(),
+        confirm_at: Instant::now(),
         scrolled: (0.0, 0.0),
         result: Ok(()),
     };
@@ -55,11 +56,28 @@ struct App {
     fit_at: Option<Instant>,
     /// The desktop's size in pixels.
     desktop: (u32, u32),
-    /// The keys that the desktop thinks are down.
-    keys: HashSet<u16>,
+    /// The keys and mouse buttons that are down.
+    held: HashSet<Held>,
+    /// When to tell the desktop again that they are.
+    confirm_at: Instant,
     /// Scrolling that is too small to send yet.
     scrolled: (f64, f64),
     result: Result<(), String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Held {
+    Key(u16),
+    Button(u16),
+}
+
+impl Held {
+    fn message(self, down: bool) -> ToServer<'static> {
+        match self {
+            Self::Key(code) => ToServer::Key { code, down },
+            Self::Button(code) => ToServer::Button { code, down },
+        }
+    }
 }
 
 struct Shown {
@@ -123,21 +141,25 @@ impl App {
         let Some(code) = keys::key(code) else {
             return;
         };
+        self.press(Held::Key(code), down);
+    }
+
+    fn press(&mut self, what: Held, down: bool) {
         // The desktop repeats keys that are held by itself.
         let changed = if down {
-            self.keys.insert(code)
+            self.held.insert(what)
         } else {
-            self.keys.remove(&code)
+            self.held.remove(&what)
         };
         if changed {
-            self.remote.send(ToServer::Key { code, down });
+            self.remote.send(what.message(down));
         }
     }
 
     /// Without the window's attention, the end of a key press would be missed.
-    fn release_keys(&mut self) {
-        for code in std::mem::take(&mut self.keys) {
-            self.remote.send(ToServer::Key { code, down: false });
+    fn let_go(&mut self) {
+        for what in std::mem::take(&mut self.held) {
+            self.remote.send(what.message(false));
         }
     }
 
@@ -196,10 +218,15 @@ impl ApplicationHandler<Event> for App {
             self.fit_at = None;
             self.fit_desktop();
         }
-        events.set_control_flow(match self.fit_at {
-            Some(time) => ControlFlow::WaitUntil(time),
-            None => ControlFlow::Wait,
-        });
+        if !self.held.is_empty() && self.confirm_at <= Instant::now() {
+            self.confirm_at = Instant::now() + STILL_DOWN;
+            for what in &self.held {
+                self.remote.send(what.message(true));
+            }
+        }
+        let confirm_at = (!self.held.is_empty()).then_some(self.confirm_at);
+        let next = self.fit_at.into_iter().chain(confirm_at).min();
+        events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
     fn user_event(&mut self, events: &ActiveEventLoop, event: Event) {
@@ -211,8 +238,6 @@ impl ApplicationHandler<Event> for App {
             } => {
                 self.title = format!("{title} - Fae");
                 self.desktop = (width.into(), height.into());
-                // The desktop let go of them when the last connection ended.
-                self.keys.clear();
                 if let Some(shown) = &self.shown {
                     shown.window.set_title(&self.title);
                     self.fit_at = Some(Instant::now());
@@ -255,7 +280,7 @@ impl ApplicationHandler<Event> for App {
                     shown.window.request_redraw();
                 }
             }
-            WindowEvent::Focused(false) => self.release_keys(),
+            WindowEvent::Focused(false) => self.let_go(),
             WindowEvent::KeyboardInput {
                 event,
                 is_synthetic: false,
@@ -263,10 +288,8 @@ impl ApplicationHandler<Event> for App {
             } => self.key(&event),
             WindowEvent::CursorMoved { position, .. } => self.point(position),
             WindowEvent::MouseInput { state, button, .. } => {
-                self.remote.send(ToServer::Button {
-                    code: keys::button(button),
-                    down: state == ElementState::Pressed,
-                });
+                let down = state == ElementState::Pressed;
+                self.press(Held::Button(keys::button(button)), down);
             }
             WindowEvent::MouseWheel { delta, .. } => self.scroll(delta),
             _ => {}

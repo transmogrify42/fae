@@ -7,7 +7,7 @@ use super::viewers::Viewers;
 use super::{Desktop, compositor::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::Secret;
-use fae_protocol::{ToClient, ToServer, VERSION, receive, receive_first, send};
+use fae_protocol::{STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, send};
 use quinn::{Endpoint, Incoming};
 use std::collections::HashSet;
 use std::io;
@@ -15,13 +15,14 @@ use std::net::UdpSocket;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+use std::pin::pin;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixListener;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 
 /// How long someone has to say hello after connecting.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -29,6 +30,9 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// How many people can be connecting at the same time over the network. This keeps
 /// strangers from using up memory. Those who were let in don't count.
 const STRANGERS: usize = 32;
+
+/// How long keys and buttons stay down without word from the client.
+const LET_GO: Duration = STILL_DOWN.saturating_mul(5);
 
 /// How long someone gets to receive the last messages when the desktop ends.
 const FAREWELL: Duration = Duration::from_secs(1);
@@ -295,13 +299,35 @@ async fn listen(
     id: u64,
     held: &mut Held,
 ) -> io::Result<()> {
-    while let Some(message) = receive(from).await? {
+    let mut confirmed = Instant::now();
+    loop {
+        let message = {
+            let mut next = pin!(receive(from));
+            loop {
+                if held.pressed.is_empty() {
+                    break next.await?;
+                }
+                match timeout_at(confirmed + LET_GO, &mut next).await {
+                    Ok(message) => break message?,
+                    Err(_) => held.let_go(),
+                }
+            }
+        };
+        let Some(message) = message else {
+            return Ok(());
+        };
         let message = message.to_server().map_err(io::Error::other)?;
         match message {
             Some(ToServer::Received { picture }) => viewers.received(id, picture),
             Some(ToServer::StartOver) => viewers.start_over(id),
-            Some(ToServer::Key { code, down }) => held.press(Pressed::Key(code), down),
-            Some(ToServer::Button { code, down }) => held.press(Pressed::Button(code), down),
+            Some(ToServer::Key { code, down }) => {
+                held.press(Pressed::Key(code), down);
+                confirmed = Instant::now();
+            }
+            Some(ToServer::Button { code, down }) => {
+                held.press(Pressed::Button(code), down);
+                confirmed = Instant::now();
+            }
             Some(ToServer::Pointer { x, y }) => held.pass_on(Input::Pointer { x, y }),
             Some(ToServer::Resize { width, height }) => {
                 held.pass_on(Input::Resize { width, height });
@@ -311,7 +337,6 @@ async fn listen(
             Some(ToServer::Hello { .. }) | None => {}
         }
     }
-    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -355,6 +380,12 @@ impl Held {
         }
     }
 
+    fn let_go(&mut self) {
+        for what in std::mem::take(&mut self.pressed) {
+            self.pass_on(what.input(false));
+        }
+    }
+
     fn pass_on(&self, input: Input) {
         // This only fails while the desktop is ending.
         let _ = self.input.send(input);
@@ -363,8 +394,6 @@ impl Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        for what in std::mem::take(&mut self.pressed) {
-            self.pass_on(what.input(false));
-        }
+        self.let_go();
     }
 }

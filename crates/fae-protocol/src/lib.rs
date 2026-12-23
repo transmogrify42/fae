@@ -15,6 +15,7 @@ use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
 use capnp::{Error, Word};
 use messages_capnp::{to_client, to_server};
 use std::io;
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// The version that this crate speaks. It goes up when older programs would misunderstand
@@ -23,6 +24,9 @@ pub const VERSION: u16 = 1;
 
 /// What both sides call this protocol when they set up a QUIC connection.
 pub const ALPN: &[u8] = b"fae";
+
+/// How often a client repeats that a key or button is still down.
+pub const STILL_DOWN: Duration = Duration::from_millis(200);
 
 /// The largest message that either side accepts, in bytes.
 const LARGEST: usize = 64 << 20;

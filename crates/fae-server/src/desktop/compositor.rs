@@ -206,8 +206,9 @@ fn mode(size: Size<i32, Physical>) -> Mode {
 }
 
 impl Compositor {
-    /// Asks Xwayland for another size. Old versions can't change it, so the desktop only
-    /// has the new size when Xwayland hands over a picture that does.
+    /// Asks Xwayland for another size. Version 21 follows the monitor's size and version 23
+    /// the window's. The desktop has the new size when Xwayland hands over a picture that
+    /// does, so one that can't change it does no harm.
     fn ask_for_size(&mut self, size: super::Size) {
         let size = (i32::from(size.width), i32::from(size.height));
         self.output
