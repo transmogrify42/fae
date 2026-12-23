@@ -31,7 +31,10 @@ echo "== The computer"
 nvidia-smi --query-gpu=name,driver_version,utilization.encoder --format=csv
 
 echo "== The encoder alone"
-if command -v cargo >/dev/null; then
+if [ -x "$built/fae-nvenc-tests" ]; then
+    # Built on another computer, for a machine without Rust.
+    "$built/fae-nvenc-tests" --ignored --test-threads=1 --nocapture
+elif command -v cargo >/dev/null; then
     (cd "$here/.." && cargo test --release -p fae-nvenc -- --ignored --test-threads=1 --nocapture)
 else
     echo "Not tested: cargo is not installed"
