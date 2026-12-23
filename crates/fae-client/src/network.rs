@@ -3,9 +3,9 @@
 use crate::keychain;
 use crate::session::{Proof, Route};
 use aws_lc_rs::digest::{SHA256, digest};
-use fae_protocol::ALPN;
 use fae_protocol::link::{Fingerprint, Link, Place};
 use fae_protocol::web::{HTTP, WebSocket};
+use fae_protocol::{ALPN, Direct};
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::{ClientConfig, ConnectionError, Endpoint, TransportErrorCode};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -72,6 +72,19 @@ impl Network {
     }
 }
 
+impl Network {
+    /// For a session that began in another way and has a token.
+    pub(crate) fn with_token(place: Place, certificate: Fingerprint) -> Self {
+        Self {
+            place,
+            entry: Entry::Token,
+            expected: Some(certificate),
+            seen: None,
+            endpoint: None,
+        }
+    }
+}
+
 /// How this person gets in.
 enum Entry {
     Link {
@@ -80,6 +93,8 @@ enum Entry {
         token: Option<Vec<u8>>,
     },
     Password(String),
+    /// With a token that the session has.
+    Token,
 }
 
 impl Route for Network {
@@ -102,6 +117,7 @@ impl Route for Network {
                 secrets.map(Proof::Secret).collect()
             }
             Entry::Password(password) => vec![Proof::Password(password.clone())],
+            Entry::Token => Vec::new(),
         }
     }
 
@@ -109,7 +125,7 @@ impl Route for Network {
         self.seen
     }
 
-    fn keep(&mut self, token: &[u8]) {
+    fn keep(&mut self, token: &[u8], _: Option<Direct>) -> bool {
         // Whoever knew the password has this certificate. Nobody else gets the token.
         self.expected = self.seen.or(self.expected);
         if let Entry::Link { link, token: kept } = &self.entry
@@ -117,6 +133,7 @@ impl Route for Network {
         {
             keychain::keep(link, token);
         }
+        true
     }
 
     async fn close(&mut self) {
@@ -127,8 +144,8 @@ impl Route for Network {
     }
 }
 
-type From = Box<dyn AsyncRead + Send + Unpin>;
-type To = Box<dyn AsyncWrite + Send + Unpin>;
+pub(crate) type From = Box<dyn AsyncRead + Send + Unpin>;
+pub(crate) type To = Box<dyn AsyncWrite + Send + Unpin>;
 
 struct Connected {
     certificate: Option<Fingerprint>,

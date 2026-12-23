@@ -106,6 +106,11 @@ impl Keys {
     /// Returns the token for someone who knew the password.
     pub fn admit_with_password(&self) -> Option<Secret> {
         self.guesses.lock().expect("nothing panics").left += 1.0;
+        self.new_token()
+    }
+
+    /// Makes a token for someone who has proved in another way that they may connect.
+    pub fn new_token(&self) -> Option<Secret> {
         self.make("token").ok()
     }
 

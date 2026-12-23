@@ -8,7 +8,7 @@ use super::{Desktop, compositor::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::web::WebSocket;
-use fae_protocol::{STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, send};
+use fae_protocol::{Direct, STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, send};
 use quinn::{Endpoint, Incoming};
 use std::collections::HashSet;
 use std::error::Error;
@@ -46,14 +46,17 @@ struct Shared {
     title: Arc<str>,
     viewers: Viewers,
     input: Sender<Input>,
-    /// None if they come through the desktop's folder, which only its owner can open. That
-    /// is proof enough.
+    /// Whether they come through the desktop's folder, which only its owner can open. That is
+    /// proof enough.
+    is_owner: bool,
+    /// None if the desktop isn't open to the network.
     door: Option<Arc<Door>>,
 }
 
 /// What strangers have to get through.
 struct Door {
     keys: Keys,
+    port: u16,
     /// The desktop's own certificate.
     certificate: Fingerprint,
 }
@@ -76,20 +79,22 @@ impl Connections {
         input: Sender<Input>,
     ) -> Result<Self, String> {
         let problem = |reason: io::Error| format!("Can't accept connections: {reason}");
-        let shared = Shared {
-            title: desktop.title().into(),
-            viewers,
-            input,
-            door: None,
-        };
         let keys = Keys::new(record.clone());
         keys.forget_all()?;
         let door = desktop.network.as_ref().map(|network| Door {
             keys,
+            port: network.port,
             certificate: network.fingerprint,
         });
-        let strangers = Shared {
+        let shared = Shared {
+            title: desktop.title().into(),
+            viewers,
+            input,
+            is_owner: true,
             door: door.map(Arc::new),
+        };
+        let strangers = Shared {
+            is_owner: false,
             ..shared.clone()
         };
         let _ = std::fs::remove_file(record.folder.join("socket"));
@@ -323,9 +328,12 @@ impl ShortPath {
 }
 
 /// Someone who may use the desktop.
+#[derive(Default)]
 struct Admitted {
     /// What they can come back with, if they need anything for that.
     token: Option<Secret>,
+    /// Where, if they asked.
+    direct: Option<Direct>,
 }
 
 /// Serves one connection until it ends.
@@ -369,6 +377,7 @@ async fn greet(
                 width: size.width,
                 height: size.height,
                 token: admitted.token.as_ref().map_or(&[], |token| &token[..]),
+                direct: admitted.direct,
             };
             send(to, &welcome.to_bytes()).await.ok()?;
             Some(admitted)
@@ -396,6 +405,7 @@ async fn admit(
         version,
         secret,
         password,
+        wants_direct,
     })) = first.to_server()
     else {
         return Err("The client did not say hello".into());
@@ -407,8 +417,20 @@ async fn admit(
         ));
     }
     let Some(door) = &shared.door else {
-        return Ok(Admitted { token: None });
+        return Ok(Admitted::default());
     };
+    if shared.is_owner {
+        if !wants_direct {
+            return Ok(Admitted::default());
+        }
+        return Ok(Admitted {
+            token: door.keys.new_token(),
+            direct: Some(Direct {
+                port: door.port,
+                certificate: door.certificate,
+            }),
+        });
+    }
     if !password.is_empty() {
         return check_password(password, from, to, door).await;
     }
@@ -416,7 +438,10 @@ async fn admit(
         "This link has been used already or is too old. `fae link` on that computer makes \
          a new one",
     )?;
-    Ok(Admitted { token: Some(token) })
+    Ok(Admitted {
+        token: Some(token),
+        direct: None,
+    })
 }
 
 async fn check_password(
@@ -440,6 +465,7 @@ async fn check_password(
     let token = door.keys.admit_with_password();
     Ok(Admitted {
         token: Some(token.ok_or("The desktop can't write in its folder")?),
+        direct: None,
     })
 }
 

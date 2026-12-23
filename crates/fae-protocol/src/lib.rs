@@ -13,6 +13,7 @@ pub mod names;
 pub mod password;
 pub mod web;
 
+use crate::link::Fingerprint;
 use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
 use capnp::{Error, Word};
 use messages_capnp::{to_client, to_server};
@@ -41,6 +42,8 @@ pub enum ToServer<'a> {
         secret: &'a [u8],
         /// From [`password::Login`], for someone who has no secret.
         password: &'a [u8],
+        /// Whether to tell this client how to connect without SSH.
+        wants_direct: bool,
     },
     Key {
         code: u16,
@@ -69,6 +72,13 @@ pub enum ToServer<'a> {
     PasswordProof(&'a [u8]),
 }
 
+/// How to reach a desktop over the network.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Direct {
+    pub port: u16,
+    pub certificate: Fingerprint,
+}
+
 /// A message from the server.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ToClient<'a> {
@@ -79,6 +89,8 @@ pub enum ToClient<'a> {
         height: u16,
         /// The secret for coming back, if the client needs one.
         token: &'a [u8],
+        /// Where the token works, if that isn't the place that this comes from.
+        direct: Option<Direct>,
     },
     Refused(&'a str),
     Picture(Picture<'a>),
@@ -173,6 +185,7 @@ impl Received {
                     version: hello.get_version(),
                     secret: hello.get_secret()?,
                     password: hello.get_password()?,
+                    wants_direct: hello.get_wants_direct(),
                 }
             }
             Which::Key(key) => {
@@ -232,6 +245,15 @@ impl Received {
                     width: welcome.get_width(),
                     height: welcome.get_height(),
                     token: welcome.get_token()?,
+                    direct: match welcome.get_port() {
+                        0 => None,
+                        port => Some(Direct {
+                            port,
+                            certificate: welcome.get_certificate()?.try_into().map_err(|_| {
+                                Error::failed("a certificate has the wrong size".into())
+                            })?,
+                        }),
+                    },
                 }
             }
             Which::Refused(reason) => ToClient::Refused(reason?.to_str()?),
@@ -293,11 +315,13 @@ impl ToServer<'_> {
                 version,
                 secret,
                 password,
+                wants_direct,
             } => {
                 let mut hello = message.init_hello();
                 hello.set_version(version);
                 hello.set_secret(secret);
                 hello.set_password(password);
+                hello.set_wants_direct(wants_direct);
             }
             Self::Key { code, down } => {
                 let mut key = message.init_key();
@@ -349,6 +373,7 @@ impl ToClient<'_> {
                 width,
                 height,
                 token,
+                direct,
             } => {
                 let mut welcome = message.init_welcome();
                 welcome.set_version(version);
@@ -356,6 +381,10 @@ impl ToClient<'_> {
                 welcome.set_width(width);
                 welcome.set_height(height);
                 welcome.set_token(token);
+                if let Some(direct) = direct {
+                    welcome.set_port(direct.port);
+                    welcome.set_certificate(&direct.certificate);
+                }
             }
             Self::Refused(reason) => message.set_refused(reason),
             Self::Picture(picture) => {
@@ -396,6 +425,7 @@ mod tests {
                 version: VERSION,
                 secret: &[7; 300],
                 password: &[8; 90],
+                wants_direct: true,
             },
             ToServer::Key {
                 code: 30,
@@ -434,6 +464,10 @@ mod tests {
                 width: 1920,
                 height: 1080,
                 token: &[9; 16],
+                direct: Some(Direct {
+                    port: 8032,
+                    certificate: [3; 32],
+                }),
             },
             ToClient::Refused("no"),
             ToClient::PasswordAnswer(&[6; 320]),

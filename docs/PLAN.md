@@ -638,8 +638,9 @@ All phases are in the first release. Each ends only when its tests pass.
   asks for it. It uses OPAQUE (RFC 9807), so the password never crosses the network, and a
   false server can neither read it nor get in between. After 10 wrong passwords, one more
   is allowed every 30 seconds, for everyone together. The password ends with the desktop.
-- Build next: `fae host:32` gets a link over SSH and then uses QUIC, if the network allows
-  it.
+- Done: `fae host:32` shows the desktop over SSH at once, and switches to QUIC or HTTPS
+  within a second if the desktop's port can be reached. The person signs in only once, and
+  no typed key gets lost. After that the session no longer needs SSH to come back.
 - Done: the desktop takes the size of the client's window, in the units that the client's
   own apps use. On a high-density screen that makes the picture a little soft. Sharp text
   there needs the desktop to draw larger, which each desktop environment sets differently.

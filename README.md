@@ -66,6 +66,10 @@ fae connect me@server:work
 fae server:32     # the same, shorter
 ```
 
+Fae signs in with SSH and shows the desktop over it. If the desktop's own port can be
+reached, it then switches to that by itself, which copes better with bad networks and comes
+back after an interruption. Otherwise it stays on SSH.
+
 The desktop takes the size of the window.
 
 Without SSH, use the link that `fae start` prints, or make another with `fae link work`.

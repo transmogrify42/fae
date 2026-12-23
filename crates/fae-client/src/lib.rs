@@ -7,7 +7,7 @@ pub mod local;
 pub mod network;
 mod picture;
 pub mod session;
-mod ssh;
+pub mod ssh;
 mod window;
 
 use fae_protocol::link::{Link, Place};

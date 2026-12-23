@@ -2,10 +2,11 @@
 
 use fae_protocol::link::Fingerprint;
 use fae_protocol::password::Login;
-use fae_protocol::{Cursor, Picture, ToClient, ToServer, VERSION, receive, send};
+use fae_protocol::{Cursor, Direct, Picture, ToClient, ToServer, VERSION, receive, send};
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
 use std::collections::VecDeque;
+use std::future::pending;
 use std::io;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -81,8 +82,20 @@ pub trait Route {
         None
     }
 
-    /// Keeps the secret for coming back.
-    fn keep(&mut self, _token: &[u8]) {}
+    /// Whether to ask the server for a direct way.
+    const WANTS_DIRECT: bool = false;
+
+    /// Keeps the secret for coming back. `direct` is where it works, if not here. Returns
+    /// whether [`Route::open`] leads there now.
+    fn keep(&mut self, _token: &[u8], _direct: Option<Direct>) -> bool {
+        true
+    }
+
+    /// Waits until there is a better connection, which [`Route::open`] then returns. This
+    /// is the secret for it. Waiting can stop and start again.
+    fn improved(&mut self) -> impl Future<Output = Vec<u8>> {
+        pending()
+    }
 
     /// Ends the last connection, and makes sure that the other side knows.
     fn close(&mut self) -> impl Future<Output = ()> {
@@ -175,6 +188,8 @@ enum End {
     Refused(String),
     /// The connection failed. Another one may work.
     Lost(String),
+    /// There is a better one, and this is the secret for it.
+    Improved(Vec<u8>),
 }
 
 /// How long to wait between two attempts to come back.
@@ -193,12 +208,18 @@ impl Session {
                     on_event(Event::Lost);
                     tokio::time::sleep(PAUSE).await;
                 }
+                End::Improved(token) => self.use_token(token),
                 End::Refused(_) if self.proofs.len() > 1 => {
                     self.proofs.pop_front();
                 }
                 End::Final(reason) | End::Refused(reason) | End::Lost(reason) => return reason,
             }
         }
+    }
+
+    fn use_token(&mut self, token: Vec<u8>) {
+        self.proofs = [Proof::Secret(token)].into();
+        self.can_come_back = true;
     }
 
     async fn use_connection(
@@ -241,7 +262,12 @@ impl Session {
             Err(reason) => return End::Final(format!("Can't decode video: {reason}")),
         };
         loop {
-            let message = match receive(&mut from).await {
+            let message = tokio::select! {
+                message = receive(&mut from) => message,
+                // A message may have arrived in part, but the new connection starts over.
+                token = route.improved() => return End::Improved(token),
+            };
+            let message = match message {
                 Ok(Some(message)) => message,
                 Ok(None) => return End::Lost("The connection was closed".into()),
                 Err(reason) => return End::Lost(format!("The connection was lost: {reason}")),
@@ -252,12 +278,11 @@ impl Session {
                     width,
                     height,
                     token,
+                    direct,
                     ..
                 })) => {
-                    if !token.is_empty() {
-                        route.keep(token);
-                        self.proofs = [Proof::Secret(token.to_vec())].into();
-                        self.can_come_back = true;
+                    if !token.is_empty() && route.keep(token, direct) {
+                        self.use_token(token.to_vec());
                     }
                     on_event(Event::Connected {
                         title: title.to_owned(),
@@ -292,9 +317,9 @@ impl Session {
 }
 
 /// Shows the server that this person may connect. Its answer comes later.
-async fn say_hello(
+async fn say_hello<R: Route>(
     proof: &Proof,
-    route: &impl Route,
+    route: &R,
     from: &mut (impl AsyncRead + Unpin),
     to: &mut (impl AsyncWrite + Unpin),
 ) -> Result<(), End> {
@@ -305,6 +330,7 @@ async fn say_hello(
                 version: VERSION,
                 secret,
                 password: &[],
+                wants_direct: R::WANTS_DIRECT,
             };
             return send(to, &hello.to_bytes()).await.map_err(lost);
         }
@@ -318,6 +344,7 @@ async fn say_hello(
         version: VERSION,
         secret: &[],
         password: &first,
+        wants_direct: false,
     };
     send(to, &hello.to_bytes()).await.map_err(lost)?;
     let answer = receive(from).await.map_err(lost)?;

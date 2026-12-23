@@ -1,34 +1,133 @@
-//! Reaches a desktop with the person's own `ssh` command.
+//! Reaches a desktop with the person's own `ssh` command, and then directly if the network
+//! allows it.
+//!
+//! The desktop shows at once over SSH, and the person signs in only that way. Meanwhile this
+//! tries the desktop's own port, which copes better with a bad network and can come back
+//! after an interruption. If the port can't be reached, SSH stays.
 
-use crate::session::Route;
+use crate::network::{From, Network, To};
+use crate::session::{Proof, Route};
+use fae_protocol::Direct;
+use fae_protocol::link::Place;
 use fae_protocol::names::Which;
+use std::future::pending;
 use std::process::Stdio;
-use tokio::process::{ChildStdin, ChildStdout, Command};
+use tokio::process::Command;
+use tokio::task::JoinHandle;
 
-pub struct Ssh(Command);
+pub struct Ssh {
+    computer: String,
+    command: Command,
+    /// Trying the desktop's own port.
+    trying: Option<JoinHandle<Option<Better>>>,
+    /// The direct way, once it has worked.
+    direct: Option<Network>,
+    /// Its first connection, until it is used.
+    ready: Option<(From, To)>,
+}
+
+struct Better {
+    network: Network,
+    connection: (From, To),
+    token: Vec<u8>,
+}
 
 impl Ssh {
     pub fn new(computer: &str, desktop: Option<&Which>) -> Self {
-        let mut ssh = Command::new("ssh");
+        let mut command = Command::new("ssh");
         // `Which` allows nothing that a shell would treat specially.
-        ssh.args(["-T", "--", computer, "fae", "relay"])
+        command
+            .args(["-T", "--", computer, "fae", "relay"])
             .args(desktop.map(ToString::to_string))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
-        Self(ssh)
+        Self {
+            computer: computer.into(),
+            command,
+            trying: None,
+            direct: None,
+            ready: None,
+        }
     }
 }
 
-/// It ends by itself when its input is closed.
+/// `ssh` ends by itself when its input is closed.
 impl Route for Ssh {
-    type From = ChildStdout;
-    type To = ChildStdin;
+    type From = From;
+    type To = To;
+    const WANTS_DIRECT: bool = true;
 
-    async fn open(&mut self) -> Result<(ChildStdout, ChildStdin), String> {
-        let ssh = self.0.spawn();
+    async fn open(&mut self) -> Result<(From, To), String> {
+        if let Some(ready) = self.ready.take() {
+            return Ok(ready);
+        }
+        if let Some(direct) = &mut self.direct {
+            return direct.open().await;
+        }
+        let ssh = self.command.spawn();
         let mut ssh = ssh.map_err(|reason| format!("Can't run ssh: {reason}"))?;
         let from = ssh.stdout.take().expect("the output is piped");
         let to = ssh.stdin.take().expect("the input is piped");
-        Ok((from, to))
+        Ok((Box::new(from), Box::new(to)))
     }
+
+    fn proofs(&self) -> Vec<Proof> {
+        vec![Proof::Secret(Vec::new())]
+    }
+
+    fn keep(&mut self, token: &[u8], direct: Option<Direct>) -> bool {
+        if let Some(network) = &mut self.direct {
+            return network.keep(token, direct);
+        }
+        if let Some(direct) = direct {
+            let attempt = connect_directly(self.computer.clone(), direct, token.to_vec());
+            self.trying = Some(tokio::spawn(attempt));
+        }
+        false
+    }
+
+    async fn improved(&mut self) -> Vec<u8> {
+        if let Some(trying) = &mut self.trying {
+            let result = trying.await;
+            self.trying = None;
+            if let Ok(Some(better)) = result {
+                self.direct = Some(better.network);
+                self.ready = Some(better.connection);
+                return better.token;
+            }
+        }
+        pending().await
+    }
+
+    async fn close(&mut self) {
+        if let Some(direct) = &mut self.direct {
+            direct.close().await;
+        }
+    }
+}
+
+async fn connect_directly(computer: String, direct: Direct, token: Vec<u8>) -> Option<Better> {
+    let place = Place {
+        computer: real_name(&computer).await?,
+        port: direct.port,
+    };
+    let mut network = Network::with_token(place, direct.certificate);
+    let connection = network.open().await.ok()?;
+    Some(Better {
+        network,
+        connection,
+        token,
+    })
+}
+
+/// What `ssh` connects to for this name, which may only exist in the person's settings.
+async fn real_name(computer: &str) -> Option<String> {
+    let mut ssh = Command::new("ssh");
+    let settings = ssh.args(["-G", "--", computer]).stdin(Stdio::null());
+    let settings = settings.stderr(Stdio::null()).output().await.ok()?;
+    let settings = String::from_utf8_lossy(&settings.stdout);
+    let name = settings
+        .lines()
+        .find_map(|line| line.strip_prefix("hostname "));
+    name.map(str::to_owned)
 }

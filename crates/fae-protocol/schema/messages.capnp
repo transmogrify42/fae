@@ -39,6 +39,7 @@ struct Hello {
   version @0 :UInt16;
   secret @1 :Data;             # From a link, or a token. Empty where the connection proves who it is.
   password @2 :Data;           # Someone with a password sends OPAQUE's first message instead.
+  wantsDirect @3 :Bool;        # Asks for the way over the network, from a client that uses SSH.
 }
 
 struct Welcome {
@@ -47,6 +48,8 @@ struct Welcome {
   width @2 :UInt16;
   height @3 :UInt16;
   token @4 :Data;              # The secret for coming back, if the client needs one.
+  port @5 :UInt16;             # Where to come back, if the client asked. Zero for nowhere.
+  certificate @6 :Data;        # The SHA-256 hash of the certificate there.
 }
 
 struct Key {

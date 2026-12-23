@@ -1,13 +1,15 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
 //! `wait MS`, `move X Y`, `click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`. Prints what it measured.
 //!
-//! viewer SOCKET-OR-LINK < commands
+//! viewer SOCKET-OR-ADDRESS < commands
 
 use fae_client::local::Local;
 use fae_client::network::Network;
 use fae_client::session::{self, Event, Frame};
+use fae_client::ssh::Ssh;
 use fae_protocol::ToServer;
 use fae_protocol::link::{Link, Place};
+use fae_protocol::names::Address;
 use std::io::BufRead;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, channel};
@@ -64,6 +66,8 @@ fn main() {
     } else if let Ok(place) = place.parse::<Place>() {
         let password = std::env::var("PASSWORD").expect("the password in PASSWORD");
         session::start(Network::with_password(place, password), on_event)
+    } else if let Ok(Address::OverSsh { computer, desktop }) = place.parse() {
+        session::start(Ssh::new(&computer, desktop.as_ref()), on_event)
     } else {
         let socket = UnixStream::connect(place).expect("the desktop is running");
         session::start(Local(Some(socket)), on_event)
