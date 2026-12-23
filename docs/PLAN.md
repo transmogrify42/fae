@@ -52,12 +52,27 @@ writing any features.
   including x264 and x265.
 - Goal: match DCV's features, then go further.
 
+## Your own desktop, like vncserver
+This is the main way to use Fae, and it comes first.
+- `fae start` starts a desktop as the person who ran it and prints how to connect.
+  `fae list` shows their desktops and `fae stop` ends one.
+- It needs no root, no service, no login setup and no administrator. The user picks
+  the desktop command, size and GPU, in options or their own settings file.
+- It keeps running after they disconnect or log out, where the machine allows that.
+- From another computer, `fae connect host` goes through SSH, so anyone who can
+  already log in needs nothing else. It can also start the desktop.
+- To connect without SSH, the desktop gets its own password, or a link that works
+  once. It accepts only its owner until they choose to share it.
+
+The managed service is an optional layer on top, for administrators who want SSO,
+policies, or desktops for many people. It starts the same desktop process with the
+same options. Nothing in the first list may ever depend on it.
+
 ## Ease of use (proposed)
 - One package and one command to get a working server.
 - Good defaults: Fae detects the GPU and picks the encoder by itself. Every
   choice can be overridden.
-- SSO is optional to set up. A single-person install works with a normal
-  local login.
+- SSO is optional and belongs to the managed service.
 - Clear errors that say what is missing and how to fix it.
 
 ## Code and design standards
@@ -167,16 +182,16 @@ Design:
 
 ## Single sign-on
 - Support OpenID Connect first, so Fae works with providers such as Keycloak,
-  Zitadel, Okta, Microsoft Entra ID and Google. No provider is built in or required. SAML, and Kerberos or Active Directory,
-  are supported too.
+  Zitadel, Okta, Microsoft Entra ID and Google. No provider is built in or required.
+  SAML, and Kerberos or Active Directory, are supported too.
 - Use the provider's own login page, including its multi-factor login. Fae
   never sees the user's SSO password.
 - The desktop client signs in through the system browser.
 - SSO only proves who someone is. To have a desktop of their own, they must already
   have an account on the machine, local or from a directory such as Active Directory
   or LDAP. Fae uses that account as it is and never creates one.
-- The main case is a machine with no directory, such as a cloud server that only has
-  `ec2-user`. An administrator's rule says which people or groups may create a
+- On a machine with no directory, such as a cloud server that only has `ec2-user`, SSO
+  users can share an existing account. An administrator's rule says which people or groups may create a
   desktop, and which existing account it runs as.
 - Several people can map to one account. Each gets their own desktop, which belongs to
   the person who signed in, and the audit log names that person. They still share the
@@ -201,7 +216,8 @@ Design:
   use the card.
 
 ## Linux sessions
-- Fae opens each session through PAM and systemd-logind, for user services and clean
+- `fae start` runs inside the login the user already has.
+- The managed service opens each session through PAM and systemd-logind, for user services and clean
   shutdown. Fae doesn't need GDM, which can keep running for a physical monitor.
 - Start with one Fae session per person signed in, even when several people share an
   account. Linux gives an account one runtime folder and one set of user services, so
@@ -418,8 +434,10 @@ SSH tunnel:
   to decide when SSO is turned on.
 
 ## Architecture
-- A small privileged service handles login and starts sessions. A separate
-  unprivileged process per session handles capture and accepts several clients.
+- One unprivileged process per session runs the desktop, handles capture and accepts
+  several clients. `fae start` runs it directly.
+- The optional managed service is a small privileged program that handles login and
+  starts that same process as the right user.
 - Encoding runs in its own process, so a driver crash doesn't end the desktop.
 - Authentication is a pluggable part of the login service, with local (PAM)
   login and OpenID Connect as the first two options.
@@ -527,8 +545,8 @@ All phases are in the first release. Each ends only when its tests pass.
 
 ### Phase 3: First complete desktop
 
-- Build: protocol, shared interfaces, Cedar schema, local login, TLS, desktop
-  client, keyboard and mouse, reconnecting.
+- Build: `fae start`, `fae list`, `fae stop` and `fae connect`, protocol, TLS, session
+  password, desktop client, keyboard and mouse, reconnecting. No root and no service.
 - Build: SSH as a third way to connect, next to QUIC and TCP. `fae connect
   ssh://host` uses the system's own SSH, so existing keys, settings and jump
   hosts work, and no Fae port needs to be open.
@@ -539,6 +557,8 @@ All phases are in the first release. Each ends only when its tests pass.
   delay at 1080p60 on the LAN link.
 - Test: kill the client, network and encoder in turn. The desktop and its open
   apps survive.
+- Test: an ordinary user on a machine they don't administer gets from install to a
+  working desktop with `fae start` and `fae connect`.
 - Test: wrong passwords, expired tokens, malformed messages and another user's
   session are all refused.
 - Test: SSH with keys, an agent, a password and a jump host, with every Fae port
@@ -578,6 +598,7 @@ All phases are in the first release. Each ends only when its tests pass.
 
 ### Phase 6: Sharing, sign-in and policies
 
+- Build: the optional managed service, with local (PAM) login.
 - Build: control and view-only, list of connected people, desktop password,
   OpenID Connect, SAML, Kerberos, certificate and smart card sign-in, Cedar policies,
   text clipboard, audit log.
