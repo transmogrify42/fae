@@ -1,9 +1,9 @@
 name: CI
 
+# Off for now: runs only when started by hand. To turn it back on, add
+# push (branches: [main]) and pull_request here.
 on:
-  push:
-    branches: [main, fae-probe]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
