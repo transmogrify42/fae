@@ -562,6 +562,9 @@ async fn listen(
             }
             ToServer::Draw(line) => viewers.draw(id, line),
             ToServer::ClearDrawings => viewers.clear_drawings(id),
+            ToServer::UndoDrawing => viewers.undo_drawing(id),
+            ToServer::Light(light) => viewers.light(id, light),
+            ToServer::PointAs(look) => viewers.point_as(id, look),
             ToServer::AskForControl => viewers.ask_for_control(id),
             ToServer::Resize { width, height } => {
                 // Guests don't decide how large the owner's windows are. Clients always say

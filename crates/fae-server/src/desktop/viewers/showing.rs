@@ -4,9 +4,9 @@
 //! It goes out together a few times a second, however much someone sends. So nobody can fill the
 //! connections of others with it.
 
-use super::{List, Viewers};
+use super::{List, Viewer, Viewers};
 use crate::desktop::policies::Action;
-use fae_protocol::{Access, Line, Point, Shown, ToClient};
+use fae_protocol::{Access, Light, Line, Look, Point, Pointer, Shown, ToClient};
 use std::time::Duration;
 
 /// As often as movement still looks smooth.
@@ -21,6 +21,11 @@ pub(super) struct Drawings {
     lines: Vec<Drawn>,
     /// Who removed drawings, and whose. Zero for everyone's.
     cleared: Vec<(u64, u64)>,
+    /// Who removed their last one, if the others had it.
+    undone: Vec<u64>,
+    light: Option<Light>,
+    /// Who changed it.
+    lit_by: Option<u64>,
 }
 
 struct Drawn {
@@ -34,6 +39,7 @@ impl Drawn {
         (from < to).then(|| Line {
             person: self.line.person,
             starts: from == 0,
+            tool: self.line.tool,
             points: self.line.points[from..to].to_vec(),
         })
     }
@@ -62,6 +68,32 @@ impl Drawings {
         if self.lines.len() < before {
             self.cleared.push((by, whose));
         }
+        if self
+            .light
+            .is_some_and(|light| whose == 0 || light.person == whose)
+        {
+            self.light = None;
+            self.lit_by = Some(by);
+        }
+    }
+
+    fn undo(&mut self, person: u64) {
+        let mut lines = self.lines.iter();
+        let last = lines.rposition(|drawn| drawn.line.person == person);
+        if let Some(last) = last
+            && self.lines.remove(last).sent > 0
+        {
+            self.undone.push(person);
+        }
+    }
+
+    /// Whoever asks last has the light. Only they can turn it off like this.
+    fn set_light(&mut self, light: Light) {
+        let has = self.light.is_some_and(|had| had.person == light.person);
+        if light.radius > 0 || has {
+            self.light = (light.radius > 0).then_some(light);
+            self.lit_by = Some(light.person);
+        }
     }
 }
 
@@ -72,9 +104,11 @@ impl List {
         let lines: Vec<_> = lines
             .filter_map(|drawn| drawn.part(0, drawn.sent))
             .collect();
-        (!lines.is_empty()).then(|| {
+        let light = self.drawings.light;
+        (!lines.is_empty() || light.is_some()).then(|| {
             ToClient::Shown(Shown {
                 lines,
+                light,
                 ..Shown::default()
             })
         })
@@ -82,7 +116,21 @@ impl List {
 
     /// Sends everyone what is new from the others.
     fn show(&mut self) {
-        let Drawings { lines, cleared } = &mut self.drawings;
+        let Drawings {
+            lines,
+            cleared,
+            undone,
+            light,
+            lit_by,
+        } = &mut self.drawings;
+        // None of a person means that there is no light.
+        let light = light.unwrap_or(Light {
+            person: 0,
+            place: Point { x: 0, y: 0 },
+            radius: 0,
+        });
+        let lit_by = lit_by.take();
+        let undone = std::mem::take(undone);
         let new = lines.iter();
         let new = new.filter_map(|drawn| drawn.part(drawn.sent, drawn.line.points.len()));
         let new: Vec<_> = new.collect();
@@ -91,7 +139,13 @@ impl List {
         }
         let cleared = std::mem::take(cleared);
         let moved = self.viewers.iter_mut();
-        let moved = moved.filter_map(|viewer| Some((viewer.id, viewer.moved_to.take()?)));
+        let moved = moved.filter_map(|viewer| {
+            Some(Pointer {
+                person: viewer.id,
+                place: viewer.moved_to.take()?,
+                look: viewer.look,
+            })
+        });
         let moved: Vec<_> = moved.collect();
         for viewer in &self.viewers {
             // They know what they do themselves.
@@ -102,6 +156,7 @@ impl List {
                     .filter(|(by, _)| others(by))
                     .map(|(_, whose)| *whose)
                     .collect(),
+                undone: undone.iter().filter(|who| others(who)).copied().collect(),
                 lines: new
                     .iter()
                     .filter(|line| others(&line.person))
@@ -109,9 +164,10 @@ impl List {
                     .collect(),
                 pointers: moved
                     .iter()
-                    .filter(|(person, _)| others(person))
+                    .filter(|pointer| others(&pointer.person))
                     .copied()
                     .collect(),
+                light: lit_by.filter(others).map(|_| light),
             };
             if shown != Shown::default() {
                 viewer.tell(&ToClient::Shown(shown));
@@ -145,11 +201,7 @@ impl Viewers {
         let Some(viewer) = viewers.iter_mut().find(|viewer| viewer.id == id) else {
             return;
         };
-        if !viewer.member.may_draw {
-            if self.deny_action(viewer, Action::Draw) {
-                let reason = "You don't have permission to draw on this desktop";
-                viewer.tell(&ToClient::Blocked(reason));
-            }
+        if !self.may_draw(viewer) {
             return;
         }
         viewer.moved_to = line.points.last().copied().or(viewer.moved_to);
@@ -160,6 +212,41 @@ impl Viewers {
             viewer.tell(&ToClient::Blocked(reason));
         }
         drop(list);
+        self.shows.notify_one();
+    }
+
+    /// If not, this tells them once.
+    fn may_draw(&self, viewer: &mut Viewer) -> bool {
+        let may = viewer.member.may_draw;
+        if !may && self.deny_action(viewer, Action::Draw) {
+            let reason = "You don't have permission to draw on this desktop";
+            viewer.tell(&ToClient::Blocked(reason));
+        }
+        may
+    }
+
+    pub fn point_as(&self, id: u64, look: Look) {
+        if let Some(viewer) = self.list().find_mut(id) {
+            viewer.look = look;
+        }
+    }
+
+    pub fn light(&self, id: u64, light: Light) {
+        let mut list = self.list();
+        // Turning it off is always fine.
+        if light.radius > 0 && !list.find_mut(id).is_some_and(|v| self.may_draw(v)) {
+            return;
+        }
+        list.drawings.set_light(Light {
+            person: id,
+            ..light
+        });
+        drop(list);
+        self.shows.notify_one();
+    }
+
+    pub fn undo_drawing(&self, id: u64) {
+        self.list().drawings.undo(id);
         self.shows.notify_one();
     }
 
@@ -181,7 +268,7 @@ mod tests {
     use super::*;
     use crate::desktop::keys::Grant;
     use crate::desktop::policies::Policies;
-    use fae_protocol::Received;
+    use fae_protocol::{Received, Tool};
     use std::sync::Arc;
     use tokio::sync::mpsc;
 
@@ -189,6 +276,7 @@ mod tests {
         Line {
             person: 99,
             starts,
+            tool: Tool::Pen,
             points: points.iter().map(|&x| Point { x, y: 0 }).collect(),
         }
     }
@@ -260,6 +348,60 @@ mod tests {
         assert_eq!(shown(&mut to_one).await, []);
         let seen = shown(&mut to_two).await;
         assert_eq!(seen.len(), 1);
-        assert_eq!(seen[0].pointers, [(one.id, Point { x: 999, y: 0 })]);
+        let expected = Pointer {
+            person: one.id,
+            place: Point { x: 999, y: 0 },
+            look: Look::Name,
+        };
+        assert_eq!(seen[0].pointers, [expected]);
+    }
+
+    #[tokio::test]
+    async fn the_last_drawing_can_be_undone() {
+        let viewers = nobody_with(Policies::standard());
+        let (one, mut to_one) = viewers.join(Grant::owner(), None, None);
+        let (_two, mut to_two) = viewers.join(Grant::owner(), None, None);
+        viewers.draw(one.id, line(true, &[1]));
+        viewers.list().show();
+        // The others never hear of the second.
+        viewers.draw(one.id, line(true, &[2]));
+        viewers.undo_drawing(one.id);
+        viewers.list().show();
+        let seen = shown(&mut to_two).await;
+        assert!(seen.iter().all(|shown| shown.undone.is_empty()));
+        for _ in 0..2 {
+            viewers.undo_drawing(one.id);
+        }
+        viewers.list().show();
+        assert_eq!(shown(&mut to_two).await[0].undone, [one.id]);
+        assert_eq!(shown(&mut to_one).await, []);
+    }
+
+    #[tokio::test]
+    async fn there_is_one_light_and_it_leaves_with_its_person() {
+        let viewers = nobody_with(Policies::standard());
+        let light = |radius| Light {
+            person: 99,
+            place: Point { x: 1, y: 2 },
+            radius,
+        };
+        let (one, mut to_one) = viewers.join(Grant::owner(), None, None);
+        let (two, mut to_two) = viewers.join(Grant::owner(), None, None);
+        viewers.light(one.id, light(50));
+        viewers.light(two.id, light(60));
+        // It isn't theirs anymore.
+        viewers.light(one.id, light(0));
+        viewers.list().show();
+        let as_two = Light {
+            person: two.id,
+            ..light(60)
+        };
+        assert_eq!(shown(&mut to_one).await[0].light, Some(as_two));
+        assert_eq!(shown(&mut to_two).await, []);
+        let (_three, mut to_three) = viewers.join(Grant::owner(), None, None);
+        assert_eq!(shown(&mut to_three).await[0].light, Some(as_two));
+        drop(two);
+        viewers.list().show();
+        assert_eq!(shown(&mut to_one).await[0].light.unwrap().radius, 0);
     }
 }

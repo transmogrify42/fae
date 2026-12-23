@@ -14,6 +14,7 @@ mod overlay;
 mod picture;
 pub mod service;
 pub mod session;
+mod shapes;
 mod shortcuts;
 pub mod ssh;
 pub mod tunnel;

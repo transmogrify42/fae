@@ -97,6 +97,7 @@ fae people work --control Zoë       # or --watch, or --remove
 
 Everyone sees where the others point. The faces at the top of the browser's page show who is there.
 Click them to ask for control, to give it, or to draw over the desktop for the others.
+A spotlight shows everyone where to look.
 
 Your picture there is the one from your sign-in provider, or else the one that your account has on
 the login screen, such as `~/.face`. Guests have their initials.

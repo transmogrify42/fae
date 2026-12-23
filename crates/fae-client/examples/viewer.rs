@@ -13,7 +13,7 @@ use fae_client::session::{self, Event, Frame, Remote};
 use fae_client::ssh::Ssh;
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Address;
-use fae_protocol::{Access, Line, Person, Point, ToServer};
+use fae_protocol::{Access, Light, Line, Person, Point, ToServer, Tool};
 use std::io::BufRead;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, channel};
@@ -207,12 +207,23 @@ fn main() {
                 access: Access::Owner,
             }),
             ["ask"] => remote.send(ToServer::AskForControl),
-            ["draw", ref numbers @ ..] => {
+            [
+                "draw" | "marker" | "arrow" | "rectangle" | "oval",
+                ref numbers @ ..,
+            ] => {
+                let tool = match words[0] {
+                    "marker" => Tool::Marker,
+                    "arrow" => Tool::Arrow,
+                    "rectangle" => Tool::Rectangle,
+                    "oval" => Tool::Oval,
+                    _ => Tool::Pen,
+                };
                 let numbers = numbers.iter().map(|n| n.parse().unwrap());
                 let numbers: Vec<i32> = numbers.collect();
                 remote.send(ToServer::Draw(Line {
                     person: 0,
                     starts: true,
+                    tool,
                     points: numbers
                         .chunks(2)
                         .map(|p| Point { x: p[0], y: p[1] })
@@ -220,6 +231,15 @@ fn main() {
                 }));
             }
             ["clear"] => remote.send(ToServer::ClearDrawings),
+            ["undo"] => remote.send(ToServer::UndoDrawing),
+            ["light", _, _, _] => remote.send(ToServer::Light(Light {
+                person: 0,
+                place: Point {
+                    x: number(1),
+                    y: number(2),
+                },
+                radius: number(3) as u16,
+            })),
             ["remove", _] => remote.send(ToServer::Remove(number(1) as u64)),
             ["paste", text] => remote.send(ToServer::Paste(text)),
             ["paste-bytes", _] => {

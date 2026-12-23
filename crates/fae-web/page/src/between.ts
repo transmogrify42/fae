@@ -18,7 +18,10 @@ export type Input =
   | { does: "paste"; text: string }
   | { does: "ask for control" }
   | { does: "clear drawings" }
-  | { does: "draw"; starts: boolean; points: Place[] };
+  | { does: "undo drawing" }
+  | { does: "draw"; starts: boolean; tool: Tool; points: Place[] }
+  | { does: "light"; place: Place; radius: number }
+  | { does: "point as"; look: Look };
 
 /** Someone who is connected. */
 export type Person = {
@@ -34,14 +37,27 @@ export type Person = {
 /** In pixels of the desktop. */
 export type Place = { x: number; y: number };
 
+/** In the order that the schema has. */
+export const TOOLS = ["pen", "marker", "arrow", "rectangle", "oval"] as const;
+export type Tool = (typeof TOOLS)[number];
+
+/** How the others see someone's pointer, also in the schema's order. */
+export const LOOKS = ["name", "arrow", "dot"] as const;
+export type Look = (typeof LOOKS)[number];
+
 /** A part of what someone draws over the desktop. */
-export type Line = { person: bigint; starts: boolean; points: Place[] };
+export type Line = { person: bigint; starts: boolean; tool: Tool; points: Place[] };
+
+/** Everything but a circle is darker. Without a radius there is no light. */
+export type Light = { person: bigint; place: Place; radius: number };
 
 /** The schema says what these mean. */
 export type Shown = {
   cleared: bigint[];
   lines: Line[];
-  pointers: { person: bigint; place: Place }[];
+  undone: bigint[];
+  pointers: { person: bigint; place: Place; look: Look }[];
+  light: Light | undefined;
 };
 
 export type Proof = Uint8Array | string;

@@ -157,7 +157,18 @@ export const ToServer_Which = {
 * This person's own, or everyone's if the desktop's owner asks.
 *
 */
-  CLEAR_DRAWINGS: 31
+  CLEAR_DRAWINGS: 31,
+  /**
+* This person's last one.
+*
+*/
+  UNDO_DRAWING: 32,
+  LIGHT: 33,
+  /**
+* How the others see this person's pointer from now on.
+*
+*/
+  POINT_AS: 34
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -193,6 +204,9 @@ export class ToServer extends $.Struct {
   static readonly ASK_FOR_CONTROL = ToServer_Which.ASK_FOR_CONTROL;
   static readonly DRAW = ToServer_Which.DRAW;
   static readonly CLEAR_DRAWINGS = ToServer_Which.CLEAR_DRAWINGS;
+  static readonly UNDO_DRAWING = ToServer_Which.UNDO_DRAWING;
+  static readonly LIGHT = ToServer_Which.LIGHT;
+  static readonly POINT_AS = ToServer_Which.POINT_AS;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -800,6 +814,52 @@ export class ToServer extends $.Struct {
   }
   set clearDrawings(_: true) {
     $.utils.setUint16(0, 31, this);
+  }
+  get _isUndoDrawing(): boolean {
+    return $.utils.getUint16(0, this) === 32;
+  }
+  set undoDrawing(_: true) {
+    $.utils.setUint16(0, 32, this);
+  }
+  _adoptLight(value: $.Orphan<Light>): void {
+    $.utils.setUint16(0, 33, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownLight(): $.Orphan<Light> {
+    return $.utils.disown(this.light);
+  }
+  get light(): Light {
+    $.utils.testWhich("light", $.utils.getUint16(0, this), 33, this);
+    return $.utils.getStruct(0, Light, this);
+  }
+  _hasLight(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initLight(): Light {
+    $.utils.setUint16(0, 33, this);
+    return $.utils.initStructAt(0, Light, this);
+  }
+  get _isLight(): boolean {
+    return $.utils.getUint16(0, this) === 33;
+  }
+  set light(value: Light) {
+    $.utils.setUint16(0, 33, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* How the others see this person's pointer from now on.
+*
+*/
+  get pointAs(): Look {
+    $.utils.testWhich("pointAs", $.utils.getUint16(0, this), 34, this);
+    return $.utils.getUint16(8, this) as Look;
+  }
+  get _isPointAs(): boolean {
+    return $.utils.getUint16(0, this) === 34;
+  }
+  set pointAs(value: Look) {
+    $.utils.setUint16(0, 34, this);
+    $.utils.setUint16(8, value, this);
   }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
@@ -2210,7 +2270,7 @@ export class Shown extends $.Struct {
   static readonly _capnp = {
     displayName: "Shown",
     id: "be305439e5420cd5",
-    size: new $.ObjectSize(0, 3),
+    size: new $.ObjectSize(0, 5),
   };
   static _Lines: $.ListCtor<Line>;
   static _Pointers: $.ListCtor<Pointer>;
@@ -2272,8 +2332,125 @@ export class Shown extends $.Struct {
   set pointers(value: $.List<Pointer>) {
     $.utils.copyFrom(value, $.utils.getPointer(2, this));
   }
+  _adoptUndone(value: $.Orphan<$.List<bigint>>): void {
+    $.utils.adopt(value, $.utils.getPointer(3, this));
+  }
+  _disownUndone(): $.Orphan<$.List<bigint>> {
+    return $.utils.disown(this.undone);
+  }
+  /**
+* Whose last drawing is gone. This counts after `cleared`.
+*
+*/
+  get undone(): $.List<bigint> {
+    return $.utils.getList(3, $.Uint64List, this);
+  }
+  _hasUndone(): boolean {
+    return !$.utils.isNull($.utils.getPointer(3, this));
+  }
+  _initUndone(length: number): $.List<bigint> {
+    return $.utils.initList(3, $.Uint64List, length, this);
+  }
+  set undone(value: $.List<bigint>) {
+    $.utils.copyFrom(value, $.utils.getPointer(3, this));
+  }
+  _adoptLight(value: $.Orphan<Light>): void {
+    $.utils.adopt(value, $.utils.getPointer(4, this));
+  }
+  _disownLight(): $.Orphan<Light> {
+    return $.utils.disown(this.light);
+  }
+  /**
+* Only if it has changed.
+*
+*/
+  get light(): Light {
+    return $.utils.getStruct(4, Light, this);
+  }
+  _hasLight(): boolean {
+    return !$.utils.isNull($.utils.getPointer(4, this));
+  }
+  _initLight(): Light {
+    return $.utils.initStructAt(4, Light, this);
+  }
+  set light(value: Light) {
+    $.utils.copyFrom(value, $.utils.getPointer(4, this));
+  }
   toString(): string { return "Shown_" + super.toString(); }
 }
+/**
+* Everything but a circle is darker, to show others where to look. There is one at most.
+*
+*/
+export class Light extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Light",
+    id: "a5da98435467657e",
+    size: new $.ObjectSize(16, 1),
+  };
+  /**
+* The desktop fills this in.
+*
+*/
+  get person(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set person(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  _adoptPlace(value: $.Orphan<Point>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPlace(): $.Orphan<Point> {
+    return $.utils.disown(this.place);
+  }
+  get place(): Point {
+    return $.utils.getStruct(0, Point, this);
+  }
+  _hasPlace(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPlace(): Point {
+    return $.utils.initStructAt(0, Point, this);
+  }
+  set place(value: Point) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* In pixels of the desktop. Zero is for no light.
+*
+*/
+  get radius(): number {
+    return $.utils.getUint16(8, this);
+  }
+  set radius(value: number) {
+    $.utils.setUint16(8, value, this);
+  }
+  toString(): string { return "Light_" + super.toString(); }
+}
+export const Tool = {
+  PEN: 0,
+  /**
+* Wide, and what is below shows through.
+* The next three go from the first point to the last. Those between don't count.
+*
+*/
+  MARKER: 1,
+  ARROW: 2,
+  RECTANGLE: 3,
+  OVAL: 4
+} as const;
+export type Tool = (typeof Tool)[keyof typeof Tool];
+export const Look = {
+  /**
+* Only the name, with a corner that points.
+*
+*/
+  NAME: 0,
+  ARROW: 1,
+  DOT: 2
+} as const;
+export type Look = (typeof Look)[keyof typeof Look];
 export class Line extends $.Struct {
   static readonly _capnp = {
     displayName: "Line",
@@ -2315,13 +2492,23 @@ export class Line extends $.Struct {
   set points(value: $.List<Point>) {
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  /**
+* Counts where it starts.
+*
+*/
+  get tool(): Tool {
+    return $.utils.getUint16(10, this) as Tool;
+  }
+  set tool(value: Tool) {
+    $.utils.setUint16(10, value, this);
+  }
   toString(): string { return "Line_" + super.toString(); }
 }
 export class Pointer extends $.Struct {
   static readonly _capnp = {
     displayName: "Pointer",
     id: "9f86c947055b9c96",
-    size: new $.ObjectSize(8, 1),
+    size: new $.ObjectSize(16, 1),
   };
   get person(): bigint {
     return $.utils.getUint64(0, this);
@@ -2346,6 +2533,12 @@ export class Pointer extends $.Struct {
   }
   set place(value: Point) {
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get look(): Look {
+    return $.utils.getUint16(8, this) as Look;
+  }
+  set look(value: Look) {
+    $.utils.setUint16(8, value, this);
   }
   toString(): string { return "Pointer_" + super.toString(); }
 }

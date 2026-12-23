@@ -66,6 +66,9 @@ struct ToServer {
     askForControl @29 :Void;   # The owner sees that this person asks, in the list of people.
     draw @30 :Line;            # Over the desktop, for everyone else. The person is always this one.
     clearDrawings @31 :Void;   # This person's own, or everyone's if the desktop's owner asks.
+    undoDrawing @32 :Void;     # This person's last one.
+    light @33 :Light;
+    pointAs @34 :Look;         # How the others see this person's pointer from now on.
   }
 }
 
@@ -255,15 +258,41 @@ struct Shown {
   cleared @0 :List(UInt64);    # Whose drawings are gone. Zero for everyone's.
   lines @1 :List(Line);
   pointers @2 :List(Pointer);
+  undone @3 :List(UInt64);     # Whose last drawing is gone. This counts after `cleared`.
+  light @4 :Light;             # Only if it has changed.
+}
+
+struct Light {
+  # Everything but a circle is darker, to show others where to look. There is one at most.
+  person @0 :UInt64;           # The desktop fills this in.
+  place @1 :Point;
+  radius @2 :UInt16;           # In pixels of the desktop. Zero is for no light.
+}
+
+enum Tool {
+  pen @0;
+  marker @1;                   # Wide, and what is below shows through.
+  # The next three go from the first point to the last. Those between don't count.
+  arrow @2;
+  rectangle @3;
+  oval @4;
+}
+
+enum Look {
+  name @0;                     # Only the name, with a corner that points.
+  arrow @1;
+  dot @2;
 }
 
 struct Line {
   person @0 :UInt64;
   starts @1 :Bool;             # Otherwise this continues the person's last one.
   points @2 :List(Point);
+  tool @3 :Tool;               # Counts where it starts.
 }
 
 struct Pointer {
   person @0 :UInt64;
   place @1 :Point;
+  look @2 :Look;
 }

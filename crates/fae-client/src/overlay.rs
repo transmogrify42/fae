@@ -1,7 +1,8 @@
 //! What other people show over the desktop: where they point, and what they draw.
 
 use crate::picture::Area;
-use fae_protocol::{Line, Person, Point, Shown};
+use crate::shapes::{Place, outline};
+use fae_protocol::{Light, Line, Person, Point, Shown, Tool};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use wgpu::util::DeviceExt;
@@ -21,20 +22,76 @@ const LINE: f32 = 1.5;
 const POINTER: f32 = 5.0;
 /// Shows both on any color.
 const EDGE: f32 = 1.0;
+/// Below this one, everything stays readable.
+const MARKER: f32 = 9.0;
+const THROUGH: f32 = 0.35;
+
+/// How dark it is around a light.
+const DARK: f32 = 0.68;
+
+/// No line goes on there.
+const NOWHERE: Place = [1e9, 1e9];
 
 #[derive(Default)]
 pub struct Overlay {
     lines: Vec<Line>,
     pointers: HashMap<u64, (Point, Instant)>,
+    light: Option<Light>,
 }
 
 /// As the shader has it.
-type Stroke = [f32; 8];
+type Stroke = [f32; 12];
+
+/// How a line looks. Half of its width is in pixels of the window.
+#[derive(Clone, Copy)]
+struct Style {
+    half: f32,
+    color: u32,
+    opacity: f32,
+}
+
+impl Style {
+    /// `next` is where the line goes on. If something shows through, that part is left out here.
+    fn stroke(self, [ax, ay]: Place, [bx, by]: Place, [nx, ny]: Place) -> Stroke {
+        let [_, r, g, b] = self.color.to_be_bytes().map(|c| f32::from(c) / 255.0);
+        [
+            ax,
+            ay,
+            bx,
+            by,
+            r,
+            g,
+            b,
+            self.opacity,
+            nx,
+            ny,
+            self.half,
+            0.0,
+        ]
+    }
+
+    fn strokes(self, line: &[Place]) -> impl Iterator<Item = Stroke> {
+        // A single point is a line too.
+        let at = |index: usize| line.get(index).or(line.last()).copied();
+        (0..line.len().saturating_sub(1).max(1)).filter_map(move |index| {
+            let next = line.get(index + 2).filter(|_| self.opacity < 1.0);
+            Some(self.stroke(at(index)?, at(index + 1)?, *next.unwrap_or(&NOWHERE)))
+        })
+    }
+}
 
 impl Overlay {
     pub fn add(&mut self, shown: Shown) {
         for whose in shown.cleared {
             self.lines.retain(|line| whose != 0 && line.person != whose);
+        }
+        for whose in shown.undone {
+            if let Some(last) = self.lines.iter().rposition(|line| line.person == whose) {
+                self.lines.remove(last);
+            }
+        }
+        if let Some(light) = shown.light {
+            self.light = Some(light).filter(|light| light.radius > 0);
         }
         for new in shown.lines {
             let mut lines = self.lines.iter_mut();
@@ -44,8 +101,8 @@ impl Overlay {
             }
         }
         let until = Instant::now() + POINTING;
-        for (person, place) in shown.pointers {
-            self.pointers.insert(person, (place, until));
+        for pointer in shown.pointers {
+            self.pointers.insert(pointer.person, (pointer.place, until));
         }
     }
 
@@ -70,30 +127,57 @@ impl Overlay {
 
     /// `scale` is how many pixels a unit has.
     pub fn strokes(&self, desktop: (u32, u32), area: Area, scale: f32) -> Vec<Stroke> {
-        let place = |point: &Point| {
+        // In the middle of the pixel.
+        let middle = |point: &Point| [point.x as f32 + 0.5, point.y as f32 + 0.5];
+        let place = |[x, y]: Place| {
             [
-                area.x + (point.x as f32 + 0.5) * area.width / desktop.0.max(1) as f32,
-                area.y + (point.y as f32 + 0.5) * area.height / desktop.1.max(1) as f32,
+                area.x + x * area.width / desktop.0.max(1) as f32,
+                area.y + y * area.height / desktop.1.max(1) as f32,
             ]
         };
-        let stroke = |[ax, ay]: [f32; 2], [bx, by]: [f32; 2], half: f32, color: u32| {
-            let [_, r, g, b] = color.to_be_bytes().map(|part| f32::from(part) / 255.0);
-            [ax, ay, bx, by, half * scale, r, g, b]
-        };
         let color = |person: u64| COLORS[(person % COLORS.len() as u64) as usize];
+        let solid = |half: f32, color| Style {
+            half: half * scale,
+            color,
+            opacity: 1.0,
+        };
         let mut strokes = Vec::new();
         for line in &self.lines {
-            for (half, color) in [(LINE + EDGE, WHITE), (LINE, color(line.person))] {
-                // A single point is a line too.
-                let ends = line.points.iter().skip(1).chain(line.points.last());
-                let parts = line.points.iter().zip(ends);
-                strokes.extend(parts.map(|(a, b)| stroke(place(a), place(b), half, color)));
+            let color = color(line.person);
+            let styles = if line.tool == Tool::Marker {
+                &[Style {
+                    opacity: THROUGH,
+                    ..solid(MARKER, color)
+                }][..]
+            } else {
+                &[solid(LINE + EDGE, WHITE), solid(LINE, color)]
+            };
+            let points: Vec<_> = line.points.iter().map(middle).collect();
+            let mut lines = outline(line.tool, &points);
+            for point in lines.iter_mut().flatten() {
+                *point = place(*point);
+            }
+            for style in styles {
+                strokes.extend(lines.iter().flat_map(|line| style.strokes(line)));
             }
         }
+        // The drawings get darker too, but not the pointers.
+        if let Some(light) = &self.light {
+            let at = place(middle(&light.place));
+            let radius = f32::from(light.radius) * area.height / desktop.1.max(1) as f32;
+            let dark = Style {
+                half: radius,
+                color: 0,
+                opacity: DARK,
+            };
+            let mut stroke = dark.stroke(at, at, NOWHERE);
+            stroke[11] = 1.0;
+            strokes.push(stroke);
+        }
         for (person, (point, _)) in &self.pointers {
-            let place = place(point);
-            strokes.push(stroke(place, place, POINTER + EDGE, WHITE));
-            strokes.push(stroke(place, place, POINTER, color(*person)));
+            let place = [place(middle(point))];
+            strokes.extend(solid(POINTER + EDGE, WHITE).strokes(&place));
+            strokes.extend(solid(POINTER, color(*person)).strokes(&place));
         }
         strokes
     }
@@ -107,7 +191,7 @@ pub struct Pen {
 impl Pen {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("overlay.wgsl"));
-        let parts = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32, 2 => Float32x3];
+        let parts = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: None,
             layout: None,
@@ -190,6 +274,7 @@ mod tests {
         let line = |starts, points: &[(i32, i32)]| Line {
             person: 1,
             starts,
+            tool: Tool::Pen,
             points: points.iter().map(|&(x, y)| Point { x, y }).collect(),
         };
         let mut overlay = Overlay::default();
@@ -206,17 +291,19 @@ mod tests {
             height: 100.0,
         };
         let strokes = overlay.strokes((100, 50), area, 2.0);
-        // Two parts and an end, first in white and then in color.
-        assert_eq!(strokes.len(), 6);
-        assert_eq!(strokes[3][..5], [11.0, 21.0, 209.0, 21.0, 3.0]);
-        assert_eq!(strokes[4][..4], [209.0, 21.0, 209.0, 119.0]);
+        // First in white and then in color, from the first point to the last.
+        let half = strokes.len() / 2;
+        let [first, last] = [strokes[half], strokes[strokes.len() - 1]];
+        assert_eq!((first[..2].to_vec(), first[10]), (vec![11.0, 21.0], 3.0));
+        assert_eq!(last[2..4], [209.0, 119.0]);
+        assert_eq!(strokes[0][10], 5.0);
         overlay.add(Shown {
             cleared: vec![2],
             ..Shown::default()
         });
         assert_eq!(overlay.lines.len(), 1);
         overlay.add(Shown {
-            cleared: vec![0],
+            undone: vec![1],
             ..Shown::default()
         });
         assert!(overlay.lines.is_empty());

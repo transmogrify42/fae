@@ -1,15 +1,27 @@
 // Talks to the desktop and shows its pictures, apart from the page, so that neither waits
 // for the other.
 
-import type { Choice, Input, Place, Proof, Shown, ToPage, ToWorker } from "./between.ts";
+import {
+  type Choice,
+  type Input,
+  LOOKS,
+  type Place,
+  type Proof,
+  type Shown,
+  TOOLS,
+  type ToPage,
+  type ToWorker,
+} from "./between.ts";
 import { Connection } from "./connection.ts";
 import {
   Access,
   type Cursor,
+  type Look as LookMessage,
   type Point,
   type Shown as ShownMessage,
   ToClient,
   type ToServer,
+  type Tool as ToolMessage,
 } from "./messages.ts";
 import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
@@ -106,9 +118,24 @@ function write(input: Input, message: ToServer): void {
     case "clear drawings":
       message.clearDrawings = true;
       break;
+    case "undo drawing":
+      message.undoDrawing = true;
+      break;
+    case "light": {
+      const light = message._initLight();
+      const place = light._initPlace();
+      place.x = input.place.x;
+      place.y = input.place.y;
+      light.radius = input.radius;
+      break;
+    }
+    case "point as":
+      message.pointAs = LOOKS.indexOf(input.look) as LookMessage;
+      break;
     case "draw": {
       const line = message._initDraw();
       line.starts = input.starts;
+      line.tool = TOOLS.indexOf(input.tool) as ToolMessage;
       const points = line._initPoints(input.points.length);
       input.points.forEach(({ x, y }, i) => {
         const point = points.get(i);
@@ -270,16 +297,31 @@ async function connect(
   return end;
 }
 
-function readShown({ cleared, lines, pointers }: ShownMessage): Shown {
+function readShown(shown: ShownMessage): Shown {
+  const { cleared, undone, lines, pointers } = shown;
   const place = ({ x, y }: Point): Place => ({ x, y });
   return {
     cleared: cleared.map((person) => person),
-    lines: lines.map(({ person, starts, points }) => ({
+    undone: undone.map((person) => person),
+    // Something from a newer version is like the first.
+    lines: lines.map(({ person, starts, tool, points }) => ({
       person,
       starts,
+      tool: TOOLS[tool] ?? "pen",
       points: points.map(place),
     })),
-    pointers: pointers.map((pointer) => ({ person: pointer.person, place: place(pointer.place) })),
+    pointers: pointers.map((pointer) => ({
+      person: pointer.person,
+      place: place(pointer.place),
+      look: LOOKS[pointer.look] ?? "name",
+    })),
+    light: shown._hasLight()
+      ? {
+          person: shown.light.person,
+          place: place(shown.light.place),
+          radius: shown.light.radius,
+        }
+      : undefined,
   };
 }
 

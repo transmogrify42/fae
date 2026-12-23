@@ -1,12 +1,13 @@
 // What people show each other over the desktop: where they point, and what they draw. The
 // desktop itself never sees it.
 
-import type { Line, Person, Place, Shown } from "./between.ts";
+import type { Light, Line, Look, Person, Place, Shown, Tool } from "./between.ts";
+import { outline } from "./shapes.ts";
 
 /** How long a pointer stays after it has moved. */
 const POINTING = 5000;
 
-type Pointer = { label: HTMLElement; at: Place; hiding?: number };
+type Pointer = { mark: HTMLElement; label: HTMLElement; at: Place; hiding?: number };
 
 export const SVG = "http://www.w3.org/2000/svg";
 
@@ -15,19 +16,22 @@ export function colorOf(person: bigint): string {
   return `var(--person-${person % 8n})`;
 }
 
-/** The same line twice: a white edge, which shows on any color, and the line on it. */
-type Drawn = { person: bigint; both: SVGPolylineElement[] };
+/** The line, and below it often a white one, which shows on any color. */
+type Drawn = { person: bigint; tool: Tool; points: Place[]; paths: SVGPathElement[] };
 
 export class Overlay {
   #all = document.querySelector("figure")!;
   #drawing = document.createElementNS(SVG, "svg");
   #lines: Drawn[] = [];
+  /** The dark around what someone shows. */
+  #dark = document.createElement("div");
+  #light: Light | undefined;
   #pointers = new Map<bigint, Pointer>();
   #people: Person[] = [];
   #desktop = { width: 1, height: 1 };
 
   constructor() {
-    this.#all.append(this.#drawing);
+    this.#all.append(this.#dark, this.#drawing);
   }
 
   /** Puts it over the desktop, wherever that is. */
@@ -37,35 +41,69 @@ export class Overlay {
     this.#desktop = desktop;
     this.#drawing.setAttribute("viewBox", `0 0 ${desktop.width} ${desktop.height}`);
     this.#pointers.forEach((pointer) => this.#put(pointer));
+    this.light(this.#light);
   }
 
   setPeople(people: Person[]): void {
     this.#people = people;
-    for (const [person, { label }] of this.#pointers) {
+    for (const [person, { mark, label }] of this.#pointers) {
       const found = people.find(({ number }) => number === person);
       if (found) {
         label.textContent = found.name;
       } else {
-        label.remove();
+        mark.remove();
         this.#pointers.delete(person);
       }
     }
     if (people.length < 2) {
       this.clear(0n);
+      this.light(undefined);
     }
     this.#offerClearing();
   }
 
-  show({ cleared, lines, pointers }: Shown): void {
+  show({ cleared, undone, lines, pointers, light }: Shown): void {
     cleared.forEach((whose) => this.clear(whose));
+    undone.forEach((person) => this.undo(person));
     lines.forEach((line) => this.draw(line));
-    pointers.forEach(({ person, place }) => this.#point(person, place));
+    pointers.forEach(({ person, place, look }) => this.#point(person, place, look));
+    if (light) {
+      this.light(light);
+    }
+  }
+
+  light(light: Light | undefined): void {
+    this.#light = light;
+    const isOn = light !== undefined && light.radius > 0;
+    // Where it was stays while it fades.
+    if (isOn) {
+      const { style } = this.#dark;
+      style.setProperty("--x", `${((light.place.x + 0.5) / this.#desktop.width) * 100}%`);
+      style.setProperty("--y", `${((light.place.y + 0.5) / this.#desktop.height) * 100}%`);
+      const scale = this.#all.clientHeight / this.#desktop.height;
+      style.setProperty("--radius", `${light.radius * scale}px`);
+    }
+    this.#dark.classList.toggle("on", isOn);
+  }
+
+  /** Whether this person has drawn something that is still there. */
+  hasLines(person: bigint): boolean {
+    return this.#lines.some((line) => line.person === person);
+  }
+
+  /** Removes someone's last one. */
+  undo(person: bigint): void {
+    const last = this.#lines.findLastIndex((line) => line.person === person);
+    if (last >= 0) {
+      this.#lines.splice(last, 1).forEach(({ paths }) => paths.forEach((path) => path.remove()));
+      this.#offerClearing();
+    }
   }
 
   /** Zero is for everyone's. */
   clear(whose: bigint): void {
     const isGone = ({ person }: Drawn): boolean => whose === 0n || person === whose;
-    this.#lines.filter(isGone).forEach(({ both }) => both.forEach((line) => line.remove()));
+    this.#lines.filter(isGone).forEach(({ paths }) => paths.forEach((path) => path.remove()));
     this.#lines = this.#lines.filter((drawn) => !isGone(drawn));
     this.#offerClearing();
   }
@@ -78,51 +116,54 @@ export class Overlay {
     document
       .querySelectorAll<HTMLElement>(".clear")
       .forEach((button) => (button.hidden = !canClear));
+    const undo = document.querySelector<HTMLButtonElement>("#undo")!;
+    undo.disabled = !you || !this.hasLines(you.number);
   }
 
-  draw({ person, starts, points }: Line): void {
+  draw({ person, starts, tool, points }: Line): void {
     let last = this.#lines.findLast((drawn) => drawn.person === person);
     if (starts || !last) {
-      const both = ["#fff", colorOf(person)].map((color) => {
-        const line = document.createElementNS(SVG, "polyline");
-        line.style.stroke = color;
-        return line;
+      const paths = (tool === "marker" ? ["marker"] : ["edge", "line"]).map((kind) => {
+        const path = document.createElementNS(SVG, "path");
+        path.classList.add(kind);
+        path.style.setProperty("--color", colorOf(person));
+        return path;
       });
-      this.#drawing.append(...both);
-      last = { person, both };
+      this.#drawing.append(...paths);
+      last = { person, tool, points: [], paths };
       this.#lines.push(last);
       this.#offerClearing();
     }
-    for (const { x, y } of points) {
-      for (const line of last.both) {
-        const point = this.#drawing.createSVGPoint();
-        // In the middle of the pixel.
-        point.x = x + 0.5;
-        point.y = y + 0.5;
-        line.points.appendItem(point);
-      }
-    }
+    // In the middle of the pixel.
+    last.points.push(...points.map(({ x, y }) => ({ x: x + 0.5, y: y + 0.5 })));
+    const lines = outline(last.tool, last.points).map((line) =>
+      line.map(({ x, y }, i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`).join(""),
+    );
+    last.paths.forEach((path) => path.setAttribute("d", lines.join("")));
   }
 
-  #point(person: bigint, at: Place): void {
+  #point(person: bigint, at: Place, look: Look): void {
     let pointer = this.#pointers.get(person);
     if (!pointer) {
       const label = document.createElement("span");
       label.textContent = this.#people.find(({ number }) => number === person)?.name ?? "";
-      label.style.background = colorOf(person);
-      pointer = { label, at };
+      const mark = document.createElement("div");
+      mark.style.setProperty("--color", colorOf(person));
+      mark.append(label);
+      pointer = { mark, label, at };
       this.#pointers.set(person, pointer);
     }
-    const { label } = pointer;
+    const { mark } = pointer;
+    mark.className = `pointer ${look}`;
     pointer.at = at;
     this.#put(pointer);
-    this.#all.append(label);
+    this.#all.append(mark);
     clearTimeout(pointer.hiding);
-    pointer.hiding = setTimeout(() => label.remove(), POINTING);
+    pointer.hiding = setTimeout(() => mark.remove(), POINTING);
   }
 
-  #put({ label, at: { x, y } }: Pointer): void {
-    label.style.left = `${(x / this.#desktop.width) * 100}%`;
-    label.style.top = `${(y / this.#desktop.height) * 100}%`;
+  #put({ mark, at: { x, y } }: Pointer): void {
+    mark.style.left = `${(x / this.#desktop.width) * 100}%`;
+    mark.style.top = `${(y / this.#desktop.height) * 100}%`;
   }
 }

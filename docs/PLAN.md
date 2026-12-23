@@ -1020,6 +1020,13 @@ All phases are in the first release. Each ends only when its tests pass.
   Hide. A thin line stays then, so that nobody is watched without a sign. Pointing at the line,
   someone who joins and a request for control bring it back. Tested in Chrome, with the mouse and
   the keyboard. Not tested: a touch screen.
+- People draw with a pen, a highlighter, arrows, rectangles and ovals, in their own color. What a
+  hand draws becomes a smooth curve. They can undo, also with Ctrl+Z. A spotlight makes everything
+  dark but a circle, which follows the pointer or stays where they click. The wheel changes its
+  size. There is one at most, and whoever asks last has it. Only pages have these buttons yet, and
+  the native client shows what others do.
+- People choose whether others see their pointer as a name, an arrow or a dot. The native client
+  shows dots only until it can write names.
 - Following someone's view has no use yet, because everyone always sees the whole desktop. It
   comes when views can differ, such as with several monitors.
 - Build: device checks; blocking screen capture on the client.

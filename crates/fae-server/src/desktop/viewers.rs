@@ -12,7 +12,7 @@ use super::strangers::Origin;
 use super::timing::Timing;
 use calloop::ping::Ping;
 use fae_protocol::link::Secret;
-use fae_protocol::{Picture, Point, ToClient};
+use fae_protocol::{Look, Picture, Point, ToClient};
 use people::Member;
 use showing::Drawings;
 use std::cell::LazyCell;
@@ -85,6 +85,8 @@ struct Viewer {
     limit: u32,
     /// Where they point, until the others know it.
     moved_to: Option<Point>,
+    /// How the others see their pointer.
+    look: Look,
 }
 
 struct Sent {
@@ -261,6 +263,7 @@ impl Viewers {
             wants_less: false,
             limit: 0,
             moved_to: None,
+            look: Look::default(),
         });
         if let (Some(shown), Some(viewer)) = (list.shown(), list.find(id)) {
             viewer.tell(&shown);

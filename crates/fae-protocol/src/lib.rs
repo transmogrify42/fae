@@ -144,6 +144,11 @@ pub enum ToServer<'a> {
     Draw(Line),
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
+    /// Removes this person's last drawing.
+    UndoDrawing,
+    Light(Light),
+    /// How the others see this person's pointer.
+    PointAs(Look),
 }
 
 /// The largest text that the clipboard carries, in bytes. Pictures wait while it is on its way.
@@ -204,17 +209,79 @@ pub struct Line {
     pub person: u64,
     /// Otherwise this continues the person's last one.
     pub starts: bool,
+    pub tool: Tool,
     pub points: Vec<Point>,
 }
+
+/// Everything but a circle is darker.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Light {
+    /// The desktop fills this in.
+    pub person: u64,
+    pub place: Point,
+    /// Zero is for no light.
+    pub radius: u16,
+}
+
+/// Where someone points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pointer {
+    pub person: u64,
+    pub place: Point,
+    pub look: Look,
+}
+
+/// An enum that the schema has too. Something from a newer version becomes the first of them.
+macro_rules! shared_enum {
+    ($(#[$about:meta])* $name:ident { $first:ident, $($other:ident),+ }) => {
+        $(#[$about])*
+        #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+        pub enum $name {
+            #[default]
+            $first,
+            $($other),+
+        }
+
+        impl From<Result<messages_capnp::$name, capnp::NotInSchema>> for $name {
+            fn from(from: Result<messages_capnp::$name, capnp::NotInSchema>) -> Self {
+                match from {
+                    $(Ok(messages_capnp::$name::$other) => Self::$other,)+
+                    Ok(messages_capnp::$name::$first) | Err(_) => Self::$first,
+                }
+            }
+        }
+
+        impl From<$name> for messages_capnp::$name {
+            fn from(from: $name) -> Self {
+                match from {
+                    $name::$first => Self::$first,
+                    $($name::$other => Self::$other),+
+                }
+            }
+        }
+    };
+}
+
+shared_enum!(
+    /// What someone draws with. The last three go from the first point to the last.
+    Tool { Pen, Marker, Arrow, Rectangle, Oval }
+);
+shared_enum!(
+    /// How others see someone's pointer.
+    Look { Name, Arrow, Dot }
+);
 
 /// What others show, whenever it changes. It counts in this order.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Shown {
     /// Whose drawings are gone. Zero for everyone's.
     pub cleared: Vec<u64>,
+    /// Whose last drawing is gone.
+    pub undone: Vec<u64>,
     pub lines: Vec<Line>,
-    /// Where people point.
-    pub pointers: Vec<(u64, Point)>,
+    pub pointers: Vec<Pointer>,
+    /// Only if it has changed.
+    pub light: Option<Light>,
 }
 
 impl Line {
@@ -222,6 +289,7 @@ impl Line {
         Ok(Self {
             person: from.get_person(),
             starts: from.get_starts(),
+            tool: from.get_tool().into(),
             points: from.get_points()?.iter().map(Point::read).collect(),
         })
     }
@@ -229,6 +297,7 @@ impl Line {
     fn write(&self, mut to: messages_capnp::line::Builder) {
         to.set_person(self.person);
         to.set_starts(self.starts);
+        to.set_tool(self.tool.into());
         let mut points = to.init_points(self.points.len() as u32);
         for (index, point) in (0..).zip(&self.points) {
             point.write(points.reborrow().get(index));
@@ -238,6 +307,38 @@ impl Line {
     /// How much of a message it takes.
     fn bytes(&self) -> usize {
         self.points.len() * size_of::<Point>() + 40
+    }
+}
+
+impl Light {
+    fn read(from: messages_capnp::light::Reader) -> Result<Self, Error> {
+        Ok(Self {
+            person: from.get_person(),
+            place: Point::read(from.get_place()?),
+            radius: from.get_radius(),
+        })
+    }
+
+    fn write(self, mut to: messages_capnp::light::Builder) {
+        to.set_person(self.person);
+        to.set_radius(self.radius);
+        self.place.write(to.init_place());
+    }
+}
+
+impl Pointer {
+    fn read(from: messages_capnp::pointer::Reader) -> Result<Self, Error> {
+        Ok(Self {
+            person: from.get_person(),
+            place: Point::read(from.get_place()?),
+            look: from.get_look().into(),
+        })
+    }
+
+    fn write(self, mut to: messages_capnp::pointer::Builder) {
+        to.set_person(self.person);
+        to.set_look(self.look.into());
+        self.place.write(to.init_place());
     }
 }
 
@@ -258,13 +359,14 @@ impl Point {
 impl Shown {
     fn read(from: messages_capnp::shown::Reader) -> Result<Self, Error> {
         let lines = from.get_lines()?.iter().map(Line::read);
-        let pointers = from.get_pointers()?.iter();
-        let pointers =
-            pointers.map(|pointer| Ok((pointer.get_person(), Point::read(pointer.get_place()?))));
+        let pointers = from.get_pointers()?.iter().map(Pointer::read);
+        let light = from.has_light().then(|| Light::read(from.get_light()?));
         Ok(Self {
             cleared: from.get_cleared()?.iter().collect(),
+            undone: from.get_undone()?.iter().collect(),
             lines: lines.collect::<Result<_, Error>>()?,
             pointers: pointers.collect::<Result<_, Error>>()?,
+            light: light.transpose()?,
         })
     }
 
@@ -273,21 +375,26 @@ impl Shown {
         for (index, person) in (0..).zip(&self.cleared) {
             cleared.set(index, *person);
         }
+        let mut undone = to.reborrow().init_undone(self.undone.len() as u32);
+        for (index, person) in (0..).zip(&self.undone) {
+            undone.set(index, *person);
+        }
+        if let Some(light) = self.light {
+            light.write(to.reborrow().init_light());
+        }
         let mut lines = to.reborrow().init_lines(self.lines.len() as u32);
         for (index, line) in (0..).zip(&self.lines) {
             line.write(lines.reborrow().get(index));
         }
         let mut pointers = to.init_pointers(self.pointers.len() as u32);
-        for (index, (person, place)) in (0..).zip(&self.pointers) {
-            let mut pointer = pointers.reborrow().get(index);
-            pointer.set_person(*person);
-            place.write(pointer.init_place());
+        for (index, pointer) in (0..).zip(&self.pointers) {
+            pointer.write(pointers.reborrow().get(index));
         }
     }
 
     fn bytes(&self) -> usize {
         let lines: usize = self.lines.iter().map(Line::bytes).sum();
-        self.cleared.len() * 8 + lines + self.pointers.len() * 24
+        (self.cleared.len() + self.undone.len()) * 8 + lines + self.pointers.len() * 40 + 40
     }
 }
 
@@ -590,6 +697,9 @@ impl Received {
             Which::AskForControl(()) => ToServer::AskForControl,
             Which::Draw(line) => ToServer::Draw(Line::read(line?)?),
             Which::ClearDrawings(()) => ToServer::ClearDrawings,
+            Which::UndoDrawing(()) => ToServer::UndoDrawing,
+            Which::Light(light) => ToServer::Light(Light::read(light?)?),
+            Which::PointAs(look) => ToServer::PointAs(look.into()),
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -864,6 +974,9 @@ impl ToServer<'_> {
             Self::AskForControl => message.set_ask_for_control(()),
             Self::Draw(ref line) => line.write(message.init_draw()),
             Self::ClearDrawings => message.set_clear_drawings(()),
+            Self::UndoDrawing => message.set_undo_drawing(()),
+            Self::Light(light) => light.write(message.init_light()),
+            Self::PointAs(look) => message.set_point_as(look.into()),
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -1009,7 +1122,16 @@ mod tests {
         Line {
             person: 3,
             starts: true,
+            tool: Tool::Oval,
             points: vec![Point { x: -5, y: 1 << 20 }; 500],
+        }
+    }
+
+    fn light() -> Light {
+        Light {
+            person: 5,
+            place: Point { x: 9, y: -9 },
+            radius: 300,
         }
     }
 
@@ -1073,6 +1195,9 @@ mod tests {
             ToServer::AskForControl,
             ToServer::Draw(line()),
             ToServer::ClearDrawings,
+            ToServer::UndoDrawing,
+            ToServer::Light(light()),
+            ToServer::PointAs(Look::Dot),
             ToServer::OpenDesktop(32),
             ToServer::StartDesktop {
                 width: 1280,
@@ -1152,7 +1277,16 @@ mod tests {
             ToClient::Shown(Shown {
                 cleared: vec![0; 300],
                 lines: vec![line(); 100],
-                pointers: vec![(7, Point { x: 1, y: 2 }); 100],
+                undone: vec![2; 300],
+                pointers: vec![
+                    Pointer {
+                        person: 7,
+                        place: Point { x: 1, y: 2 },
+                        look: Look::Arrow,
+                    };
+                    100
+                ],
+                light: Some(light()),
             }),
             ToClient::Banner("# Notice\n\nBe *kind*."),
             ToClient::Question {

@@ -84,35 +84,140 @@ figure svg {
   height: 100%;
 }
 
-figure polyline {
+figure path {
   fill: none;
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
+
+  &.line {
+    stroke: var(--color);
+  }
+
+  /* It shows on any color. */
+  &.edge {
+    stroke: #fff;
+    stroke-width: 5.5;
+  }
+
+  /* Below it, everything stays readable. */
+  &.marker {
+    stroke: var(--color);
+    stroke-width: 18;
+    opacity: 0.35;
+  }
 }
 
-figure polyline:nth-child(odd) {
-  stroke-width: 5;
+@property --x {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 50%;
 }
 
-/* The corner without a radius points. */
-figure span {
+@property --y {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 50%;
+}
+
+@property --radius {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* Dark everywhere but where someone wants the others to look. */
+figure > :first-child {
   position: absolute;
-  max-width: 12rem;
-  padding: 0.1875rem 0.5625rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.25;
-  color: #fff;
-  border-radius: 0 0.75rem 0.75rem;
-  box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.9),
-    0 0.125rem 0.5rem rgb(0 0 0 / 0.25);
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(
+    circle at var(--x) var(--y),
+    transparent calc(var(--radius) * 0.94),
+    rgb(8 8 12 / 0.68) calc(var(--radius) * 1.06)
+  );
+  transition:
+    opacity 220ms,
+    --x 40ms linear,
+    --y 40ms linear,
+    --radius 120ms ease-out;
+
+  &.on {
+    opacity: 1;
+  }
+}
+
+/* Where someone points: a mark, and the name beside it. The place itself is the corner. */
+.pointer {
+  position: absolute;
+  width: 0;
+  height: 0;
   transition: left 40ms linear, top 40ms linear;
+
+  span {
+    position: absolute;
+    width: max-content;
+    max-width: 12rem;
+    padding: 0.1875rem 0.5625rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: #fff;
+    background: var(--color);
+    border-radius: 0.75rem;
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.9),
+      0 0.125rem 0.5rem rgb(0 0 0 / 0.25);
+  }
+
+  /* The corner without a radius points. */
+  &.name span {
+    border-top-left-radius: 0;
+  }
+
+  &.arrow {
+    filter: drop-shadow(0 0 1px #fff) drop-shadow(0 1px 2px rgb(0 0 0 / 0.35));
+
+    &::before {
+      content: "";
+      position: absolute;
+      width: 1.125rem;
+      height: 1.25rem;
+      background: var(--color);
+      clip-path: polygon(0 0, 100% 62%, 52% 68%, 22% 100%);
+    }
+
+    span {
+      top: 1.125rem;
+      left: 0.875rem;
+      box-shadow: none;
+    }
+  }
+
+  /* As a laser would. */
+  &.dot {
+    &::before {
+      content: "";
+      position: absolute;
+      inset: -0.4375rem;
+      width: 0.875rem;
+      height: 0.875rem;
+      background: radial-gradient(circle, #fff 18%, var(--color) 42%);
+      border-radius: 50%;
+      box-shadow:
+        0 0 0 1px rgb(255 255 255 / 0.8),
+        0 0 0.875rem 0.25rem var(--color);
+    }
+
+    span {
+      top: 0.625rem;
+      left: 0.625rem;
+    }
+  }
 }
 
 .drawing canvas {
@@ -255,6 +360,11 @@ textarea:placeholder-shown {
   #over aside {
     animation: none !important;
   }
+
+  figure > :first-child,
+  .pointer {
+    transition: none;
+  }
 }
 
 /* Someone: their picture, or their initials. */
@@ -325,8 +435,67 @@ textarea:placeholder-shown {
   margin-inline: 0.25rem 0.75rem;
 }
 
-#pen p {
-  margin-inline: 0.625rem 0.75rem;
+#pen fieldset {
+  display: flex;
+  gap: 0.125rem;
+  min-width: 0;
+  margin: 0 0.25rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+#pen label,
+#island > #pen #undo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  color: var(--text-less);
+  background: none;
+  border-radius: 1rem;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--fill);
+  }
+
+  svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}
+
+/* In the color that the others see. */
+#pen label:has(:checked) {
+  color: #fff;
+  background: var(--mine, var(--text));
+}
+
+#pen label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+#pen input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  appearance: none;
+  outline: 0;
+  cursor: pointer;
+}
+
+#island > #pen #undo:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 /* Buttons are as round as what they are in. */
@@ -508,12 +677,32 @@ textarea:placeholder-shown {
   flex: 1;
 }
 
+/* What only this person sees or decides. */
 #list fieldset {
   display: flex;
-  margin: 0 1.125rem 1.125rem;
+  align-items: center;
+  margin: 0 1.125rem 0.5rem;
+  padding: 0;
+  border: 0;
+
+  &:last-child {
+    margin-bottom: 1.125rem;
+  }
+}
+
+#list legend {
+  float: left;
+  width: 4.5rem;
+  padding: 0;
+  font-size: 0.875rem;
+  color: var(--dim);
+}
+
+#list fieldset div {
+  flex: 1;
+  display: flex;
   padding: 0.1875rem;
   background: var(--fill);
-  border: 0;
   border-radius: 1.125rem;
 }
 

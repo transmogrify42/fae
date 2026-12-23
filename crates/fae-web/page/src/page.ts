@@ -1,13 +1,13 @@
 // The page with the desktop. A worker does everything but this.
 
-import type { Person, Place, Press, Proof, SignIn, ToPage, ToWorker } from "./between.ts";
+import type { Look, Person, Place, Press, Proof, SignIn, ToPage, ToWorker } from "./between.ts";
 import { Account } from "./account.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
 import { Form, type Other } from "./form.ts";
 import * as island from "./island.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
 import { Layout } from "./layout.ts";
-import { Overlay } from "./overlay.ts";
+import { colorOf, Overlay } from "./overlay.ts";
 import { Pen } from "./pen.ts";
 import { People } from "./people.ts";
 import * as theme from "./theme.ts";
@@ -19,6 +19,9 @@ const PROOF = SECRET + 32;
 
 /** Where the page keeps what lets it come back. Only pages from the same desktop see it. */
 const TOKEN = "token";
+
+/** And how the others see this person's pointer. */
+const LOOK = "pointer";
 
 /** How long the window's size has to stay the same before the desktop gets it. */
 const SETTLED = 150;
@@ -120,18 +123,40 @@ island.setUp((hasChosen) => {
   shape();
 });
 faces.addEventListener("click", () => openList(!isListOpen));
-hanging.addEventListener("keydown", ({ key }) => {
-  if (key === "Escape") {
+hanging.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
     openList(false);
     pen.putDown();
   }
+  undoes(event);
 });
 
+/** Whether this is the shortcut that undoes, and there is something of this person's. */
+function undoes(event: KeyboardEvent): boolean {
+  const isUndo = event.code === "KeyZ" && (IS_MAC ? event.metaKey : event.ctrlKey);
+  if (!isUndo || !pen.isUp || !overlay.hasLines(people.you)) {
+    return false;
+  }
+  event.preventDefault();
+  pen.onUndo();
+  return true;
+}
+
 const people = new People(island.find, tell);
-const pen = new Pen((starts, points) => {
-  tell({ does: "draw", starts, points });
-  overlay.draw({ person: people.you, starts, points });
-});
+const pen = new Pen(
+  (starts, tool, points) => {
+    tell({ does: "draw", starts, tool, points });
+    overlay.draw({ person: people.you, starts, tool, points });
+  },
+  (light) => {
+    tell({ does: "light", ...light });
+    overlay.light({ person: people.you, ...light });
+  },
+);
+pen.onUndo = () => {
+  tell({ does: "undo drawing" });
+  shape(() => overlay.undo(people.you));
+};
 pen.onChange = () => shape();
 pen.onClear = () => {
   tell({ does: "clear drawings" });
@@ -230,9 +255,11 @@ function hear({ data }: MessageEvent<ToPage>): void {
       showTitle();
       fitDesktop();
       void sayLayout();
+      pointAs();
       break;
     case "size":
       desktop = data;
+      pen.height = data.height;
       if (!isActive()) {
         cover.hidden = true;
         writing.focus();
@@ -251,7 +278,10 @@ function hear({ data }: MessageEvent<ToPage>): void {
       showTitle();
       break;
     case "shown":
-      overlay.show(data.shown);
+      shape(() => overlay.show(data.shown));
+      if (data.shown.light) {
+        pen.loseLight();
+      }
       break;
     case "copied":
       void clipboard.copied(data.text);
@@ -295,6 +325,7 @@ function showPeople(all: Person[]): void {
   }
   shape(() => {
     news = people.show(all);
+    hanging.style.setProperty("--mine", colorOf(people.you));
     overlay.setPeople(all);
   });
   if (!people.hasOthers) {
@@ -303,6 +334,21 @@ function showPeople(all: Person[]): void {
   if (news) {
     say(news);
   }
+}
+
+const looks = [...document.querySelectorAll<HTMLInputElement>("[name=look]")];
+(looks.find(({ value }) => value === localStorage.getItem(LOOK)) ?? looks[0]!).checked = true;
+for (const look of looks) {
+  look.addEventListener("change", () => {
+    localStorage.setItem(LOOK, look.value);
+    pointAs();
+  });
+}
+
+/** Tells the others how to show this person's pointer. */
+function pointAs(): void {
+  const { value } = looks.find(({ checked }) => checked)!;
+  tell({ does: "point as", look: value as Look });
 }
 
 let hiding: number | undefined;
@@ -539,6 +585,9 @@ addEventListener("keydown", (event) => {
     pen.putDown();
     return;
   }
+  if (undoes(event)) {
+    return;
+  }
   void clipboard.write();
   if (isFullScreenShortcut(event)) {
     if (!event.repeat) {
@@ -653,7 +702,14 @@ const scrolled = { x: 0, y: 0 };
 addEventListener(
   "wheel",
   (event) => {
-    if (!isActive(event) || !people.canControl) {
+    if (!isActive(event)) {
+      return;
+    }
+    if (pen.isUp && pen.turn(Math.sign(event.deltaY))) {
+      event.preventDefault();
+      return;
+    }
+    if (!people.canControl) {
       return;
     }
     event.preventDefault();
