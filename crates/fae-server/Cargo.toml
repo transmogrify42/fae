@@ -15,6 +15,7 @@ fae-protocol.workspace = true
 fae-nvenc.workspace = true
 fae-vaapi.workspace = true
 fae-x264.workspace = true
+httparse.workspace = true
 libloading.workspace = true
 png.workspace = true
 quinn.workspace = true

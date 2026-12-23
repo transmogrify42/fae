@@ -1,0 +1,280 @@
+// The page with the desktop. A worker does everything but this.
+
+import type { Press, ToPage, ToWorker } from "./between.ts";
+import { BUTTONS, KEYS } from "./keys.ts";
+
+/** What the page's address ends with: what lets someone in, once, and then the hash of the
+ * desktop's certificate, which only the browser can check. */
+const SECRET = 16;
+const PROOF = SECRET + 32;
+
+/** Where the page keeps what lets it come back. Only pages from the same desktop see it. */
+const TOKEN = "token";
+
+/** How long the window's size has to stay the same before the desktop gets it. */
+const SETTLED = 150;
+
+/** How often the desktop hears about keys and buttons that are still down. */
+const STILL_DOWN = 200;
+
+const IS_MAC = navigator.platform.startsWith("Mac");
+
+const canvas = document.querySelector("canvas")!;
+const status = document.querySelector("p")!;
+
+const worker = new Worker("/worker.js", { type: "module" });
+
+function tell(message: ToWorker, transfer: Transferable[] = []): void {
+  worker.postMessage(message, transfer);
+}
+
+function decode(text: string): Uint8Array | undefined {
+  try {
+    const plain = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
+    return Uint8Array.from(plain, (letter) => letter.charCodeAt(0));
+  } catch {
+    return undefined;
+  }
+}
+
+function encode(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes));
+}
+
+/** What may let this page in. The link goes first, so that nobody else can use it later. */
+function secrets(): Uint8Array[] {
+  const proof = decode(location.hash.slice(1));
+  const link = proof?.length === PROOF ? proof.subarray(0, SECRET) : undefined;
+  const token = decode(localStorage.getItem(TOKEN) ?? "");
+  return [link, token].filter((secret) => secret !== undefined && secret.length > 0) as Uint8Array[];
+}
+
+// The window.
+
+let title = "Fae";
+let isLost = false;
+let isFullColor = true;
+let desktop = { width: 0, height: 0 };
+
+function showTitle(): void {
+  document.title =
+    (isLost ? "Reconnecting - " : "") + title + (isFullColor ? "" : " (reduced color)");
+}
+
+/** Shows the desktop as large as the window allows, without changing its shape. */
+function place(): void {
+  const { width, height } = desktop;
+  if (width === 0 || height === 0) {
+    return;
+  }
+  let scale = Math.min(innerWidth / width, innerHeight / height);
+  // Desktops have even sizes. Pixels stay sharp if one row or column of the window is empty.
+  if (scale > 1 && innerWidth - width < 2 && innerHeight - height < 2) {
+    scale = 1;
+  }
+  canvas.style.width = `${width * scale}px`;
+  canvas.style.height = `${height * scale}px`;
+  canvas.style.left = `${Math.floor((innerWidth - width * scale) / 2)}px`;
+  canvas.style.top = `${Math.floor((innerHeight - height * scale) / 2)}px`;
+}
+
+function fitDesktop(): void {
+  if (innerWidth > 0 && innerHeight > 0) {
+    tell({ does: "resize", width: innerWidth, height: innerHeight });
+  }
+}
+
+let fitting: number | undefined;
+addEventListener("resize", () => {
+  place();
+  clearTimeout(fitting);
+  fitting = setTimeout(fitDesktop, SETTLED);
+});
+
+let cursor: string | undefined;
+
+function showCursor(image: Blob | undefined, x: number, y: number): void {
+  const old = cursor;
+  cursor = image && URL.createObjectURL(image);
+  canvas.style.cursor = cursor ? `url(${cursor}) ${x} ${y}, default` : "none";
+  if (old) {
+    URL.revokeObjectURL(old);
+  }
+}
+
+worker.onmessage = ({ data }: MessageEvent<ToPage>) => {
+  switch (data.tells) {
+    case "connected":
+      localStorage.setItem(TOKEN, encode(data.token));
+      // The link is used up.
+      history.replaceState(null, "", location.pathname);
+      title = `${data.title} - Fae`;
+      isLost = false;
+      showTitle();
+      fitDesktop();
+      break;
+    case "size":
+      desktop = data;
+      status.textContent = "";
+      place();
+      break;
+    case "color":
+      isFullColor = data.isFull;
+      showTitle();
+      break;
+    case "cursor":
+      showCursor(data.image, data.x, data.y);
+      break;
+    case "lost":
+      isLost = true;
+      showTitle();
+      break;
+    case "ended":
+      end(data.reason);
+  }
+};
+
+worker.onerror = ({ message }) => end(`Something went wrong: ${message}`);
+
+function end(reason: string): void {
+  worker.terminate();
+  document.title = "Fae";
+  status.textContent = reason;
+}
+
+// The keyboard and the mouse.
+
+const held = new Map<string, Press>();
+
+function press(does: "key" | "button", code: number, down: boolean): void {
+  const name = `${does} ${code}`;
+  // The desktop repeats keys that are held by itself.
+  if (held.has(name) === down) {
+    return;
+  }
+  const input = { does, code, down };
+  down ? held.set(name, input) : held.delete(name);
+  tell(input);
+}
+
+/** Without the window's attention, the end of a key press would be missed. */
+function letGo(): void {
+  for (const input of held.values()) {
+    tell({ ...input, down: false });
+  }
+  held.clear();
+}
+
+setInterval(() => held.forEach((input) => tell(input)), STILL_DOWN);
+addEventListener("blur", letGo);
+
+/** Control, Command and F on a Mac, as in its own apps. Elsewhere Control, Alt and Enter,
+ * because apps in the desktop use F11 themselves. */
+function isFullScreenShortcut(event: KeyboardEvent): boolean {
+  return IS_MAC
+    ? event.ctrlKey && event.metaKey && event.code === "KeyF"
+    : event.ctrlKey && event.altKey && ["Enter", "NumpadEnter"].includes(event.code);
+}
+
+async function switchFullScreen(): Promise<void> {
+  if (document.fullscreenElement) {
+    await document.exitFullscreen();
+    return;
+  }
+  await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+  // Only some browsers can give away their own shortcuts, and only in full screen.
+  const { keyboard } = navigator as { keyboard?: { lock?(): Promise<void> } };
+  await keyboard?.lock?.();
+}
+
+addEventListener("keydown", (event) => {
+  event.preventDefault();
+  if (isFullScreenShortcut(event)) {
+    if (!event.repeat) {
+      void switchFullScreen();
+    }
+    return;
+  }
+  const code = KEYS[event.code];
+  if (code !== undefined) {
+    press("key", code, true);
+  }
+});
+
+addEventListener("keyup", (event) => {
+  event.preventDefault();
+  // While Command is down, browsers on a Mac don't say when other keys go up.
+  if (IS_MAC && event.key === "Meta") {
+    letGo();
+    return;
+  }
+  const code = KEYS[event.code];
+  if (code !== undefined) {
+    press("key", code, false);
+  }
+});
+
+function point(event: MouseEvent): void {
+  const area = canvas.getBoundingClientRect();
+  if (area.width === 0) {
+    return;
+  }
+  // The desktop keeps the pointer inside.
+  tell({
+    does: "point",
+    x: Math.floor(((event.clientX - area.left) / area.width) * desktop.width),
+    y: Math.floor(((event.clientY - area.top) / area.height) * desktop.height),
+  });
+}
+
+// The usual event waits for the next picture on the screen.
+const moved = "onpointerrawupdate" in window ? "pointerrawupdate" : "pointermove";
+addEventListener(moved, (event) => point(event as PointerEvent));
+
+for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
+  addEventListener(name, (event) => {
+    event.preventDefault();
+    const code = BUTTONS[event.button];
+    if (code !== undefined) {
+      point(event);
+      press("button", code, down);
+    }
+  });
+}
+addEventListener("contextmenu", (event) => event.preventDefault());
+
+const scrolled = { x: 0, y: 0 };
+addEventListener(
+  "wheel",
+  (event) => {
+    event.preventDefault();
+    // All browsers have these, although no standard does. They count like the protocol, with
+    // 120 for a step of the wheel, but the other way around.
+    const { wheelDeltaX, wheelDeltaY } = event as unknown as Record<string, number>;
+    scrolled.x -= wheelDeltaX ?? 0;
+    scrolled.y -= wheelDeltaY ?? 0;
+    const [x, y] = [Math.trunc(scrolled.x), Math.trunc(scrolled.y)];
+    if (x !== 0 || y !== 0) {
+      scrolled.x -= x;
+      scrolled.y -= y;
+      tell({ does: "scroll", x, y });
+    }
+  },
+  { passive: false },
+);
+
+function start(): void {
+  const proofs = secrets();
+  if (!("VideoDecoder" in window)) {
+    end("This browser can't show the desktop. It needs WebCodecs, which recent versions have.");
+  } else if (proofs.length === 0) {
+    end("Open this page with a link. `fae link --browser` on the desktop's computer makes one.");
+  } else {
+    status.textContent = "Connecting…";
+    const surface = canvas.transferControlToOffscreen();
+    const address = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/`;
+    tell({ does: "start", canvas: surface, address, secrets: proofs }, [surface]);
+  }
+}
+
+start();

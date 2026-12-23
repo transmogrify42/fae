@@ -1,0 +1,187 @@
+// Talks to the desktop and shows its pictures, apart from the page, so that neither waits
+// for the other.
+
+import type { Input, ToPage, ToWorker } from "./between.ts";
+import { Connection } from "./connection.ts";
+import { type Cursor, ToClient, type ToServer } from "./messages.ts";
+import { Painter } from "./painter.ts";
+import { Pictures } from "./pictures.ts";
+
+const VERSION = 1;
+
+/** How long to wait between two attempts to come back. */
+const PAUSE = 1000;
+
+/** Why a connection ended. */
+type End =
+  | { why: "lost" }
+  /** The desktop didn't accept the secret. */
+  | { why: "refused"; reason: string }
+  | { why: "final"; reason: string };
+
+let current: Connection | undefined;
+
+function tell(message: ToPage): void {
+  self.postMessage(message);
+}
+
+self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
+  if (data.does === "start") {
+    run(data.canvas, data.address, data.secrets).then(
+      (reason) => tell({ tells: "ended", reason }),
+      (reason: Error) => tell({ tells: "ended", reason: reason.message }),
+    );
+  } else {
+    current?.send((message) => write(data, message));
+  }
+};
+
+function write(input: Input, message: ToServer): void {
+  switch (input.does) {
+    case "key":
+    case "button": {
+      const pressed = input.does === "key" ? message._initKey() : message._initButton();
+      pressed.code = input.code;
+      pressed.down = input.down;
+      break;
+    }
+    case "point":
+    case "scroll": {
+      const place = input.does === "point" ? message._initPointer() : message._initScroll();
+      place.x = input.x;
+      place.y = input.y;
+      break;
+    }
+    case "resize": {
+      const size = message._initResize();
+      size.width = input.width;
+      size.height = input.height;
+    }
+  }
+}
+
+/** Returns why it ended. */
+async function run(
+  canvas: OffscreenCanvas,
+  address: string,
+  secrets: Uint8Array[],
+): Promise<string> {
+  const painter = new Painter(canvas);
+  let canComeBack = false;
+  while (true) {
+    const end = await connect(address, secrets[0]!, painter, (token) => {
+      secrets = [token];
+      canComeBack = true;
+    });
+    if (end.why === "lost") {
+      if (!canComeBack) {
+        return "Can't reach the desktop. It has probably ended.";
+      }
+      tell({ tells: "lost" });
+      await new Promise((resolve) => setTimeout(resolve, PAUSE));
+    } else if (end.why === "refused" && secrets.length > 1) {
+      secrets = secrets.slice(1);
+    } else {
+      return end.reason;
+    }
+  }
+}
+
+/** Uses one connection until it ends. */
+async function connect(
+  address: string,
+  secret: Uint8Array,
+  painter: Painter,
+  onToken: (token: Uint8Array) => void,
+): Promise<End> {
+  const pictures = new Pictures(painter);
+  let size = "";
+  let hasColor: boolean | undefined;
+
+  async function handle(message: ToClient): Promise<End | undefined> {
+    switch (message.which()) {
+      case ToClient.WELCOME: {
+        const { title, token } = message.welcome;
+        const kept = token.toUint8Array().slice();
+        onToken(kept);
+        tell({ tells: "connected", title, token: kept });
+        break;
+      }
+      case ToClient.PICTURE: {
+        const { picture } = message;
+        const isShown = await pictures.show(picture).catch((reason: unknown) => {
+          console.warn("Fae needs a whole picture:", reason);
+          connection.send((message) => (message.startOver = true));
+          return false;
+        });
+        // Only now, so that the desktop doesn't send more than this can decode.
+        connection.send((message) => (message.received = picture.number));
+        if (isShown && size !== `${picture.width} ${picture.height}`) {
+          size = `${picture.width} ${picture.height}`;
+          tell({ tells: "size", width: picture.width, height: picture.height });
+        }
+        if (isShown && hasColor !== painter.hasDetails) {
+          hasColor = painter.hasDetails;
+          tell({ tells: "color", isFull: hasColor });
+        }
+        break;
+      }
+      case ToClient.CURSOR:
+        tell(await readCursor(message.cursor));
+        break;
+      case ToClient.REFUSED:
+        return { why: "refused", reason: message.refused };
+      case ToClient.ENDED:
+        return { why: "final", reason: message.ended };
+      // A newer desktop may send things that this version doesn't know.
+    }
+    return undefined;
+  }
+
+  let finish: (end: End) => void;
+  const ended = new Promise<End>((resolve) => (finish = resolve));
+  // One after the other, in the order in which they came.
+  let last = Promise.resolve();
+  const connection = new Connection(
+    address,
+    (message) => {
+      last = last
+        .then(() => handle(message))
+        .then(
+          (end) => end && finish(end),
+          (reason: Error) => finish({ why: "final", reason: reason.message }),
+        );
+    },
+    // The last messages can say why.
+    () => void last.then(() => finish({ why: "lost" })),
+  );
+  current = connection;
+  void connection.opened().then(() =>
+    connection.send((message) => {
+      const hello = message._initHello();
+      hello.version = VERSION;
+      hello._initSecret(secret.length).copyBuffer(secret);
+    }),
+  );
+  const end = await ended;
+  connection.close();
+  pictures.close();
+  return end;
+}
+
+async function readCursor(cursor: Cursor): Promise<ToPage> {
+  const { width, height, hotspotX: x, hotspotY: y } = cursor;
+  if (width === 0 || height === 0) {
+    return { tells: "cursor", image: undefined, x, y };
+  }
+  const pixels = new Uint8ClampedArray(cursor.pixels.toUint8Array());
+  for (let i = 0; i < pixels.length; i += 4) {
+    const alpha = pixels[i + 3]!;
+    for (let color = i; alpha > 0 && color < i + 3; color++) {
+      pixels[color] = (pixels[color]! * 255) / alpha;
+    }
+  }
+  const canvas = new OffscreenCanvas(width, height);
+  canvas.getContext("2d")!.putImageData(new ImageData(pixels, width, height), 0, 0);
+  return { tells: "cursor", image: await canvas.convertToBlob(), x, y };
+}

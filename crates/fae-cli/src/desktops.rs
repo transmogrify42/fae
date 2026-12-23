@@ -50,6 +50,9 @@ pub enum Command {
     Link {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
         desktop: Option<Which>,
+        /// Make one that opens in a browser, where nothing has to be installed
+        #[arg(long)]
+        browser: bool,
     },
     /// Set a password for a desktop, for connecting without SSH. It works until the desktop
     /// ends, or until you change it. Then whoever is connected stays, but needs the new one
@@ -122,9 +125,13 @@ impl Command {
                 };
                 desktop::start(&options, fae).and_then(|desktop| started(&desktop))
             }
-            Self::Link { desktop } => {
-                desktop::link(desktop.as_ref()).map(|link| format!("{link}\n"))
-            }
+            Self::Link { desktop, browser } => desktop::link(desktop.as_ref()).map(|link| {
+                if browser {
+                    format!("{}\n", link.for_browser())
+                } else {
+                    format!("{link}\n")
+                }
+            }),
             Self::Password { desktop, remove } => password(desktop.as_ref(), remove),
             Self::List => desktop::list().map(|desktops| table(&desktops)),
             Self::Stop { desktop } => desktop::stop(desktop.as_ref())

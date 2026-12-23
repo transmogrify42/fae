@@ -47,6 +47,9 @@ cargo run -p fae-cli -- probe
 
 ## Desktops
 
+The browser client in `web` is TypeScript, and its result is in the repository, so building
+Fae doesn't need it. After changing it, run `npm ci`, `npm test` and `npm run build` there.
+
 `scripts/build-release.sh` builds `fae` as one file that runs on RHEL 8 and later, and on
 other Linux systems from 2018 on. It needs no installation.
 
@@ -87,6 +90,10 @@ Without SSH, use the link that `fae start` prints, or make another with `fae lin
 A link lets one person in, once, within a day. If the connection drops, the window comes
 back by itself. If you close the window, the same link brings you back for another day, as
 long as your computer has a keychain. It works nowhere else after that.
+
+To use a browser instead, where nothing has to be installed, open the link that
+`fae link --browser` makes. The browser warns about the certificate, because the desktop made
+it itself. Only Chrome has been tried so far, and keys always have the desktop's own layout.
 
 Or give the desktop a password, and connect with that as often as you like:
 

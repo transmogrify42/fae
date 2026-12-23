@@ -67,6 +67,13 @@ impl Display for Link {
     }
 }
 
+impl Link {
+    /// The same for a browser, which can't check the certificate by itself.
+    pub fn for_browser(&self) -> String {
+        self.to_string().replacen(START, "https://", 1)
+    }
+}
+
 /// Leaves out the secret, so that it can't end up in a log.
 impl fmt::Debug for Link {
     fn fmt(&self, text: &mut Formatter) -> fmt::Result {

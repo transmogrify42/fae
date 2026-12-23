@@ -801,6 +801,17 @@ All phases are in the first release. Each ends only when its tests pass.
   that other users of that computer can't use.
 - Test: a new user gets from install to a browser desktop with one command and
   no certificate warning.
+- Built: the desktop's own port serves the page, and `fae link --browser` makes a link to it.
+  It connects with a WebSocket, decodes both videos with WebCodecs in a worker, and draws
+  with WebGL. Mouse, keyboard, wheel, pointer shapes, full screen and resizing work, and it
+  comes back after a reload or an interruption.
+- Measured in Chromium at 1080p without a GPU: 10 ms from key to drawing, and 25 ms until
+  software WebGL has finished it, which takes 18 ms for each picture. That also limits
+  scrolling to 30 fps. Without drawing it receives and decodes 56 fps. Still pictures are
+  exact, and moving ones as good as in the native client.
+- Left: the certificate warning, `fae tunnel`, WebTransport, passwords, the keyboard's
+  layout, noticing a silent connection, a client without WebGL, and trying a real GPU and
+  the other browsers.
 - Done when: all four browsers pass, or you accept a documented browser limit.
 
 ### Phase 6: Sharing, sign-in and policies

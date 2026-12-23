@@ -1,0 +1,33 @@
+:root {
+  color-scheme: light dark;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+canvas {
+  position: absolute;
+  outline: none;
+  touch-action: none;
+}
+
+p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  padding: 2rem;
+  text-align: center;
+  text-wrap: balance;
+  background: Canvas;
+}
+
+p:empty {
+  display: none;
+}

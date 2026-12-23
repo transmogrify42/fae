@@ -1,0 +1,17 @@
+{
+  "name": "fae-web",
+  "description": "Browser client for the Fae virtual desktop system",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "schema": "cd src && capnp compile -o- --src-prefix=../../crates/fae-protocol/schema ../../crates/fae-protocol/schema/messages.capnp | capnpc-ts",
+    "test": "node --test test/*.test.ts",
+    "build": "tsc && node build.mjs"
+  },
+  "devDependencies": {
+    "capnp-es": "0.0.17",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3"
+  }
+}
