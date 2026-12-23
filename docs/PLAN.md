@@ -308,6 +308,15 @@ How it works:
   control or view-only), the desktop, the client type and the network they
   connect from. They can also use the local time and details from the directory, such
   as a person's office, and compare them with the machine's.
+- Administrators can limit how many virtual desktops run at once on a machine. The
+  managed service gives each request to create a desktop two counts, the machine's
+  desktops and the person's own, so a policy can limit either, for everyone or by group.
+  There is no limit unless an administrator sets one.
+  - At the limit, `fae start` refuses and says what the limit is. Desktops that are
+    already open keep running, even if the limit is lowered.
+  - It counts requests one at a time, so two at once can't both take the last place.
+  - It covers desktops started through the managed service. Someone with a login could
+    still run their own copy of `fae`, so a hard limit also needs the system's own limits.
 - Administrators write the server's policies. Owners can restrict their own
   desktop further, but can't allow what an administrator forbids.
 - The server decides and enforces. Clients only show what is allowed.
@@ -692,6 +701,8 @@ All phases are in the first release. Each ends only when its tests pass.
   and unknown ones are refused.
 - Test: Keycloak, Zitadel, Entra ID, Okta, Google and Active Directory sign-ins land in
   the right OS account. Removed users can't return.
+- Test: limits on concurrent desktops, per machine and per person, including two
+  requests at once for the last place and a limit lowered while desktops are open.
 - Test: every policy action in both directions, live policy changes, invalid
   policies and rules that error (which must deny).
 - Test: drawings line up at different window sizes, disappear when cleared, and
