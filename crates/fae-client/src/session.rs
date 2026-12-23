@@ -5,10 +5,11 @@ use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
 use std::io;
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::Mutex;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::{Mutex, Notify};
 
 /// What happens in a session.
 #[derive(Debug)]
@@ -58,21 +59,46 @@ impl Remote {
     }
 }
 
-/// Starts a session on its own threads. `open` makes a connection, and `on_event` is
-/// called for everything that happens. `secret` is empty if the connection already proves
-/// who the person is.
+/// A way to reach a desktop.
+pub trait Route {
+    type From: AsyncRead + Unpin;
+    type To: AsyncWrite + Unpin + Send + 'static;
+
+    /// Makes a new connection.
+    fn open(&mut self) -> impl Future<Output = Result<(Self::From, Self::To), String>>;
+
+    /// Ends the last connection, and makes sure that the other side knows.
+    fn close(&mut self) -> impl Future<Output = ()> {
+        async {}
+    }
+}
+
+/// A session that is running.
+pub struct Running {
+    pub remote: Remote,
+    leave: Arc<Notify>,
+    thread: JoinHandle<()>,
+}
+
+impl Running {
+    /// Ends the session, if it hasn't ended yet.
+    pub fn leave(self) {
+        self.leave.notify_one();
+        // If it has crashed, it is over too.
+        let _ = self.thread.join();
+    }
+}
+
+/// Starts a session on its own threads. `on_event` is called for everything that happens.
+/// `secret` is empty if the route already proves who the person is.
 ///
 /// If the server gave out a token, the session comes back by itself after the connection
 /// is lost, and tries that until it works.
-pub fn start<From, To>(
-    mut open: impl AsyncFnMut() -> Result<(From, To), String> + Send + 'static,
+pub fn start(
+    mut route: impl Route + Send + 'static,
     secret: Vec<u8>,
     mut on_event: impl FnMut(Event) + Send + 'static,
-) -> io::Result<Remote>
-where
-    From: AsyncRead + Unpin + 'static,
-    To: AsyncWrite + Unpin + Send + 'static,
-{
+) -> io::Result<Running> {
     let (messages, to_send) = unbounded_channel();
     let remote = Remote(messages);
     let mut session = Session {
@@ -87,13 +113,27 @@ where
         .worker_threads(1)
         .enable_all()
         .build()?;
-    std::thread::Builder::new()
+    let leave = Arc::new(Notify::new());
+    let leaving = Arc::clone(&leave);
+    let thread = std::thread::Builder::new()
         .name("session".into())
         .spawn(move || {
-            let reason = runtime.block_on(session.run(&mut open, &mut on_event));
-            on_event(Event::Ended(reason));
+            runtime.block_on(async {
+                let reason = tokio::select! {
+                    reason = session.run(&mut route, &mut on_event) => Some(reason),
+                    () = leaving.notified() => None,
+                };
+                route.close().await;
+                if let Some(reason) = reason {
+                    on_event(Event::Ended(reason));
+                }
+            });
         })?;
-    Ok(remote)
+    Ok(Running {
+        remote,
+        leave,
+        thread,
+    })
 }
 
 struct Session {
@@ -116,17 +156,9 @@ const PAUSE: Duration = Duration::from_secs(1);
 
 impl Session {
     /// Returns why it ended.
-    async fn run<From, To>(
-        &mut self,
-        open: &mut impl AsyncFnMut() -> Result<(From, To), String>,
-        on_event: &mut impl FnMut(Event),
-    ) -> String
-    where
-        From: AsyncRead + Unpin,
-        To: AsyncWrite + Unpin + Send + 'static,
-    {
+    async fn run(&mut self, route: &mut impl Route, on_event: &mut impl FnMut(Event)) -> String {
         loop {
-            let end = match open().await {
+            let end = match route.open().await {
                 Ok((from, to)) => self.use_connection(from, to, on_event).await,
                 Err(reason) => End::Lost(reason),
             };

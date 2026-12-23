@@ -1,14 +1,12 @@
 //! Everyone who is connected to a desktop, and what each of them may be sent next.
 
+use super::rate::Rate;
+use super::timing::Timing;
 use calloop::ping::Ping;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tokio::sync::mpsc;
-
-/// How much later than usual a picture may arrive before a viewer gets no more of them.
-/// Sending faster than a connection can carry only adds delay.
-const LATE: Duration = Duration::from_millis(50);
 
 /// How many messages may wait for a connection. One that falls further behind is stuck.
 const WAITING: usize = 256;
@@ -31,18 +29,34 @@ struct List {
 struct Viewer {
     id: u64,
     messages: mpsc::Sender<Arc<[u8]>>,
-    /// Pictures on their way, oldest first, and when they were sent.
-    on_the_way: VecDeque<(u64, Instant)>,
-    /// The shortest time that a picture took to arrive and be confirmed.
-    fastest: Duration,
+    /// Pictures on their way, oldest first.
+    on_the_way: VecDeque<Sent>,
+    rate: Rate,
+    arriving: Timing,
+    /// Gets the picture that is being encoded.
+    is_next: bool,
     /// Has missed a picture, so the next one must be whole.
     needs_whole: bool,
+}
+
+struct Sent {
+    number: u64,
+    bytes: usize,
+    at: Instant,
+}
+
+/// What the next picture has to be like.
+#[derive(Debug, PartialEq)]
+pub struct Next {
+    /// Whether it must be possible to decode it without the ones before it.
+    pub whole: bool,
+    pub kilobits_per_second: u32,
 }
 
 impl Viewer {
     fn is_ready(&self, now: Instant) -> bool {
         let oldest = self.on_the_way.front();
-        oldest.is_none_or(|(_, sent)| now.duration_since(*sent) <= self.fastest + LATE)
+        oldest.is_none_or(|sent| !self.rate.is_late(now.duration_since(sent.at)))
     }
 }
 
@@ -54,7 +68,12 @@ pub struct Joined {
 
 impl Drop for Joined {
     fn drop(&mut self) {
-        self.viewers.list().viewers.retain(|v| v.id != self.id);
+        let mut list = self.viewers.list();
+        for viewer in list.viewers.extract_if(.., |viewer| viewer.id == self.id) {
+            let rate = viewer.rate.kilobits_per_second / 1000;
+            eprintln!("Sending and confirming: {}", viewer.arriving);
+            eprintln!("The connection carried up to {rate} Mbit/s");
+        }
     }
 }
 
@@ -86,7 +105,9 @@ impl Viewers {
             id,
             messages,
             on_the_way: VecDeque::new(),
-            fastest: Duration::ZERO,
+            rate: Rate::new(Instant::now()),
+            arriving: Timing::default(),
+            is_next: false,
             needs_whole: true,
         });
         drop(list);
@@ -105,16 +126,37 @@ impl Viewers {
         Some(ready.any(|viewer| viewer.needs_whole))
     }
 
-    /// Sends a picture to everyone who can take it. Everyone else needs a whole one next.
+    /// Decides who gets the next picture. None if nobody can take one now.
+    pub fn choose(&self) -> Option<Next> {
+        let now = Instant::now();
+        let mut list = self.list();
+        for viewer in &mut list.viewers {
+            viewer.is_next = viewer.is_ready(now);
+        }
+        let next = || list.viewers.iter().filter(|viewer| viewer.is_next);
+        // Everyone gets the same video. Its quality suits the best connection, and the
+        // others get fewer pictures.
+        let rate = next().map(|viewer| viewer.rate.kilobits_per_second).max()?;
+        Some(Next {
+            whole: next().any(|viewer| viewer.needs_whole),
+            kilobits_per_second: rate,
+        })
+    }
+
+    /// Sends a picture to those that `choose` chose. Everyone else needs a whole one next.
     pub fn send_picture(&self, number: u64, whole: bool, message: Arc<[u8]>) {
         let now = Instant::now();
         self.list().viewers.retain_mut(|viewer| {
-            if !viewer.is_ready(now) || (viewer.needs_whole && !whole) {
+            if !viewer.is_next || (viewer.needs_whole && !whole) {
                 viewer.needs_whole = true;
                 return true;
             }
             viewer.needs_whole = false;
-            viewer.on_the_way.push_back((number, now));
+            viewer.on_the_way.push_back(Sent {
+                number,
+                bytes: message.len(),
+                at: now,
+            });
             viewer.messages.try_send(Arc::clone(&message)).is_ok()
         });
     }
@@ -132,11 +174,11 @@ impl Viewers {
         let Some(viewer) = list.viewers.iter_mut().find(|v| v.id == id) else {
             return;
         };
-        while let Some((_, sent)) = viewer.on_the_way.pop_front_if(|(n, _)| *n <= number) {
-            let took = sent.elapsed();
-            if viewer.fastest.is_zero() || took < viewer.fastest {
-                viewer.fastest = took;
-            }
+        let now = Instant::now();
+        while let Some(sent) = viewer.on_the_way.pop_front_if(|sent| sent.number <= number) {
+            let took = now.duration_since(sent.at);
+            viewer.rate.arrived(sent.bytes, took, now);
+            viewer.arriving.add(took);
         }
         drop(list);
         self.wake();
@@ -162,6 +204,12 @@ impl Viewers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    fn send(viewers: &Viewers, number: u64, whole: bool) {
+        viewers.choose().unwrap();
+        viewers.send_picture(number, whole, message());
+    }
 
     fn nobody() -> Viewers {
         Viewers::new(calloop::ping::make_ping().unwrap().0)
@@ -177,9 +225,9 @@ mod tests {
         assert_eq!(viewers.whole_needed(), None);
         let (_joined, mut sent) = viewers.join();
         assert_eq!(viewers.whole_needed(), Some(true));
-        viewers.send_picture(1, false, message());
+        send(&viewers, 1, false);
         assert!(sent.try_recv().is_err());
-        viewers.send_picture(2, true, message());
+        send(&viewers, 2, true);
         assert!(sent.try_recv().is_ok());
         assert_eq!(viewers.whole_needed(), Some(false));
     }
@@ -189,12 +237,12 @@ mod tests {
         let viewers = nobody();
         let (slow, _slow_messages) = viewers.join();
         let (fast, _fast_messages) = viewers.join();
-        viewers.send_picture(1, true, message());
+        send(&viewers, 1, true);
         viewers.received(fast.id, 1);
-        std::thread::sleep(LATE + Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(70));
 
         assert_eq!(viewers.whole_needed(), Some(false));
-        viewers.send_picture(2, false, message());
+        send(&viewers, 2, false);
         viewers.received(fast.id, 2);
         viewers.received(slow.id, 1);
         assert_eq!(viewers.whole_needed(), Some(true));

@@ -1,5 +1,6 @@
 //! Reaches a desktop over the network with QUIC.
 
+use crate::session::Route;
 use aws_lc_rs::digest::{SHA256, digest};
 use fae_protocol::ALPN;
 use fae_protocol::link::{Fingerprint, Link};
@@ -20,8 +21,45 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// Notice that the connection is lost after this long without any sign of life.
 const SILENCE: Duration = Duration::from_secs(10);
 
-/// Connects to the desktop that a link leads to.
-pub async fn connect(link: &Link) -> Result<(RecvStream, SendStream), String> {
+/// How long saying goodbye may take.
+const FAREWELL: Duration = Duration::from_millis(300);
+
+/// The way to the desktop that a link leads to.
+pub struct Network {
+    link: Link,
+    endpoint: Option<Endpoint>,
+}
+
+impl Network {
+    pub fn new(link: Link) -> Self {
+        Self {
+            link,
+            endpoint: None,
+        }
+    }
+}
+
+impl Route for Network {
+    type From = RecvStream;
+    type To = SendStream;
+
+    async fn open(&mut self) -> Result<(RecvStream, SendStream), String> {
+        let (endpoint, from, to) = connect(&self.link).await?;
+        self.endpoint = Some(endpoint);
+        Ok((from, to))
+    }
+
+    async fn close(&mut self) {
+        if let Some(endpoint) = self.endpoint.take() {
+            endpoint.close(0_u32.into(), &[]);
+            let _ = tokio::time::timeout(FAREWELL, endpoint.wait_idle()).await;
+        }
+    }
+}
+
+type Connected = (Endpoint, RecvStream, SendStream);
+
+async fn connect(link: &Link) -> Result<Connected, String> {
     let Link { computer, port, .. } = link;
     let config = configure(link.fingerprint)
         .map_err(|reason| format!("Can't set up a secure connection: {reason}"))?;
@@ -30,17 +68,14 @@ pub async fn connect(link: &Link) -> Result<(RecvStream, SendStream), String> {
     let mut problem = format!("Can't find {computer}");
     for address in addresses {
         match connect_to(address, config.clone()).await {
-            Ok(streams) => return Ok(streams),
+            Ok(connected) => return Ok(connected),
             Err(reason) => problem = format!("Can't reach {computer} on port {port}: {reason}"),
         }
     }
     Err(problem)
 }
 
-async fn connect_to(
-    address: SocketAddr,
-    config: ClientConfig,
-) -> Result<(RecvStream, SendStream), String> {
+async fn connect_to(address: SocketAddr, config: ClientConfig) -> Result<Connected, String> {
     let ours: SocketAddr = if address.is_ipv6() {
         (Ipv6Addr::UNSPECIFIED, 0).into()
     } else {
@@ -57,7 +92,7 @@ async fn connect_to(
         .map_err(|reason| reason.to_string())?;
     let streams = connection.open_bi().await;
     let (to, from) = streams.map_err(|reason| reason.to_string())?;
-    Ok((from, to))
+    Ok((endpoint, from, to))
 }
 
 fn configure(fingerprint: Fingerprint) -> Result<ClientConfig, Box<dyn Error>> {

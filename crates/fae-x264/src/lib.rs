@@ -15,7 +15,6 @@ unsafe extern "C" {
         full_color: c_int,
         frames_per_second: c_int,
         threads: c_int,
-        kilobits_per_second: c_int,
     ) -> *mut Raw;
     fn fae_x264_encode(
         encoder: *mut Raw,
@@ -23,6 +22,7 @@ unsafe extern "C" {
         strides: *const c_int,
         whole: c_int,
         quantizer: c_int,
+        kilobits_per_second: c_int,
         data: *mut *const u8,
     ) -> c_int;
     fn fae_x264_close(encoder: *mut Raw);
@@ -36,7 +36,6 @@ pub struct Settings {
     pub full_color: bool,
     pub frames_per_second: u16,
     pub threads: u16,
-    pub kilobits_per_second: u32,
 }
 
 /// A picture in BT.709 color with limited range, as separate Y, U and V planes.
@@ -69,7 +68,6 @@ impl Encoder {
                 settings.full_color.into(),
                 settings.frames_per_second.into(),
                 settings.threads.into(),
-                settings.kilobits_per_second.try_into().ok()?,
             )
         };
         NonNull::new(raw).map(|raw| Self { raw, settings })
@@ -77,12 +75,14 @@ impl Encoder {
 
     /// Encodes the next frame. A `whole` one can be decoded without those before it.
     /// `quantizer` sets the quality, from 0 (best) to 51. Without it, x264 decides.
+    /// Moving pictures get less sharp if they need more than `kilobits_per_second`.
     /// Returns None if x264 fails.
     pub fn encode(
         &mut self,
         picture: Picture,
         whole: bool,
         quantizer: Option<u8>,
+        kilobits_per_second: u32,
     ) -> Option<&[u8]> {
         let shrink = if self.settings.full_color { 1 } else { 2 };
         let (width, height) = (self.settings.width.into(), self.settings.height.into());
@@ -108,6 +108,7 @@ impl Encoder {
                 strides.as_ptr(),
                 whole.into(),
                 quantizer.map_or(-1, |quantizer| quantizer.min(51).into()),
+                kilobits_per_second.clamp(100, 1_000_000) as c_int,
                 &mut data,
             )
         };
@@ -135,7 +136,6 @@ mod tests {
             full_color,
             frames_per_second: 60,
             threads: 2,
-            kilobits_per_second: 20_000,
         }
     }
 
@@ -156,11 +156,40 @@ mod tests {
                     strides: [320; 3],
                 };
                 let whole = frame == 0 || frame == 3;
-                let kinds = kinds(encoder.encode(picture, whole, None).unwrap());
+                let kinds = kinds(encoder.encode(picture, whole, None, 20_000).unwrap());
                 assert_eq!(kinds.contains(&5), whole, "{frame}: {kinds:?}");
                 assert_eq!(kinds.contains(&1), !whole, "{frame}: {kinds:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_rate_can_change_at_any_time() {
+        let mut encoder = Encoder::new(settings(false)).unwrap();
+        // Noise that is different in every frame.
+        let mut seed = 1_u32;
+        let mut average = |rate| {
+            let mut bytes = 0;
+            for frame in 0..60 {
+                let noise = (0..320 * 180).map(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 24) as u8
+                });
+                let luma: Vec<u8> = noise.collect();
+                let picture = Picture {
+                    planes: [&luma, &luma, &luma],
+                    strides: [320; 3],
+                };
+                bytes += encoder
+                    .encode(picture, frame == 0, None, rate)
+                    .unwrap()
+                    .len();
+            }
+            bytes * 8 / 1000
+        };
+        let [high, low, again] = [16_000, 4_000, 16_000].map(&mut average);
+        assert!(high > 2 * low && again > 2 * low, "{high} {low} {again}");
+        assert!(low < 6_000, "{low}");
     }
 
     #[test]
@@ -182,6 +211,6 @@ mod tests {
             planes: [&[0; 100]; 3],
             strides: [320; 3],
         };
-        encoder.encode(picture, true, None);
+        encoder.encode(picture, true, None, 20_000);
     }
 }

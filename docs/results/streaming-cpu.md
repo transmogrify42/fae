@@ -22,6 +22,24 @@ What changed:
 Each frame now takes about 1 ms to copy, 1 ms to convert its color and 3 to 6 ms to
 encode. Encoding is what limits larger sizes.
 
+## Slow and lossy links
+
+Text scrolling over the whole screen, over QUIC through `scripts/slow-link.py`, which
+simulates the links from the plan on the same machine. Each ran for 7 seconds, once or
+twice, so the numbers vary by some 10 to 20 percent.
+
+| | LAN: 1 ms, 1 Gbit/s | WAN: 80 ms, 1% loss, 20 Mbit/s | Poor: 200 ms, 3% loss, 5 Mbit/s |
+| --- | --- | --- | --- |
+| At first | 60 frames/s | 13 frames/s | 1 frame/s |
+| With BBR | 60 frames/s | 39 frames/s | 20 frames/s |
+| Quality follows the link too | 60 frames/s | 60 frames/s | 48 frames/s |
+| A picture arrives and is confirmed after | 7 ms | 125 to 147 ms | 404 to 421 ms |
+| The slowest 5% take longer than | 9 ms | 194 to 197 ms | 635 to 1031 ms |
+| From a key to the decoded picture, while nothing else moves | 15 ms | 95 ms | 215 ms |
+
+On the poor link lost packets hold up everything behind them, because all pictures use one
+ordered stream. The plan has the ways around that for later.
+
 Not measured: a real network, the time until the client's window is on the screen, video
 or photos over the whole screen, which are harder to encode, larger sizes, several
 desktops at once, and a GPU.

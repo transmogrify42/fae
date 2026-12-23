@@ -16,11 +16,9 @@ use yuv::{
 /// How long the desktop has to be still before its picture is sent once more, sharper.
 const STILL: Duration = Duration::from_millis(150);
 
-/// The quality of that sharper picture. x264 counts from 0, the best, to 51.
-const SHARP: u8 = 12;
-
-/// The most video to send. Above this, moving pictures get less sharp.
-const KILOBITS_PER_SECOND: u32 = 50_000;
+/// The quality of that sharper picture, for connections that carry at least this many
+/// kilobits per second. x264 counts from 0, the best, to 51.
+const SHARP: [(u32, u8); 3] = [(20_000, 12), (5_000, 17), (0, 21)];
 
 /// Hands frames to the thread that encodes them.
 pub struct Encoding {
@@ -52,7 +50,6 @@ impl Encoding {
             full_color: false,
             frames_per_second,
             threads: threads.min(8) as u16,
-            kilobits_per_second: KILOBITS_PER_SECOND,
         })
         .ok_or("The video encoder refused this desktop's size")?;
 
@@ -153,24 +150,27 @@ impl Work {
                         )
                     });
                     converted.expect("the frame has the size of the desktop");
-                    self.encode(&picture, None);
+                    self.encode(&picture, false);
                     is_sharp = false;
                     if give_back.send(frame).is_err() {
                         return;
                     }
                     self.viewers.wake();
                 }
-                Err(RecvTimeoutError::Timeout) => is_sharp = self.encode(&picture, Some(SHARP)),
+                Err(RecvTimeoutError::Timeout) => is_sharp = self.encode(&picture, true),
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
     }
 
     /// Returns false if nobody could take the picture.
-    fn encode(&mut self, picture: &YuvPlanarImageMut<u8>, quality: Option<u8>) -> bool {
-        let Some(whole) = self.viewers.whole_needed() else {
+    fn encode(&mut self, picture: &YuvPlanarImageMut<u8>, sharp: bool) -> bool {
+        let Some(next) = self.viewers.choose() else {
             return false;
         };
+        let (whole, rate) = (next.whole, next.kilobits_per_second);
+        let quality = SHARP.iter().find(|(from, _)| rate >= *from);
+        let quality = quality.filter(|_| sharp).map(|(_, quality)| *quality);
         let strides = [picture.y_stride, picture.u_stride, picture.v_stride];
         let picture = Picture {
             planes: [&picture.y_plane, &picture.u_plane, &picture.v_plane]
@@ -180,7 +180,7 @@ impl Work {
         let encoder = &mut self.encoder;
         let encoded = self
             .encoding
-            .measure(|| encoder.encode(picture, whole, quality));
+            .measure(|| encoder.encode(picture, whole, quality, rate));
         let Some(data) = encoded else {
             eprintln!("The video encoder failed on a frame");
             return false;

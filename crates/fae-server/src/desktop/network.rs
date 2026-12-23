@@ -6,6 +6,7 @@
 use aws_lc_rs::digest::{SHA256, digest};
 use fae_protocol::ALPN;
 use fae_protocol::link::Fingerprint;
+use quinn::congestion::BbrConfig;
 use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Endpoint, EndpointConfig, ServerConfig, TokioRuntime, VarInt};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -60,6 +61,9 @@ pub fn listen(port: UdpSocket, certificate: Certificate) -> Result<Endpoint, Box
     let mut transport = quinn::TransportConfig::default();
     // Everything goes through one stream that the client opens.
     transport
+        // It measures how much the network carries. The usual ones slow down whenever
+        // something is lost, which is most of the time on some wireless networks.
+        .congestion_controller_factory(Arc::new(BbrConfig::default()))
         .max_concurrent_bidi_streams(VarInt::from_u32(1))
         .max_concurrent_uni_streams(VarInt::from_u32(0))
         .max_idle_timeout(Some(Duration::from_secs(15).try_into()?));

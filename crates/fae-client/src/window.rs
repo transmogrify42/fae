@@ -2,11 +2,10 @@
 
 use crate::keys;
 use crate::picture::Painter;
-use crate::session::{self, CursorImage, Event, Remote};
+use crate::session::{self, CursorImage, Event, Remote, Route};
 use fae_protocol::ToServer;
 use std::collections::HashSet;
 use std::sync::Arc;
-use tokio::io::{AsyncRead, AsyncWrite};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
@@ -14,27 +13,20 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{CustomCursor, Window, WindowId};
 
-/// Shows the desktop that `open` connects to, until the person closes the window or the
+/// Shows the desktop that `route` leads to, until the person closes the window or the
 /// session ends. Must be called on the program's main thread.
-pub fn show<From, To>(
-    open: impl AsyncFnMut() -> Result<(From, To), String> + Send + 'static,
-    secret: Vec<u8>,
-) -> Result<(), String>
-where
-    From: AsyncRead + Unpin + 'static,
-    To: AsyncWrite + Unpin + Send + 'static,
-{
+pub fn show(route: impl Route + Send + 'static, secret: Vec<u8>) -> Result<(), String> {
     let events = EventLoop::with_user_event()
         .build()
         .map_err(|reason| format!("Can't open a window: {reason}"))?;
     let proxy = events.create_proxy();
-    let remote = session::start(open, secret, move |event| {
+    let session = session::start(route, secret, move |event| {
         // This only fails after the window has closed.
         let _ = proxy.send_event(event);
     })
     .map_err(|reason| format!("Can't start a session: {reason}"))?;
     let mut app = App {
-        remote,
+        remote: session.remote.clone(),
         shown: None,
         title: String::new(),
         desktop: (0, 0),
@@ -43,6 +35,7 @@ where
         result: Ok(()),
     };
     let ran = events.run_app(&mut app);
+    session.leave();
     ran.map_err(|reason| format!("The window failed: {reason}"))?;
     app.result
 }
@@ -211,7 +204,7 @@ impl ApplicationHandler<Event> for App {
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         match event {
-            WindowEvent::CloseRequested => self.finish(events, Ok(())),
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => self.finish(events, Ok(())),
             WindowEvent::Resized(size) => {
                 if let Some(shown) = &mut self.shown {
                     shown.painter.resize(size);

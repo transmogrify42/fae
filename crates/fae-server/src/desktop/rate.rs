@@ -1,0 +1,142 @@
+//! Finds out how much video one connection can carry, from how pictures arrive. This works
+//! the same over every kind of connection.
+
+use std::time::{Duration, Instant};
+
+/// How much later than usual a picture may arrive.
+const LATE: Duration = Duration::from_millis(50);
+
+/// If even the fastest picture of a step was this much slower than usual, data is waiting
+/// somewhere, because this sends more than the connection can carry.
+const QUEUE: Duration = Duration::from_millis(20);
+
+/// How often to change the rate, and how many pictures it takes to judge.
+const STEP: Duration = Duration::from_millis(500);
+const ENOUGH: u32 = 5;
+
+/// Low, because the first picture is a large one. Better connections show it in seconds.
+const START: u32 = 5_000;
+const LOWEST: u32 = 1_000;
+/// More than this makes hardly any difference to the eye.
+const HIGHEST: u32 = 50_000;
+
+pub struct Rate {
+    pub kilobits_per_second: u32,
+    /// The shortest time that a picture took to arrive and be confirmed. It grows slowly,
+    /// to forget a path that is no longer used.
+    fastest: Duration,
+    /// When this step started, and what has happened since.
+    started: Instant,
+    bytes: usize,
+    pictures: u32,
+    fastest_now: Duration,
+    /// The rate to which the last queue led. None if there was none yet.
+    limit: Option<f64>,
+}
+
+impl Rate {
+    pub fn new(now: Instant) -> Self {
+        Self {
+            kilobits_per_second: START,
+            fastest: Duration::ZERO,
+            started: now,
+            bytes: 0,
+            pictures: 0,
+            fastest_now: Duration::MAX,
+            limit: None,
+        }
+    }
+
+    /// Whether something that is still on the way, or took this long, is late. Something
+    /// that was lost once and sent again is not: that takes one more round trip.
+    pub fn is_late(&self, took: Duration) -> bool {
+        took > self.fastest * 2 + LATE
+    }
+
+    /// Notes that a picture was confirmed.
+    pub fn arrived(&mut self, bytes: usize, took: Duration, now: Instant) {
+        self.fastest = if self.fastest.is_zero() {
+            took
+        } else {
+            took.min(self.fastest + self.fastest / 4096)
+        };
+        self.fastest_now = self.fastest_now.min(took);
+        self.bytes += bytes;
+        self.pictures += 1;
+        let time = now.duration_since(self.started);
+        if time < STEP || self.pictures < ENOUGH {
+            return;
+        }
+        let rate = f64::from(self.kilobits_per_second);
+        let rate = if self.fastest_now > self.fastest + QUEUE {
+            let carried = self.bytes as f64 * 8.0 / 1000.0 / time.as_secs_f64();
+            // If little was sent, that says little about the connection.
+            let lower = (carried * 0.85).clamp(rate / 2.0, rate);
+            self.limit = Some(lower);
+            lower
+        } else if let Some(limit) = self.limit.filter(|limit| rate < *limit) {
+            (rate * 1.15).min(limit)
+        } else if self.limit.is_none() {
+            rate * 1.5
+        } else {
+            // It worked up to here. More may work too, but probably not much more.
+            rate * 1.03
+        };
+        self.kilobits_per_second = (rate as u32).clamp(LOWEST, HIGHEST);
+        (self.started, self.bytes, self.pictures) = (now, 0, 0);
+        self.fastest_now = Duration::MAX;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sends 60 pictures a second for some seconds through a connection with this speed and
+    /// delay. Returns the rate at the end, and the longest that a picture took in the last
+    /// second.
+    fn simulate(link: u32, delay: Duration, seconds: u32) -> (u32, Duration) {
+        let start = Instant::now();
+        let mut rate = Rate::new(start);
+        let mut free = start;
+        let mut slowest = Duration::ZERO;
+        for frame in 0..seconds * 60 {
+            let now = start + Duration::from_secs(1) * frame / 60;
+            // Fae sends nothing while a picture is late.
+            if free > now && rate.is_late(free - now + delay) {
+                continue;
+            }
+            let bytes = rate.kilobits_per_second * 1000 / 8 / 60;
+            free = free.max(now) + Duration::from_secs(1) * (bytes * 8) / (link * 1000);
+            let arrival = free + delay;
+            if frame >= (seconds - 1) * 60 {
+                slowest = slowest.max(arrival - now);
+            }
+            rate.arrived(bytes as usize, arrival - now, arrival);
+        }
+        (rate.kilobits_per_second, slowest)
+    }
+
+    #[test]
+    fn it_finds_what_a_connection_carries() {
+        for (link, delay) in [(5_000, 200), (20_000, 80), (8_000, 2)] {
+            let delay = Duration::from_millis(delay);
+            let (rate, slowest) = simulate(link, delay, 20);
+            assert!(rate > link / 2 && rate < link * 13 / 10, "{link}: {rate}");
+            assert!(slowest < delay * 2 + LATE * 2, "{link}: {slowest:?}");
+        }
+        let (rate, _) = simulate(1_000_000, Duration::from_millis(1), 20);
+        assert_eq!(rate, HIGHEST);
+    }
+
+    #[test]
+    fn a_loss_is_no_reason_to_slow_down() {
+        let start = Instant::now();
+        let mut rate = Rate::new(start);
+        for picture in 1..=60 {
+            let took = if picture % 5 == 0 { 300 } else { 10 };
+            rate.arrived(100, Duration::from_millis(took), start + STEP * picture / 5);
+        }
+        assert!(rate.kilobits_per_second > START);
+    }
+}

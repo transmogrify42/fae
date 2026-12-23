@@ -12,6 +12,7 @@ mod gpu;
 mod keys;
 mod network;
 mod programs;
+mod rate;
 mod records;
 mod serve;
 mod sessions;

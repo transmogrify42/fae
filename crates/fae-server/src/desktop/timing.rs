@@ -20,7 +20,7 @@ impl Timing {
         result
     }
 
-    fn add(&mut self, time: Duration) {
+    pub fn add(&mut self, time: Duration) {
         let time = time.as_micros().try_into().unwrap_or(u32::MAX);
         if self.times.len() < KEPT {
             self.times.push(time);

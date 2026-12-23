@@ -3,11 +3,13 @@
 //!
 //! viewer SOCKET-OR-LINK < commands
 
-use fae_client::network;
+use fae_client::local::Local;
+use fae_client::network::Network;
 use fae_client::session::{self, Event, Frame};
 use fae_protocol::ToServer;
 use fae_protocol::link::Link;
 use std::io::BufRead;
+use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -57,20 +59,15 @@ fn main() {
     let on_event = move |event| {
         let _ = send.send((Instant::now(), event));
     };
-    let remote = if let Ok(link) = place.parse::<Link>() {
+    let session = if let Ok(link) = place.parse::<Link>() {
         let secret = link.secret.to_vec();
-        let open = async move || network::connect(&link).await;
-        session::start(open, secret, on_event)
+        session::start(Network::new(link), secret, on_event)
     } else {
-        let open = async move || {
-            let stream = tokio::net::UnixStream::connect(&place).await;
-            stream
-                .map(tokio::net::UnixStream::into_split)
-                .map_err(|reason| reason.to_string())
-        };
-        session::start(open, Vec::new(), on_event)
+        let socket = UnixStream::connect(place).expect("the desktop is running");
+        session::start(Local(Some(socket)), Vec::new(), on_event)
     }
     .unwrap();
+    let remote = session.remote.clone();
     let mut seen = Seen {
         events,
         frames: Vec::new(),
@@ -149,6 +146,7 @@ fn main() {
             _ => panic!("what is {line}?"),
         }
     }
+    session.leave();
 }
 
 fn save(frame: &Frame, file: &str) {

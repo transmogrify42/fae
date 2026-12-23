@@ -10,8 +10,14 @@ struct encoder {
     int64_t frame;
 };
 
+// x264 may save up an eighth of a second of what the connection carries for one frame.
+static void set_rate(x264_param_t *p, int kilobits_per_second) {
+    p->rc.i_vbv_max_bitrate = kilobits_per_second;
+    p->rc.i_vbv_buffer_size = kilobits_per_second / 8;
+}
+
 struct encoder *fae_x264_open(int width, int height, int full_color, int frames_per_second,
-                              int threads, int kilobits_per_second) {
+                              int threads) {
     x264_param_t p;
     if (x264_param_default_preset(&p, "ultrafast", "zerolatency") < 0)
         return NULL;
@@ -29,8 +35,7 @@ struct encoder *fae_x264_open(int width, int height, int full_color, int frames_
     p.b_annexb = 1;
     p.rc.i_rc_method = X264_RC_CRF;
     p.rc.f_rf_constant = 23;
-    p.rc.i_vbv_max_bitrate = kilobits_per_second;
-    p.rc.i_vbv_buffer_size = kilobits_per_second / 4;
+    set_rate(&p, 20000);
     // BT.709, with the limited range that every decoder expects.
     p.vui.b_fullrange = 0;
     p.vui.i_colorprim = p.vui.i_transfer = p.vui.i_colmatrix = 1;
@@ -48,9 +53,15 @@ struct encoder *fae_x264_open(int width, int height, int full_color, int frames_
 
 // Returns the size of the frame, which x264 owns until the next call, or a negative number.
 int fae_x264_encode(struct encoder *e, const uint8_t *const planes[3], const int strides[3],
-                    int whole, int quantizer, const uint8_t **data) {
+                    int whole, int quantizer, int kilobits_per_second,
+                    const uint8_t **data) {
     x264_param_t p;
     x264_encoder_parameters(e->x264, &p);
+    if (p.rc.i_vbv_max_bitrate != kilobits_per_second) {
+        set_rate(&p, kilobits_per_second);
+        if (x264_encoder_reconfig(e->x264, &p) < 0)
+            return -1;
+    }
     x264_picture_t in, out;
     x264_picture_init(&in);
     in.img.i_csp = p.i_csp;
