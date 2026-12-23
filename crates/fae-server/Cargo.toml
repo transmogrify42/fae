@@ -26,6 +26,8 @@ serde_json.workspace = true
 signal-hook.workspace = true
 smithay.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio-rustls.workspace = true
+tokio-util.workspace = true
 wayland-scanner.workspace = true
 yuv.workspace = true
 

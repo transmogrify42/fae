@@ -1,22 +1,32 @@
-//! Reaches a desktop over the network with QUIC.
+//! Reaches a desktop over the network with QUIC, or with HTTPS where UDP is blocked.
 
 use crate::session::Route;
 use aws_lc_rs::digest::{SHA256, digest};
 use fae_protocol::ALPN;
 use fae_protocol::link::{Fingerprint, Link};
+use fae_protocol::web::{HTTP, WebSocket};
 use quinn::crypto::rustls::QuicClientConfig;
-use quinn::{ClientConfig, Endpoint, RecvStream, SendStream};
+use quinn::{ClientConfig, Endpoint};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{CertificateError, DigitallySignedStruct, SignatureScheme};
 use std::error::Error;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpStream;
+use tokio::time::timeout;
+use tokio_rustls::TlsConnector;
 
 /// How long an address gets to answer.
 const PATIENCE: Duration = Duration::from_secs(5);
+
+/// HTTPS is only tried when QUIC takes longer than this, because lost data holds up
+/// everything after it there.
+const HEAD_START: Duration = Duration::from_secs(1);
 
 /// Notice that the connection is lost after this long without any sign of life.
 const SILENCE: Duration = Duration::from_secs(10);
@@ -27,6 +37,7 @@ const FAREWELL: Duration = Duration::from_millis(300);
 /// The way to the desktop that a link leads to.
 pub struct Network {
     link: Link,
+    /// None if the last connection uses HTTPS.
     endpoint: Option<Endpoint>,
 }
 
@@ -40,62 +51,111 @@ impl Network {
 }
 
 impl Route for Network {
-    type From = RecvStream;
-    type To = SendStream;
+    type From = From;
+    type To = To;
 
-    async fn open(&mut self) -> Result<(RecvStream, SendStream), String> {
+    async fn open(&mut self) -> Result<(From, To), String> {
         let (endpoint, from, to) = connect(&self.link).await?;
-        self.endpoint = Some(endpoint);
+        self.endpoint = endpoint;
         Ok((from, to))
     }
 
     async fn close(&mut self) {
         if let Some(endpoint) = self.endpoint.take() {
             endpoint.close(0_u32.into(), &[]);
-            let _ = tokio::time::timeout(FAREWELL, endpoint.wait_idle()).await;
+            let _ = timeout(FAREWELL, endpoint.wait_idle()).await;
         }
     }
 }
 
-type Connected = (Endpoint, RecvStream, SendStream);
+type From = Box<dyn AsyncRead + Send + Unpin>;
+type To = Box<dyn AsyncWrite + Send + Unpin>;
+type Connected = (Option<Endpoint>, From, To);
 
 async fn connect(link: &Link) -> Result<Connected, String> {
     let Link { computer, port, .. } = link;
-    let config = configure(link.fingerprint)
-        .map_err(|reason| format!("Can't set up a secure connection: {reason}"))?;
     let addresses = tokio::net::lookup_host((computer.as_str(), *port)).await;
     let addresses = addresses.map_err(|reason| format!("Can't find {computer}: {reason}"))?;
-    let mut problem = format!("Can't find {computer}");
-    for address in addresses {
-        match connect_to(address, config.clone()).await {
-            Ok(connected) => return Ok(connected),
-            Err(reason) => problem = format!("Can't reach {computer} on port {port}: {reason}"),
+    let addresses: Vec<SocketAddr> = addresses.collect();
+    let problem = |reason| format!("Can't reach {computer} on port {port}: {reason}");
+
+    let mut quic = pin!(first(&addresses, |address| with_quic(address, link)));
+    let mut https = pin!(first(&addresses, |address| with_https(address, link)));
+    // If both fail, QUIC's reason is the one to show.
+    let connected = match timeout(HEAD_START, &mut quic).await {
+        Ok(Ok(connected)) => Ok(connected),
+        Ok(Err(reason)) => https.await.map_err(|_| reason),
+        Err(_) => tokio::select! {
+            result = &mut quic => match result {
+                Ok(connected) => Ok(connected),
+                Err(reason) => https.await.map_err(|_| reason),
+            },
+            result = &mut https => match result {
+                Ok(connected) => Ok(connected),
+                Err(_) => quic.await,
+            },
+        },
+    };
+    connected.map_err(problem)
+}
+
+/// Tries one address after the other.
+async fn first<F: Future<Output = Result<Connected, String>>>(
+    addresses: &[SocketAddr],
+    connect: impl Fn(SocketAddr) -> F,
+) -> Result<Connected, String> {
+    let mut problem = "it has no address".into();
+    for &address in addresses {
+        match timeout(PATIENCE, connect(address)).await {
+            Ok(Ok(connected)) => return Ok(connected),
+            Ok(Err(reason)) => problem = reason,
+            Err(_) => problem = "it does not answer. A firewall may block this port".into(),
         }
     }
     Err(problem)
 }
 
-async fn connect_to(address: SocketAddr, config: ClientConfig) -> Result<Connected, String> {
+async fn with_quic(address: SocketAddr, link: &Link) -> Result<Connected, String> {
     let ours: SocketAddr = if address.is_ipv6() {
         (Ipv6Addr::UNSPECIFIED, 0).into()
     } else {
         (Ipv4Addr::UNSPECIFIED, 0).into()
     };
+    let config = quic_config(link.fingerprint).map_err(|reason| reason.to_string())?;
     let endpoint = Endpoint::client(ours).map_err(|reason| reason.to_string())?;
     // The certificate is known, so its name doesn't matter.
     let connecting = endpoint
         .connect_with(config, address, "fae")
         .map_err(|reason| reason.to_string())?;
-    let connecting = tokio::time::timeout(PATIENCE, connecting).await;
-    let connection = connecting
-        .map_err(|_| "it does not answer. A firewall may block this port for UDP")?
-        .map_err(|reason| reason.to_string())?;
+    let connection = connecting.await.map_err(|reason| reason.to_string())?;
     let streams = connection.open_bi().await;
     let (to, from) = streams.map_err(|reason| reason.to_string())?;
-    Ok((endpoint, from, to))
+    Ok((Some(endpoint), Box::new(from), Box::new(to)))
 }
 
-fn configure(fingerprint: Fingerprint) -> Result<ClientConfig, Box<dyn Error>> {
+async fn with_https(address: SocketAddr, link: &Link) -> Result<Connected, String> {
+    let connect = async {
+        let tls = encryption(link.fingerprint, HTTP)?;
+        let stream = TcpStream::connect(address).await?;
+        // Otherwise a key can wait until the server has confirmed the one before.
+        stream.set_nodelay(true)?;
+        let name = ServerName::try_from("fae")?;
+        let connecting = TlsConnector::from(Arc::new(tls)).connect(name, stream);
+        Ok(WebSocket::connect(connecting.await?, &address.to_string()).await?)
+    };
+    let socket = connect
+        .await
+        .map_err(|reason: Box<dyn Error + Send + Sync>| reason.to_string())?;
+    let (stream, passing) = socket.open();
+    tokio::spawn(passing);
+    let (from, to) = tokio::io::split(stream);
+    Ok((None, Box::new(from), Box::new(to)))
+}
+
+fn encryption(
+    fingerprint: Fingerprint,
+    protocol: &[u8],
+) -> Result<rustls::ClientConfig, rustls::Error> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let verifier = OnlyThisOne {
         fingerprint,
@@ -106,7 +166,12 @@ fn configure(fingerprint: Fingerprint) -> Result<ClientConfig, Box<dyn Error>> {
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(verifier))
         .with_no_client_auth();
-    tls.alpn_protocols = vec![ALPN.to_vec()];
+    tls.alpn_protocols = vec![protocol.to_vec()];
+    Ok(tls)
+}
+
+fn quic_config(fingerprint: Fingerprint) -> Result<ClientConfig, Box<dyn Error>> {
+    let tls = encryption(fingerprint, ALPN)?;
     let mut config = ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls)?));
     let mut transport = quinn::TransportConfig::default();
     transport
@@ -146,7 +211,7 @@ impl ServerCertVerifier for OnlyThisOne {
         _: &CertificateDer,
         _: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        Err(rustls::Error::General("QUIC always uses TLS 1.3".into()))
+        Err(rustls::Error::General("Fae only uses TLS 1.3".into()))
     }
 
     /// Checks that the other side has the certificate's key, and not just a copy of it.

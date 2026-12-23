@@ -1,17 +1,18 @@
 //! Talks to the people who connect to a desktop.
 
 use super::keys::Keys;
-use super::network::{self, Certificate};
+use super::network::{self, Certificate, Port};
 use super::records::Record;
 use super::viewers::Viewers;
 use super::{Desktop, compositor::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::Secret;
+use fae_protocol::web::WebSocket;
 use fae_protocol::{STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, send};
 use quinn::{Endpoint, Incoming};
 use std::collections::HashSet;
+use std::error::Error;
 use std::io;
-use std::net::UdpSocket;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -20,9 +21,11 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::UnixListener;
+use tokio::net::{TcpListener, TcpStream, UnixListener};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 use tokio::time::{Instant, timeout, timeout_at};
+use tokio_rustls::TlsAcceptor;
+use tokio_util::task::TaskTracker;
 
 /// How long someone has to say hello after connecting.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -61,7 +64,7 @@ impl Connections {
     pub fn start(
         record: &Record,
         desktop: &Desktop,
-        network: Option<(UdpSocket, Certificate)>,
+        network: Option<(Port, Certificate)>,
         viewers: Viewers,
         input: Sender<Input>,
     ) -> Result<Self, String> {
@@ -86,10 +89,10 @@ impl Connections {
             .enable_all()
             .build()
             .map_err(problem)?;
-        let endpoint = {
+        let remote = {
             let _running = runtime.enter();
             network
-                .map(|(port, certificate)| network::listen(port, certificate))
+                .map(|(port, certificate)| Remote::listen(port, &certificate, strangers))
                 .transpose()
                 .map_err(|reason| format!("Can't accept connections: {reason}"))?
         };
@@ -101,12 +104,10 @@ impl Connections {
                     let listener =
                         UnixListener::from_std(listener).expect("the runtime is running");
                     tokio::spawn(accept_local(listener, shared));
-                    if let Some(endpoint) = &endpoint {
-                        tokio::spawn(accept_remote(endpoint.clone(), strangers));
-                    }
+                    let finish = remote.map(Remote::accept);
                     let _ = ending.await;
-                    if let Some(endpoint) = &endpoint {
-                        let _ = timeout(FAREWELL, endpoint.wait_idle()).await;
+                    if let Some(finish) = finish {
+                        let _ = timeout(FAREWELL, finish).await;
                     }
                 });
             })
@@ -148,19 +149,87 @@ async fn accept_local(listener: UnixListener, shared: Shared) {
     }
 }
 
-async fn accept_remote(endpoint: Endpoint, shared: Shared) {
-    let strangers = Arc::new(Semaphore::new(STRANGERS));
+/// The port that is open to the network.
+struct Remote {
+    quic: Endpoint,
+    tcp: TcpListener,
+    tls: TlsAcceptor,
+    shared: Shared,
+}
+
+impl Remote {
+    fn listen(
+        port: Port,
+        certificate: &Certificate,
+        shared: Shared,
+    ) -> Result<Self, Box<dyn Error>> {
+        port.tcp.set_nonblocking(true)?;
+        Ok(Self {
+            quic: network::quic(port.udp, certificate)?,
+            tcp: TcpListener::from_std(port.tcp)?,
+            tls: network::https(certificate)?,
+            shared,
+        })
+    }
+
+    /// Lets people in from now on. The result waits until all connections have ended.
+    fn accept(self) -> impl Future<Output = ()> {
+        let Self {
+            quic,
+            tcp,
+            tls,
+            shared,
+        } = self;
+        let strangers = Arc::new(Semaphore::new(STRANGERS));
+        let over_tcp = TaskTracker::new();
+        tokio::spawn(accept_quic(
+            quic.clone(),
+            shared.clone(),
+            Arc::clone(&strangers),
+        ));
+        tokio::spawn(accept_https(tcp, tls, shared, strangers, over_tcp.clone()));
+        async move {
+            over_tcp.close();
+            tokio::join!(quic.wait_idle(), over_tcp.wait());
+        }
+    }
+}
+
+async fn accept_quic(endpoint: Endpoint, shared: Shared, strangers: Arc<Semaphore>) {
     while let Some(incoming) = endpoint.accept().await {
         match Arc::clone(&strangers).try_acquire_owned() {
             Ok(place) => {
-                tokio::spawn(serve_remote(incoming, shared.clone(), place));
+                tokio::spawn(serve_quic(incoming, shared.clone(), place));
             }
             Err(_) => incoming.refuse(),
         }
     }
 }
 
-async fn serve_remote(incoming: Incoming, shared: Shared, place: OwnedSemaphorePermit) {
+async fn accept_https(
+    listener: TcpListener,
+    tls: TlsAcceptor,
+    shared: Shared,
+    strangers: Arc<Semaphore>,
+    running: TaskTracker,
+) {
+    loop {
+        match listener.accept().await {
+            Ok((stream, _)) => {
+                // Closes the connection if there is no place.
+                if let Ok(place) = Arc::clone(&strangers).try_acquire_owned() {
+                    running.spawn(serve_https(stream, tls.clone(), shared.clone(), place));
+                }
+            }
+            Err(reason) => {
+                eprintln!("Can't accept a connection: {reason}");
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        }
+    }
+}
+
+async fn serve_quic(incoming: Incoming, shared: Shared, place: OwnedSemaphorePermit) {
     let connect = async {
         let connection = incoming.await.ok()?;
         let (to, from) = connection.accept_bi().await.ok()?;
@@ -169,19 +238,53 @@ async fn serve_remote(incoming: Incoming, shared: Shared, place: OwnedSemaphoreP
     let Ok(Some((connection, mut from, mut to))) = timeout(PATIENCE, connect).await else {
         return;
     };
-    let admitted = greet(&mut from, &mut to, &shared).await;
-    drop(place);
-    if let Some(admitted) = admitted {
-        talk(&mut from, &mut to, &shared).await;
-        if let (Some(keys), Some(token)) = (&shared.keys, admitted.token) {
-            keys.renew(&token);
-        }
-    }
+    serve_remote(&mut from, &mut to, &shared, place).await;
     // Closing it at once would lose what is still on the way.
     if to.finish().is_ok() {
         let _ = timeout(FAREWELL, to.stopped()).await;
     }
     connection.close(0_u32.into(), &[]);
+}
+
+async fn serve_https(
+    stream: TcpStream,
+    tls: TlsAcceptor,
+    shared: Shared,
+    place: OwnedSemaphorePermit,
+) {
+    let connect = async {
+        // Otherwise the end of a message can wait for the client to confirm its start.
+        stream.set_nodelay(true).ok()?;
+        let stream = tls.accept(stream).await.ok()?;
+        WebSocket::accept(stream).await.ok()
+    };
+    let Ok(Some(socket)) = timeout(PATIENCE, connect).await else {
+        return;
+    };
+    let (stream, passing) = socket.open();
+    let serving = async {
+        let (mut from, mut to) = tokio::io::split(stream);
+        serve_remote(&mut from, &mut to, &shared, place).await;
+    };
+    tokio::join!(serving, passing);
+}
+
+/// Serves someone who has to prove that they may connect. Until then they take one of the
+/// places for strangers.
+async fn serve_remote(
+    from: &mut (impl AsyncRead + Unpin),
+    to: &mut (impl AsyncWrite + Unpin),
+    shared: &Shared,
+    place: OwnedSemaphorePermit,
+) {
+    let admitted = greet(from, to, shared).await;
+    drop(place);
+    if let Some(admitted) = admitted {
+        talk(from, to, shared).await;
+        if let (Some(keys), Some(token)) = (&shared.keys, admitted.token) {
+            keys.renew(&token);
+        }
+    }
 }
 
 /// Connects to one of this person's desktops on this computer.

@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Passes UDP on like a slow or unreliable network would, to test Fae with it.
+"""Passes data on like a slow or unreliable network would, to test Fae with it.
 
-    scripts/slow-link.py wan 9000 127.0.0.1:8032
+    scripts/slow-link.py wan 9000 127.0.0.1:8032 [tcp]
 
 Then use port 9000 in the link instead of 8032. Delay is there and back together. Like a
 real router, it lets data wait for up to 100 ms when there is too much, and then loses it.
+
+With "tcp" it answers nothing over UDP, like many company networks, and passes on TCP. Lost
+data then holds up what follows until it has been sent again. A real network would also
+slow down after that, so TCP does better here than it should.
 """
 
 import asyncio
@@ -62,16 +66,52 @@ class ToClients(asyncio.DatagramProtocol):
         )
 
 
+async def pass_on(link, reader, writer):
+    delay, loss, speed = link[0] / 2000, link[1], link[2] * 1e6 / 8
+    loop = asyncio.get_running_loop()
+    free = arrival = 0
+    try:
+        while True:
+            data = await reader.read(1400)
+            now = loop.time()
+            if not data:
+                break
+            free = max(free, now) + len(data) / speed
+            again = delay * 2 if random.random() < loss else 0
+            # A bit later each time, because equal times could swap places.
+            arrival = max(arrival + 1e-6, free + delay + again)
+            if writer.is_closing():
+                break
+            loop.call_at(arrival, writer.write, data)
+            if free - now > WAITING:
+                await asyncio.sleep(free - now - WAITING)
+    except OSError:
+        pass
+    loop.call_at(max(arrival, loop.time()), writer.close)
+
+
 async def main():
-    if len(sys.argv) != 4 or sys.argv[1] not in LINKS:
+    tcp = sys.argv[4:] == ["tcp"]
+    if len(sys.argv) != 4 + tcp or sys.argv[1] not in LINKS:
         sys.exit(__doc__)
     link, port, server = LINKS[sys.argv[1]], int(sys.argv[2]), sys.argv[3]
     host, server_port = server.rsplit(":", 1)
     server = host.strip("[]"), int(server_port)
     loop = asyncio.get_running_loop()
-    await loop.create_datagram_endpoint(
-        lambda: ToClients(link, server), local_addr=("0.0.0.0", port)
-    )
+    if tcp:
+        async def serve(reader, writer):
+            away_reader, away_writer = await asyncio.open_connection(*server, limit=1400)
+            await asyncio.gather(
+                pass_on(link, reader, away_writer), pass_on(link, away_reader, writer)
+            )
+
+        silent = asyncio.DatagramProtocol
+        await loop.create_datagram_endpoint(silent, local_addr=("0.0.0.0", port))
+        await asyncio.start_server(serve, "0.0.0.0", port, limit=1400)
+    else:
+        await loop.create_datagram_endpoint(
+            lambda: ToClients(link, server), local_addr=("0.0.0.0", port)
+        )
     await asyncio.Event().wait()
 
 

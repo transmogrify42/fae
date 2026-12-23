@@ -31,7 +31,7 @@ pub enum Command {
         /// the CPU if there is none]
         #[arg(long, value_name = "DEVICE")]
         gpu: Option<PathBuf>,
-        /// The UDP port for connections with a link [default: 8000 plus the display number]
+        /// The port for connections with a link, for UDP and TCP [default: 8000 plus the display number]
         #[arg(long, conflicts_with = "local")]
         port: Option<NonZeroU16>,
         /// Open no port. Then only this computer and SSH can reach it

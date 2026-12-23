@@ -10,6 +10,7 @@ pub mod link;
 #[rustfmt::skip]
 mod messages_capnp;
 pub mod names;
+pub mod web;
 
 use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
 use capnp::{Error, Word};

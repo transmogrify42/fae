@@ -4,7 +4,7 @@ use super::compositor::{ClientState, Compositor, FRAMES_PER_SECOND};
 use super::connections::Connections;
 use super::encoding::Encoding;
 use super::gpu::Gpu;
-use super::network::{self, Certificate};
+use super::network::{self, Certificate, Port};
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
 use super::sessions::Session;
@@ -19,7 +19,6 @@ use smithay::reexports::wayland_server::{Display, DisplayHandle};
 use std::error::Error;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
-use std::net::UdpSocket;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -127,7 +126,7 @@ fn choose_display(wanted: Option<u32>) -> Result<(u32, Record, Claim)> {
     Err("Every display number up to 999 is taken".into())
 }
 
-fn open_network(port: u16, display: u32) -> Result<(UdpSocket, Certificate)> {
+fn open_network(port: u16, display: u32) -> Result<(Port, Certificate)> {
     let port = match port {
         0 => u16::try_from(8000 + display).map_err(|_| {
             format!("Display :{display} has no port of its own. Choose one with --port")
@@ -136,17 +135,17 @@ fn open_network(port: u16, display: u32) -> Result<(UdpSocket, Certificate)> {
     };
     let socket = network::open_port(port).map_err(|reason| match reason.kind() {
         ErrorKind::AddrInUse => format!(
-            "Another program uses UDP port {port}. Choose another port with --port, or use \
+            "Another program uses port {port}. Choose another port with --port, or use \
              --local for no port"
         ),
-        _ => format!("Can't use UDP port {port}: {reason}"),
+        _ => format!("Can't use port {port}: {reason}"),
     })?;
     Ok((socket, Certificate::new()?))
 }
 
-fn describe((socket, certificate): &(UdpSocket, Certificate)) -> Result<Network> {
+fn describe((socket, certificate): &(Port, Certificate)) -> Result<Network> {
     Ok(Network {
-        port: socket.local_addr()?.port(),
+        port: socket.udp.local_addr()?.port(),
         fingerprint: certificate.fingerprint(),
     })
 }
@@ -172,7 +171,7 @@ impl Running {
         display: u32,
         record: &Record,
         claims: Vec<Claim>,
-        network: Option<(UdpSocket, Certificate)>,
+        network: Option<(Port, Certificate)>,
     ) -> Result<(Self, Desktop)> {
         let events: EventLoop<Compositor> = EventLoop::try_new()?;
         // Blocking these instead would also block them in the person's programs.
