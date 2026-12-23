@@ -11,6 +11,8 @@ pub struct Identity {
     pub person: String,
     pub groups: Vec<String>,
     pub account: String,
+    /// The address of one.
+    pub picture: Option<String>,
 }
 
 /// The person, the group, or both have to be right.
@@ -73,6 +75,7 @@ pub fn find(
             person: account.into(),
             account: account.into(),
             groups,
+            picture: None,
         });
     }
     let fits = |rule: &&Rule| {
@@ -89,6 +92,7 @@ pub fn find(
         person: person.into(),
         account: rule.account.clone(),
         groups,
+        picture: None,
     })
 }
 

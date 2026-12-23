@@ -998,6 +998,15 @@ All phases are in the first release. Each ends only when its tests pass.
   Drawings line up at different window sizes and after the desktop's size changes, go away when
   cleared, and nothing of them was typed or clicked in the desktop. Pointers and drawings go out
   together 30 times a second, so nobody can fill the connections of others with them.
+- Done: in the browser, one small capsule at the top has the faces of who is there. It changes its
+  shape for an answer to someone, the list of people, and drawing. Owners have their own picture:
+  the OpenID Connect claim `picture`, or `~/.face` or the one from AccountsService. The desktop
+  gets it as the owner, never as root, only over HTTPS, and makes it a square of 128 pixels
+  without anything else that the file has. Guests have initials, because only the owner says who
+  they are.
+- Fixed: the others weren't told when someone joined who may only watch.
+- Tested: the pictures from `~/.face` in Chrome, and getting one over HTTPS. Not tested: one from a
+  real provider from start to end, and the blur of the capsule on a GPU.
 - Following someone's view has no use yet, because everyone always sees the whole desktop. It
   comes when views can differ, such as with several monitors.
 - Build: device checks; blocking screen capture on the client.

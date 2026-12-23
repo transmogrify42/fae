@@ -9,20 +9,29 @@
   <canvas></canvas>
   <figure aria-hidden="true"></figure>
   <textarea placeholder=" " aria-label="Desktop" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
-  <details hidden>
-    <summary></summary>
-    <ul></ul>
-    <footer>
-      <button type="button" id="draw">Draw on the screen</button>
-      <button type="button" class="clear" hidden>Clear drawings</button>
-    </footer>
-  </details>
-  <aside role="alert" hidden></aside>
-  <nav aria-label="Drawing" hidden>
-    <strong>Everyone sees what you draw</strong>
-    <button type="button" class="clear" hidden>Clear drawings</button>
-    <button type="button" id="stop">Stop drawing</button>
-  </nav>
+  <div id="over">
+    <div id="island" role="region" aria-label="People in this desktop" hidden>
+      <button type="button" id="faces" aria-expanded="false" aria-controls="list"></button>
+      <div id="question" role="alert"></div>
+      <div id="list">
+        <header>
+          <h2></h2>
+          <span>Control</span>
+        </header>
+        <ul></ul>
+        <footer>
+          <button type="button" id="draw">Draw on the screen</button>
+          <button type="button" class="clear" hidden>Clear</button>
+        </footer>
+      </div>
+      <div id="pen">
+        <p><strong>Drawing</strong> for everyone</p>
+        <button type="button" class="clear" hidden>Clear</button>
+        <button type="button" id="done" class="main">Done</button>
+      </div>
+    </div>
+    <aside role="alert" hidden></aside>
+  </div>
   <main>
     <svg viewBox="0 0 600 900" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
       <defs>

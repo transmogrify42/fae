@@ -187,6 +187,7 @@ pub struct Person<'a> {
     pub access: Access,
     pub is_you: bool,
     pub asks_for_control: bool,
+    pub picture: Cow<'a, [u8]>,
 }
 
 /// In pixels from the top left of the desktop.
@@ -298,6 +299,7 @@ impl Person<'_> {
             access: self.access,
             is_you: self.is_you,
             asks_for_control: self.asks_for_control,
+            picture: self.picture.into_owned().into(),
         }
     }
 }
@@ -677,6 +679,7 @@ impl Received {
                         access: person.get_access().into(),
                         is_you: person.get_is_you(),
                         asks_for_control: person.get_asks_for_control(),
+                        picture: person.get_picture()?.into(),
                     })
                 });
                 ToClient::People(people.collect::<Result<_, Error>>()?)
@@ -892,7 +895,10 @@ impl ToClient<'_> {
             Self::Cursor(cursor) => cursor.pixels.len(),
             Self::PasswordAnswer(answer) => answer.len(),
             // Each has numbers and a pointer too.
-            Self::People(people) => people.iter().map(|person| person.name.len() + 48).sum(),
+            Self::People(people) => people
+                .iter()
+                .map(|person| person.name.len() + person.picture.len() + 64)
+                .sum(),
             Self::Shown(shown) => shown.bytes(),
             Self::Question { text, .. } => text.len(),
             Self::SignedIn { token, desktops } => {
@@ -963,6 +969,7 @@ impl ToClient<'_> {
                     to.set_access(person.access.into());
                     to.set_is_you(person.is_you);
                     to.set_asks_for_control(person.asks_for_control);
+                    to.set_picture(&person.picture);
                 }
             }
             Self::PasswordAnswer(answer) => message.set_password_answer(answer),
@@ -1170,6 +1177,7 @@ mod tests {
                     access: Access::Owner,
                     is_you: true,
                     asks_for_control: true,
+                    picture: [5; 5001].as_slice().into(),
                 };
                 100
             ]),

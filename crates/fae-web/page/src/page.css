@@ -18,8 +18,6 @@
   --line: light-dark(#8a9a90, #5f7a6a);
   --accent: light-dark(#a81e63, #f58fbd);
   --on-accent: light-dark(#fff, #2c0719);
-  /* Behind the foxglove, and of everything that hangs over a desktop. */
-  --dusk: light-dark(#174a33, #0b2a1d);
   /* White text is easy to read on each of them. */
   --person-0: #c2185b;
   --person-1: #1565c0;
@@ -90,15 +88,16 @@ figure polyline:nth-child(odd) {
 figure span {
   position: absolute;
   max-width: 12rem;
-  padding: 0 0.5rem;
+  padding: 0.1875rem 0.5625rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.9375rem;
-  font-weight: 700;
+  font: 600 0.75rem/1.25 system-ui, sans-serif;
   color: #fff;
-  border: 1px solid #fff;
   border-radius: 0 0.75rem 0.75rem;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.9),
+    0 0.125rem 0.5rem rgb(0 0 0 / 0.25);
   transition: left 40ms linear, top 40ms linear;
 }
 
@@ -111,216 +110,352 @@ textarea:placeholder-shown {
   opacity: 0;
 }
 
-/* Who else is connected. It hangs from the top of the window. */
-details {
+/* What hangs over a desktop. */
+#over {
   position: absolute;
-  top: 0;
-  left: 50%;
-  translate: -50%;
+  inset: 0.5rem 0.5rem auto;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+  font: 0.875rem/1.25rem system-ui, sans-serif;
+  color: var(--text);
+  pointer-events: none;
+
+  --text: light-dark(#1d1d1f, #f5f5f7);
+  --dim: light-dark(#5f5f66, #b6b6bf);
+  --fill: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.13));
+  --glass: light-dark(rgb(250 250 252 / 0.93), rgb(30 30 34 / 0.92));
+}
+
+/* It has to stand out on any desktop, so its edge is light inside and dark outside. */
+#island,
+#over aside {
   box-sizing: border-box;
-  width: max-content;
-  max-width: calc(100% - 1rem);
-  color: var(--ink);
-  background: var(--paper);
-  border-radius: 0 0 0.75rem 0.75rem;
-  box-shadow: 0 0.25rem 1.5rem rgb(0 0 0 / 0.4);
+  max-width: 100%;
+  background: var(--glass);
+  backdrop-filter: blur(1rem) saturate(1.6);
+  border-radius: 1.375rem;
+  box-shadow:
+    inset 0 0 0 1px light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.12)),
+    0 0 0 0.5px rgb(0 0 0 / 0.28),
+    0 0.125rem 0.375rem rgb(0 0 0 / 0.1),
+    0 0.75rem 2.5rem rgb(0 0 0 / 0.22);
 }
 
-details[open] {
-  width: 27rem;
+#island {
+  overflow: hidden;
+  pointer-events: auto;
 }
 
-summary {
+/* Only one of them at a time. */
+#island > * {
+  display: none;
+  box-sizing: border-box;
+}
+
+#island[data-shape="faces"] > #faces,
+#island[data-shape="question"] > #question,
+#island[data-shape="pen"] > #pen {
   display: flex;
-  gap: 0.625rem;
   align-items: center;
-  justify-content: center;
-  height: 2.25rem;
-  padding: 0 1rem;
-  overflow: hidden;
-  font-weight: 700;
-  white-space: nowrap;
-  color: #fff;
-  background: var(--dusk);
-  border-radius: 0 0 0.75rem 0.75rem;
-  cursor: pointer;
+  width: max-content;
+  max-width: 100%;
+  animation: arrive 300ms ease-out;
 }
 
-details[open] summary {
-  border-radius: 0;
+#island[data-shape="list"] > #list {
+  display: block;
+  width: 22rem;
+  max-width: 100%;
+  animation: arrive 300ms ease-out;
 }
 
-/* Someone waits for an answer. */
-summary.asks {
-  color: var(--on-accent);
-  background: var(--accent);
-}
-
-summary > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.bells {
-  display: flex;
-  align-self: start;
-}
-
-/* One for each person, in the color of their pointer. */
-.bell {
-  --petal: var(--color);
-  --shade: color-mix(in srgb, var(--color) 65%, #000);
-  --mouth: color-mix(in srgb, var(--color) 30%, #fff);
-  --leaf: #4d9364;
-  flex: none;
-  width: 1.25rem;
-  height: 2rem;
-}
-
-.asks .bell {
-  transform-origin: 50% 0;
-  animation: ring 1.6s ease-out;
-}
-
-@keyframes ring {
-  15% { rotate: 16deg; }
-  35% { rotate: -12deg; }
-  55% { rotate: 8deg; }
-  75% { rotate: -4deg; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .asks .bell {
-    animation: none;
+@keyframes arrive {
+  from {
+    opacity: 0;
+    filter: blur(0.25rem);
   }
 }
 
-details ul {
+@media (prefers-reduced-motion: reduce) {
+  #island > *,
+  #over aside {
+    animation: none !important;
+  }
+}
+
+/* Someone: their picture, or their initials. */
+#island i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--size);
+  height: var(--size);
+  overflow: hidden;
+  font-size: calc(var(--size) * 0.38);
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: #fff;
+  background: var(--color, var(--dim));
+  border-radius: 50%;
+}
+
+#island img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#faces {
+  --size: 1.75rem;
+  padding: 0.25rem;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 1.125rem;
+  cursor: pointer;
+}
+
+/* Each lies on the one before, and is cut out of it. */
+#faces i + i {
+  margin-left: -0.375rem;
+  box-shadow: 0 0 0 0.125rem light-dark(#f4f4f6, #2b2b30);
+}
+
+#faces i:nth-child(n + 2) {
+  position: relative;
+}
+
+#island p {
+  flex: 1;
+  min-width: 0;
   margin: 0;
-  padding: 0.5rem 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+#island strong {
+  font-weight: 600;
+}
+
+#question,
+#pen {
+  --size: 2rem;
+  gap: 0.375rem;
+  padding: 0.375rem;
+}
+
+#question p {
+  margin-inline: 0.25rem 0.75rem;
+}
+
+#pen p {
+  margin-inline: 0.625rem 0.75rem;
+}
+
+/* Buttons are as round as what they are in. */
+#island > :not(#faces) button {
+  flex: none;
+  height: 2rem;
+  padding: 0 0.875rem;
+  font: inherit;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--fill);
+  border: 0;
+  border-radius: 1rem;
+  cursor: pointer;
+  transition:
+    background 150ms,
+    transform 150ms;
+}
+
+#island > :not(#faces) button:hover {
+  background: light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.2));
+}
+
+#island button:active {
+  transform: scale(0.97);
+}
+
+#island > :not(#faces) button.main {
+  font-weight: 600;
+  color: light-dark(#fff, #1d1d1f);
+  background: var(--text);
+}
+
+#island > :not(#faces) button.main:hover {
+  background: light-dark(#3a3a3e, #fff);
+}
+
+#island :focus-visible {
+  outline: 2px solid light-dark(#0062d6, #6cb2ff);
+  outline-offset: 1px;
+}
+
+#island > #faces:focus-visible {
+  outline-offset: -3px;
+}
+
+#list {
+  --size: 2.25rem;
+}
+
+#list header {
+  display: flex;
+  justify-content: space-between;
+  padding: 1rem 1.125rem 0.5rem;
+  color: var(--dim);
+}
+
+#list h2 {
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* It is about the switches, which only the owner has. */
+#list:not(:has(.switch)) header span {
+  display: none;
+}
+
+#list ul {
   max-height: 60vh;
+  margin: 0;
+  padding: 0 1.125rem;
   overflow-y: auto;
   list-style: none;
 }
 
-details li {
+#list li {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 0.75rem;
+  gap: 0.75rem;
   align-items: center;
-  padding-block: 0.5rem;
+  min-height: 3.25rem;
 }
 
-details li p {
-  flex: 1 1 8rem;
-  margin: 0;
-  line-height: 1.2;
-}
-
-details li strong {
+#list li strong,
+#list li small {
   display: block;
-  overflow-wrap: anywhere;
 }
 
-details li small {
-  font-size: 1rem;
-  color: var(--quiet);
+#list li strong span {
+  font-weight: 400;
+  color: var(--dim);
 }
 
-/* What someone can do about a person. */
-details li menu {
+#list li menu {
   display: flex;
-  gap: 0.25rem;
+  gap: 0.375rem;
   margin: 0;
   padding: 0;
 }
 
-details footer {
-  display: flex;
-  gap: 0.5rem;
-  padding: 0.75rem 1.25rem 1.25rem;
+#list li small {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  color: var(--dim);
 }
 
-details footer button {
+#island > #list .switch.switch {
+  position: relative;
+  width: 2.75rem;
+  height: 1.625rem;
+  padding: 0;
+  background: light-dark(rgb(0 0 0 / 0.16), rgb(255 255 255 / 0.22));
+}
+
+#island > #list .switch[aria-checked="true"] {
+  background: light-dark(#1f8f4e, #35b86a);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 0.125rem;
+  left: 0.125rem;
+  width: 1.375rem;
+  height: 1.375rem;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 0.0625rem 0.25rem rgb(0 0 0 / 0.25);
+}
+
+.switch[aria-checked="true"]::after {
+  left: 1.25rem;
+}
+
+/* A thin cross. It asks before it does anything. */
+#island > #list .remove.remove {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  background: none;
+
+  &::before {
+    content: "";
+    display: block;
+    width: 0.6875rem;
+    height: 0.6875rem;
+    margin: auto;
+    background:
+      linear-gradient(var(--dim) 0 0) center / 100% 1.5px no-repeat,
+      linear-gradient(var(--dim) 0 0) center / 1.5px 100% no-repeat;
+    rotate: 45deg;
+  }
+
+  &:hover {
+    background: var(--fill);
+  }
+}
+
+/* Only where someone looks. Without a mouse, that isn't known. */
+@media (hover: hover) {
+  #list li:not(:hover, :focus-within) .remove {
+    opacity: 0;
+  }
+}
+
+#list footer {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1.125rem 1.125rem;
+}
+
+#island > #list footer button {
+  height: 2.25rem;
+  border-radius: 1.125rem;
+}
+
+#island > #list #draw {
   flex: 1;
 }
 
-details button,
-nav button {
-  min-height: 2.25rem;
-  padding: 0.25rem 0.75rem;
-  font: inherit;
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 0.25rem;
-  cursor: pointer;
-}
-
-details button:hover {
-  border-color: var(--accent);
-}
-
-details button.main {
-  font-weight: 700;
-  color: var(--on-accent);
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-details button.plain {
-  color: var(--quiet);
-  border-color: transparent;
-}
-
-details button.plain:hover {
-  color: var(--accent);
-}
-
-/* Over the desktop for a moment, or while someone draws. */
-aside,
-nav {
-  position: absolute;
-  bottom: 1.5rem;
-  left: 50%;
-  translate: -50%;
-  box-sizing: border-box;
+/* What someone should know, for a moment. */
+#over aside {
   width: max-content;
-  max-width: calc(100% - 2rem);
-  padding: 0.625rem 1.25rem;
-  color: #fff;
-  background: var(--dusk);
-  border-radius: 0.75rem;
-  box-shadow: 0 0.25rem 1.5rem rgb(0 0 0 / 0.4);
+  max-width: min(100%, 30rem);
+  padding: 0.5rem 1rem;
+  font-weight: 500;
+  animation: arrive 300ms ease-out;
 }
 
-aside {
-  pointer-events: none;
-}
+@media (max-width: 30rem) {
+  #island[data-shape="question"] > #question {
+    flex-wrap: wrap;
+    padding: 0.625rem;
 
-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  padding-right: 0.625rem;
-}
+    p {
+      flex-basis: calc(100% - 4rem);
+    }
 
-nav strong {
-  margin-right: 0.75rem;
-}
-
-nav button {
-  border-color: rgb(255 255 255 / 0.5);
-}
-
-nav button:hover {
-  border-color: #fff;
-}
-
-/* Above that, so that both can be read. */
-aside:has(~ nav:not([hidden])) {
-  bottom: 6rem;
+    button {
+      flex: 1;
+    }
+  }
 }
 
 /* What is there while there is no desktop to see. */
@@ -343,7 +478,7 @@ main svg {
   --stem: light-dark(#3a7750, #24523a);
   width: 100%;
   height: 100%;
-  background: var(--dusk);
+  background: light-dark(#174a33, #0b2a1d);
 }
 
 .petal {
@@ -493,13 +628,6 @@ form small {
   color: var(--quiet);
 }
 
-summary:focus-visible,
-nav :focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: -4px;
-}
-
-details :is(ul, footer) :focus-visible,
 section :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

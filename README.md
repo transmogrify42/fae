@@ -95,8 +95,11 @@ fae people work                     # who is connected, and what they may do
 fae people work --control Zoë       # or --watch, or --remove
 ```
 
-Everyone sees where the others point. The list at the top of the browser's page is also there to ask
-for control, to give it, and to draw over the desktop for the others.
+Everyone sees where the others point. The faces at the top of the browser's page show who is there.
+Click them to ask for control, to give it, or to draw over the desktop for the others.
+
+Your picture there is the one from your sign-in provider, or else the one that your account has on
+the login screen, such as `~/.face`. Guests have their initials.
 
 Text that you copy in the desktop can be pasted on your own computer, and the other way around,
 up to 1 MiB. Your text only goes to the desktop once something there pastes it. In a browser,

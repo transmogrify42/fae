@@ -27,6 +27,8 @@ export type Person = {
   access: "watching" | "control" | "owner";
   isYou: boolean;
   asksForControl: boolean;
+  /** A JPEG. Empty if there is none. */
+  picture: Uint8Array;
 };
 
 /** In pixels of the desktop. */

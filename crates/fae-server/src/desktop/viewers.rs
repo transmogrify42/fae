@@ -62,6 +62,8 @@ struct List {
     /// The number of whoever typed or clicked last. Zero for nobody.
     typist: u64,
     drawings: Drawings,
+    /// Of the owner. Empty if there is none.
+    portrait: Vec<u8>,
 }
 
 struct Viewer {
@@ -203,6 +205,7 @@ impl Viewers {
             cursor: None,
             typist: 0,
             drawings: Drawings::default(),
+            portrait: Vec::new(),
         }));
         Self {
             list,
@@ -263,8 +266,9 @@ impl Viewers {
             viewer.tell(&shown);
         }
         drop(list);
-        // This also tells everyone.
-        self.apply_policies();
+        if !self.apply_policies() {
+            self.list().announce();
+        }
         self.wake();
         let viewers = self.clone();
         (Joined { id, viewers }, to_send)

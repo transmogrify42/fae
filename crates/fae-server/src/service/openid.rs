@@ -1,6 +1,7 @@
 //! Signing in with an organization's OpenID Connect provider, on its own page.
 
 use super::accounts::{self, Identity, Rule};
+use crate::web;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use openidconnect::core::{
@@ -12,19 +13,15 @@ use openidconnect::{
     AuthorizationCode, ClientId, ClientSecret, CsrfToken, HttpRequest, HttpResponse, IssuerUrl,
     Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse,
 };
-use rustls_native_certs::load_native_certs;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::OnceLock;
 use ureq::Agent;
-use ureq::tls::{Certificate, RootCerts, TlsConfig};
 
 const FILE: &str = "/etc/fae/openid.toml";
 
-/// How long the provider may take for one answer, and how large that may be.
-const PATIENCE: Duration = Duration::from_secs(10);
+/// How large an answer from the provider may be.
 const LARGEST: u64 = 1 << 20;
 
 /// What the administrator has decided.
@@ -205,7 +202,11 @@ impl Settings {
             Value::String(group) => vec![group.clone()],
             _ => Vec::new(),
         };
-        accounts::find(&self.accounts, self.domain.as_deref(), person, groups)
+        let identity = accounts::find(&self.accounts, self.domain.as_deref(), person, groups)?;
+        Ok(Identity {
+            picture: claims["picture"].as_str().map(Into::into),
+            ..identity
+        })
     }
 }
 
@@ -261,28 +262,9 @@ fn explain(error: &dyn std::error::Error) -> String {
 /// Sends a request to the provider.
 fn ask(request: HttpRequest) -> Result<HttpResponse, ureq::Error> {
     static AGENT: OnceLock<Agent> = OnceLock::new();
-    let agent = AGENT.get_or_init(|| {
-        // Those of the computer, which can have the organization's own.
-        let trusted = load_native_certs().certs;
-        let trusted: Vec<_> = trusted
-            .iter()
-            .map(|certificate| Certificate::from_der(certificate).to_owned())
-            .collect();
-        let tls = TlsConfig::builder()
-            .root_certs(RootCerts::Specific(Arc::new(trusted)))
-            .unversioned_rustls_crypto_provider(Arc::new(
-                rustls::crypto::aws_lc_rs::default_provider(),
-            ));
-        let config = Agent::config_builder()
-            .tls_config(tls.build())
-            .timeout_global(Some(PATIENCE))
-            // The library looks at these itself.
-            .http_status_as_error(false)
-            // Nobody but the provider should decide where this connects to.
-            .max_redirects(0)
-            .max_redirects_will_error(false);
-        config.build().into()
-    });
+    // Nobody but the provider should decide where this connects to. The library looks at the
+    // status itself.
+    let agent = AGENT.get_or_init(|| web::agent(0));
     let (about, mut body) = agent.run(request)?.into_parts();
     let body = body.with_config().limit(LARGEST).read_to_vec()?;
     Ok(HttpResponse::from_parts(about, body))
@@ -327,6 +309,9 @@ mod tests {
             |is_verified: Value| json!({"email": "zoe@example.com", "email_verified": is_verified});
         assert_eq!(account(&mail, claims(json!(true))), same("zoe"));
         assert_eq!(account(&mail, claims(json!(false))), None);
+        let with_picture = json!({"preferred_username": "zoe", "picture": "https://a.example/z"});
+        let found = named.identify(&with_picture).unwrap();
+        assert_eq!(found.picture.as_deref(), Some("https://a.example/z"));
         assert_eq!(account(&mail, claims(json!("false"))), None);
     }
 

@@ -24,6 +24,7 @@ pub(crate) mod network;
 mod nvidia;
 mod nvidia_apps;
 pub(crate) mod policies;
+mod portrait;
 mod programs;
 mod rate;
 mod records;

@@ -161,6 +161,7 @@ struct Person {
   access @2 :Access;
   isYou @3 :Bool;
   asksForControl @4 :Bool;
+  picture @5 :Data;            # Of the person, as a small square JPEG. Empty if there is none.
 }
 
 struct Change {

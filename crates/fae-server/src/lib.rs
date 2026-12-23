@@ -18,3 +18,5 @@ pub mod desktop;
 pub mod probe;
 #[cfg(target_os = "linux")]
 pub mod service;
+#[cfg(target_os = "linux")]
+mod web;

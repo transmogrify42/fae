@@ -20,6 +20,7 @@ fae-nvenc.workspace = true
 fae-vaapi.workspace = true
 fae-web.workspace = true
 fae-x264.workspace = true
+image.workspace = true
 libloading.workspace = true
 miette = { version = "7", default-features = false }
 openidconnect = { version = "4.1", default-features = false }

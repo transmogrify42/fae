@@ -3,22 +3,18 @@
 import type { Place } from "./between.ts";
 
 export class Pen {
-  /** Shows that someone has it, and how to put it down. */
-  #bar = document.querySelector("nav")!;
   #onDraw: (starts: boolean, points: Place[]) => void;
-  onTake = (): void => {};
   onClear = (): void => {};
+  /** Someone has taken it, or put it down. */
+  onChange = (): void => {};
   /** What the others don't have yet. None while the button isn't down. */
   #points: Place[] | undefined;
   #starts = false;
 
   constructor(onDraw: (starts: boolean, points: Place[]) => void) {
     this.#onDraw = onDraw;
-    document.querySelector("#draw")!.addEventListener("click", () => {
-      this.#take(true);
-      this.onTake();
-    });
-    document.querySelector("#stop")!.addEventListener("click", () => this.putDown());
+    document.querySelector("#draw")!.addEventListener("click", () => this.#take(true));
+    document.querySelector("#done")!.addEventListener("click", () => this.putDown());
     document
       .querySelectorAll(".clear")
       .forEach((button) => button.addEventListener("click", () => this.onClear()));
@@ -28,18 +24,16 @@ export class Pen {
     return document.body.classList.contains("drawing");
   }
 
-  has(target: EventTarget | null): boolean {
-    return target instanceof Node && this.#bar.contains(target);
-  }
-
   putDown(): void {
-    this.#take(false);
+    if (this.isUp) {
+      this.#take(false);
+    }
   }
 
   #take(isUp: boolean): void {
     this.stop();
     document.body.classList.toggle("drawing", isUp);
-    this.#bar.hidden = !isUp;
+    this.onChange();
   }
 
   start(place: Place): void {

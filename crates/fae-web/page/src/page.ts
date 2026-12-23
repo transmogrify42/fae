@@ -4,6 +4,7 @@ import type { Person, Place, Press, Proof, SignIn, ToPage, ToWorker } from "./be
 import { Account } from "./account.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
 import { Form, type Other } from "./form.ts";
+import * as island from "./island.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
 import { Layout } from "./layout.ts";
 import { Overlay } from "./overlay.ts";
@@ -63,21 +64,60 @@ function tell(message: ToWorker, transfer: Transferable[] = []): void {
 
 /** Whether there is a desktop, and this event isn't for the list of people over it. */
 function isActive(event?: Event): boolean {
-  return cover.hidden === true && !(event && (people.has(event.target) || pen.has(event.target)));
+  return cover.hidden === true && !(event && (island.has(event.target)));
 }
 
 const clipboard = new Clipboard();
 const account = new Account(form, (text) => (status.textContent = text), tell);
 const overlay = new Overlay();
-const people = new People(tell, () => isActive() && writing.focus());
+/** What someone can do about the others is there while there are any. */
+const hanging = document.querySelector<HTMLElement>("#island")!;
+const faces = island.find<HTMLButtonElement>("#faces");
+let isListOpen = false;
+
+/** Gives it the shape that fits now. */
+function shape(change = (): void => {}): void {
+  island.reshape(() => {
+    change();
+    hanging.hidden = !people.hasOthers;
+    isListOpen &&= people.hasOthers && !pen.isUp;
+    faces.ariaExpanded = String(isListOpen);
+    if (isListOpen) {
+      island.setShape("list");
+    } else if (people.hasQuestion) {
+      island.setShape("question");
+    } else {
+      island.setShape(pen.isUp ? "pen" : "faces");
+    }
+  });
+}
+
+function openList(isOpen: boolean): void {
+  if (isOpen !== isListOpen) {
+    shape(() => (isListOpen = isOpen));
+    if (!isOpen && isActive()) {
+      writing.focus();
+    }
+  }
+}
+
+faces.addEventListener("click", () => openList(!isListOpen));
+hanging.addEventListener("keydown", ({ key }) => {
+  if (key === "Escape") {
+    openList(false);
+    pen.putDown();
+  }
+});
+
+const people = new People(island.find, tell);
 const pen = new Pen((starts, points) => {
   tell({ does: "draw", starts, points });
   overlay.draw({ person: people.you, starts, points });
 });
-pen.onTake = () => people.close();
+pen.onChange = () => shape();
 pen.onClear = () => {
   tell({ does: "clear drawings" });
-  overlay.clear(people.isOwner ? 0n : people.you);
+  shape(() => overlay.clear(people.isOwner ? 0n : people.you));
 };
 
 function decode(text: string): Uint8Array | undefined {
@@ -229,8 +269,11 @@ function hear({ data }: MessageEvent<ToPage>): void {
 }
 
 function showPeople(all: Person[]): void {
-  const news = people.show(all);
-  overlay.setPeople(all);
+  let news: string | undefined;
+  shape(() => {
+    news = people.show(all);
+    overlay.setPeople(all);
+  });
   if (!people.hasOthers) {
     pen.putDown();
   }
@@ -561,7 +604,7 @@ for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
     }
     event.preventDefault();
     void clipboard.write();
-    people.close();
+    openList(false);
     if (pen.isUp) {
       if (event.button === 0) {
         down ? pen.start(find(event)) : pen.stop();

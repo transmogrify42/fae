@@ -22,6 +22,7 @@ calloop = "0.14"
 clap = { version = "4.6", features = ["derive", "env"] }
 libloading = "0.9"
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 png = "0.18"
 x11rb = "0.13"
 rustix = { version = "1", features = ["fs", "process", "rand", "stdio", "system"] }

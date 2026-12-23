@@ -10,6 +10,9 @@ use std::sync::OnceLock;
 pub struct Account {
     pub name: String,
     pub groups: Vec<String>,
+    /// The address of one, from the provider that they signed in with.
+    #[serde(default)]
+    pub picture: Option<String>,
 }
 
 static ACCOUNT: OnceLock<Account> = OnceLock::new();
@@ -17,9 +20,15 @@ static ACCOUNT: OnceLock<Account> = OnceLock::new();
 /// Who runs this program: its account, unless [`runs_for`] knows better.
 pub fn account() -> &'static Account {
     ACCOUNT.get_or_init(|| Account {
-        name: id(&["-un"]).pop().unwrap_or_else(|| "owner".into()),
+        name: own_name(),
         groups: id(&["-Gnz"]),
+        picture: None,
     })
+}
+
+/// The name of the account itself, whoever uses it.
+pub fn own_name() -> String {
+    id(&["-un"]).pop().unwrap_or_else(|| "owner".into())
 }
 
 /// Says who runs this program, if several people share its account. This has to come before
@@ -57,6 +66,7 @@ impl Person {
                 name: name.into(),
                 // Groups from Windows networks can have spaces in their names.
                 groups: id(&["-Gnz", "--", name]),
+                picture: None,
             },
             uid: uid.parse().ok()?,
             gid: gid.parse().ok()?,

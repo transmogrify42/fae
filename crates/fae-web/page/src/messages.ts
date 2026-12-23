@@ -1677,7 +1677,7 @@ export class Person extends $.Struct {
   static readonly _capnp = {
     displayName: "Person",
     id: "a67a7b91f4d77184",
-    size: new $.ObjectSize(16, 1),
+    size: new $.ObjectSize(16, 2),
   };
   /**
 * A connection's own. It is never used again for another.
@@ -1716,6 +1716,28 @@ export class Person extends $.Struct {
   }
   set asksForControl(value: boolean) {
     $.utils.setBit(81, value, this);
+  }
+  _adoptPicture(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownPicture(): $.Orphan<$.Data> {
+    return $.utils.disown(this.picture);
+  }
+  /**
+* Of the person, as a small square JPEG. Empty if there is none.
+*
+*/
+  get picture(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasPicture(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initPicture(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set picture(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
   }
   toString(): string { return "Person_" + super.toString(); }
 }

@@ -7,6 +7,7 @@ use crate::desktop::strangers::Origin;
 use fae_protocol::link::Secret;
 use fae_protocol::{Access, LARGEST_TEXT, Person, ToClient};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -92,6 +93,11 @@ impl List {
             access: viewer.member.access(),
             is_you: you == Some(viewer.id),
             asks_for_control: viewer.member.asks,
+            // Of guests, there is only the name that the owner gave them.
+            picture: match viewer.member.who.access {
+                Access::Owner => self.portrait.as_slice().into(),
+                _ => Cow::default(),
+            },
         });
         people.collect()
     }
@@ -111,6 +117,12 @@ impl List {
 }
 
 impl Viewers {
+    pub fn set_portrait(&self, picture: Vec<u8>) {
+        let mut list = self.list();
+        list.portrait = picture;
+        list.announce();
+    }
+
     /// Everyone who is connected, as a message.
     pub fn people(&self) -> Vec<u8> {
         ToClient::People(self.list().people(None)).to_bytes()
@@ -154,8 +166,9 @@ impl Viewers {
         }
     }
 
-    /// Asks the policies again what each may do, after something has changed.
-    pub fn apply_policies(&self) {
+    /// Asks the policies again what each may do, after something has changed. Returns whether that
+    /// changed what anyone sees, and then everyone knows.
+    pub fn apply_policies(&self) -> bool {
         let mut list = self.list();
         let mut has_changed = false;
         let mut sent_away = Vec::new();
@@ -185,6 +198,7 @@ impl Viewers {
         if has_changed {
             list.announce();
         }
+        has_changed
     }
 
     pub fn is_owner(&self, id: u64) -> bool {
@@ -443,6 +457,19 @@ mod tests {
         assert!(viewers.has_owner());
         drop(owner);
         assert!(!viewers.has_owner());
+    }
+
+    #[test]
+    fn nobody_watches_without_the_others_knowing() {
+        let viewers = nobody_with(Policies::standard());
+        let (owner, mut to_owner) = viewers.join(Grant::owner(), None, None);
+        while to_owner.try_recv().is_ok() {}
+        let guest = Grant::guest("Ana", Access::Watching).unwrap();
+        let (_ana, _to_ana) = viewers.join(guest, None, None);
+        assert_eq!(*to_owner.try_recv().unwrap(), *{
+            let list = viewers.list();
+            ToClient::People(list.people(Some(owner.id))).to_bytes()
+        });
     }
 
     #[test]

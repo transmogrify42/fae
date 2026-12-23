@@ -5,7 +5,7 @@ import { chosen, runs } from "../src/blocks.ts";
 import { Joiner } from "../src/connection.ts";
 import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
-import { summary } from "../src/people.ts";
+import { initials, summary } from "../src/people.ts";
 import { convert } from "../src/plain.ts";
 import { type Planes, codec } from "../src/video.ts";
 
@@ -146,4 +146,9 @@ test("the list of people says who else is there", () => {
   assert.equal(summary(people.slice(0, 2)), "With Zoë");
   assert.equal(summary(people.slice(0, 3)), "With Zoë and Ana");
   assert.equal(summary(people), "With 3 others");
+});
+
+test("people without a picture have initials", () => {
+  const names = ["Zoë Müller", "ana maria de souza", "jdf", "bo.lee@example.com", "李 小龍", ""];
+  assert.deepEqual(names.map(initials), ["ZM", "AS", "J", "BC", "李小", ""]);
 });

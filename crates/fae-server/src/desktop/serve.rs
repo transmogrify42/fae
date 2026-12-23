@@ -10,6 +10,7 @@ use super::encoding::Encoding;
 use super::gpu::Gpu;
 use super::network::{self, Port};
 use super::policies::Policies;
+use super::portrait;
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
 use super::sessions::Session;
@@ -222,6 +223,7 @@ impl Running {
         let name = options.name.as_ref().map(ToString::to_string);
         let policies = Policies::load(display, name.as_deref())?;
         let viewers = Viewers::new(options.size, wake, policies, audit);
+        portrait::find(viewers.clone());
         let encoding = Encoding::start(
             options.size,
             FRAMES_PER_SECOND as u16,

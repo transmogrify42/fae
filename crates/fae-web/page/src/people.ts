@@ -1,19 +1,22 @@
-// The list of who else is connected. It only shows while someone is, so that nobody is watched
-// without knowing.
+// Who else is connected. Their faces show while someone is, so that nobody is watched without
+// knowing.
 
 import type { Input, Person } from "./between.ts";
-import { SVG, colorOf } from "./overlay.ts";
+import { colorOf } from "./overlay.ts";
 
 type Change = Extract<Input, { does: "allow" | "remove" | "ask for control" }>;
 
-/** What the closed list says. */
+/** What a screen reader says for the faces. */
 export function summary(people: Person[]): string {
-  const asks = whoAsks(people)[0];
-  if (asks) {
-    return `${asks.name} asks for control`;
-  }
   const names = people.filter((person) => !person.isYou).map((person) => person.name);
   return names.length > 2 ? `With ${names.length} others` : `With ${names.join(" and ")}`;
+}
+
+/** The first letters of the first name and the last. */
+export function initials(name: string): string {
+  const words = name.split(/[\s.\-_@]+/).filter((word) => word !== "");
+  const picked = words.length > 1 ? [words[0]!, words.at(-1)!] : words;
+  return picked.map((word) => [...word][0]!.toLocaleUpperCase()).join("");
 }
 
 /** Only the owner can answer them. */
@@ -22,47 +25,33 @@ export function whoAsks(people: Person[]): Person[] {
   return isOwner ? people.filter(({ asksForControl }) => asksForControl) : [];
 }
 
-/** How many bells fit in the closed list. */
-const MOST_BELLS = 5;
+/** How many faces fit before the rest is a number. */
+const MOST_FACES = 4;
 
-/** Someone's sign, in the color of their pointer. */
-function bell(person: Person): SVGSVGElement {
-  const bell = document.createElementNS(SVG, "svg");
-  bell.classList.add("bell");
-  bell.setAttribute("viewBox", "-50 -14 100 160");
-  bell.setAttribute("aria-hidden", "true");
-  bell.style.setProperty("--color", colorOf(person.number));
-  const use = document.createElementNS(SVG, "use");
-  use.setAttribute("href", "#bell");
-  bell.append(use);
-  return bell;
-}
-
-const MAY = { watching: "Can watch", control: "Has control", owner: "Owner" };
+const MAY = { watching: "Watching", control: "Has control", owner: "Owner" };
 
 export class People {
-  #list = document.querySelector("details")!;
-  #title = document.querySelector("summary")!;
-  #items = document.querySelector("details ul")!;
+  #faces: HTMLElement;
+  #question: HTMLElement;
+  #rows: HTMLElement;
+  #count: HTMLElement;
   #people: Person[] = [];
-  #onChange: (change: Change) => void;
+  /** The one that the owner is about to remove. */
+  #leaving: bigint | undefined;
+  /** By what the picture is, so that each is only read once. */
+  #pictures = new Map<string, string>();
+  #tell: (change: Change) => void;
   /** Otherwise this person can only watch. The desktop makes sure of it. */
   canControl = true;
   /** Your own number. */
   you = 0n;
 
-  constructor(onChange: (change: Change) => void, onClose: () => void) {
-    this.#onChange = onChange;
-    this.#list.addEventListener("toggle", () => this.#list.open || onClose());
-    this.#list.addEventListener("keydown", ({ key }) => key === "Escape" && this.close());
-  }
-
-  has(target: EventTarget | null): boolean {
-    return target instanceof Node && this.#list.contains(target);
-  }
-
-  close(): void {
-    this.#list.open = false;
+  constructor(find: (what: string) => HTMLElement, tell: (change: Change) => void) {
+    this.#faces = find("#faces");
+    this.#question = find("#question");
+    this.#rows = find("#list ul");
+    this.#count = find("#list h2");
+    this.#tell = tell;
   }
 
   get isOwner(): boolean {
@@ -74,6 +63,10 @@ export class People {
     return this.#people.length > 1;
   }
 
+  get hasQuestion(): boolean {
+    return whoAsks(this.#people).length > 0;
+  }
+
   /** Returns what the owner has decided about this person, if anything. */
   show(people: Person[]): string | undefined {
     const news = this.#news(people);
@@ -81,34 +74,12 @@ export class People {
     const you = people.find((person) => person.isYou);
     this.you = you?.number ?? 0n;
     this.canControl = you?.access !== "watching";
-    this.#list.hidden = people.length < 2;
-    if (this.#list.hidden) {
-      this.close();
-      return news;
-    }
-    const hadFocus = this.has(document.activeElement);
-    const asking = whoAsks(people);
-    const bells = document.createElement("span");
-    bells.className = "bells";
-    const shown = asking.length > 0 ? asking : people.filter((person) => !person.isYou);
-    bells.append(...shown.slice(0, MOST_BELLS).map(bell));
-    const text = document.createElement("span");
-    text.textContent = summary(people);
-    this.#title.classList.toggle("asks", asking.length > 0);
-    this.#title.replaceChildren(bells, text);
-    this.#items.replaceChildren(
-      ...people.map((person) => this.#item(person, you?.access === "owner")),
-    );
-    // The button that had it is a new one now.
-    if (hadFocus && !this.has(document.activeElement)) {
-      this.#title.focus();
-    }
+    this.#draw();
     return news;
   }
 
   #news(people: Person[]): string | undefined {
-    const before = this.#people;
-    const [was, is] = [before, people].map((all) => all.find((person) => person.isYou));
+    const [was, is] = [this.#people, people].map((all) => all.find((person) => person.isYou));
     if (!was || !is || was.number !== is.number) {
       return undefined;
     }
@@ -120,50 +91,131 @@ export class People {
       : undefined;
   }
 
-  #item(person: Person, isOwner: boolean): HTMLElement {
-    const item = document.createElement("li");
-    const about = document.createElement("p");
-    const name = document.createElement("strong");
+  #draw(): void {
+    const others = this.#people.filter((person) => !person.isYou);
+    this.#faces.ariaLabel = summary(this.#people);
+    const shown = others.length > MOST_FACES ? others.slice(0, MOST_FACES - 1) : others;
+    this.#faces.replaceChildren(...shown.map((person) => this.#face(person)));
+    if (shown.length < others.length) {
+      const more = document.createElement("i");
+      more.textContent = `+${others.length - shown.length}`;
+      this.#faces.append(more);
+    }
+
+    const [asking] = whoAsks(this.#people);
+    this.#question.replaceChildren(...(asking ? this.#ask(asking) : []));
+
+    // The one that has the keyboard is a new one in a moment.
+    const focused = document.activeElement?.closest<HTMLElement>("#list li [data-key]");
+    this.#count.textContent = `${this.#people.length} people`;
+    this.#rows.replaceChildren(...this.#people.map((person) => this.#row(person)));
+    if (focused) {
+      const again = this.#rows.querySelector<HTMLElement>(`[data-key="${focused.dataset.key}"]`);
+      (again ?? this.#rows.querySelector("button"))?.focus();
+    }
+  }
+
+  /** Their picture, or their initials. */
+  #face({ number, name, picture }: Person): HTMLElement {
+    const face = document.createElement("i");
+    face.style.setProperty("--color", colorOf(number));
+    face.ariaHidden = "true";
+    if (picture.length === 0) {
+      face.textContent = initials(name);
+      return face;
+    }
+    const key = `${number} ${picture.length}`;
+    let address = this.#pictures.get(key);
+    if (!address) {
+      address = URL.createObjectURL(new Blob([picture as BlobPart], { type: "image/jpeg" }));
+      this.#pictures.set(key, address);
+    }
+    const image = document.createElement("img");
+    image.src = address;
+    image.alt = "";
+    face.append(image);
+    return face;
+  }
+
+  #ask(person: Person): HTMLElement[] {
+    const text = document.createElement("p");
     // Names can be long, and can't be markup.
-    name.textContent = person.isYou ? `${person.name} (you)` : person.name;
-    const access = document.createElement("small");
-    access.textContent = person.asksForControl ? "Asks for control" : MAY[person.access];
-    about.append(name, access);
-    const actions = document.createElement("menu");
-    actions.append(...this.#actions(person, isOwner));
-    item.append(bell(person), about, actions);
-    return item;
+    const name = document.createElement("strong");
+    name.textContent = person.name;
+    text.append(name, " asks for control");
+    const answer = (words: string, control: boolean): HTMLElement =>
+      button(words, () => this.#tell({ does: "allow", person: person.number, control }));
+    const yes = answer("Give control", true);
+    yes.className = "main";
+    return [this.#face(person), text, answer("Not now", false), yes];
   }
 
-  #actions(person: Person, isOwner: boolean): HTMLElement[] {
-    const { number, access, isYou, asksForControl } = person;
+  #row(person: Person): HTMLElement {
+    const { number, name, access, isYou, asksForControl } = person;
+    const row = document.createElement("li");
+    const about = document.createElement("p");
+    if (this.#leaving === number) {
+      about.textContent = `Remove ${name}?`;
+      const stay = button("Cancel", () => this.#leave(undefined));
+      const leave = button("Remove", () => {
+        this.#leaving = undefined;
+        this.#tell({ does: "remove", person: number });
+      });
+      leave.className = "main";
+      stay.dataset.key = `${number}`;
+      const answers = document.createElement("menu");
+      answers.append(stay, leave);
+      row.append(this.#face(person), about, answers);
+      return row;
+    }
+    const strong = document.createElement("strong");
+    strong.textContent = name;
+    const small = document.createElement("small");
+    small.textContent = asksForControl ? "Asks for control" : MAY[access];
     if (isYou) {
-      return access === "watching" && !asksForControl
-        ? [this.#button("Ask for control", "", { does: "ask for control" })]
-        : [];
+      const you = document.createElement("span");
+      you.textContent = " (you)";
+      strong.append(you);
     }
-    if (!isOwner) {
-      return [];
+    about.append(strong, small);
+    row.append(this.#face(person), about);
+    if (isYou) {
+      if (access === "watching" && !asksForControl) {
+        row.append(button("Ask for control", () => this.#tell({ does: "ask for control" })));
+      }
+      return row;
     }
-    const remove = this.#button("Remove", "plain", { does: "remove", person: number });
-    const allow = (text: string, look: string, control: boolean): HTMLElement =>
-      this.#button(text, look, { does: "allow", person: number, control });
-    if (access === "owner") {
-      return [remove];
+    if (!this.isOwner) {
+      return row;
     }
-    if (asksForControl) {
-      return [allow("Not now", "plain", false), allow("Give control", "main", true)];
+    const remove = button("", () => this.#leave(number));
+    remove.className = "remove";
+    remove.title = remove.ariaLabel = `Remove ${name}`;
+    remove.dataset.key = `${number}`;
+    row.append(remove);
+    if (access !== "owner") {
+      const has = access === "control";
+      const control = button("", () => this.#tell({ does: "allow", person: number, control: !has }));
+      control.className = "switch";
+      control.role = "switch";
+      control.ariaChecked = String(has);
+      control.title = control.ariaLabel = `Let ${name} control the desktop`;
+      control.dataset.key = `switch ${number}`;
+      row.append(control);
     }
-    const control = access !== "control";
-    return [remove, allow(control ? "Give control" : "Take control back", "", control)];
+    return row;
   }
 
-  #button(text: string, look: string, change: Change): HTMLElement {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = look;
-    button.textContent = text;
-    button.onclick = () => this.#onChange(change);
-    return button;
+  #leave(person: bigint | undefined): void {
+    this.#leaving = person;
+    this.#draw();
   }
+}
+
+function button(text: string, done: () => void): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = text;
+  button.onclick = done;
+  return button;
 }

@@ -214,13 +214,15 @@ async function connect(
       case ToClient.PEOPLE:
         tell({
           tells: "people",
-          people: message.people.map(({ number, name, access, isYou, asksForControl }) => ({
+          people: message.people.map(({ number, name, access, isYou, asksForControl, picture }) => ({
             number,
             name,
             access:
               access === Access.OWNER ? "owner" : access === Access.CONTROL ? "control" : "watching",
             isYou,
             asksForControl,
+            // The message itself is gone after this.
+            picture: picture.toUint8Array().slice(),
           })),
         });
         break;

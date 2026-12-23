@@ -189,6 +189,7 @@ struct SignedIn<'a> {
     who: Grant,
     /// The account's, and those that others vouch for.
     groups: Vec<String>,
+    picture: Option<String>,
     is_vouched_for: bool,
     origin: Origin,
     line: &'a Rc<RefCell<Line>>,
@@ -208,6 +209,8 @@ struct Session {
 struct Vouched {
     person: String,
     groups: Vec<String>,
+    #[serde(default)]
+    picture: Option<String>,
 }
 
 /// What someone uses to sign in.
@@ -322,6 +325,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     };
     let account = &person.account;
     let mut groups = account.groups.clone();
+    let picture = vouched.as_ref().and_then(|vouched| vouched.picture.clone());
     let is_vouched_for = vouched.is_some();
     let name = match vouched {
         Some(vouched) => {
@@ -363,6 +367,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
             access: Access::Owner,
         },
         groups,
+        picture,
         is_vouched_for,
         origin,
         line,
@@ -440,6 +445,7 @@ fn check(
             let vouched = Vouched {
                 person: identity.person,
                 groups: identity.groups,
+                picture: identity.picture,
             };
             (start(&identity.account)?, None, Some(vouched))
         }
@@ -581,6 +587,7 @@ impl SignedIn<'_> {
             owner: self.is_vouched_for.then(|| Account {
                 name: self.who.name.clone(),
                 groups: self.groups.clone(),
+                picture: self.picture.clone(),
             }),
         };
         let path = fae.display().to_string().replace('\'', r"'\''");
