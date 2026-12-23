@@ -596,15 +596,12 @@ All phases are in the first release. Each ends only when its tests pass.
 
 Open problems. Fae has to solve these, wherever the cause is. Phase 2 stays
 unfinished until they work with no flags and no settings for the user to change:
-- WebGPU is off in Chrome on NVIDIA. Chrome 159's source turns it on by default for
-  NVIDIA drivers from 535.183.01, but only when Chrome runs as a Wayland app. In an
-  X11 desktop it still needs a flag. To test: Chrome as a Wayland app inside Fae.
-- Chrome decodes video in software on NVIDIA. Its source turns decoding off for NVIDIA
-  unless started with `VaapiOnNvidiaGPUs`, and it needs a separate VA-API driver.
-  `nvidia-vaapi-driver` 0.0.18 builds on Rocky Linux 8. To test: both together.
-- Xfce's window manager crashes on NVIDIA unless started with `--vblank=off`. To test:
-  Fae supplies that as a default through `XDG_CONFIG_DIRS`. It doesn't touch the
-  user's files, and a user's own choice still wins.
+- Chrome on NVIDIA, in a Wayland desktop: WebGPU works by default. Video decoding works
+  with one flag, a video driver and a newer libva than Rocky 8 has. Fae still has to
+  supply those three without the user doing anything.
+- Chrome on NVIDIA, in an X11 desktop: flags give WebGPU or video decoding, not both.
+- Xfce's window manager stays up on NVIDIA when Fae supplies `vblank_mode=off` as a
+  default. `fae start` has to do that.
 - AMD and Intel are untested.
 
 ### Phase 3: First complete desktop

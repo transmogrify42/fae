@@ -26,3 +26,31 @@ What it needed:
 - GNOME showed only a black screen until it was started in a proper login session.
 
 Not tested: AMD, Intel, other NVIDIA GPUs, long runs, keyboard and mouse.
+
+## WebGPU, video decoding and Xfce, second round
+
+Same day, same setup. Chrome played a 1080p60 H.264 video. The decoder is the one Chrome
+reported, and the GPU's decoder was busy while it played.
+
+| Chrome in Fae | WebGL | WebGPU | Video decoding |
+| --- | --- | --- | --- |
+| Wayland app, no flags | GPU | GPU | software |
+| Wayland app, video flag | GPU | GPU | GPU |
+| Wayland app in a GNOME Wayland desktop, video flag | GPU | GPU | GPU |
+| X11 app, video settings | GPU | none | GPU |
+| X11 app, Vulkan and WebGPU flags | GPU | GPU | software |
+
+- Video flag: `--enable-features=VaapiOnNvidiaGPUs`.
+- X11 video settings: the video flag, `--use-angle=gl-egl` and
+  `--render-node-override=/dev/dri/renderD128`. Leaving out the last one lost hardware
+  decoding.
+- X11 with both: tried two ways. One crashed Chrome's GPU process and the other decoded
+  in software.
+- Video also needs `nvidia-vaapi-driver` 0.0.18, `LIBVA_DRIVER_NAME=nvidia`, and libva
+  1.17 (API version) or newer. Rocky 8 has 1.13, so libva 2.22 was built separately.
+- `check-chrome.py` always says "none" for video, even when decoding works. It needs to
+  play a video instead.
+- The GNOME Wayland desktop was `gnome-shell --nested --wayland`, which ran as an X11
+  program inside Fae.
+- Xfce's window manager stayed up with `vblank_mode=off` supplied through
+  `XDG_CONFIG_DIRS`, with nothing changed in the user's files.
