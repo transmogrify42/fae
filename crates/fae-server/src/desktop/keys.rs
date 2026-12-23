@@ -27,6 +27,8 @@ const SHORTEST_PASSWORD: usize = 8;
 pub struct Keys {
     record: Record,
     guesses: Mutex<Guesses>,
+    /// Held while a password is checked.
+    checking: Mutex<()>,
 }
 
 impl Keys {
@@ -34,6 +36,7 @@ impl Keys {
         Self {
             record,
             guesses: Mutex::default(),
+            checking: Mutex::default(),
         }
     }
 
@@ -70,16 +73,36 @@ impl Keys {
         certificate: &Fingerprint,
         origin: Origin,
     ) -> Result<(Check, Vec<u8>), String> {
-        let kept = fs::read(self.record.folder.join(PASSWORD)).ok();
-        let kept = kept.and_then(|kept| password::Record::from_bytes(&kept));
-        let kept = kept.ok_or("This desktop has no password. `fae password` there sets one")?;
+        let kept = self.password()?;
         let answer = kept
             .answer(first, certificate)
             .map_err(|_| "The client sent something damaged")?;
-        if !self.guesses.lock().expect("nothing panics").take(origin) {
-            return Err("Too many wrong passwords. Wait a minute, or use a link".into());
-        }
+        self.guess(origin)?;
         Ok(answer)
+    }
+
+    /// Checks a password that someone has told. This takes a while.
+    pub fn is_password(&self, password: &str, origin: Origin) -> Result<bool, String> {
+        let kept = self.password()?;
+        self.guess(origin)?;
+        // One at a time, so that strangers can't use up this computer's memory.
+        let _turn = self.checking.lock().expect("nothing panics");
+        Ok(kept.accepts(password))
+    }
+
+    fn password(&self) -> Result<password::Record, String> {
+        let kept = fs::read(self.record.folder.join(PASSWORD)).ok();
+        let kept = kept.and_then(|kept| password::Record::from_bytes(&kept));
+        kept.ok_or_else(|| "This desktop has no password. `fae password` there sets one".into())
+    }
+
+    /// Counts a try. It is given back if it was right.
+    fn guess(&self, origin: Origin) -> Result<(), String> {
+        if self.guesses.lock().expect("nothing panics").take(origin) {
+            Ok(())
+        } else {
+            Err("Too many wrong passwords. Wait a minute, or use a link".into())
+        }
     }
 
     /// Returns the token for someone who knew the password.

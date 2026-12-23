@@ -1,7 +1,7 @@
 // Talks to the desktop and shows its pictures, apart from the page, so that neither waits
 // for the other.
 
-import type { Input, ToPage, ToWorker } from "./between.ts";
+import type { Input, Proof, ToPage, ToWorker } from "./between.ts";
 import { Connection } from "./connection.ts";
 import { type Cursor, ToClient, type ToServer } from "./messages.ts";
 import { Painter } from "./painter.ts";
@@ -15,11 +15,13 @@ const PAUSE = 1000;
 type Start = Extract<ToWorker, { does: "start" }>;
 
 /** Why a connection ended. */
-type End =
-  | { why: "lost" }
-  /** The desktop didn't accept the secret. */
-  | { why: "refused"; reason: string }
-  | { why: "final"; reason: string };
+type End = { why: "lost" } | Final;
+
+type Final = {
+  /** The desktop refuses a proof. */
+  why: "refused" | "final";
+  reason: string;
+};
 
 let current: Connection | undefined;
 
@@ -30,8 +32,8 @@ function tell(message: ToPage): void {
 self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
   if (data.does === "start") {
     run(data).then(
-      (reason) => tell({ tells: "ended", reason }),
-      (reason: Error) => tell({ tells: "ended", reason: reason.message }),
+      ({ reason, why }) => tell({ tells: "ended", reason, isRefused: why === "refused" }),
+      (reason: Error) => tell({ tells: "ended", reason: reason.message, isRefused: false }),
     );
   } else {
     current?.send((message) => write(data, message));
@@ -73,27 +75,28 @@ function write(input: Input, message: ToServer): void {
 }
 
 /** Returns why it ended. */
-async function run({ canvas, address, secrets, comesBack }: Start): Promise<string> {
+async function run({ canvas, address, proofs, comesBack }: Start): Promise<Final> {
   const painter = new Painter(canvas);
   let wasConnected = false;
   while (true) {
-    const end = await connect(address, secrets[0]!, painter, (token) => {
-      secrets = [token];
+    const end = await connect(address, proofs[0]!, painter, (token) => {
+      proofs = [token];
       wasConnected = true;
     });
     if (end.why === "lost") {
       if (!wasConnected) {
-        return "Can't reach the desktop. It has probably ended.";
+        return { why: "final", reason: "Can't reach the desktop. It has probably ended." };
       }
       if (!comesBack) {
-        return "The connection has ended. Load this page again to connect again.";
+        const reason = "The connection has ended. Load this page again to connect again.";
+        return { why: "final", reason };
       }
       tell({ tells: "lost" });
       await new Promise((resolve) => setTimeout(resolve, PAUSE));
-    } else if (end.why === "refused" && secrets.length > 1) {
-      secrets = secrets.slice(1);
+    } else if (end.why === "refused" && proofs.length > 1) {
+      proofs = proofs.slice(1);
     } else {
-      return end.reason;
+      return end;
     }
   }
 }
@@ -101,7 +104,7 @@ async function run({ canvas, address, secrets, comesBack }: Start): Promise<stri
 /** Uses one connection until it ends. */
 async function connect(
   address: string,
-  secret: Uint8Array,
+  proof: Proof,
   painter: Painter,
   onToken: (token: Uint8Array) => void,
 ): Promise<End> {
@@ -171,7 +174,11 @@ async function connect(
     connection.send((message) => {
       const hello = message._initHello();
       hello.version = VERSION;
-      hello._initSecret(secret.length).copyBuffer(secret);
+      if (typeof proof === "string") {
+        hello.plainPassword = proof;
+      } else {
+        hello._initSecret(proof.length).copyBuffer(proof);
+      }
     }),
   );
   const end = await ended;

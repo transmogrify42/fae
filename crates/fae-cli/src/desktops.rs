@@ -159,7 +159,8 @@ fn password(desktop: Option<&Which>, remove: bool) -> Result<String, String> {
     let place = desktop::set_password(desktop, Some(&password))?;
     Ok(format!(
         "Connect with this password from another computer:\n\n  fae connect {place}\n\n\
-         {OLD_LINKS}\n"
+         Or open this in a browser there:\n\n  {}\n\n{OLD_LINKS}\n",
+        place.for_browser()
     ))
 }
 

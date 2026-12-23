@@ -818,8 +818,13 @@ All phases are in the first release. Each ends only when its tests pass.
   desktop changes its layout if that differs. Tried with German, French and Russian. Dead keys
   only work in browsers that tell what keys type before they are pressed, and there only
   without Shift.
-- Left: the certificate warning without SSH, WebTransport, passwords,
-  a client without WebGL, and trying a real GPU and the other browsers.
+- Built: without a link, the page asks for the desktop's password and sends it inside the
+  encrypted connection. The native client's way, where nobody ever gets the password, would
+  add nothing here: whoever pretended to be the desktop would send a page of their own.
+- Built: the page asks the desktop for a sign of life when it hears nothing. It notices a
+  dead connection after about 11 s, and comes back once that works again.
+- Left: the certificate warning without SSH, WebTransport, a client without WebGL, and trying a
+  real GPU and the other browsers.
 - Done when: all four browsers pass, or you accept a documented browser limit.
 
 ### Phase 6: Sharing, sign-in and policies

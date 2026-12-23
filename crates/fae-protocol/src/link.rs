@@ -32,6 +32,17 @@ impl Display for Place {
     }
 }
 
+impl Place {
+    /// The same for a browser, which can't check the certificate by itself.
+    pub fn for_browser(&self) -> String {
+        for_browser(self)
+    }
+}
+
+fn for_browser(address: &impl Display) -> String {
+    address.to_string().replacen(START, "https://", 1)
+}
+
 impl FromStr for Place {
     type Err = String;
 
@@ -75,7 +86,7 @@ impl Display for Link {
 impl Link {
     /// The same for a browser, which can't check the certificate by itself.
     pub fn for_browser(&self) -> String {
-        self.to_string().replacen(START, "https://", 1)
+        for_browser(self)
     }
 }
 

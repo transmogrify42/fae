@@ -101,6 +101,7 @@ async fn pass_on(
         secret: &[],
         password: &[],
         wants_direct: false,
+        plain_password: "",
     };
     let answer = match send(&mut desktop, &hello.to_bytes()).await {
         Ok(()) => receive(&mut desktop).await,

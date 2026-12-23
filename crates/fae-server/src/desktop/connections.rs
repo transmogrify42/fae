@@ -411,6 +411,7 @@ async fn admit(
         secret,
         password,
         wants_direct,
+        plain_password,
     })) = first.to_server()
     else {
         return Err("The client did not say hello".into());
@@ -439,6 +440,9 @@ async fn admit(
     if !password.is_empty() {
         return check_password(password, from, to, door, origin).await;
     }
+    if !plain_password.is_empty() {
+        return check_plain_password(plain_password.to_owned(), door, origin).await;
+    }
     let token = door.keys.admit(secret).ok_or(
         "This link has been used already or is too old. `fae link` on that computer makes \
          a new one",
@@ -466,6 +470,23 @@ async fn check_password(
         Ok(Some(ToServer::PasswordProof(proof))) => check.is_right(proof, &door.certificate),
         _ => false,
     });
+    admit_with_password(is_right, door, origin)
+}
+
+async fn check_plain_password(
+    password: String,
+    door: &Arc<Door>,
+    origin: Origin,
+) -> Result<Admitted, String> {
+    let keys = Arc::clone(door);
+    // Others are served meanwhile.
+    let checked =
+        tokio::task::spawn_blocking(move || keys.keys.is_password(&password, origin)).await;
+    let is_right = checked.map_err(|reason| reason.to_string())??;
+    admit_with_password(is_right, door, origin)
+}
+
+fn admit_with_password(is_right: bool, door: &Door, origin: Origin) -> Result<Admitted, String> {
     if !is_right {
         return Err("The password is wrong".into());
     }

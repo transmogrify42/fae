@@ -108,6 +108,8 @@ fae password work           # on the server
 fae connect fae://server:8032
 ```
 
+Or open `https://server:8032` in a browser.
+
 A link works in place of the password there too. That way, other people on your computer
 can't see it in the list of running programs.
 

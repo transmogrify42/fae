@@ -59,6 +59,9 @@ struct Hello {
   secret @1 :Data;             # From a link, or a token. Empty where the connection proves who it is.
   password @2 :Data;           # Someone with a password sends OPAQUE's first message instead.
   wantsDirect @3 :Bool;        # Asks for the way over the network, from a client that uses SSH.
+  plainPassword @4 :Text;
+  # The password itself, only from the page that the desktop gives to browsers. OPAQUE would
+  # protect it from someone who pretends to be the desktop, but they would send their own page.
 }
 
 struct Welcome {

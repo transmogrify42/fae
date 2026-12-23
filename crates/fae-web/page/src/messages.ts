@@ -629,7 +629,7 @@ export class Hello extends $.Struct {
   static readonly _capnp = {
     displayName: "Hello",
     id: "e75ebffd731b4689",
-    size: new $.ObjectSize(8, 2),
+    size: new $.ObjectSize(8, 3),
   };
   get version(): number {
     return $.utils.getUint16(0, this);
@@ -690,6 +690,17 @@ export class Hello extends $.Struct {
   }
   set wantsDirect(value: boolean) {
     $.utils.setBit(16, value, this);
+  }
+  /**
+* The password itself, only from the page that the desktop gives to browsers. OPAQUE would
+* protect it from someone who pretends to be the desktop, but they would send their own page.
+*
+*/
+  get plainPassword(): string {
+    return $.utils.getText(2, this);
+  }
+  set plainPassword(value: string) {
+    $.utils.setText(2, value, this);
   }
   toString(): string { return "Hello_" + super.toString(); }
 }

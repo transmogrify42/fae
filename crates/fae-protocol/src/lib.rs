@@ -46,6 +46,8 @@ pub enum ToServer<'a> {
         password: &'a [u8],
         /// Whether to tell this client how to connect without SSH.
         wants_direct: bool,
+        /// The password itself, only from a browser.
+        plain_password: &'a str,
     },
     Key {
         code: u16,
@@ -227,6 +229,7 @@ impl Received {
                     secret: hello.get_secret()?,
                     password: hello.get_password()?,
                     wants_direct: hello.get_wants_direct(),
+                    plain_password: hello.get_plain_password()?.to_str()?,
                 }
             }
             Which::Key(key) => {
@@ -374,8 +377,11 @@ impl ToServer<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
             Self::Hello {
-                secret, password, ..
-            } => secret.len() + password.len(),
+                secret,
+                password,
+                plain_password,
+                ..
+            } => secret.len() + password.len() + plain_password.len(),
             Self::PasswordProof(proof) => proof.len(),
             Self::Layout(text) | Self::Keymap(text) => text.len(),
             Self::Characters(characters) => characters.len() * size_of::<Character>() + 8,
@@ -388,12 +394,14 @@ impl ToServer<'_> {
                 secret,
                 password,
                 wants_direct,
+                plain_password,
             } => {
                 let mut hello = message.init_hello();
                 hello.set_version(version);
                 hello.set_secret(secret);
                 hello.set_password(password);
                 hello.set_wants_direct(wants_direct);
+                hello.set_plain_password(plain_password);
             }
             Self::Key { code, down } => {
                 let mut key = message.init_key();
@@ -531,6 +539,7 @@ mod tests {
                 secret: &[7; 300],
                 password: &[8; 90],
                 wants_direct: true,
+                plain_password: "a password",
             },
             ToServer::Key {
                 code: 30,

@@ -353,6 +353,7 @@ async fn say_hello<R: Route>(
                 secret,
                 password: &[],
                 wants_direct: R::WANTS_DIRECT,
+                plain_password: "",
             };
             return send(to, &hello.to_bytes()).await.map_err(lost);
         }
@@ -367,6 +368,7 @@ async fn say_hello<R: Route>(
         secret: &[],
         password: &first,
         wants_direct: false,
+        plain_password: "",
     };
     send(to, &hello.to_bytes()).await.map_err(lost)?;
     let answer = receive(from).await.map_err(lost)?;

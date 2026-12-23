@@ -1,6 +1,6 @@
 //! Lets someone in with a password, using OPAQUE (RFC 9807).
 //!
-//! The password never leaves the client, not even encrypted. The server keeps something
+//! The password never leaves the native client, not even encrypted. The server keeps something
 //! that can only check it. Both sides also mix in the certificate of their connection. So
 //! someone in between, who has another certificate, neither gets in nor learns anything
 //! that would help to guess the password.
@@ -64,6 +64,19 @@ impl Record {
             setup: Setup::deserialize(setup).ok()?,
             person: ServerRegistration::deserialize(person).ok()?,
         })
+    }
+
+    /// Checks a password that someone has told the server, which takes a lot of work.
+    pub fn accepts(self, password: &str) -> bool {
+        // Both sides are here, so there is no certificate between them.
+        let nowhere = Fingerprint::default();
+        let check = || {
+            let (login, first) = Login::start(password).ok()?;
+            let (check, answer) = self.answer(&first, &nowhere).ok()?;
+            let proof = login.finish(&answer, &nowhere)?;
+            check.is_right(&proof, &nowhere).then_some(())
+        };
+        check().is_some()
     }
 
     /// Answers a client's first message. Every answer lets the client check one guess.
@@ -140,6 +153,15 @@ mod tests {
 
     const HERE: Fingerprint = [1; 32];
     const IN_BETWEEN: Fingerprint = [2; 32];
+
+    #[test]
+    fn a_password_can_be_told() {
+        let record = Record::new("right password").unwrap().to_bytes();
+        let accepts = |password| Record::from_bytes(&record).unwrap().accepts(password);
+        assert!(accepts("right password"));
+        assert!(!accepts("wrong password"));
+        assert!(!accepts(""));
+    }
 
     fn try_out(password: &str, client_sees: &Fingerprint) -> bool {
         let record = Record::new("right password").unwrap().to_bytes();

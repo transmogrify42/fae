@@ -1,6 +1,6 @@
 // The page with the desktop. A worker does everything but this.
 
-import type { Press, ToPage, ToWorker } from "./between.ts";
+import type { Press, Proof, ToPage, ToWorker } from "./between.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
 import { Layout } from "./layout.ts";
 
@@ -28,13 +28,26 @@ interface Extras {
   };
 }
 
-const canvas = document.querySelector("canvas")!;
+let canvas = document.querySelector("canvas")!;
+/** Covers the desktop while there is something to say. */
+const cover = document.querySelector("main")!;
 const status = document.querySelector("p")!;
+const form = document.querySelector("form")!;
+const password = document.querySelector("input")!;
 
-const worker = new Worker("/worker.js", { type: "module" });
+/** Without encryption this is `fae tunnel`. */
+const isTunnel = location.protocol === "http:";
+
+/** None while there is no connection, and none coming. */
+let worker: Worker | undefined;
 
 function tell(message: ToWorker, transfer: Transferable[] = []): void {
-  worker.postMessage(message, transfer);
+  worker?.postMessage(message, transfer);
+}
+
+/** Whether the desktop gets what the person does. */
+function isActive(): boolean {
+  return cover.hidden === true;
 }
 
 function decode(text: string): Uint8Array | undefined {
@@ -51,7 +64,7 @@ function encode(bytes: Uint8Array): string {
 }
 
 /** What may let this page in. The link goes first, so that nobody else can use it later. */
-function secrets(): Uint8Array[] {
+function secrets(): Proof[] {
   const proof = decode(location.hash.slice(1));
   const link = proof && [SECRET, PROOF].includes(proof.length) ? proof.subarray(0, SECRET) : undefined;
   const token = decode(localStorage.getItem(TOKEN) ?? "");
@@ -111,7 +124,7 @@ function showCursor(image: Blob | undefined, x: number, y: number): void {
   }
 }
 
-worker.onmessage = ({ data }: MessageEvent<ToPage>) => {
+function hear({ data }: MessageEvent<ToPage>): void {
   switch (data.tells) {
     case "connected":
       localStorage.setItem(TOKEN, encode(data.token));
@@ -125,7 +138,7 @@ worker.onmessage = ({ data }: MessageEvent<ToPage>) => {
       break;
     case "size":
       desktop = data;
-      status.textContent = "";
+      cover.hidden = true;
       place();
       break;
     case "color":
@@ -140,16 +153,23 @@ worker.onmessage = ({ data }: MessageEvent<ToPage>) => {
       showTitle();
       break;
     case "ended":
-      end(data.reason);
+      end(data.reason, data.isRefused);
   }
-};
+}
 
-worker.onerror = ({ message }) => end(`Something went wrong: ${message}`);
-
-function end(reason: string): void {
-  worker.terminate();
+/** Shows why there is no desktop, and asks for a password if that can help. */
+function end(reason: string, asks = false): void {
+  worker?.terminate();
+  worker = undefined;
+  held.clear();
   document.title = "Fae";
   status.textContent = reason;
+  form.hidden = !asks || isTunnel;
+  cover.hidden = false;
+  if (!form.hidden) {
+    password.value = "";
+    password.focus();
+  }
 }
 
 // The keyboard and the mouse.
@@ -213,6 +233,9 @@ async function switchFullScreen(): Promise<void> {
 }
 
 addEventListener("keydown", (event) => {
+  if (!isActive()) {
+    return;
+  }
   event.preventDefault();
   if (isFullScreenShortcut(event)) {
     if (!event.repeat) {
@@ -231,6 +254,9 @@ addEventListener("keydown", (event) => {
 });
 
 addEventListener("keyup", (event) => {
+  if (!isActive()) {
+    return;
+  }
   event.preventDefault();
   // While Command is down, browsers on a Mac don't say when other keys go up.
   if (IS_MAC && event.key === "Meta") {
@@ -245,7 +271,7 @@ addEventListener("keyup", (event) => {
 
 function point(event: MouseEvent): void {
   const area = canvas.getBoundingClientRect();
-  if (area.width === 0) {
+  if (!isActive() || area.width === 0) {
     return;
   }
   // The desktop keeps the pointer inside.
@@ -262,6 +288,9 @@ addEventListener(moved, (event) => point(event as PointerEvent));
 
 for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
   addEventListener(name, (event) => {
+    if (!isActive()) {
+      return;
+    }
     event.preventDefault();
     const code = BUTTONS[event.button];
     if (code !== undefined) {
@@ -270,12 +299,19 @@ for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
     }
   });
 }
-addEventListener("contextmenu", (event) => event.preventDefault());
+addEventListener("contextmenu", (event) => {
+  if (isActive()) {
+    event.preventDefault();
+  }
+});
 
 const scrolled = { x: 0, y: 0 };
 addEventListener(
   "wheel",
   (event) => {
+    if (!isActive()) {
+      return;
+    }
     event.preventDefault();
     // All browsers have these, although no standard does. They count like the protocol, with
     // 120 for a step of the wheel, but the other way around.
@@ -292,22 +328,34 @@ addEventListener(
   { passive: false },
 );
 
-function start(): void {
-  const proofs = secrets();
-  if (!("VideoDecoder" in window)) {
-    end("This browser can't show the desktop. It needs WebCodecs, which recent versions have.");
-  } else if (proofs.length === 0) {
-    end("Open this page with a link. `fae link --browser` on the desktop's computer makes one.");
-  } else {
-    status.textContent = "Connecting…";
-    const surface = canvas.transferControlToOffscreen();
-    // Without encryption this is `fae tunnel`. When that has ended, someone else on this
-    // computer could take its port and pretend to be the desktop.
-    const isTunnel = location.protocol === "http:";
-    const address = `${isTunnel ? "ws" : "wss"}://${location.host}/`;
-    const comesBack = !isTunnel;
-    tell({ does: "start", canvas: surface, address, secrets: proofs, comesBack }, [surface]);
-  }
+function start(proofs: Proof[]): void {
+  status.textContent = "Connecting…";
+  form.hidden = true;
+  worker = new Worker("/worker.js", { type: "module" });
+  worker.onmessage = hear;
+  worker.onerror = ({ message }) => end(`Something went wrong: ${message}`);
+  // Each worker needs its own.
+  const fresh = document.createElement("canvas");
+  canvas.replaceWith(fresh);
+  canvas = fresh;
+  const surface = canvas.transferControlToOffscreen();
+  const address = `${isTunnel ? "ws" : "wss"}://${location.host}/`;
+  // When the tunnel has ended, someone else on this computer could take its port and pretend
+  // to be the desktop.
+  const comesBack = !isTunnel;
+  tell({ does: "start", canvas: surface, address, proofs, comesBack }, [surface]);
 }
 
-start();
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  start([password.value]);
+});
+
+const proofs = secrets();
+if (!("VideoDecoder" in window)) {
+  end("This browser can't show the desktop. It needs WebCodecs, which recent versions have.");
+} else if (proofs.length > 0) {
+  start(proofs);
+} else {
+  end(isTunnel ? "Open the link that `fae tunnel` shows." : "", true);
+}

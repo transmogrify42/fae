@@ -12,12 +12,15 @@ export type Input =
   | { does: "point" | "scroll"; x: number; y: number }
   | { does: "resize"; width: number; height: number };
 
+export type Proof = Uint8Array | string;
+
 export type ToWorker =
   | {
       does: "start";
       canvas: OffscreenCanvas;
       address: string;
-      secrets: Uint8Array[];
+      /** What may let this page in, in the order to try. A text is a password. */
+      proofs: Proof[];
       /** Whether to connect again by itself. */
       comesBack: boolean;
     }
@@ -31,4 +34,5 @@ export type ToPage =
   | { tells: "cursor"; image: Blob | undefined; x: number; y: number }
   /** It connects again by itself. */
   | { tells: "lost" }
-  | { tells: "ended"; reason: string };
+  /** Another proof can help if the desktop refused these. */
+  | { tells: "ended"; reason: string; isRefused: boolean };
