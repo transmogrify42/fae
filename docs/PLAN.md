@@ -61,15 +61,15 @@ Your own desktop, as easy as vncserver:
 - `fae start :32`, or just `32`, picks the display number. If a desktop is already open
   there, such as the main one on `:0`, Fae shares it. Otherwise it creates one. It
   prints which it did.
-- `fae start host:32` does the same on another computer, through SSH. `connect`, `list`
-  and `stop` take the same names.
+- `fae start host:32` does the same on another computer. It uses the managed service
+  there if one answers, and SSH otherwise, and prints which. `ssh://host` always uses
+  SSH. `connect`, `list` and `stop` take the same names.
 - `fae stop` ends a desktop that Fae created. For one it only shares, it ends the
   sharing and leaves the desktop running.
 - It needs no root, no service, no login setup and no administrator. The user picks
   the desktop command, size and GPU, in options or their own settings file.
 - It keeps running after they disconnect or log out, where the machine allows that.
-- From another computer, `fae connect host` goes through SSH, so anyone who can
-  already log in needs nothing else. It can also start the desktop.
+- With SSH, anyone who can already log in to the other computer needs nothing else.
 - To connect without SSH, the desktop gets its own password, or a link that works
   once. It accepts only its owner until they choose to share it.
 
