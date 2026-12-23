@@ -867,6 +867,9 @@ All phases are in the first release. Each ends only when its tests pass.
   size, content and links, on the CPU and on a GPU: frames that really reach the screen, delay
   from a key press, CPU use, data and picture quality. Both with their own default settings,
   and the results written down as they are, also where Selkies is better.
+- Test: read how Selkies is built and how it captures, encodes, paces frames and recovers
+  from loss, and compare that with Fae. Write down where it does better and what Fae should
+  learn from it. Ideas may be taken, but never code.
 - Done when: all four browsers pass, or you accept a documented browser limit.
 
 ### Phase 6: Sharing, sign-in and policies
