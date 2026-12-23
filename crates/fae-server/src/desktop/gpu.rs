@@ -101,14 +101,21 @@ impl Gpu {
         Ok(())
     }
 
-    /// Saves what was last drawn.
-    pub fn screenshot(&mut self, path: &Path) -> Result<(), Box<dyn Error>> {
+    /// Copies what was last drawn, as RGBA rows from the top.
+    pub fn read(&mut self, pixels: &mut [u8]) -> Result<(), Box<dyn Error>> {
         let area = Rectangle::from_size((self.size.w, self.size.h).into());
         let target = self.renderer.bind(&mut self.screen)?;
         let mapping = self
             .renderer
             .copy_framebuffer(&target, area, Fourcc::Abgr8888)?;
-        let mut pixels = self.renderer.map_texture(&mapping)?.to_vec();
+        pixels.copy_from_slice(self.renderer.map_texture(&mapping)?);
+        Ok(())
+    }
+
+    /// Saves what was last drawn.
+    pub fn screenshot(&mut self, path: &Path) -> Result<(), Box<dyn Error>> {
+        let mut pixels = vec![0; self.size.w as usize * self.size.h as usize * 4];
+        self.read(&mut pixels)?;
         // The desktop is opaque, whatever its apps leave in the alpha channel.
         pixels.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
 

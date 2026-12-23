@@ -5,12 +5,15 @@
 //! what it is doing in a folder of its own, which is how [`list`] and [`stop`] find it.
 
 mod compositor;
+mod connections;
 mod drm;
+mod encoding;
 mod gpu;
 mod programs;
 mod records;
 mod serve;
 mod sessions;
+mod viewers;
 
 pub use serve::serve;
 
@@ -104,8 +107,13 @@ impl FromStr for Size {
     fn from_str(text: &str) -> Result<Self, String> {
         let (width, height) = text.split_once('x').ok_or("write it as 1920x1080")?;
         match (width.parse(), height.parse()) {
-            (Ok(width @ 1..=16384), Ok(height @ 1..=16384)) => Ok(Self { width, height }),
-            _ => Err("each side must be from 1 to 16384".into()),
+            // Most video formats store color for two by two pixels at once.
+            (Ok(width @ 16..=16384), Ok(height @ 16..=16384))
+                if width % 2 == 0 && height % 2 == 0 =>
+            {
+                Ok(Self { width, height })
+            }
+            _ => Err("each side must be an even number from 16 to 16384".into()),
         }
     }
 }
@@ -122,6 +130,16 @@ pub struct Desktop {
     pub renderer: String,
     pub drawing: Drawing,
     pid: i32,
+}
+
+impl Desktop {
+    /// Its name and number, such as `work (:32)`.
+    pub fn title(&self) -> String {
+        match &self.name {
+            Some(name) => format!("{name} (:{})", self.display),
+            None => format!(":{}", self.display),
+        }
+    }
 }
 
 /// What draws a desktop and its apps.
@@ -218,7 +236,7 @@ mod tests {
             height: 1080,
         };
         assert_eq!("1920x1080".parse(), Ok(size));
-        for wrong in ["", "1920", "0x1080", "1920x", "99999x1", "-1x5"] {
+        for wrong in ["", "1920", "0x1080", "1920x", "99999x16", "-1x5", "641x480"] {
             assert!(wrong.parse::<Size>().is_err(), "{wrong}");
         }
     }

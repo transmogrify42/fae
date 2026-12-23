@@ -10,6 +10,8 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/transmogrify42/fae"
 
 [workspace.dependencies]
+fae-protocol = { path = "crates/fae-protocol" }
+fae-x264 = { path = "crates/fae-x264" }
 fae-server = { path = "crates/fae-server", version = "0.0.0" }
 calloop = "0.14"
 clap = { version = "4.6", features = ["derive"] }
@@ -28,3 +30,4 @@ smithay = { version = "0.7", default-features = false, features = [
 ] }
 tokio = "1"
 wayland-scanner = "0.31"
+yuv = "0.8"

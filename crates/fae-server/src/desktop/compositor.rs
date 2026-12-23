@@ -2,23 +2,31 @@
 
 use super::drm;
 use super::gpu::Gpu;
+use super::{encoding::Encoding, viewers::Viewers};
+use fae_protocol::{Cursor, ToClient};
 use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
 use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
-use smithay::input::pointer::CursorImageStatus;
+use smithay::backend::renderer::utils::with_renderer_surface_state;
+use smithay::input::keyboard::FilterResult;
+use smithay::input::pointer::{
+    AxisFrame, ButtonEvent, CursorImageStatus, CursorImageSurfaceData, MotionEvent,
+};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::backend::ClientData;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
+use smithay::reexports::wayland_server::protocol::wl_shm::Format;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, DisplayHandle};
 use smithay::utils::{Physical, SERIAL_COUNTER, Serial, Size, Transform};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes, TraversalAction,
-    with_surface_tree_downward,
+    with_states, with_surface_tree_downward,
 };
 use smithay::wayland::dmabuf::{
     DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier,
@@ -27,7 +35,7 @@ use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
 };
-use smithay::wayland::shm::{ShmHandler, ShmState};
+use smithay::wayland::shm::{ShmHandler, ShmState, with_buffer_contents};
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::{
     delegate_compositor, delegate_dmabuf, delegate_output, delegate_seat, delegate_shm,
@@ -39,8 +47,23 @@ use std::time::Instant;
 
 pub const FRAMES_PER_SECOND: u32 = 60;
 
+/// What a viewer does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Input {
+    Key { code: u16, down: bool },
+    Pointer { x: i32, y: i32 },
+    Button { code: u16, down: bool },
+    Scroll { x: i32, y: i32 },
+}
+
 pub struct Compositor {
     pub gpu: Gpu,
+    pub viewers: Viewers,
+    encoding: Encoding,
+    /// Whether the last frame has not reached the encoder yet.
+    unsent: bool,
+    /// Where apps draw the mouse cursor, if they do.
+    cursor: Option<WlSurface>,
     /// Frames drawn so far. A still desktop draws none.
     pub frames: u64,
     /// How many of the buffers that apps sent stayed on the GPU.
@@ -64,6 +87,8 @@ impl Compositor {
     pub fn new(
         display: &DisplayHandle,
         gpu: Gpu,
+        viewers: Viewers,
+        encoding: Encoding,
         size: Size<i32, Physical>,
     ) -> Result<Self, Box<dyn Error>> {
         let output = Output::new(
@@ -98,6 +123,10 @@ impl Compositor {
         seat.add_pointer();
         Ok(Self {
             gpu,
+            viewers,
+            encoding,
+            unsent: false,
+            cursor: None,
             frames: 0,
             gpu_buffers: 0,
             changed: true,
@@ -126,13 +155,160 @@ impl Compositor {
         if std::mem::take(&mut self.changed) {
             self.gpu.draw(&windows)?;
             self.frames += 1;
+            self.unsent = true;
         }
-        let time = self.started.elapsed().as_millis() as u32;
-        for window in &windows {
+        self.send_frame()?;
+        let time = self.time();
+        for window in windows.iter().chain(&self.cursor) {
             send_frame_callbacks(window, time);
         }
         Ok(())
     }
+}
+
+impl Compositor {
+    /// Milliseconds since the desktop started, as apps expect to see the time.
+    fn time(&self) -> u32 {
+        self.started.elapsed().as_millis() as u32
+    }
+
+    /// Sends the desktop's picture to the encoder if someone is waiting for it. Without
+    /// viewers this costs nothing.
+    fn send_frame(&mut self) -> Result<(), Box<dyn Error>> {
+        let Some(whole) = self.viewers.whole_needed() else {
+            return Ok(());
+        };
+        if self.unsent || whole {
+            let gpu = &mut self.gpu;
+            let taken = self.encoding.offer(|pixels| gpu.read(pixels))?;
+            self.unsent &= !taken;
+        }
+        Ok(())
+    }
+
+    pub fn handle(&mut self, input: Input) {
+        let (serial, time) = (SERIAL_COUNTER.next_serial(), self.time());
+        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
+        let pointer = self.seat.get_pointer().expect("the seat has a pointer");
+        match input {
+            // X11 numbers keys from 8 to 255.
+            Input::Key { code, down } if code <= 247 => {
+                let state = if down {
+                    KeyState::Pressed
+                } else {
+                    KeyState::Released
+                };
+                let code = (u32::from(code) + 8).into();
+                keyboard.input::<(), _>(self, code, state, serial, time, |_, _, _| {
+                    FilterResult::Forward
+                });
+            }
+            Input::Key { .. } => {}
+            Input::Pointer { x, y } => {
+                let window = self.shell.toplevel_surfaces().first();
+                let focus = window.map(|w| (w.wl_surface().clone(), (0.0, 0.0).into()));
+                let location = (
+                    f64::from(x.clamp(0, self.size.w - 1)),
+                    f64::from(y.clamp(0, self.size.h - 1)),
+                );
+                let event = MotionEvent {
+                    location: location.into(),
+                    serial,
+                    time,
+                };
+                pointer.motion(self, focus, &event);
+            }
+            Input::Button { code, down } => {
+                let event = ButtonEvent {
+                    serial,
+                    time,
+                    button: code.into(),
+                    state: if down {
+                        ButtonState::Pressed
+                    } else {
+                        ButtonState::Released
+                    },
+                };
+                pointer.button(self, &event);
+            }
+            Input::Scroll { x, y } => {
+                let mut frame = AxisFrame::new(time).source(AxisSource::Wheel);
+                for (axis, amount) in [(Axis::Horizontal, x), (Axis::Vertical, y)] {
+                    if amount != 0 {
+                        // One step of a wheel moves things by 15 pixels.
+                        let pixels = f64::from(amount) / 120.0 * 15.0;
+                        frame = frame.v120(axis, amount).value(axis, pixels);
+                    }
+                }
+                pointer.axis(self, frame);
+            }
+        }
+        if !matches!(input, Input::Key { .. }) {
+            pointer.frame(self);
+        }
+    }
+
+    fn send_cursor(&self, cursor: Cursor) {
+        let message = ToClient::Cursor(cursor).to_bytes();
+        self.viewers.send_cursor(message.into());
+    }
+
+    /// Reads the picture that an app has drawn for the cursor. Viewers draw it themselves,
+    /// so that it follows their mouse without delay.
+    fn read_cursor(&self, surface: &WlSurface) {
+        let hotspot = with_states(surface, |states| {
+            let attributes = states.data_map.get::<CursorImageSurfaceData>();
+            attributes.map_or((0, 0).into(), |data| {
+                data.lock()
+                    .expect("nothing panics while holding it")
+                    .hotspot
+            })
+        });
+        let image = with_renderer_surface_state(surface, |state| {
+            state.buffer().and_then(|buffer| read_image(buffer))
+        });
+        let Some((width, height, pixels)) = image.flatten() else {
+            return;
+        };
+        self.send_cursor(Cursor {
+            width,
+            height,
+            hotspot: (
+                hotspot.x.clamp(0, width.into()) as u16,
+                hotspot.y.clamp(0, height.into()) as u16,
+            ),
+            pixels: &pixels,
+        });
+    }
+}
+
+/// Copies a small picture that an app has put in shared memory, as RGBA.
+fn read_image(buffer: &WlBuffer) -> Option<(u16, u16, Vec<u8>)> {
+    with_buffer_contents(buffer, |start, length, data| {
+        let (width, height) = (data.width.try_into().ok()?, data.height.try_into().ok()?);
+        let row = usize::from(width) * 4;
+        let (offset, stride): (usize, usize) =
+            (data.offset.try_into().ok()?, data.stride.try_into().ok()?);
+        let is_small = width > 0 && height > 0 && width <= 512 && height <= 512;
+        let end = offset.checked_add(stride.checked_mul(usize::from(height))?)?;
+        if !is_small || stride < row || end > length || data.format != Format::Argb8888 {
+            return None;
+        }
+        let mut pixels = vec![0; row * usize::from(height)];
+        for (y, line) in pixels.chunks_exact_mut(row).enumerate() {
+            // SAFETY: the picture was checked to end inside the shared memory. An app may
+            // write to it at the same time, so it is copied without making a reference.
+            unsafe {
+                let from = start.add(offset + y * stride);
+                std::ptr::copy_nonoverlapping(from, line.as_mut_ptr(), row);
+            }
+        }
+        // The app's order is blue, green, red, alpha.
+        pixels.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+        Some((width, height, pixels))
+    })
+    .ok()
+    .flatten()
 }
 
 fn send_frame_callbacks(window: &WlSurface, time: u32) {
@@ -167,7 +343,11 @@ impl CompositorHandler for Compositor {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
-        self.changed = true;
+        if self.cursor.as_ref() == Some(surface) {
+            self.read_cursor(surface);
+        } else {
+            self.changed = true;
+        }
     }
 }
 
@@ -225,7 +405,25 @@ impl SeatHandler for Compositor {
     }
 
     fn focus_changed(&mut self, _: &Seat<Self>, _: Option<&WlSurface>) {}
-    fn cursor_image(&mut self, _: &Seat<Self>, _: CursorImageStatus) {}
+    fn cursor_image(&mut self, _: &Seat<Self>, image: CursorImageStatus) {
+        self.cursor = match image {
+            CursorImageStatus::Surface(surface) => {
+                self.read_cursor(&surface);
+                Some(surface)
+            }
+            CursorImageStatus::Hidden => {
+                self.send_cursor(Cursor {
+                    width: 0,
+                    height: 0,
+                    hotspot: (0, 0),
+                    pixels: &[],
+                });
+                None
+            }
+            // Xwayland always draws its own.
+            CursorImageStatus::Named(_) => None,
+        };
+    }
 }
 
 impl ShmHandler for Compositor {

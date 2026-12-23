@@ -1,14 +1,19 @@
 //! The desktop's own process.
 
 use super::compositor::{ClientState, Compositor, FRAMES_PER_SECOND};
+use super::connections::accept_local;
+use super::encoding::Encoding;
 use super::gpu::Gpu;
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
 use super::sessions::Session;
+use super::viewers::Viewers;
 use super::{Desktop, Drawing, Options};
+use calloop::channel::Event;
 use calloop::generic::Generic;
 use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, Interest, Mode, PostAction};
+use fae_protocol::ToClient;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use smithay::reexports::wayland_server::Display;
 use std::error::Error;
@@ -164,7 +169,9 @@ impl Running {
         let is_nvidia = gpu.is_nvidia;
         let apps: Display<Compositor> = Display::new()?;
         let mut clients = apps.handle();
-        let compositor = Compositor::new(&clients, gpu, size)?;
+        let viewers = Viewers::default();
+        let encoding = Encoding::start(options.size, FRAMES_PER_SECOND as u16, viewers.clone())?;
+        let compositor = Compositor::new(&clients, gpu, viewers.clone(), encoding, size)?;
 
         // Xwayland is the only client, so there is no socket that others could find.
         let (ours, theirs) = UnixStream::pair()?;
@@ -188,6 +195,16 @@ impl Running {
                 }
                 TimeoutAction::ToInstant((due + FRAME).max(Instant::now()))
             })?;
+
+        let (input, inputs) = calloop::channel::channel();
+        events
+            .handle()
+            .insert_source(inputs, |event, _, compositor| {
+                if let Event::Msg(input) = event {
+                    compositor.handle(input);
+                }
+            })
+            .map_err(|reason| reason.to_string())?;
 
         let key = Key::create(display, record)?;
         let mut xwayland = start_xwayland(display, &key.file, theirs)?;
@@ -229,6 +246,7 @@ impl Running {
             drawing: Drawing::OnCpu,
             pid: rustix::process::getpid().as_raw_nonzero().get(),
         };
+        accept_local(record, &description, viewers, input)?;
         Ok((running, description))
     }
 
@@ -250,6 +268,8 @@ impl Running {
         while !self.has_ended() {
             self.events.dispatch(FRAME, &mut self.compositor)?;
         }
+        let goodbye = ToClient::Ended("The desktop has ended").to_bytes();
+        self.compositor.viewers.end(goodbye.into());
         eprintln!(
             "Ended after {} frames, with {} buffers shared on the GPU",
             self.compositor.frames, self.compositor.gpu_buffers

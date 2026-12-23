@@ -99,20 +99,12 @@ impl Command {
             }
             Self::List => desktop::list().map(|desktops| table(&desktops)),
             Self::Stop { desktop } => desktop::stop(desktop.as_ref())
-                .map(|desktop| format!("Stopped desktop {}\n", title(&desktop))),
+                .map(|desktop| format!("Stopped desktop {}\n", desktop.title())),
             Self::Serve => {
                 desktop::serve();
                 Ok(String::new())
             }
         }
-    }
-}
-
-/// A desktop's number, and its name if it has one.
-fn title(desktop: &Desktop) -> String {
-    match &desktop.name {
-        Some(name) => format!("{name} (:{})", desktop.display),
-        None => format!(":{}", desktop.display),
     }
 }
 
@@ -123,7 +115,7 @@ fn started(desktop: &Desktop) -> String {
         renderer,
         ..
     } = desktop;
-    let (title, stop) = (title(desktop), desktop.name.as_ref());
+    let (title, stop) = (desktop.title(), desktop.name.as_ref());
     let stop = stop.map_or_else(|| display.to_string(), ToString::to_string);
     let drawing = match desktop.drawing {
         Drawing::OnGpu => format!("It draws on the GPU: {renderer}"),

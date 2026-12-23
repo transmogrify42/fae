@@ -1,0 +1,130 @@
+//! Connects to a desktop without a window, for tests. Reads commands from standard input:
+//! `wait MS`, `move X Y`, `click`, `key CODE`, `save FILE`. Prints what it measured.
+//!
+//! viewer SOCKET < commands
+
+use fae_client::session::{self, Event, Frame};
+use fae_protocol::ToServer;
+use std::io::BufRead;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+struct Seen {
+    events: Receiver<(Instant, Event)>,
+    frames: Vec<Instant>,
+    last: Option<Frame>,
+    cursors: usize,
+}
+
+impl Seen {
+    fn wait(&mut self, time: Duration) {
+        let until = Instant::now() + time;
+        while let Ok((at, event)) = self
+            .events
+            .recv_timeout(until.saturating_duration_since(Instant::now()))
+        {
+            match event {
+                Event::Connected {
+                    title,
+                    width,
+                    height,
+                } => println!("connected to {title}, {width}x{height}"),
+                Event::Frame(frame) => {
+                    self.frames.push(at);
+                    self.last = Some(frame);
+                }
+                Event::Cursor(cursor) => {
+                    self.cursors += 1;
+                    println!("cursor {}x{}", cursor.width, cursor.height);
+                }
+                Event::Ended(reason) => {
+                    println!("ended: {reason}");
+                    std::process::exit(0);
+                }
+            }
+        }
+    }
+}
+
+fn main() {
+    let path = std::env::args().nth(1).expect("the desktop's socket");
+    let (send, events) = channel();
+    let open = async move {
+        let stream = tokio::net::UnixStream::connect(path).await;
+        stream
+            .map(tokio::net::UnixStream::into_split)
+            .map_err(|reason| reason.to_string())
+    };
+    let remote = session::start(open, move |event| {
+        let _ = send.send((Instant::now(), event));
+    })
+    .unwrap();
+    let mut seen = Seen {
+        events,
+        frames: Vec::new(),
+        last: None,
+        cursors: 0,
+    };
+    for line in std::io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let number = |i: usize| words[i].parse::<i32>().unwrap();
+        match words[..] {
+            ["wait", _] => {
+                seen.frames.clear();
+                let time = Duration::from_millis(number(1) as u64);
+                seen.wait(time);
+                let rate = seen.frames.len() as f64 / time.as_secs_f64();
+                println!("{} frames, {rate:.1} per second", seen.frames.len());
+            }
+            ["move", _, _] => remote.send(ToServer::Pointer {
+                x: number(1),
+                y: number(2),
+            }),
+            ["click"] => {
+                for down in [true, false] {
+                    remote.send(ToServer::Button { code: 0x110, down });
+                }
+            }
+            ["key", _] => {
+                seen.wait(Duration::from_millis(20));
+                seen.frames.clear();
+                let start = Instant::now();
+                for down in [true, false] {
+                    let code = number(1) as u16;
+                    remote.send(ToServer::Key { code, down });
+                }
+                seen.wait(Duration::from_millis(140));
+                if let Some(first) = seen.frames.first() {
+                    let took = first.duration_since(start).as_secs_f64() * 1000.0;
+                    println!("a frame came {took:.0} ms after the key");
+                }
+            }
+            ["save", file] => save(seen.last.as_ref().expect("a frame"), file),
+            _ => panic!("what is {line}?"),
+        }
+    }
+}
+
+fn save(frame: &Frame, file: &str) {
+    let mut pixels = Vec::new();
+    for y in 0..frame.height {
+        for x in 0..frame.width {
+            let [luma, blue, red] = [(0, 0), (1, 1), (2, 1)].map(|(plane, shift): (usize, u32)| {
+                let at = (y >> shift) * frame.strides[plane] + (x >> shift);
+                f32::from(frame.planes[plane][at as usize])
+            });
+            let (l, b, r) = ((luma - 16.0) * 1.1644, blue - 128.0, red - 128.0);
+            for color in [l + 1.7927 * r, l - 0.2132 * b - 0.5329 * r, l + 2.1124 * b] {
+                pixels.push(color.round().clamp(0.0, 255.0) as u8);
+            }
+        }
+    }
+    let file = std::fs::File::create(file).unwrap();
+    let mut png = png::Encoder::new(file, frame.width, frame.height);
+    png.set_color(png::ColorType::Rgb);
+    png.write_header()
+        .unwrap()
+        .write_image_data(&pixels)
+        .unwrap();
+}

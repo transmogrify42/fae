@@ -11,13 +11,17 @@ serde.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 calloop.workspace = true
+fae-protocol.workspace = true
+fae-x264.workspace = true
 libloading.workspace = true
 png.workspace = true
 rustix.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
 smithay.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 wayland-scanner.workspace = true
+yuv.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-metal.workspace = true
