@@ -1,15 +1,17 @@
 //! Talks to the people who connect to a desktop.
 
-use super::certificates::Certificates;
+use super::certificates::{Certificates, hash};
 use super::keys::Keys;
 use super::network::{self, Port};
 use super::records::Record;
 use super::strangers::{Origin, Place, Places};
 use super::viewers::Viewers;
+use super::web_transport::{self, HTTP3};
 use super::{Desktop, compositor::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{Direct, STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, send};
+use quinn::crypto::rustls::HandshakeData;
 use quinn::{Endpoint, Incoming};
 use std::collections::HashSet;
 use std::error::Error;
@@ -202,11 +204,18 @@ impl Remote {
             certificates,
             shared,
         } = self;
-        tokio::spawn(certificates.renew());
+        tokio::spawn(certificates.clone().renew());
         let places = Places::default();
         let over_tcp = TaskTracker::new();
         tokio::spawn(accept_quic(quic.clone(), shared.clone(), places.clone()));
-        tokio::spawn(accept_https(tcp, tls, shared, places, over_tcp.clone()));
+        tokio::spawn(accept_https(
+            tcp,
+            tls,
+            certificates,
+            shared,
+            places,
+            over_tcp.clone(),
+        ));
         async move {
             over_tcp.close();
             tokio::join!(quic.wait_idle(), over_tcp.wait());
@@ -234,6 +243,7 @@ async fn accept_quic(endpoint: Endpoint, shared: Shared, places: Places) {
 async fn accept_https(
     listener: TcpListener,
     tls: TlsAcceptor,
+    certificates: Arc<Certificates>,
     shared: Shared,
     places: Places,
     running: TaskTracker,
@@ -244,7 +254,9 @@ async fn accept_https(
                 let origin = address.ip().into();
                 // Closes the connection if there is no place.
                 if let Some(place) = places.take(origin) {
-                    running.spawn(serve_https(stream, tls.clone(), shared.from(origin), place));
+                    let hash = certificates.short_lived().map(|made| hash(&made));
+                    let shared = shared.from(origin);
+                    running.spawn(serve_https(stream, tls.clone(), hash, shared, place));
                 }
             }
             Err(reason) => {
@@ -258,10 +270,15 @@ async fn accept_https(
 async fn serve_quic(incoming: Incoming, shared: Shared, place: Place) {
     let connect = async {
         let connection = incoming.await.ok()?;
+        let about = connection.handshake_data()?.downcast::<HandshakeData>();
+        if about.ok()?.protocol.as_deref() == Some(HTTP3) {
+            let (session, to, from) = web_transport::accept(&connection).await.ok()?;
+            return Some((connection, Some(session), from, to));
+        }
         let (to, from) = connection.accept_bi().await.ok()?;
-        Some((connection, from, to))
+        Some((connection, None, from, to))
     };
-    let Ok(Some((connection, mut from, mut to))) = timeout(PATIENCE, connect).await else {
+    let Ok(Some((connection, session, mut from, mut to))) = timeout(PATIENCE, connect).await else {
         return;
     };
     let _place = serve_remote(&mut from, &mut to, &shared, place).await;
@@ -269,15 +286,28 @@ async fn serve_quic(incoming: Incoming, shared: Shared, place: Place) {
     if to.finish().is_ok() {
         let _ = timeout(FAREWELL, to.stopped()).await;
     }
+    if session.is_some() {
+        // A browser can have all of it without having given it to the page yet.
+        let _ = timeout(FAREWELL, connection.closed()).await;
+    }
     connection.close(0_u32.into(), &[]);
 }
 
-async fn serve_https(stream: TcpStream, tls: TlsAcceptor, shared: Shared, place: Place) {
+async fn serve_https(
+    stream: TcpStream,
+    tls: TlsAcceptor,
+    certificate: Option<Fingerprint>,
+    shared: Shared,
+    place: Place,
+) {
     let connect = async {
         // Otherwise the end of a message can wait for the client to confirm its start.
         stream.set_nodelay(true).ok()?;
+        // What Linux usually does hardly moves anything where data often gets lost. This only
+        // works if the system has it and lets everyone use it.
+        let _ = rustix::net::sockopt::set_tcp_congestion(&stream, "bbr");
         let stream = tls.accept(stream).await.ok()?;
-        fae_web::answer(stream).await.ok()?
+        fae_web::answer(stream, certificate.as_ref()).await.ok()?
     };
     let Ok(Some(socket)) = timeout(PATIENCE, connect).await else {
         return;

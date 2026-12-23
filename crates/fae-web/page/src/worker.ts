@@ -158,6 +158,16 @@ async function connect(
   let last = Promise.resolve();
   const connection = new Connection(
     address,
+    () =>
+      connection.send((message) => {
+        const hello = message._initHello();
+        hello.version = VERSION;
+        if (typeof proof === "string") {
+          hello.plainPassword = proof;
+        } else {
+          hello._initSecret(proof.length).copyBuffer(proof);
+        }
+      }),
     (message) => {
       last = last
         .then(() => handle(message))
@@ -170,17 +180,6 @@ async function connect(
     () => void last.then(() => finish({ why: "lost" })),
   );
   current = connection;
-  void connection.opened().then(() =>
-    connection.send((message) => {
-      const hello = message._initHello();
-      hello.version = VERSION;
-      if (typeof proof === "string") {
-        hello.plainPassword = proof;
-      } else {
-        hello._initSecret(proof.length).copyBuffer(proof);
-      }
-    }),
-  );
   const end = await ended;
   connection.close();
   pictures.close();

@@ -37,6 +37,7 @@ mod shader;
 mod strangers;
 mod timing;
 mod viewers;
+mod web_transport;
 
 pub use certificates::Files;
 pub use fae_protocol::names::{Name, Which};

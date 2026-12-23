@@ -826,7 +826,15 @@ All phases are in the first release. Each ends only when its tests pass.
 - Built: `fae start --certificate` takes a certificate that browsers trust, and picks up renewed
   ones. Without one, browsers warn, and no program can change that from the server's side.
   `fae tunnel` is the way without a warning that needs no setup.
-- Left: WebTransport, a client without WebGL, and trying a
+- Built: the page uses WebTransport, and a WebSocket where that doesn't work. Browsers accept
+  the desktop's own short-lived certificate for it, because the page asks the desktop for its
+  hash. So it works with every kind of certificate, but not through `fae tunnel`.
+- Measured with scrolling text over real packets that get lost, without drawing: WebTransport
+  shows 53 frames/s at 80 ms, 1% loss and 20 Mbit/s, and about 40 at 200 ms, 3% and 5 Mbit/s. A
+  WebSocket shows 36 and 2 with what Linux usually does for TCP. So the desktop asks for BBR,
+  which gave 21 in the second case, but works only where the system lets everyone use it.
+  Opening the page takes 1.5 and 3.3 s there, and 0.2 s on the same computer.
+- Left: a client without WebGL, and trying a
   real GPU and the other browsers.
 - Done when: all four browsers pass, or you accept a documented browser limit.
 

@@ -51,7 +51,7 @@ async fn serve(
     command: Command,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     stream.set_nodelay(true)?;
-    let Some(socket) = timeout(PATIENCE, fae_web::answer(stream)).await?? else {
+    let Some(socket) = timeout(PATIENCE, fae_web::answer(stream, None)).await?? else {
         return Ok(());
     };
     let (mut browser, passing) = socket.open();

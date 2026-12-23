@@ -127,7 +127,8 @@ can't see it in the list of running programs.
 
 Both use port 8000 plus the display number, such as 8032 for `:32`. Allow it for UDP in the
 server's firewall, and for TCP too: where a network blocks UDP, Fae uses HTTPS on the same
-port, which is slower when data gets lost. `fae start --port` picks another one, and
+port, which is slower when data gets lost, above all if the server
+doesn't let everyone use BBR (`sysctl net.ipv4.tcp_allowed_congestion_control`). `fae start --port` picks another one, and
 `--local` opens none. Without a certificate of yours, links have the server's own name for itself in them. If your computer
 doesn't know that name, replace it with the server's address.
 

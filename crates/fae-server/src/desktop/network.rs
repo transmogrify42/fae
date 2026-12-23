@@ -1,6 +1,7 @@
 //! Lets people connect over the network with QUIC, or with HTTPS where UDP is blocked.
 
 use super::certificates::{Certificates, provider};
+use super::web_transport::HTTP3;
 use fae_protocol::ALPN;
 use fae_protocol::web::HTTP;
 use quinn::congestion::BbrConfig;
@@ -38,34 +39,35 @@ pub fn open_port(port: u16) -> io::Result<Port> {
 
 fn encryption(
     certificates: &Arc<Certificates>,
-    protocol: &[u8],
+    protocols: &[&[u8]],
 ) -> Result<rustls::ServerConfig, rustls::Error> {
     let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(provider()))
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_no_client_auth()
         .with_cert_resolver(certificates.clone());
-    tls.alpn_protocols = vec![protocol.to_vec()];
+    tls.alpn_protocols = protocols.iter().map(|name| name.to_vec()).collect();
     Ok(tls)
 }
 
 /// Encrypts connections over TCP.
 pub fn https(certificates: &Arc<Certificates>) -> Result<TlsAcceptor, rustls::Error> {
-    let tls = encryption(certificates, HTTP)?;
+    let tls = encryption(certificates, &[HTTP])?;
     Ok(TlsAcceptor::from(Arc::new(tls)))
 }
 
 /// Starts answering with QUIC. Must be called while a runtime is running.
 pub fn quic(port: UdpSocket, certificates: &Arc<Certificates>) -> Result<Endpoint, Box<dyn Error>> {
-    let tls = encryption(certificates, ALPN)?;
+    let tls = encryption(certificates, &[ALPN, HTTP3])?;
     let mut config = ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls)?));
     let mut transport = quinn::TransportConfig::default();
-    // Everything goes through one stream that the client opens.
+    // Everything goes through one stream that the client opens. Browsers need another one to
+    // start with, and three for HTTP/3 itself.
     transport
         // It measures how much the network carries. The usual ones slow down whenever
         // something is lost, which is most of the time on some wireless networks.
         .congestion_controller_factory(Arc::new(BbrConfig::default()))
-        .max_concurrent_bidi_streams(VarInt::from_u32(1))
-        .max_concurrent_uni_streams(VarInt::from_u32(0))
+        .max_concurrent_bidi_streams(VarInt::from_u32(2))
+        .max_concurrent_uni_streams(VarInt::from_u32(3))
         .max_idle_timeout(Some(Duration::from_secs(15).try_into()?));
     config.transport_config(Arc::new(transport));
     let endpoint = Endpoint::new(

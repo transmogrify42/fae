@@ -9,7 +9,7 @@ repository.workspace = true
 [dependencies]
 fae-protocol.workspace = true
 httparse = "1.10"
-tokio = { workspace = true, features = ["io-util"] }
+tokio = { workspace = true, features = ["io-util", "time"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }

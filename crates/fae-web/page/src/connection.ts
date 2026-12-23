@@ -1,5 +1,8 @@
-// Carries messages through a WebSocket. Its own messages have no meaning: a message of
-// ours can come in several, and several in one.
+// Carries messages to the desktop and back, through WebTransport if possible. That uses QUIC,
+// which copes better with bad networks. The WebSocket is for everyone else.
+//
+// Either way the pieces that arrive have no meaning: a message can come in several, and several
+// in one.
 
 import { Message } from "capnp-es";
 import { ToClient, ToServer } from "./messages.ts";
@@ -49,55 +52,185 @@ const LOOK = 2500;
 /** Without any sign of it for this long, the connection is lost. */
 const SILENCE = 10_000;
 
-export class Connection {
-  #socket: WebSocket;
-  #looking: number;
-  #heard = performance.now();
+/** How long to try WebTransport. Some networks don't let it through, and don't say so. */
+const PATIENCE = 3000;
 
-  /** `onEnd` is called once, whatever happens. */
-  constructor(address: string, onMessage: (message: ToClient) => void, onEnd: () => void) {
-    const joiner = new Joiner();
-    let onceEnded = () => {
-      onceEnded = () => {};
-      clearInterval(this.#looking);
+/** A way to the desktop and back. */
+type Way = {
+  send(message: ArrayBuffer): void;
+  close(): void;
+};
+
+/** What to do with what comes back. */
+type Listener = {
+  onPart(part: Uint8Array): void;
+  /** It can be called more than once. */
+  onEnd(): void;
+};
+
+/** Set when a WebSocket has worked where WebTransport hasn't, so that nobody waits again. */
+let needsSocket = !("WebTransport" in globalThis);
+
+/** After that, a failure says more about the network at that moment. */
+let transportHasWorked = false;
+
+async function open(address: string, listener: Listener): Promise<Way> {
+  // Without encryption this is `fae tunnel`, which has only TCP.
+  if (needsSocket || !address.startsWith("https:")) {
+    return openSocket(address, listener);
+  }
+  try {
+    const transport = await openTransport(address, listener);
+    transportHasWorked = true;
+    return transport;
+  } catch (reason) {
+    const socket = await openSocket(address, listener);
+    console.info("Fae uses a WebSocket, because WebTransport doesn't work now:", reason);
+    needsSocket = !transportHasWorked;
+    return socket;
+  }
+}
+
+async function openTransport(address: string, { onPart, onEnd }: Listener): Promise<Way> {
+  const signal = AbortSignal.timeout(PATIENCE);
+  const answer = await fetch(new URL("/certificate", address), { signal });
+  if (!answer.ok) {
+    throw new Error("The desktop has no certificate for it");
+  }
+  const value = await answer.arrayBuffer();
+  const transport = new WebTransport(address, {
+    serverCertificateHashes: [{ algorithm: "sha-256", value }],
+    congestionControl: "low-latency",
+  });
+  const close = (): void => {
+    try {
+      transport.close();
+    } catch {
+      // It has never been open.
+    }
+  };
+  // Reading ends too, after the last message. Browsers complain if nobody looks at this.
+  transport.closed.catch(() => {});
+  const late = new Promise<never>((_, reject) =>
+    signal.addEventListener("abort", () => reject(signal.reason)),
+  );
+  late.catch(() => {});
+  try {
+    signal.throwIfAborted();
+    await Promise.race([transport.ready, late]);
+    const stream = await Promise.race([transport.createBidirectionalStream(), late]);
+    const writer = stream.writable.getWriter();
+    void read(stream.readable, onPart).then(onEnd, onEnd);
+    // If this fails, reading does too.
+    return { send: (message) => void writer.write(message).catch(() => {}), close };
+  } catch (reason) {
+    close();
+    throw reason;
+  }
+}
+
+async function read(stream: ReadableStream<Uint8Array>, onPart: Listener["onPart"]): Promise<void> {
+  const reader = stream.getReader();
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      return;
+    }
+    onPart(value);
+  }
+}
+
+function openSocket(address: string, { onPart, onEnd }: Listener): Promise<Way> {
+  const socket = new WebSocket(address.replace("http", "ws"));
+  socket.binaryType = "arraybuffer";
+  socket.onmessage = ({ data }) => onPart(new Uint8Array(data as ArrayBuffer));
+  return new Promise((resolve, reject) => {
+    // Browsers would wait for minutes.
+    const giveUp = setTimeout(() => {
+      reject(new Error("The desktop doesn't answer"));
+      socket.close();
+    }, SILENCE);
+    socket.onopen = () => {
+      clearTimeout(giveUp);
+      resolve({
+        send: (message) => socket.readyState === WebSocket.OPEN && socket.send(message),
+        close: () => socket.close(),
+      });
+    };
+    socket.onclose = () => {
+      clearTimeout(giveUp);
+      reject(new Error("The desktop doesn't answer"));
       onEnd();
     };
-    this.#socket = new WebSocket(address);
-    this.#socket.binaryType = "arraybuffer";
-    this.#socket.onmessage = ({ data }) => {
-      this.#heard = performance.now();
-      for (const message of joiner.add(new Uint8Array(data as ArrayBuffer))) {
-        onMessage(new Message(message, false).getRoot(ToClient));
-      }
+  });
+}
+
+export class Connection {
+  /** None until it is open. */
+  #way: Way | undefined;
+  #looking: number | undefined;
+  #heard = 0;
+  #hasEnded = false;
+  #onEnd: () => void;
+
+  /** `onEnd` is called once, whatever happens. */
+  constructor(
+    address: string,
+    onOpen: () => void,
+    onMessage: (message: ToClient) => void,
+    onEnd: () => void,
+  ) {
+    this.#onEnd = onEnd;
+    const joiner = new Joiner();
+    const listener: Listener = {
+      onPart: (part) => {
+        this.#heard = performance.now();
+        for (const message of joiner.add(part)) {
+          onMessage(new Message(message, false).getRoot(ToClient));
+        }
+      },
+      // Until it is open, another way may still work.
+      onEnd: () => this.#way && this.close(),
     };
-    this.#socket.onclose = () => onceEnded();
-    // The desktop does the same with messages of WebSocket itself, which a page can't see.
-    this.#looking = setInterval(() => {
-      const silence = performance.now() - this.#heard;
-      if (silence > SILENCE) {
-        // Closing it properly would wait for the other side.
-        onceEnded();
-      } else if (silence > LOOK / 2) {
-        this.send((message) => (message.areYouThere = true));
-      }
-    }, LOOK);
+    open(address, listener).then(
+      (way) => {
+        this.#way = way;
+        if (this.#hasEnded) {
+          way.close();
+          return;
+        }
+        this.#heard = performance.now();
+        this.#looking = setInterval(() => this.#look(), LOOK);
+        onOpen();
+      },
+      () => this.close(),
+    );
   }
 
-  opened(): Promise<unknown> {
-    return new Promise((resolve) => this.#socket.addEventListener("open", resolve));
+  /** The desktop does the same in ways that a page can't see. */
+  #look(): void {
+    const silence = performance.now() - this.#heard;
+    if (silence > SILENCE) {
+      this.close();
+    } else if (silence > LOOK / 2) {
+      this.send((message) => (message.areYouThere = true));
+    }
   }
 
   /** Does nothing if there is no connection. */
   send(write: (message: ToServer) => void): void {
-    if (this.#socket.readyState !== WebSocket.OPEN) {
-      return;
-    }
     const message = new Message();
     write(message.initRoot(ToServer));
-    this.#socket.send(message.toArrayBuffer());
+    this.#way?.send(message.toArrayBuffer());
   }
 
   close(): void {
-    this.#socket.close();
+    if (this.#hasEnded) {
+      return;
+    }
+    this.#hasEnded = true;
+    clearInterval(this.#looking);
+    this.#way?.close();
+    this.#onEnd();
   }
 }

@@ -339,11 +339,10 @@ function start(proofs: Proof[]): void {
   canvas.replaceWith(fresh);
   canvas = fresh;
   const surface = canvas.transferControlToOffscreen();
-  const address = `${isTunnel ? "ws" : "wss"}://${location.host}/`;
   // When the tunnel has ended, someone else on this computer could take its port and pretend
   // to be the desktop.
   const comesBack = !isTunnel;
-  tell({ does: "start", canvas: surface, address, proofs, comesBack }, [surface]);
+  tell({ does: "start", canvas: surface, address: location.origin, proofs, comesBack }, [surface]);
 }
 
 form.addEventListener("submit", (event) => {

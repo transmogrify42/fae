@@ -3,9 +3,14 @@
 //! It makes its own certificate when it starts. Links carry its fingerprint, so the client
 //! knows that it reached the right desktop without anyone vouching for it. Browsers can't
 //! check that, and warn about it. So they get another one if the person has one.
+//!
+//! For WebTransport, browsers accept one that nobody else vouches for if the page knows its
+//! hash, and if it is valid for less than two weeks. The page asks the desktop for it.
 
+use super::web_transport::HTTP3;
 use aws_lc_rs::digest::{SHA256, digest};
 use fae_protocol::link::Fingerprint;
+use rcgen::{CertificateParams, KeyPair};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -14,10 +19,12 @@ use rustls::sign::CertifiedKey;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// How often to look for a new certificate. They are renewed days before the old one ends.
 const RENEWAL: Duration = Duration::from_secs(60 * 60);
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The name that Fae's own client asks for, whatever the computer is called.
 const OWN: &str = "fae";
@@ -55,34 +62,71 @@ pub fn provider() -> CryptoProvider {
     rustls::crypto::aws_lc_rs::default_provider()
 }
 
+pub fn hash(certificate: &CertifiedKey) -> Fingerprint {
+    let hash = digest(&SHA256, &certificate.cert[0]);
+    hash.as_ref().try_into().expect("SHA-256 has 32 bytes")
+}
+
+/// Makes a certificate that nobody vouches for.
+fn make(change: impl FnOnce(&mut CertificateParams)) -> Result<Arc<CertifiedKey>, String> {
+    let made = || {
+        let mut about = CertificateParams::new([OWN.into()])?;
+        change(&mut about);
+        let key = KeyPair::generate()?;
+        Ok((about.self_signed(&key)?, key))
+    };
+    let problem = |reason: String| format!("Can't make a certificate: {reason}");
+    let (certificate, key) = made().map_err(|reason: rcgen::Error| problem(reason.to_string()))?;
+    let key = PrivatePkcs8KeyDer::from(key.serialize_der());
+    let made = CertifiedKey::from_der(vec![certificate.into()], key.into(), &provider());
+    made.map(Arc::new)
+        .map_err(|reason| problem(reason.to_string()))
+}
+
 #[derive(Debug)]
 pub struct Certificates {
     own: Arc<CertifiedKey>,
     for_browsers: Option<(Files, Mutex<Arc<CertifiedKey>>)>,
+    /// For WebTransport, and when it was made.
+    short_lived: Mutex<Option<(SystemTime, Arc<CertifiedKey>)>>,
 }
 
 impl Certificates {
     pub fn new(for_browsers: Option<Files>) -> Result<Self, String> {
-        let problem = |reason: String| format!("Can't make a certificate: {reason}");
-        let made = rcgen::generate_simple_self_signed([OWN.into()])
-            .map_err(|reason| problem(reason.to_string()))?;
-        let key = PrivatePkcs8KeyDer::from(made.signing_key.serialize_der());
-        let own = CertifiedKey::from_der(vec![made.cert.into()], key.into(), &provider())
-            .map_err(|reason| problem(reason.to_string()))?;
         let load = |files: Files| {
             let loaded = files.load()?;
             Ok::<_, String>((files, Mutex::new(Arc::new(loaded))))
         };
         Ok(Self {
-            own: Arc::new(own),
+            own: make(|_| {})?,
+            short_lived: Mutex::default(),
             for_browsers: for_browsers.map(load).transpose()?,
         })
     }
 
     /// The hash of the desktop's own one.
     pub fn fingerprint(&self) -> Fingerprint {
-        let hash = digest(&SHA256, &self.own.cert[0]);
-        hash.as_ref().try_into().expect("SHA-256 has 32 bytes")
+        hash(&self.own)
+    }
+
+    /// The one for WebTransport, which is replaced long before it ends.
+    pub fn short_lived(&self) -> Option<Arc<CertifiedKey>> {
+        let mut kept = self.short_lived.lock().expect("nothing panics");
+        let now = SystemTime::now();
+        if let Some((made_at, certificate)) = &*kept
+            && now.duration_since(*made_at).is_ok_and(|age| age < 5 * DAY)
+        {
+            return Some(Arc::clone(certificate));
+        }
+        let made = make(|about| {
+            // Clocks differ, sometimes by whole hours.
+            about.not_before = (now - DAY).into();
+            about.not_after = (now + 12 * DAY).into();
+        });
+        // Without one, browsers use a WebSocket.
+        let made = made.map_err(|reason| log!("{reason}")).ok()?;
+        *kept = Some((now, Arc::clone(&made)));
+        Some(made)
     }
 
     /// What browsers have to call this computer. The certificate can be for several names, and
@@ -121,6 +165,12 @@ impl Certificates {
 
 impl ResolvesServerCert for Certificates {
     fn resolve(&self, hello: ClientHello) -> Option<Arc<CertifiedKey>> {
+        if hello
+            .alpn()
+            .is_some_and(|mut names| names.any(|name| name == HTTP3))
+        {
+            return self.short_lived();
+        }
         let chosen = match &self.for_browsers {
             Some((_, loaded)) if hello.server_name() != Some(OWN) => {
                 Arc::clone(&loaded.lock().expect("nothing panics"))
