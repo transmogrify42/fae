@@ -51,6 +51,8 @@ pub enum ToServer<'a> {
         wants_direct: bool,
         /// The password itself, only from a browser.
         plain_password: &'a str,
+        /// Whether it can keep other programs from capturing its window.
+        blocks_capture: bool,
     },
     Key {
         code: u16,
@@ -482,6 +484,8 @@ pub enum ToClient<'a> {
     Shown(Shown),
     /// Only for the owner.
     Fit(Fit),
+    /// Whether other programs may not capture the client's window.
+    BlockCapture(bool),
     SignedIn {
         /// For coming back without signing in.
         token: &'a [u8],
@@ -620,6 +624,7 @@ impl Received {
                     password: hello.get_password()?,
                     wants_direct: hello.get_wants_direct(),
                     plain_password: hello.get_plain_password()?.to_str()?,
+                    blocks_capture: hello.get_blocks_capture(),
                 }
             }
             Which::Key(key) => {
@@ -813,6 +818,7 @@ impl Received {
             Which::OpenedDesktop(display) => ToClient::OpenedDesktop(display),
             Which::SignInAt(address) => ToClient::SignInAt(address?.to_str()?),
             Which::Shown(shown) => ToClient::Shown(Shown::read(shown?)?),
+            Which::BlockCapture(is_on) => ToClient::BlockCapture(is_on),
             Which::Fit(fit) => {
                 let fit = fit?;
                 ToClient::Fit(Fit {
@@ -898,6 +904,7 @@ impl ToServer<'_> {
                 password,
                 wants_direct,
                 plain_password,
+                blocks_capture,
             } => {
                 let mut hello = message.init_hello();
                 hello.set_version(version);
@@ -905,6 +912,7 @@ impl ToServer<'_> {
                 hello.set_password(password);
                 hello.set_wants_direct(wants_direct);
                 hello.set_plain_password(plain_password);
+                hello.set_blocks_capture(blocks_capture);
             }
             Self::Key { code, down } => {
                 let mut key = message.init_key();
@@ -1014,7 +1022,11 @@ impl ToClient<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
             Self::Welcome { title, token, .. } => title.len() + token.len(),
-            Self::Here | Self::WantClipboard | Self::OpenedDesktop(_) | Self::Fit(_) => 0,
+            Self::Here
+            | Self::WantClipboard
+            | Self::OpenedDesktop(_)
+            | Self::Fit(_)
+            | Self::BlockCapture(_) => 0,
             Self::Refused(text)
             | Self::Ended(text)
             | Self::Clipboard(text)
@@ -1113,6 +1125,7 @@ impl ToClient<'_> {
             Self::OpenedDesktop(display) => message.set_opened_desktop(display),
             Self::SignInAt(address) => message.set_sign_in_at(address),
             Self::Shown(ref shown) => shown.write(message.init_shown()),
+            Self::BlockCapture(is_on) => message.set_block_capture(is_on),
             Self::Fit(fit) => {
                 let mut to = message.init_fit();
                 to.set_width(fit.width);
@@ -1177,6 +1190,7 @@ mod tests {
                 password: &[8; 90],
                 wants_direct: true,
                 plain_password: "a password",
+                blocks_capture: true,
             },
             ToServer::Key {
                 code: 30,
@@ -1304,6 +1318,7 @@ mod tests {
             ToClient::Blocked("not here"),
             ToClient::OpenedDesktop(32),
             ToClient::SignInAt("https://id.example.com/"),
+            ToClient::BlockCapture(true),
             ToClient::Fit(Fit {
                 width: 1280,
                 height: 720,

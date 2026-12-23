@@ -1,6 +1,7 @@
 //! Desktop client for the Fae virtual desktop system.
 
 mod browser;
+mod capture;
 mod clipboard;
 mod exact;
 pub mod identity;

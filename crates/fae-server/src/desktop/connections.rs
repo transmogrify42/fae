@@ -288,6 +288,8 @@ struct Admitted {
     token: Option<Secret>,
     /// Where, if they asked.
     direct: Option<Direct>,
+    /// Whether their client can keep others from capturing its window.
+    blocks_capture: bool,
 }
 
 /// Serves one connection until it ends.
@@ -296,10 +298,14 @@ async fn talk(
     to: &mut (impl AsyncWrite + Unpin + Send),
     shared: &Shared,
     Admitted {
-        who, origin, token, ..
+        who,
+        origin,
+        token,
+        blocks_capture,
+        ..
     }: Admitted,
 ) {
-    let (joined, mut messages) = shared.viewers.join(who, origin, token);
+    let (joined, mut messages) = shared.viewers.join(who, origin, token, blocks_capture);
     // The owner may have decided something about them since they said hello.
     if let Some(token) = token {
         match shared.keys.granted(&token) {
@@ -381,25 +387,34 @@ async fn admit(
         origin = Some(address.into());
         first = receive_whole(from).await?;
     }
-    let (version, secret, password, wants_direct, plain_password) = match first.to_server() {
-        Ok(Some(ToServer::Hello {
-            version,
-            secret,
-            password,
-            wants_direct,
-            plain_password,
-        })) => (version, secret, password, wants_direct, plain_password),
-        Ok(Some(message)) if is_local && let Some(order) = order(&message) => {
-            shared.obey(order);
-            let _ = send(to, &shared.viewers.people()).await;
-            return Ok(None);
-        }
-        Ok(Some(ToServer::AskForPeople)) if is_local => {
-            let _ = send(to, &shared.viewers.people()).await;
-            return Ok(None);
-        }
-        _ => return Err("The client did not say hello".into()),
-    };
+    let (version, secret, password, wants_direct, plain_password, blocks_capture) =
+        match first.to_server() {
+            Ok(Some(ToServer::Hello {
+                version,
+                secret,
+                password,
+                wants_direct,
+                plain_password,
+                blocks_capture,
+            })) => (
+                version,
+                secret,
+                password,
+                wants_direct,
+                plain_password,
+                blocks_capture,
+            ),
+            Ok(Some(message)) if is_local && let Some(order) = order(&message) => {
+                shared.obey(order);
+                let _ = send(to, &shared.viewers.people()).await;
+                return Ok(None);
+            }
+            Ok(Some(ToServer::AskForPeople)) if is_local => {
+                let _ = send(to, &shared.viewers.people()).await;
+                return Ok(None);
+            }
+            _ => return Err("The client did not say hello".into()),
+        };
     if version != VERSION {
         return Err(format!(
             "This desktop speaks version {VERSION} of Fae's protocol and the client \
@@ -408,7 +423,7 @@ async fn admit(
     }
     if is_local {
         let who = Grant::owner();
-        shared.viewers.may_join(&who, origin)?;
+        shared.viewers.may_join(&who, origin, blocks_capture)?;
         let door = shared.door.filter(|_| wants_direct);
         let token = door.and_then(|_| shared.keys.new_token(&who).ok());
         return Ok(Some(Admitted {
@@ -419,6 +434,7 @@ async fn admit(
                 port: door.port,
                 certificate: door.certificate,
             }),
+            blocks_capture,
         }));
     }
     let (Some(door), Some(origin)) = (shared.door, origin) else {
@@ -438,12 +454,15 @@ async fn admit(
     };
     let (token, who) =
         found.inspect_err(|reason: &String| shared.viewers.refused(origin, reason))?;
-    shared.viewers.may_join(&who, Some(origin))?;
+    shared
+        .viewers
+        .may_join(&who, Some(origin), blocks_capture)?;
     Ok(Some(Admitted {
         who,
         origin: Some(origin),
         token: Some(token),
         direct: None,
+        blocks_capture,
     }))
 }
 

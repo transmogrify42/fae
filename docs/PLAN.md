@@ -1029,10 +1029,12 @@ All phases are in the first release. Each ends only when its tests pass.
   them in their own color. The native client shows dots only until it can write names.
 - The owner's window decides how large the desktop is. If that is too large for someone else's
   window, the capsule asks the owner whether to resize it to fit everyone, down to 1024 by 640. A
-  yes lasts until the others have left. Only pages ask yet.
+  yes lasts until the owner changes their window's size or the others have left. Only pages ask yet.
 - Following someone's view has no use yet, because everyone always sees the whole desktop. It
   comes when views can differ, such as with several monitors.
-- Build: device checks; blocking screen capture on the client.
+- Policies can block capturing the screen, with `captureScreen`. It is allowed unless they say
+  something else. Still to test: the Windows client on a real computer.
+- Build: device checks.
 - Test: a modified client tries to type while view-only, claim to be the owner,
   skip the password and copy blocked data. All fail and are logged.
 - Test: four people in one desktop, one on the poor link. The others see no
@@ -1050,8 +1052,9 @@ All phases are in the first release. Each ends only when its tests pass.
 - Test: unmanaged, outdated and falsely reporting computers are refused. Checks
   rely on proof from a device manager or sign-in provider, not the client's
   word.
-- Test: screen capture shows black on Windows and macOS clients. Where it can't
-  be blocked, such as a browser, policy can refuse the connection.
+- Test: if a policy blocks screen capture, a capture on Windows doesn't show the desktop, and
+  clients that can't do that, such as browsers, are refused. macOS is one of them: since version 15
+  its way to capture ignores the setting for this. This only stops honest clients, and no camera.
 - Done when: all pass in both clients, and an independent security review is
   complete.
 
@@ -1059,9 +1062,11 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
 
 - Build: one small panel, opened from the desktop's window, for settings and quality. It has
   the few choices that matter, such as less data, a limit for the connection, full screen and
-  the keyboard, and a list of resolutions with "fit my window" and "fit everyone" in it. The
-  panel with the people stays small, so none of this goes there. Next to it is what is happening now: delay, frames per second, encoder, color mode
+  the keyboard, and a list of resolutions. Without a choice there, the desktop follows the window
+  as it does now. The panel with the people stays small, so none of this goes there. Next to it is what is happening now: delay, frames per second, encoder, color mode
   and what limits quality. It follows each system's own style.
+- Build: a small gear opens it, in the panel with the people, to the right of the person's own
+  name. That panel only shows while others are connected, so someone alone needs a way too.
 - Build: a start window, so that nobody needs a terminal. It lists recent desktops and takes
   an address. Command-line options stay.
 - Build: chat for the people in a desktop, next to the list of who is there. Someone who joins

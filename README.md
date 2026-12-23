@@ -108,7 +108,7 @@ up to 1 MiB. Your text only goes to the desktop once something there pastes it. 
 paste with Ctrl+V: a menu in the desktop doesn't know yet what you copied elsewhere. Guests
 can't use the clipboard in either direction, also with control.
 
-Policies can change who may connect, have control, draw, copy out and paste in. They are written in
+Policies can change who may connect, have control, draw, copy out, paste in and capture the screen. They are written in
 [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:

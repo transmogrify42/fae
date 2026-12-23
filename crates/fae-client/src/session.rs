@@ -1,5 +1,6 @@
 //! A connection to a desktop: decodes what arrives, and sends what the person does.
 
+use crate::capture;
 use crate::exact::{Exact, Row};
 use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::Fingerprint;
@@ -41,6 +42,8 @@ pub enum Event {
     ClipboardWanted,
     /// Something this person tried isn't allowed, and why.
     Blocked(String),
+    /// Whether other programs may not capture the window. This comes before the first picture.
+    BlockCapture(bool),
     /// The desktop can only be reached over SSH, which is slower when data gets lost.
     OnlySsh,
     /// The connection is lost, and the session is trying to come back.
@@ -345,6 +348,7 @@ impl Session {
                 Ok(Some(ToClient::Shown(shown))) => on_event(Event::Shown(shown)),
                 Ok(Some(ToClient::Clipboard(text))) => on_event(Event::Copied(text.to_owned())),
                 Ok(Some(ToClient::WantClipboard)) => on_event(Event::ClipboardWanted),
+                Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
                 Ok(Some(ToClient::Blocked(reason))) => {
                     on_event(Event::Blocked(reason.to_owned()));
                 }
@@ -389,6 +393,7 @@ async fn say_hello<R: Route>(
                 password: &[],
                 wants_direct: R::WANTS_DIRECT,
                 plain_password: "",
+                blocks_capture: capture::CAN_BLOCK,
             };
             return send(to, &hello.to_bytes()).await.map_err(lost);
         }
@@ -404,6 +409,7 @@ async fn say_hello<R: Route>(
         password: &first,
         wants_direct: false,
         plain_password: "",
+        blocks_capture: capture::CAN_BLOCK,
     };
     send(to, &hello.to_bytes()).await.map_err(lost)?;
     let answer = receive(from).await.map_err(lost)?;

@@ -99,6 +99,9 @@ struct ToClient {
     # `signIn`, over another connection.
     shown @16 :Shown;
     fit @17 :Fit;              # Only for the owner.
+    blockCapture @18 :Bool;
+    # Whether other programs may not capture the window. Comes before the first picture, and
+    # whenever it changes.
   }
 }
 
@@ -110,6 +113,8 @@ struct Hello {
   plainPassword @4 :Text;
   # The password itself, only from the page that the desktop gives to browsers. OPAQUE would
   # protect it from someone who pretends to be the desktop, but they would send their own page.
+  blocksCapture @5 :Bool;
+  # Whether this client can keep other programs from capturing its window. Only its word for it.
 }
 
 struct Welcome {

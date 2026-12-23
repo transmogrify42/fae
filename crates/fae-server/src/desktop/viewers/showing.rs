@@ -299,8 +299,8 @@ mod tests {
     async fn others_see_drawings_until_they_are_cleared() {
         let viewers = nobody_with(Policies::standard());
         let guest = |name| Grant::guest(name, Access::Watching).unwrap();
-        let (owner, mut to_owner) = viewers.join(Grant::owner(), None, None);
-        let (ana, mut to_ana) = viewers.join(guest("Ana"), None, None);
+        let (owner, mut to_owner) = viewers.join(Grant::owner(), None, None, false);
+        let (ana, mut to_ana) = viewers.join(guest("Ana"), None, None, false);
         viewers.draw(ana.id, line(true, &[1, 2]));
         viewers.draw(ana.id, line(false, &[3]));
         viewers.list().show();
@@ -310,7 +310,7 @@ mod tests {
             ..line
         };
         // Someone who comes now gets the rest with everyone else.
-        let (bo, mut to_bo) = viewers.join(guest("Bo"), None, None);
+        let (bo, mut to_bo) = viewers.join(guest("Bo"), None, None, false);
         viewers.list().show();
         for messages in [&mut to_owner, &mut to_bo] {
             let lines: Vec<_> = shown(messages).await.into_iter().map(|s| s.lines).collect();
@@ -338,8 +338,8 @@ mod tests {
     #[tokio::test]
     async fn everyone_sees_where_others_point() {
         let viewers = nobody_with(Policies::standard());
-        let (one, mut to_one) = viewers.join(Grant::owner(), None, None);
-        let (_two, mut to_two) = viewers.join(Grant::owner(), None, None);
+        let (one, mut to_one) = viewers.join(Grant::owner(), None, None, false);
+        let (_two, mut to_two) = viewers.join(Grant::owner(), None, None, false);
         for x in 0..1000 {
             viewers.point(one.id, Point { x, y: 0 });
         }
@@ -359,8 +359,8 @@ mod tests {
     #[tokio::test]
     async fn the_last_drawing_can_be_undone() {
         let viewers = nobody_with(Policies::standard());
-        let (one, mut to_one) = viewers.join(Grant::owner(), None, None);
-        let (_two, mut to_two) = viewers.join(Grant::owner(), None, None);
+        let (one, mut to_one) = viewers.join(Grant::owner(), None, None, false);
+        let (_two, mut to_two) = viewers.join(Grant::owner(), None, None, false);
         viewers.draw(one.id, line(true, &[1]));
         viewers.list().show();
         // The others never hear of the second.
@@ -385,8 +385,8 @@ mod tests {
             place: Point { x: 1, y: 2 },
             radius,
         };
-        let (one, mut to_one) = viewers.join(Grant::owner(), None, None);
-        let (two, mut to_two) = viewers.join(Grant::owner(), None, None);
+        let (one, mut to_one) = viewers.join(Grant::owner(), None, None, false);
+        let (two, mut to_two) = viewers.join(Grant::owner(), None, None, false);
         viewers.light(one.id, light(50));
         viewers.light(two.id, light(60));
         // It isn't theirs anymore.
@@ -398,7 +398,7 @@ mod tests {
         };
         assert_eq!(shown(&mut to_one).await[0].light, Some(as_two));
         assert_eq!(shown(&mut to_two).await, []);
-        let (_three, mut to_three) = viewers.join(Grant::owner(), None, None);
+        let (_three, mut to_three) = viewers.join(Grant::owner(), None, None, false);
         assert_eq!(shown(&mut to_three).await[0].light, Some(as_two));
         drop(two);
         viewers.list().show();

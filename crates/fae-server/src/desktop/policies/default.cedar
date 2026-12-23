@@ -24,3 +24,8 @@ when { context.role == "owner" };
 // Everyone who is connected can show the others something.
 @id("draw")
 permit (principal, action == Fae::Action::"draw", resource);
+
+// Nobody has to use a client that blocks it. Files without something like this only let in clients
+// that can, and browsers can't.
+@id("capture-screen")
+permit (principal, action == Fae::Action::"captureScreen", resource);

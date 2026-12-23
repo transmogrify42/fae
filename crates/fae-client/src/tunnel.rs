@@ -96,13 +96,14 @@ async fn pass_on(
     let from = ssh.stdout.take().expect("the output is piped");
     let to = ssh.stdin.take().expect("the input is piped");
     let mut desktop = tokio::io::join(from, to);
-    // SSH has shown already who this is.
+    // SSH has shown already who this is. Browsers can't block capturing.
     let hello = ToServer::Hello {
         version: fae_protocol::VERSION,
         secret: &[],
         password: &[],
         wants_direct: false,
         plain_password: "",
+        blocks_capture: false,
     };
     let answer = match send(&mut desktop, &hello.to_bytes()).await {
         Ok(()) => receive(&mut desktop).await,

@@ -94,12 +94,12 @@ mod tests {
     #[tokio::test]
     async fn the_owner_can_make_it_fit_everyone() {
         let viewers = nobody_with(Policies::standard());
-        let (owner, mut to_owner) = viewers.join(Grant::owner(), None, None);
+        let (owner, mut to_owner) = viewers.join(Grant::owner(), None, None, false);
         assert_eq!(viewers.has_window(owner.id, (1920, 1000)), (1920, 1000));
         assert_eq!(told(&mut to_owner).await, []);
 
         let guest = Grant::guest("Bo", Access::Watching).unwrap();
-        let (guest, mut to_guest) = viewers.join(guest, None, None);
+        let (guest, mut to_guest) = viewers.join(guest, None, None, false);
         viewers.has_window(guest.id, (1280, 1200));
         assert_eq!(told(&mut to_owner).await, [((1280, 1000), false)]);
         // It changes nothing until the owner says so.

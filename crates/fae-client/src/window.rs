@@ -1,6 +1,7 @@
 //! The window that shows a desktop.
 
 use crate::Options;
+use crate::capture;
 use crate::clipboard::{self, Change};
 use crate::keys;
 use crate::layout::{Known, Layout};
@@ -54,6 +55,7 @@ pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), 
         confirm_at: Instant::now(),
         scrolled: (0.0, 0.0),
         pointer: PhysicalPosition::default(),
+        blocks_capture: false,
         result: Ok(()),
     };
     let ran = events.run_app(&mut app);
@@ -105,6 +107,8 @@ struct App {
     scrolled: (f64, f64),
     /// Where the pointer is in the window.
     pointer: PhysicalPosition<f64>,
+    /// Whether other programs may not capture the window.
+    blocks_capture: bool,
     result: Result<(), String>,
 }
 
@@ -153,6 +157,7 @@ impl App {
             .map_err(|reason| format!("Can't open a window: {reason}"))?;
         // Without this, input methods stay off.
         window.set_ime_allowed(true);
+        capture::block(&window, self.blocks_capture)?;
         let window = Arc::new(window);
         let painter = Painter::new(Arc::clone(&window), events.owned_display_handle())?;
         self.shown = Some(Shown {
@@ -521,6 +526,16 @@ impl ApplicationHandler<Event> for App {
                 self.redraw();
             }
             Event::Blocked(reason) => self.tell(reason),
+            Event::BlockCapture(is_on) => {
+                self.blocks_capture = is_on;
+                let blocked = self
+                    .shown
+                    .as_ref()
+                    .map(|shown| capture::block(&shown.window, is_on));
+                if let Some(Err(reason)) = blocked {
+                    self.finish(events, Err(reason));
+                }
+            }
             Event::Ended(reason) => self.finish(events, Err(reason)),
         }
     }

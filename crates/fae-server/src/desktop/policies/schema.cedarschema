@@ -27,7 +27,11 @@ namespace Fae {
   };
 
   // Drawing is only for the other people. Apps in the desktop never see it.
-  action "join", "control", "draw" appliesTo {
+  //
+  // Without "captureScreen", their client keeps other programs from capturing its window. Clients
+  // that can't, such as browsers, can't connect then. This stops what people do by mistake, but not
+  // someone with a changed client or a camera.
+  action "join", "control", "draw", "captureScreen" appliesTo {
     principal: [Person, Guest],
     resource: Desktop,
     context: Connection,

@@ -249,15 +249,20 @@ impl Viewers {
         who: Grant,
         origin: Option<Origin>,
         token: Option<Secret>,
+        blocks_capture: bool,
     ) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (messages, to_send) = mpsc::channel(WAITING);
         let mut list = self.list();
         let id = list.next;
         list.next += 1;
+        let mut member = Member::new(who, origin, token, blocks_capture);
+        member.may_capture = self.may_capture(&member);
+        // Before anything that can be captured.
+        let block = ToClient::BlockCapture(!member.may_capture);
+        let _ = messages.try_send(block.to_bytes().into());
         if let Some(cursor) = &list.cursor {
             let _ = messages.try_send(Arc::clone(cursor));
         }
-        let member = Member::new(who, origin, token);
         self.has_joined(&member);
         list.viewers.push(Viewer {
             id,
@@ -467,10 +472,12 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    /// Without the list of people, which everyone gets first.
+    /// Without what everyone gets first: whether to block capturing, and the list of people.
     fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
-        let (joined, mut messages) = viewers.join(Grant::owner(), None, None);
-        let _ = messages.try_recv();
+        let (joined, mut messages) = viewers.join(Grant::owner(), None, None, false);
+        for _ in 0..2 {
+            messages.try_recv().unwrap();
+        }
         (joined, messages)
     }
 

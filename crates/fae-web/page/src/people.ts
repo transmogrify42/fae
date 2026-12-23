@@ -103,6 +103,14 @@ export class People {
     this.#draw();
   }
 
+  /** The owner has given their window another size, so the desktop follows that again. */
+  stopFitting(): void {
+    if (this.#fit.isOn) {
+      this.#refused = this.#fit;
+      this.#tell({ does: "fit everyone", isOn: false });
+    }
+  }
+
   /** Returns whether the desktop needs another size now. */
   setFit(fit: Fit): boolean {
     const hasChanged = this.#fit.isOn !== fit.isOn;

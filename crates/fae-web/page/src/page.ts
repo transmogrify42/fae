@@ -229,7 +229,10 @@ let fitting: number | undefined;
 addEventListener("resize", () => {
   place();
   clearTimeout(fitting);
-  fitting = setTimeout(fitDesktop, SETTLED);
+  fitting = setTimeout(() => {
+    people.stopFitting();
+    fitDesktop();
+  }, SETTLED);
 });
 
 let cursor: string | undefined;

@@ -963,7 +963,13 @@ export const ToClient_Which = {
 * Only for the owner.
 *
 */
-  FIT: 17
+  FIT: 17,
+  /**
+* Whether other programs may not capture the window. Comes before the first picture, and
+* whenever it changes.
+*
+*/
+  BLOCK_CAPTURE: 18
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -985,6 +991,7 @@ export class ToClient extends $.Struct {
   static readonly SIGN_IN_AT = ToClient_Which.SIGN_IN_AT;
   static readonly SHOWN = ToClient_Which.SHOWN;
   static readonly FIT = ToClient_Which.FIT;
+  static readonly BLOCK_CAPTURE = ToClient_Which.BLOCK_CAPTURE;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1355,6 +1362,22 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 17, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  /**
+* Whether other programs may not capture the window. Comes before the first picture, and
+* whenever it changes.
+*
+*/
+  get blockCapture(): boolean {
+    $.utils.testWhich("blockCapture", $.utils.getUint16(0, this), 18, this);
+    return $.utils.getBit(32, this);
+  }
+  get _isBlockCapture(): boolean {
+    return $.utils.getUint16(0, this) === 18;
+  }
+  set blockCapture(value: boolean) {
+    $.utils.setUint16(0, 18, this);
+    $.utils.setBit(32, value, this);
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
@@ -1436,6 +1459,16 @@ export class Hello extends $.Struct {
   }
   set plainPassword(value: string) {
     $.utils.setText(2, value, this);
+  }
+  /**
+* Whether this client can keep other programs from capturing its window. Only its word for it.
+*
+*/
+  get blocksCapture(): boolean {
+    return $.utils.getBit(17, this);
+  }
+  set blocksCapture(value: boolean) {
+    $.utils.setBit(17, value, this);
   }
   toString(): string { return "Hello_" + super.toString(); }
 }
