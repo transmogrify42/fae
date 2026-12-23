@@ -108,8 +108,8 @@ Ctrl+Alt+Period opens the same list, or Ctrl+Cmd+Period on a Mac.
 A spotlight shows everyone where to look. If the desktop is too large for someone's window, Fae
 asks you whether to resize it to fit everyone.
 
-The chat is only for the people who are connected, and is gone when the desktop ends. Guests who join
-later don't see earlier messages unless you allow it in the chat.
+The chat is only for the people who are connected, and is gone when the desktop ends. Whoever joins later
+sees what was written before. Messages can have a little Markdown, and you can paste images.
 
 Your picture there is the one from your sign-in provider, or else the one that your account has on
 the login screen, such as `~/.face`. Guests have their initials.

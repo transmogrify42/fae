@@ -8,6 +8,7 @@ import {
   LOOKS,
   type Place,
   type Proof,
+  type Said,
   type Shown,
   TOOLS,
   type ToPage,
@@ -18,7 +19,9 @@ import {
   Access,
   type Cursor,
   type Look as LookMessage,
+  type Message,
   type Point,
+  type Said as SaidMessage,
   type Shown as ShownMessage,
   ToClient,
   type ToServer,
@@ -149,10 +152,20 @@ function write(input: Input, message: ToServer): void {
       message.askForQuality = true;
       break;
     case "say":
-      message.say = input.text;
+      writeMessage(input, message._initSay());
       break;
-    case "show earlier":
-      message.showEarlier = input.isOn;
+    case "react": {
+      const reaction = message._initReact();
+      reaction.message = input.message;
+      reaction.emoji = input.emoji;
+      reaction.isOn = input.isOn;
+      break;
+    }
+    case "unsay":
+      message.unsay = input.message;
+      break;
+    case "type in the chat":
+      message.typing = true;
       break;
     case "point as":
       message.pointAs = LOOKS.indexOf(input.look) as LookMessage;
@@ -172,6 +185,36 @@ function write(input: Input, message: ToServer): void {
     case "paste":
       message.paste = input.text;
   }
+}
+
+function writeMessage(input: Extract<Input, { does: "say" }>, message: Message): void {
+  message.text = input.text;
+  message.replyTo = input.replyTo;
+  message.changes = input.changes;
+  message._initImage(input.image.length).copyBuffer(input.image);
+}
+
+function readSaid(said: SaidMessage): Said {
+  const { number, person, name, text, time, isYou, replyTo, hasChanged, isGone, hasImage } = said;
+  return {
+    number,
+    person,
+    name,
+    text,
+    time: Number(time),
+    isYou,
+    replyTo,
+    hasChanged,
+    isGone,
+    reactions: said.reactions.map(({ emoji, names, isYours }) => ({
+      emoji,
+      names: [...names],
+      isYours,
+    })),
+    // The message itself is gone after this.
+    image: said.image.toUint8Array().slice(),
+    hasImage,
+  };
 }
 
 /** Returns why it ended. */
@@ -289,23 +332,14 @@ async function connect(
         tell({ tells: "fit", fit: { width, height, isOn } });
         break;
       }
-      case ToClient.CHAT: {
-        const { isAllowed, showsEarlier } = message.chat;
-        tell({ tells: "chat", rules: { isAllowed, showsEarlier } });
+      case ToClient.MAY_CHAT:
+        tell({ tells: "may chat", isAllowed: message.mayChat });
         break;
-      }
+      case ToClient.TYPING:
+        tell({ tells: "typing", people: [...message.typing] });
+        break;
       case ToClient.SAID:
-        tell({
-          tells: "said",
-          said: message.said.map(({ number, person, name, text, time, isYou }) => ({
-            number,
-            person,
-            name,
-            text,
-            time: Number(time),
-            isYou,
-          })),
-        });
+        tell({ tells: "said", said: message.said.map(readSaid) });
         break;
       case ToClient.QUALITY: {
         const now = performance.now();

@@ -191,15 +191,25 @@ export const ToServer_Which = {
 */
   ASK_FOR_QUALITY: 38,
   /**
-* In the chat, for everyone who may use it. Plain text.
+* In the chat, for everyone who may use it.
 *
 */
   SAY: 39,
   /**
-* The same as in `Chat`. Only the owner decides this.
+* To a message in the chat.
 *
 */
-  SHOW_EARLIER: 40
+  REACT: 40,
+  /**
+* Deletes the message with this number. The owner can delete any.
+*
+*/
+  UNSAY: 41,
+  /**
+* This person is writing in the chat. Sent again while that goes on.
+*
+*/
+  TYPING: 42
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -243,7 +253,9 @@ export class ToServer extends $.Struct {
   static readonly SAML_FORM = ToServer_Which.SAML_FORM;
   static readonly ASK_FOR_QUALITY = ToServer_Which.ASK_FOR_QUALITY;
   static readonly SAY = ToServer_Which.SAY;
-  static readonly SHOW_EARLIER = ToServer_Which.SHOW_EARLIER;
+  static readonly REACT = ToServer_Which.REACT;
+  static readonly UNSAY = ToServer_Which.UNSAY;
+  static readonly TYPING = ToServer_Which.TYPING;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -955,35 +967,84 @@ export class ToServer extends $.Struct {
   set askForQuality(_: true) {
     $.utils.setUint16(0, 38, this);
   }
+  _adoptSay(value: $.Orphan<Message>): void {
+    $.utils.setUint16(0, 39, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSay(): $.Orphan<Message> {
+    return $.utils.disown(this.say);
+  }
   /**
-* In the chat, for everyone who may use it. Plain text.
+* In the chat, for everyone who may use it.
 *
 */
-  get say(): string {
+  get say(): Message {
     $.utils.testWhich("say", $.utils.getUint16(0, this), 39, this);
-    return $.utils.getText(0, this);
+    return $.utils.getStruct(0, Message, this);
+  }
+  _hasSay(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSay(): Message {
+    $.utils.setUint16(0, 39, this);
+    return $.utils.initStructAt(0, Message, this);
   }
   get _isSay(): boolean {
     return $.utils.getUint16(0, this) === 39;
   }
-  set say(value: string) {
+  set say(value: Message) {
     $.utils.setUint16(0, 39, this);
-    $.utils.setText(0, value, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptReact(value: $.Orphan<Reaction>): void {
+    $.utils.setUint16(0, 40, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownReact(): $.Orphan<Reaction> {
+    return $.utils.disown(this.react);
   }
   /**
-* The same as in `Chat`. Only the owner decides this.
+* To a message in the chat.
 *
 */
-  get showEarlier(): boolean {
-    $.utils.testWhich("showEarlier", $.utils.getUint16(0, this), 40, this);
-    return $.utils.getBit(64, this);
+  get react(): Reaction {
+    $.utils.testWhich("react", $.utils.getUint16(0, this), 40, this);
+    return $.utils.getStruct(0, Reaction, this);
   }
-  get _isShowEarlier(): boolean {
+  _hasReact(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initReact(): Reaction {
+    $.utils.setUint16(0, 40, this);
+    return $.utils.initStructAt(0, Reaction, this);
+  }
+  get _isReact(): boolean {
     return $.utils.getUint16(0, this) === 40;
   }
-  set showEarlier(value: boolean) {
+  set react(value: Reaction) {
     $.utils.setUint16(0, 40, this);
-    $.utils.setBit(64, value, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Deletes the message with this number. The owner can delete any.
+*
+*/
+  get unsay(): bigint {
+    $.utils.testWhich("unsay", $.utils.getUint16(0, this), 41, this);
+    return $.utils.getUint64(8, this);
+  }
+  get _isUnsay(): boolean {
+    return $.utils.getUint16(0, this) === 41;
+  }
+  set unsay(value: bigint) {
+    $.utils.setUint16(0, 41, this);
+    $.utils.setUint64(8, value, this);
+  }
+  get _isTyping(): boolean {
+    return $.utils.getUint16(0, this) === 42;
+  }
+  set typing(_: true) {
+    $.utils.setUint16(0, 42, this);
   }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
@@ -1075,15 +1136,21 @@ export const ToClient_Which = {
   BLOCK_CAPTURE: 18,
   QUALITY: 19,
   /**
-* At the start if this person may use it, and whenever it changes.
+* At the start if this person may, and whenever it changes.
 *
 */
-  CHAT: 20,
+  MAY_CHAT: 20,
   /**
-* What someone has written in the chat, or what was written before this person came.
+* What someone has written in the chat, or what was written before this person came. The same
+* number again means that the message has changed.
 *
 */
-  SAID: 21
+  SAID: 21,
+  /**
+* The others who are writing in the chat, whenever that changes.
+*
+*/
+  TYPING: 22
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1107,8 +1174,9 @@ export class ToClient extends $.Struct {
   static readonly FIT = ToClient_Which.FIT;
   static readonly BLOCK_CAPTURE = ToClient_Which.BLOCK_CAPTURE;
   static readonly QUALITY = ToClient_Which.QUALITY;
-  static readonly CHAT = ToClient_Which.CHAT;
+  static readonly MAY_CHAT = ToClient_Which.MAY_CHAT;
   static readonly SAID = ToClient_Which.SAID;
+  static readonly TYPING = ToClient_Which.TYPING;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1521,34 +1589,20 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 19, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
-  _adoptChat(value: $.Orphan<Chat>): void {
-    $.utils.setUint16(0, 20, this);
-    $.utils.adopt(value, $.utils.getPointer(0, this));
-  }
-  _disownChat(): $.Orphan<Chat> {
-    return $.utils.disown(this.chat);
-  }
   /**
-* At the start if this person may use it, and whenever it changes.
+* At the start if this person may, and whenever it changes.
 *
 */
-  get chat(): Chat {
-    $.utils.testWhich("chat", $.utils.getUint16(0, this), 20, this);
-    return $.utils.getStruct(0, Chat, this);
+  get mayChat(): boolean {
+    $.utils.testWhich("mayChat", $.utils.getUint16(0, this), 20, this);
+    return $.utils.getBit(32, this);
   }
-  _hasChat(): boolean {
-    return !$.utils.isNull($.utils.getPointer(0, this));
-  }
-  _initChat(): Chat {
-    $.utils.setUint16(0, 20, this);
-    return $.utils.initStructAt(0, Chat, this);
-  }
-  get _isChat(): boolean {
+  get _isMayChat(): boolean {
     return $.utils.getUint16(0, this) === 20;
   }
-  set chat(value: Chat) {
+  set mayChat(value: boolean) {
     $.utils.setUint16(0, 20, this);
-    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+    $.utils.setBit(32, value, this);
   }
   _adoptSaid(value: $.Orphan<$.List<Said>>): void {
     $.utils.setUint16(0, 21, this);
@@ -1558,7 +1612,8 @@ export class ToClient extends $.Struct {
     return $.utils.disown(this.said);
   }
   /**
-* What someone has written in the chat, or what was written before this person came.
+* What someone has written in the chat, or what was written before this person came. The same
+* number again means that the message has changed.
 *
 */
   get said(): $.List<Said> {
@@ -1577,6 +1632,35 @@ export class ToClient extends $.Struct {
   }
   set said(value: $.List<Said>) {
     $.utils.setUint16(0, 21, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptTyping(value: $.Orphan<$.List<bigint>>): void {
+    $.utils.setUint16(0, 22, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownTyping(): $.Orphan<$.List<bigint>> {
+    return $.utils.disown(this.typing);
+  }
+  /**
+* The others who are writing in the chat, whenever that changes.
+*
+*/
+  get typing(): $.List<bigint> {
+    $.utils.testWhich("typing", $.utils.getUint16(0, this), 22, this);
+    return $.utils.getList(0, $.Uint64List, this);
+  }
+  _hasTyping(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initTyping(length: number): $.List<bigint> {
+    $.utils.setUint16(0, 22, this);
+    return $.utils.initList(0, $.Uint64List, length, this);
+  }
+  get _isTyping(): boolean {
+    return $.utils.getUint16(0, this) === 22;
+  }
+  set typing(value: $.List<bigint>) {
+    $.utils.setUint16(0, 22, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
@@ -2765,42 +2849,101 @@ export const Limit = {
   PERSON: 2
 } as const;
 export type Limit = (typeof Limit)[keyof typeof Limit];
-export class Chat extends $.Struct {
+export class Message extends $.Struct {
   static readonly _capnp = {
-    displayName: "Chat",
-    id: "c704b69d5fbc32d2",
-    size: new $.ObjectSize(8, 0),
+    displayName: "Message",
+    id: "84b2cbb4b955f8b6",
+    size: new $.ObjectSize(16, 2),
   };
   /**
-* Whether this person may read and write it.
+* Can have some Markdown. It is never HTML.
 *
 */
-  get isAllowed(): boolean {
-    return $.utils.getBit(0, this);
+  get text(): string {
+    return $.utils.getText(0, this);
   }
-  set isAllowed(value: boolean) {
-    $.utils.setBit(0, value, this);
+  set text(value: string) {
+    $.utils.setText(0, value, this);
   }
   /**
-* Whether guests see what was written before they came.
+* The number of the message that this answers. Zero for none.
 *
 */
-  get showsEarlier(): boolean {
-    return $.utils.getBit(1, this);
+  get replyTo(): bigint {
+    return $.utils.getUint64(0, this);
   }
-  set showsEarlier(value: boolean) {
-    $.utils.setBit(1, value, this);
+  set replyTo(value: bigint) {
+    $.utils.setUint64(0, value, this);
   }
-  toString(): string { return "Chat_" + super.toString(); }
+  /**
+* The number of this person's message that this replaces. Zero for none.
+*
+*/
+  get changes(): bigint {
+    return $.utils.getUint64(8, this);
+  }
+  set changes(value: bigint) {
+    $.utils.setUint64(8, value, this);
+  }
+  _adoptImage(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownImage(): $.Orphan<$.Data> {
+    return $.utils.disown(this.image);
+  }
+  /**
+* A PNG, JPEG or WebP file. Empty if there is none.
+*
+*/
+  get image(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasImage(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initImage(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set image(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "Message_" + super.toString(); }
+}
+export class Reaction extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Reaction",
+    id: "e490c68143237e57",
+    size: new $.ObjectSize(16, 1),
+  };
+  get message(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set message(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  get emoji(): string {
+    return $.utils.getText(0, this);
+  }
+  set emoji(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get isOn(): boolean {
+    return $.utils.getBit(64, this);
+  }
+  set isOn(value: boolean) {
+    $.utils.setBit(64, value, this);
+  }
+  toString(): string { return "Reaction_" + super.toString(); }
 }
 export class Said extends $.Struct {
   static readonly _capnp = {
     displayName: "Said",
     id: "e3e60b5c0d442ce4",
-    size: new $.ObjectSize(32, 2),
+    size: new $.ObjectSize(40, 4),
   };
+  static _Reactions: $.ListCtor<Reactions>;
   /**
-* Later ones are higher. Clients leave out those they have already.
+* Later ones are higher.
 *
 */
   get number(): bigint {
@@ -2825,10 +2968,6 @@ export class Said extends $.Struct {
   set name(value: string) {
     $.utils.setText(0, value, this);
   }
-  /**
-* Plain text with line breaks. Never markup.
-*
-*/
   get text(): string {
     return $.utils.getText(1, this);
   }
@@ -2851,7 +2990,121 @@ export class Said extends $.Struct {
   set isYou(value: boolean) {
     $.utils.setBit(192, value, this);
   }
+  get replyTo(): bigint {
+    return $.utils.getUint64(32, this);
+  }
+  set replyTo(value: bigint) {
+    $.utils.setUint64(32, value, this);
+  }
+  get hasChanged(): boolean {
+    return $.utils.getBit(193, this);
+  }
+  set hasChanged(value: boolean) {
+    $.utils.setBit(193, value, this);
+  }
+  /**
+* Deleted. The rest is empty.
+*
+*/
+  get isGone(): boolean {
+    return $.utils.getBit(194, this);
+  }
+  set isGone(value: boolean) {
+    $.utils.setBit(194, value, this);
+  }
+  _adoptReactions(value: $.Orphan<$.List<Reactions>>): void {
+    $.utils.adopt(value, $.utils.getPointer(2, this));
+  }
+  _disownReactions(): $.Orphan<$.List<Reactions>> {
+    return $.utils.disown(this.reactions);
+  }
+  get reactions(): $.List<Reactions> {
+    return $.utils.getList(2, Said._Reactions, this);
+  }
+  _hasReactions(): boolean {
+    return !$.utils.isNull($.utils.getPointer(2, this));
+  }
+  _initReactions(length: number): $.List<Reactions> {
+    return $.utils.initList(2, Said._Reactions, length, this);
+  }
+  set reactions(value: $.List<Reactions>) {
+    $.utils.copyFrom(value, $.utils.getPointer(2, this));
+  }
+  _adoptImage(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(3, this));
+  }
+  _disownImage(): $.Orphan<$.Data> {
+    return $.utils.disown(this.image);
+  }
+  get image(): $.Data {
+    return $.utils.getData(3, this);
+  }
+  _hasImage(): boolean {
+    return !$.utils.isNull($.utils.getPointer(3, this));
+  }
+  _initImage(length: number): $.Data {
+    return $.utils.initData(3, length, this);
+  }
+  set image(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(3, this));
+  }
+  /**
+* If `image` is empty, the client has it already, or it is too old.
+*
+*/
+  get hasImage(): boolean {
+    return $.utils.getBit(195, this);
+  }
+  set hasImage(value: boolean) {
+    $.utils.setBit(195, value, this);
+  }
   toString(): string { return "Said_" + super.toString(); }
+}
+/**
+* Everyone who reacted to a message in the same way.
+*
+*/
+export class Reactions extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Reactions",
+    id: "8afe33989280a5f4",
+    size: new $.ObjectSize(8, 2),
+  };
+  get emoji(): string {
+    return $.utils.getText(0, this);
+  }
+  set emoji(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  _adoptNames(value: $.Orphan<$.List<string>>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownNames(): $.Orphan<$.List<string>> {
+    return $.utils.disown(this.names);
+  }
+  get names(): $.List<string> {
+    return $.utils.getList(1, $.TextList, this);
+  }
+  _hasNames(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initNames(length: number): $.List<string> {
+    return $.utils.initList(1, $.TextList, length, this);
+  }
+  set names(value: $.List<string>) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  /**
+* Whether this person is one of them.
+*
+*/
+  get isYours(): boolean {
+    return $.utils.getBit(0, this);
+  }
+  set isYours(value: boolean) {
+    $.utils.setBit(0, value, this);
+  }
+  toString(): string { return "Reactions_" + super.toString(); }
 }
 /**
 * Everything but a circle is darker, to show others where to look. There is one at most.
@@ -3024,4 +3277,5 @@ SignedIn._Desktops = $.CompositeList(Desktop);
 Picture._Strips = $.CompositeList(Strip);
 Shown._Lines = $.CompositeList(Line);
 Shown._Pointers = $.CompositeList(Pointer);
+Said._Reactions = $.CompositeList(Reactions);
 Line._Points = $.CompositeList(Point);

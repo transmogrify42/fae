@@ -1126,16 +1126,32 @@ The native clients and the browser get their own screens:
   over SSH and with the managed service. Not tested: macOS, Windows, Wayland, a real screen
   reader, and signing in with the browser from this window.
 - Build: chat for the people in a desktop, next to the list of who is there. Someone who joins
-  later sees what was written before only if the owner allows it.
-  The first version is done in the browser: messages as plain text, a preview when someone writes, a
-  count of what is unread, and earlier messages for late guests if the owner allows them. The
+  later sees what was written before.
+  Done in the browser, with a preview when someone writes and a count of what is unread. The
   policies call it `chat`. The desktop keeps the last 500 messages in memory, so they are gone when
   it ends. Not there yet: the native client.
+- Build: the rest of what people expect from a chat, chosen from what Mattermost and Slack have.
+  It stays a chat for the people in one desktop, so that nobody needs another program next to it.
+  It has formatting (bold, italic, code, lists, quotes and links), replies that quote a message,
+  reactions, mentions, changing and deleting one's own messages, images that are pasted or
+  dropped, and who is writing. The owner can delete any message. Other files come with file
+  transfer in Phase 7. It doesn't get channels, direct messages, scheduled messages or a search
+  over many desktops. Done in the browser.
+- Build: AI agents in the chat. An owner adds one, and it is in the list of people with a mark
+  that says it is an agent. It gets a message when someone mentions it, with what was written
+  before. People see that it works on something, its answer appears while it is written, and
+  whoever asked can stop it. Before it does something that needs a yes, a card says what, and only
+  the person who asked, or the owner, can answer. Fae isn't tied to one provider: an agent is any
+  program that speaks the open Agent Client Protocol, as many do already, and it keeps its own keys.
+  Policies have agents as their own kind of principal. Seeing the screen and using the desktop
+  come in Phase 10.
+- Test: only those who may can ask an agent, and it stops at once. Text from the chat that tries
+  to trick it can't answer its questions.
 - Build: a whiteboard, an empty page to draw and write on together, on the drawing that is there
   already. It can be saved as a picture.
 - Test: everything in both works by keyboard and with a screen reader, in light and dark mode.
 - Test: chat and the whiteboard have their own policies, and neither reaches the apps in the
-  desktop. Text in the chat can't be markup.
+  desktop. Text in the chat can't be HTML.
 
 ### Phase 7: Data and devices
 
@@ -1205,7 +1221,8 @@ Phase 7 brings the microphone and camera that this needs.
 ### Phase 10: Recording, time travel and AI agents
 
 - Build: recording; time travel (off by default) to scroll back and search
-  on-screen text; watermarks; AI agents as named participants; extension SDK.
+  on-screen text; watermarks; agents that see the screen and use the desktop, beyond the chat of
+  Phase 6.5; extension SDK.
 - Test: nothing is recorded until it is turned on, and everyone connected sees
   that it is on. Policy decides who can record, watch and search.
 - Test: recordings are encrypted, expire on time, and deleted ones can't be

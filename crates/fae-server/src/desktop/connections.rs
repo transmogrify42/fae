@@ -176,6 +176,7 @@ impl Drop for Connections {
 async fn watch_policies(viewers: Viewers) {
     loop {
         tokio::time::sleep(LOOK).await;
+        viewers.update_typing();
         let looking = viewers.clone();
         // The files can be on another computer that is slow or gone.
         let changed = tokio::task::spawn_blocking(move || looking.update_policies()).await;
@@ -582,12 +583,14 @@ async fn listen(
             ToServer::UndoDrawing => viewers.undo_drawing(id),
             ToServer::Light(light) => viewers.light(id, light),
             ToServer::PointAs(look) => viewers.point_as(id, look),
-            ToServer::Say(text) => viewers.say(id, text),
-            ToServer::ShowEarlier(is_on) => {
-                if viewers.is_owner(id) {
-                    viewers.show_earlier(is_on);
-                }
-            }
+            ToServer::Say(message) => viewers.say(id, &message),
+            ToServer::React {
+                message,
+                emoji,
+                is_on,
+            } => viewers.react(id, message, emoji, is_on),
+            ToServer::Unsay(message) => viewers.unsay(id, message),
+            ToServer::Typing => viewers.types_in_chat(id),
             ToServer::FitEveryone(is_on) => {
                 if viewers.is_owner(id) {
                     viewers.fit_everyone(is_on);

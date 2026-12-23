@@ -28,9 +28,18 @@ export type Input =
   | { does: "use less data"; isOn: boolean }
   | { does: "ask for quality" }
   /** In the chat. */
-  | { does: "say"; text: string }
-  /** Only the owner can do this. */
-  | { does: "show earlier"; isOn: boolean };
+  | {
+      does: "say";
+      text: string;
+      /** Zero for none, like the next one. */
+      replyTo: bigint;
+      changes: bigint;
+      image: Uint8Array;
+    }
+  | { does: "react"; message: bigint; emoji: string; isOn: boolean }
+  /** Deletes it. */
+  | { does: "unsay"; message: bigint }
+  | { does: "type in the chat" };
 
 /** Someone who is connected. */
 export type Person = {
@@ -43,9 +52,6 @@ export type Person = {
   picture: Uint8Array;
 };
 
-/** What this person can do in the chat. */
-export type Rules = { isAllowed: boolean; showsEarlier: boolean };
-
 /** What someone has written there. */
 export type Said = {
   /** Later ones are higher. */
@@ -56,6 +62,15 @@ export type Said = {
   /** In seconds since 1970. */
   time: number;
   isYou: boolean;
+  /** Zero for none. */
+  replyTo: bigint;
+  hasChanged: boolean;
+  /** Deleted. The rest is empty. */
+  isGone: boolean;
+  reactions: { emoji: string; names: string[]; isYours: boolean }[];
+  /** Empty if the page has it already, or it is too old. */
+  image: Uint8Array;
+  hasImage: boolean;
 };
 
 /** In pixels of the desktop. */
@@ -155,7 +170,8 @@ export type ToPage =
   | { tells: "shown"; shown: Shown }
   | { tells: "fit"; fit: Fit }
   | { tells: "quality"; quality: Quality }
-  | { tells: "chat"; rules: Rules }
+  | { tells: "may chat"; isAllowed: boolean }
+  | { tells: "typing"; people: bigint[] }
   | { tells: "said"; said: Said[] }
   /** In the desktop. */
   | { tells: "copied"; text: string }

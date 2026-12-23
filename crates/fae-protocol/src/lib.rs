@@ -162,9 +162,16 @@ pub enum ToServer<'a> {
     /// Asks for `ToClient::Quality`.
     AskForQuality,
     /// In the chat.
-    Say(&'a str),
-    /// Whether guests see what was written before they came. Only the owner decides this.
-    ShowEarlier(bool),
+    Say(Message<'a>),
+    /// To the message with this number.
+    React {
+        message: u64,
+        emoji: &'a str,
+        is_on: bool,
+    },
+    /// Deletes the message with this number.
+    Unsay(u64),
+    Typing,
     /// Only from the managed service, before `ComesFrom`: the person's computer is managed.
     ManagedDevice,
     /// Between the two parts of the managed service, after `ComesFrom`: what a browser has
@@ -253,12 +260,23 @@ pub struct Quality {
     pub on_gpu: bool,
 }
 
-/// What someone may do with the chat.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Chat {
-    pub is_allowed: bool,
-    /// Whether guests see what was written before they came.
-    pub shows_earlier: bool,
+/// What someone writes in the chat. Zero is for no other message.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Message<'a> {
+    pub text: &'a str,
+    pub reply_to: u64,
+    /// The person's message that this replaces.
+    pub changes: u64,
+    /// A PNG, JPEG or WebP file. Empty if there is none.
+    pub image: &'a [u8],
+}
+
+/// Everyone who reacted to a message in the same way.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reactions<'a> {
+    pub emoji: Cow<'a, str>,
+    pub names: Vec<Cow<'a, str>>,
+    pub is_yours: bool,
 }
 
 /// What someone has written in the chat.
@@ -272,6 +290,24 @@ pub struct Said<'a> {
     /// In seconds since 1970.
     pub time: u64,
     pub is_you: bool,
+    pub reply_to: u64,
+    pub has_changed: bool,
+    /// Deleted. The rest is empty.
+    pub is_gone: bool,
+    pub reactions: Vec<Reactions<'a>>,
+    pub image: Cow<'a, [u8]>,
+    /// If `image` is empty, the client has it already, or it is too old.
+    pub has_image: bool,
+}
+
+impl Said<'_> {
+    fn bytes(&self) -> usize {
+        let reactions = self.reactions.iter().map(|one| {
+            let names = one.names.iter().map(|name| name.len() + 24);
+            one.emoji.len() + 48 + names.sum::<usize>()
+        });
+        self.name.len() + self.text.len() + self.image.len() + reactions.sum::<usize>() + 112
+    }
 }
 
 /// Everything but a circle is darker.
@@ -512,9 +548,13 @@ pub enum ToClient<'a> {
     /// The answer to `ToServer::AreYouThere`.
     Here,
     Quality(Quality),
-    Chat(Chat),
-    /// What someone has written in the chat, or what was written before this person came.
+    /// Whether this person may read and write the chat.
+    MayChat(bool),
+    /// What someone has written in the chat, or what was written before this person came. The
+    /// same number again means that the message has changed.
     Said(Vec<Said<'a>>),
+    /// The others who are writing in the chat.
+    Typing(Vec<u64>),
     /// Everyone who is connected.
     People(Vec<Person<'a>>),
     /// What was copied in the desktop.
@@ -784,8 +824,25 @@ impl Received {
             Which::PointAs(look) => ToServer::PointAs(look.into()),
             Which::FitEveryone(is_on) => ToServer::FitEveryone(is_on),
             Which::AskForQuality(()) => ToServer::AskForQuality,
-            Which::Say(text) => ToServer::Say(text?.to_str()?),
-            Which::ShowEarlier(is_on) => ToServer::ShowEarlier(is_on),
+            Which::Say(message) => {
+                let message = message?;
+                ToServer::Say(Message {
+                    text: message.get_text()?.to_str()?,
+                    reply_to: message.get_reply_to(),
+                    changes: message.get_changes(),
+                    image: message.get_image()?,
+                })
+            }
+            Which::React(reaction) => {
+                let reaction = reaction?;
+                ToServer::React {
+                    message: reaction.get_message(),
+                    emoji: reaction.get_emoji()?.to_str()?,
+                    is_on: reaction.get_is_on(),
+                }
+            }
+            Which::Unsay(number) => ToServer::Unsay(number),
+            Which::Typing(()) => ToServer::Typing,
             Which::ManagedDevice(()) => ToServer::ManagedDevice,
             Which::SamlForm(form) => ToServer::SamlForm(form?),
             Which::Resize(size) => {
@@ -895,13 +952,7 @@ impl Received {
                     on_gpu: quality.get_on_gpu(),
                 })
             }
-            Which::Chat(chat) => {
-                let chat = chat?;
-                ToClient::Chat(Chat {
-                    is_allowed: chat.get_is_allowed(),
-                    shows_earlier: chat.get_shows_earlier(),
-                })
-            }
+            Which::MayChat(may) => ToClient::MayChat(may),
             Which::Said(said) => {
                 let said = said?.iter().map(|one| {
                     Ok(Said {
@@ -911,10 +962,27 @@ impl Received {
                         text: one.get_text()?.to_str()?.into(),
                         time: one.get_time(),
                         is_you: one.get_is_you(),
+                        reply_to: one.get_reply_to(),
+                        has_changed: one.get_has_changed(),
+                        is_gone: one.get_is_gone(),
+                        reactions: (one.get_reactions()?.iter())
+                            .map(|one| {
+                                let names = one.get_names()?;
+                                let names = names.iter().map(|name| Ok(name?.to_str()?.into()));
+                                Ok(Reactions {
+                                    emoji: one.get_emoji()?.to_str()?.into(),
+                                    names: names.collect::<Result<_, Error>>()?,
+                                    is_yours: one.get_is_yours(),
+                                })
+                            })
+                            .collect::<Result<_, Error>>()?,
+                        image: one.get_image()?.into(),
+                        has_image: one.get_has_image(),
                     })
                 });
                 ToClient::Said(said.collect::<Result<_, Error>>()?)
             }
+            Which::Typing(people) => ToClient::Typing(people?.iter().collect()),
             Which::BlockCapture(is_on) => ToClient::BlockCapture(is_on),
             Which::Fit(fit) => {
                 let fit = fit?;
@@ -980,6 +1048,8 @@ impl ToServer<'_> {
             | Self::Answer(text)
             | Self::ComesFrom(text) => text.len(),
             Self::SamlForm(form) => form.len(),
+            Self::Say(message) => message.text.len() + message.image.len(),
+            Self::React { emoji, .. } => emoji.len(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) => line.bytes(),
             Self::SignIn {
@@ -1109,8 +1179,25 @@ impl ToServer<'_> {
             Self::PointAs(look) => message.set_point_as(look.into()),
             Self::FitEveryone(is_on) => message.set_fit_everyone(is_on),
             Self::AskForQuality => message.set_ask_for_quality(()),
-            Self::Say(text) => message.set_say(text),
-            Self::ShowEarlier(is_on) => message.set_show_earlier(is_on),
+            Self::Say(said) => {
+                let mut to = message.init_say();
+                to.set_text(said.text);
+                to.set_reply_to(said.reply_to);
+                to.set_changes(said.changes);
+                to.set_image(said.image);
+            }
+            Self::React {
+                message: number,
+                emoji,
+                is_on,
+            } => {
+                let mut to = message.init_react();
+                to.set_message(number);
+                to.set_emoji(emoji);
+                to.set_is_on(is_on);
+            }
+            Self::Unsay(number) => message.set_unsay(number),
+            Self::Typing => message.set_typing(()),
             Self::ManagedDevice => message.set_managed_device(()),
             Self::SamlForm(form) => message.set_saml_form(form),
             Self::Resize { width, height } => {
@@ -1132,7 +1219,7 @@ impl ToClient<'_> {
             | Self::OpenedDesktop(_)
             | Self::Fit(_)
             | Self::Quality(_)
-            | Self::Chat(_)
+            | Self::MayChat(_)
             | Self::BlockCapture(_) => 0,
             Self::Refused(text)
             | Self::Ended(text)
@@ -1154,10 +1241,8 @@ impl ToClient<'_> {
                 .iter()
                 .map(|person| person.name.len() + person.picture.len() + 64)
                 .sum(),
-            Self::Said(said) => said
-                .iter()
-                .map(|one| one.name.len() + one.text.len() + 64)
-                .sum(),
+            Self::Said(said) => said.iter().map(Said::bytes).sum(),
+            Self::Typing(people) => people.len() * 8,
             Self::Shown(shown) => shown.bytes(),
             Self::Question { text, .. } => text.len(),
             Self::SignedIn { token, desktops } => {
@@ -1242,11 +1327,7 @@ impl ToClient<'_> {
                 to.set_limit(quality.limit.into());
                 to.set_on_gpu(quality.on_gpu);
             }
-            Self::Chat(chat) => {
-                let mut to = message.init_chat();
-                to.set_is_allowed(chat.is_allowed);
-                to.set_shows_earlier(chat.shows_earlier);
-            }
+            Self::MayChat(may) => message.set_may_chat(may),
             Self::Said(ref said) => {
                 let mut list = message.init_said(said.len() as u32);
                 for (index, one) in (0..).zip(said) {
@@ -1257,6 +1338,27 @@ impl ToClient<'_> {
                     to.set_text(&*one.text);
                     to.set_time(one.time);
                     to.set_is_you(one.is_you);
+                    to.set_reply_to(one.reply_to);
+                    to.set_has_changed(one.has_changed);
+                    to.set_is_gone(one.is_gone);
+                    to.set_image(&one.image);
+                    to.set_has_image(one.has_image);
+                    let mut reactions = to.init_reactions(one.reactions.len() as u32);
+                    for (index, one) in (0..).zip(&one.reactions) {
+                        let mut to = reactions.reborrow().get(index);
+                        to.set_emoji(&*one.emoji);
+                        to.set_is_yours(one.is_yours);
+                        let mut names = to.init_names(one.names.len() as u32);
+                        for (index, name) in (0..).zip(&one.names) {
+                            names.set(index, &**name);
+                        }
+                    }
+                }
+            }
+            Self::Typing(ref people) => {
+                let mut list = message.init_typing(people.len() as u32);
+                for (index, person) in (0..).zip(people) {
+                    list.set(index, *person);
                 }
             }
             Self::BlockCapture(is_on) => message.set_block_capture(is_on),
@@ -1378,8 +1480,19 @@ mod tests {
             ToServer::PointAs(Look::Dot),
             ToServer::FitEveryone(true),
             ToServer::AskForQuality,
-            ToServer::Say("Look at this"),
-            ToServer::ShowEarlier(true),
+            ToServer::Say(Message {
+                text: "Look at this",
+                reply_to: 3,
+                changes: 4,
+                image: &[7; 5000],
+            }),
+            ToServer::React {
+                message: 3,
+                emoji: "\u{1f44d}",
+                is_on: true,
+            },
+            ToServer::Unsay(5),
+            ToServer::Typing,
             ToServer::ManagedDevice,
             ToServer::SamlForm(b"RelayState=a&SAMLResponse=b"),
             ToServer::OpenDesktop(32),
@@ -1459,10 +1572,8 @@ mod tests {
             ToClient::OpenedDesktop(32),
             ToClient::SignInAt("https://id.example.com/"),
             ToClient::BlockCapture(true),
-            ToClient::Chat(Chat {
-                is_allowed: true,
-                shows_earlier: false,
-            }),
+            ToClient::Typing(vec![4, 5]),
+            ToClient::MayChat(true),
             ToClient::Said(vec![
                 Said {
                     number: 7,
@@ -1471,6 +1582,16 @@ mod tests {
                     text: "one\ntwo".into(),
                     time: 1_800_000_000,
                     is_you: true,
+                    reply_to: 6,
+                    has_changed: true,
+                    is_gone: false,
+                    reactions: vec![Reactions {
+                        emoji: "\u{1f44d}".into(),
+                        names: vec!["Zoë".into(), "Bo".into()],
+                        is_yours: true,
+                    }],
+                    image: vec![1; 100].into(),
+                    has_image: true,
                 };
                 100
             ]),

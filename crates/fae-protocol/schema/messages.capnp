@@ -77,8 +77,10 @@ struct ToServer {
     # Between the two parts of the managed service, after `comesFrom`: what a browser has brought
     # from the organization's SAML provider. The answer is `signInAt`, for that browser.
     askForQuality @38 :Void;   # The answer is `quality`.
-    say @39 :Text;             # In the chat, for everyone who may use it. Plain text.
-    showEarlier @40 :Bool;     # The same as in `Chat`. Only the owner decides this.
+    say @39 :Message;          # In the chat, for everyone who may use it.
+    react @40 :Reaction;       # To a message in the chat.
+    unsay @41 :UInt64;         # Deletes the message with this number. The owner can delete any.
+    typing @42 :Void;          # This person is writing in the chat. Sent again while that goes on.
   }
 }
 
@@ -111,9 +113,11 @@ struct ToClient {
     # Whether other programs may not capture the window. Comes before the first picture, and
     # whenever it changes.
     quality @19 :Quality;
-    chat @20 :Chat;            # At the start if this person may use it, and whenever it changes.
+    mayChat @20 :Bool;         # At the start if this person may, and whenever it changes.
     said @21 :List(Said);
-    # What someone has written in the chat, or what was written before this person came.
+    # What someone has written in the chat, or what was written before this person came. The same
+    # number again means that the message has changed.
+    typing @22 :List(UInt64);  # The others who are writing in the chat, whenever that changes.
   }
 }
 
@@ -306,18 +310,39 @@ enum Limit {
   person @2;                   # What they said with `limit`.
 }
 
-struct Chat {
-  isAllowed @0 :Bool;          # Whether this person may read and write it.
-  showsEarlier @1 :Bool;       # Whether guests see what was written before they came.
+struct Message {
+  text @0 :Text;               # Can have some Markdown. It is never HTML.
+  replyTo @1 :UInt64;          # The number of the message that this answers. Zero for none.
+  changes @2 :UInt64;          # The number of this person's message that this replaces. Zero for none.
+  image @3 :Data;              # A PNG, JPEG or WebP file. Empty if there is none.
+}
+
+struct Reaction {
+  message @0 :UInt64;
+  emoji @1 :Text;
+  isOn @2 :Bool;
 }
 
 struct Said {
-  number @0 :UInt64;           # Later ones are higher. Clients leave out those they have already.
+  number @0 :UInt64;           # Later ones are higher.
   person @1 :UInt64;           # They may be gone.
   name @2 :Text;
-  text @3 :Text;               # Plain text with line breaks. Never markup.
+  text @3 :Text;
   time @4 :UInt64;             # In seconds since 1970.
   isYou @5 :Bool;
+  replyTo @6 :UInt64;
+  hasChanged @7 :Bool;
+  isGone @8 :Bool;             # Deleted. The rest is empty.
+  reactions @9 :List(Reactions);
+  image @10 :Data;
+  hasImage @11 :Bool;          # If `image` is empty, the client has it already, or it is too old.
+}
+
+struct Reactions {
+  # Everyone who reacted to a message in the same way.
+  emoji @0 :Text;
+  names @1 :List(Text);
+  isYours @2 :Bool;            # Whether this person is one of them.
 }
 
 struct Light {

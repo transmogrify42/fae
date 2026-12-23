@@ -49,15 +49,18 @@
           <button type="button" class="close" aria-label="Close" title="Close"></button>
         </header>
         <div>
-          <label id="earlier">People who join later see earlier messages
-            <input type="checkbox" role="switch" name="earlier">
-          </label>
           <ol role="log" aria-label="Messages"></ol>
         </div>
         <footer>
-          <textarea rows="1" maxlength="2000" placeholder="Message" aria-label="Message"></textarea>
+          <p id="typing" role="status"></p>
+          <div id="about" hidden></div>
+          <ul id="names" role="listbox" aria-label="People"></ul>
+          <button type="button" class="attach" aria-label="Add an image" title="Add an image"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
+          <input type="file" accept="image/*" hidden>
+          <textarea rows="1" maxlength="4000" placeholder="Message" aria-label="Message"></textarea>
           <button type="button" class="send main" aria-label="Send" title="Send"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4.500M5 9l5-5 5 5"/></svg></button>
         </footer>
+        <div id="reactions" popover role="group" aria-label="Reactions"></div>
       </div>
       <div id="pen">
         <fieldset aria-label="Tools">

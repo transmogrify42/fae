@@ -52,7 +52,7 @@ let canvas = document.querySelector("canvas")!;
 const writing = document.querySelector("textarea")!;
 /** Covers the desktop while there is something to say. */
 const cover = document.querySelector("main")!;
-const status = document.querySelector("[role=status]")!;
+const status = document.querySelector("main [role=status]")!;
 const notice = document.querySelector("aside")!;
 /** What the administrator wants people to read before they sign in. */
 const banner = document.querySelector("article");
@@ -111,10 +111,13 @@ function shape(change = (): void => {}): void {
       island.setShape(pen.isUp ? "pen" : island.isAway() ? "line" : "faces");
     }
   });
-  open === "chat" ? chat.open(people.isOwner) : chat.close();
+  open === "chat" ? chat.open() : chat.close();
   // Its style shows the number.
   chat.unread > 0 ? (faces.dataset.unread = String(chat.unread)) : delete faces.dataset.unread;
   toChat.hidden = !chat.isAllowed;
+  if (isActive()) {
+    showTitle();
+  }
   toChat.textContent = chat.unread > 0 ? `Chat (${chat.unread})` : "Chat";
   if (strip !== island.strip()) {
     strip = island.strip();
@@ -163,8 +166,14 @@ const people = new People(island.find, tell);
 const toChat = island.find("#to-chat");
 const chat = new Chat(
   island.find,
-  (person, name) => people.faceOf(person, name),
+  {
+    face: (person, name) => people.faceOf(person, name),
+    names: () => people.names,
+    you: () => people.yourName,
+    isOwner: () => people.isOwner,
+  },
   tell,
+  say,
   () => show(undefined),
 );
 for (const button of [toChat, island.find("#said")]) {
@@ -257,6 +266,7 @@ let desktop = { width: 0, height: 0 };
 
 function showTitle(): void {
   document.title =
+    (chat.unread > 0 ? `(${chat.unread}) ` : "") +
     (isLost ? "Reconnecting - " : "") +
     title +
     (people.canControl ? "" : " (watching)") +
@@ -361,8 +371,11 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "quality":
       settings.show(data.quality);
       break;
-    case "chat":
-      shape(() => chat.setRules(data.rules));
+    case "may chat":
+      shape(() => (chat.isAllowed = data.isAllowed));
+      break;
+    case "typing":
+      chat.showTyping(data.people.map((one) => people.nameOf(one)).filter((name) => name !== undefined));
       break;
     case "said":
       chat.add(data.said) ? showSaid() : shape();

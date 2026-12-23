@@ -229,10 +229,7 @@ impl Viewers {
         let mut list = self.list();
         let mut has_changed = false;
         let mut sent_away = Vec::new();
-        let List {
-            viewers, written, ..
-        } = &mut *list;
-        for viewer in viewers {
+        for viewer in &mut list.viewers {
             let member = &mut viewer.member;
             let subject = Subject::new(&member.who, member.client);
             let may = |action| self.policies.decide(&subject, action, 0).is_allowed;
@@ -253,7 +250,7 @@ impl Viewers {
             has_changed |= std::mem::replace(&mut member.may_control, may_control) != may_control;
             let could_chat = std::mem::replace(&mut member.may_chat, may_chat);
             if could_chat != may_chat {
-                viewer.tell(&written.rules(viewer));
+                viewer.tell(&ToClient::MayChat(may_chat));
             }
             if could_capture != may_capture {
                 viewer.tell(&ToClient::BlockCapture(!may_capture));

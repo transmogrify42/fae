@@ -91,6 +91,20 @@ export class People {
     return this.#people.length > 1;
   }
 
+  /** Of the others, once each. */
+  get names(): string[] {
+    const others = this.#people.filter(({ isYou }) => !isYou);
+    return [...new Set(others.map(({ name }) => name))];
+  }
+
+  get yourName(): string | undefined {
+    return this.#people.find(({ isYou }) => isYou)?.name;
+  }
+
+  nameOf(number: bigint): string | undefined {
+    return this.#people.find((one) => one.number === number)?.name;
+  }
+
   get numbers(): Set<bigint> {
     return new Set(this.#people.map(({ number }) => number));
   }

@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Message } from "capnp-es";
 import { chosen, runs } from "../src/blocks.ts";
-import { begins, unknown } from "../src/chat.ts";
+import { begins, whoWrites } from "../src/chat.ts";
+import { started } from "../src/composer.ts";
 import { Joiner } from "../src/connection.ts";
+import { parse, plain } from "../src/markdown.ts";
 import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
 import { initials, isTooLarge, summary } from "../src/people.ts";
@@ -199,19 +201,57 @@ test("the settings say what lowers the quality", () => {
   assert.equal(state("person", true, false), "Your speed limit is lowering the quality");
 });
 
-test("messages in the chat come once, and those of one person are together", () => {
-  const said = (number: number, person: number, time: number) => ({
-    number: BigInt(number),
+test("messages of one person are together for a while", () => {
+  const said = (person: number, time: number) => ({
+    number: 1n,
     person: BigInt(person),
     name: "Zoë",
     text: "Hello",
     time,
     isYou: false,
+    replyTo: 0n,
+    hasChanged: false,
+    isGone: false,
+    reactions: [],
+    image: new Uint8Array(),
+    hasImage: false,
   });
-  const known = [said(1, 1, 0), said(2, 1, 10)];
-  assert.deepEqual(unknown(known, [said(2, 1, 10), said(3, 2, 20)]), [said(3, 2, 20)]);
-  assert.equal(begins(undefined, known[0]!), true);
-  assert.equal(begins(known[0], known[1]!), false);
-  assert.equal(begins(known[1], said(3, 2, 20)), true);
-  assert.equal(begins(known[1], said(3, 1, 1000)), true);
+  assert.equal(begins(undefined, said(1, 0)), true);
+  assert.equal(begins(said(1, 0), said(1, 10)), false);
+  assert.equal(begins(said(1, 0), said(2, 10)), true);
+  assert.equal(begins(said(1, 0), said(1, 1000)), true);
+  assert.equal(whoWrites(["Zoë", "Bo"]), "Zoë and Bo are writing");
+});
+
+test("messages can have a little Markdown and nothing else", () => {
+  const show = (text: string) =>
+    parse(text, ["Zoë", "Zoë Müller"]).map((block) =>
+      block.kind === "pre"
+        ? `pre[${block.text}]`
+        : `${block.kind}[${("items" in block ? block.items : [block.pieces])
+            .map((pieces) => pieces.map((p) => (p.kind === "text" ? p.text : `<${p.kind}:${p.text}>`)).join(""))
+            .join("|")}]`,
+    );
+  assert.deepEqual(show("**a** *b* _c_ ~~d~~ `*e*`"), [
+    "p[<strong:a> <em:b> <em:c> <s:d> <code:*e*>]",
+  ]);
+  assert.deepEqual(show("2 * 3 * 4 some_long_name <b>x</b>"), ["p[2 * 3 * 4 some_long_name <b>x</b>]"]);
+  assert.deepEqual(show("See https://a.example/x_y_z. javascript:alert(1)"), [
+    "p[See <link:https://a.example/x_y_z>. javascript:alert(1)]",
+  ]);
+  assert.deepEqual(show("one\n- a\n- **b**\n1. c\n> d\n> e\n```\n- f\n```\ng"), [
+    "p[one]",
+    "ul[a|<strong:b>]",
+    "ol[c]",
+    "blockquote[d\ne]",
+    "pre[- f]",
+    "p[g]",
+  ]);
+  assert.deepEqual(show("@Zoë Müller, @Zoë and me@Zoë @Zoës"), [
+    "p[<mention:@Zoë Müller>, <mention:@Zoë> and me@Zoë @Zoës]",
+  ]);
+  assert.deepEqual(show("```\nno end"), ["pre[no end]"]);
+  assert.equal(plain("**a**\n- b\n- c"), "a b, c");
+  assert.equal(started("Hello @Zo"), "Zo");
+  assert.equal(started("mail@example"), undefined);
 });
