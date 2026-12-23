@@ -7,6 +7,7 @@ import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
 import { initials, isTooLarge, summary } from "../src/people.ts";
 import { convert } from "../src/plain.ts";
+import { describe } from "../src/quality.ts";
 import { outline } from "../src/shapes.ts";
 import { type Planes, codec } from "../src/video.ts";
 
@@ -172,4 +173,27 @@ test("only much smaller windows make the desktop too large", () => {
   assert(isTooLarge(desktop, { width: 1280, height: 1000 }));
   assert(!isTooLarge(desktop, { width: 1900, height: 960 }));
   assert(!isTooLarge(desktop, { width: 0, height: 0 }));
+});
+
+test("the settings say what lowers the quality", () => {
+  const quality = {
+    delay: 12.4,
+    framesPerSecond: 59.7,
+    kilobitsPerSecond: 12_345,
+    limit: "nothing",
+    isOnGpu: true,
+  } as const;
+  assert.deepEqual(describe(quality, false, true), [
+    "Full quality",
+    "12 ms",
+    "60 per second",
+    "12.3 Mbit/s",
+    "GPU",
+  ]);
+  const state = (limit: "nothing" | "connection" | "person", isLess: boolean, isFull: boolean) =>
+    describe({ ...quality, limit }, isLess, isFull)[0];
+  assert.equal(state("nothing", false, false), "Reduced color");
+  assert.equal(state("nothing", true, false), "Using less data");
+  assert.equal(state("connection", true, false), "Your connection is lowering the quality");
+  assert.equal(state("person", true, false), "Your speed limit is lowering the quality");
 });

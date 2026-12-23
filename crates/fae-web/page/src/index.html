@@ -10,8 +10,9 @@
   <figure aria-hidden="true"></figure>
   <textarea placeholder=" " aria-label="Desktop" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
   <div id="over">
-    <div id="island" role="region" aria-label="People on this desktop" hidden>
+    <div id="island" role="region" aria-label="Fae" hidden>
       <button type="button" id="faces" aria-expanded="false" aria-controls="list"></button>
+      <button type="button" id="alone"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 4.5L8.7 2.2L11.3 2.2L11.5 4.5L12.8 5.0L14.6 3.5L16.5 5.4L15.0 7.2L15.5 8.5L17.8 8.7L17.8 11.3L15.5 11.5L15.0 12.8L16.5 14.6L14.6 16.5L12.8 15.0L11.5 15.5L11.3 17.8L8.7 17.8L8.5 15.5L7.2 15.0L5.4 16.5L3.5 14.6L5.0 12.8L4.5 11.5L2.2 11.3L2.2 8.7L4.5 8.5L5.0 7.2L3.5 5.4L5.4 3.5L7.2 5.0z"/><circle cx="10" cy="10" r="2.400"/></svg>Settings</button>
       <div id="question" role="alert"></div>
       <div id="list">
         <header>
@@ -55,6 +56,44 @@
       </div>
     </div>
     <aside role="alert" hidden></aside>
+    <dialog id="settings" autofocus aria-labelledby="settings-title">
+      <header>
+        <h2 id="settings-title">Settings</h2>
+        <button type="button" class="close" aria-label="Close" title="Close"></button>
+      </header>
+      <section>
+        <label id="resolutions">Resolution
+          <select name="resolution"><option value="">Automatic</option></select>
+        </label>
+        <label><span>Full screen <small id="full-keys"></small></span>
+          <input type="checkbox" role="switch" name="full">
+        </label>
+      </section>
+      <section>
+        <label>Speed limit
+          <select name="limit">
+            <option value="0">None</option>
+            <option value="50000">50 Mbit/s</option>
+            <option value="20000">20 Mbit/s</option>
+            <option value="10000">10 Mbit/s</option>
+            <option value="5000">5 Mbit/s</option>
+            <option value="2000">2 Mbit/s</option>
+          </select>
+        </label>
+        <label><span>Use less data <small>Colored text and fine lines look softer</small></span>
+          <input type="checkbox" role="switch" name="less">
+        </label>
+        <div id="quality">
+          <strong></strong>
+          <dl>
+            <div><dt>Delay</dt><dd></dd></div>
+            <div><dt>Frames</dt><dd></dd></div>
+            <div><dt>Data</dt><dd></dd></div>
+            <div><dt>Encoder</dt><dd></dd></div>
+          </dl>
+        </div>
+      </section>
+    </dialog>
   </div>
   <main>
     <section>

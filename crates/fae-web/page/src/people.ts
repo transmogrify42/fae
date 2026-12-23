@@ -61,6 +61,8 @@ export class People {
   #tell: (change: Change) => void;
   /** Otherwise this person can only watch. The desktop makes sure of it. */
   canControl = true;
+  /** Has the gear in the row of this person. */
+  onSettings = (): void => {};
   /** A question has gone without telling the desktop. */
   onAnswer = (): void => {};
   /** Your own number. */
@@ -72,6 +74,12 @@ export class People {
     this.#rows = find("#list ul");
     this.#count = find("#list h2");
     this.#tell = tell;
+  }
+
+  /** Guests don't decide how large the owner's windows are. The desktop makes sure of it. */
+  get canResize(): boolean {
+    const hasOwner = this.#people.some(({ access }) => access === "owner");
+    return this.isOwner || (this.canControl && !hasOwner);
   }
 
   get isOwner(): boolean {
@@ -255,6 +263,12 @@ export class People {
       if (access === "watching" && !asksForControl) {
         row.append(button("Request control", () => this.#tell({ does: "ask for control" })));
       }
+      const gear = button("", () => this.onSettings());
+      gear.className = "gear";
+      gear.title = gear.ariaLabel = "Settings";
+      gear.dataset.key = "gear";
+      gear.append(document.querySelector("#alone svg")!.cloneNode(true));
+      row.append(gear);
       return row;
     }
     if (!this.isOwner) {

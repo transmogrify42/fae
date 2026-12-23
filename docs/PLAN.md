@@ -1096,10 +1096,16 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
 - Build: one small panel, opened from the desktop's window, for settings and quality. It has
   the few choices that matter, such as less data, a limit for the connection, full screen and
   the keyboard, and a list of resolutions. Without a choice there, the desktop follows the window
-  as it does now. The panel with the people stays small, so none of this goes there. Next to it is what is happening now: delay, frames per second, encoder, color mode
-  and what limits quality. It follows each system's own style.
+  as it does now. The panel with the people stays small, so none of this goes there. Next to it
+  is what is happening now: delay, frames per second, encoder, color mode and what limits
+  quality. It follows each system's own style.
+  Done in the browser. The native client doesn't have it yet.
 - Build: a small gear opens it, in the panel with the people, to the right of the person's own
   name. That panel only shows while others are connected, so someone alone needs a way too.
+  Done in the browser: someone alone sees a Settings button for a few seconds after connecting,
+  and again when the mouse rests at the top edge. Ctrl+Alt+Comma opens it too, or Ctrl+Cmd+Comma
+  on a Mac. The browser has nothing to choose about the keyboard, because only full screen
+  changes which keys reach the desktop.
 - Build: a start window, so that nobody needs a terminal. It lists recent desktops and takes
   an address. Command-line options stay.
 - Build: chat for the people in a desktop, next to the list of who is there. Someone who joins

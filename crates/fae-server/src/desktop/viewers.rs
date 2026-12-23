@@ -13,7 +13,7 @@ use super::rate::Rate;
 use super::timing::Timing;
 use calloop::ping::Ping;
 use fae_protocol::link::Secret;
-use fae_protocol::{Fit, Look, Picture, Point, ToClient};
+use fae_protocol::{Fit, Limit, Look, Picture, Point, Quality, ToClient};
 use fitting::Window;
 use people::Member;
 use showing::Drawings;
@@ -59,6 +59,8 @@ struct List {
     /// The last picture's number. The groups share these, because people can change theirs.
     number: u64,
     viewers: Vec<Viewer>,
+    /// Whether a GPU encodes the video.
+    is_on_gpu: bool,
     /// The current cursor, for people who join later.
     cursor: Option<Arc<[u8]>>,
     /// The number of whoever typed or clicked last. Zero for nobody.
@@ -221,6 +223,7 @@ impl Viewers {
             next: 1,
             number: 0,
             viewers: Vec::new(),
+            is_on_gpu: false,
             cursor: None,
             typist: 0,
             drawings: Drawings::default(),
@@ -484,6 +487,34 @@ impl Viewers {
         }
     }
 
+    /// Tells someone how they get the picture.
+    pub fn tell_quality(&self, id: u64) {
+        let list = self.list();
+        if let Some(viewer) = list.find(id) {
+            let rate = viewer.kilobits_per_second();
+            let limit = if viewer.limit > 0 && rate == viewer.limit {
+                Limit::Person
+            } else if viewer.rate.is_low() {
+                Limit::Connection
+            } else {
+                Limit::Nothing
+            };
+            let quality = Quality {
+                kilobits_per_second: rate,
+                limit,
+                // The video for slow connections never does.
+                on_gpu: list.is_on_gpu && viewer.group == Group::Main,
+            };
+            let _ = viewer
+                .messages
+                .try_send(ToClient::Quality(quality).to_bytes().into());
+        }
+    }
+
+    pub fn encodes_on_gpu(&self, is_on_gpu: bool) {
+        self.list().is_on_gpu = is_on_gpu;
+    }
+
     pub fn limit(&self, id: u64, kilobits_per_second: u32) {
         let mut list = self.list();
         if let Some(viewer) = list.find_mut(id) {
@@ -634,6 +665,26 @@ mod tests {
         drop(other);
         assert!(!viewers.have_slow());
         assert_eq!(rate(Group::Main), 2_000);
+    }
+
+    #[test]
+    fn people_hear_what_lowers_the_quality() {
+        let viewers = nobody();
+        let (someone, mut messages) = join(&viewers);
+        viewers.encodes_on_gpu(true);
+        let mut hears = |kilobits_per_second, limit| {
+            viewers.tell_quality(someone.id);
+            let quality = Quality {
+                kilobits_per_second,
+                limit,
+                on_gpu: true,
+            };
+            let expected = ToClient::Quality(quality).to_bytes();
+            assert_eq!(*messages.try_recv().unwrap(), *expected);
+        };
+        hears(5_000, Limit::Nothing);
+        viewers.limit(someone.id, 2_000);
+        hears(2_000, Limit::Person);
     }
 
     #[tokio::test]

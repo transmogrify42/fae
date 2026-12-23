@@ -159,6 +159,8 @@ pub enum ToServer<'a> {
     PointAs(Look),
     /// Whether the desktop has to suit everyone's window. Only the owner decides this.
     FitEveryone(bool),
+    /// Asks for `ToClient::Quality`.
+    AskForQuality,
     /// Only from the managed service, before `ComesFrom`: the person's computer is managed.
     ManagedDevice,
     /// Between the two parts of the managed service, after `ComesFrom`: what a browser has
@@ -237,6 +239,16 @@ pub struct Fit {
     pub is_on: bool,
 }
 
+/// How someone gets the picture at the moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quality {
+    /// The most that the video takes now.
+    pub kilobits_per_second: u32,
+    pub limit: Limit,
+    /// Whether a GPU encodes it.
+    pub on_gpu: bool,
+}
+
 /// Everything but a circle is darker.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Light {
@@ -289,6 +301,10 @@ macro_rules! shared_enum {
 shared_enum!(
     /// What someone draws with. The last three go from the first point to the last.
     Tool { Pen, Marker, Arrow, Rectangle, Oval }
+);
+shared_enum!(
+    /// What keeps the picture from being better. The last is what the person allows.
+    Limit { Nothing, Connection, Person }
 );
 shared_enum!(
     /// How others see someone's pointer.
@@ -470,6 +486,7 @@ pub enum ToClient<'a> {
     PasswordAnswer(&'a [u8]),
     /// The answer to `ToServer::AreYouThere`.
     Here,
+    Quality(Quality),
     /// Everyone who is connected.
     People(Vec<Person<'a>>),
     /// What was copied in the desktop.
@@ -738,6 +755,7 @@ impl Received {
             Which::Light(light) => ToServer::Light(Light::read(light?)?),
             Which::PointAs(look) => ToServer::PointAs(look.into()),
             Which::FitEveryone(is_on) => ToServer::FitEveryone(is_on),
+            Which::AskForQuality(()) => ToServer::AskForQuality,
             Which::ManagedDevice(()) => ToServer::ManagedDevice,
             Which::SamlForm(form) => ToServer::SamlForm(form?),
             Which::Resize(size) => {
@@ -839,6 +857,14 @@ impl Received {
             Which::OpenedDesktop(display) => ToClient::OpenedDesktop(display),
             Which::SignInAt(address) => ToClient::SignInAt(address?.to_str()?),
             Which::Shown(shown) => ToClient::Shown(Shown::read(shown?)?),
+            Which::Quality(quality) => {
+                let quality = quality?;
+                ToClient::Quality(Quality {
+                    kilobits_per_second: quality.get_kilobits_per_second(),
+                    limit: quality.get_limit().into(),
+                    on_gpu: quality.get_on_gpu(),
+                })
+            }
             Which::BlockCapture(is_on) => ToClient::BlockCapture(is_on),
             Which::Fit(fit) => {
                 let fit = fit?;
@@ -1032,6 +1058,7 @@ impl ToServer<'_> {
             Self::Light(light) => light.write(message.init_light()),
             Self::PointAs(look) => message.set_point_as(look.into()),
             Self::FitEveryone(is_on) => message.set_fit_everyone(is_on),
+            Self::AskForQuality => message.set_ask_for_quality(()),
             Self::ManagedDevice => message.set_managed_device(()),
             Self::SamlForm(form) => message.set_saml_form(form),
             Self::Resize { width, height } => {
@@ -1052,6 +1079,7 @@ impl ToClient<'_> {
             | Self::WantClipboard
             | Self::OpenedDesktop(_)
             | Self::Fit(_)
+            | Self::Quality(_)
             | Self::BlockCapture(_) => 0,
             Self::Refused(text)
             | Self::Ended(text)
@@ -1151,6 +1179,12 @@ impl ToClient<'_> {
             Self::OpenedDesktop(display) => message.set_opened_desktop(display),
             Self::SignInAt(address) => message.set_sign_in_at(address),
             Self::Shown(ref shown) => shown.write(message.init_shown()),
+            Self::Quality(quality) => {
+                let mut to = message.init_quality();
+                to.set_kilobits_per_second(quality.kilobits_per_second);
+                to.set_limit(quality.limit.into());
+                to.set_on_gpu(quality.on_gpu);
+            }
             Self::BlockCapture(is_on) => message.set_block_capture(is_on),
             Self::Fit(fit) => {
                 let mut to = message.init_fit();
@@ -1269,6 +1303,7 @@ mod tests {
             ToServer::Light(light()),
             ToServer::PointAs(Look::Dot),
             ToServer::FitEveryone(true),
+            ToServer::AskForQuality,
             ToServer::ManagedDevice,
             ToServer::SamlForm(b"RelayState=a&SAMLResponse=b"),
             ToServer::OpenDesktop(32),
@@ -1348,6 +1383,11 @@ mod tests {
             ToClient::OpenedDesktop(32),
             ToClient::SignInAt("https://id.example.com/"),
             ToClient::BlockCapture(true),
+            ToClient::Quality(Quality {
+                kilobits_per_second: 5000,
+                limit: Limit::Person,
+                on_gpu: true,
+            }),
             ToClient::Fit(Fit {
                 width: 1280,
                 height: 720,

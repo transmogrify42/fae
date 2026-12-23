@@ -618,6 +618,7 @@ async fn listen(
                 }
             }
             ToServer::AreYouThere => viewers.answer(id),
+            ToServer::AskForQuality => viewers.tell_quality(id),
             // These have no meaning now, or were looked at before.
             ToServer::Hello { .. }
             | ToServer::PasswordProof(_)

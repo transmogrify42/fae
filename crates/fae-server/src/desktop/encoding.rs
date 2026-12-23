@@ -227,6 +227,10 @@ impl Work {
                         self.encoder = Some(encoder);
                         self.size = frame.size;
                         self.is_new = true;
+                        if self.group == Group::Main {
+                            let is_on_gpu = matches!(frame.pixels, Pixels::OnNvidia(_));
+                            self.viewers.encodes_on_gpu(is_on_gpu);
+                        }
                     }
                     if let Some(encoder) = &mut self.encoder {
                         let loaded = self

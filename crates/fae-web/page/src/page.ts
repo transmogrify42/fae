@@ -10,6 +10,7 @@ import { Layout } from "./layout.ts";
 import { colorOf, Overlay } from "./overlay.ts";
 import { Pen } from "./pen.ts";
 import { People } from "./people.ts";
+import { Settings } from "./settings.ts";
 import * as theme from "./theme.ts";
 
 /** What the page's address ends with: what lets someone in, and then the hash of the desktop's
@@ -88,10 +89,13 @@ let strip = 0;
 function shape(change = (): void => {}): void {
   island.reshape(() => {
     change();
-    hanging.hidden = !people.hasOthers;
+    // Someone alone only sees it when they look for it.
+    hanging.hidden = !people.hasOthers && !(isActive() && island.isWanted());
     isListOpen &&= people.hasOthers && !pen.isUp;
     faces.ariaExpanded = String(isListOpen);
-    if (isListOpen) {
+    if (!people.hasOthers) {
+      island.setShape("alone");
+    } else if (isListOpen) {
       island.setShape("list");
     } else if (people.hasQuestion) {
       island.setShape("question");
@@ -143,6 +147,26 @@ function undoes(event: KeyboardEvent): boolean {
 }
 
 const people = new People(island.find, tell);
+const settings = new Settings(IS_MAC ? "Control-Command-F" : "Ctrl+Alt+Enter", tell);
+settings.onResize = () => {
+  people.stopFitting();
+  fitDesktop();
+};
+settings.onFullScreen = () => void switchFullScreen();
+settings.onClose = () => {
+  if (isActive()) {
+    writing.focus();
+  }
+};
+
+function openSettings(): void {
+  // The desktop doesn't hear when these go up.
+  letGo();
+  openList(false);
+  settings.open();
+}
+people.onSettings = openSettings;
+document.querySelector("#alone")!.addEventListener("click", openSettings);
 people.onAnswer = () => shape();
 const pen = new Pen(
   (starts, tool, points) => {
@@ -220,8 +244,9 @@ function place(): void {
 }
 
 function fitDesktop(): void {
-  if (innerWidth > 0 && innerHeight > 0) {
-    tell({ does: "resize", width: innerWidth, height: innerHeight - strip });
+  const { width, height } = settings.size ?? { width: innerWidth, height: innerHeight - strip };
+  if (width > 0 && height > 0) {
+    tell({ does: "resize", width, height });
   }
 }
 
@@ -260,6 +285,8 @@ function hear({ data }: MessageEvent<ToPage>): void {
       fitDesktop();
       void sayLayout();
       pointAs();
+      settings.sayAll();
+      island.showNews(shape);
       break;
     case "size":
       desktop = data;
@@ -268,11 +295,13 @@ function hear({ data }: MessageEvent<ToPage>): void {
       if (!isActive()) {
         cover.hidden = true;
         writing.focus();
+        // It can show itself now.
+        shape();
       }
       place();
       break;
     case "color":
-      isFullColor = data.isFull;
+      isFullColor = settings.isFullColor = data.isFull;
       showTitle();
       break;
     case "people":
@@ -290,6 +319,9 @@ function hear({ data }: MessageEvent<ToPage>): void {
       }
       break;
     }
+    case "quality":
+      settings.show(data.quality);
+      break;
     case "shown":
       shape(() => overlay.show(data.shown));
       if (data.shown.light) {
@@ -338,6 +370,7 @@ function showPeople(all: Person[]): void {
   }
   shape(() => {
     news = people.show(all);
+    settings.canResize = people.canResize;
     hanging.style.setProperty("--mine", colorOf(people.you));
     const [name] = all.find(({ isYou }) => isYou)?.name.split(" ") ?? [];
     document.querySelectorAll("#looks span").forEach((tag) => (tag.textContent = name ?? ""));
@@ -379,6 +412,7 @@ function say(text: string): void {
 /** Hides the desktop, if there was one. */
 function showCover(): void {
   held.clear();
+  settings.close();
   showPeople([]);
   document.title = "Fae";
   cover.classList.remove("quiet");
@@ -566,6 +600,12 @@ function isFullScreenShortcut(event: KeyboardEvent): boolean {
     : event.ctrlKey && event.altKey && ["Enter", "NumpadEnter"].includes(event.code);
 }
 
+/** Many programs open their settings with Control and a comma, so those in the desktop keep it. */
+function isSettingsShortcut(event: KeyboardEvent): boolean {
+  const { ctrlKey, metaKey, altKey, code } = event;
+  return ctrlKey && (IS_MAC ? metaKey : altKey) && code === "Comma";
+}
+
 async function switchFullScreen(): Promise<void> {
   if (document.fullscreenElement) {
     await document.exitFullscreen();
@@ -608,6 +648,10 @@ addEventListener("keydown", (event) => {
     if (!event.repeat) {
       void switchFullScreen();
     }
+    return;
+  }
+  if (isSettingsShortcut(event)) {
+    openSettings();
     return;
   }
   const code = KEYS[event.code];

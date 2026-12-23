@@ -173,6 +173,8 @@ export class Connection {
   #looking: number | undefined;
   #heard = 0;
   #hasEnded = false;
+  /** In bytes. */
+  received = 0;
   #onEnd: () => void;
 
   /** `onEnd` is called once, whatever happens. */
@@ -188,6 +190,7 @@ export class Connection {
     const listener: Listener = {
       onPart: (part) => {
         this.#heard = performance.now();
+        this.received += part.length;
         for (const message of joiner.add(part)) {
           onMessage(new Message(message, false).getRoot(ToClient));
         }

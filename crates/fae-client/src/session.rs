@@ -364,6 +364,7 @@ impl Session {
                         | ToClient::OpenedDesktop(_)
                         // There is nothing to choose it with yet.
                         | ToClient::Fit(_)
+                        | ToClient::Quality(_)
                         | ToClient::SignInAt(_)
                         | ToClient::SignedIn { .. },
                     )

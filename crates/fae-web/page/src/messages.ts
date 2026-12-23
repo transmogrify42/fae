@@ -184,7 +184,12 @@ export const ToServer_Which = {
 * from the organization's SAML provider. The answer is `signInAt`, for that browser.
 *
 */
-  SAML_FORM: 37
+  SAML_FORM: 37,
+  /**
+* The answer is `quality`.
+*
+*/
+  ASK_FOR_QUALITY: 38
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -226,6 +231,7 @@ export class ToServer extends $.Struct {
   static readonly FIT_EVERYONE = ToServer_Which.FIT_EVERYONE;
   static readonly MANAGED_DEVICE = ToServer_Which.MANAGED_DEVICE;
   static readonly SAML_FORM = ToServer_Which.SAML_FORM;
+  static readonly ASK_FOR_QUALITY = ToServer_Which.ASK_FOR_QUALITY;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -931,6 +937,12 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 37, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  get _isAskForQuality(): boolean {
+    return $.utils.getUint16(0, this) === 38;
+  }
+  set askForQuality(_: true) {
+    $.utils.setUint16(0, 38, this);
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1018,7 +1030,8 @@ export const ToClient_Which = {
 * whenever it changes.
 *
 */
-  BLOCK_CAPTURE: 18
+  BLOCK_CAPTURE: 18,
+  QUALITY: 19
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1041,6 +1054,7 @@ export class ToClient extends $.Struct {
   static readonly SHOWN = ToClient_Which.SHOWN;
   static readonly FIT = ToClient_Which.FIT;
   static readonly BLOCK_CAPTURE = ToClient_Which.BLOCK_CAPTURE;
+  static readonly QUALITY = ToClient_Which.QUALITY;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1426,6 +1440,31 @@ export class ToClient extends $.Struct {
   set blockCapture(value: boolean) {
     $.utils.setUint16(0, 18, this);
     $.utils.setBit(32, value, this);
+  }
+  _adoptQuality(value: $.Orphan<Quality>): void {
+    $.utils.setUint16(0, 19, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownQuality(): $.Orphan<Quality> {
+    return $.utils.disown(this.quality);
+  }
+  get quality(): Quality {
+    $.utils.testWhich("quality", $.utils.getUint16(0, this), 19, this);
+    return $.utils.getStruct(0, Quality, this);
+  }
+  _hasQuality(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initQuality(): Quality {
+    $.utils.setUint16(0, 19, this);
+    return $.utils.initStructAt(0, Quality, this);
+  }
+  get _isQuality(): boolean {
+    return $.utils.getUint16(0, this) === 19;
+  }
+  set quality(value: Quality) {
+    $.utils.setUint16(0, 19, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
@@ -2561,6 +2600,58 @@ export class Fit extends $.Struct {
   }
   toString(): string { return "Fit_" + super.toString(); }
 }
+/**
+* How this person gets the picture at the moment.
+*
+*/
+export class Quality extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Quality",
+    id: "9de1e3a7408eab3d",
+    size: new $.ObjectSize(8, 0),
+  };
+  /**
+* The most that the video takes now.
+*
+*/
+  get kilobitsPerSecond(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set kilobitsPerSecond(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  get limit(): Limit {
+    return $.utils.getUint16(4, this) as Limit;
+  }
+  set limit(value: Limit) {
+    $.utils.setUint16(4, value, this);
+  }
+  /**
+* Whether a GPU encodes it.
+*
+*/
+  get onGpu(): boolean {
+    return $.utils.getBit(48, this);
+  }
+  set onGpu(value: boolean) {
+    $.utils.setBit(48, value, this);
+  }
+  toString(): string { return "Quality_" + super.toString(); }
+}
+/**
+* What keeps the picture from being better.
+*
+*/
+export const Limit = {
+  NOTHING: 0,
+  CONNECTION: 1,
+  /**
+* What they said with `limit`.
+*
+*/
+  PERSON: 2
+} as const;
+export type Limit = (typeof Limit)[keyof typeof Limit];
 /**
 * Everything but a circle is darker, to show others where to look. There is one at most.
 *

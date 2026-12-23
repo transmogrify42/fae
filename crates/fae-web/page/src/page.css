@@ -280,7 +280,7 @@ textarea:placeholder-shown {
   grid-template-rows: minmax(3rem, auto);
   align-items: center;
 
-  &:has(#island:not([hidden]))::before {
+  &:has(#island:not([hidden], [data-shape="alone"]))::before {
     content: "";
     position: absolute;
     inset: 0 -0.5rem auto;
@@ -341,6 +341,7 @@ textarea:placeholder-shown {
 }
 
 #island[data-shape="faces"] > #faces,
+#island[data-shape="alone"] > #alone,
 #island[data-shape="question"] > #question,
 #island[data-shape="pen"] > #pen {
   display: flex;
@@ -431,6 +432,46 @@ textarea:placeholder-shown {
 
 #island strong {
   font-weight: 600;
+}
+
+#alone,
+#list .gear {
+  color: inherit;
+  background: none;
+
+  svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+}
+
+#island > #alone {
+  font: inherit;
+  font-weight: 500;
+  border: 0;
+  cursor: pointer;
+  gap: 0.5rem;
+  height: 2.25rem;
+  padding: 0 1rem 0 0.75rem;
+  border-radius: 1.125rem;
+}
+
+#island > #list .gear.gear {
+  display: grid;
+  place-items: center;
+  /* As wide as the switches below it. */
+  width: 2.75rem;
+  padding: 0;
+  color: var(--text-less);
+  background: none;
+
+  &:hover {
+    background: var(--fill);
+  }
 }
 
 #question,
@@ -612,18 +653,26 @@ textarea:placeholder-shown {
   color: var(--dim);
 }
 
+#settings [role="switch"],
 #island > #list .switch.switch {
   position: relative;
+  flex: none;
+  margin: 0;
+  appearance: none;
+  border-radius: 1rem;
+  cursor: pointer;
   width: 2.75rem;
   height: 1.625rem;
   padding: 0;
   background: var(--edge);
 }
 
+#settings [role="switch"]:checked,
 #island > #list .switch[aria-checked="true"] {
   background: light-dark(#1f8f4e, #35b86a);
 }
 
+#settings [role="switch"]::after,
 .switch::after {
   content: "";
   position: absolute;
@@ -636,16 +685,21 @@ textarea:placeholder-shown {
   box-shadow: 0 0.0625rem 0.25rem rgb(0 0 0 / 0.25);
 }
 
+#settings [role="switch"]:checked::after,
 .switch[aria-checked="true"]::after {
   left: 1.25rem;
 }
 
 /* A thin cross. It asks before it does anything. */
+#settings .close,
 #island > #list .remove.remove {
   width: 1.75rem;
   height: 1.75rem;
   padding: 0;
   background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
 
   &::before {
     content: "";
@@ -684,6 +738,138 @@ textarea:placeholder-shown {
 
 #island > #list #draw {
   flex: 1;
+}
+
+/* What this person sets for themselves, and how the picture is. */
+#settings {
+  box-sizing: border-box;
+  width: 27rem;
+  max-width: calc(100vw - 1rem);
+  max-height: calc(100vh - 1rem);
+  padding: 1.5rem;
+  color: var(--text);
+  background: var(--panel);
+  border: 0;
+  border-radius: 1.75rem;
+  box-shadow:
+    inset 0 0 0 1px light-dark(transparent, rgb(255 255 255 / 0.14)),
+    0 0 0 0.5px rgb(0 0 0 / 0.28),
+    0 1rem 4rem rgb(0 0 0 / 0.35);
+  pointer-events: auto;
+
+  &:focus {
+    outline: 0;
+  }
+
+  /* The desktop stays as it is, so that a choice shows what it does. */
+  &::backdrop {
+    background: none;
+  }
+
+  &[open] {
+    display: grid;
+    gap: 1.5rem;
+    animation: arrive 200ms ease-out;
+  }
+
+  > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Its cross lines up with the edge of everything below. */
+  .close {
+    margin-right: -0.5rem;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 1.625rem;
+    font-weight: 700;
+    line-height: 2rem;
+    letter-spacing: -0.02em;
+  }
+
+  section {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0;
+    width: auto;
+  }
+
+  section label:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 2.75rem;
+    font-weight: 500;
+  }
+
+  small {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    line-height: 1.125rem;
+    color: var(--dim);
+  }
+
+  select {
+    height: 2.25rem;
+    min-width: 9.5rem;
+    padding: 0 0.625rem;
+    font: inherit;
+    color: inherit;
+    background: var(--fill);
+    border: 0;
+    /* Keeps the arrow away from the edge. */
+    border-right: 0.5rem solid transparent;
+    border-radius: 0.75rem;
+    cursor: pointer;
+  }
+
+  option {
+    background: var(--panel);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+}
+
+/* How the picture is now. Its numbers change without moving anything. */
+#quality {
+  display: grid;
+  gap: 0.625rem;
+  margin-top: 0.5rem;
+  padding: 0.875rem 1rem;
+  background: var(--fill);
+  border-radius: 0.875rem;
+
+  strong {
+    min-height: 1.25rem;
+    font-weight: 600;
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr 1.3fr auto;
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+  }
+
+  dt {
+    color: var(--dim);
+  }
+
+  dd {
+    min-height: 1.125rem;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 /* What only this person sees or decides. */

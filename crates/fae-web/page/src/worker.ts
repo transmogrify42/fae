@@ -4,6 +4,7 @@
 import {
   type Choice,
   type Input,
+  LIMITS,
   LOOKS,
   type Place,
   type Proof,
@@ -44,6 +45,9 @@ type Final = {
 
 let current: Connection | undefined;
 
+/** When the page last asked how the picture arrives. */
+let asked = 0;
+
 /** None if this is a single desktop. */
 let service: Service | undefined;
 
@@ -58,6 +62,9 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       (reason: Error) => tell({ tells: "ended", reason: reason.message, isRefused: false }),
     );
   } else if (isInput(data)) {
+    if (data.does === "ask for quality") {
+      asked = performance.now();
+    }
     current?.send((message) => write(data, message));
   } else {
     service?.hear(data);
@@ -132,6 +139,15 @@ function write(input: Input, message: ToServer): void {
     case "fit everyone":
       message.fitEveryone = input.isOn;
       break;
+    case "limit":
+      message.limit = input.rate;
+      break;
+    case "use less data":
+      message.lessData = input.isOn;
+      break;
+    case "ask for quality":
+      message.askForQuality = true;
+      break;
     case "point as":
       message.pointAs = LOOKS.indexOf(input.look) as LookMessage;
       break;
@@ -194,6 +210,8 @@ async function connect(
   const pictures = new Pictures(painter);
   let size = "";
   let hasColor: boolean | undefined;
+  /** Since the page last asked. */
+  let since = { at: performance.now(), frames: 0, bytes: 0 };
 
   function sayHello(): void {
     connection.send((message) => {
@@ -231,6 +249,7 @@ async function connect(
         });
         // Only now, so that the desktop doesn't send more than this can decode.
         connection.send((message) => (message.received = picture.number));
+        since.frames += Number(isShown);
         if (isShown && size !== `${picture.width} ${picture.height}`) {
           size = `${picture.width} ${picture.height}`;
           tell({ tells: "size", width: picture.width, height: picture.height });
@@ -262,6 +281,24 @@ async function connect(
       case ToClient.FIT: {
         const { width, height, isOn } = message.fit;
         tell({ tells: "fit", fit: { width, height, isOn } });
+        break;
+      }
+      case ToClient.QUALITY: {
+        const now = performance.now();
+        const { limit, onGpu } = message.quality;
+        const { received } = connection;
+        const seconds = (now - since.at) / 1000;
+        tell({
+          tells: "quality",
+          quality: {
+            delay: now - asked,
+            framesPerSecond: since.frames / seconds,
+            kilobitsPerSecond: ((received - since.bytes) * 8) / 1000 / seconds,
+            limit: LIMITS[limit] ?? "nothing",
+            isOnGpu: onGpu,
+          },
+        });
+        since = { at: now, frames: 0, bytes: received };
         break;
       }
       case ToClient.SHOWN:

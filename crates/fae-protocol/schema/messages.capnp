@@ -76,6 +76,7 @@ struct ToServer {
     samlForm @37 :Data;
     # Between the two parts of the managed service, after `comesFrom`: what a browser has brought
     # from the organization's SAML provider. The answer is `signInAt`, for that browser.
+    askForQuality @38 :Void;   # The answer is `quality`.
   }
 }
 
@@ -107,6 +108,7 @@ struct ToClient {
     blockCapture @18 :Bool;
     # Whether other programs may not capture the window. Comes before the first picture, and
     # whenever it changes.
+    quality @19 :Quality;
   }
 }
 
@@ -283,6 +285,20 @@ struct Fit {
   width @0 :UInt16;
   height @1 :UInt16;
   isOn @2 :Bool;               # When this changes, clients send `resize` again.
+}
+
+struct Quality {
+  # How this person gets the picture at the moment.
+  kilobitsPerSecond @0 :UInt32; # The most that the video takes now.
+  limit @1 :Limit;
+  onGpu @2 :Bool;              # Whether a GPU encodes it.
+}
+
+enum Limit {
+  # What keeps the picture from being better.
+  nothing @0;
+  connection @1;
+  person @2;                   # What they said with `limit`.
 }
 
 struct Light {

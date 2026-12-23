@@ -22,7 +22,11 @@ export type Input =
   | { does: "draw"; starts: boolean; tool: Tool; points: Place[] }
   | { does: "light"; place: Place; radius: number }
   | { does: "point as"; look: Look }
-  | { does: "fit everyone"; isOn: boolean };
+  | { does: "fit everyone"; isOn: boolean }
+  /** In kilobits per second. Zero for none. */
+  | { does: "limit"; rate: number }
+  | { does: "use less data"; isOn: boolean }
+  | { does: "ask for quality" };
 
 /** Someone who is connected. */
 export type Person = {
@@ -62,6 +66,20 @@ export type Shown = {
   undone: bigint[];
   pointers: { person: bigint; place: Place; look: Look }[];
   light: Light | undefined;
+};
+
+/** In the schema's order. */
+export const LIMITS = ["nothing", "connection", "person"] as const;
+
+/** How the picture has arrived since the last time that the page asked. */
+export type Quality = {
+  /** How long the desktop took to answer, in milliseconds. */
+  delay: number;
+  framesPerSecond: number;
+  kilobitsPerSecond: number;
+  /** What keeps it from being better. */
+  limit: (typeof LIMITS)[number];
+  isOnGpu: boolean;
 };
 
 export type Proof = Uint8Array | string;
@@ -117,6 +135,7 @@ export type ToPage =
   | { tells: "people"; people: Person[] }
   | { tells: "shown"; shown: Shown }
   | { tells: "fit"; fit: Fit }
+  | { tells: "quality"; quality: Quality }
   /** In the desktop. */
   | { tells: "copied"; text: string }
   /** Something this person tried isn't allowed. */
