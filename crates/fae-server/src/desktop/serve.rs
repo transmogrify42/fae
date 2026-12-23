@@ -1,10 +1,11 @@
 //! The desktop's own process.
 
+use super::certificates::{Certificates, Files};
 use super::compositor::{ClientState, Compositor, FRAMES_PER_SECOND};
 use super::connections::Connections;
 use super::encoding::Encoding;
 use super::gpu::Gpu;
-use super::network::{self, Certificate, Port};
+use super::network::{self, Port};
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
 use super::sessions::Session;
@@ -67,7 +68,9 @@ fn prepare() -> Result<(Running, Record, Desktop, Option<PathBuf>)> {
     }
     let (display, record, claim) = choose_display(options.display)?;
     // Before anything runs, so that a port that is taken is no surprise later.
-    let network = options.port.map(|port| open_network(port, display));
+    let network = options
+        .port
+        .map(|port| open_network(port, display, options.certificate.clone()));
     let network = network.transpose()?;
     claims.push(claim);
     let log = record.folder.join("log");
@@ -130,7 +133,11 @@ fn choose_display(wanted: Option<u32>) -> Result<(u32, Record, Claim)> {
     Err("Every display number up to 999 is taken".into())
 }
 
-fn open_network(port: u16, display: u32) -> Result<(Port, Certificate)> {
+fn open_network(
+    port: u16,
+    display: u32,
+    certificate: Option<Files>,
+) -> Result<(Port, Arc<Certificates>)> {
     let port = match port {
         0 => u16::try_from(8000 + display).map_err(|_| {
             format!("Display :{display} has no port of its own. Choose one with --port")
@@ -144,13 +151,17 @@ fn open_network(port: u16, display: u32) -> Result<(Port, Certificate)> {
         ),
         _ => format!("Can't use port {port}: {reason}"),
     })?;
-    Ok((socket, Certificate::new()?))
+    Ok((socket, Arc::new(Certificates::new(certificate)?)))
 }
 
-fn describe((socket, certificate): &(Port, Certificate)) -> Result<Network> {
+fn describe((socket, certificates): &(Port, Arc<Certificates>)) -> Result<Network> {
+    let computer = rustix::system::uname();
+    let computer = computer.nodename().to_string_lossy();
+    let name = certificates.name(&computer);
     Ok(Network {
+        computer: name.unwrap_or_else(|| computer.into_owned()),
         port: socket.udp.local_addr()?.port(),
-        fingerprint: certificate.fingerprint(),
+        fingerprint: certificates.fingerprint(),
     })
 }
 
@@ -175,7 +186,7 @@ impl Running {
         display: u32,
         record: &Record,
         claims: Vec<Claim>,
-        network: Option<(Port, Certificate)>,
+        network: Option<(Port, Arc<Certificates>)>,
     ) -> Result<(Self, Desktop)> {
         let events: EventLoop<Compositor> = EventLoop::try_new()?;
         // Blocking these instead would also block them in the person's programs.

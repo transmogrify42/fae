@@ -18,7 +18,7 @@ fae-x264 = { path = "crates/fae-x264" }
 fae-vaapi = { path = "crates/fae-vaapi" }
 fae-server = { path = "crates/fae-server", version = "0.0.0" }
 calloop = "0.14"
-clap = { version = "4.6", features = ["derive"] }
+clap = { version = "4.6", features = ["derive", "env"] }
 libloading = "0.9"
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice"] }
 png = "0.18"

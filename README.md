@@ -95,6 +95,18 @@ To use a browser instead, where nothing has to be installed, open the link that
 `fae link --browser` makes. The browser warns about the certificate, because the desktop made
 it itself. Only Chrome has been tried so far.
 
+There is no warning if you give Fae a certificate that your browsers trust, for example from
+your organization, or for this computer's own name from Let's Encrypt or `tailscale cert`:
+
+```sh
+export FAE_CERTIFICATE=~/server.crt FAE_KEY=~/server.key     # for example in your ~/.profile
+fae start 32
+```
+
+Links then have the name from the certificate in them. Fae reads the files again every hour, so
+a renewed certificate works without a restart. An administrator can set both for everyone. Then
+everyone who starts desktops has to be able to read the key.
+
 With `fae` and SSH on your computer, there is no warning, and the desktop needs no open port:
 
 ```sh
@@ -116,7 +128,7 @@ can't see it in the list of running programs.
 Both use port 8000 plus the display number, such as 8032 for `:32`. Allow it for UDP in the
 server's firewall, and for TCP too: where a network blocks UDP, Fae uses HTTPS on the same
 port, which is slower when data gets lost. `fae start --port` picks another one, and
-`--local` opens none. Links have the server's own name for itself in them. If your computer
+`--local` opens none. Without a certificate of yours, links have the server's own name for itself in them. If your computer
 doesn't know that name, replace it with the server's address.
 
 A desktop runs as you, needs no root, and keeps running after you close the terminal.

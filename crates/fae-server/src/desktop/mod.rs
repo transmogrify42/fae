@@ -13,6 +13,7 @@ macro_rules! log {
     }};
 }
 
+mod certificates;
 mod compositor;
 mod connections;
 mod converting;
@@ -37,6 +38,7 @@ mod strangers;
 mod timing;
 mod viewers;
 
+pub use certificates::Files;
 pub use fae_protocol::names::{Name, Which};
 pub use serve::serve;
 
@@ -65,6 +67,8 @@ pub struct Options {
     /// Whether people can connect over the network, and on which port. Zero means 8000
     /// plus the display number.
     pub port: Option<u16>,
+    /// What browsers get instead of the desktop's own certificate.
+    pub certificate: Option<Files>,
     /// What to run in it. Empty means a desktop that is installed here.
     pub command: Vec<OsString>,
     /// Where to save a picture of the desktop when it ends.
@@ -144,16 +148,16 @@ impl Desktop {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Network {
+    /// This computer's name for itself, or the one in the certificate for browsers.
+    computer: String,
     pub port: u16,
     fingerprint: Fingerprint,
 }
 
 impl Network {
-    /// Under the name that this computer has for itself.
     fn place(&self) -> Place {
-        let computer = rustix::system::uname();
         Place {
-            computer: computer.nodename().to_string_lossy().into_owned(),
+            computer: self.computer.clone(),
             port: self.port,
         }
     }

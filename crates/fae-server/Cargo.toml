@@ -22,6 +22,7 @@ quinn.workspace = true
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 aws-lc-rs.workspace = true
 rustls.workspace = true
+rustls-webpki = { version = "0.103", default-features = false }
 rustix.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
@@ -34,3 +35,6 @@ yuv.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-metal.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["pem"] }

@@ -823,7 +823,10 @@ All phases are in the first release. Each ends only when its tests pass.
   add nothing here: whoever pretended to be the desktop would send a page of their own.
 - Built: the page asks the desktop for a sign of life when it hears nothing. It notices a
   dead connection after about 11 s, and comes back once that works again.
-- Left: the certificate warning without SSH, WebTransport, a client without WebGL, and trying a
+- Built: `fae start --certificate` takes a certificate that browsers trust, and picks up renewed
+  ones. Without one, browsers warn, and no program can change that from the server's side.
+  `fae tunnel` is the way without a warning that needs no setup.
+- Left: WebTransport, a client without WebGL, and trying a
   real GPU and the other browsers.
 - Done when: all four browsers pass, or you accept a documented browser limit.
 

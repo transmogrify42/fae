@@ -1,16 +1,11 @@
 //! Lets people connect over the network with QUIC, or with HTTPS where UDP is blocked.
-//!
-//! A desktop makes its own certificate when it starts. Links carry its fingerprint, so
-//! the client knows that it reached the right desktop without anyone vouching for it.
 
-use aws_lc_rs::digest::{SHA256, digest};
+use super::certificates::{Certificates, provider};
 use fae_protocol::ALPN;
-use fae_protocol::link::Fingerprint;
 use fae_protocol::web::HTTP;
 use quinn::congestion::BbrConfig;
 use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Endpoint, EndpointConfig, ServerConfig, TokioRuntime, VarInt};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::error::Error;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener, UdpSocket};
@@ -22,27 +17,6 @@ use tokio_rustls::TlsAcceptor;
 pub struct Port {
     pub udp: UdpSocket,
     pub tcp: TcpListener,
-}
-
-pub struct Certificate {
-    certificate: CertificateDer<'static>,
-    key: PrivateKeyDer<'static>,
-}
-
-impl Certificate {
-    pub fn new() -> Result<Self, String> {
-        let made = rcgen::generate_simple_self_signed(["fae".into()])
-            .map_err(|reason| format!("Can't make a certificate: {reason}"))?;
-        Ok(Self {
-            certificate: made.cert.into(),
-            key: PrivatePkcs8KeyDer::from(made.signing_key.serialize_der()).into(),
-        })
-    }
-
-    pub fn fingerprint(&self) -> Fingerprint {
-        let hash = digest(&SHA256, &self.certificate);
-        hash.as_ref().try_into().expect("SHA-256 has 32 bytes")
-    }
 }
 
 /// Takes a port, on every address that this computer has.
@@ -63,28 +37,26 @@ pub fn open_port(port: u16) -> io::Result<Port> {
 }
 
 fn encryption(
-    certificate: &Certificate,
+    certificates: &Arc<Certificates>,
     protocol: &[u8],
 ) -> Result<rustls::ServerConfig, rustls::Error> {
-    let Certificate { certificate, key } = certificate;
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let mut tls = rustls::ServerConfig::builder_with_provider(provider)
+    let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(provider()))
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_no_client_auth()
-        .with_single_cert(vec![certificate.clone()], key.clone_key())?;
+        .with_cert_resolver(certificates.clone());
     tls.alpn_protocols = vec![protocol.to_vec()];
     Ok(tls)
 }
 
 /// Encrypts connections over TCP.
-pub fn https(certificate: &Certificate) -> Result<TlsAcceptor, rustls::Error> {
-    let tls = encryption(certificate, HTTP)?;
+pub fn https(certificates: &Arc<Certificates>) -> Result<TlsAcceptor, rustls::Error> {
+    let tls = encryption(certificates, HTTP)?;
     Ok(TlsAcceptor::from(Arc::new(tls)))
 }
 
 /// Starts answering with QUIC. Must be called while a runtime is running.
-pub fn quic(port: UdpSocket, certificate: &Certificate) -> Result<Endpoint, Box<dyn Error>> {
-    let tls = encryption(certificate, ALPN)?;
+pub fn quic(port: UdpSocket, certificates: &Arc<Certificates>) -> Result<Endpoint, Box<dyn Error>> {
+    let tls = encryption(certificates, ALPN)?;
     let mut config = ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls)?));
     let mut transport = quinn::TransportConfig::default();
     // Everything goes through one stream that the client opens.

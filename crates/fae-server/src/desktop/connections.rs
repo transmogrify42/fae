@@ -1,7 +1,8 @@
 //! Talks to the people who connect to a desktop.
 
+use super::certificates::Certificates;
 use super::keys::Keys;
-use super::network::{self, Certificate, Port};
+use super::network::{self, Port};
 use super::records::Record;
 use super::strangers::{Origin, Place, Places};
 use super::viewers::Viewers;
@@ -80,7 +81,7 @@ impl Connections {
     pub fn start(
         record: &Record,
         desktop: &Desktop,
-        network: Option<(Port, Certificate)>,
+        network: Option<(Port, Arc<Certificates>)>,
         viewers: Viewers,
         input: Sender<Input>,
     ) -> Result<Self, String> {
@@ -110,7 +111,7 @@ impl Connections {
         let remote = {
             let _running = runtime.enter();
             network
-                .map(|(port, certificate)| Remote::listen(port, &certificate, shared.clone()))
+                .map(|(port, certificates)| Remote::listen(port, certificates, shared.clone()))
                 .transpose()
                 .map_err(|reason| format!("Can't accept connections: {reason}"))?
         };
@@ -172,20 +173,22 @@ struct Remote {
     quic: Endpoint,
     tcp: TcpListener,
     tls: TlsAcceptor,
+    certificates: Arc<Certificates>,
     shared: Shared,
 }
 
 impl Remote {
     fn listen(
         port: Port,
-        certificate: &Certificate,
+        certificates: Arc<Certificates>,
         shared: Shared,
     ) -> Result<Self, Box<dyn Error>> {
         port.tcp.set_nonblocking(true)?;
         Ok(Self {
-            quic: network::quic(port.udp, certificate)?,
+            quic: network::quic(port.udp, &certificates)?,
             tcp: TcpListener::from_std(port.tcp)?,
-            tls: network::https(certificate)?,
+            tls: network::https(&certificates)?,
+            certificates,
             shared,
         })
     }
@@ -196,8 +199,10 @@ impl Remote {
             quic,
             tcp,
             tls,
+            certificates,
             shared,
         } = self;
+        tokio::spawn(certificates.renew());
         let places = Places::default();
         let over_tcp = TaskTracker::new();
         tokio::spawn(accept_quic(quic.clone(), shared.clone(), places.clone()));

@@ -1,0 +1,181 @@
+//! What a desktop proves with that it is the right one.
+//!
+//! It makes its own certificate when it starts. Links carry its fingerprint, so the client
+//! knows that it reached the right desktop without anyone vouching for it. Browsers can't
+//! check that, and warn about it. So they get another one if the person has one.
+
+use aws_lc_rs::digest::{SHA256, digest};
+use fae_protocol::link::Fingerprint;
+use rustls::crypto::CryptoProvider;
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls::server::{ClientHello, ResolvesServerCert};
+use rustls::sign::CertifiedKey;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// How often to look for a new certificate. They are renewed days before the old one ends.
+const RENEWAL: Duration = Duration::from_secs(60 * 60);
+
+/// The name that Fae's own client asks for, whatever the computer is called.
+const OWN: &str = "fae";
+
+/// A certificate for browsers, in PEM files.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Files {
+    /// Also has those that vouch for it.
+    pub certificate: PathBuf,
+    pub key: PathBuf,
+}
+
+impl Files {
+    fn load(&self) -> Result<CertifiedKey, String> {
+        let Self { certificate, key } = self;
+        let chain = CertificateDer::pem_file_iter(certificate)
+            .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+            .map_err(|reason| format!("Can't read {}: {reason}", certificate.display()))?;
+        if chain.is_empty() {
+            return Err(format!("{} has no certificate", certificate.display()));
+        }
+        let secret = PrivateKeyDer::from_pem_file(key)
+            .map_err(|reason| format!("Can't read the key in {}: {reason}", key.display()))?;
+        CertifiedKey::from_der(chain, secret, &provider()).map_err(|reason| {
+            let certificate = certificate.display();
+            format!(
+                "Can't use {certificate} with the key in {}: {reason}",
+                key.display()
+            )
+        })
+    }
+}
+
+pub fn provider() -> CryptoProvider {
+    rustls::crypto::aws_lc_rs::default_provider()
+}
+
+#[derive(Debug)]
+pub struct Certificates {
+    own: Arc<CertifiedKey>,
+    for_browsers: Option<(Files, Mutex<Arc<CertifiedKey>>)>,
+}
+
+impl Certificates {
+    pub fn new(for_browsers: Option<Files>) -> Result<Self, String> {
+        let problem = |reason: String| format!("Can't make a certificate: {reason}");
+        let made = rcgen::generate_simple_self_signed([OWN.into()])
+            .map_err(|reason| problem(reason.to_string()))?;
+        let key = PrivatePkcs8KeyDer::from(made.signing_key.serialize_der());
+        let own = CertifiedKey::from_der(vec![made.cert.into()], key.into(), &provider())
+            .map_err(|reason| problem(reason.to_string()))?;
+        let load = |files: Files| {
+            let loaded = files.load()?;
+            Ok::<_, String>((files, Mutex::new(Arc::new(loaded))))
+        };
+        Ok(Self {
+            own: Arc::new(own),
+            for_browsers: for_browsers.map(load).transpose()?,
+        })
+    }
+
+    /// The hash of the desktop's own one.
+    pub fn fingerprint(&self) -> Fingerprint {
+        let hash = digest(&SHA256, &self.own.cert[0]);
+        hash.as_ref().try_into().expect("SHA-256 has 32 bytes")
+    }
+
+    /// What browsers have to call this computer. The certificate can be for several names, and
+    /// then this is `computer` if possible.
+    pub fn name(&self, computer: &str) -> Option<String> {
+        let (_, loaded) = self.for_browsers.as_ref()?;
+        let loaded = Arc::clone(&loaded.lock().expect("nothing panics"));
+        let certificate = webpki::EndEntityCert::try_from(&loaded.cert[0]).ok()?;
+        let names: Vec<_> = certificate.valid_dns_names().collect();
+        let short = computer.split('.').next().unwrap_or(computer);
+        let name = names
+            .iter()
+            .find(|&&name| name == computer)
+            .or(names.first())?;
+        // One for *.example.com is for every computer there.
+        Some(name.replacen('*', short, 1))
+    }
+
+    /// Reads the files again now and then, because certificates are only valid for a while.
+    pub async fn renew(self: Arc<Self>) {
+        let Some((files, loaded)) = &self.for_browsers else {
+            return;
+        };
+        loop {
+            tokio::time::sleep(RENEWAL).await;
+            let files = files.clone();
+            // A slow disk doesn't hold anyone up this way.
+            match tokio::task::spawn_blocking(move || files.load()).await {
+                Ok(Ok(new)) => *loaded.lock().expect("nothing panics") = Arc::new(new),
+                Ok(Err(reason)) => log!("{reason}"),
+                Err(reason) => log!("Can't read the certificate: {reason}"),
+            }
+        }
+    }
+}
+
+impl ResolvesServerCert for Certificates {
+    fn resolve(&self, hello: ClientHello) -> Option<Arc<CertifiedKey>> {
+        let chosen = match &self.for_browsers {
+            Some((_, loaded)) if hello.server_name() != Some(OWN) => {
+                Arc::clone(&loaded.lock().expect("nothing panics"))
+            }
+            _ => Arc::clone(&self.own),
+        };
+        Some(chosen)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn certificates(test: &str, names: &[&str]) -> Certificates {
+        let names: Vec<_> = names.iter().map(ToString::to_string).collect();
+        let made = rcgen::generate_simple_self_signed(names).unwrap();
+        let file = std::env::temp_dir().join(format!("fae-{test}-{}.pem", std::process::id()));
+        let text = made.cert.pem() + &made.signing_key.serialize_pem();
+        std::fs::write(&file, text).unwrap();
+        let files = Files {
+            certificate: file.clone(),
+            key: file.clone(),
+        };
+        let certificates = Certificates::new(Some(files));
+        std::fs::remove_file(file).unwrap();
+        certificates.unwrap()
+    }
+
+    #[test]
+    fn links_use_a_name_from_the_certificate() {
+        let several = certificates("several", &["a.example.com", "b.example.com"]);
+        assert_eq!(several.name("b.example.com").unwrap(), "b.example.com");
+        assert_eq!(several.name("other").unwrap(), "a.example.com");
+        let all = certificates("all", &["*.example.com"]);
+        assert_eq!(all.name("box").unwrap(), "box.example.com");
+        assert_eq!(all.name("box.local").unwrap(), "box.example.com");
+        assert_eq!(certificates("address", &["10.0.0.1"]).name("box"), None);
+        assert_eq!(Certificates::new(None).unwrap().name("box"), None);
+    }
+
+    #[test]
+    fn a_key_has_to_belong_to_the_certificate() {
+        let folder = std::env::temp_dir();
+        let [certificate, key] =
+            ["c", "k"].map(|name| folder.join(format!("fae-other-{name}-{}", std::process::id())));
+        let make = || rcgen::generate_simple_self_signed(["box".into()]).unwrap();
+        std::fs::write(&certificate, make().cert.pem()).unwrap();
+        std::fs::write(&key, make().signing_key.serialize_pem()).unwrap();
+        let files = Files {
+            certificate: certificate.clone(),
+            key: key.clone(),
+        };
+        assert!(files.load().is_err());
+        std::fs::remove_file(certificate).unwrap();
+        std::fs::remove_file(key).unwrap();
+    }
+}

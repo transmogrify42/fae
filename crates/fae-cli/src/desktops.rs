@@ -2,7 +2,7 @@
 
 use crate::ask_password;
 use clap::Subcommand;
-use fae_server::desktop::{self, Desktop, Drawing, Name, Options, Size, Which};
+use fae_server::desktop::{self, Desktop, Drawing, Files, Name, Options, Size, Which};
 use std::ffi::OsString;
 use std::fmt::Write;
 use std::fs::File;
@@ -35,6 +35,13 @@ pub enum Command {
         /// The port for connections with a link, for UDP and TCP [default: 8000 plus the display number]
         #[arg(long, conflicts_with = "local")]
         port: Option<NonZeroU16>,
+        /// A certificate for browsers, as a PEM file with everyone who vouches for it. Without
+        /// one they warn, because the desktop makes its own
+        #[arg(long, value_name = "FILE", env = "FAE_CERTIFICATE")]
+        certificate: Option<PathBuf>,
+        /// The certificate's key, as a PEM file [default: it is in the same file]
+        #[arg(long, value_name = "FILE", env = "FAE_KEY", requires = "certificate")]
+        key: Option<PathBuf>,
         /// Open no port. Then only this computer and SSH can reach it
         #[arg(long)]
         local: bool,
@@ -102,6 +109,8 @@ impl Command {
                 size,
                 gpu,
                 port,
+                certificate,
+                key,
                 local,
                 screenshot,
                 command,
@@ -114,7 +123,17 @@ impl Command {
                     .map(std::path::absolute)
                     .transpose()
                     .map_err(|reason| format!("Can't save a picture there: {reason}"))?;
+                let certificate = certificate
+                    .map(|certificate| {
+                        Ok(Files {
+                            key: std::path::absolute(key.as_ref().unwrap_or(&certificate))?,
+                            certificate: std::path::absolute(certificate)?,
+                        })
+                    })
+                    .transpose()
+                    .map_err(|reason: io::Error| format!("Can't find the certificate: {reason}"))?;
                 let options = Options {
+                    certificate,
                     display,
                     name,
                     size,
