@@ -4,7 +4,7 @@
 import type { Input, Proof, ToPage, ToWorker } from "./between.ts";
 import { Connection } from "./connection.ts";
 import { type Cursor, ToClient, type ToServer } from "./messages.ts";
-import { Painter } from "./painter.ts";
+import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
 
 const VERSION = 1;
@@ -76,7 +76,7 @@ function write(input: Input, message: ToServer): void {
 
 /** Returns why it ended. */
 async function run({ canvas, address, proofs, comesBack }: Start): Promise<Final> {
-  const painter = new Painter(canvas);
+  const painter = createPainter(canvas);
   let wasConnected = false;
   while (true) {
     const end = await connect(address, proofs[0]!, painter, (token) => {

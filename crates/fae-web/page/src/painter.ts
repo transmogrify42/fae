@@ -1,6 +1,7 @@
 // Puts the two videos and the original pixels together, and draws them.
 
 import { SIDE } from "./blocks.ts";
+import { PlainPainter } from "./plain.ts";
 import type { Planes } from "./video.ts";
 
 const CORNER = `#version 300 es
@@ -69,7 +70,55 @@ const TEXTURES = [
 ] as const;
 type Name = (typeof TEXTURES)[number];
 
-export class Painter {
+export interface Painter {
+  readonly hasDetails: boolean;
+
+  setVideo(planes: Planes): void;
+
+  /** None if there is only one video. */
+  setDetails(planes: Planes | undefined): void;
+
+  /** `state` says for each block what the shader's `blocks` does. */
+  setBlocks(state: Uint8Array, across: number): void;
+
+  /** `strip` has a whole row of blocks. Only those in `runs` count. */
+  setOriginal(
+    strip: ImageBitmap,
+    row: number,
+    runs: [number, number][],
+    size: [number, number],
+  ): void;
+
+  draw(width: number, height: number): void;
+}
+
+/** Names of what does the GPU's work on the CPU. With it, drawing takes longer than without
+ * WebGL, and not every browser says so by itself. */
+const EMULATED = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+
+export function createPainter(canvas: OffscreenCanvas): Painter {
+  // A canvas that has been asked for one kind of drawing can't do the other.
+  if (hasGpu(new OffscreenCanvas(1, 1))) {
+    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
+    if (gl) {
+      return new GpuPainter(gl);
+    }
+  }
+  return new PlainPainter(canvas);
+}
+
+function hasGpu(canvas: OffscreenCanvas): boolean {
+  const gl = canvas.getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+  if (!gl) {
+    return false;
+  }
+  const names = gl.getExtension("WEBGL_debug_renderer_info");
+  const name = String(gl.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return !EMULATED.test(name);
+}
+
+class GpuPainter implements Painter {
   #gl: WebGL2RenderingContext;
   #program: WebGLProgram;
   #textures = new Map<Name, WebGLTexture>();
@@ -79,12 +128,7 @@ export class Painter {
   #hasDetails = false;
   #isShared: [boolean, boolean] = [false, false];
 
-  constructor(canvas: OffscreenCanvas) {
-    const options = { alpha: false, antialias: false, depth: false };
-    const gl = canvas.getContext("webgl2", options);
-    if (!gl) {
-      throw new Error("This browser can't draw with WebGL");
-    }
+  constructor(gl: WebGL2RenderingContext) {
     this.#gl = gl;
     this.#program = this.#link();
     gl.useProgram(this.#program);
@@ -100,7 +144,6 @@ export class Painter {
     this.#isShared[0] = this.#setPlanes(["luma", "blue", "red"], planes);
   }
 
-  /** None if there is only one video. */
   setDetails(planes: Planes | undefined): void {
     this.#hasDetails = planes !== undefined;
     if (planes) {
@@ -108,7 +151,6 @@ export class Painter {
     }
   }
 
-  /** `state` says for each block what the shader's `blocks` does. */
   setBlocks(state: Uint8Array, across: number): void {
     const gl = this.#gl;
     this.#use("blocks", gl.R8UI, across, state.length / across);
@@ -118,7 +160,6 @@ export class Painter {
     );
   }
 
-  /** `strip` has a whole row of blocks. Only those in `runs` count. */
   setOriginal(
     strip: ImageBitmap,
     row: number,

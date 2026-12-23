@@ -5,7 +5,8 @@ import { chosen, runs } from "../src/blocks.ts";
 import { Joiner } from "../src/connection.ts";
 import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
-import { codec } from "../src/video.ts";
+import { convert } from "../src/plain.ts";
+import { type Planes, codec } from "../src/video.ts";
 
 test("messages come back from parts of any size", () => {
   const messages = ["", "The desktop has ended", "x".repeat(1000)].map((reason) => {
@@ -69,4 +70,70 @@ test("the desktop hears once what each key types", () => {
   assert.equal(press("Enter", "Enter"), undefined);
   layout.startOver();
   assert.deepEqual(press("Semicolon", "ö"), { code: 39, level: 0, character: 0xf6 });
+});
+
+test("colors are what the shader makes of them", () => {
+  const [width, height] = [48, 16];
+  const noise = (length: number, seed: number) =>
+    Uint8Array.from({ length }, (_, i) => Math.imul(i + seed, 2654435761) >>> 24);
+  const quarter = (width * height) / 4;
+  const separate: Planes = {
+    width,
+    height,
+    data: noise(quarter * 6, 1),
+    layout: [
+      { offset: 0, stride: width },
+      { offset: quarter * 4, stride: width / 2 },
+      { offset: quarter * 5, stride: width / 2 },
+    ],
+  };
+  const shared: Planes = {
+    width,
+    height,
+    data: noise(quarter * 6, 7),
+    layout: [{ offset: 0, stride: width }, { offset: quarter * 4, stride: width }],
+  };
+  const value = ({ data, layout }: Planes, plane: number, x: number, y: number) => {
+    const isShared = layout.length === 2 && plane > 0;
+    const { offset, stride } = layout[isShared ? 1 : plane]!;
+    return data[offset + y * stride + (isShared ? x * 2 + plane - 1 : x)]!;
+  };
+  const limit = (value: number) => Math.min(Math.max(value, 0), 255);
+
+  for (const [video, details] of [[separate, shared], [shared, separate], [shared, undefined]]) {
+    const words = new Uint32Array(width * height);
+    const pixels = new Uint8Array(words.buffer);
+    // The details of the second block are out of date.
+    convert(words, video!, details, new Uint8Array([0, 1, 0]), [0, height], [0, width]);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const [across, down] = [1 - 2 * (x & 1), 1 - 2 * (y & 1)];
+        const [column, row] = [x >> 1, y >> 1];
+        const [u, v] = [0, 1].map((which) => {
+          const plain = value(video!, 1 + which, column, row);
+          if (!details || x >> 4 === 1) {
+            return plain;
+          }
+          const place = column + (which * width) / 2;
+          return limit(
+            plain +
+              across * (value(details, 0, place, row) - 128) +
+              down * (value(details, 0, place, row + height / 2) - 128) +
+              across * down * (value(details, 1 + which, column, row) - 128),
+          );
+        }) as [number, number];
+        const light = (value(video!, 0, x, y) - 16) / 219;
+        const [blue, red] = [(u - 128) / 224, (v - 128) / 224];
+        const expected = [
+          light + 1.5748 * red,
+          light - 0.1873 * blue - 0.4681 * red,
+          light + 1.8556 * blue,
+        ];
+        expected.forEach((color, i) => {
+          const difference = pixels[(y * width + x) * 4 + i]! - limit(color * 255);
+          assert.ok(Math.abs(difference) <= 0.51, `${x} ${y} ${i}: ${difference}`);
+        });
+      }
+    }
+  }
 });

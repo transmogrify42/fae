@@ -834,8 +834,12 @@ All phases are in the first release. Each ends only when its tests pass.
   WebSocket shows 36 and 2 with what Linux usually does for TCP. So the desktop asks for BBR,
   which gave 21 in the second case, but works only where the system lets everyone use it.
   Opening the page takes 1.5 and 3.3 s there, and 0.2 s on the same computer.
-- Left: a client without WebGL, and trying a
-  real GPU and the other browsers.
+- Built: without a GPU the page draws on the CPU by itself, and only what doesn't show its
+  exact pixels already. Text scrolling over about half of a 1080p desktop then has 55 frames/s
+  and takes 0.7 of a CPU core in the browser, instead of 29 frames/s and 1.1 with emulated
+  WebGL. A picture that changes everywhere takes 14 to 27 ms, so full-screen film won't reach
+  60 frames/s this way.
+- Left: trying a real GPU and the other browsers.
 - Done when: all four browsers pass, or you accept a documented browser limit.
 
 ### Phase 6: Sharing, sign-in and policies
