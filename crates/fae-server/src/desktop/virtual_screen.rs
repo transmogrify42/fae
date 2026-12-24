@@ -8,6 +8,7 @@ use super::devices;
 use super::gamepads::{Gamepads, Offered};
 use super::gpu::Gpu;
 use super::input::Input;
+use super::monitors::{self, Monitors, Need};
 use super::mouse3d::{self, Mice};
 use super::nvidia_apps;
 use super::printing::Printing;
@@ -23,7 +24,7 @@ use super::usb_devices::UsbDevices;
 use super::viewers::Viewers;
 use super::x_display::{XDisplay, write_secret};
 use super::{Drawing, Options};
-use calloop::channel::Event;
+use calloop::channel::{self, Event};
 use calloop::generic::Generic;
 use calloop::{EventLoop, Interest, Mode, PostAction};
 use smithay::reexports::wayland_server::{Display, DisplayHandle};
@@ -103,6 +104,9 @@ impl VirtualScreen {
         let ready = when_ready(&mut xwayland);
         let (program, mut command) = choose_program(&options.command)?;
         prepare_program(&mut command, display, &key.file);
+        if let Err(reason) = monitors::prepare(&mut command, &record.folder) {
+            log!("The desktop can ask about new monitors: {reason}");
+        }
         let sound = Sound::start(&record.folder, viewers.clone());
         match &sound {
             Ok(sound) => drop(command.env("PULSE_SERVER", sound.server())),
@@ -169,6 +173,18 @@ impl VirtualScreen {
         }
         let desktop = Program::start(&mut command)?;
         let way_in = XDisplay::new(display, Some(key.secret.to_vec()));
+        let (ask, asked) = channel::channel();
+        events
+            .handle()
+            .insert_source(asked, |event, _, compositor| match event {
+                Event::Msg(Need::Size(wish)) => compositor.resize_xwayland(&wish),
+                Event::Msg(Need::Names(monitors)) => compositor.outputs.name(monitors),
+                Event::Closed => {}
+            })
+            .map_err(|reason| reason.to_string())?;
+        compositor.monitors = Monitors::start(&way_in, viewers.clone(), options.size, ask)
+            .inspect_err(|reason| log!("The desktop has only one monitor: {reason}"))
+            .ok();
         let screen = Self {
             desktop,
             xwayland,

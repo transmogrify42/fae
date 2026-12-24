@@ -274,7 +274,13 @@ export const ToServer_Which = {
 * This comes again several times a second too, while it isn't in its middle or a button is down.
 *
 */
-  MOUSE3D: 62
+  MOUSE3D: 62,
+  /**
+* Instead of `resize`, from someone who wants the desktop on several monitors: where each is in
+* the picture.
+*
+*/
+  ARRANGE: 63
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -341,6 +347,7 @@ export class ToServer extends $.Struct {
   static readonly SERIAL = ToServer_Which.SERIAL;
   static readonly USB = ToServer_Which.USB;
   static readonly MOUSE3D = ToServer_Which.MOUSE3D;
+  static readonly ARRANGE = ToServer_Which.ARRANGE;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -350,6 +357,7 @@ export class ToServer extends $.Struct {
   static _CardReaders: $.ListCtor<CardReader>;
   static _SecurityKeys: $.ListCtor<SecurityKey>;
   static _Devices: $.ListCtor<Device>;
+  static _Arrange: $.ListCtor<Monitor>;
   _adoptHello(value: $.Orphan<Hello>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -1655,6 +1663,36 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 62, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptArrange(value: $.Orphan<$.List<Monitor>>): void {
+    $.utils.setUint16(0, 63, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownArrange(): $.Orphan<$.List<Monitor>> {
+    return $.utils.disown(this.arrange);
+  }
+  /**
+* Instead of `resize`, from someone who wants the desktop on several monitors: where each is in
+* the picture.
+*
+*/
+  get arrange(): $.List<Monitor> {
+    $.utils.testWhich("arrange", $.utils.getUint16(0, this), 63, this);
+    return $.utils.getList(0, ToServer._Arrange, this);
+  }
+  _hasArrange(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initArrange(length: number): $.List<Monitor> {
+    $.utils.setUint16(0, 63, this);
+    return $.utils.initList(0, ToServer._Arrange, length, this);
+  }
+  get _isArrange(): boolean {
+    return $.utils.getUint16(0, this) === 63;
+  }
+  set arrange(value: $.List<Monitor>) {
+    $.utils.setUint16(0, 63, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1812,7 +1850,13 @@ export const ToClient_Which = {
 */
   MAY_CONNECT: 37,
   SERIAL: 38,
-  USB: 39
+  USB: 39,
+  /**
+* Where the desktop's monitors are in its picture, whenever that changes, and at the start if
+* there are several.
+*
+*/
+  MONITORS: 40
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1856,6 +1900,7 @@ export class ToClient extends $.Struct {
   static readonly MAY_CONNECT = ToClient_Which.MAY_CONNECT;
   static readonly SERIAL = ToClient_Which.SERIAL;
   static readonly USB = ToClient_Which.USB;
+  static readonly MONITORS = ToClient_Which.MONITORS;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1863,6 +1908,7 @@ export class ToClient extends $.Struct {
   };
   static _People: $.ListCtor<Person>;
   static _Said: $.ListCtor<Said>;
+  static _Monitors: $.ListCtor<Monitor>;
   _adoptWelcome(value: $.Orphan<Welcome>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -2709,10 +2755,72 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 39, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptMonitors(value: $.Orphan<$.List<Monitor>>): void {
+    $.utils.setUint16(0, 40, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownMonitors(): $.Orphan<$.List<Monitor>> {
+    return $.utils.disown(this.monitors);
+  }
+  /**
+* Where the desktop's monitors are in its picture, whenever that changes, and at the start if
+* there are several.
+*
+*/
+  get monitors(): $.List<Monitor> {
+    $.utils.testWhich("monitors", $.utils.getUint16(0, this), 40, this);
+    return $.utils.getList(0, ToClient._Monitors, this);
+  }
+  _hasMonitors(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initMonitors(length: number): $.List<Monitor> {
+    $.utils.setUint16(0, 40, this);
+    return $.utils.initList(0, ToClient._Monitors, length, this);
+  }
+  get _isMonitors(): boolean {
+    return $.utils.getUint16(0, this) === 40;
+  }
+  set monitors(value: $.List<Monitor>) {
+    $.utils.setUint16(0, 40, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
   }
+}
+export class Monitor extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Monitor",
+    id: "d084a0f290106add",
+    size: new $.ObjectSize(8, 0),
+  };
+  get x(): number {
+    return $.utils.getUint16(0, this);
+  }
+  set x(value: number) {
+    $.utils.setUint16(0, value, this);
+  }
+  get y(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set y(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  get width(): number {
+    return $.utils.getUint16(4, this);
+  }
+  set width(value: number) {
+    $.utils.setUint16(4, value, this);
+  }
+  get height(): number {
+    return $.utils.getUint16(6, this);
+  }
+  set height(value: number) {
+    $.utils.setUint16(6, value, this);
+  }
+  toString(): string { return "Monitor_" + super.toString(); }
 }
 export class Hello extends $.Struct {
   static readonly _capnp = {
@@ -7636,8 +7744,10 @@ ToServer._Characters = $.CompositeList(Character);
 ToServer._CardReaders = $.CompositeList(CardReader);
 ToServer._SecurityKeys = $.CompositeList(SecurityKey);
 ToServer._Devices = $.CompositeList(Device);
+ToServer._Arrange = $.CompositeList(Monitor);
 ToClient._People = $.CompositeList(Person);
 ToClient._Said = $.CompositeList(Said);
+ToClient._Monitors = $.CompositeList(Monitor);
 SignedIn._Desktops = $.CompositeList(Desktop);
 Picture._Strips = $.CompositeList(Strip);
 Shown._Lines = $.CompositeList(Line);

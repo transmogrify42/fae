@@ -3,7 +3,9 @@
 use super::drm;
 use super::gpu::{Image, Source};
 use super::input::Keys;
-use super::streams::{FRAME, FRAMES_PER_SECOND, Streams};
+use super::monitors::{Monitors, Wish};
+use super::outputs::Outputs;
+use super::streams::{FRAME, Streams};
 use super::touching::Touching;
 use fae_protocol::{Cursor, ToClient};
 use smithay::backend::allocator::dmabuf::Dmabuf;
@@ -12,14 +14,13 @@ use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
 use smithay::input::{Seat, SeatHandler, SeatState};
-use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::backend::ClientData;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, DisplayHandle};
-use smithay::utils::{Physical, SERIAL_COUNTER, Serial, Size, Transform};
+use smithay::utils::{Physical, SERIAL_COUNTER, Serial, Size};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes, TraversalAction,
@@ -66,7 +67,9 @@ pub struct Compositor {
     pub(super) seat: Seat<Self>,
     pub(super) keys: Keys,
     pub(super) touching: Touching,
-    output: Output,
+    pub(super) outputs: Outputs,
+    /// None if it can't start.
+    pub(super) monitors: Option<Monitors>,
     // Dropping these would take them away from apps.
     _output_manager: OutputManagerState,
     _viewporter: ViewporterState,
@@ -78,19 +81,6 @@ impl Compositor {
         streams: Streams,
         size: Size<i32, Physical>,
     ) -> Result<Self, Box<dyn Error>> {
-        let output = Output::new(
-            "FAE-1".into(),
-            PhysicalProperties {
-                size: (0, 0).into(),
-                subpixel: Subpixel::None,
-                make: "Fae".into(),
-                model: "Virtual display".into(),
-            },
-        );
-        output.change_current_state(Some(mode(size)), Some(Transform::Normal), None, None);
-        output.set_preferred(mode(size));
-        output.create_global::<Self>(display);
-
         let mut dmabuf = DmabufState::new();
         if let Some(node) = &streams.gpu.render_node {
             // Apps draw into GPU buffers and hand them over without a copy.
@@ -109,6 +99,7 @@ impl Compositor {
             streams,
             cursor: None,
             gpu_buffers: 0,
+            monitors: None,
             committed: true,
             last_frame: Instant::now(),
             started: Instant::now(),
@@ -121,7 +112,7 @@ impl Compositor {
             seat,
             keys: Keys::default(),
             touching: Touching::new(display),
-            output,
+            outputs: Outputs::new(display, size)?,
             _output_manager: OutputManagerState::new_with_xdg_output::<Self>(display),
             _viewporter: ViewporterState::new::<Self>(display),
         };
@@ -179,21 +170,22 @@ impl Compositor {
     }
 }
 
-fn mode(size: Size<i32, Physical>) -> Mode {
-    Mode {
-        size,
-        refresh: FRAMES_PER_SECOND as i32 * 1000,
-    }
-}
-
 impl Compositor {
+    /// Changes the size of the desktop, and how it is divided into monitors.
+    pub(super) fn ask_for_size(&mut self, wish: Wish) {
+        match &self.monitors {
+            Some(monitors) => monitors.set(wish),
+            None => self.resize_xwayland(&wish),
+        }
+    }
+
     /// Asks Xwayland for another size. Version 21 follows the monitor's size and version 23
     /// the window's. The desktop has the new size when Xwayland hands over a picture that
     /// does, so one that can't change it does no harm.
-    pub(super) fn ask_for_size(&mut self, size: super::Size) {
+    pub(super) fn resize_xwayland(&mut self, wish: &Wish) {
+        let size = wish.size;
         let size = (i32::from(size.width), i32::from(size.height));
-        self.output
-            .change_current_state(Some(mode(size.into())), None, None, None);
+        self.outputs.show(size.into(), &wish.monitors);
         for window in self.shell.toplevel_surfaces() {
             window.with_pending_state(|state| state.size = Some(size.into()));
             window.send_configure();

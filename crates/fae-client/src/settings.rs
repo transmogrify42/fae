@@ -55,6 +55,8 @@ pub struct Choices {
     /// Doesn't want to hear the desktop.
     pub is_muted: bool,
     pub full_screen: bool,
+    /// On all of this computer's monitors.
+    pub all_monitors: bool,
     pub place: Place,
     /// How far the panel is from the middle, from -1 at the left to 1 at the right.
     pub side: f32,
@@ -113,6 +115,8 @@ pub struct Settings {
     page: Page,
     pub full_color: bool,
     pub may_listen: bool,
+    /// Whether this computer has several monitors.
+    pub has_several: bool,
     less_data: bool,
     asked: Option<Instant>,
     count: Count,
@@ -329,6 +333,10 @@ impl Settings {
         }
         let full = &mut choices.full_screen;
         switch(ui, "Full screen", FULL_SCREEN_KEYS, full);
+        if self.has_several {
+            let all = &mut choices.all_monitors;
+            switch(ui, "Use all monitors", "In full screen", all);
+        }
         if self.may_listen {
             let mut plays = !choices.is_muted;
             let about = "Hear what the desktop plays";

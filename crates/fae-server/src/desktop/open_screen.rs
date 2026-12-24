@@ -21,7 +21,7 @@ use super::x_display::XDisplay;
 use super::{Drawing, Options, Size};
 use calloop::generic::Generic;
 use calloop::{EventLoop, Interest, Mode, PostAction};
-use fae_protocol::{Cursor, ToClient};
+use fae_protocol::{Cursor, Monitor, ToClient};
 use rustix::mm::{MapFlags, ProtFlags, mmap, munmap};
 use smithay::input::keyboard::xkb::Keysym;
 use std::collections::BTreeSet;
@@ -33,6 +33,7 @@ use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::damage::{self, ConnectionExt as _, ReportLevel};
+use x11rb::protocol::randr::{ConnectionExt as _, NotifyMask};
 use x11rb::protocol::shm::{self, ConnectionExt as _};
 use x11rb::protocol::xfixes::{self, ConnectionExt as _, CursorNotifyMask};
 use x11rb::protocol::xproto::{
@@ -160,6 +161,7 @@ impl OpenScreen {
         connection.xfixes_select_cursor_input(root, CursorNotifyMask::DISPLAY_CURSOR)?;
         let changes = ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY);
         connection.change_window_attributes(root, &changes)?;
+        connection.randr_select_input(root, NotifyMask::SCREEN_CHANGE)?;
         let damage = connection.generate_id()?;
         connection.damage_create(damage, root, ReportLevel::NON_EMPTY)?;
         let region = connection.generate_id()?;
@@ -187,6 +189,7 @@ impl OpenScreen {
         };
         screen.look(0, whole.1)?;
         screen.read_cursor()?;
+        screen.find_monitors()?;
         Ok(screen)
     }
 
@@ -240,11 +243,30 @@ impl OpenScreen {
                         log!("Could not change the desktop's size: {reason}");
                     }
                 }
+                Event::RandrScreenChangeNotify(_) => {
+                    if let Err(reason) = self.find_monitors() {
+                        log!("Can't find out where the monitors are: {reason}");
+                    }
+                }
                 Event::MappingNotify(_) => self.here = None,
                 Event::Error(reason) => log!("The X server refused something: {reason:?}"),
                 _ => {}
             }
         }
+    }
+
+    fn find_monitors(&self) -> Result<()> {
+        let there = self.connection.randr_get_monitors(self.root, true)?;
+        // Old X servers can't say.
+        let there = there.reply().map_or(Vec::new(), |there| there.monitors);
+        let monitors = there.iter().map(|monitor| Monitor {
+            x: u16::try_from(monitor.x).unwrap_or(0),
+            y: u16::try_from(monitor.y).unwrap_or(0),
+            width: monitor.width,
+            height: monitor.height,
+        });
+        self.streams.viewers.set_monitors(monitors.collect());
+        Ok(())
     }
 
     fn resize(&mut self, whole: (u16, u16)) -> Result<()> {
@@ -372,7 +394,7 @@ impl OpenScreen {
             | Input::LayoutInKeymap(_)
             | Input::Characters(_) => self.theirs.learn(&input),
             // The monitor belongs to whoever sits there.
-            Input::Resize { .. } => {}
+            Input::Resize { .. } | Input::Arrange(_) => {}
         }
         self.type_text()?;
         Ok(self.connection.flush()?)

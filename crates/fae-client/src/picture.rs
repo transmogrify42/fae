@@ -1,11 +1,11 @@
 //! Draws the desktop's picture in a window, on this computer's GPU.
 
 use crate::exact::{Row, SIDE};
-use crate::overlay::{Brush, Overlay, View, page};
+use crate::overlay::{Brush, Overlay, Stroke, View, page};
 use crate::pen::Pen;
 use crate::session::Frame;
 use crate::ui::{Layer, plain_context};
-use fae_protocol::BOARD;
+use fae_protocol::{BOARD, Monitor};
 use image::RgbaImage;
 use std::sync::Arc;
 use wgpu::{CurrentSurfaceTexture, PresentMode, TextureFormat};
@@ -13,31 +13,48 @@ use winit::dpi::PhysicalSize;
 use winit::event_loop::OwnedDisplayHandle;
 use winit::window::Window;
 
+/// The one that all windows draw with, so that they can share a picture.
+#[derive(Clone)]
+struct Gpu {
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+}
+
 pub struct Painter {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    gpu: Gpu,
     pipeline: wgpu::RenderPipeline,
     brush: Brush,
     panels: egui_wgpu::Renderer,
     sampler: wgpu::Sampler,
     picture: Option<Picture>,
+    /// The only part of the picture that this window shows, if there is one, and where the shader
+    /// finds it.
+    part: Option<Monitor>,
+    part_there: wgpu::Buffer,
     /// How much of the window is for something else, above the picture.
     pub top: u32,
 }
 
 /// The last frame, on the GPU.
 struct Picture {
+    textures: Arc<Textures>,
+    /// What is in the planes. None at first.
+    data: [Option<Arc<Vec<u8>>>; 3],
+    /// What is in the original pixels.
+    rows: Vec<Option<Row>>,
+    bindings: wgpu::BindGroup,
+}
+
+struct Textures {
     size: (u32, u32),
     full_color: bool,
     planes: [wgpu::Texture; 3],
-    /// What is in them. None at first.
-    data: [Option<Arc<Vec<u8>>>; 3],
-    /// The original pixels, where there are any, and what is in there.
+    /// The original pixels, where there are any.
     exact: wgpu::Texture,
-    rows: Vec<Option<Row>>,
-    bindings: wgpu::BindGroup,
 }
 
 /// Where the picture is in the window, in pixels.
@@ -65,16 +82,27 @@ impl Area {
             height,
         }
     }
+
+    /// Where all of the picture is if this is where only a part of it is.
+    fn around(self, part: Monitor, picture: (u32, u32)) -> Self {
+        let across = self.width / f32::from(part.width);
+        let down = self.height / f32::from(part.height);
+        Self {
+            x: self.x - f32::from(part.x) * across,
+            y: self.y - f32::from(part.y) * down,
+            width: picture.0 as f32 * across,
+            height: picture.1 as f32 * down,
+        }
+    }
 }
 
 impl Painter {
     pub fn new(window: Arc<Window>, display: OwnedDisplayHandle) -> Result<Self, String> {
-        let size = window.inner_size();
         let mut options = wgpu::InstanceDescriptor::new_without_display_handle();
         options.display = Some(Box::new(display));
         let instance = wgpu::Instance::new(options);
         let surface = instance
-            .create_surface(window)
+            .create_surface(Arc::clone(&window))
             .map_err(|reason| format!("Can't draw in a window: {reason}"))?;
         let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions {
             compatible_surface: Some(&surface),
@@ -89,11 +117,30 @@ impl Painter {
         });
         let (device, queue) = pollster::block_on(device)
             .map_err(|reason| format!("Can't use the graphics driver: {reason}"))?;
+        let gpu = Gpu {
+            instance,
+            adapter,
+            device,
+            queue,
+        };
+        Self::with(gpu, surface, &window)
+    }
 
+    /// One for another window, which shows the same picture.
+    pub fn beside(&self, window: Arc<Window>) -> Result<Self, String> {
+        let surface = (self.gpu.instance)
+            .create_surface(Arc::clone(&window))
+            .map_err(|reason| format!("Can't draw in another window: {reason}"))?;
+        Self::with(self.gpu.clone(), surface, &window)
+    }
+
+    fn with(gpu: Gpu, surface: wgpu::Surface<'static>, window: &Window) -> Result<Self, String> {
+        let size = window.inner_size();
+        let (adapter, device) = (&gpu.adapter, &gpu.device);
         let mut config = surface
-            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .get_default_config(adapter, size.width.max(1), size.height.max(1))
             .ok_or("The graphics driver can't draw in this window")?;
-        let can = surface.get_capabilities(&adapter);
+        let can = surface.get_capabilities(adapter);
         // The picture's colors are ready for the screen, so nothing may convert them.
         if let Some(plain) = can
             .formats
@@ -109,7 +156,7 @@ impl Painter {
             PresentMode::Fifo
         };
         config.desired_maximum_frame_latency = 1;
-        surface.configure(&device, &config);
+        surface.configure(device, &config);
 
         let shader = device.create_shader_module(wgpu::include_wgsl!("picture.wgsl"));
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -138,13 +185,20 @@ impl Painter {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let part_there = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: size_of::<[f32; 4]>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         Ok(Self {
-            brush: Brush::new(&device, config.format),
-            panels: egui_wgpu::Renderer::new(&device, config.format, Default::default()),
+            brush: Brush::new(device, config.format),
+            panels: egui_wgpu::Renderer::new(device, config.format, Default::default()),
             surface,
             config,
-            device,
-            queue,
+            gpu,
+            part: None,
+            part_there,
             pipeline,
             sampler,
             picture: None,
@@ -155,38 +209,77 @@ impl Painter {
     pub fn resize(&mut self, size: PhysicalSize<u32>) {
         if size.width > 0 && size.height > 0 {
             (self.config.width, self.config.height) = (size.width, size.height);
-            self.surface.configure(&self.device, &self.config);
+            self.surface.configure(&self.gpu.device, &self.config);
         }
     }
 
     /// Where the picture is in the window. None before the first one.
     pub fn area(&self) -> Option<Area> {
-        let picture = self.picture.as_ref()?;
+        let area = self.shown_area()?;
+        let size = self.picture.as_ref()?.textures.size;
+        Some(self.part().map_or(area, |part| area.around(part, size)))
+    }
+
+    /// The same for the part that shows.
+    fn shown_area(&self) -> Option<Area> {
+        let size = self.picture.as_ref()?.textures.size;
+        let part = self.part();
+        let size = part.map_or(size, |part| (part.width.into(), part.height.into()));
         let window = (
             self.config.width,
             self.config.height.saturating_sub(self.top),
         );
-        let area = Area::fit(picture.size, window);
+        let area = Area::fit(size, window);
         Some(Area {
             y: area.y + self.top as f32,
             ..area
         })
     }
 
+    /// None shows all of it.
+    pub fn set_part(&mut self, part: Option<Monitor>) {
+        self.part = part;
+    }
+
+    /// None if the picture doesn't have that part, because it has just changed.
+    fn part(&self) -> Option<Monitor> {
+        let size = self.picture.as_ref()?.textures.size;
+        self.part.filter(|part| {
+            let ends = Monitor::whole(&[*part]);
+            u32::from(ends.0) <= size.0 && u32::from(ends.1) <= size.1
+        })
+    }
+
+    /// Shows the picture of another window's painter.
+    pub fn share(&mut self, other: &Self) {
+        let theirs = other.picture.as_ref().map(|picture| &picture.textures);
+        let ours = self.picture.as_ref().map(|picture| &picture.textures);
+        let is_same = match (ours, theirs) {
+            (Some(ours), Some(theirs)) => Arc::ptr_eq(ours, theirs),
+            (None, None) => true,
+            _ => false,
+        };
+        if !is_same {
+            self.picture = theirs.map(|theirs| self.picture_of(Arc::clone(theirs)));
+        }
+    }
+
     pub fn set(&mut self, frame: &Frame) {
         let size = (frame.width, frame.height);
-        let largest = self.device.limits().max_texture_dimension_2d;
+        let largest = self.gpu.device.limits().max_texture_dimension_2d;
         if size.0.max(size.1) > largest {
             return;
         }
         let kind = (size, frame.full_color);
-        if (self.picture.as_ref()).is_none_or(|old| (old.size, old.full_color) != kind) {
-            self.picture = Some(self.new_picture(size, frame.full_color));
+        let old = self.picture.as_ref().map(|old| &old.textures);
+        if old.is_none_or(|old| (old.size, old.full_color) != kind) {
+            let textures = self.new_textures(size, frame.full_color);
+            self.picture = Some(self.picture_of(textures.into()));
         }
         let Some(picture) = &mut self.picture else {
             return;
         };
-        let planes = picture.planes.iter().zip(&mut picture.data);
+        let planes = picture.textures.planes.iter().zip(&mut picture.data);
         let new = frame.planes.iter().zip(frame.strides);
         for ((texture, old), (data, stride)) in planes.zip(new) {
             if old.as_ref().is_some_and(|old| Arc::ptr_eq(old, data)) {
@@ -198,7 +291,8 @@ impl Painter {
                 bytes_per_row: Some(stride),
                 rows_per_image: None,
             };
-            self.queue
+            self.gpu
+                .queue
                 .write_texture(texture.as_image_copy(), data, layout, texture.size());
         }
         for ((row, old), new) in (0..).zip(&mut picture.rows).zip(&frame.exact) {
@@ -217,7 +311,7 @@ impl Painter {
                 height: (frame.height - top).min(SIDE as u32),
                 depth_or_array_layers: 1,
             };
-            let mut place = picture.exact.as_image_copy();
+            let mut place = picture.textures.exact.as_image_copy();
             place.origin.y = top;
             let layout = wgpu::TexelCopyBufferLayout {
                 offset: 0,
@@ -233,18 +327,27 @@ impl Painter {
                 }
             ];
             let pixels = new.as_deref().unwrap_or(&nothing);
-            self.queue.write_texture(place, pixels, layout, area);
+            self.gpu.queue.write_texture(place, pixels, layout, area);
         }
     }
 
-    fn new_picture(&self, (width, height): (u32, u32), full_color: bool) -> Picture {
+    fn new_textures(&self, (width, height): (u32, u32), full_color: bool) -> Textures {
         let shared = if full_color { 1 } else { 2 };
         let color = (width.div_ceil(shared), height.div_ceil(shared));
         let planes = [(width, height), color, color]
             .map(|(width, height)| self.new_texture(width, height, TextureFormat::R8Unorm));
-        let exact = self.new_texture(width, height, TextureFormat::Rgba8Unorm);
-        let [y, blue, red] = &planes;
-        let views = [y, blue, red, &exact].map(|plane| plane.create_view(&Default::default()));
+        Textures {
+            size: (width, height),
+            full_color,
+            planes,
+            exact: self.new_texture(width, height, TextureFormat::Rgba8Unorm),
+        }
+    }
+
+    fn picture_of(&self, textures: Arc<Textures>) -> Picture {
+        let [y, blue, red] = &textures.planes;
+        let views =
+            [y, blue, red, &textures.exact].map(|plane| plane.create_view(&Default::default()));
         let mut entries = vec![wgpu::BindGroupEntry {
             binding: 0,
             resource: wgpu::BindingResource::Sampler(&self.sampler),
@@ -257,24 +360,29 @@ impl Painter {
                     resource: wgpu::BindingResource::TextureView(view),
                 }),
         );
-        let bindings = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &self.pipeline.get_bind_group_layout(0),
-            entries: &entries,
+        entries.push(wgpu::BindGroupEntry {
+            binding: 5,
+            resource: self.part_there.as_entire_binding(),
         });
+        let bindings = self
+            .gpu
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &self.pipeline.get_bind_group_layout(0),
+                entries: &entries,
+            });
+        let rows = textures.size.1.div_ceil(SIDE as u32);
         Picture {
-            size: (width, height),
-            full_color,
-            planes,
             data: [None, None, None],
-            exact,
-            rows: vec![None; height.div_ceil(SIDE as u32) as usize],
+            rows: vec![None; rows as usize],
             bindings,
+            textures,
         }
     }
 
     fn new_texture(&self, width: u32, height: u32, format: TextureFormat) -> wgpu::Texture {
-        self.device.create_texture(&wgpu::TextureDescriptor {
+        self.gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d {
                 width,
@@ -293,18 +401,39 @@ impl Painter {
     /// Returns whether it has to be tried again.
     /// Takes the changes to the textures from `layer`, which can be shown again after that.
     pub fn paint(&mut self, window: &Window, pen: Option<&Pen>, layer: Option<&mut Layer>) -> bool {
+        let scale = window.scale_factor() as f32;
+        let is_on_board = pen.is_some_and(Pen::is_on_board);
+        let mut strokes = Vec::new();
+        if let Some(pen) = pen {
+            let (overlay, view) = pen.view(scale);
+            if is_on_board {
+                strokes.push(page(view, pen.around));
+            }
+            strokes.extend(overlay.strokes(view));
+        }
+        self.paint_with(window, &strokes, !is_on_board, layer)
+    }
+
+    /// The same with these drawings, and only if it `has_picture` over the picture.
+    pub fn paint_with(
+        &mut self,
+        window: &Window,
+        strokes: &[Stroke],
+        has_picture: bool,
+        layer: Option<&mut Layer>,
+    ) -> bool {
         let Some(layer) = layer else {
-            return self.show(window, pen, None);
+            return self.show(window, strokes, has_picture, None);
         };
         // Even if nothing can be painted now, because these don't come again.
         let mut textures = std::mem::take(&mut layer.textures);
         for (id, changes) in &textures.set {
             for change in changes {
                 self.panels
-                    .update_texture(&self.device, &self.queue, *id, change);
+                    .update_texture(&self.gpu.device, &self.gpu.queue, *id, change);
             }
         }
-        let retry = self.show(window, pen, Some(layer));
+        let retry = self.show(window, strokes, has_picture, Some(layer));
         for id in &textures.free {
             self.panels.free_texture(id);
         }
@@ -312,26 +441,37 @@ impl Painter {
         retry
     }
 
-    fn show(&mut self, window: &Window, pen: Option<&Pen>, layer: Option<&Layer>) -> bool {
+    fn show(
+        &mut self,
+        window: &Window,
+        strokes: &[Stroke],
+        has_picture: bool,
+        layer: Option<&Layer>,
+    ) -> bool {
         let (target, retry) = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(target) => (target, false),
             CurrentSurfaceTexture::Suboptimal(target) => (target, true),
             CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => {
-                self.surface.configure(&self.device, &self.config);
+                self.surface.configure(&self.gpu.device, &self.config);
                 return true;
             }
             CurrentSurfaceTexture::Timeout => return true,
             CurrentSurfaceTexture::Occluded | CurrentSurfaceTexture::Validation => return false,
         };
         let view = target.texture.create_view(&Default::default());
-        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [self.config.width, self.config.height],
             pixels_per_point: layer.map_or(1.0, |layer| layer.pixels_per_point),
         };
         let shapes = layer.map_or(&[][..], |layer| &layer.shapes);
-        self.panels
-            .update_buffers(&self.device, &self.queue, &mut encoder, shapes, &screen);
+        self.panels.update_buffers(
+            &self.gpu.device,
+            &self.gpu.queue,
+            &mut encoder,
+            shapes,
+            &screen,
+        );
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
@@ -344,21 +484,29 @@ impl Painter {
             })],
             ..Default::default()
         });
-        let scale = window.scale_factor() as f32;
-        let mut strokes = Vec::new();
-        if let Some(pen) = pen.filter(|pen| pen.is_on_board()) {
-            strokes.push(page(pen.view(scale).1, pen.around));
-        } else if let (Some(picture), Some(area)) = (&self.picture, self.area()) {
+        let shown = self.picture.as_ref().zip(self.shown_area());
+        if let Some((picture, area)) = shown.filter(|_| has_picture) {
+            // As shares of the picture.
+            let (width, height) = picture.textures.size;
+            let across = |pixels: u16| f32::from(pixels) / width as f32;
+            let down = |pixels: u16| f32::from(pixels) / height as f32;
+            let part = self.part().map_or([0.0, 0.0, 1.0, 1.0], |part| {
+                [
+                    across(part.x),
+                    down(part.y),
+                    across(part.width),
+                    down(part.height),
+                ]
+            });
+            let part: Vec<u8> = part.iter().flat_map(|share| share.to_ne_bytes()).collect();
+            self.gpu.queue.write_buffer(&self.part_there, 0, &part);
             pass.set_viewport(area.x, area.y, area.width, area.height, 0.0, 1.0);
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &picture.bindings, &[]);
             pass.draw(0..3, 0..1);
         }
-        if let Some((overlay, view)) = pen.map(|pen| pen.view(scale)) {
-            strokes.extend(overlay.strokes(view));
-        }
         let size = (self.config.width, self.config.height);
-        self.brush.draw(&self.device, &mut pass, size, &strokes);
+        self.brush.draw(&self.gpu.device, &mut pass, size, strokes);
         let mut pass = pass.forget_lifetime();
         pass.set_viewport(
             0.0,
@@ -370,11 +518,11 @@ impl Painter {
         );
         self.panels.render(&mut pass, shapes, &screen);
         drop(pass);
-        self.queue.submit([encoder.finish()]);
+        self.gpu.queue.submit([encoder.finish()]);
         window.pre_present_notify();
-        self.queue.present(target);
+        self.gpu.queue.present(target);
         if retry {
-            self.surface.configure(&self.device, &self.config);
+            self.surface.configure(&self.gpu.device, &self.config);
         }
         retry
     }
@@ -392,7 +540,7 @@ impl Painter {
             height: size.1,
             depth_or_array_layers: 1,
         };
-        let target = self.device.create_texture(&wgpu::TextureDescriptor {
+        let target = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: extent,
             mip_level_count: 1,
@@ -417,7 +565,7 @@ impl Painter {
         // Another one than for the window, whose letters have other sizes.
         let context = plain_context();
         let mut letters =
-            egui_wgpu::Renderer::new(&self.device, self.config.format, Default::default());
+            egui_wgpu::Renderer::new(&self.gpu.device, self.config.format, Default::default());
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -429,7 +577,7 @@ impl Painter {
         let mut textures = output.textures_delta;
         for (id, changes) in &textures.set {
             for change in changes {
-                letters.update_texture(&self.device, &self.queue, *id, change);
+                letters.update_texture(&self.gpu.device, &self.gpu.queue, *id, change);
             }
         }
         textures.clear();
@@ -439,8 +587,14 @@ impl Painter {
             pixels_per_point: 1.0,
         };
 
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        letters.update_buffers(&self.device, &self.queue, &mut encoder, &shapes, &screen);
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        letters.update_buffers(
+            &self.gpu.device,
+            &self.gpu.queue,
+            &mut encoder,
+            &shapes,
+            &screen,
+        );
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &target.create_view(&Default::default()),
@@ -454,12 +608,12 @@ impl Painter {
             ..Default::default()
         });
         self.brush
-            .draw(&self.device, &mut pass, size, &board.strokes(view));
+            .draw(&self.gpu.device, &mut pass, size, &board.strokes(view));
         letters.render(&mut pass.forget_lifetime(), &shapes, &screen);
 
         // The rows of this size are as long as a GPU wants them.
         let row = size.0 * 4;
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: u64::from(row * size.1),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
@@ -474,9 +628,12 @@ impl Painter {
             },
         };
         encoder.copy_texture_to_buffer(target.as_image_copy(), copy, extent);
-        self.queue.submit([encoder.finish()]);
+        self.gpu.queue.submit([encoder.finish()]);
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+        self.gpu
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .ok()?;
         let mut pixels = buffer.slice(..).get_mapped_range().ok()?.to_vec();
         if self.config.format == TextureFormat::Bgra8Unorm {
             pixels
@@ -511,5 +668,16 @@ mod tests {
             Area::fit(picture, (3840, 1080)),
             area(960.0, 0.0, 1920.0, 1080.0)
         );
+
+        // The right one of two monitors, on one with twice as many pixels.
+        let part = Monitor {
+            x: 1280,
+            y: 0,
+            width: 640,
+            height: 480,
+        };
+        let shown = Area::fit((640, 480), (1280, 960));
+        let all = shown.around(part, picture);
+        assert_eq!(all, area(-2560.0, 0.0, 3840.0, 2160.0));
     }
 }

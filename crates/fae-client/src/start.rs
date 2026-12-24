@@ -13,7 +13,7 @@ use crate::sound;
 use crate::ssh::Ssh;
 use crate::ssh_questions::Questions;
 use crate::ui::{Colors, Screen, bold, cross, ring};
-use crate::window::Happened;
+use crate::window::{Happened, attributes};
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
 use egui::{
@@ -335,8 +335,7 @@ impl StartWindow {
         address: String,
         problem: Option<String>,
     ) -> Result<Self, String> {
-        let options = Window::default_attributes()
-            .with_title("Fae")
+        let options = attributes("Fae")
             .with_inner_size(LogicalSize::new(480, 620))
             .with_min_inner_size(LogicalSize::new(360, 420))
             // Screen readers have to know it before it shows.

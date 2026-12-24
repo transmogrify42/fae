@@ -154,6 +154,7 @@ fn parse_choices(text: &str) -> Choices {
             Some(("limit", limit)) => choices.limit = limit.parse().unwrap_or(0),
             Some(("less-data", "yes")) => choices.less_data = true,
             Some(("sound", "off")) => choices.is_muted = true,
+            Some(("monitors", "all")) => choices.all_monitors = true,
             Some(("panel", "dock")) => choices.place = Place::Dock,
             Some(("panel", "hide")) => choices.place = Place::Hide,
             Some(("pointer", "arrow")) => choices.look = Look::Arrow,
@@ -182,6 +183,9 @@ fn print_choices(choices: &Choices) -> String {
     }
     if choices.is_muted {
         text += "sound off\n";
+    }
+    if choices.all_monitors {
+        text += "monitors all\n";
     }
     text += match choices.place {
         Place::Float => "",
@@ -242,6 +246,7 @@ mod tests {
             less_data: true,
             is_muted: true,
             full_screen: false,
+            all_monitors: true,
             place: Place::Dock,
             side: -0.25,
             look: Look::Dot,

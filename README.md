@@ -78,7 +78,8 @@ of the desktop and choose **Settings**, or press Ctrl+Alt+Comma. On a Mac it is 
 In the browser, while others are connected, the gear next to your name opens them.
 
 Ctrl+Alt+Enter switches to full screen and back. On a Mac it is Ctrl+Cmd+F. In full screen on
-Linux, shortcuts such as Alt+Tab go to the desktop instead of your own computer.
+Linux, shortcuts such as Alt+Tab go to the desktop instead of your own computer. If your computer
+has several monitors, **Use all monitors** in the settings gives the desktop the same ones.
 
 From another computer, put what you would give to `ssh` in front. `fae` must be installed
 on both, and on the server be found by commands that run over SSH:

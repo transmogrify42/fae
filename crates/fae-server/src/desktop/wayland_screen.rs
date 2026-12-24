@@ -476,6 +476,18 @@ impl WaylandScreen {
         Ok(wait)
     }
 
+    fn tell_monitors(&self) {
+        let monitors = self.cast.iter().flat_map(|cast| &cast.monitors);
+        let side = |pixels: u32| u16::try_from(pixels).unwrap_or(u16::MAX);
+        let monitors = monitors.map(|monitor| fae_protocol::Monitor {
+            x: side(monitor.at.0),
+            y: side(monitor.at.1),
+            width: side(monitor.pixels.0),
+            height: side(monitor.pixels.1),
+        });
+        self.streams.viewers.set_monitors(monitors.collect());
+    }
+
     fn draw(&mut self, is_wanted: bool) -> Result<Duration> {
         let Some(cast) = &mut self.cast else {
             return Ok(REST);
@@ -487,6 +499,7 @@ impl WaylandScreen {
                 self.streams.resize(size)?;
             }
             self.go_black();
+            self.tell_monitors();
         }
         let Some(Cast { monitors, .. }) = &mut self.cast else {
             return Ok(REST);
@@ -562,7 +575,7 @@ impl WaylandScreen {
             | Input::LayoutInKeymap(_)
             | Input::Characters(_) => self.theirs.learn(&input),
             // The monitor belongs to whoever sits there.
-            Input::Resize { .. } => {}
+            Input::Resize { .. } | Input::Arrange(_) => {}
         }
         Ok(())
     }

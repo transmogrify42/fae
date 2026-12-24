@@ -22,3 +22,5 @@ All of the first list ran on December 23, 2026 ([results](results/streaming-t4.m
 11. `fae start :0` with KDE on Wayland: the picture, several monitors and the question at the monitor.
     KDE 5.27 gives no picture without a graphics card.
 12. `fae start :0` with GNOME on Wayland and NVENC: the frame rate and the CPU's load.
+13. Two and three monitors in one desktop: the frame rate below a width of 4096 with NVENC, and above it,
+    where the CPU encodes.

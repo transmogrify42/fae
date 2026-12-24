@@ -108,6 +108,9 @@ struct ToServer {
     usb @61 :Usb;
     mouse3d @62 :Mouse3d;
     # This comes again several times a second too, while it isn't in its middle or a button is down.
+    arrange @63 :List(Monitor);
+    # Instead of `resize`, from someone who wants the desktop on several monitors: where each is in
+    # the picture.
   }
 }
 
@@ -162,7 +165,17 @@ struct ToClient {
     mayConnect @37 :Bool;      # Whether this person may connect devices to the desktop.
     serial @38 :Serial;
     usb @39 :Usb;
+    monitors @40 :List(Monitor);
+    # Where the desktop's monitors are in its picture, whenever that changes, and at the start if
+    # there are several.
   }
+}
+
+struct Monitor {
+  x @0 :UInt16;
+  y @1 :UInt16;
+  width @2 :UInt16;
+  height @3 :UInt16;
 }
 
 struct Hello {

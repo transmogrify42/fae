@@ -27,7 +27,7 @@ use connecting::Devices;
 pub use connecting::{Connected, Kind, News, PortNews};
 use copying::Copied;
 use fae_protocol::link::Secret;
-use fae_protocol::{Fit, Limit, Look, Picture, Quality, ToClient};
+use fae_protocol::{Fit, Limit, Look, Monitor, Picture, Quality, ToClient};
 use filming::Camera;
 pub use filming::Shot;
 use fitting::Window;
@@ -116,6 +116,8 @@ struct List {
     most: Option<Window>,
     /// Of the owner. Empty if there is none.
     portrait: Vec<u8>,
+    /// Where the desktop's monitors are, if there are several.
+    monitors: Vec<Monitor>,
 }
 
 /// Someone gets a whole picture at most this often because they ask. Whole ones are large, and the
@@ -286,6 +288,7 @@ impl Viewers {
             keeps_size: false,
             most: None,
             portrait: Vec::new(),
+            monitors: Vec::new(),
         }));
         Self {
             list,
@@ -314,6 +317,24 @@ impl Viewers {
         self.list().size = size;
     }
 
+    /// Without several of them, there is nothing to say.
+    pub fn set_monitors(&self, mut monitors: Vec<Monitor>) {
+        // Everyone puts them in the same order. Two can show the same.
+        monitors.sort_unstable();
+        monitors.dedup();
+        if monitors.len() < 2 {
+            monitors.clear();
+        }
+        let mut list = self.list();
+        if list.monitors != monitors {
+            let message = ToClient::Monitors(monitors.clone());
+            list.viewers
+                .iter_mut()
+                .for_each(|viewer| viewer.tell(&message));
+            list.monitors = monitors;
+        }
+    }
+
     pub fn wake(&self) {
         self.wake.ping();
     }
@@ -340,6 +361,10 @@ impl Viewers {
         let _ = messages.try_send(block.to_bytes().into());
         if let Some(cursor) = &list.cursor {
             let _ = messages.try_send(Arc::clone(cursor));
+        }
+        if !list.monitors.is_empty() {
+            let monitors = ToClient::Monitors(list.monitors.clone());
+            let _ = messages.try_send(monitors.to_bytes().into());
         }
         self.has_joined(&member);
         list.viewers.push(Viewer {

@@ -1522,6 +1522,28 @@ The native clients and the browser get their own screens:
 - Not tested: real phones and tablets, their keyboards, Safari, and Android.
 - Limit: a tap waits up to 70 ms for a second finger when the desktop is too large for the screen.
 
+- Built: with **Use all monitors** on, the native client in full screen covers all monitors of the
+  computer, and Fae's own desktop gets the same ones, in the same places. They may be added and
+  removed at any time. The setting is off at first, and is there only if there are several monitors.
+- Built: everybody in a shared desktop hears how its monitors lie, also in one from `fae start :0`.
+- Built: Xwayland 23 and later know only one monitor. Fae gives it more in the way that headsets
+  for virtual reality are announced, and tells X which part of the desktop each one is. Older ones,
+  as in Rocky Linux 8, follow Fae's monitors by themselves.
+- Fixed: GNOME stayed at 5120x2880 whatever size the window had, with Xwayland 23, and KDE did
+  sometimes. Both took a new size for a new monitor and chose its largest one.
+- Fixed: GNOME asked "The app Unknown wants to inhibit shortcuts" each time someone came back to
+  Fae's window in full screen. It now asks once for each window, and Fae's has a name.
+- Tested with two monitors of different sizes and Xwayland 23.2. In Fae's desktop: Xfce, Openbox,
+  GNOME 46 and KDE 5.27. The native client ran in GNOME, as a program for Wayland and for X11:
+  menus on the second monitor, a drawing across both, unplugging one and plugging it in again, and
+  turning the setting off.
+- Limits: GNOME, Cinnamon and KDE in Fae's own desktops show one wide desktop across all monitors, and so do
+  programs that use Qt 5. They don't look at the parts that X tells. A way around it for later is to
+  run GNOME and KDE on Wayland without Xwayland. The page in the browser shows all monitors in one window.
+  NVENC can't encode H.264 wider than 4096, so the CPU does it then.
+- Not tested: the client on several monitors on macOS and Windows, real monitors, and monitors with
+  different scales next to each other, except in a unit test of how they are put together.
+
 ### Phase 9: Running many desktops
 
 - Build: chat rooms for teams, which stay when a desktop ends. Until then a chat belongs to

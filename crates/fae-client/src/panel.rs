@@ -419,6 +419,7 @@ impl Panel {
         match what {
             Some(Open::Settings) => {
                 self.choices.full_screen = window.fullscreen().is_some();
+                self.settings.has_several = window.available_monitors().nth(1).is_some();
                 self.settings.open();
                 self.connecting.look();
             }

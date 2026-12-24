@@ -137,6 +137,55 @@ pub struct Shake {
     pub millis: u16,
 }
 
+/// Where one of several monitors is in the desktop's picture, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Monitor {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+}
+
+/// More than anyone has.
+const MOST_MONITORS: u32 = 16;
+
+impl Monitor {
+    /// How large the picture is that has all of these.
+    pub fn whole(monitors: &[Self]) -> (u16, u16) {
+        let ends = monitors.iter().map(|one| {
+            let across = one.x.saturating_add(one.width);
+            (across, one.y.saturating_add(one.height))
+        });
+        ends.fold((0, 0), |all, end| (all.0.max(end.0), all.1.max(end.1)))
+    }
+
+    fn read_all(from: capnp::struct_list::Reader<messages_capnp::monitor::Owned>) -> Vec<Self> {
+        let monitors = from.iter().take(MOST_MONITORS as usize);
+        let monitors = monitors.map(|one| Self {
+            x: one.get_x(),
+            y: one.get_y(),
+            width: one.get_width(),
+            height: one.get_height(),
+        });
+        monitors
+            .filter(|one| one.width > 0 && one.height > 0)
+            .collect()
+    }
+
+    fn write_all(
+        monitors: &[Self],
+        mut to: capnp::struct_list::Builder<messages_capnp::monitor::Owned>,
+    ) {
+        for (index, one) in (0..to.len()).zip(monitors) {
+            let mut to = to.reborrow().get(index);
+            to.set_x(one.x);
+            to.set_y(one.y);
+            to.set_width(one.width);
+            to.set_height(one.height);
+        }
+    }
+}
+
 /// A message from a client.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToServer<'a> {
@@ -176,6 +225,8 @@ pub enum ToServer<'a> {
         width: u16,
         height: u16,
     },
+    /// The same for someone who wants the desktop on several monitors.
+    Arrange(Vec<Monitor>),
     PasswordProof(&'a [u8]),
     /// The keyboard's layout, as parts of XKB's symbols: `de(nodeadkeys)+ctrl(nocaps)`.
     Layout(&'a str),
@@ -1024,6 +1075,8 @@ pub enum ToClient<'a> {
     Fit(Fit),
     /// Whether other programs may not capture the client's window.
     BlockCapture(bool),
+    /// Where the desktop's monitors are.
+    Monitors(Vec<Monitor>),
     SignedIn {
         /// For coming back without signing in.
         token: &'a [u8],
@@ -1391,6 +1444,7 @@ impl Received {
             }
             Which::ManagedDevice(()) => ToServer::ManagedDevice,
             Which::SamlForm(form) => ToServer::SamlForm(form?),
+            Which::Arrange(monitors) => ToServer::Arrange(Monitor::read_all(monitors?)),
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -1573,6 +1627,7 @@ impl Received {
                 ToClient::Said(said.collect::<Result<_, Error>>()?)
             }
             Which::Typing(people) => ToClient::Typing(people?.iter().collect()),
+            Which::Monitors(monitors) => ToClient::Monitors(Monitor::read_all(monitors?)),
             Which::BlockCapture(is_on) => ToClient::BlockCapture(is_on),
             Which::Fit(fit) => {
                 let fit = fit?;
@@ -1906,6 +1961,10 @@ impl ToServer<'_> {
             }
             Self::ManagedDevice => message.set_managed_device(()),
             Self::SamlForm(form) => message.set_saml_form(form),
+            Self::Arrange(ref monitors) => {
+                let count = MOST_MONITORS.min(monitors.len() as u32);
+                Monitor::write_all(monitors, message.init_arrange(count));
+            }
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -1940,6 +1999,7 @@ impl ToClient<'_> {
             | Self::MayChat(_)
             | Self::MayUseBoard(_)
             | Self::MayListen(_)
+            | Self::Monitors(_)
             | Self::BlockCapture(_) => 0,
             Self::WantCamera(wanted) => wanted.app.len(),
             Self::CardCall(call) => call.bytes(),
@@ -2124,6 +2184,10 @@ impl ToClient<'_> {
                     list.set(index, *person);
                 }
             }
+            Self::Monitors(ref monitors) => {
+                let count = MOST_MONITORS.min(monitors.len() as u32);
+                Monitor::write_all(monitors, message.init_monitors(count));
+            }
             Self::BlockCapture(is_on) => message.set_block_capture(is_on),
             Self::Fit(fit) => {
                 let mut to = message.init_fit();
@@ -2169,6 +2233,21 @@ mod tests {
             text: "Zoë".repeat(100),
             size: 24,
         }
+    }
+
+    fn monitors() -> Vec<Monitor> {
+        let monitor = |x, y, width, height| Monitor {
+            x,
+            y,
+            width,
+            height,
+        };
+        vec![monitor(0, 120, 1920, 1080), monitor(1920, 0, 1080, 1920)]
+    }
+
+    #[test]
+    fn the_picture_has_all_monitors() {
+        assert_eq!(Monitor::whole(&monitors()), (3000, 1920));
     }
 
     fn light() -> Light {
@@ -2217,6 +2296,7 @@ mod tests {
                 width: 1280,
                 height: 720,
             },
+            ToServer::Arrange(monitors()),
             ToServer::Received { picture: u64::MAX },
             ToServer::StartOver,
             ToServer::PasswordProof(&[5; 64]),
@@ -2486,6 +2566,7 @@ mod tests {
             ToClient::OpenedDesktop(32),
             ToClient::SignInAt("https://id.example.com/"),
             ToClient::BlockCapture(true),
+            ToClient::Monitors(monitors()),
             ToClient::Typing(vec![4, 5]),
             ToClient::MayChat(true),
             ToClient::MayUseBoard(true),

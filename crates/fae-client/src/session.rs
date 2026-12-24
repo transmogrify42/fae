@@ -8,7 +8,7 @@ use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::Fingerprint;
 use fae_protocol::password::Login;
 use fae_protocol::{
-    Cursor, Direct, Fit, Person, Picture, Quality, Received, Said, Shake, Shown, ToClient,
+    Cursor, Direct, Fit, Monitor, Person, Picture, Quality, Received, Said, Shake, Shown, ToClient,
     ToServer, VERSION, receive, send,
 };
 use rusty_h264::{DecodeError, Decoder};
@@ -83,6 +83,9 @@ pub enum Event {
     Quality(Quality),
     /// Whether other programs may not capture the window. This comes before the first picture.
     BlockCapture(bool),
+    /// Where the desktop's monitors are, from left to right, whenever that changes. After
+    /// `Connected` there is only one until this comes.
+    Monitors(Vec<Monitor>),
     /// The desktop can only be reached over SSH, which is slower when data gets lost.
     OnlySsh,
     /// The computer doesn't answer, but it may wake up. This only happens once.
@@ -461,6 +464,7 @@ impl Session {
                     passes_on = Some(Event::AtDevice);
                 }
                 Ok(Some(ToClient::Copied(_))) => passes_on = Some(Event::Clipboard),
+                Ok(Some(ToClient::Monitors(monitors))) => on_event(Event::Monitors(monitors)),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
                 Ok(Some(ToClient::Quality(quality))) => on_event(Event::Quality(quality)),
                 Ok(Some(ToClient::Blocked(reason))) => {

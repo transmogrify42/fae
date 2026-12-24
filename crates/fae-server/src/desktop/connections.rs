@@ -20,8 +20,8 @@ use super::{Desktop, input::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{
-    Access, Character, Clipboard, Direct, Gamepad, Mouse3d, Person, Point, Received, STILL_DOWN,
-    ToClient, ToServer, VERSION, receive, receive_first, receive_from_client, send,
+    Access, Character, Clipboard, Direct, Gamepad, Monitor, Mouse3d, Person, Point, Received,
+    STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, receive_from_client, send,
 };
 use fae_web::DESKTOP;
 use std::borrow::Cow;
@@ -721,6 +721,17 @@ async fn listen(
                 // this, so it isn't an attempt to do something forbidden.
                 if held.may_control() && (viewers.is_owner(id) || !viewers.has_owner()) {
                     held.pass_on(Input::Resize { width, height });
+                }
+            }
+            ToServer::Arrange(monitors) => {
+                let wanted = Monitor::whole(&monitors);
+                let (width, height) = viewers.has_window(id, wanted);
+                if held.may_control() && (viewers.is_owner(id) || !viewers.has_owner()) {
+                    held.pass_on(if (width, height) == wanted {
+                        Input::Arrange(monitors)
+                    } else {
+                        Input::Resize { width, height }
+                    });
                 }
             }
             ToServer::Scroll { x, y } => held.pass_on(Input::Scroll { x, y }),

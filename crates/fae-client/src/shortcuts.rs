@@ -16,11 +16,12 @@ pub struct Shortcuts {
 }
 
 impl Shortcuts {
-    /// Takes them for this window, or gives them back. Must be called again whenever the
-    /// answer to `wanted` may have changed.
+    /// Takes them for this window while it fills the screen, or gives them back. Must be called
+    /// again whenever something about it may have changed.
     #[cfg(not(target_os = "macos"))]
-    pub fn take(&mut self, window: &Window, wanted: bool) {
-        if !wanted {
+    pub fn take(&mut self, window: &Window, has_focus: bool, fills_screen: bool) {
+        let stays = self.taken.as_ref().is_some_and(Taken::follows_focus);
+        if !fills_screen || !(has_focus || stays) {
             self.taken = None;
         } else if self.taken.is_none() {
             // Without them, the desktop still gets all other keys.
@@ -29,7 +30,7 @@ impl Shortcuts {
     }
 
     #[cfg(target_os = "macos")]
-    pub fn take(&mut self, _: &Window, _: bool) {}
+    pub fn take(&mut self, _: &Window, _: bool, _: bool) {}
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -65,6 +66,12 @@ mod linux {
     }
 
     impl Taken {
+        /// Whether other apps have them anyway when they are in use. Some desktops ask each
+        /// time before an app may take them.
+        pub fn follows_focus(&self) -> bool {
+            matches!(self, Self::Wayland { .. })
+        }
+
         pub fn new(window: &Window) -> Option<Self> {
             let display = window.display_handle().ok()?.as_raw();
             match (display, window.window_handle().ok()?.as_raw()) {
@@ -206,6 +213,10 @@ mod windows {
     }
 
     impl Taken {
+        pub fn follows_focus(&self) -> bool {
+            false
+        }
+
         pub fn new(window: &Window) -> Option<Self> {
             let RawWindowHandle::Win32(window) = window.window_handle().ok()?.as_raw() else {
                 return None;
