@@ -764,13 +764,13 @@ mod tests {
     }
 
     /// Robo, who works on an answer for the owner and never finishes it.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     const PROGRAM: &str = r#"
         read a; echo '{"id":1,"result":{"protocolVersion":1}}'
         read b; echo '{"id":2,"result":{"sessionId":"s"}}'
         cat > /dev/null"#;
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn an_agent_uses_the_desktop_only_while_it_may() {
         use super::super::agents::{Setup, start};
