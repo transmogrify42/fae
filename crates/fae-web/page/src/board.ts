@@ -1,5 +1,6 @@
 // The whiteboard: a white page that everyone shares, over the desktop.
 
+import { save } from "./save.ts";
 import { BOARD, type Place, type Shown } from "./between.ts";
 import { Overlay } from "./overlay.ts";
 
@@ -97,11 +98,7 @@ export class Board {
     this.overlay.paint(context);
     const picture = await new Promise<Blob | null>((done) => canvas.toBlob(done));
     if (picture) {
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(picture);
-      link.download = "Whiteboard.png";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      save("Whiteboard.png", picture);
     }
   }
 }

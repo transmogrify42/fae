@@ -1,6 +1,7 @@
 // The window with everything that this person can set. What they choose stays in the browser.
 
 import type { Input, Quality } from "./between.ts";
+import * as dialog from "./dialog.ts";
 import { describe } from "./quality.ts";
 
 type Size = { width: number; height: number };
@@ -70,18 +71,11 @@ export class Settings {
       }
       this.#sayLimits();
     });
-    this.#window.querySelector(".close")!.addEventListener("click", () => this.close());
     this.#full.addEventListener("change", () => this.onFullScreen());
     document.addEventListener("fullscreenchange", () => this.#showFullScreen());
-    this.#window.addEventListener("close", () => {
+    dialog.setUp(this.#window, () => {
       clearInterval(this.#looking);
       this.onClose();
-    });
-    // Beside the window is the dialog itself, and in it are its parts.
-    this.#window.addEventListener("mousedown", (event) => {
-      if (event.target === this.#window) {
-        this.#window.close();
-      }
     });
   }
 

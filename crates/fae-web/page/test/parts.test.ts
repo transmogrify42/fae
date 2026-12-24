@@ -5,6 +5,8 @@ import { chosen, runs } from "../src/blocks.ts";
 import { begins, whoWrites } from "../src/chat.ts";
 import { started } from "../src/composer.ts";
 import { Joiner } from "../src/connection.ts";
+import { Pace } from "../src/courier.ts";
+import { size, sorted, steps } from "../src/files.ts";
 import { parse, plain } from "../src/markdown.ts";
 import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
@@ -271,4 +273,44 @@ test("messages can have a little Markdown and nothing else", () => {
   assert.equal(plain("**a**\n- b\n- c"), "a b, c");
   assert.equal(started("Hello @Zo"), "Zo");
   assert.equal(started("mail@example"), undefined);
+});
+
+test("files use the connection without making others wait", () => {
+  const pace = new Pace();
+  const PART = 32 << 10;
+  // 100 Mbit/s and 40 ms there and back: 500 kB fill that.
+  const [each, delay] = [PART / 12_500, 40];
+  const arriving: { all: number; at: number }[] = [];
+  let [now, free, sent, worst, most] = [0, 0, 0, 0, 0];
+  for (let step = 0; step < 3000; step++) {
+    while (pace.hasRoom) {
+      pace.sent(PART, now);
+      sent += PART;
+      free = Math.max(free, now) + each;
+      arriving.push({ all: sent, at: free + delay });
+      if (step > 1000) {
+        worst = Math.max(worst, free - now);
+        most = Math.max(most, arriving.length * PART);
+      }
+    }
+    const { all, at } = arriving.shift()!;
+    now = Math.max(now, at);
+    pace.arrived(all, now);
+  }
+  assert.ok(most > 400_000, String(most));
+  assert.ok(worst < 60, String(worst));
+});
+
+test("folders are easy to find, and the way back is too", () => {
+  const entry = (name: string, isFolder = false, changed = 0) => ({ name, isFolder, size: 1, changed });
+  const all = [entry("b10"), entry(".bashrc"), entry("b9", false, 5), entry("z", true)];
+  assert.deepEqual(sorted(all, "name").map(({ name }) => name), ["z", "b9", "b10"]);
+  assert.deepEqual(sorted(all, "changed").map(({ name }) => name), ["z", "b9", "b10"]);
+  assert.deepEqual(steps("/home/ann/work", "/home/ann"), [
+    { name: "Home", path: "/home/ann" },
+    { name: "work", path: "/home/ann/work" },
+  ]);
+  assert.deepEqual(steps("/home/anna", "/home/ann").map(({ path }) => path), ["/", "/home", "/home/anna"]);
+  assert.deepEqual(steps("/", undefined), [{ name: "Computer", path: "/" }]);
+  assert.equal(size(1_234_567), new Intl.NumberFormat(undefined, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 }).format(1.2));
 });

@@ -43,7 +43,42 @@ export type Input =
   | { does: "type in the chat" }
   /** Of an agent. */
   | { does: "stop answer"; message: bigint }
-  | { does: "decide"; message: bigint; choice: string };
+  | { does: "decide"; message: bigint; choice: string }
+  /** In the desktop. Empty for the home folder. */
+  | { does: "list"; folder: string }
+  /** An empty folder is the one for downloads. */
+  | { does: "upload"; files: File[]; folder: string }
+  | { does: "download"; path: string; size: number }
+  | { does: "stop copying"; key: number };
+
+/** A file on its way to the desktop or from there. */
+export type Transfer = {
+  key: number;
+  name: string;
+  isUpload: boolean;
+  /** Both in bytes. */
+  size: number;
+  bytes: number;
+  state: "waiting" | "going" | "done" | "failed";
+  /** Why it failed, or the folder in the desktop that it is in now. */
+  text: string;
+};
+
+export type Folder = {
+  path: string;
+  /** Why it can't be shown, or empty. */
+  problem: string;
+  entries: Entry[];
+};
+
+export type Entry = {
+  name: string;
+  isFolder: boolean;
+  /** In bytes. */
+  size: number;
+  /** In seconds since 1970. */
+  changed: number;
+};
 
 /** Someone who is connected. */
 export type Person = {
@@ -224,6 +259,10 @@ export type ToPage =
   | { tells: "said"; said: Said[] }
   /** In the desktop. */
   | { tells: "copied"; text: string }
+  | { tells: "may copy files"; canSend: boolean; canGet: boolean }
+  | { tells: "folder"; folder: Folder }
+  | { tells: "copying"; transfer: Transfer }
+  | { tells: "downloaded"; name: string; file: Blob }
   /** Something this person tried isn't allowed. */
   | { tells: "blocked"; reason: string }
   /** The next three are from the managed service. */

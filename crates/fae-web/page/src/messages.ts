@@ -225,7 +225,8 @@ export const ToServer_Which = {
 *
 */
   ERASE: 45,
-  ON_BOARD: 46
+  ON_BOARD: 46,
+  FILES: 47
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -276,6 +277,7 @@ export class ToServer extends $.Struct {
   static readonly DECIDE = ToServer_Which.DECIDE;
   static readonly ERASE = ToServer_Which.ERASE;
   static readonly ON_BOARD = ToServer_Which.ON_BOARD;
+  static readonly FILES = ToServer_Which.FILES;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1164,6 +1166,31 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 46, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptFiles(value: $.Orphan<FilesWanted>): void {
+    $.utils.setUint16(0, 47, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFiles(): $.Orphan<FilesWanted> {
+    return $.utils.disown(this.files);
+  }
+  get files(): FilesWanted {
+    $.utils.testWhich("files", $.utils.getUint16(0, this), 47, this);
+    return $.utils.getStruct(0, FilesWanted, this);
+  }
+  _hasFiles(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFiles(): FilesWanted {
+    $.utils.setUint16(0, 47, this);
+    return $.utils.initStructAt(0, FilesWanted, this);
+  }
+  get _isFiles(): boolean {
+    return $.utils.getUint16(0, this) === 47;
+  }
+  set files(value: FilesWanted) {
+    $.utils.setUint16(0, 47, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1278,7 +1305,8 @@ export const ToClient_Which = {
 * What is new on it. There is no light.
 *
 */
-  BOARD: 24
+  BOARD: 24,
+  FILES: 25
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1307,6 +1335,7 @@ export class ToClient extends $.Struct {
   static readonly TYPING = ToClient_Which.TYPING;
   static readonly MAY_USE_BOARD = ToClient_Which.MAY_USE_BOARD;
   static readonly BOARD = ToClient_Which.BOARD;
+  static readonly FILES = ToClient_Which.FILES;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1835,6 +1864,31 @@ export class ToClient extends $.Struct {
   }
   set board(value: Shown) {
     $.utils.setUint16(0, 24, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptFiles(value: $.Orphan<FilesTold>): void {
+    $.utils.setUint16(0, 25, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFiles(): $.Orphan<FilesTold> {
+    return $.utils.disown(this.files);
+  }
+  get files(): FilesTold {
+    $.utils.testWhich("files", $.utils.getUint16(0, this), 25, this);
+    return $.utils.getStruct(0, FilesTold, this);
+  }
+  _hasFiles(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFiles(): FilesTold {
+    $.utils.setUint16(0, 25, this);
+    return $.utils.initStructAt(0, FilesTold, this);
+  }
+  get _isFiles(): boolean {
+    return $.utils.getUint16(0, this) === 25;
+  }
+  set files(value: FilesTold) {
+    $.utils.setUint16(0, 25, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
@@ -3894,6 +3948,646 @@ export class Pointer extends $.Struct {
   }
   toString(): string { return "Pointer_" + super.toString(); }
 }
+/**
+* Files go in parts, in both directions, and several can be on their way at once. The client
+* chooses a number for each and never uses one again.
+*
+*/
+export const FilesWanted_Which = {
+  /**
+* A folder on the desktop's computer. Empty for the home folder.
+*
+*/
+  LIST: 0,
+  /**
+* To the desktop. The path is that of a folder, or empty for the one for downloads. The parts
+* follow without waiting for an answer.
+*
+*/
+  SEND: 1,
+  PART: 2,
+  /**
+* From the desktop. Name and size don't count.
+*
+*/
+  GET: 3,
+  RECEIVED: 4,
+  /**
+* Either direction.
+*
+*/
+  STOP: 5
+} as const;
+export type FilesWanted_Which = (typeof FilesWanted_Which)[keyof typeof FilesWanted_Which];
+/**
+* Files go in parts, in both directions, and several can be on their way at once. The client
+* chooses a number for each and never uses one again.
+*
+*/
+export class FilesWanted extends $.Struct {
+  static readonly LIST = FilesWanted_Which.LIST;
+  static readonly SEND = FilesWanted_Which.SEND;
+  static readonly PART = FilesWanted_Which.PART;
+  static readonly GET = FilesWanted_Which.GET;
+  static readonly RECEIVED = FilesWanted_Which.RECEIVED;
+  static readonly STOP = FilesWanted_Which.STOP;
+  static readonly _capnp = {
+    displayName: "FilesWanted",
+    id: "d9408ecc3e63646d",
+    size: new $.ObjectSize(16, 1),
+  };
+  /**
+* A folder on the desktop's computer. Empty for the home folder.
+*
+*/
+  get list(): string {
+    $.utils.testWhich("list", $.utils.getUint16(0, this), 0, this);
+    return $.utils.getText(0, this);
+  }
+  get _isList(): boolean {
+    return $.utils.getUint16(0, this) === 0;
+  }
+  set list(value: string) {
+    $.utils.setUint16(0, 0, this);
+    $.utils.setText(0, value, this);
+  }
+  _adoptSend(value: $.Orphan<File>): void {
+    $.utils.setUint16(0, 1, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSend(): $.Orphan<File> {
+    return $.utils.disown(this.send);
+  }
+  /**
+* To the desktop. The path is that of a folder, or empty for the one for downloads. The parts
+* follow without waiting for an answer.
+*
+*/
+  get send(): File {
+    $.utils.testWhich("send", $.utils.getUint16(0, this), 1, this);
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasSend(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSend(): File {
+    $.utils.setUint16(0, 1, this);
+    return $.utils.initStructAt(0, File, this);
+  }
+  get _isSend(): boolean {
+    return $.utils.getUint16(0, this) === 1;
+  }
+  set send(value: File) {
+    $.utils.setUint16(0, 1, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptPart(value: $.Orphan<FilePart>): void {
+    $.utils.setUint16(0, 2, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPart(): $.Orphan<FilePart> {
+    return $.utils.disown(this.part);
+  }
+  get part(): FilePart {
+    $.utils.testWhich("part", $.utils.getUint16(0, this), 2, this);
+    return $.utils.getStruct(0, FilePart, this);
+  }
+  _hasPart(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPart(): FilePart {
+    $.utils.setUint16(0, 2, this);
+    return $.utils.initStructAt(0, FilePart, this);
+  }
+  get _isPart(): boolean {
+    return $.utils.getUint16(0, this) === 2;
+  }
+  set part(value: FilePart) {
+    $.utils.setUint16(0, 2, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptGet(value: $.Orphan<File>): void {
+    $.utils.setUint16(0, 3, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownGet(): $.Orphan<File> {
+    return $.utils.disown(this.get);
+  }
+  /**
+* From the desktop. Name and size don't count.
+*
+*/
+  get get(): File {
+    $.utils.testWhich("get", $.utils.getUint16(0, this), 3, this);
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasGet(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initGet(): File {
+    $.utils.setUint16(0, 3, this);
+    return $.utils.initStructAt(0, File, this);
+  }
+  get _isGet(): boolean {
+    return $.utils.getUint16(0, this) === 3;
+  }
+  set get(value: File) {
+    $.utils.setUint16(0, 3, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptReceived(value: $.Orphan<FileProgress>): void {
+    $.utils.setUint16(0, 4, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownReceived(): $.Orphan<FileProgress> {
+    return $.utils.disown(this.received);
+  }
+  get received(): FileProgress {
+    $.utils.testWhich("received", $.utils.getUint16(0, this), 4, this);
+    return $.utils.getStruct(0, FileProgress, this);
+  }
+  _hasReceived(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initReceived(): FileProgress {
+    $.utils.setUint16(0, 4, this);
+    return $.utils.initStructAt(0, FileProgress, this);
+  }
+  get _isReceived(): boolean {
+    return $.utils.getUint16(0, this) === 4;
+  }
+  set received(value: FileProgress) {
+    $.utils.setUint16(0, 4, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Either direction.
+*
+*/
+  get stop(): bigint {
+    $.utils.testWhich("stop", $.utils.getUint16(0, this), 5, this);
+    return $.utils.getUint64(8, this);
+  }
+  get _isStop(): boolean {
+    return $.utils.getUint16(0, this) === 5;
+  }
+  set stop(value: bigint) {
+    $.utils.setUint16(0, 5, this);
+    $.utils.setUint64(8, value, this);
+  }
+  toString(): string { return "FilesWanted_" + super.toString(); }
+  which(): FilesWanted_Which {
+    return $.utils.getUint16(0, this) as FilesWanted_Which;
+  }
+}
+export const FilesTold_Which = {
+  /**
+* At the start if this person may, and whenever it changes.
+*
+*/
+  MAY_USE: 0,
+  FOLDER: 1,
+  /**
+* The answer to `get`. The parts follow.
+*
+*/
+  OPENED: 2,
+  PART: 3,
+  RECEIVED: 4,
+  /**
+* A whole file has arrived in the desktop, with the name it has there.
+*
+*/
+  DONE: 5,
+  STOPPED: 6
+} as const;
+export type FilesTold_Which = (typeof FilesTold_Which)[keyof typeof FilesTold_Which];
+export class FilesTold extends $.Struct {
+  static readonly MAY_USE = FilesTold_Which.MAY_USE;
+  static readonly FOLDER = FilesTold_Which.FOLDER;
+  static readonly OPENED = FilesTold_Which.OPENED;
+  static readonly PART = FilesTold_Which.PART;
+  static readonly RECEIVED = FilesTold_Which.RECEIVED;
+  static readonly DONE = FilesTold_Which.DONE;
+  static readonly STOPPED = FilesTold_Which.STOPPED;
+  static readonly _capnp = {
+    displayName: "FilesTold",
+    id: "b8bc66d4ba10e295",
+    size: new $.ObjectSize(8, 1),
+  };
+  _adoptMayUse(value: $.Orphan<MayUseFiles>): void {
+    $.utils.setUint16(0, 0, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownMayUse(): $.Orphan<MayUseFiles> {
+    return $.utils.disown(this.mayUse);
+  }
+  /**
+* At the start if this person may, and whenever it changes.
+*
+*/
+  get mayUse(): MayUseFiles {
+    $.utils.testWhich("mayUse", $.utils.getUint16(0, this), 0, this);
+    return $.utils.getStruct(0, MayUseFiles, this);
+  }
+  _hasMayUse(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initMayUse(): MayUseFiles {
+    $.utils.setUint16(0, 0, this);
+    return $.utils.initStructAt(0, MayUseFiles, this);
+  }
+  get _isMayUse(): boolean {
+    return $.utils.getUint16(0, this) === 0;
+  }
+  set mayUse(value: MayUseFiles) {
+    $.utils.setUint16(0, 0, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptFolder(value: $.Orphan<Folder>): void {
+    $.utils.setUint16(0, 1, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFolder(): $.Orphan<Folder> {
+    return $.utils.disown(this.folder);
+  }
+  get folder(): Folder {
+    $.utils.testWhich("folder", $.utils.getUint16(0, this), 1, this);
+    return $.utils.getStruct(0, Folder, this);
+  }
+  _hasFolder(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFolder(): Folder {
+    $.utils.setUint16(0, 1, this);
+    return $.utils.initStructAt(0, Folder, this);
+  }
+  get _isFolder(): boolean {
+    return $.utils.getUint16(0, this) === 1;
+  }
+  set folder(value: Folder) {
+    $.utils.setUint16(0, 1, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptOpened(value: $.Orphan<File>): void {
+    $.utils.setUint16(0, 2, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownOpened(): $.Orphan<File> {
+    return $.utils.disown(this.opened);
+  }
+  /**
+* The answer to `get`. The parts follow.
+*
+*/
+  get opened(): File {
+    $.utils.testWhich("opened", $.utils.getUint16(0, this), 2, this);
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasOpened(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initOpened(): File {
+    $.utils.setUint16(0, 2, this);
+    return $.utils.initStructAt(0, File, this);
+  }
+  get _isOpened(): boolean {
+    return $.utils.getUint16(0, this) === 2;
+  }
+  set opened(value: File) {
+    $.utils.setUint16(0, 2, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptPart(value: $.Orphan<FilePart>): void {
+    $.utils.setUint16(0, 3, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPart(): $.Orphan<FilePart> {
+    return $.utils.disown(this.part);
+  }
+  get part(): FilePart {
+    $.utils.testWhich("part", $.utils.getUint16(0, this), 3, this);
+    return $.utils.getStruct(0, FilePart, this);
+  }
+  _hasPart(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPart(): FilePart {
+    $.utils.setUint16(0, 3, this);
+    return $.utils.initStructAt(0, FilePart, this);
+  }
+  get _isPart(): boolean {
+    return $.utils.getUint16(0, this) === 3;
+  }
+  set part(value: FilePart) {
+    $.utils.setUint16(0, 3, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptReceived(value: $.Orphan<FileProgress>): void {
+    $.utils.setUint16(0, 4, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownReceived(): $.Orphan<FileProgress> {
+    return $.utils.disown(this.received);
+  }
+  get received(): FileProgress {
+    $.utils.testWhich("received", $.utils.getUint16(0, this), 4, this);
+    return $.utils.getStruct(0, FileProgress, this);
+  }
+  _hasReceived(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initReceived(): FileProgress {
+    $.utils.setUint16(0, 4, this);
+    return $.utils.initStructAt(0, FileProgress, this);
+  }
+  get _isReceived(): boolean {
+    return $.utils.getUint16(0, this) === 4;
+  }
+  set received(value: FileProgress) {
+    $.utils.setUint16(0, 4, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptDone(value: $.Orphan<File>): void {
+    $.utils.setUint16(0, 5, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownDone(): $.Orphan<File> {
+    return $.utils.disown(this.done);
+  }
+  /**
+* A whole file has arrived in the desktop, with the name it has there.
+*
+*/
+  get done(): File {
+    $.utils.testWhich("done", $.utils.getUint16(0, this), 5, this);
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasDone(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initDone(): File {
+    $.utils.setUint16(0, 5, this);
+    return $.utils.initStructAt(0, File, this);
+  }
+  get _isDone(): boolean {
+    return $.utils.getUint16(0, this) === 5;
+  }
+  set done(value: File) {
+    $.utils.setUint16(0, 5, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptStopped(value: $.Orphan<FileStopped>): void {
+    $.utils.setUint16(0, 6, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownStopped(): $.Orphan<FileStopped> {
+    return $.utils.disown(this.stopped);
+  }
+  get stopped(): FileStopped {
+    $.utils.testWhich("stopped", $.utils.getUint16(0, this), 6, this);
+    return $.utils.getStruct(0, FileStopped, this);
+  }
+  _hasStopped(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initStopped(): FileStopped {
+    $.utils.setUint16(0, 6, this);
+    return $.utils.initStructAt(0, FileStopped, this);
+  }
+  get _isStopped(): boolean {
+    return $.utils.getUint16(0, this) === 6;
+  }
+  set stopped(value: FileStopped) {
+    $.utils.setUint16(0, 6, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "FilesTold_" + super.toString(); }
+  which(): FilesTold_Which {
+    return $.utils.getUint16(0, this) as FilesTold_Which;
+  }
+}
+export class File extends $.Struct {
+  static readonly _capnp = {
+    displayName: "File",
+    id: "fbeea54c66552e6c",
+    size: new $.ObjectSize(16, 2),
+  };
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  get path(): string {
+    return $.utils.getText(0, this);
+  }
+  set path(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get name(): string {
+    return $.utils.getText(1, this);
+  }
+  set name(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  get size(): bigint {
+    return $.utils.getUint64(8, this);
+  }
+  set size(value: bigint) {
+    $.utils.setUint64(8, value, this);
+  }
+  toString(): string { return "File_" + super.toString(); }
+}
+export class FilePart extends $.Struct {
+  static readonly _capnp = {
+    displayName: "FilePart",
+    id: "e8188e11281307ff",
+    size: new $.ObjectSize(8, 1),
+  };
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  /**
+* At most 32 KiB.
+*
+*/
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "FilePart_" + super.toString(); }
+}
+/**
+* How much has arrived. Whoever sends doesn't have more on the way than the connection can carry
+* without delay, so that the rest stays quick.
+*
+*/
+export class FileProgress extends $.Struct {
+  static readonly _capnp = {
+    displayName: "FileProgress",
+    id: "a0da76b26a7d49ca",
+    size: new $.ObjectSize(16, 0),
+  };
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  get bytes(): bigint {
+    return $.utils.getUint64(8, this);
+  }
+  set bytes(value: bigint) {
+    $.utils.setUint64(8, value, this);
+  }
+  toString(): string { return "FileProgress_" + super.toString(); }
+}
+export class FileStopped extends $.Struct {
+  static readonly _capnp = {
+    displayName: "FileStopped",
+    id: "f9c6dac16b7a6c78",
+    size: new $.ObjectSize(8, 1),
+  };
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* For a person to read.
+*
+*/
+  get reason(): string {
+    return $.utils.getText(0, this);
+  }
+  set reason(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  toString(): string { return "FileStopped_" + super.toString(); }
+}
+export class MayUseFiles extends $.Struct {
+  static readonly _capnp = {
+    displayName: "MayUseFiles",
+    id: "d0631106196be661",
+    size: new $.ObjectSize(8, 0),
+  };
+  get send(): boolean {
+    return $.utils.getBit(0, this);
+  }
+  set send(value: boolean) {
+    $.utils.setBit(0, value, this);
+  }
+  get get(): boolean {
+    return $.utils.getBit(1, this);
+  }
+  set get(value: boolean) {
+    $.utils.setBit(1, value, this);
+  }
+  toString(): string { return "MayUseFiles_" + super.toString(); }
+}
+export class Folder_Entry extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Entry",
+    id: "e19ef14dd2a9a7ff",
+    size: new $.ObjectSize(24, 1),
+  };
+  get name(): string {
+    return $.utils.getText(0, this);
+  }
+  set name(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get isFolder(): boolean {
+    return $.utils.getBit(0, this);
+  }
+  set isFolder(value: boolean) {
+    $.utils.setBit(0, value, this);
+  }
+  get size(): bigint {
+    return $.utils.getUint64(8, this);
+  }
+  set size(value: bigint) {
+    $.utils.setUint64(8, value, this);
+  }
+  /**
+* In seconds since 1970.
+*
+*/
+  get changed(): bigint {
+    return $.utils.getUint64(16, this);
+  }
+  set changed(value: bigint) {
+    $.utils.setUint64(16, value, this);
+  }
+  toString(): string { return "Folder_Entry_" + super.toString(); }
+}
+export class Folder extends $.Struct {
+  static readonly Entry = Folder_Entry;
+  static readonly _capnp = {
+    displayName: "Folder",
+    id: "ab64bd5a0cc2d2cb",
+    size: new $.ObjectSize(0, 3),
+  };
+  static _Entries: $.ListCtor<Folder_Entry>;
+  /**
+* The whole one, without links.
+*
+*/
+  get path(): string {
+    return $.utils.getText(0, this);
+  }
+  set path(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* Why it can't be shown, for a person to read. Else empty.
+*
+*/
+  get problem(): string {
+    return $.utils.getText(1, this);
+  }
+  set problem(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  _adoptEntries(value: $.Orphan<$.List<Folder_Entry>>): void {
+    $.utils.adopt(value, $.utils.getPointer(2, this));
+  }
+  _disownEntries(): $.Orphan<$.List<Folder_Entry>> {
+    return $.utils.disown(this.entries);
+  }
+  get entries(): $.List<Folder_Entry> {
+    return $.utils.getList(2, Folder._Entries, this);
+  }
+  _hasEntries(): boolean {
+    return !$.utils.isNull($.utils.getPointer(2, this));
+  }
+  _initEntries(length: number): $.List<Folder_Entry> {
+    return $.utils.initList(2, Folder._Entries, length, this);
+  }
+  set entries(value: $.List<Folder_Entry>) {
+    $.utils.copyFrom(value, $.utils.getPointer(2, this));
+  }
+  toString(): string { return "Folder_" + super.toString(); }
+}
 ToServer._Characters = $.CompositeList(Character);
 ToClient._People = $.CompositeList(Person);
 ToClient._Said = $.CompositeList(Said);
@@ -3906,3 +4600,4 @@ Said._Reactions = $.CompositeList(Reactions);
 Answer._Steps = $.CompositeList(Step);
 Permission._Choices = $.CompositeList(Choice);
 Line._Points = $.CompositeList(Point);
+Folder._Entries = $.CompositeList(Folder_Entry);

@@ -5,6 +5,7 @@ import { Account } from "./account.ts";
 import { Board } from "./board.ts";
 import { Chat } from "./chat.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
+import { Files } from "./files.ts";
 import { Form, type Other } from "./form.ts";
 import * as island from "./island.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
@@ -12,6 +13,7 @@ import { Layout } from "./layout.ts";
 import { colorOf, Overlay } from "./overlay.ts";
 import { type Paper, Pen } from "./pen.ts";
 import { People } from "./people.ts";
+import { save } from "./save.ts";
 import { Settings } from "./settings.ts";
 import * as theme from "./theme.ts";
 import { Writer } from "./writer.ts";
@@ -75,7 +77,10 @@ function tell(message: ToWorker, transfer: Transferable[] = []): void {
 
 /** Whether there is a desktop, and this event isn't for something over it. */
 function isActive(event?: Event): boolean {
-  const isElsewhere = event && (island.has(event.target) || writer.has(event.target));
+  // While a window is open, nothing may have the keyboard, such as after a button is gone.
+  const isElsewhere =
+    event &&
+    (island.has(event.target) || writer.has(event.target) || document.querySelector("dialog[open]"));
   return cover.hidden === true && !isElsewhere;
 }
 
@@ -232,6 +237,20 @@ function openSettings(): void {
   settings.open();
 }
 people.onSettings = openSettings;
+
+const files = new Files(tell);
+files.isReady = () => cover.hidden === true;
+files.onClose = takeKeyboard;
+files.onProblem = say;
+const toFiles = document.querySelectorAll<HTMLElement>(".to-files");
+for (const button of toFiles) {
+  button.addEventListener("click", () => {
+    // The desktop doesn't hear when these go up.
+    letGo();
+    show(undefined);
+    files.open();
+  });
+}
 document.querySelector("#alone .settings")!.addEventListener("click", openSettings);
 people.onAnswer = () => shape();
 
@@ -512,6 +531,19 @@ function hear({ data }: MessageEvent<ToPage>): void {
       }
       shape(offerTools);
       break;
+    case "may copy files":
+      files.allow(data.canSend, data.canGet);
+      shape(() => toFiles.forEach((button) => (button.hidden = !files.isAllowed)));
+      break;
+    case "folder":
+      files.show(data.folder);
+      break;
+    case "copying":
+      files.follow(data.transfer);
+      break;
+    case "downloaded":
+      save(data.name, data.file);
+      break;
     case "typing":
       chat.showTyping(data.people.map((one) => people.nameOf(one)).filter((name) => name !== undefined));
       break;
@@ -609,6 +641,7 @@ function showCover(): void {
   held.clear();
   settings.close();
   chat.clear();
+  files.clear();
   board.allow(false);
   pen.putDown();
   showPeople([]);

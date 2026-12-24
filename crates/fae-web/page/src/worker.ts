@@ -20,10 +20,12 @@ import {
   type ToWorker,
 } from "./between.ts";
 import { Connection } from "./connection.ts";
+import { Courier, type Wish } from "./courier.ts";
 import {
   Access,
   type Answer as AnswerMessage,
   type Cursor,
+  FilesTold,
   type Line as LineMessage,
   type Look as LookMessage,
   type Mark as MarkMessage,
@@ -77,16 +79,26 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       asked = performance.now();
     }
     current?.send((message) => write(data, message));
+  } else if (isWish(data)) {
+    courier.wish(data);
   } else {
     service?.hear(data);
   }
 };
 
-function isInput(data: Choice | Input): data is Input {
-  return !["answer", "open", "begin"].includes(data.does);
+const courier = new Courier(tell, (write) => {
+  current?.send((message) => write(message._initFiles()));
+});
+
+function isWish(data: Choice | Input): data is Wish {
+  return ["upload", "download", "stop copying"].includes(data.does);
 }
 
-function write(input: Input, message: ToServer): void {
+function isInput(data: Choice | Input): data is Exclude<Input, Wish> {
+  return !["answer", "open", "begin"].includes(data.does) && !isWish(data);
+}
+
+function write(input: Exclude<Input, Wish>, message: ToServer): void {
   switch (input.does) {
     case "key":
     case "button": {
@@ -201,6 +213,9 @@ function write(input: Input, message: ToServer): void {
       break;
     case "paste":
       message.paste = input.text;
+      break;
+    case "list":
+      message._initFiles().list = input.folder;
   }
 }
 
@@ -343,6 +358,7 @@ async function connect(
         const kept = token.toUint8Array().slice();
         onToken(kept);
         tell({ tells: "connected", title, token: kept });
+        courier.connected();
         break;
       }
       case ToClient.PICTURE: {
@@ -449,6 +465,11 @@ async function connect(
     showsCertificate,
     () => (service ? service.begin((write) => connection.send(write)) : sayHello()),
     (message) => {
+      // Files don't wait for pictures, because how long they take decides how fast they go.
+      if (message.which() === ToClient.FILES) {
+        hearFiles(message.files);
+        return;
+      }
       last = last
         .then(() => handle(message))
         .then(
@@ -496,6 +517,29 @@ function readShown(shown: ShownMessage): Shown {
         }
       : undefined,
   };
+}
+
+function hearFiles(told: FilesTold): void {
+  if (courier.hear(told)) {
+    return;
+  }
+  switch (told.which()) {
+    case FilesTold.MAY_USE: {
+      const { send, get } = told.mayUse;
+      tell({ tells: "may copy files", canSend: send, canGet: get });
+      break;
+    }
+    case FilesTold.FOLDER: {
+      const { path, problem, entries } = told.folder;
+      const read = entries.map(({ name, isFolder, size, changed }) => ({
+        name,
+        isFolder,
+        size: Number(size),
+        changed: Number(changed),
+      }));
+      tell({ tells: "folder", folder: { path, problem, entries: read } });
+    }
+  }
 }
 
 async function readCursor(cursor: Cursor): Promise<ToPage> {
