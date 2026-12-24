@@ -1,5 +1,11 @@
 //! What someone proves with who they are: a certificate and its key, in a file or on a smart
-//! card. A card never gives its key away, so it has to sign each new connection itself.
+//! card, or where macOS and Windows keep them. Cards and systems never give a key away, so they have
+//! to sign each new connection themselves.
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
 
 use crate::service::Terminal;
 use aws_lc_rs::digest::{SHA256, SHA384, digest};
@@ -21,6 +27,11 @@ use x509_parser::certificate::X509Certificate;
 use x509_parser::oid_registry::{OID_EC_P256, OID_KEY_TYPE_EC_PUBLIC_KEY, OID_NIST_EC_P384};
 use x509_parser::prelude::FromDer;
 
+#[cfg(target_os = "macos")]
+use macos as system;
+#[cfg(windows)]
+use windows as system;
+
 /// Where programs that know smart cards usually are. The first is for all of them that Linux
 /// knows.
 const MODULES: &[&str] = if cfg!(target_os = "macos") {
@@ -36,6 +47,15 @@ pub enum Proof {
     Certificate(Arc<Identity>),
     /// A ticket, if they have signed in to Kerberos on this computer.
     Kerberos,
+}
+
+/// Who a certificate stands for.
+#[cfg(any(target_os = "macos", windows))]
+#[derive(Debug, Clone, Copy)]
+pub enum Whose {
+    Person,
+    /// Device managers give one to each computer that they manage.
+    Computer,
 }
 
 /// The certificates that someone could use. The server says which authorities it trusts.
@@ -59,6 +79,24 @@ impl Identity {
         let whole =
             whole.map_err(|reason| format!("Can't use the key in {}: {reason}", key.display()))?;
         Ok(Self(vec![Arc::new(whole)]))
+    }
+
+    /// From the certificates that macOS or Windows keeps.
+    #[cfg(any(target_os = "macos", windows))]
+    pub fn from_system(whose: Whose) -> Result<Self, String> {
+        let mut found = system::certificates(whose)?;
+        let own = |one: &CertifiedKey| one.cert.first().map_or(Fitness::None, |own| fitness(own));
+        found.retain(|one| one.cert.first().is_some_and(|own| is_current(own)));
+        found.retain(|one| own(one) != Fitness::None);
+        found.sort_by_key(own);
+        if found.is_empty() {
+            return Err(match whose {
+                Whose::Person => "This computer has no certificate for you to sign in with",
+                Whose::Computer => "This computer has no certificate of its own that you can use",
+            }
+            .into());
+        }
+        Ok(Self(found.into_iter().map(Arc::new).collect()))
     }
 
     /// From a smart card. `module` is the PKCS #11 library that knows it, if the usual ones
@@ -174,6 +212,12 @@ fn fitness(certificate: &[u8]) -> Fitness {
     }
 }
 
+/// Systems keep old certificates too.
+#[cfg(any(target_os = "macos", windows))]
+fn is_current(certificate: &[u8]) -> bool {
+    X509Certificate::from_der(certificate).is_ok_and(|(_, about)| about.validity().is_valid())
+}
+
 /// Everything on the card, with what its key is found by.
 fn certificates(session: &Session) -> Result<Vec<(Vec<u8>, CertificateDer<'static>)>, Error> {
     let wanted = [
@@ -203,6 +247,7 @@ struct CardKey {
     kind: Kind,
 }
 
+/// What a key can sign with.
 #[derive(Debug, Clone, Copy)]
 enum Kind {
     Rsa,
@@ -210,21 +255,41 @@ enum Kind {
     P384,
 }
 
+impl Kind {
+    /// None if TLS can't use the certificate's key.
+    fn of(certificate: &[u8]) -> Option<Self> {
+        let (_, about) = X509Certificate::from_der(certificate).ok()?;
+        let algorithm = &about.public_key().algorithm;
+        if algorithm.algorithm != OID_KEY_TYPE_EC_PUBLIC_KEY {
+            return Some(Self::Rsa);
+        }
+        match algorithm.parameters.as_ref()?.as_oid().ok()? {
+            curve if curve == OID_EC_P256 => Some(Self::P256),
+            curve if curve == OID_NIST_EC_P384 => Some(Self::P384),
+            _ => None,
+        }
+    }
+
+    fn algorithm(self) -> SignatureAlgorithm {
+        match self {
+            Self::Rsa => SignatureAlgorithm::RSA,
+            Self::P256 | Self::P384 => SignatureAlgorithm::ECDSA,
+        }
+    }
+
+    fn scheme(self) -> SignatureScheme {
+        match self {
+            Self::Rsa => SignatureScheme::RSA_PSS_SHA256,
+            Self::P256 => SignatureScheme::ECDSA_NISTP256_SHA256,
+            Self::P384 => SignatureScheme::ECDSA_NISTP384_SHA384,
+        }
+    }
+}
+
 impl CardKey {
     /// None if the card has no key for this certificate, or one that TLS can't use.
     fn new(session: &Arc<Mutex<Session>>, id: &[u8], certificate: &[u8]) -> Option<Self> {
-        let (_, about) = X509Certificate::from_der(certificate).ok()?;
-        let algorithm = &about.public_key().algorithm;
-        let curve = algorithm.parameters.as_ref();
-        let kind = if algorithm.algorithm == OID_KEY_TYPE_EC_PUBLIC_KEY {
-            match curve?.as_oid().ok()? {
-                curve if curve == OID_EC_P256 => Kind::P256,
-                curve if curve == OID_NIST_EC_P384 => Kind::P384,
-                _ => return None,
-            }
-        } else {
-            Kind::Rsa
-        };
+        let kind = Kind::of(certificate)?;
         let wanted = [
             Attribute::Class(ObjectClass::PRIVATE_KEY),
             Attribute::Id(id.to_vec()),
@@ -247,15 +312,12 @@ impl fmt::Debug for CardKey {
 impl SigningKey for CardKey {
     fn choose_scheme(&self, offered: &[SignatureScheme]) -> Option<Box<dyn Signer>> {
         offered
-            .contains(&self.scheme())
+            .contains(&self.kind.scheme())
             .then(|| Box::new(self.clone()) as _)
     }
 
     fn algorithm(&self) -> SignatureAlgorithm {
-        match self.kind {
-            Kind::Rsa => SignatureAlgorithm::RSA,
-            Kind::P256 | Kind::P384 => SignatureAlgorithm::ECDSA,
-        }
+        self.kind.algorithm()
     }
 }
 
@@ -285,11 +347,7 @@ impl Signer for CardKey {
     }
 
     fn scheme(&self) -> SignatureScheme {
-        match self.kind {
-            Kind::Rsa => SignatureScheme::RSA_PSS_SHA256,
-            Kind::P256 => SignatureScheme::ECDSA_NISTP256_SHA256,
-            Kind::P384 => SignatureScheme::ECDSA_NISTP384_SHA384,
-        }
+        self.kind.scheme()
     }
 }
 

@@ -56,7 +56,11 @@ wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 x11-dl = "2.21"
 x11rb = { workspace = true, features = ["xkb"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
 [target.'cfg(windows)'.dependencies]
+rustls-cng = "0.8"
 windows-sys = { version = "0.61", features = [
     "Win32_System_LibraryLoader",
     "Win32_UI_Input_KeyboardAndMouse",

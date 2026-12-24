@@ -1,14 +1,17 @@
-//! The parts of GSSAPI that Fae needs, as RFC 2744 has them, from MIT Kerberos. That is what
-//! Linux systems have.
+//! The parts of GSSAPI that Fae needs, as RFC 2744 has them. Linux systems have them from MIT
+//! Kerberos, and macOS has its own.
 
 use libloading::{Library, Symbol};
-use std::ffi::{CStr, CString, c_char, c_int, c_void};
-use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::ffi::{c_int, c_void};
 use std::ptr::{null_mut, slice_from_raw_parts};
 
-const LIBRARY: &str = "libgssapi_krb5.so.2";
+const LIBRARY: &str = if cfg!(target_os = "macos") {
+    "/System/Library/Frameworks/GSS.framework/GSS"
+} else {
+    "libgssapi_krb5.so.2"
+};
 
+#[cfg(target_os = "linux")]
 const COMPLETE: u32 = 0;
 /// In a status, what failed. The rest only informs.
 const FAILED: u32 = 0xffff_0000;
@@ -17,12 +20,15 @@ const OF_THE_MECHANISM: c_int = 2;
 
 /// 1.2.840.113554.1.2.2
 const KERBEROS: &[u8] = b"\x2a\x86\x48\x86\xf7\x12\x01\x02\x02";
+#[cfg(target_os = "linux")]
 /// Windows also gives it with a digit cut off, 1.2.840.48018.1.2.2.
 const KERBEROS_OF_WINDOWS: &[u8] = b"\x2a\x86\x48\x82\xf7\x12\x01\x02\x02";
 /// For names like `HTTP@computer`, 1.2.840.113554.1.2.1.4.
 const SERVICE: &[u8] = b"\x2a\x86\x48\x86\xf7\x12\x01\x02\x01\x04";
 
-#[repr(C)]
+// Apple kept the gaps of older processors.
+#[cfg_attr(all(target_os = "macos", target_arch = "x86_64"), repr(C, packed(2)))]
+#[cfg_attr(not(all(target_os = "macos", target_arch = "x86_64")), repr(C))]
 struct Oid {
     length: u32,
     elements: *const c_void,
@@ -205,7 +211,10 @@ pub fn ticket_for(service: &str) -> Result<Vec<u8>, String> {
     checked.map(|()| ticket)
 }
 
-pub fn check(ticket: &[u8], keytab: Option<&Path>) -> Result<String, String> {
+#[cfg(target_os = "linux")]
+pub fn check(ticket: &[u8], keytab: Option<&std::path::Path>) -> Result<String, String> {
+    use std::ffi::{CStr, CString, c_char};
+    use std::os::unix::ffi::OsStrExt;
     type Register = unsafe extern "C" fn(*const c_char) -> u32;
     type Accept = unsafe extern "C" fn(
         *mut u32,
@@ -273,6 +282,7 @@ pub fn check(ticket: &[u8], keytab: Option<&Path>) -> Result<String, String> {
     checked
 }
 
+#[cfg(target_os = "linux")]
 fn read_name(gssapi: &Gssapi, name: Handle) -> Result<String, String> {
     type Display = unsafe extern "C" fn(*mut u32, Handle, *mut Buffer, *mut *const Oid) -> u32;
     let (mut detail, mut text) = (0, Buffer::EMPTY);

@@ -143,8 +143,14 @@ pub async fn sign_in(
     let mut endpoint = endpoint;
     let browser = Browser::new().await?;
     let ticket = if uses_kerberos {
-        fae_kerberos::ticket_for(&place.computer)
-            .map_err(|reason| format!("There is no Kerberos ticket: {reason}. Try kinit first"))?
+        fae_kerberos::ticket_for(&place.computer).map_err(|reason| {
+            let advice = if cfg!(windows) {
+                "Sign in to Windows with your organization's account first"
+            } else {
+                "Try kinit first"
+            };
+            format!("There is no Kerberos ticket: {reason}. {advice}")
+        })?
     } else {
         Vec::new()
     };

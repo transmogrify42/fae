@@ -952,8 +952,7 @@ All phases are in the first release. Each ends only when its tests pass.
 - Not tested: real smart cards, their readers, OpenSC, and Active Directory's certificates.
 - Limits: someone who breaks into the part that the network can reach could sign in as people whose
   certificates they know, because only that part sees the proof. Lists of revoked certificates are
-  files that the administrator keeps current; Fae doesn't fetch them or ask over OCSP. Fae's client
-  doesn't use the certificate stores of macOS and Windows yet. That comes with Phase 8. Browsers
+  files that the administrator keeps current; Fae doesn't fetch them or ask over OCSP. Browsers
   that sign in with a certificate use a WebSocket until they connect again.
 - Done: Kerberos tickets for the managed service, from the browser and from Fae's client on Linux. The
   system's library is opened only if someone uses it. Active Directory and FreeIPA should both
@@ -964,8 +963,7 @@ All phases are in the first release. Each ends only when its tests pass.
 - Not tested: a browser that gets the ticket itself, because the one on the test machine can't load
   the Kerberos library. Also Active Directory and FreeIPA.
 - Limits: people get no Kerberos ticket inside their desktop, which home folders on NFS can need.
-  Tickets don't say which groups someone is in. Fae's client can't use tickets on macOS and
-  Windows yet. That comes with Phase 8.
+  Tickets don't say which groups someone is in.
 - Done: SAML for the managed service, from the browser and from Fae's client. Fae checks the
   signatures itself, with a small library that brings XML into its signed form. The other libraries
   need C code that would read what strangers send as root, or were rewritten days before. Fae reads
@@ -1066,8 +1064,8 @@ All phases are in the first release. Each ends only when its tests pass.
   try. Large companies behind one address can get ten wrong passwords at once, and then one each 30
   seconds. A desktop that someone else controls gets what is in the clipboard when a person goes to
   its window. The reviews didn't cover the GPU's code, macOS or Windows.
-- The native client reads the computer's certificate from a file. Reading the certificate stores of
-  Windows and macOS, where device managers put them, comes with those clients in Phase 8.
+- The native client reads the computer's certificate from a file, or since Phase 8 from where device managers
+  put it on macOS and Windows.
 - Test: a modified client tries to type while view-only, claim to be the owner,
   skip the password and copy blocked data. All fail and are logged.
 - Test: four people in one desktop, one on the poor link. The others see no
@@ -1575,6 +1573,30 @@ The native clients and the browser get their own screens:
 - Limits: the code has the address where this device reached the desktop. If that was over SSH or on the
   same computer, it has the server's own name, which a phone may not find. Without a certificate that
   browsers know, the phone warns first, as with all links for browsers.
+- Built: Windows hosts. `fae start` shares the open desktop, without an administrator and without a
+  driver. The picture comes from Desktop Duplication, or from an older way that always works.
+  Clipboard, files, people, chat, agents, policies and the audit log work as on Linux.
+- Built: macOS hosts, in the same way, with ScreenCaptureKit. macOS asks the person once to allow it.
+- Built: what these two have in common is one part of the code, and each system adds only what it has
+  to: its picture, cursor, keys and mouse.
+- Tested on Windows only in Wine 9: the picture in the native client and in Chromium, typing with
+  an American keyboard, text that it doesn't have, held keys, menus, the cursor, text copied both ways, files on
+  all drives, stopping and starting, and 66 of the unit tests. A key takes 60 to 115 ms to be seen in
+  a debug build, at 10 to 20 pictures a second, because Wine only has the older way.
+- Not tested: a German keyboard, except in a unit test, and images on the clipboard there. A real Windows
+  computer, Desktop Duplication, sound, several monitors and connections
+  over SSH there. The macOS host only passed the compiler's checks, because no Mac was at hand.
+- Fae needs macOS 14.2 or later, also as a client, because its sound library does. Hearing a Mac's desktop
+  needs 14.6.
+- Limits on both: only the open desktop, so no others beside it. The monitor stays on. The CPU encodes the
+  video. Apps get no microphone, camera, card, key, USB device, gamepad or printer from people, because that
+  takes a driver and an administrator. Keys work by their place on the keyboard with the native client, while
+  browsers say what they type.
+- Built: the native client signs in with certificates from the keychain of macOS and the store of
+  Windows, also those that device managers put there, and with the Kerberos tickets of both systems. Keys stay
+  where they are.
+- Not tested: signing in with either. In Wine, only the options and their errors were tried, because it has
+  no certificates and no tickets. The part for macOS only passed the compiler's checks.
 
 ### Phase 9: Running many desktops
 

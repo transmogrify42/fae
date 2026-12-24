@@ -21,6 +21,7 @@ is done, tested and left. Read the current phase there first.
 - `crates/fae-client`: the native client for Linux, macOS and Windows.
 - `crates/fae-web`: the page for browsers, in TypeScript, and what serves it.
 - `crates/fae-cli`: the `fae` command.
+- `crates/fae-clipboard`: the clipboard of the computer, for the client and for Windows and macOS hosts.
 - `crates/fae-sound`: encoding, resampling and playing sound.
 - `crates/fae-kerberos`: Kerberos tickets.
 - `crates/fae-x264` and `crates/fae-nvenc`: encoders on the CPU and on NVIDIA GPUs.

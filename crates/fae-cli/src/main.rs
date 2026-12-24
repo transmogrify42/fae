@@ -7,6 +7,8 @@ mod policy;
 mod service;
 
 use clap::{CommandFactory, Parser, Subcommand};
+#[cfg(any(target_os = "macos", windows))]
+use fae_client::identity::Whose;
 use fae_client::identity::{Identity, Proof};
 use fae_client::{Local, Options};
 use fae_protocol::names::{Address, Which};
@@ -190,17 +192,46 @@ struct Instead {
         conflicts_with_all = ["certificate", "smart_card"]
     )]
     device_certificate: Option<PathBuf>,
+    /// Sign in to the managed service with a certificate of yours that this computer keeps
+    #[cfg(any(target_os = "macos", windows))]
+    #[arg(long, conflicts_with_all = ["certificate", "smart_card", "kerberos", "device_certificate"])]
+    my_certificate: bool,
+    /// Show the managed service that this computer is managed, with the certificate that your
+    /// device manager has put on it
+    #[cfg(any(target_os = "macos", windows))]
+    #[arg(long, conflicts_with_all = ["certificate", "smart_card", "device_certificate", "my_certificate"])]
+    managed_computer: bool,
 }
 
 impl Instead {
     fn is_used(&self) -> bool {
+        #[cfg(any(target_os = "macos", windows))]
+        if self.my_certificate || self.managed_computer {
+            return true;
+        }
         self.certificate.is_some()
             || self.smart_card.is_some()
             || self.kerberos
             || self.device_certificate.is_some()
     }
 
+    /// What shows that the computer is managed.
+    fn device(&self) -> Result<Option<Identity>, String> {
+        #[cfg(any(target_os = "macos", windows))]
+        if self.managed_computer {
+            return Identity::from_system(Whose::Computer).map(Some);
+        }
+        let file = self.device_certificate.as_deref();
+        file.map(|file| Identity::from_files(file, None))
+            .transpose()
+    }
+
     fn proof(self) -> Result<Option<Proof>, String> {
+        #[cfg(any(target_os = "macos", windows))]
+        if self.my_certificate {
+            let identity = Identity::from_system(Whose::Person)?;
+            return Ok(Some(Proof::Certificate(Arc::new(identity))));
+        }
         let identity = if let Some(certificate) = self.certificate {
             Identity::from_files(&certificate, self.key.as_deref())?
         } else if let Some(library) = self.smart_card {
@@ -235,9 +266,7 @@ fn connect(address: Option<Address>, instead: Instead, options: Options) -> Resu
             desktop,
         } => {
             let desktop = desktop.as_ref();
-            let device = instead.device_certificate.as_deref();
-            let device = device.map(|file| Identity::from_files(file, None));
-            let device = device.transpose()?;
+            let device = instead.device()?;
             fae_client::show_from_service(
                 place,
                 account.as_deref(),

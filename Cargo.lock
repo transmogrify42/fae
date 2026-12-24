@@ -2147,7 +2147,9 @@ dependencies = [
  "quinn",
  "rfd",
  "rustls",
+ "rustls-cng",
  "rusty_h264",
+ "security-framework",
  "serial2",
  "tokio",
  "tokio-rustls",
@@ -2186,6 +2188,7 @@ name = "fae-kerberos"
 version = "0.0.0"
 dependencies = [
  "libloading 0.9.1",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -5747,6 +5750,17 @@ dependencies = [
  "rustls-webpki",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "rustls-cng"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00703454ce7566aaa3c4c43146a2fc41f5b6d41e55d2ac796cebfe143305f093"
+dependencies = [
+ "bitflags 2.13.2",
+ "rustls",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

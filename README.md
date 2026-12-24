@@ -45,6 +45,9 @@ cargo build
 cargo run -p fae-cli -- probe
 ```
 
+On Windows, build with the `x86_64-pc-windows-gnu` toolchain in [MSYS2](https://www.msys2.org), which has
+the C compiler, `make` and `nasm`.
+
 ## Desktops
 
 The browser client in `crates/fae-web/page` is TypeScript, and its result is in the repository, so building
@@ -262,6 +265,10 @@ With Wayland, the monitor stays on, and you can't see or unlock a locked screen.
 desktop without a question. Other desktops ask at the monitor the first time, and remember the
 answer. They need PipeWire and a portal with remote control, which KDE has.
 
+On Windows and macOS, `fae start` always shares the open desktop. Run it at the computer, not over SSH.
+The monitor stays on there. macOS asks once whether your terminal may record the screen and control the
+computer. Allow both in System Settings under Privacy & Security, and open the terminal again.
+
 If a computer sleeps, Fae's window wakes it once you have connected to it before. Wake-on-LAN has
 to be on there, and both computers have to be in the same network.
 
@@ -454,6 +461,9 @@ fae connect --smart-card fae://server
 Smart cards need [OpenSC](https://github.com/OpenSC/OpenSC), or the PKCS #11 library of the card's
 maker: `--smart-card=/usr/lib/library.so`.
 
+On macOS and Windows, `--my-certificate` uses the certificates in your keychain or Windows' own store, and
+on the smart cards that the system knows.
+
 ### Kerberos
 
 People who have signed in to Active Directory, FreeIPA or another Kerberos realm don't have to type
@@ -477,6 +487,9 @@ the address:
 ```sh
 fae connect --kerberos fae://server.example.com
 ```
+
+On Linux and macOS, get a ticket with `kinit` first. Windows has one if you signed in to it with your
+organization's account.
 
 Browsers only send tickets to computers that their settings allow. In Chrome that is the policy
 `AuthServerAllowlist`, and in Firefox it is `network.negotiate-auth.trusted-uris`.
@@ -511,6 +524,9 @@ certificate and its key:
 ```sh
 fae connect --device-certificate laptop.pem fae://server
 ```
+
+On macOS and Windows, `--managed-computer` takes it from where device managers put it. You need the right to
+use its key, which the device manager gives.
 
 - The certificate is checked each time that someone connects. To shut out a computer, revoke it.
 - What the provider says lasts until the person signs in again, at most 24 hours.

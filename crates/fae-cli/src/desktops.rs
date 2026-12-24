@@ -19,23 +19,26 @@ pub const SERVE: &str = "serve-desktop";
 /// Passes a connection to a desktop on.
 pub const RELAY: &str = "relay";
 
+/// These systems have no desktops beside the open one, so nobody needs the options for them.
+const ONLY_SHARES: bool = cfg!(any(target_os = "macos", windows));
+
 #[derive(Subcommand)]
 pub enum Command {
     /// Start a virtual desktop. It keeps running until you stop it or log out of it. If the display
     /// is open already, such as :0 on the computer's own monitor, share that desktop
     Start {
         /// The display number, such as 32 or :32 [default: the next free one]
-        #[arg(value_parser = display)]
+        #[arg(value_parser = display, hide = ONLY_SHARES)]
         display: Option<u32>,
         /// What to call it, such as work
         #[arg(long)]
         name: Option<Name>,
         /// Width and height in pixels
-        #[arg(long, default_value = "1920x1080")]
+        #[arg(long, default_value = "1920x1080", hide = ONLY_SHARES)]
         size: Size,
         /// The GPU to draw on, such as /dev/dri/renderD128 [default: the first one, or
         /// the CPU if there is none]
-        #[arg(long, value_name = "DEVICE")]
+        #[arg(long, value_name = "DEVICE", hide = ONLY_SHARES)]
         gpu: Option<PathBuf>,
         /// The port for connections with a link, for UDP and TCP [default: 8000 plus the display number]
         #[arg(long, conflicts_with = "local")]
@@ -53,17 +56,17 @@ pub enum Command {
         /// Leave the computer's own monitor, keyboard and mouse on while you use an open desktop from
         /// elsewhere. Otherwise the monitor is dark, and the screen is locked when you leave. With
         /// Wayland it always stays on
-        #[arg(long)]
+        #[arg(long, hide = ONLY_SHARES)]
         keep_monitor: bool,
         /// Save a picture of the desktop when it ends
         #[arg(long, value_name = "FILE", hide = true)]
         screenshot: Option<PathBuf>,
         /// The command is one app, which fills the window without a desktop around it. This ends when
         /// the app does
-        #[arg(long, requires = "command")]
+        #[arg(long, requires = "command", hide = ONLY_SHARES)]
         app: bool,
         /// What to run [default: a desktop that is installed here]
-        #[arg(last = true)]
+        #[arg(last = true, hide = ONLY_SHARES)]
         command: Vec<OsString>,
     },
     /// Let someone else into a desktop. Prints a link for them, which works once, within a day
