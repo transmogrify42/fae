@@ -5,7 +5,7 @@ use egui::{
     Align, Color32, ComboBox, Frame, Id, Layout, Margin, Modal, Rect, RichText, Role, Ui,
     WidgetInfo, pos2, vec2,
 };
-use fae_protocol::{Limit, Quality};
+use fae_protocol::{Limit, Look, Quality};
 use std::time::{Duration, Instant};
 
 /// What most monitors have.
@@ -45,6 +45,8 @@ pub struct Choices {
     pub place: Place,
     /// How far the panel is from the middle, from -1 at the left to 1 at the right.
     pub side: f32,
+    /// How others see this person's pointer.
+    pub look: Look,
 }
 
 /// Where the panel with the people is.

@@ -134,7 +134,23 @@ pub struct News {
     pub name: String,
     pub text: String,
     pub is_agent: bool,
+    /// It is about the whiteboard, and not a message.
+    pub is_board: bool,
     until: Instant,
+}
+
+impl News {
+    /// Someone has begun to draw on the whiteboard.
+    pub fn board(person: u64, name: &str) -> Self {
+        Self {
+            person,
+            name: name.to_owned(),
+            text: "is using the whiteboard".into(),
+            is_agent: false,
+            is_board: true,
+            until: Instant::now() + NOTICE,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -179,6 +195,7 @@ impl Chat {
                     name: said.name.to_string(),
                     text: brief(&said),
                     is_agent: said.answer.is_some(),
+                    is_board: false,
                     until: Instant::now() + NOTICE,
                 });
                 has_news = true;

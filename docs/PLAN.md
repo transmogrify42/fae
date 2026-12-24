@@ -1002,7 +1002,7 @@ All phases are in the first release. Each ends only when its tests pass.
   Everyone sees where the others point, and can draw over the desktop for them. Apps never get any
   of that. Policies can turn drawing off. In the browser there are buttons for all of it. Fae's
   own window shows pointers, drawings and who asks. Its buttons, and names next to the pointers,
-  come with the screens after this phase.
+  came with Phase 6.5.
 - Tested: four people in one desktop, two in Chrome, one in Fae's window and one without a window.
   Drawings line up at different window sizes and after the desktop's size changes, go away when
   cleared, and nothing of them was typed or clicked in the desktop. Pointers and drawings go out
@@ -1129,8 +1129,7 @@ The native clients and the browser get their own screens:
   `chat`. The desktop keeps the last 500 messages in memory, so they are gone when it ends.
 - Build: the panel with the people in the native client, so that it does what the browser does.
   Done: the list, control, requests, one size that fits everyone, Float, Dock and Hide, and the
-  chat with its agents. Ctrl+Alt+Period opens it, or Ctrl+Cmd+Period on a Mac. Not there yet: the
-  drawing tools and how one's own pointer looks, which come with the whiteboard. It draws only when
+  chat with its agents. Ctrl+Alt+Period opens it, or Ctrl+Cmd+Period on a Mac. It draws only when
   something changes, so an open chat uses 0% of the CPU while nothing happens. The chat made `fae`
   4 MB larger, 69 MB in all. Not tested: a real
   screen reader, input methods in the chat, and the window on macOS, Windows and Wayland.
@@ -1157,6 +1156,16 @@ The native clients and the browser get their own screens:
   to trick it can't answer its questions.
 - Build: a whiteboard, an empty page to draw and write on together, on the drawing that is there
   already. It can be saved as a picture.
+  Done in the browser and the native client, with a pen, a highlighter, arrows, shapes, text and
+  an eraser. The same tools work over the desktop, in both. The policies call it `whiteboard`.
+  Everyone who may use it can erase anything on it, but only the owner can clear all of it, with a
+  second click. It stays in memory until the desktop ends. The native client also has everyone's
+  name next to their pointer now, and lets people choose how their own looks.
+  Measured in Fae's window: an open whiteboard uses 0% of the CPU while nothing happens. While
+  someone draws, Fae takes 7% of a core. Without a GPU, the rendering takes one to two cores more.
+  Tested live on X11 with one person in Fae's window and one in Chromium, in light and dark mode.
+  Not tested: the dialog that asks where to save the picture in the native client, because the
+  test computer has none, a screen reader, touch, and the window on macOS, Windows and Wayland.
 - Test: everything in both works by keyboard and with a screen reader, in light and dark mode.
 - Test: chat and the whiteboard have their own policies, and neither reaches the apps in the
   desktop. Text in the chat can't be HTML.

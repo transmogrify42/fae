@@ -2,14 +2,17 @@
 //! knowing.
 
 use crate::images;
+use crate::overlay::paint_pointer;
 use crate::session::Remote;
-use crate::settings::Place;
-use crate::ui::{Colors, Face, Icon, bold, button, cross, icon_button, ring, row, toggle};
+use crate::settings::{Choices, Place};
+use crate::ui::{
+    Colors, Face, Icon, bold, button, color_of, cross, icon_button, opaque, ring, row, toggle,
+};
 use egui::{
     Align, Align2, FontId, Label, Layout, Response, RichText, Role, ScrollArea, Sense, Stroke,
     TextWrapMode, TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
-use fae_protocol::{Access, Fit, Person, ToServer};
+use fae_protocol::{Access, Fit, Look, Person, ToServer};
 use std::collections::HashMap;
 
 /// How many faces fit before the rest is a number.
@@ -38,7 +41,23 @@ fn is_too_large(desktop: Size, fit: Size) -> bool {
 pub enum Wish {
     Settings,
     Chat,
+    Draw,
+    Board,
+    /// The drawings over the desktop.
+    Clear,
 }
+
+/// What this person can do besides.
+#[derive(Clone, Copy)]
+pub struct Offer {
+    pub chat: bool,
+    pub unread: usize,
+    pub board: bool,
+    pub clear: bool,
+}
+
+/// Between buttons that belong together.
+const GAP: f32 = 8.0;
 
 #[derive(Default)]
 pub struct People {
@@ -278,9 +297,8 @@ impl People {
         &mut self,
         ui: &mut Ui,
         remote: &Remote,
-        place: &mut Place,
-        may_chat: bool,
-        unread: usize,
+        choices: &mut Choices,
+        offer: Offer,
     ) -> Option<Wish> {
         let colors = Colors::of(ui.ctx());
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -294,6 +312,14 @@ impl People {
             };
             ui.label(RichText::new(count).font(bold(15.0)));
             let has_switch = |one: &Person| !one.is_agent && one.access != Access::Owner;
+            let can_ask = |you: &Person| you.access == Access::Watching && !you.asks_for_control;
+            if self.you().is_some_and(can_ask) {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if button(ui, "Request control", false, vec2(0.0, 32.0)).clicked() {
+                        remote.send(ToServer::AskForControl);
+                    }
+                });
+            }
             if is_owner && self.others().any(has_switch) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(RichText::new("Control").color(colors.dim));
@@ -314,22 +340,45 @@ impl People {
             }
         });
         self.leaving = leaving;
-        if may_chat {
-            ui.add_space(12.0);
-            let text = match unread {
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            let chat = match offer.unread {
                 0 => "Chat".to_owned(),
                 unread => format!("Chat ({unread})"),
             };
-            let size = vec2(ui.available_width(), 36.0);
-            if button(ui, &text, false, size).clicked() {
-                wish = Some(Wish::Chat);
+            let tiles = [
+                (true, Icon::Edit, "Draw", Wish::Draw),
+                (offer.board, Icon::Board, "Whiteboard", Wish::Board),
+                (offer.chat, Icon::Chat, &*chat, Wish::Chat),
+            ];
+            let tiles = tiles.into_iter().filter(|(may, ..)| *may);
+            let count = tiles.clone().count() as f32;
+            let width = (ui.available_width() - GAP * (count - 1.0)) / count;
+            for (_, icon, label, what) in tiles {
+                if tile(ui, icon, label, width).clicked() {
+                    wish = Some(what);
+                }
             }
+        });
+        if offer.clear {
+            ui.add_space(GAP);
+            let size = vec2(ui.available_width(), 36.0);
+            if button(ui, "Clear drawings", false, size).clicked() {
+                wish = Some(Wish::Clear);
+            }
+        }
+        ui.add_space(16.0);
+        ui.label(RichText::new("Your pointer, as others see it").color(colors.dim));
+        ui.add_space(6.0);
+        if let Some(you) = self.you() {
+            looks(ui, &mut choices.look, you);
         }
         ui.add_space(14.0);
         row(ui, 36.0, |ui| {
             ui.label(RichText::new("Panel").color(colors.dim));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                places(ui, place);
+                places(ui, &mut choices.place);
             });
         });
         wish
@@ -375,10 +424,6 @@ fn line(
             if icon_button(ui, Icon::Gear, "Settings", 32.0).clicked() {
                 wish = Some(Wish::Settings);
             }
-            let can_ask = person.access == Access::Watching && !person.asks_for_control;
-            if can_ask && button(ui, "Request control", false, vec2(0.0, 32.0)).clicked() {
-                remote.send(ToServer::AskForControl);
-            }
         } else if is_owner {
             if person.access != Access::Owner && !person.is_agent {
                 let mut has = person.access == Access::Control;
@@ -420,6 +465,60 @@ fn line(
         });
     });
     wish
+}
+
+/// A large button with an icon above its name.
+fn tile(ui: &mut Ui, icon: Icon, label: &str, width: f32) -> Response {
+    let colors = Colors::of(ui.ctx());
+    let (area, response) = ui.allocate_exact_size(vec2(width, 64.0), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    let fill = if response.hovered() {
+        colors.fill_more
+    } else {
+        colors.fill
+    };
+    ui.painter().rect_filled(area, 14.0, fill);
+    let middle = pos2(area.center().x, area.top() + 23.0);
+    let stroke = Stroke::new(1.5, colors.text);
+    icon.paint(ui.painter(), middle, 20.0, stroke);
+    let place = pos2(area.center().x, area.bottom() - 18.0);
+    let how = Align2::CENTER_CENTER;
+    (ui.painter()).text(place, how, label, bold(14.0), colors.text);
+    ring(ui, &response, 14.0);
+    response
+}
+
+/// How others see this person's pointer.
+fn looks(ui: &mut Ui, look: &mut Look, you: &Person) {
+    let colors = Colors::of(ui.ctx());
+    let name = you.name.split(' ').next().unwrap_or_default();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        let width = (ui.available_width() - 2.0 * GAP) / 3.0;
+        for (value, label, from_middle) in [
+            (Look::Name, "Name", vec2(-24.0, -12.0)),
+            (Look::Arrow, "Arrow", vec2(-34.0, -20.0)),
+            (Look::Dot, "Laser", vec2(-26.0, -13.0)),
+        ] {
+            let (area, response) = ui.allocate_exact_size(vec2(width, 64.0), Sense::click());
+            let is_on = *look == value;
+            response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_on, label));
+            let fill = if is_on { colors.panel } else { colors.fill };
+            ui.painter().rect_filled(area, 14.0, fill);
+            if is_on {
+                let edge = Stroke::new(2.0, opaque(color_of(you.number)));
+                let kind = egui::StrokeKind::Inside;
+                ui.painter().rect_stroke(area, 14.0, edge, kind);
+            }
+            let painter = ui.painter().with_clip_rect(area.shrink(2.0));
+            let place = area.center() + from_middle;
+            paint_pointer(&painter, place, name, you.number, value);
+            ring(ui, &response, 14.0);
+            if response.on_hover_text(label).clicked() {
+                *look = value;
+            }
+        }
+    });
 }
 
 /// Where the panel is.

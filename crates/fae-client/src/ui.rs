@@ -200,6 +200,13 @@ pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
 }
 
+/// For what isn't shown in a window.
+pub fn plain_context() -> egui::Context {
+    let context = egui::Context::default();
+    add_fonts(&context);
+    context
+}
+
 fn add_fonts(context: &egui::Context) {
     context.set_fonts(egui::FontDefinitions::empty());
     let text = include_bytes!("../fonts/atkinson.ttf").as_slice();
@@ -448,6 +455,17 @@ pub enum Icon {
     Delete,
     Add,
     Send,
+    Marker,
+    Arrow,
+    Rectangle,
+    Oval,
+    Text,
+    Eraser,
+    Light,
+    Undo,
+    Save,
+    Board,
+    Chat,
 }
 
 impl Icon {
@@ -466,6 +484,11 @@ impl Icon {
                 at(x, y) + scale * radius * Vec2::angled(turn)
             });
             painter.line(points.collect(), stroke);
+        };
+        let rectangle = |from: (f32, f32), to: (f32, f32), radius: f32| {
+            let area = Rect::from_min_max(at(from.0, from.1), at(to.0, to.1));
+            let kind = StrokeKind::Middle;
+            painter.rect_stroke(area, radius * scale, stroke, kind);
         };
         match self {
             Self::Gear => {
@@ -516,6 +539,77 @@ impl Icon {
             Self::Send => {
                 line(&[(10.0, 16.0), (10.0, 4.5)]);
                 line(&[(5.0, 9.0), (10.0, 4.0), (15.0, 9.0)]);
+            }
+            Self::Marker => {
+                let tip = [
+                    (6.0, 9.5),
+                    (12.6, 3.5),
+                    (16.6, 7.5),
+                    (10.6, 13.5),
+                    (7.8, 13.5),
+                ];
+                line(&tip);
+                line(&[(6.0, 9.5), (6.0, 12.3), (7.8, 13.5)]);
+                line(&[(6.3, 13.0), (4.5, 15.2), (7.4, 15.2)]);
+                let below = Stroke::new(2.5 * scale, stroke.color.gamma_multiply(0.5));
+                painter.line_segment([at(3.0, 18.0), at(17.0, 18.0)], below);
+            }
+            Self::Arrow => {
+                line(&[(4.0, 16.0), (16.0, 4.0)]);
+                line(&[(8.0, 4.0), (16.0, 4.0), (16.0, 12.0)]);
+            }
+            Self::Rectangle => rectangle((3.0, 4.5), (17.0, 15.5), 1.5),
+            Self::Oval => {
+                let size = scale * vec2(7.5, 5.8);
+                painter.add(egui::Shape::ellipse_stroke(middle, size, stroke));
+            }
+            Self::Text => {
+                line(&[(4.0, 6.0), (4.0, 4.0), (16.0, 4.0), (16.0, 6.0)]);
+                line(&[(10.0, 4.0), (10.0, 16.5)]);
+                line(&[(7.5, 16.5), (12.5, 16.5)]);
+            }
+            Self::Eraser => {
+                let body = [
+                    (7.5, 16.5),
+                    (2.7, 11.1),
+                    (11.1, 2.7),
+                    (17.0, 8.6),
+                    (9.1, 16.5),
+                ];
+                line(&body);
+                line(&[(6.8, 6.8), (13.0, 12.8)]);
+                line(&[(7.5, 16.5), (16.5, 16.5)]);
+            }
+            Self::Light => {
+                painter.circle_filled(middle, 3.2 * scale, stroke.color);
+                for number in 0..8 {
+                    let way = Vec2::angled(number as f32 * std::f32::consts::TAU / 8.0);
+                    let ray = [middle + 6.0 * scale * way, middle + 8.0 * scale * way];
+                    painter.line_segment(ray, stroke);
+                }
+            }
+            Self::Undo => {
+                line(&[(7.0, 4.0), (3.5, 7.5), (7.0, 11.0)]);
+                line(&[(3.5, 7.5), (11.5, 7.5)]);
+                arc(11.5, 12.5, 5.0, -0.25, 0.25);
+                line(&[(11.5, 17.5), (8.0, 17.5)]);
+            }
+            Self::Save => {
+                line(&[(10.0, 3.0), (10.0, 12.5)]);
+                line(&[(6.0, 9.0), (10.0, 13.0), (14.0, 9.0)]);
+                line(&[(4.0, 16.5), (16.0, 16.5)]);
+            }
+            Self::Board => {
+                rectangle((2.5, 3.5), (17.5, 14.0), 1.5);
+                line(&[(7.0, 17.0), (8.0, 14.0)]);
+                line(&[(13.0, 17.0), (12.0, 14.0)]);
+                arc(8.0, 10.4, 2.0, 0.5, 1.0);
+                arc(12.0, 7.2, 2.0, 0.5, 0.0);
+            }
+            Self::Chat => {
+                rectangle((2.5, 3.5), (17.5, 14.0), 2.5);
+                let tail = [at(6.0, 14.0), at(6.0, 17.0), at(9.5, 14.0)];
+                painter.line(tail.to_vec(), stroke);
             }
         }
     }

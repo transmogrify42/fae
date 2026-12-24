@@ -1,9 +1,12 @@
 //! Draws the desktop's picture in a window, on this computer's GPU.
 
 use crate::exact::{Row, SIDE};
-use crate::overlay::{Overlay, Pen};
+use crate::overlay::{Brush, Overlay, View, page};
+use crate::pen::Pen;
 use crate::session::Frame;
-use crate::ui::Layer;
+use crate::ui::{Layer, plain_context};
+use fae_protocol::BOARD;
+use image::RgbaImage;
 use std::sync::Arc;
 use wgpu::{CurrentSurfaceTexture, PresentMode, TextureFormat};
 use winit::dpi::PhysicalSize;
@@ -16,7 +19,7 @@ pub struct Painter {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
-    pen: Pen,
+    brush: Brush,
     panels: egui_wgpu::Renderer,
     sampler: wgpu::Sampler,
     picture: Option<Picture>,
@@ -136,7 +139,7 @@ impl Painter {
             ..Default::default()
         });
         Ok(Self {
-            pen: Pen::new(&device, config.format),
+            brush: Brush::new(&device, config.format),
             panels: egui_wgpu::Renderer::new(&device, config.format, Default::default()),
             surface,
             config,
@@ -289,9 +292,9 @@ impl Painter {
 
     /// Returns whether it has to be tried again.
     /// Takes the changes to the textures from `layer`, which can be shown again after that.
-    pub fn paint(&mut self, window: &Window, overlay: &Overlay, layer: Option<&mut Layer>) -> bool {
+    pub fn paint(&mut self, window: &Window, pen: Option<&Pen>, layer: Option<&mut Layer>) -> bool {
         let Some(layer) = layer else {
-            return self.show(window, overlay, None);
+            return self.show(window, pen, None);
         };
         // Even if nothing can be painted now, because these don't come again.
         let mut textures = std::mem::take(&mut layer.textures);
@@ -301,7 +304,7 @@ impl Painter {
                     .update_texture(&self.device, &self.queue, *id, change);
             }
         }
-        let retry = self.show(window, overlay, Some(layer));
+        let retry = self.show(window, pen, Some(layer));
         for id in &textures.free {
             self.panels.free_texture(id);
         }
@@ -309,7 +312,7 @@ impl Painter {
         retry
     }
 
-    fn show(&mut self, window: &Window, overlay: &Overlay, layer: Option<&Layer>) -> bool {
+    fn show(&mut self, window: &Window, pen: Option<&Pen>, layer: Option<&Layer>) -> bool {
         let (target, retry) = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(target) => (target, false),
             CurrentSurfaceTexture::Suboptimal(target) => (target, true),
@@ -341,15 +344,21 @@ impl Painter {
             })],
             ..Default::default()
         });
-        if let (Some(picture), Some(area)) = (&self.picture, self.area()) {
+        let scale = window.scale_factor() as f32;
+        let mut strokes = Vec::new();
+        if let Some(pen) = pen.filter(|pen| pen.is_on_board()) {
+            strokes.push(page(pen.view(scale).1, pen.around));
+        } else if let (Some(picture), Some(area)) = (&self.picture, self.area()) {
             pass.set_viewport(area.x, area.y, area.width, area.height, 0.0, 1.0);
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &picture.bindings, &[]);
             pass.draw(0..3, 0..1);
-            let strokes = overlay.strokes(picture.size, area, window.scale_factor() as f32);
-            let size = (self.config.width, self.config.height);
-            self.pen.draw(&self.device, &mut pass, size, &strokes);
         }
+        if let Some((overlay, view)) = pen.map(|pen| pen.view(scale)) {
+            strokes.extend(overlay.strokes(view));
+        }
+        let size = (self.config.width, self.config.height);
+        self.brush.draw(&self.device, &mut pass, size, &strokes);
         let mut pass = pass.forget_lifetime();
         pass.set_viewport(
             0.0,
@@ -368,6 +377,115 @@ impl Painter {
             self.surface.configure(&self.device, &self.config);
         }
         retry
+    }
+}
+
+/// How many pixels a picture of the whiteboard has for one of its own.
+const SHARP: u32 = 2;
+
+impl Painter {
+    /// Makes a picture of a whiteboard.
+    pub fn save(&self, board: &Overlay) -> Option<RgbaImage> {
+        let size = (BOARD.0 * SHARP, BOARD.1 * SHARP);
+        let extent = wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: 1,
+        };
+        let target = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.config.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = View {
+            area: Area {
+                x: 0.0,
+                y: 0.0,
+                width: size.0 as f32,
+                height: size.1 as f32,
+            },
+            size: BOARD,
+            scale: 1.0,
+            is_board: true,
+        };
+
+        // Another one than for the window, whose letters have other sizes.
+        let context = plain_context();
+        let mut letters =
+            egui_wgpu::Renderer::new(&self.device, self.config.format, Default::default());
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(size.0 as f32, size.1 as f32),
+            )),
+            ..Default::default()
+        };
+        let output = context.run_ui(input, |ui| board.paint_texts(ui.painter(), view));
+        let mut textures = output.textures_delta;
+        for (id, changes) in &textures.set {
+            for change in changes {
+                letters.update_texture(&self.device, &self.queue, *id, change);
+            }
+        }
+        textures.clear();
+        let shapes = context.tessellate(output.shapes, 1.0);
+        let screen = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [size.0, size.1],
+            pixels_per_point: 1.0,
+        };
+
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        letters.update_buffers(&self.device, &self.queue, &mut encoder, &shapes, &screen);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.create_view(&Default::default()),
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        self.brush
+            .draw(&self.device, &mut pass, size, &board.strokes(view));
+        letters.render(&mut pass.forget_lifetime(), &shapes, &screen);
+
+        // The rows of this size are as long as a GPU wants them.
+        let row = size.0 * 4;
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(row * size.1),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let copy = wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row),
+                rows_per_image: None,
+            },
+        };
+        encoder.copy_texture_to_buffer(target.as_image_copy(), copy, extent);
+        self.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+        let mut pixels = buffer.slice(..).get_mapped_range().ok()?.to_vec();
+        if self.config.format == TextureFormat::Bgra8Unorm {
+            pixels
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .for_each(|pixel| pixel.swap(0, 2));
+        }
+        RgbaImage::from_raw(size.0, size.1, pixels)
     }
 }
 

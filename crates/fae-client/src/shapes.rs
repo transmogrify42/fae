@@ -13,6 +13,9 @@ const SHAKE: f32 = 4.0;
 const HEAD: f32 = 22.0;
 const SPREAD: f32 = PI / 6.0;
 
+/// How close to a drawing the eraser has to be.
+const REACH: f32 = 12.0;
+
 /// How many straight parts look like a curve.
 const PARTS: u8 = 4;
 const AROUND: u8 = 72;
@@ -50,6 +53,22 @@ pub fn outline(tool: Tool, points: &[Place]) -> Vec<Vec<Place>> {
             vec![around.collect()]
         }
     }
+}
+
+/// Whether the eraser hits one of these lines there.
+pub fn hits(lines: &[Vec<Place>], [x, y]: Place) -> bool {
+    let is_near = |from: Place, to: Place| {
+        let [across, down] = [to[0] - from[0], to[1] - from[1]];
+        let length = across * across + down * down;
+        let along = ((x - from[0]) * across + (y - from[1]) * down) / length.max(0.0001);
+        let t = along.clamp(0.0, 1.0);
+        (from[0] + t * across - x).hypot(from[1] + t * down - y) <= REACH
+    };
+    lines.iter().any(|line| {
+        // A single point is a line too.
+        let next = line.iter().skip(1).chain(line.last());
+        line.iter().zip(next).any(|(from, to)| is_near(*from, *to))
+    })
 }
 
 fn halfway(a: Place, b: Place) -> Place {
@@ -96,6 +115,16 @@ mod tests {
         assert!(oval.iter().all(|p| (-0.1..=100.1).contains(&p[0])));
         assert!(oval.iter().all(|p| (-0.1..=50.1).contains(&p[1])));
         assert!(outline(Tool::Oval, &[]).is_empty());
+    }
+
+    #[test]
+    fn the_eraser_only_hits_what_is_close() {
+        let line = [vec![[0.0, 0.0], [100.0, 0.0]]];
+        assert!(hits(&line, [50.0, 10.0]));
+        assert!(!hits(&line, [50.0, 20.0]));
+        assert!(!hits(&line, [120.0, 0.0]));
+        assert!(hits(&[vec![[5.0, 5.0]]], [5.0, 5.0]));
+        assert!(!hits(&[], [0.0, 0.0]));
     }
 
     #[test]

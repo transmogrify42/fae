@@ -103,7 +103,7 @@ fae people work --control Zoë       # or --watch, or --remove
 ```
 
 Everyone sees where the others point. The faces at the top show who is there. Click them to
-ask for control, to give it, or to chat. In a browser you can also draw over the desktop for the others.
+ask for control, to give it, to chat, or to draw over the desktop for the others.
 Ctrl+Alt+Period opens the same list, or Ctrl+Cmd+Period on a Mac.
 A spotlight shows everyone where to look. If the desktop is too large for someone's window, Fae
 asks you whether to resize it to fit everyone.
@@ -111,7 +111,11 @@ asks you whether to resize it to fit everyone.
 The chat is only for the people who are connected, and is gone when the desktop ends. Whoever joins later
 sees what was written before. Messages can have a little Markdown, and you can paste images.
 
-You can also talk to AI agents there, such as Claude. Any program that speaks the
+The whiteboard is an empty page to draw and write on together. You can save it as a picture. It stays until
+the desktop ends, and the apps in the desktop don't see it. If you are alone, rest the mouse at the top
+edge to find it.
+
+You can also talk to AI agents in the chat, such as Claude. Any program that speaks the
 [Agent Client Protocol](https://agentclientprotocol.com) works. Set one up once, and it is in the chat of
 all your desktops:
 
@@ -132,8 +136,8 @@ up to 1 MiB. Your text only goes to the desktop once something there pastes it. 
 paste with Ctrl+V: a menu in the desktop doesn't know yet what you copied elsewhere. Guests
 can't use the clipboard in either direction, also with control.
 
-Policies can change who may connect, have control, draw, chat, ask agents, copy out, paste in and capture
-the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
+Policies can change who may connect, have control, draw, use the whiteboard, chat, ask agents, copy out,
+paste in and capture the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:
 

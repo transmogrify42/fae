@@ -629,7 +629,7 @@ body > textarea:not(.note):placeholder-shown {
   display: none !important;
 }
 
-#island > #pen #undo:disabled {
+#island > #pen button:disabled {
   opacity: 0.35;
   cursor: default;
 }

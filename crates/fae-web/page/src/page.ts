@@ -296,7 +296,7 @@ writer.onClose = takeKeyboard;
 
 const clearing = {
   list: island.find("#list .clear"),
-  pen: island.find("#pen .clear"),
+  pen: island.find<HTMLButtonElement>("#pen .clear"),
 };
 /** Clearing the whiteboard for everyone needs a second click, because nothing brings it back. */
 let isSure: number | undefined;
@@ -305,7 +305,8 @@ let isSure: number | undefined;
 function offerTools(): void {
   const { isOwner, you } = people;
   clearing.list.hidden = !overlay.canClear(isOwner, you);
-  clearing.pen.hidden = !surface().canClear(isOwner, you);
+  // It keeps its place, so that the tools don't move while someone draws.
+  clearing.pen.disabled = !surface().canClear(isOwner, you);
   clearing.pen.textContent = isSure === undefined ? "Clear" : "Clear everything?";
   island.find<HTMLButtonElement>("#undo").disabled = !surface().hasLines(you);
   island.find("#save").hidden = !board.isOpen;

@@ -4,7 +4,6 @@
 use crate::identity::Identity;
 use crate::kept::{self, Recent};
 use crate::network::Network;
-use crate::overlay::Overlay;
 use crate::picture::Painter;
 use crate::service::{self, Terminal, title};
 use crate::session::{self, Route, Running};
@@ -412,7 +411,7 @@ impl StartWindow {
             });
         });
         let mut layer = self.screen.finish(&self.window, output);
-        if (self.painter).paint(&self.window, &Overlay::default(), Some(&mut layer)) {
+        if (self.painter).paint(&self.window, None, Some(&mut layer)) {
             self.window.request_redraw();
         }
         wish

@@ -3,9 +3,11 @@
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
+pub const ESCAPE: u16 = 1;
 pub const ENTER: u16 = 28;
 pub const LEFT_CONTROL: u16 = 29;
 pub const F: u16 = 33;
+pub const Z: u16 = 44;
 pub const COMMA: u16 = 51;
 pub const PERIOD: u16 = 52;
 pub const LEFT_ALT: u16 = 56;

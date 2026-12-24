@@ -1,8 +1,9 @@
 //! What floats over the desktop. It takes the shape of what there is to do: the faces of who is
-//! there, an answer to someone, the list of people, the chat, or the settings.
+//! there, an answer to someone, the list of people, the chat, what to draw with, or the settings.
 
-use crate::chat::Chat;
-use crate::people::{self, People, Wish};
+use crate::chat::{Chat, News};
+use crate::pen::{Pen, Surface};
+use crate::people::{self, Offer, People, Wish};
 use crate::session::Remote;
 use crate::settings::{Choices, Place, Settings};
 use crate::ui::{Colors, Icon, Layer, Screen, bold, card, ring};
@@ -13,7 +14,7 @@ use egui::{
     Vec2, WidgetInfo, pos2, vec2,
 };
 use egui_winit::accesskit_winit;
-use fae_protocol::{Fit, Person, Quality, Said};
+use fae_protocol::{Fit, Person, Quality, Said, Shown};
 use std::time::{Duration, Instant};
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, WindowEvent};
@@ -52,8 +53,9 @@ enum Open {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shape {
-    /// The button for someone who is alone.
-    Settings,
+    /// The buttons for someone who is alone.
+    Alone,
+    Pen,
     Line,
     Faces,
     Question,
@@ -69,6 +71,7 @@ pub struct Panel {
     settings: Settings,
     pub people: People,
     pub chat: Chat,
+    pub pen: Pen,
     pub choices: Choices,
     open: Option<Open>,
     /// Something has changed since it was drawn.
@@ -98,6 +101,7 @@ impl Panel {
     ) -> Self {
         Self {
             screen: Screen::new(events, display, window, proxy.clone()),
+            pen: Pen::new(remote.clone()),
             remote,
             loader: Loader::new(proxy),
             settings: Settings::default(),
@@ -120,6 +124,7 @@ impl Panel {
 
     pub fn set_people(&mut self, people: Vec<Person<'static>>) {
         let count = self.people.others().count();
+        self.pen.set_people(&people);
         let news = self.people.set(&self.screen.context, people);
         if self.people.others().count() > count {
             self.until = Some(Instant::now() + HELLO);
@@ -140,6 +145,7 @@ impl Panel {
     pub fn set_desktop(&mut self, size: (u32, u32)) {
         self.is_stale |= self.people.desktop != size;
         self.people.desktop = size;
+        self.pen.set_desktop(size);
     }
 
     pub fn set_may_chat(&mut self, may: bool) {
@@ -155,6 +161,31 @@ impl Panel {
 
     pub fn set_writing(&mut self, writing: Vec<u64>) {
         self.chat.set_writing(writing);
+        self.is_stale = true;
+    }
+
+    pub fn set_may_use_board(&mut self, may: bool) {
+        self.pen.set_may_use_board(may);
+        self.is_stale = true;
+    }
+
+    /// Something that it shows is different.
+    pub fn change(&mut self) {
+        self.is_stale = true;
+    }
+
+    /// What others show over the desktop.
+    pub fn show_drawings(&mut self, shown: Shown) {
+        self.pen.show(shown);
+        self.is_stale = true;
+    }
+
+    pub fn show_on_board(&mut self, shown: Shown) {
+        if let Some(person) = self.pen.show_on_board(shown)
+            && let Some(name) = self.people.name_of(person)
+        {
+            self.chat.news = Some(News::board(person, name));
+        }
         self.is_stale = true;
     }
 
@@ -216,10 +247,18 @@ impl Panel {
         self.show(window, Some(Open::Settings));
     }
 
+    fn draw_on(&mut self, window: &Window, surface: Surface) {
+        self.show(window, None);
+        self.chat.news = None;
+        self.pen.take(surface);
+        self.is_stale = true;
+    }
+
     /// Returns whether there is something to show.
     pub fn open_people(&mut self, window: &Window) -> bool {
         let has_others = self.has_others();
         if has_others {
+            self.pen.put_down();
             self.show(window, Some(Open::List));
         }
         has_others
@@ -244,8 +283,11 @@ impl Panel {
     }
 
     fn shape(&self) -> Option<Shape> {
+        if self.pen.is_up() {
+            return Some(Shape::Pen);
+        }
         if !self.has_others() {
-            return self.is_wanted().then_some(Shape::Settings);
+            return self.is_wanted().then_some(Shape::Alone);
         }
         Some(match self.open {
             Some(Open::List) => Shape::List,
@@ -259,7 +301,10 @@ impl Panel {
 
     /// Whether there is anything to draw.
     pub fn is_visible(&self) -> bool {
-        self.is_settings() || self.notice.is_some() || self.shape().is_some()
+        self.is_settings()
+            || self.pen.has_letters()
+            || self.notice.is_some()
+            || self.shape().is_some()
     }
 
     /// Whether the mouse is on it, and not on the desktop.
@@ -273,7 +318,7 @@ impl Panel {
 
     /// Whether what the person types is for it.
     pub fn has_keyboard(&self) -> bool {
-        self.open.is_some() && self.was_clicked || self.is_settings()
+        self.open.is_some() && self.was_clicked || self.is_settings() || self.pen.has_keyboard()
     }
 
     /// How much of the window it takes away from the desktop.
@@ -356,7 +401,7 @@ impl Panel {
         self.is_near |= is_near;
         let is_over = self.notice.take_if(|(_, until)| *until <= now).is_some();
         self.is_stale |= is_near | is_over | is_due(&mut self.until);
-        self.is_stale |= self.chat.fade() | self.screen.is_due();
+        self.is_stale |= self.chat.fade() | self.screen.is_due() | self.pen.wait();
         self.is_settings() && self.settings.asks()
     }
 
@@ -365,7 +410,8 @@ impl Panel {
         let settings = self.settings.next().filter(|_| self.is_settings());
         let notice = self.notice.as_ref().map(|(_, until)| *until);
         let screen = self.screen.next();
-        let times = [self.resting, self.until, settings, notice, screen];
+        let pen = self.pen.next();
+        let times = [self.resting, self.until, settings, notice, screen, pen];
         times
             .into_iter()
             .flatten()
@@ -389,14 +435,19 @@ impl Panel {
         let input = self.screen.start(window);
         let context = self.screen.context.clone();
         let mut next = self.open;
+        let mut surface = None;
+        let scale = window.scale_factor() as f32;
+        self.pen.flush(&context);
         let output = context.run_ui(input, |ui| {
             let context = ui.ctx().clone();
-            if self.strip() > 0.0 {
+            self.pen.paint(&context, &self.people, scale);
+            if self.strip() > 0.0 && !self.pen.is_on_board() {
                 draw_strip(ui);
             }
             if let Some(shape) = self.shape() {
-                self.float(&context, window, shape, &mut next);
+                self.float(&context, window, shape, &mut next, &mut surface);
             }
+            self.pen.draw_note(&context, scale);
             if self.is_settings() {
                 let can_resize = self.people.can_resize();
                 if !(self.settings).draw(&context, &mut self.choices, can_resize) {
@@ -412,6 +463,11 @@ impl Panel {
                 draw_notice(&context, notice, below + EDGE);
             }
         });
+        self.pen.follow_keys(&context);
+        if let Some(surface) = surface {
+            next = None;
+            self.draw_on(window, surface);
+        }
         let escapes = context.input(|input| input.key_pressed(egui::Key::Escape));
         if escapes && next == Some(Open::List) {
             next = None;
@@ -430,6 +486,7 @@ impl Panel {
         window: &Window,
         shape: Shape,
         next: &mut Option<Open>,
+        surface: &mut Option<Surface>,
     ) {
         let colors = Colors::of(context);
         let is_large = matches!(shape, Shape::List | Shape::Chat);
@@ -455,7 +512,7 @@ impl Panel {
             .fixed_pos(pos2(self.middle(window), top))
             .constrain(false);
         let shown = area.show(context, |ui| {
-            frame.show(ui, |ui| self.fill(ui, shape, most, next));
+            frame.show(ui, |ui| self.fill(ui, shape, most, next, surface));
         });
         let area = shown.response.rect;
         if (area.width() - self.area.width()).abs() > 0.5 {
@@ -465,12 +522,30 @@ impl Panel {
         self.area = area;
     }
 
-    fn fill(&mut self, ui: &mut Ui, shape: Shape, most: f32, next: &mut Option<Open>) {
+    fn fill(
+        &mut self,
+        ui: &mut Ui,
+        shape: Shape,
+        most: f32,
+        next: &mut Option<Open>,
+        surface: &mut Option<Surface>,
+    ) {
         match shape {
-            Shape::Settings => {
-                if settings_button(ui).clicked() {
-                    *next = Some(Open::Settings);
-                }
+            Shape::Alone => {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    if labeled_button(ui, Icon::Gear, "Settings").clicked() {
+                        *next = Some(Open::Settings);
+                    }
+                    if self.pen.may_use_board
+                        && labeled_button(ui, Icon::Board, "Whiteboard").clicked()
+                    {
+                        *surface = Some(Surface::Board);
+                    }
+                });
+            }
+            Shape::Pen => {
+                ui.horizontal(|ui| self.pen.bar(ui));
             }
             Shape::Line => {
                 let (area, response) = ui.allocate_exact_size(LINE, Sense::click());
@@ -491,8 +566,13 @@ impl Panel {
                 ui.horizontal(|ui| self.people.question(ui, &self.remote));
             }
             Shape::News => {
+                let is_board = self.chat.news.as_ref().is_some_and(|news| news.is_board);
                 if self.draw_news(ui).clicked() {
-                    *next = Some(Open::Chat);
+                    if is_board {
+                        *surface = Some(Surface::Board);
+                    } else {
+                        *next = Some(Open::Chat);
+                    }
                 }
             }
             Shape::List => {
@@ -504,18 +584,25 @@ impl Panel {
                 };
                 Frame::new().inner_margin(margin).show(ui, |ui| {
                     ui.set_width(WIDTH - 36.0);
-                    let place = &mut self.choices.place;
-                    let had = *place;
-                    let (may_chat, unread) = (self.chat.is_allowed, self.chat.unread);
+                    let had = self.choices.place;
+                    let offer = Offer {
+                        chat: self.chat.is_allowed,
+                        unread: self.chat.unread,
+                        board: self.pen.may_use_board,
+                        clear: self.pen.can_clear_desktop(),
+                    };
                     let list = &mut self.people;
-                    let wish = list.list(ui, &self.remote, place, may_chat, unread);
-                    if *place != had && *place == Place::Hide {
+                    let wish = list.list(ui, &self.remote, &mut self.choices, offer);
+                    if self.choices.place != had && self.choices.place == Place::Hide {
                         // Someone who hides it wants to see that.
                         *next = None;
                     }
                     match wish {
                         Some(Wish::Settings) => *next = Some(Open::Settings),
                         Some(Wish::Chat) => *next = Some(Open::Chat),
+                        Some(Wish::Draw) => *surface = Some(Surface::Desktop),
+                        Some(Wish::Board) => *surface = Some(Surface::Board),
+                        Some(Wish::Clear) => self.pen.clear(),
                         None => {}
                     }
                 });
@@ -624,20 +711,20 @@ fn draw_notice(context: &egui::Context, notice: &str, top: f32) {
         });
 }
 
-fn settings_button(ui: &mut Ui) -> Response {
+fn labeled_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
     let colors = Colors::of(ui.ctx());
-    let size = vec2(110.0, people::BUTTON);
+    let galley = (ui.painter()).layout_no_wrap(label.to_owned(), bold(15.0), colors.text);
+    let size = vec2(galley.size().x + 56.0, people::BUTTON);
     let (area, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Settings"));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     let painter = ui.painter();
     if response.hovered() {
         painter.rect_filled(area, 18.0, colors.fill);
     }
     let middle = pos2(area.left() + 23.0, area.center().y);
-    Icon::Gear.paint(painter, middle, 20.0, Stroke::new(1.5, colors.text));
-    let font = FontId::proportional(15.0);
-    let place = pos2(area.left() + 40.0, area.center().y);
-    painter.text(place, Align2::LEFT_CENTER, "Settings", font, colors.text);
+    icon.paint(painter, middle, 20.0, Stroke::new(1.5, colors.text));
+    let place = pos2(area.left() + 40.0, area.center().y - galley.size().y / 2.0);
+    painter.galley(place, galley, colors.text);
     ring(ui, &response, 18.0);
     response
 }

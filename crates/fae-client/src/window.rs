@@ -7,8 +7,8 @@ use crate::images;
 use crate::kept;
 use crate::keys;
 use crate::layout::{Known, Layout};
-use crate::overlay::Overlay;
 use crate::panel::Panel;
+use crate::pen::Pen;
 use crate::picture::Painter;
 use crate::session::{CursorImage, Event, Remote, Running};
 use crate::settings::Choices;
@@ -18,19 +18,21 @@ use crate::ui::Layer;
 use egui::ColorImage;
 use egui_winit::accesskit_winit;
 use fae_protocol::{Access, Person, STILL_DOWN, ToServer};
+use image::{ImageFormat, RgbaImage};
 use std::collections::HashSet;
+use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{ElementState, Ime, KeyEvent, MouseScrollDelta, WindowEvent};
+use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{
     ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle,
 };
 use winit::keyboard::PhysicalKey;
-use winit::window::{CustomCursor, Fullscreen, UserAttentionType, Window, WindowId};
+use winit::window::{CursorIcon, CustomCursor, Fullscreen, UserAttentionType, Window, WindowId};
 
 /// Shows the desktop that `found` leads to, until the person closes the window or the
 /// session ends. Must be called on the program's main thread.
@@ -359,7 +361,6 @@ struct App {
     early: Vec<Event>,
     /// Who else is connected, for the title.
     others: String,
-    overlay: Overlay,
     /// Otherwise this person can only watch. The desktop makes sure of it.
     can_control: bool,
     /// What someone is writing with an input method, until it is done.
@@ -439,7 +440,6 @@ impl App {
             name: String::new(),
             early: Vec::new(),
             others: String::new(),
-            overlay: Overlay::default(),
             can_control: true,
             composing: String::new(),
             fit_at: None,
@@ -614,7 +614,51 @@ impl App {
         } else if self.is_people_shortcut(code) {
             self.open_people();
         } else {
+            return self.is_for_pen(code);
+        }
+        true
+    }
+
+    /// While someone draws over the desktop, it gets all keys but these.
+    fn is_for_pen(&mut self, code: u16) -> bool {
+        let command: &[u16] = if cfg!(target_os = "macos") {
+            &[keys::LEFT_SUPER, keys::RIGHT_SUPER]
+        } else {
+            &[keys::LEFT_CONTROL, keys::RIGHT_CONTROL]
+        };
+        let undoes = code == keys::Z && command.iter().any(|key| self.down.contains(key));
+        let Some(shown) = &mut self.shown else {
             return false;
+        };
+        let pen = &mut shown.panel.pen;
+        if !pen.is_up() || pen.has_keyboard() {
+            return false;
+        }
+        let is_used = if code == keys::ESCAPE {
+            pen.put_down();
+            self.show_cursor();
+            true
+        } else {
+            undoes && pen.undo()
+        };
+        if is_used && let Some(shown) = &mut self.shown {
+            shown.panel.change();
+            shown.window.request_redraw();
+        }
+        is_used
+    }
+
+    /// Gives the pen what the mouse does, if someone has it. Returns whether they do.
+    fn draw(&mut self, act: impl FnOnce(&mut Pen) -> bool) -> bool {
+        let Some(shown) = &mut self.shown else {
+            return false;
+        };
+        if !shown.panel.pen.is_up() {
+            return false;
+        }
+        if act(&mut shown.panel.pen) {
+            shown.panel.change();
+            shown.window.request_redraw();
         }
         true
     }
@@ -674,6 +718,10 @@ impl App {
         let Some(shown) = &mut self.shown else { return };
         let had_pointer = shown.panel.has_pointer();
         let had_strip = shown.panel.strip();
+        let had_pen = shown.panel.pen.is_up();
+        let scale = shown.window.scale_factor() as f32;
+        let window: (u32, u32) = shown.window.inner_size().into();
+        shown.panel.pen.place(shown.painter.area(), window, scale);
         if !shown.panel.is_visible() {
             shown.layer = None;
         } else if shown.panel.is_stale() {
@@ -681,18 +729,28 @@ impl App {
         }
         let strip = shown.panel.strip();
         shown.painter.top = (f64::from(strip) * shown.window.scale_factor()).round() as u32;
+        if std::mem::take(&mut shown.panel.pen.wants_picture)
+            && let Some(picture) = shown.painter.save(shown.panel.pen.board())
+        {
+            keep_picture(picture);
+        }
         let layer = shown.layer.as_mut();
-        if shown.painter.paint(&shown.window, &self.overlay, layer) || shown.panel.is_stale() {
+        if shown
+            .painter
+            .paint(&shown.window, Some(&shown.panel.pen), layer)
+            || shown.panel.is_stale()
+        {
             shown.window.request_redraw();
         }
         if strip != had_strip {
             self.fit_at = Some(Instant::now());
         }
-        let Some(shown) = &self.shown else { return };
+        let changes_cursor = had_pointer || had_pen != shown.panel.pen.is_up();
         if shown.panel.has_keyboard() {
             // It may just have opened, and then the desktop doesn't hear when these go up.
             self.let_go();
-        } else if had_pointer {
+        }
+        if changes_cursor {
             self.show_cursor();
         }
         self.follow_choices();
@@ -718,11 +776,19 @@ impl App {
         if new.less_data != old.less_data {
             self.remote.send(ToServer::LessData(new.less_data));
         }
+        if new.look != old.look {
+            self.remote.send(ToServer::PointAs(new.look));
+        }
     }
 
     fn show_cursor(&self) {
         let Some(shown) = &self.shown else { return };
         if shown.panel.has_pointer() {
+            return;
+        }
+        if shown.panel.pen.is_up() {
+            shown.window.set_cursor_visible(true);
+            shown.window.set_cursor(CursorIcon::Crosshair);
             return;
         }
         shown.window.set_cursor_visible(self.cursor.is_some());
@@ -881,7 +947,6 @@ impl App {
     fn set_people(&mut self, people: &[Person]) {
         let you = people.iter().find(|person| person.is_you);
         self.can_control = you.is_none_or(|you| you.access > Access::Watching);
-        self.overlay.keep(people);
         if !self.can_control {
             self.held.clear();
         }
@@ -906,6 +971,24 @@ impl App {
     }
 }
 
+/// Asks where to keep it, and writes it there.
+fn keep_picture(picture: RgbaImage) {
+    // macOS wants this on the main thread.
+    let choice = rfd::AsyncFileDialog::new()
+        .set_file_name("Whiteboard.png")
+        .add_filter("PNG image", &["png"])
+        .save_file();
+    std::thread::spawn(move || {
+        pollster::block_on(async {
+            if let Some(file) = choice.await {
+                let mut data = Cursor::new(Vec::new());
+                let _ = picture.write_to(&mut data, ImageFormat::Png);
+                let _ = file.write(data.get_ref()).await;
+            }
+        });
+    });
+}
+
 /// Whether the desktop doesn't get it.
 fn is_for_panel(panel: &Panel, event: &WindowEvent) -> bool {
     match event {
@@ -923,6 +1006,9 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::MayChat(may) => panel.set_may_chat(may),
         Event::Said(said) => return panel.add_said(said),
         Event::Writing(writing) => panel.set_writing(writing),
+        Event::Shown(shown) => panel.show_drawings(shown),
+        Event::MayUseBoard(may) => panel.set_may_use_board(may),
+        Event::Board(shown) => panel.show_on_board(shown),
         _ => {}
     }
     false
@@ -949,9 +1035,6 @@ impl App {
             }
         }
         let confirm_at = (!self.held.is_empty()).then_some(self.confirm_at);
-        if self.overlay.fade() {
-            self.redraw();
-        }
         let (mut draws, mut asks, mut panel_next) = (false, false, None);
         if let Some(shown) = &mut self.shown {
             asks = shown.panel.wait();
@@ -964,12 +1047,7 @@ impl App {
         if asks {
             self.remote.send(ToServer::AskForQuality);
         }
-        let next = [
-            panel_next,
-            self.fit_at,
-            confirm_at,
-            self.overlay.next_fade(),
-        ];
+        let next = [panel_next, self.fit_at, confirm_at];
         next.into_iter().flatten().min()
     }
 
@@ -991,9 +1069,11 @@ impl App {
                 if self.choices.less_data {
                     self.remote.send(ToServer::LessData(true));
                 }
+                self.remote.send(ToServer::PointAs(self.choices.look));
                 self.set_desktop((width.into(), height.into()));
-                if let Some(shown) = &self.shown {
-                    shown.window.set_title(&self.full_title());
+                if let Some(shown) = &mut self.shown {
+                    shown.panel.pen.start_over();
+                    self.show_title();
                     self.fit_at = Some(Instant::now());
                 } else if let Err(reason) = self.open(events) {
                     self.finish(Err(reason));
@@ -1033,14 +1113,14 @@ impl App {
                 }
                 self.redraw();
             }
-            Event::MayChat(_) | Event::Said(_) | Event::Writing(_) => self.show_in_panel(event),
-            Event::MayUseBoard(_) | Event::Board(_) => {}
+            Event::MayChat(_)
+            | Event::Said(_)
+            | Event::Writing(_)
+            | Event::Shown(_)
+            | Event::MayUseBoard(_)
+            | Event::Board(_) => self.show_in_panel(event),
             Event::Copied(text) => self.tell_clipboard(Change::Copied(text)),
             Event::ClipboardWanted => self.tell_clipboard(Change::Wanted),
-            Event::Shown(shown) => {
-                self.overlay.add(shown);
-                self.redraw();
-            }
             Event::Quality(quality) => {
                 if let Some(shown) = &mut self.shown {
                     shown.panel.set_quality(quality);
@@ -1113,7 +1193,10 @@ impl App {
             } => self.key(&event),
             WindowEvent::CursorMoved { position, .. } => {
                 self.pointer = position;
-                self.point(position);
+                let place = [position.x as f32, position.y as f32];
+                if !self.draw(|pen| pen.moved(place)) {
+                    self.point(position);
+                }
             }
             WindowEvent::Ime(event) => self.compose(event),
             WindowEvent::MouseInput { state, button, .. } => {
@@ -1121,10 +1204,32 @@ impl App {
                 let is_on_panel =
                     (self.shown.as_ref()).is_some_and(|shown| shown.panel.has_pointer());
                 let down = state == ElementState::Pressed && !is_on_panel;
+                let place = [self.pointer.x as f32, self.pointer.y as f32];
+                let is_drawn = self.draw(|pen| {
+                    match (button, down) {
+                        (MouseButton::Left, true) => pen.press(place),
+                        (MouseButton::Left, false) => pen.release(),
+                        _ => {}
+                    }
+                    true
+                });
+                let down = down && !is_drawn;
                 self.press(Held::Button(keys::button(button)), down);
                 self.write_here();
             }
-            WindowEvent::MouseWheel { delta, .. } => self.scroll(delta),
+            WindowEvent::MouseWheel { delta, .. } => {
+                let steps = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(by) => by.y as f32 / 15.0,
+                };
+                let turns = |pen: &mut Pen| {
+                    pen.turn(steps);
+                    true
+                };
+                if !self.draw(turns) {
+                    self.scroll(delta);
+                }
+            }
             _ => {}
         }
     }
