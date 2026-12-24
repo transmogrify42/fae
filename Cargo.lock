@@ -2354,6 +2354,7 @@ name = "fae-web"
 version = "0.0.0"
 dependencies = [
  "fae-protocol",
+ "flate2",
  "httparse",
  "pulldown-cmark",
  "pulldown-cmark-escape",

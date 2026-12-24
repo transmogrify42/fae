@@ -1727,10 +1727,12 @@ The native clients and the browser get their own screens:
     | Link | Native client before | After | Browser before | After |
     | --- | --- | --- | --- | --- |
     | lan | 60 fps, 22 ms | 60 fps, 21 ms | 59 fps | 60 fps |
-    | wan, 80 ms, 1%, 20 | 60 fps, 112 ms | 60 fps, 24 ms | not comparable | 59 fps |
-    | poor, 200 ms, 3%, 5 | 51 fps, 252 ms | 59 fps, 26 ms | 46 fps | 57 fps |
+    | wan, 80 ms, 1%, 20 | 60 fps, 112 ms | 60 fps, 24 ms | not measured | 59 fps |
+    | poor, 200 ms, 3%, 5 | 51 fps, 252 ms | 59 fps, 26 ms | 29 to 46 fps | 50 to 57 fps |
 
-    On the poor link three times as much data gets through, so the picture is better too.
+    On the poor link two to four times as much data gets through, so the picture is better too. In three
+    runs of 18 to 25 seconds the browser was frozen for 1.9, 3.0 and 12% of the time, and before for
+    4.1 to 5.8%. So a longer gap still happens now and then: the longest took a second.
   - Not solved: loss in bursts of about 4 packets gains little, with about 26% frozen either way. Three
     people on one link with 200 ms, 3% and 5 Mbit/s freeze 60 to 70% of the time with every design.
   - Slow clients, simulated: with 20 ms to decode a picture, the rate fell from 40 to 5 Mbit/s for no
@@ -1741,6 +1743,24 @@ The native clients and the browser get their own screens:
     sends, and now has BBR as well.
   - A download on the same link, simulated: Fae fell to 1 Mbit/s next to it. It now keeps 6 to 7 of 50 Mbit/s,
     and 3 to 5 of 20.
+  - WebRTC, measured: Chrome to Chrome with H.264, similar moving gears in 1280x720, and the same links. On wan
+    55 fps, 1.8% frozen, and its buffer adds 88 ms. On poor 48 fps, 11.5% frozen, and 237 ms. Fae has no
+    such buffer. WebRTC would also bring its own signaling and encryption, and servers to find each other.
+  - Messages, measured with a picture of 10 KB: Cap'n Proto writes it in 308 ns and reads it in 274, Protobuf
+    (`prost`) in 204 and 215, FlatBuffers (`planus`) in 644 and 8, and `postcard` in 252 and 14. A pointer's
+    position has 48 bytes, 12, 48 and 9. Nothing here matters at some hundred messages per second, so
+    Cap'n Proto stays. Its code is 164 of the 208 KB of the page's worker. The page now gets scripts and styles
+    compressed, which leaves 49 KB.
+  - Each step, on 4 cores with x264 at 1920x1080. The middle values while someone types: 1.6 ms to draw,
+    1.0 to load the picture and 4.0 to encode it, and 11.5 from the key to the decoded picture. With 3D over the
+    whole screen: 1.5, 4.1 and 9.0 ms. A desktop with one viewer at 1280x720 takes 170 MB of memory, and the
+    viewer without a window 33 MB.
+  - On paper: RDP adds parity to groups of packets over UDP and has a mode without repeats. Citrix HDX moves sound and
+    graphics to a transport that accepts loss once delay and loss reach a limit, which is the closest to
+    what Fae does. Amazon DCV uses QUIC if it can and otherwise WebSocket, and doesn't document how it treats
+    loss. Selkies uses one WebSocket by default, and WebRTC if asked. Media over QUIC is still a draft
+    (23, November 2026), is about sending to many, and leaves repairing losses to others. It wasn't measured.
+  - Not measured: real networks, a really slow decoder, and time for each step on a GPU since these changes.
 - Design of recordings: a recording holds the messages that clients get anyway: the video, sound,
   cursor, pointers and drawings, each with its time. So nothing is encoded a second time, and clients
   play it with what they have. It isn't a video file that other programs can open.
