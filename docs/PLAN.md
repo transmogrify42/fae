@@ -298,7 +298,7 @@ switches for common choices.
 How it works:
 - Each action is separate: create a desktop, join, view, control, clipboard copy out, clipboard
   paste in, file upload, file download, audio out, microphone, webcam, printing,
-  screenshot, recording, reading or writing each shared local folder, and each
+  screenshot, recording, and each
   kind of device.
 - Policies can require proof that the person's computer is managed and up to date.
   The proof comes from a device manager or the sign-in provider, because a modified
@@ -426,8 +426,6 @@ user can choose 4:2:0 to save bandwidth, but Fae never drops to it silently.
 - Following someone's view and drawing on a shared screen
 - AI agents that join as named participants, limited by Cedar policies, shown in
   the list of connected people, and stopped by the owner at any time
-- Folders from the person's own computer inside the desktop, with Cedar rules per
-  folder
 - Picking up the desktop already open on a physical Linux machine
 - Desktop pools, templates, roaming profiles, containers and Kubernetes, and a web
   admin console
@@ -1105,7 +1103,7 @@ The native clients and the browser get their own screens:
   of 31. The browser remembers the choices. The native client keeps them in
   its settings folder. Not tested: a real screen reader, and the native window on macOS, Windows
   and Wayland.
-- Later: once Phase 7 brings settings for folders, sound, printing and devices, one page gets
+- Later: once Phase 7 brings settings for sound, printing and devices, one page gets
   too long. Then they get a list of sections on the left, like the settings of macOS.
 - Build: a small gear opens it, in the panel with the people, to the right of the person's own
   name. That panel only shows while others are connected, so someone alone needs a way too.
@@ -1172,20 +1170,17 @@ The native clients and the browser get their own screens:
 
 ### Phase 7: Data and devices
 
-- Build: folders from the person's own computer inside the desktop, with Cedar
-  rules per folder for read, write, file type and size.
 - Build: full clipboard, files, audio, microphone, webcam, printing, touch,
   stylus, gamepad, USB, smart card, WebAuthn, other redirection.
 - Test: each device with real hardware, per client, including unplugging it
   mid-use.
 - Test: large and interrupted file transfers arrive intact and never slow input.
   Audio stays within 50 ms of video.
-- Test: open, edit, rename and save in a local folder on all three links, and
-  drop the connection mid-save. No file is damaged.
-- Test: links and paths that point outside the shared folder are refused. Other
-  people in a shared desktop can't use the folder unless allowed.
 - Test: each feature is blocked when its policy says no.
 - Done when: the client and feature matrix is filled in from real runs.
+- Decided: folders from the person's own computer don't show up inside the desktop. Uploading and
+  downloading is enough. A mount needs a package and permissions that many servers don't have, and
+  apps would hang on slow connections.
 - Done: copying files in both directions, in the browser and in the native client. A window shows the
   desktop's folders, and files that someone drops on the desktop go to its Downloads folder. Uploads
   and downloads have their own policies, `fileUpload` and `fileDownload`, about the path, type and
