@@ -4,7 +4,7 @@ use super::people::with;
 use super::{List, Viewers};
 use crate::desktop::policies::{Action, Subject};
 use fae_protocol::channels::MOST_WAITING;
-use fae_protocol::{Channel, ChannelEvent, ToClient};
+use fae_protocol::{Access, Channel, ChannelEvent, ToClient};
 use serde_json::json;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
@@ -110,20 +110,22 @@ impl Viewers {
         viewer.member.channels.to_client = Some(to_client.downgrade());
     }
 
-    /// Opens one for a program in the desktop, to whoever has offered it last.
+    /// Opens one for a program in the desktop, to the owner if they offer it, and
+    /// otherwise to whoever has connected last.
     pub fn open_channel(
         &self,
         name: &str,
     ) -> Result<(OpenChannel, mpsc::Receiver<ChannelEvent<String>>), String> {
         let mut list = self.list();
         let number = list.next_channel;
-        let mut viewers = list.viewers.iter_mut().rev();
-        let found = viewers.find_map(|viewer| {
+        let offers = list.viewers.iter_mut().filter_map(|viewer| {
             let channels = &viewer.member.channels;
             let is_offered = channels.may_use && channels.offered.iter().any(|one| one == name);
             let to_client = channels.to_client.clone().filter(|_| is_offered)?;
             Some((viewer, to_client))
         });
+        // Nobody else can put themselves between the owner's programs.
+        let found = offers.max_by_key(|(viewer, _)| viewer.member.who.access == Access::Owner);
         let Some((viewer, to_client)) = found else {
             return Err(match &list.offered()[..] {
                 [] => format!("Nobody who is connected offers the channel {name}"),
@@ -179,7 +181,6 @@ mod tests {
     use super::*;
     use crate::desktop::client::Client;
     use crate::desktop::keys::Grant;
-    use fae_protocol::Access;
 
     #[tokio::test]
     async fn only_the_owner_connects_programs() {
@@ -196,6 +197,24 @@ mod tests {
             refused,
             "Nobody who is connected offers the channel music. There is notes"
         );
+        // Also if a policy lets the guest have some.
+        let allow = |may| {
+            let mut list = viewers.list();
+            list.find_mut(guest.id).unwrap().member.channels.may_use = may;
+        };
+        allow(true);
+        assert_eq!(
+            viewers.open_channel("music").ok().unwrap().0.person,
+            guest.id
+        );
+        assert_eq!(
+            viewers.open_channel("notes").ok().unwrap().0.person,
+            owner.id
+        );
+        allow(false);
+        // They still tell the clients that they are gone.
+        tokio::task::yield_now().await;
+        assert!(owner_hears.recv().await.is_some());
         let (open, mut heard) = viewers.open_channel("notes").ok().unwrap();
         let number = open.number;
         assert!(open.tell(ChannelEvent::Close).await);

@@ -116,7 +116,7 @@ one. A lost connection therefore can't leave a key pressed.
 
 A channel connects a program in the desktop with one on a person's own computer. After `welcome`, a client says with `channels` for
 which names it has a program. `fae channel NAME` connects to the desktop's Unix socket and sends `channel` with `open` instead of `hello`.
-The desktop passes that on to the last person who has offered the name, with a number, and the client starts its program.
+The desktop passes that on to the owner if they offer the name, and otherwise to the last person who connected and offers it, with a number, and the client starts its program.
 
 Then both sides send `data`, and answer each one with `taken` once their program has read it. This is how the sender finds out
 how much the connection can carry. `close` ends one direction, so a program can still answer after the end of the

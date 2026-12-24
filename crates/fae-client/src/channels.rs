@@ -18,6 +18,9 @@ use tokio::time::timeout;
 /// How long a program has to end once nobody talks to it any more.
 const PATIENCE: Duration = Duration::from_secs(5);
 
+/// Each open channel is a program here, so the desktop can't have any number of them.
+const MOST: usize = 32;
+
 /// Which program to run for the channel with this name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ForChannel {
@@ -120,7 +123,9 @@ impl Channels {
         let say = move |what: ChannelEvent<&str>| {
             remote.send(ToServer::Channel(Channel { number, what }));
         };
-        let Some(program) = self.programs.iter().find(|one| one.name == name) else {
+        self.open.retain(|_, one| !one.is_closed());
+        let program = self.programs.iter().find(|one| one.name == name);
+        let Some(program) = program.filter(|_| self.open.len() < MOST) else {
             say(ChannelEvent::Gone);
             return;
         };

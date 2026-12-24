@@ -1862,7 +1862,7 @@ The native clients and the browser get their own screens:
     were right. Of 149 screenshots of ordinary sites, 6 were right, 8 wrong and the rest had no tag.
     The limit was chosen with the same pages, so real use can be worse. The table is English, so other languages get fewer tags.
     Models that look at whole sentences (MiniLM, 23 MB) and models with training on some of these pages weren't better.
-  - Evaluate after that: a small local model that says in a few words what was done. It has to be optional and must
+  - Not evaluated yet: a small local model that says in a few words what was done. It has to be optional and must
     not slow the desktop down.
 - Recording is done, in the page and in the native client. What people say into the microphone of an app is
   in it, mixed with the desktop's sound.
@@ -1924,7 +1924,7 @@ The native clients and the browser get their own screens:
     real model, and Windows, Mac and GPU desktops.
   - An agent runs with its owner's account. If its settings let it run commands without a question, it can
     reach the desktop in other ways than these tools. Another account or a container would prevent that. The
-    security review of this phase looks at it.
+    README says so.
 - The extension SDK is done, and there is no library to learn. `fae channel NAME` in the desktop and a command on
   the person's own computer are connected through their standard input and output, so every language works.
   - The person names the channel and its command with `fae connect --channel NAME=COMMAND`. Only the name goes to the
@@ -1947,6 +1947,34 @@ The native clients and the browser get their own screens:
     that are killed, a policy that changes while a channel is open, and a client that leaves. Not
     tested: Windows, where only the shell ends and not what it has started, a Mac, and files themselves
     over the two links above. Browsers have no channels.
+- The privacy and security review of this phase is done, and no serious finding is open. The code for recordings, their keys, search,
+  agents, channels and lost packets was read as an attacker would read it: a guest, a changed client, a changed
+  desktop, a hostile page on the screen, and someone who gets the recordings' files. It was a review by the
+  same author, not by an independent one.
+  - Found and fixed:
+    - A late click could answer an agent's next question. If the owner and whoever asked both said yes to one, or one of
+      them clicked twice, the second yes counted for the next question, which nobody had read. Each question's
+      choices now have its number.
+    - A client could ask for the same lost packets again and again in one question, and each time the
+      desktop put them together. Now each counts once, and only as many as there is room for.
+    - Whoever had a channel could send without waiting, and fill the memory of the other side. Now that ends the channel. A desktop could
+      also start any number of programs through a channel, and now at most 32 at once.
+    - If a policy lets others have channels, one of them could offer the owner's channel under the same name and get what the
+      owner's programs say. Now the owner comes first.
+    - If a connection moved to another network, its count of lost packets could start again and be
+      smaller than before. That is now taken as a new start.
+  - Looked at and fine: keys of deleted pieces can't be made again, names of recordings can't lead to other files,
+    each piece, search and question asks the policy again, the page puts no text from others into its HTML, only web addresses
+    become links, and what an agent does is checked against the policy each time.
+  - Stays as it is, and the README says so where people decide: an agent runs with its owner's account. Recordings and
+    their text have all that the screen shows, also passwords that an app shows. Text for an agent goes to whoever runs its model.
+    The owner can delete their own recordings and log. Expired recordings are deleted only when their
+    owner starts a desktop or opens the list.
+  - A changed desktop can make a client use up to a few hundred MB of memory with made-up packets. It can only slow
+    down the person who chose to connect to it.
+- Still open after this phase, because nothing depends on it: a small local model that says what was done, icons and tags of
+  apps on Windows and on a Mac, and letting people with a watermark watch recordings with their mark over them. Any
+  agent for the chat can be asked what was done, also one with a local model, but that wasn't tried.
 - Test: nothing is recorded until it is turned on, and everyone connected sees
   that it is on. Policy decides who can record, watch and search.
 - Test: recordings are encrypted, expire on time, and deleted ones can't be

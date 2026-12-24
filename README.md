@@ -155,7 +155,9 @@ It can only do that while it answers someone. The first time in each answer, Fae
 and keyboard. Everyone sees its pointer, **Stop** ends it at once, and the audit log has everything that it does.
 Pictures of your desktop go to whoever runs the agent's model. A page or an email can contain text that tries
 to give the agent a task, so watch what it does. All this is about the desktop's screen, mouse and keyboard. What an
-agent does with your files and commands is up to its own settings.
+agent does with your files and commands is up to its own settings. It runs with your account, so an agent that may
+run commands without asking can reach all that you can. If you don't trust it with that, let its command start it
+with another account.
 
 Your picture there is the one from your sign-in provider, or else the one that your account has on
 the login screen, such as `~/.face`. Guests have their initials.
@@ -259,7 +261,8 @@ Fae's own window doesn't work yet. Guests can't copy files.
 To record a desktop, open the settings and choose **Recording**. A red mark tells everyone in the desktop
 that it is on. A recording has the picture, the sound, the pointers and drawings, and what people say
 into the microphone while an app in the desktop uses it. It doesn't have the chat, the whiteboard or
-what someone types, except where that shows on the screen. You can play it in Fae, but not in other programs.
+what someone types, except where that shows on the screen. A password that an app shows is in the recording like
+everything else. You can play a recording in Fae, but not in other programs.
 Fae reads the text on the screen while it records, on the desktop's own computer. So you can search a
 recording, or all of them, for something you saw, an app or a window, and the timeline shows which app was in front. An
 administrator can turn reading off with `read-text = false`.

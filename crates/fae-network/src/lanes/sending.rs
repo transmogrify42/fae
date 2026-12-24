@@ -1,7 +1,7 @@
 //! Turns pictures and sound into packets, and repeats what gets lost.
 
 use super::coding::{MOST, add, weight};
-use super::{ASK, PARITY, PARITY_HEAD, PART, PART_HEAD, SOUND};
+use super::{ASK, LARGEST, PARITY, PARITY_HEAD, PART, PART_HEAD, SOUND};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -67,6 +67,10 @@ struct Loss {
 impl Loss {
     /// Takes how many packets were sent and lost since the connection started.
     fn update(&mut self, sent: u64, lost: u64) {
+        // Another network path counts from zero.
+        if sent < self.sent || lost < self.lost {
+            (self.sent, self.lost) = (sent, lost);
+        }
         if sent < self.sent + COUNTED {
             return;
         }
@@ -214,8 +218,9 @@ impl Sending {
         Some(packet)
     }
 
-    /// Does what the other side asks for.
-    pub fn answer(&mut self, asked: &[u8], round_trip: Duration) -> Vec<Vec<u8>> {
+    /// Does what the other side asks for, as far as there is room for so many bytes. Honest clients
+    /// ask again for the rest, and others can't keep this busy.
+    pub fn answer(&mut self, asked: &[u8], round_trip: Duration, room: usize) -> Vec<Vec<u8>> {
         let Some((&[ASK, ref next @ ..], missing)) = asked.split_first_chunk::<5>() else {
             return Vec::new();
         };
@@ -238,7 +243,9 @@ impl Sending {
         let mut missing: Vec<u32> = missing
             .filter(|part| (self.first..self.end()).contains(part))
             .collect();
+        missing.sort_unstable();
         missing.dedup();
+        missing.truncate(room.div_ceil(LARGEST));
         while let Some(&start) = missing.first() {
             let near = |part: &&u32| part.checked_sub(start).is_some_and(|far| far < MOST as u32);
             let count = missing.iter().take_while(near).count();

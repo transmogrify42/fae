@@ -88,7 +88,7 @@ pub struct Question {
     pub kind: String,
     pub title: String,
     pub detail: String,
-    /// The agent's name for each choice, and whether it is a yes.
+    /// The number of the question and the agent's name for each choice, and whether it is a yes.
     pub choices: Vec<(String, bool)>,
 }
 
@@ -396,7 +396,7 @@ impl Viewers {
         let question = given
             .answered
             .question
-            .take_if(|question| question.choices.iter().any(|(id, _)| id == choice));
+            .take_if(|question| question.has(choice));
         let Some(question) = question else { return };
         let is_yes = question
             .choices
@@ -631,7 +631,7 @@ mod tests {
                 .for_viewer(list.find(ana.id).unwrap());
             assert!(seen.permission.is_some_and(|one| {
                 let choices: Vec<_> = one.choices.iter().map(|one| &*one.id).collect();
-                (&*one.title, &*one.detail, &choices[..]) == ("rm a", "rm a", &["yes", "no"])
+                (&*one.title, &*one.detail, &choices[..]) == ("rm a", "rm a", &["1 yes", "1 no"])
             }));
         }
         let hides = |_: &str, answer: &Answer| {
@@ -639,8 +639,10 @@ mod tests {
             !answer.may_decide && permission.is_some_and(|one| one.detail.is_empty())
         };
         wait(&mut to_bo, hides).await;
-        viewers.decide(bo.id, number, "yes");
+        viewers.decide(bo.id, number, "1 yes");
         viewers.decide(ana.id, number, "always");
+        // Meant for a question that isn't there.
+        viewers.decide(ana.id, number, "2 yes");
         viewers.stop_answering(bo.id, number);
         assert!(
             viewers
@@ -653,7 +655,7 @@ mod tests {
                 .unwrap()
                 .is_working()
         );
-        viewers.decide(ana.id, number, "yes");
+        viewers.decide(ana.id, number, "1 yes");
         let is_done = |_: &str, answer: &Answer| answer.state == AnswerState::Done;
         let (_, text) = wait(&mut to_owner, is_done).await;
         assert_eq!(text, "I know Bo. Let me look.\n\nDone.");

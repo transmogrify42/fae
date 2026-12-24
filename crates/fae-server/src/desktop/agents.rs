@@ -295,6 +295,7 @@ impl Agent {
         while wants.try_recv().is_ok() {}
         // What it asks people, one after the other. The first one is shown.
         let mut questions: VecDeque<(Waits, Question)> = VecDeque::new();
+        let mut count = 0_u64;
         // Whether it may use the desktop for this answer, once someone has decided.
         let mut may_use: Option<bool> = None;
         let never = Instant::now() + Duration::from_secs(1 << 30);
@@ -325,7 +326,9 @@ impl Agent {
                         }
                         Some("session/update") => {}
                         Some("session/request_permission") if stop_at.is_none() => {
-                            questions.push_back((Waits::Agent(id), answered.asks(more)));
+                            count += 1;
+                            let question = answered.asks(more).numbered(count);
+                            questions.push_back((Waits::Agent(id), question));
                             show_at = Some(Instant::now());
                         }
                         Some("session/request_permission") => {
@@ -351,7 +354,9 @@ impl Agent {
                     }
                     Some(Wish::Decide { message, choice }) if message == number => {
                         show_at = Some(Instant::now());
-                        match questions.pop_front() {
+                        let is_for_it = |(_, question): &mut (_, Question)| question.has(&choice);
+                        let choice = choice.split_once(' ').map_or("", |(_, choice)| choice);
+                        match questions.pop_front_if(is_for_it) {
                             Some((Waits::Agent(id), _)) => {
                                 let outcome = json!({ "outcome": "selected", "optionId": choice });
                                 let result = json!({ "outcome": outcome });
@@ -373,7 +378,9 @@ impl Agent {
                         let _ = decide.send(may);
                     }
                     None => {
-                        questions.push_back((Waits::Tools(decide), wants_desktop()));
+                        count += 1;
+                        let question = wants_desktop().numbered(count);
+                        questions.push_back((Waits::Tools(decide), question));
                         show_at = Some(Instant::now());
                     }
                 },
@@ -404,6 +411,21 @@ enum Waits {
 }
 
 const YES: &str = "yes";
+
+impl Question {
+    /// Many questions have the same choices. A click that comes late, such as the second one of two
+    /// people, must not decide about the next question, which that person hasn't read.
+    fn numbered(mut self, number: u64) -> Self {
+        for (choice, _) in &mut self.choices {
+            *choice = format!("{number} {choice}");
+        }
+        self
+    }
+
+    pub fn has(&self, choice: &str) -> bool {
+        self.choices.iter().any(|(own, _)| own == choice)
+    }
+}
 
 /// Fae asks this itself, whatever the agent's own settings are. Something on the screen may have
 /// told it what to do.

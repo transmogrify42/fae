@@ -170,12 +170,9 @@ pub async fn send(
                 let asked = asked?;
                 let asked = packets.unwrap(&asked);
                 can_receive = true;
-                for packet in sending.answer(asked, connection.rtt()) {
-                    // Nobody has to answer more than fits. Honest clients ask again.
-                    if waiting_bytes < WAITING {
-                        waiting_bytes += packet.len();
-                        waiting.push_front(packets.wrap(packet));
-                    }
+                for packet in sending.answer(asked, connection.rtt(), WAITING.saturating_sub(waiting_bytes)) {
+                    waiting_bytes += packet.len();
+                    waiting.push_front(packets.wrap(packet));
                 }
             }
             sent = connection.send_datagram_wait(waiting.front().cloned().unwrap_or_default().into()), if !waiting.is_empty() => {

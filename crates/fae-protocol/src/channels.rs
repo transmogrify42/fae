@@ -3,6 +3,7 @@
 use crate::files::{MOST, Pace};
 use crate::messages_capnp::channel;
 use capnp::Error;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -14,6 +15,9 @@ const PIECE: usize = 16 << 10;
 
 /// What each message counts beside its data. So there are never many small ones on the way.
 const EXTRA: usize = 1024;
+
+/// The most that can be on the way in one direction. The last piece may go beyond the pace.
+const MOST_ON_THE_WAY: usize = MOST as usize + PIECE + EXTRA;
 
 /// The most messages that can be on the way in one direction: data, and what was taken of the rest.
 pub const MOST_WAITING: usize = 2 * MOST as usize / EXTRA + 16;
@@ -119,13 +123,22 @@ pub async fn carry(
             std::future::pending::<()>().await;
         }
     };
+    // How much has come that the program hasn't taken yet.
+    let untaken = &AtomicUsize::new(0);
     // Apart, because the program may not listen before someone has taken what it says.
     let (to_write, mut writes) = unbounded_channel::<Option<Vec<u8>>>();
     let hearing = async move {
         let mut taken = 0;
         while let Some(event) = heard.recv().await {
             let data = match event {
-                ChannelEvent::Data(data) => Some(data),
+                ChannelEvent::Data(data) => {
+                    let much = data.len() + EXTRA;
+                    // Someone who doesn't keep to the pace could fill the memory.
+                    if untaken.fetch_add(much, Ordering::Relaxed) + much > MOST_ON_THE_WAY {
+                        return;
+                    }
+                    Some(data)
+                }
                 ChannelEvent::Close => None,
                 ChannelEvent::Taken(much) => {
                     taken += u64::from(much);
@@ -167,7 +180,9 @@ pub async fn carry(
                     to = None;
                 }
             }
-            send(ChannelEvent::Taken((data.len() + EXTRA) as u32));
+            let much = data.len() + EXTRA;
+            untaken.fetch_sub(much, Ordering::Relaxed);
+            send(ChannelEvent::Taken(much as u32));
         }
     };
     tokio::select! {
@@ -182,6 +197,26 @@ mod tests {
     use super::*;
     use tokio::io::duplex;
     use tokio::sync::mpsc::{channel, error::TrySendError};
+
+    #[tokio::test]
+    async fn nobody_can_fill_the_memory() {
+        let (tell, heard) = channel(MOST_WAITING);
+        let piece = || ChannelEvent::Data(vec![0; PIECE]);
+        let sending = async move {
+            let mut count = 0;
+            while tell.send(piece()).await.is_ok() {
+                count += 1;
+            }
+            count
+        };
+        // This program never reads.
+        let (_program, to) = duplex(1000);
+        let carrying = carry(tokio::io::empty(), to, heard, |_| {}, Until::TheyClose);
+        let ending = tokio::time::timeout(std::time::Duration::from_secs(1), carrying);
+        let (count, ended) = tokio::join!(sending, ending);
+        ended.expect("it ends when that is too much");
+        assert!(count * PIECE < MOST_ON_THE_WAY + MOST_WAITING * PIECE);
+    }
 
     #[tokio::test]
     async fn a_program_can_answer_after_the_end_of_the_question() {
