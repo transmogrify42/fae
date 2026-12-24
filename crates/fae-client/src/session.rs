@@ -17,13 +17,13 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::future::pending;
 use std::io;
-use std::pin::pin;
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Mutex, Notify};
+use tokio::task::JoinSet;
 
 /// What happens in a session.
 #[derive(Debug)]
@@ -226,7 +226,7 @@ impl From<Problem> for String {
 }
 
 pub trait Route {
-    type From: AsyncRead + Unpin;
+    type From: AsyncRead + Unpin + Send + 'static;
     type To: AsyncWrite + Unpin + Send + 'static;
 
     /// Makes a new connection.
@@ -388,6 +388,9 @@ enum End {
 /// How long to wait between two attempts to come back.
 const PAUSE: Duration = Duration::from_secs(1);
 
+/// How many messages may wait for the ones before them.
+const UNREAD: usize = 64;
+
 impl Session {
     /// Returns why it ended.
     async fn run(&mut self, route: &mut impl Route, on_event: &mut impl FnMut(Event)) -> String {
@@ -433,7 +436,7 @@ impl Session {
     async fn use_connection(
         &mut self,
         route: &mut impl Route,
-        mut from: impl AsyncRead + Unpin,
+        mut from: impl AsyncRead + Unpin + Send + 'static,
         mut to: impl AsyncWrite + Unpin + Send + 'static,
         on_event: &mut impl FnMut(Event),
     ) -> End {
@@ -462,17 +465,29 @@ impl Session {
     async fn receive_all(
         &mut self,
         route: &mut impl Route,
-        mut from: impl AsyncRead + Unpin,
+        mut from: impl AsyncRead + Unpin + Send + 'static,
         on_event: &mut impl FnMut(Event),
     ) -> End {
         let mut decoders = Decoders::new();
+        // Apart from decoding, to know when each message arrived. This ends with the set.
+        let (to, mut messages) = mpsc::channel(UNREAD);
+        let mut reading = JoinSet::new();
+        reading.spawn(async move {
+            loop {
+                let message = receive(&mut from).await;
+                let is_last = !matches!(message, Ok(Some(_)));
+                if to.send((Instant::now(), message)).await.is_err() || is_last {
+                    return;
+                }
+            }
+        });
         loop {
-            let message = {
-                // Kept while waiting, because it may already have part of a message.
-                let mut next = pin!(receive(&mut from));
+            let (arrived, message) = {
                 loop {
                     tokio::select! {
-                        message = &mut next => break message,
+                        message = messages.recv() => {
+                            break message.expect("it ends after the last one");
+                        }
                         token = route.improved() => match token {
                             // The new connection starts over.
                             Some(token) => return End::Improved(token),
@@ -522,8 +537,9 @@ impl Session {
                         Err(()) => self.remote.send(ToServer::StartOver),
                     }
                     // Only now, so that the server doesn't send more than this can decode.
-                    self.remote.send(ToServer::Received {
+                    self.remote.send(ToServer::Arrived {
                         picture: picture.number,
+                        waited: arrived.elapsed(),
                     });
                 }
                 Ok(Some(ToClient::Cursor(cursor))) => {

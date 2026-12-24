@@ -2234,6 +2234,7 @@ dependencies = [
  "aws-lc-rs",
  "fae-protocol",
  "quinn",
+ "rcgen",
  "rustls",
  "tokio",
  "tokio-rustls",

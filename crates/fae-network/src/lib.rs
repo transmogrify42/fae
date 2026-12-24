@@ -1,9 +1,13 @@
 //! Reaches a computer that runs Fae over the network, with QUIC, or with HTTPS where UDP is blocked.
 
+pub mod lanes;
+
 use aws_lc_rs::digest::{SHA256, digest};
 use fae_protocol::ALPN;
 use fae_protocol::link::{Fingerprint, Place};
 use fae_protocol::web::{HTTP, WebSocket};
+use lanes::Gathered;
+use quinn::congestion::BbrConfig;
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::{ClientConfig, ConnectionError, TransportErrorCode};
 use rustls::client::ResolvesClientCert;
@@ -160,7 +164,7 @@ async fn with_quic(
     Ok(Connected {
         certificate: chain.and_then(|chain| chain.first().map(fingerprint)),
         endpoint: Some(endpoint),
-        from: Box::new(from),
+        from: Box::new(Gathered::new(connection, from)),
         to: Box::new(to),
     })
 }
@@ -243,6 +247,8 @@ fn quic_config(
     let mut config = ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls)?));
     let mut transport = quinn::TransportConfig::default();
     transport
+        // Like the server's.
+        .congestion_controller_factory(Arc::new(BbrConfig::default()))
         .keep_alive_interval(Some(SILENCE / 4))
         .max_idle_timeout(Some(SILENCE.try_into()?));
     config.transport_config(Arc::new(transport));

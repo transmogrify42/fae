@@ -17,7 +17,7 @@ export const ToServer_Which = {
   BUTTON: 3,
   SCROLL: 4,
   /**
-* The number of the last picture that arrived.
+* Only from old clients, which now say `arrived`.
 *
 */
   RECEIVED: 5,
@@ -329,7 +329,8 @@ export const ToServer_Which = {
 *
 */
   REMEMBER: 72,
-  RECORDINGS: 73
+  RECORDINGS: 73,
+  ARRIVED: 74
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -407,6 +408,7 @@ export class ToServer extends $.Struct {
   static readonly RECORD = ToServer_Which.RECORD;
   static readonly REMEMBER = ToServer_Which.REMEMBER;
   static readonly RECORDINGS = ToServer_Which.RECORDINGS;
+  static readonly ARRIVED = ToServer_Which.ARRIVED;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -552,7 +554,7 @@ export class ToServer extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   /**
-* The number of the last picture that arrived.
+* Only from old clients, which now say `arrived`.
 *
 */
   get received(): bigint {
@@ -1948,10 +1950,64 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 73, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptArrived(value: $.Orphan<Arrived>): void {
+    $.utils.setUint16(0, 74, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownArrived(): $.Orphan<Arrived> {
+    return $.utils.disown(this.arrived);
+  }
+  get arrived(): Arrived {
+    $.utils.testWhich("arrived", $.utils.getUint16(0, this), 74, this);
+    return $.utils.getStruct(0, Arrived, this);
+  }
+  _hasArrived(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initArrived(): Arrived {
+    $.utils.setUint16(0, 74, this);
+    return $.utils.initStructAt(0, Arrived, this);
+  }
+  get _isArrived(): boolean {
+    return $.utils.getUint16(0, this) === 74;
+  }
+  set arrived(value: Arrived) {
+    $.utils.setUint16(0, 74, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
   }
+}
+export class Arrived extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Arrived",
+    id: "9f2e3377b121ba37",
+    size: new $.ObjectSize(16, 0),
+  };
+  /**
+* The number of the last one that was decoded.
+*
+*/
+  get picture(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set picture(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* In microseconds, from when all of it was there until it was decoded. The connection isn't to blame
+* for this time.
+*
+*/
+  get waited(): number {
+    return $.utils.getUint32(8, this);
+  }
+  set waited(value: number) {
+    $.utils.setUint32(8, value, this);
+  }
+  toString(): string { return "Arrived_" + super.toString(); }
 }
 export const ToClient_Which = {
   /**

@@ -12,6 +12,7 @@ aws-lc-rs.workspace = true
 base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 cedar-policy = { version = "4.16", default-features = false, features = ["ipaddr"] }
 fae-devices.workspace = true
+fae-network.workspace = true
 fae-protocol.workspace = true
 fae-sound.workspace = true
 fae-web.workspace = true
@@ -46,7 +47,6 @@ signal-hook.workspace = true
 ab_glyph = "0.2"
 calloop.workspace = true
 fae-kerberos.workspace = true
-fae-network.workspace = true
 fae-nvenc.workspace = true
 fae-vaapi.workspace = true
 flate2 = "1"

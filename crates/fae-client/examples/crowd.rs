@@ -179,8 +179,9 @@ async fn visit(
                 .await?;
             }
             Some(ToClient::Picture(picture)) => {
-                say(ToServer::Received {
+                say(ToServer::Arrived {
                     picture: picture.number,
+                    waited: Duration::ZERO,
                 })
                 .await?;
                 if let Some((server, display)) = &person.spot

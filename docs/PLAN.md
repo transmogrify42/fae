@@ -1704,6 +1704,43 @@ The native clients and the browser get their own screens:
   - Alternatives as a whole: WebRTC and Media over QUIC, measured where there is something to
     run, and compared on paper with RDP, Citrix HDX, DCV and Selkies.
   - Time and memory for each step between a change on the screen and the picture, and between a key and the app.
+- Results of the audit so far. "Simulated" means that `quinn` ran in virtual time with a model of the
+  encoder. Links are written as round trip, loss and speed in Mbit/s. "Frozen" is the time in
+  gaps of more than 100 ms between pictures.
+  - Streams, simulated: a stream for each kind or each picture hardly helps with loss. Datagrams with
+    parity do, so they are built.
+
+    | Link | One stream | A stream per kind | Datagrams |
+    | --- | --- | --- | --- |
+    | 80 ms, 1%, 20 | 25.6% frozen, 36% of the sound late | 23.6%, 5% | 3.1%, 2% |
+    | 200 ms, 1%, 50 | 56% frozen, 4.5 Mbit/s | 62%, 7.0 | 10%, 35.4 |
+    | 200 ms, 3%, 5 | 75% frozen, 1.3 Mbit/s | 64%, 1.4 | 5%, 2.2 |
+
+  - How it works: everything but pictures and sound stays in the ordered stream. Sound comes in datagrams,
+    each with the packet before it. Pictures move to datagrams once the connection has lost
+    something, with as much Reed-Solomon parity as the last losses ask for, and clients ask for what is
+    still missing. All of it is in `fae-network/src/lanes`, at the edge of QUIC, so programs that
+    connect over SSH, WebSocket or a local socket notice nothing.
+  - Measured with `scripts/slow-link.py` and moving 3D at 1280x720, before and after. The longest gap is
+    the one that 99% of the gaps don't exceed.
+
+    | Link | Native client before | After | Browser before | After |
+    | --- | --- | --- | --- | --- |
+    | lan | 60 fps, 22 ms | 60 fps, 21 ms | 59 fps | 60 fps |
+    | wan, 80 ms, 1%, 20 | 60 fps, 112 ms | 60 fps, 24 ms | not comparable | 59 fps |
+    | poor, 200 ms, 3%, 5 | 51 fps, 252 ms | 59 fps, 26 ms | 46 fps | 57 fps |
+
+    On the poor link three times as much data gets through, so the picture is better too.
+  - Not solved: loss in bursts of about 4 packets gains little, with about 26% frozen either way. Three
+    people on one link with 200 ms, 3% and 5 Mbit/s freeze 60 to 70% of the time with every design.
+  - Slow clients, simulated: with 20 ms to decode a picture, the rate fell from 40 to 5 Mbit/s for no
+    reason. Clients now say how long a picture waited for the decoder. The desktop leaves that out of the
+    rate and sends fewer pictures instead: 50 per second at the full 50 Mbit/s.
+  - Congestion control, simulated: BBR, which desktops already used, did as well as none at all. With 80 ms, 1%
+    and 20 Mbit/s, CUBIC and Reno fell from about 14 to 1.1 Mbit/s. The native client still used CUBIC for what it
+    sends, and now has BBR as well.
+  - A download on the same link, simulated: Fae fell to 1 Mbit/s next to it. It now keeps 6 to 7 of 50 Mbit/s,
+    and 3 to 5 of 20.
 - Design of recordings: a recording holds the messages that clients get anyway: the video, sound,
   cursor, pointers and drawings, each with its time. So nothing is encoded a second time, and clients
   play it with what they have. It isn't a video file that other programs can open.
@@ -1723,6 +1760,23 @@ The native clients and the browser get their own screens:
     hours desktops may remember at most.
   - The files belong to the desktop's owner, who can also delete them. So this is no proof
     for auditors. The audit log says who recorded, watched and deleted what.
+- Going back in time is more than searching for text:
+  - Each moment has a tag with the app that had the focus and its window's title. Fae knows both from its
+    own compositor and from X11, whatever desktop runs in it. Text typed isn't recorded.
+  - An interactive timeline shows the apps as stretches in color, with the moments that a search found.
+    The apps' icons are above them. People can move over it to see small pictures, the app and the time,
+    zoom, and show only some apps.
+  - Dragging over it selects a period. People can ask an agent of their choice what happened in it.
+  - Text comes from the apps themselves where they give it to screen readers (AT-SPI on Linux), which is
+    exact and cheap. For all others there is OCR on the desktop's own computer, at low priority, and only
+    where the picture has changed. Compare Rust crates such as `ocrs` for errors, load and size.
+  - AI can say what someone was doing, such as "reviewing a pull request", from the tags, the text and some
+    pictures. It is off by default, and people choose the model. It can run on their own server.
+  - Search covers what was seen, said and heard, and can be limited to an app, a window or a browser's tab.
+    It remembers the last searches. Replaying shows captions if there is a transcript.
+  - Tags, text and activities are encrypted with the recording's keys, and go away with it.
+  - Look at how screenpipe does this: what it reads and when, and what it costs. Only for ideas: its
+    license doesn't fit Fae's, so none of its code or crates are used.
 - Recording is done, in the page and in the native client. What people say into the microphone of an app is
   in it, mixed with the desktop's sound.
   - Measured on 4 cores with x264 at 1920x1080. Typing: 11.7 ms from a key to the picture without
@@ -1781,6 +1835,11 @@ Phase 7 brings the microphone and camera that this needs.
   Nobody's microphone or camera is on before they turn it on.
 - Test: eight people talk without echo, and with less than 200 ms of delay on a good connection.
   The desktop stays as quick as without a call.
+- Consider: live captions, and a transcript that searching can use when the call is recorded. They have to be
+  made on the desktop's own server or on people's computers, so that no voices leave them. One candidate
+  is NVIDIA's Nemotron 3.5 ASR Streaming: 0.6 billion parameters, 40 languages, and weights under
+  OpenMDW-1.1, which still has to be checked at the source. Others have converted it to ONNX, and
+  one reports 3.8 times real time on a CPU. Try it from Rust, and measure errors, load and size.
 - Build: recordings have the voices of a call too, and everyone in it knows that before they speak.
 - Test: policies can turn off voice and video separately, and everyone sees who can hear them.
 

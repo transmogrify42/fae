@@ -589,7 +589,7 @@ async fn listen(
             continue;
         }
         match message {
-            ToServer::Received { picture } => viewers.received(id, picture),
+            ToServer::Arrived { picture, waited } => viewers.arrived(id, picture, waited),
             ToServer::StartOver => viewers.start_over(id),
             ToServer::LessData(less) => viewers.want_less_data(id, less),
             ToServer::Limit(limit) => viewers.limit(id, limit),

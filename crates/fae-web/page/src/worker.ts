@@ -507,6 +507,14 @@ async function connect(
   /** Since the page last asked. */
   let since = { at: performance.now(), frames: 0, bytes: 0 };
 
+  function confirm(picture: bigint, waited: number): void {
+    connection.send((message) => {
+      const arrived = message._initArrived();
+      arrived.picture = picture;
+      arrived.waited = Math.round(waited * 1000);
+    });
+  }
+
   function sayHello(): void {
     connection.send((message) => {
       const hello = message._initHello();
@@ -519,7 +527,8 @@ async function connect(
     });
   }
 
-  async function handle(message: ToClient): Promise<End | undefined> {
+  /** `arrivedAt` is when all of it was there. */
+  async function handle(message: ToClient, arrivedAt: number): Promise<End | undefined> {
     if (service?.handle(message)) {
       const which = message.which();
       if (which === ToClient.SIGNED_IN) {
@@ -543,7 +552,7 @@ async function connect(
         const { picture } = message;
         if (player) {
           // Nobody sees it now, and the recording needs the time.
-          connection.send((message) => (message.received = picture.number));
+          confirm(picture.number, 0);
           break;
         }
         const isShown = await pictures.show(picture).catch((reason: unknown) => {
@@ -552,7 +561,7 @@ async function connect(
           return false;
         });
         // Only now, so that the desktop doesn't send more than this can decode.
-        connection.send((message) => (message.received = picture.number));
+        confirm(picture.number, performance.now() - arrivedAt);
         since.frames += Number(isShown);
         if (isShown && size !== `${picture.width} ${picture.height}`) {
           size = `${picture.width} ${picture.height}`;
@@ -697,8 +706,9 @@ async function connect(
         hearRecordings(message.recordings);
         return;
       }
+      const arrivedAt = performance.now();
       last = last
-        .then(() => handle(message))
+        .then(() => handle(message, arrivedAt))
         .then(
           (end) => end && finish(end),
           (reason: Error) => finish({ why: "final", reason: reason.message }),

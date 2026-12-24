@@ -17,6 +17,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio_rustls::TlsAcceptor;
 
+/// How many bytes of packets QUIC may keep until it can send them.
+const PACKETS: usize = 64 << 10;
+
 /// The same number for UDP and TCP.
 pub struct Port {
     pub udp: UdpSocket,
@@ -97,6 +100,8 @@ pub fn quic(
         // It measures how much the network carries. The usual ones slow down whenever
         // something is lost, which is most of the time on some wireless networks.
         .congestion_controller_factory(Arc::new(BbrConfig::default()))
+        // Sound goes ahead of pictures, but not of what is in here already.
+        .datagram_send_buffer_size(PACKETS)
         .max_concurrent_bidi_streams(VarInt::from_u32(2))
         .max_concurrent_uni_streams(VarInt::from_u32(3))
         .max_idle_timeout(Some(Duration::from_secs(15).try_into()?));

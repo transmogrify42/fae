@@ -59,7 +59,7 @@ pub const ALPN: &[u8] = b"fae";
 pub const STILL_DOWN: Duration = Duration::from_millis(200);
 
 /// The largest message that either side accepts, in bytes.
-const LARGEST: usize = 64 << 20;
+pub const LARGEST: usize = 64 << 20;
 
 /// The same from clients. The largest that they need is a message in the chat.
 const LARGEST_FROM_CLIENT: usize = 2 << 20;
@@ -219,8 +219,10 @@ pub enum ToServer<'a> {
         x: i32,
         y: i32,
     },
-    Received {
+    Arrived {
         picture: u64,
+        /// How long it was there until it was decoded.
+        waited: Duration,
     },
     StartOver,
     Resize {
@@ -1390,6 +1392,14 @@ pub async fn receive_first(from: &mut (impl AsyncRead + Unpin)) -> io::Result<Op
     receive_up_to(LARGEST_FIRST, from).await
 }
 
+/// How long the message is that starts like this, in bytes. None if it isn't one.
+pub fn length(start: &[u8]) -> Option<usize> {
+    let (more, rest) = start.split_first_chunk::<4>()?;
+    let words = u32::from_le_bytes(*rest.first_chunk()?) as usize;
+    let is_message = *more == [0; 4] && (1..=LARGEST / size_of::<Word>()).contains(&words);
+    is_message.then_some(8 + words * size_of::<Word>())
+}
+
 async fn receive_up_to(
     largest: usize,
     from: &mut (impl AsyncRead + Unpin),
@@ -1493,7 +1503,17 @@ impl Received {
                     y: scroll.get_y(),
                 }
             }
-            Which::Received(picture) => ToServer::Received { picture },
+            Which::Received(picture) => ToServer::Arrived {
+                picture,
+                waited: Duration::ZERO,
+            },
+            Which::Arrived(arrived) => {
+                let arrived = arrived?;
+                ToServer::Arrived {
+                    picture: arrived.get_picture(),
+                    waited: Duration::from_micros(arrived.get_waited().into()),
+                }
+            }
             Which::StartOver(()) => ToServer::StartOver,
             Which::PasswordProof(proof) => ToServer::PasswordProof(proof?),
             Which::Layout(layout) => ToServer::Layout(layout?.to_str()?),
@@ -2061,7 +2081,11 @@ impl ToServer<'_> {
                 scroll.set_x(x);
                 scroll.set_y(y);
             }
-            Self::Received { picture } => message.set_received(picture),
+            Self::Arrived { picture, waited } => {
+                let mut arrived = message.init_arrived();
+                arrived.set_picture(picture);
+                arrived.set_waited(u32::try_from(waited.as_micros()).unwrap_or(u32::MAX));
+            }
             Self::StartOver => message.set_start_over(()),
             Self::PasswordProof(proof) => message.set_password_proof(proof),
             Self::Layout(layout) => message.set_layout(layout),
@@ -2691,7 +2715,10 @@ mod tests {
             ToServer::Arrange(monitors()),
             ToServer::CloseApp,
             ToServer::MakeCode("fae://server:8032"),
-            ToServer::Received { picture: u64::MAX },
+            ToServer::Arrived {
+                picture: u64::MAX,
+                waited: Duration::from_micros(1500),
+            },
             ToServer::StartOver,
             ToServer::PasswordProof(&[5; 64]),
             ToServer::Layout("de(nodeadkeys)+ctrl(nocaps)"),

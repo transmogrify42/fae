@@ -19,7 +19,7 @@ use super::audit::{self, Audit};
 use super::client::Client;
 use super::keys::Grant;
 use super::policies::{self, Policies};
-use super::rate::Rate;
+use super::rate::{Pace, Rate};
 use super::system::Wake;
 use super::timing::Timing;
 use agents::Agent;
@@ -141,6 +141,7 @@ struct Viewer {
     /// Pictures on their way, oldest first.
     on_the_way: VecDeque<Sent>,
     rate: Rate,
+    pace: Pace,
     arriving: Timing,
     /// What has arrived since the managed service was told last.
     lately: Lately,
@@ -190,7 +191,8 @@ pub struct Next {
 impl Viewer {
     fn is_ready(&self, now: Instant) -> bool {
         let oldest = self.on_the_way.front();
-        oldest.is_none_or(|sent| !self.rate.is_late(now.duration_since(sent.at)))
+        self.pace.is_ready(now)
+            && oldest.is_none_or(|sent| !self.rate.is_late(now.duration_since(sent.at)))
     }
 
     fn kilobits_per_second(&self) -> u32 {
@@ -437,6 +439,7 @@ impl Viewers {
             messages,
             on_the_way: VecDeque::new(),
             rate: Rate::new(Instant::now()),
+            pace: Pace::new(Instant::now()),
             arriving: Timing::default(),
             lately: Lately::default(),
             is_next: false,
@@ -577,6 +580,7 @@ impl Viewers {
             } else {
                 &complete
             };
+            viewer.pace.sent(now);
             viewer.on_the_way.push_back(Sent {
                 number,
                 bytes: message.len(),
@@ -593,16 +597,19 @@ impl Viewers {
         list.cursor = Some(message);
     }
 
-    /// Notes that a viewer has this picture and all before it.
-    pub fn received(&self, id: u64, number: u64) {
+    /// Notes that a viewer has this picture and all before it. It had `waited` there until it was
+    /// decoded.
+    pub fn arrived(&self, id: u64, number: u64, waited: Duration) {
         let mut list = self.list();
         let Some(viewer) = list.find_mut(id) else {
             return;
         };
         let now = Instant::now();
+        viewer.pace.arrived(waited, now);
         while let Some(sent) = viewer.on_the_way.pop_front_if(|sent| sent.number <= number) {
             let took = now.duration_since(sent.at);
-            viewer.rate.arrived(sent.bytes, took, now);
+            let waited = waited.min(took);
+            viewer.rate.arrived(sent.bytes, took - waited, now);
             viewer.arriving.add(took);
             viewer.lately.pictures += 1;
             viewer.lately.bytes += sent.bytes;
@@ -807,13 +814,13 @@ pub(super) mod tests {
         let (slow, _slow_messages) = join(&viewers);
         let (fast, _fast_messages) = join(&viewers);
         send(&viewers, 1, true);
-        viewers.received(fast.id, 1);
+        viewers.arrived(fast.id, 1, Duration::ZERO);
         std::thread::sleep(Duration::from_millis(70));
 
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
         send(&viewers, 2, false);
-        viewers.received(fast.id, 2);
-        viewers.received(slow.id, 1);
+        viewers.arrived(fast.id, 2, Duration::ZERO);
+        viewers.arrived(slow.id, 1, Duration::ZERO);
         assert_eq!(viewers.whole_needed(Group::Main), Some(true));
     }
 
@@ -831,7 +838,7 @@ pub(super) mod tests {
         };
         set_rate(fast.id, 50_000);
         send(&viewers, 1, true);
-        viewers.received(fast.id, 1);
+        viewers.arrived(fast.id, 1, Duration::ZERO);
         assert!(!viewers.have_slow());
         assert!(to_slow.try_recv().is_ok() && to_fast.try_recv().is_ok());
         std::thread::sleep(Duration::from_millis(70));
@@ -839,8 +846,8 @@ pub(super) mod tests {
         assert!(viewers.have_slow());
 
         // The first group goes on as if nothing had happened.
-        viewers.received(slow.id, 1);
-        viewers.received(fast.id, 2);
+        viewers.arrived(slow.id, 1, Duration::ZERO);
+        viewers.arrived(fast.id, 2, Duration::ZERO);
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
         assert_eq!(viewers.whole_needed(Group::Slow), Some(true));
         let next = viewers.choose(Group::Slow).unwrap();
@@ -921,7 +928,7 @@ pub(super) mod tests {
         viewers.want_less_data(less.id, false);
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
         tokio::time::sleep(WHOLE_PAUSE).await;
-        viewers.received(less.id, 2);
+        viewers.arrived(less.id, 2, Duration::ZERO);
         assert_eq!(viewers.whole_needed(Group::Main), Some(true));
     }
 

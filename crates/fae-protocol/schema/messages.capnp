@@ -17,7 +17,7 @@ struct ToServer {
     # While a key or button is down, the client repeats that message several times a second.
     # When it stops, the server lets go, so that a lost connection doesn't leave it down.
     scroll @4 :Scroll;
-    received @5 :UInt64;       # The number of the last picture that arrived.
+    received @5 :UInt64;       # Only from old clients, which now say `arrived`.
     startOver @6 :Void;        # The client can't decode, and needs a whole picture.
     resize @7 :Extent;         # Pictures show whether and when the desktop does it.
     passwordProof @8 :Data;    # OPAQUE's last message.
@@ -130,7 +130,15 @@ struct ToServer {
     remember @72 :UInt32;
     # How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
     recordings @73 :RecordingsWanted;
+    arrived @74 :Arrived;
   }
+}
+
+struct Arrived {
+  picture @0 :UInt64;        # The number of the last one that was decoded.
+  waited @1 :UInt32;
+  # In microseconds, from when all of it was there until it was decoded. The connection isn't to blame
+  # for this time.
 }
 
 struct ToClient {
