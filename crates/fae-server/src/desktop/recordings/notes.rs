@@ -186,7 +186,7 @@ impl Recording {
     /// All that is known about this part, with each line only the first time. It starts with what
     /// was there already.
     pub fn period(&self, since: Duration, until: Duration) -> Vec<News> {
-        let first = self.pieces.iter().rposition(|piece| piece.start <= since);
+        let first = self.pieces.iter().rposition(|piece| piece.start < since);
         let pieces = &self.pieces[first.unwrap_or_default()..];
         let pieces = pieces.iter().take_while(|piece| piece.start <= until);
         let mut known = HashSet::new();

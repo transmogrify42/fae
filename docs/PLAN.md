@@ -1764,10 +1764,10 @@ The native clients and the browser get their own screens:
     loss. Selkies uses one WebSocket by default, and WebRTC if asked. Media over QUIC is still a draft
     (23, November 2026), is about sending to many, and leaves repairing losses to others. It wasn't measured.
   - Not measured: real networks, a really slow decoder, and time for each step on a GPU since these changes.
-- Build: a chapter about the protocol for a developer guide, in `docs/` until the Starlight site of
-  Phase 12 takes it. It says how connections, sign-in and lanes work, has every type of message in both
-  directions, and the numbers of the audit with what wasn't tested. The list of messages is made from the schema and its
-  comments, and a test fails if it is out of date.
+- Done: a chapter about the protocol for the developer guide, `docs/PROTOCOL.md`, until the Starlight site of
+  Phase 12 takes it. It says how connections, sign-in and lost packets work, and has the numbers of the audit with
+  what wasn't tested. `docs/PROTOCOL-MESSAGES.md` has every message in both directions. It is made from
+  the schema and its comments, and a test fails if it is out of date.
 - Design of recordings: a recording holds the messages that clients get anyway: the video, sound,
   cursor, pointers and drawings, each with its time. So nothing is encoded a second time, and clients
   play it with what they have. It isn't a video file that other programs can open.
@@ -1804,7 +1804,7 @@ The native clients and the browser get their own screens:
   - Tags, text and activities are encrypted with the recording's keys, and go away with it.
   - Look at how screenpipe does this: what it reads and when, and what it costs. Only for ideas: its
     license doesn't fit Fae's, so none of its code or crates are used.
-- Going back in time, done so far in the page: the app in front and its window's title, the text on the screen,
+- Going back in time, done in the page and in the native client: the app in front and its window's title, the text on the screen,
   search in one recording or in all, and the timeline.
   - `fae-reading` reads text with the two small networks of PP-OCRv6 (Apache-2.0, 6 MB) and the Rust crate `rten`. On
     a test page with 87 lines it got 0.25% of the characters wrong, and found 99.7% of the words. On one core, a full page

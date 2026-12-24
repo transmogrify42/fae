@@ -42,18 +42,18 @@ struct ToServer {
     text @16 :Text;
     # What someone has written without a key for each character, for example with an input
     # method. The desktop types it.
-    setAccess @17 :Change;     # Only the desktop's owner can do this and the next.
-    remove @18 :UInt64;        # Ends the connection of the person with this number.
+    setAccess @17 :Change;     # Only the desktop's owner can do this.
+    remove @18 :UInt64;
+    # Ends the connection of the person with this number. Only for the owner too.
     askForPeople @19 :Void;
     # Instead of hello, from the owner's own programs on the same computer. The answer is
-    # `people`, also to the two above, and then the connection ends.
-    offerText @20 :Void;
-    paste @21 :Text;
-    clipboard @22 :Text;
-    # These three aren't used any more. `copied` has taken their place.
-    # The next four are for the managed service. Someone signs in there, picks a desktop, and
-    # then says hello to that desktop over the same connection.
-    signIn @23 :SignIn;        # Always first.
+    # `people`, also to `setAccess` and `remove`, and then the connection ends.
+    offerText @20 :Void;       # Not used any more. `copied` has taken its place.
+    paste @21 :Text;           # The same.
+    clipboard @22 :Text;       # The same.
+    signIn @23 :SignIn;
+    # Always first with the managed service. Someone signs in there, picks a desktop, and then
+    # says hello to that desktop over the same connection.
     answer @24 :Text;          # To `question`.
     openDesktop @25 :UInt32;   # The display number of one from `signedIn`.
     startDesktop @26 :NewDesktop;
@@ -90,9 +90,8 @@ struct ToServer {
     speak @49 :Sound;          # What this person's microphone hears, while `wantMicrophone` names an app.
     copied @50 :Clipboard;     # On this person's computer.
     film @51 :Filmed;          # What this person's camera sees, while `wantCamera` names an app.
-    finger @52 :Finger;
-    stylus @53 :Stylus;
-    # Both come again several times a second while they touch or are near, like keys.
+    finger @52 :Finger;        # It comes again several times a second while it touches, like keys.
+    stylus @53 :Stylus;        # The same, also while it is near.
     gamepad @54 :Gamepad;
     # So does this while anything on it is pressed.
     cardReaders @55 :List(CardReader);
@@ -152,8 +151,8 @@ struct ToClient {
     here @6 :Void;             # The answer to areYouThere.
     people @7 :List(Person);
     # Everyone who is connected, at the start and whenever that changes.
-    clipboard @8 :Text;        # These two aren't used any more. `copied` has taken their place.
-    wantClipboard @9 :Void;
+    clipboard @8 :Text;        # Not used any more. `copied` has taken its place.
+    wantClipboard @9 :Void;    # The same.
     blocked @10 :Text;         # Something this person tried isn't allowed, and why.
     question @11 :Question;    # Something that signing in needs. There can be several.
     signedIn @12 :SignedIn;
@@ -544,10 +543,9 @@ struct Light {
 enum Tool {
   pen @0;
   marker @1;                   # Wide, and what is below shows through.
-  # The next three go from the first point to the last. Those between don't count.
-  arrow @2;
-  rectangle @3;
-  oval @4;
+  arrow @2;                    # From the first point to the last. Those between don't count.
+  rectangle @3;                # The same.
+  oval @4;                     # The same.
   text @5;                     # Its first point is the top left of what is written.
 }
 
@@ -985,8 +983,8 @@ struct AboutRecording {
   number @0 :UInt32;           # The client chooses it.
   agent @1 :Text;
   recording @2 :Text;
-  since @3 :UInt32;            # Both in milliseconds since the recording started.
-  until @4 :UInt32;
+  since @3 :UInt32;            # In milliseconds since the recording started.
+  until @4 :UInt32;            # The same.
   clock @5 :Text;              # What this person's clock said when it started.
   text @6 :Text;
 }
