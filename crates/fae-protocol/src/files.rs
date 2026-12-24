@@ -306,11 +306,15 @@ impl<'a> FilesTold<'a> {
 /// The least and the most of a file that is on its way, in bytes. The other side has room for the
 /// most.
 const LEAST: f64 = PART as f64;
-const MOST: f64 = (4 << 20) as f64;
+pub(crate) const MOST: f64 = (4 << 20) as f64;
 
 /// How much longer a part may take than the quickest one. More means that it waits in a queue, and
 /// everything else waits behind it.
 const SLACK: Duration = Duration::from_millis(30);
+
+/// After so many rounds in a row in which every part took longer, there is too much on the way. One
+/// lost packet also makes parts late, but it is soon sent again, and there is no queue.
+const LATE: u8 = 2;
 
 /// How much of what has arrived makes room for more.
 const CARE: f64 = 0.1;
@@ -325,8 +329,29 @@ pub struct Pace {
     arrived: u64,
     /// Up to where each part goes, and when it was sent.
     parts: VecDeque<(u64, Instant)>,
-    /// What was on its way when the window last got smaller has to arrive before that can help.
-    settled: u64,
+    round: Round,
+    /// How many rounds in a row were late.
+    late: u8,
+    /// Whether it was too much once.
+    is_careful: bool,
+}
+
+/// Until everything has arrived that was on its way when it began.
+#[derive(Debug)]
+struct Round {
+    ends: u64,
+    arrived: u64,
+    quickest: Duration,
+}
+
+impl Round {
+    fn new(ends: u64) -> Self {
+        Self {
+            ends,
+            arrived: 0,
+            quickest: Duration::MAX,
+        }
+    }
 }
 
 impl Default for Pace {
@@ -337,7 +362,9 @@ impl Default for Pace {
             sent: 0,
             arrived: 0,
             parts: VecDeque::new(),
-            settled: 0,
+            round: Round::new(0),
+            late: 0,
+            is_careful: false,
         }
     }
 }
@@ -361,24 +388,33 @@ impl Pace {
     /// `bytes` is how much has arrived in all.
     pub fn arrived(&mut self, bytes: u64, now: Instant) {
         let bytes = bytes.min(self.sent);
-        let mut took = None;
+        let round = &mut self.round;
         while let Some(&(end, at)) = self.parts.front()
             && end <= bytes
         {
-            took = Some(now.saturating_duration_since(at));
+            let took = now.saturating_duration_since(at);
+            round.quickest = round.quickest.min(took);
             self.parts.pop_front();
         }
-        let new = bytes.saturating_sub(self.arrived);
+        round.arrived += bytes.saturating_sub(self.arrived);
         self.arrived = self.arrived.max(bytes);
-        let Some(took) = took else { return };
-        self.quickest = self.quickest.min(took);
-        if took <= self.quickest + SLACK {
+        if self.arrived < round.ends || round.quickest == Duration::MAX {
+            return;
+        }
+        let round = std::mem::replace(round, Round::new(self.sent));
+        self.quickest = self.quickest.min(round.quickest);
+        if round.quickest <= self.quickest + SLACK {
             // Quickly until it was too much once, and then with care.
-            let share = if self.settled == 0 { 1.0 } else { CARE };
-            self.window = (self.window + new as f64 * share).min(MOST);
-        } else if self.arrived >= self.settled {
-            self.window = (self.window * 0.6).max(LEAST);
-            self.settled = self.sent;
+            let share = if self.is_careful { CARE } else { 1.0 };
+            self.window = (self.window + round.arrived as f64 * share).min(MOST);
+            self.late = 0;
+        } else {
+            self.late += 1;
+            if self.late == LATE {
+                self.window = (self.window * 0.6).max(LEAST);
+                self.is_careful = true;
+                self.late = 0;
+            }
         }
     }
 }
@@ -388,18 +424,23 @@ mod tests {
     use super::*;
 
     /// How much is on its way at the end, over a link that carries so many bytes in a second.
-    fn settle(per_second: f64, delay: Duration) -> (f64, Duration) {
+    /// Every so often a part has to be sent again, and those after it wait for that.
+    fn settle(per_second: f64, delay: Duration, lost: Option<u32>) -> (f64, Duration) {
         let mut pace = Pace::default();
         let mut now = Instant::now();
         let mut free = now;
         let mut arriving = VecDeque::new();
         let (mut worst, mut sent) = (Duration::ZERO, 0);
+        let (mut count, mut arrives) = (0, now);
         for step in 0..3000 {
             while pace.has_room() {
                 pace.sent(PART, now);
                 sent += PART as u64;
                 free = free.max(now) + Duration::from_secs_f64(PART as f64 / per_second);
-                arriving.push_back((sent, free + delay));
+                count += 1;
+                let again = lost.is_some_and(|lost| count % lost == 0);
+                arrives = arrives.max(free + if again { 2 * delay } else { delay });
+                arriving.push_back((sent, arrives));
                 if step > 1000 {
                     worst = worst.max(free - now);
                 }
@@ -414,12 +455,15 @@ mod tests {
     #[test]
     fn files_use_the_connection_without_making_others_wait() {
         // 100 Mbit/s and 40 ms there and back: 500 kB fill that.
-        let (window, worst) = settle(12.5e6, Duration::from_millis(40));
+        let (window, worst) = settle(12.5e6, Duration::from_millis(40), None);
         assert!(window > 400_000.0, "{window}");
         assert!(worst < Duration::from_millis(60), "{worst:?}");
         // 10 Mbit/s: a part alone takes 26 ms.
-        let (_, worst) = settle(1.25e6, Duration::from_millis(20));
+        let (_, worst) = settle(1.25e6, Duration::from_millis(20), None);
         assert!(worst < Duration::from_millis(110), "{worst:?}");
+        // 20 Mbit/s and 80 ms, of which 200 kB fill all. A few lost packets don't change that.
+        let (window, _) = settle(2.5e6, Duration::from_millis(80), Some(11));
+        assert!(window > 200_000.0, "{window}");
     }
 
     #[test]
