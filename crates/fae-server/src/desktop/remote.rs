@@ -5,6 +5,7 @@ use super::network::{self, OfPeople, Port};
 use super::strangers::{Origin, Place, Places, Room};
 use super::system;
 use super::web_transport::{self, HTTP3};
+use fae_network::lanes::{self, Packets};
 use fae_protocol::link::Fingerprint;
 use fae_web::{Asked, Call, Pages, Status};
 use quinn::crypto::rustls::HandshakeData;
@@ -13,7 +14,7 @@ use rustls::pki_types::CertificateDer;
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, duplex};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 use tokio_rustls::TlsAcceptor;
@@ -24,6 +25,9 @@ pub const PATIENCE: Duration = Duration::from_secs(10);
 
 /// How long someone gets to receive the last messages.
 pub const FAREWELL: Duration = Duration::from_secs(1);
+
+/// How much of what is sent may wait before it becomes packets.
+const PASSING: usize = 64 << 10;
 
 /// Someone who has connected.
 pub struct Stranger {
@@ -199,7 +203,20 @@ async fn serve_quic(incoming: Incoming, origin: Origin, host: impl Host, place: 
         origin,
         certificates: chain.map_or(Vec::new(), |chain| *chain),
     };
-    let _place = host.serve(&mut from, &mut to, person, place).await;
+    let packets = if session.is_some() {
+        Packets::WebTransport
+    } else {
+        Packets::Plain
+    };
+    let (mut messages, out) = duplex(PASSING);
+    let serving = async {
+        let place = host.serve(&mut from, &mut messages, person, place).await;
+        drop(messages);
+        place
+    };
+    let sending = lanes::send(&connection, packets, out, &mut to);
+    // If this fails, the connection has ended, and `serve` notices that too.
+    let (_place, _) = tokio::join!(serving, sending);
     // Closing it at once would lose what is still on the way.
     if to.finish().is_ok() {
         let _ = timeout(FAREWELL, to.stopped()).await;

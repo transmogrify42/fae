@@ -1,6 +1,7 @@
 //! The desktop's picture, on its way to everyone who watches.
 
 use super::Size;
+use super::encoders::Pixels;
 use super::encoding::Encoding;
 use super::system::{Gpu, Source};
 use super::timing::Timing;
@@ -12,6 +13,7 @@ pub const FRAMES_PER_SECOND: u32 = 60;
 pub const FRAME: Duration = Duration::from_nanos(1_000_000_000 / FRAMES_PER_SECOND as u64);
 
 struct Stream {
+    group: Group,
     encoding: Encoding,
     /// Whether the picture has changed since the encoder last got it.
     changed: bool,
@@ -21,10 +23,8 @@ pub struct Streams {
     pub gpu: Gpu,
     pub viewers: Viewers,
     pub drawing: Timing,
-    /// For most viewers.
-    main: Stream,
-    /// For those with a much worse connection, while there are any.
-    slow: Option<Stream>,
+    /// One for each group. The main one is always there.
+    streams: Vec<Stream>,
 }
 
 impl Streams {
@@ -34,8 +34,7 @@ impl Streams {
             gpu,
             viewers,
             drawing: Timing::default(),
-            main,
-            slow: None,
+            streams: vec![main],
         })
     }
 
@@ -46,41 +45,63 @@ impl Streams {
     }
 
     pub fn picture_changed(&mut self) {
-        for stream in self.slow.iter_mut().chain([&mut self.main]) {
+        for stream in &mut self.streams {
             stream.changed = true;
         }
     }
 
     /// Whether someone can take a picture now. They wake the desktop when that changes.
     pub fn are_wanted(&self) -> bool {
-        let groups = [Group::Main, Group::Slow];
-        let mut wanted = groups
-            .map(|group| self.viewers.whole_needed(group))
-            .into_iter();
-        wanted.any(|whole| whole.is_some())
+        let mut groups = self.viewers.groups().into_iter();
+        self.viewers.is_looked_at()
+            || groups.any(|(group, _)| self.viewers.whole_needed(group).is_some())
     }
 
     /// Sends the desktop's picture to the encoders if it changed and someone can take it.
     pub fn send(&mut self, picture: &Source) -> Result<(), Box<dyn Error>> {
-        if !self.viewers.have_slow() {
-            self.slow = None;
-        } else if self.slow.is_none() {
-            self.slow = Some(start(&mut self.gpu, &self.viewers, Group::Slow)?);
-        }
+        self.show(picture)?;
+        let groups = self.viewers.groups();
+        self.streams
+            .retain(|stream| groups.iter().any(|(group, _)| *group == stream.group));
         let size = self.viewers.size();
-        let streams = [
-            (Group::Main, Some(&mut self.main)),
-            (Group::Slow, self.slow.as_mut()),
-        ];
-        for (group, stream) in streams {
-            let Some((stream, whole)) = stream.zip(self.viewers.whole_needed(group)) else {
+        for (group, mark) in groups {
+            let known = self.streams.iter().position(|stream| stream.group == group);
+            let place = match known {
+                Some(place) => place,
+                None => {
+                    let new = start(&mut self.gpu, &self.viewers, group)?;
+                    self.streams.push(new);
+                    self.streams.len() - 1
+                }
+            };
+            let stream = &mut self.streams[place];
+            let Some(whole) = self.viewers.whole_needed(group) else {
                 continue;
             };
             if stream.changed || whole || stream.encoding.is_broken() {
                 let (gpu, timing) = (&mut self.gpu, &mut self.drawing);
-                let taken = stream.encoding.offer(size, gpu, picture, timing)?;
+                let taken = stream.encoding.offer(size, gpu, picture, mark, timing)?;
                 stream.changed &= !taken;
             }
+        }
+        Ok(())
+    }
+}
+
+impl Streams {
+    /// Gives the picture to agents that want to see it.
+    fn show(&mut self, picture: &Source) -> Result<(), Box<dyn Error>> {
+        let looks = self.viewers.looks();
+        if looks.is_empty() {
+            return Ok(());
+        }
+        let size = self.viewers.size();
+        let bytes = usize::from(size.width) * usize::from(size.height) * 4;
+        let mut pixels = Pixels::InMemory(vec![0; bytes]);
+        self.gpu.picture(picture, None, &mut pixels)?;
+        for look in looks {
+            // It may have stopped waiting.
+            let _ = look.send((size, pixels.in_memory().into()));
         }
         Ok(())
     }
@@ -90,6 +111,7 @@ fn start(gpu: &mut Gpu, viewers: &Viewers, group: Group) -> Result<Stream, Strin
     let rate = FRAMES_PER_SECOND as u16;
     let encoding = Encoding::start(viewers.size(), rate, gpu, viewers.clone(), group)?;
     Ok(Stream {
+        group,
         encoding,
         changed: true,
     })

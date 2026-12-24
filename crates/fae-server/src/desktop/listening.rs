@@ -4,7 +4,7 @@
 use super::packets::Packets;
 use super::system;
 use super::viewers::Viewers;
-use fae_sound::{Encoder, FRAME, Playing, RATE, Sample};
+use fae_sound::{FRAME, Playing, RATE, Sample};
 use std::error::Error;
 use std::io;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -33,8 +33,7 @@ pub struct Listening {
 
 impl Listening {
     pub fn start(viewers: Viewers) -> io::Result<Self> {
-        let encoder = Encoder::new().map_err(io::Error::other)?;
-        let packets = Packets::new(viewers.clone(), encoder);
+        let packets = Packets::new(viewers.clone()).map_err(io::Error::other)?;
         let (end, ending) = channel();
         let thread = std::thread::Builder::new()
             .name("sound".into())
@@ -112,7 +111,7 @@ fn listen(
         let mut sound = [[0.0; 2]; FRAME];
         let playing = playing.lock();
         playing.expect("nothing panics with it").take(&mut sound);
-        packets.send(&sound);
+        packets.send(&sound, None);
         if look_at <= next {
             look_at = next + LOOK;
             if !viewers.has_listeners() || !recording.is_current()? {

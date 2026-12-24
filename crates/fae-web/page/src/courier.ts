@@ -7,6 +7,7 @@ import { type FilePart, FilesTold, type FilesWanted } from "./messages.ts";
 export const PART = 32 << 10;
 const MOST = 4 << 20;
 const SLACK = 30;
+const LATE = 2;
 const CARE = 0.1;
 
 /** Decides how much of a file is on its way, as the desktop does for those that it sends. */
@@ -16,7 +17,9 @@ export class Pace {
   #sent = 0;
   #arrived = 0;
   #parts: { end: number; at: number }[] = [];
-  #settled = 0;
+  #round = { ends: 0, arrived: 0, quickest: Infinity };
+  #late = 0;
+  #isCareful = false;
 
   get hasRoom(): boolean {
     const going = this.#sent - this.#arrived;
@@ -30,22 +33,26 @@ export class Pace {
 
   arrived(all: number, now: number): void {
     const bytes = Math.min(all, this.#sent);
-    let took: number | undefined;
+    const round = this.#round;
     while (this.#parts[0] && this.#parts[0].end <= bytes) {
-      took = now - this.#parts.shift()!.at;
+      round.quickest = Math.min(round.quickest, now - this.#parts.shift()!.at);
     }
     const added = Math.max(0, bytes - this.#arrived);
+    round.arrived += added;
     this.#arrived += added;
-    if (took === undefined) {
+    if (this.#arrived < round.ends || round.quickest === Infinity) {
       return;
     }
-    this.#quickest = Math.min(this.#quickest, took);
-    if (took <= this.#quickest + SLACK) {
-      const share = this.#settled === 0 ? 1 : CARE;
-      this.#window = Math.min(MOST, this.#window + added * share);
-    } else if (this.#arrived >= this.#settled) {
+    this.#round = { ends: this.#sent, arrived: 0, quickest: Infinity };
+    this.#quickest = Math.min(this.#quickest, round.quickest);
+    if (round.quickest <= this.#quickest + SLACK) {
+      const share = this.#isCareful ? CARE : 1;
+      this.#window = Math.min(MOST, this.#window + round.arrived * share);
+      this.#late = 0;
+    } else if (++this.#late === LATE) {
       this.#window = Math.max(PART, this.#window * 0.6);
-      this.#settled = this.#sent;
+      this.#isCareful = true;
+      this.#late = 0;
     }
   }
 }

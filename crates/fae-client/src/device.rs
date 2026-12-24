@@ -8,6 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// How large its button is.
+/// Between two of these buttons, and between them and the panel.
+pub const GAP: f32 = 6.0;
+
 pub const SIZE: f32 = 36.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -179,29 +182,49 @@ impl Device {
     pub fn draw(&mut self, context: &egui::Context, place: Pos2) {
         let name = self.kind.name();
         let is_on = self.using.is_some();
-        let area = Area::new(Id::unique(name)).fixed_pos(place);
-        let is_clicked = area.show(context, |ui| {
-            let colors = Colors::of(context);
-            let mut frame = card(colors, (SIZE / 2.0) as u8);
-            if is_on {
-                frame.fill = ON;
-            }
-            frame.show(ui, |ui| {
-                let (area, response) = ui.allocate_exact_size(Vec2::splat(SIZE), Sense::click());
-                let label = format!("Turn {} {name}", if is_on { "off" } else { "on" });
-                response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, &label));
-                let color = if is_on { Color32::WHITE } else { colors.dim };
-                let icon = self.kind.icon(is_on);
-                icon.paint(ui.painter(), area.center(), 20.0, Stroke::new(1.5, color));
-                ring(ui, &response, SIZE / 2.0);
-                response.on_hover_text(label).clicked()
-            })
-        });
-        if is_clicked.inner.inner {
+        let label = format!("Turn {} {name}", if is_on { "off" } else { "on" });
+        let icon = self.kind.icon(is_on);
+        let color = Colors::of(context).dim;
+        if round_button(context, name, place, icon, &label, color, Some(is_on)) {
             self.answer(!is_on);
             context.request_repaint();
         }
     }
+}
+
+/// A button that floats over the desktop. Green if it is for something that `is_on`.
+pub fn round_button(
+    context: &egui::Context,
+    name: &str,
+    place: Pos2,
+    icon: Icon,
+    label: &str,
+    color: Color32,
+    is_on: Option<bool>,
+) -> bool {
+    let area = Area::new(Id::unique(name)).fixed_pos(place);
+    let is_clicked = area.show(context, |ui| {
+        let mut frame = card(Colors::of(context), (SIZE / 2.0) as u8);
+        if is_on == Some(true) {
+            frame.fill = ON;
+        }
+        frame.show(ui, |ui| {
+            let (area, response) = ui.allocate_exact_size(Vec2::splat(SIZE), Sense::click());
+            response.widget_info(|| match is_on {
+                Some(is_on) => WidgetInfo::selected(Role::Button, true, is_on, label),
+                None => WidgetInfo::labeled(Role::Button, true, label),
+            });
+            let color = if is_on == Some(true) {
+                Color32::WHITE
+            } else {
+                color
+            };
+            icon.paint(ui.painter(), area.center(), 20.0, Stroke::new(1.5, color));
+            ring(ui, &response, SIZE / 2.0);
+            response.on_hover_text(label).clicked()
+        })
+    });
+    is_clicked.inner.inner
 }
 
 /// White has to be readable on it.

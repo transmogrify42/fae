@@ -9,6 +9,9 @@ namespace Fae {
   // owner chose it, so it doesn't prove who they are.
   entity Guest;
 
+  // An AI agent in the chat, by the name that the desktop's owner gave it.
+  entity Agent;
+
   entity Desktop {
     owner: Person,
     display: Long,
@@ -34,6 +37,8 @@ namespace Fae {
   // a microphone and a camera. "identify" is for letting them use the person's smart cards and security
   // keys, and "connectDevice" for letting them use devices of the person's computer, such as serial
   // ports. Everyone with control of the desktop can use those apps.
+  // "useChannel" is for connecting programs in the desktop with programs that the person has chosen on
+  // their own computer. What those say to each other is not checked.
   // "print" is for printing from the desktop on the person's own computer. They get all of the
   // document, so whoever may print can also take it along.
   //
@@ -43,12 +48,28 @@ namespace Fae {
   // Without "captureScreen", their client keeps other programs from capturing its window. Clients
   // that can't, such as browsers, can't connect then. This stops what people do by mistake, but not
   // someone with a changed client or a camera.
+  //
+  // "record" is for recording the desktop and for letting it remember its past. Everyone who is
+  // connected sees that. "watchRecordings" is for watching and searching recordings. Deleting one needs both. The
+  // owner has all of theirs then, and others have those of the desktop as it runs now.
+  //
+  // Without "skipWatermark", the person sees their name, the computer and the date all over the
+  // picture. They can't watch recordings then, because those have no watermark.
+  // Without "skipHiddenWatermark", the picture has a pattern that they don't see. `fae watermark` finds it
+  // in a picture that someone has passed on, and says whose it was. It makes no difference for those
+  // with the other watermark, and keeps people from recordings as well.
+  //
+  // For an agent, "join" is for seeing the desktop, and "control" is for using its mouse and keyboard.
+  // It only has these while it answers someone, and if the owner has chosen that for it. No other
+  // action is asked about for agents. Their role is "agent".
+  //
   // An agent answers in the chat and works with the owner's account. "askAgent" lets someone ask it,
   // allow what it wants to do, and stop it, but only if they also may "control" and "chat".
   action "join", "control", "draw", "chat", "whiteboard", "askAgent", "captureScreen",
-    "listen", "speak", "film", "identify", "connectDevice", "print"
+    "listen", "speak", "film", "identify", "connectDevice", "useChannel", "print",
+    "record", "watchRecordings", "skipWatermark", "skipHiddenWatermark"
   appliesTo {
-    principal: [Person, Guest],
+    principal: [Person, Guest, Agent],
     resource: Desktop,
     context: Connection,
   };

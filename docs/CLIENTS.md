@@ -30,6 +30,7 @@ real ones were at hand. `docs/PLAN.md` says how each was tested, and its limits.
 | Security keys | Yes | Untested | Administrators only, untested | No | No | No |
 | Serial ports | Yes | Untested | Untested | No | No | No |
 | USB devices | Yes | Untested | Untested | No | No | No |
+| Channels between programs | Yes | Untested | Untested | No | No | No |
 
 The first three columns are Fae's own client. On Linux it ran on X11. On Wayland, only the picture, keyboard, mouse
 and several monitors were tried, and dropping files can't work there yet. Chromium was version 159, and Firefox was

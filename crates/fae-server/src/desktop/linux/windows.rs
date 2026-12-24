@@ -10,6 +10,7 @@ use super::Size;
 use super::monitors::Need;
 use super::viewers::Viewers;
 use super::x_display::XDisplay;
+pub use about::best_icon;
 use about::{About, Atoms, Role};
 use calloop::channel;
 use std::error::Error;

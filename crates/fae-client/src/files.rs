@@ -580,7 +580,7 @@ fn transfer_row(ui: &mut Ui, transfer: &Transfer, text: &str) -> bool {
     is_gone
 }
 
-fn size(bytes: u64) -> String {
+pub fn size(bytes: u64) -> String {
     let mut size = bytes as f64;
     for unit in ["", "kB", "MB", "GB"] {
         if size < 1000.0 {

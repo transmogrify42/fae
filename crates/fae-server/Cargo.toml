@@ -11,8 +11,11 @@ repository.workspace = true
 aws-lc-rs.workspace = true
 base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 cedar-policy = { version = "4.16", default-features = false, features = ["ipaddr"] }
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash", "fontconfig"] }
 fae-devices.workspace = true
+fae-network.workspace = true
 fae-protocol.workspace = true
+fae-reading.workspace = true
 fae-sound.workspace = true
 fae-web.workspace = true
 fae-x264.workspace = true
@@ -30,7 +33,7 @@ serde.workspace = true
 serde_json.workspace = true
 socket2 = "0.6"
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { workspace = true, features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-rustls.workspace = true
 tokio-util.workspace = true
 toml = { version = "1", default-features = false, features = ["display", "parse", "serde"] }
@@ -39,14 +42,13 @@ web-transport-proto = "0.7"
 yuv.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["event", "net", "pty", "termios", "thread"] }
+rustix = { workspace = true, features = ["event", "net", "process", "pty", "termios", "thread"] }
 signal-hook.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ab_glyph = "0.2"
 calloop.workspace = true
 fae-kerberos.workspace = true
-fae-network.workspace = true
 fae-nvenc.workspace = true
 fae-vaapi.workspace = true
 flate2 = "1"
@@ -72,7 +74,7 @@ cpal = "0.18"
 block2 = "0.6"
 dispatch2 = "0.3"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSCursor", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSPasteboard", "objc2-core-graphics"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSCursor", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSPasteboard", "NSRunningApplication", "NSWorkspace", "objc2-core-graphics"] }
 objc2-core-foundation = "0.3"
 objc2-core-graphics = "0.3"
 objc2-core-media = "0.3"

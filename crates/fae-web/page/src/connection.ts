@@ -5,6 +5,7 @@
 // in one.
 
 import { Message } from "capnp-es";
+import { Gatherer } from "./lanes.ts";
 import { ToClient, ToServer } from "./messages.ts";
 
 /** The number of pieces and the length of the first one, which is the only one. */
@@ -58,18 +59,28 @@ const PATIENCE = 3000;
 /** A way to the desktop and back. */
 type Way = {
   send(message: ArrayBuffer): void;
+  /** Sends something that may get lost. A WebSocket can't. */
+  sendPacket?(packet: Uint8Array): void;
   close(): void;
 };
 
 /** What to do with what comes back. */
 type Listener = {
   onPart(part: Uint8Array): void;
+  onPacket(packet: Uint8Array): void;
   /** It can be called more than once. */
   onEnd(): void;
 };
 
 /** Set when a WebSocket has worked where WebTransport hasn't, so that nobody waits again. */
 const SILENT = "The server isn't responding. Check your connection, then reload this page.";
+
+/** How many packets may wait. Browsers would keep only one. */
+const PACKETS = 4096;
+
+/** How often to tell the server that packets arrive, until one does. */
+const HELLOS = 10;
+const HELLO_PAUSE = 500;
 
 /** The server takes no more at a time from a WebSocket. */
 const LARGEST = 64 << 10;
@@ -96,7 +107,7 @@ async function open(address: string, onlySocket: boolean, listener: Listener): P
   }
 }
 
-async function openTransport(address: string, { onPart, onEnd }: Listener): Promise<Way> {
+async function openTransport(address: string, { onPart, onPacket, onEnd }: Listener): Promise<Way> {
   const signal = AbortSignal.timeout(PATIENCE);
   const answer = await fetch(new URL("/certificate", address), { signal });
   if (!answer.ok) {
@@ -126,8 +137,16 @@ async function openTransport(address: string, { onPart, onEnd }: Listener): Prom
     const stream = await Promise.race([transport.createBidirectionalStream(), late]);
     const writer = stream.writable.getWriter();
     void read(stream.readable, onPart).then(onEnd, onEnd);
-    // If this fails, reading does too.
-    return { send: (message) => void writer.write(message).catch(() => {}), close };
+    const { datagrams } = transport;
+    datagrams.incomingHighWaterMark = PACKETS;
+    const packets = datagrams.writable.getWriter();
+    read(datagrams.readable, onPacket).catch(() => {});
+    // If these fail, reading does too.
+    return {
+      send: (message) => void writer.write(message).catch(() => {}),
+      sendPacket: (packet) => void packets.write(packet).catch(() => {}),
+      close,
+    };
   } catch (reason) {
     close();
     throw reason;
@@ -179,6 +198,8 @@ export class Connection {
   /** None until it is open. */
   #way: Way | undefined;
   #looking: number | undefined;
+  #greeting: number | undefined;
+  #gatherer: Gatherer;
   #heard = 0;
   #hasEnded = false;
   /** In bytes. */
@@ -193,6 +214,10 @@ export class Connection {
     onMessage: (message: ToClient) => void,
     onEnd: () => void,
   ) {
+    this.#gatherer = new Gatherer(
+      ({ buffer }) => onMessage(new Message(buffer as ArrayBuffer, false).getRoot(ToClient)),
+      (packet) => this.#way?.sendPacket?.(packet),
+    );
     this.#onEnd = onEnd;
     const joiner = new Joiner();
     const listener: Listener = {
@@ -200,8 +225,18 @@ export class Connection {
         this.#heard = performance.now();
         this.received += part.length;
         for (const message of joiner.add(part)) {
-          onMessage(new Message(message, false).getRoot(ToClient));
+          const read = new Message(message, false).getRoot(ToClient);
+          onMessage(read);
+          if (read.which() === ToClient.PICTURE) {
+            this.#gatherer.streamed();
+          }
         }
+      },
+      onPacket: (packet) => {
+        this.#heard = performance.now();
+        this.received += packet.length;
+        clearInterval(this.#greeting);
+        this.#gatherer.packet(packet);
       },
       // Until it is open, another way may still work.
       onEnd: () => this.#way && this.close(),
@@ -215,10 +250,24 @@ export class Connection {
         }
         this.#heard = performance.now();
         this.#looking = setInterval(() => this.#look(), LOOK);
+        this.#greet();
         onOpen();
       },
       () => this.close(),
     );
+  }
+
+  #greet(): void {
+    let left = HELLOS;
+    const greet = (): void => {
+      this.#gatherer.hello();
+      left -= 1;
+      if (left === 0) {
+        clearInterval(this.#greeting);
+      }
+    };
+    this.#greeting = setInterval(greet, HELLO_PAUSE);
+    greet();
   }
 
   /** The desktop does the same in ways that a page can't see. */
@@ -244,6 +293,8 @@ export class Connection {
     }
     this.#hasEnded = true;
     clearInterval(this.#looking);
+    clearInterval(this.#greeting);
+    this.#gatherer.close();
     this.#way?.close();
     this.#onEnd();
   }

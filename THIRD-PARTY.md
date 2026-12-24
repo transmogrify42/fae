@@ -12,6 +12,8 @@ each under its own license:
 | Photos of a foxglove and seven landscapes from Pexels, changed | `crates/fae-web/pictures` | Pexels License |
 | Atkinson Hyperlegible Next and Mono, typefaces | `crates/fae-web/fonts`, `crates/fae-client/fonts` | OFL-1.1 |
 | NVIDIA's encoder interface | `crates/fae-nvenc/src/sys` | MIT |
+| PP-OCRv6 tiny by PaddlePaddle, networks that read text | `crates/fae-reading/models` | Apache-2.0 |
+| potion-base-8M by the Minish Lab, a table of word meanings, changed | `crates/fae-reading/models` | MIT |
 
 The `fae` program contains x264, so the program as a whole is distributed under the GPL,
 version 3 or later. Apache-2.0 doesn't fit version 2.

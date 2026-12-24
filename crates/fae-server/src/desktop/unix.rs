@@ -19,6 +19,9 @@ use tokio::net::UnixListener;
 /// Where an administrator says who may do what.
 pub const POLICY: &str = "/etc/fae/policy.cedar";
 
+/// What the administrator decides about recordings.
+pub const RECORDINGS: &str = "/etc/fae/recordings.toml";
+
 /// How long programs get to finish by themselves.
 const PATIENCE: Duration = Duration::from_secs(3);
 
@@ -37,6 +40,12 @@ pub fn private_file() -> OpenOptions {
 /// Makes a folder that only this person can open, and those that it is in.
 pub fn make_private_folder(folder: &Path) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(folder)
+}
+
+/// How many bytes this account can still write there. None if nobody knows.
+pub fn free_space(folder: &Path) -> Option<u64> {
+    let about = rustix::fs::statvfs(folder).ok()?;
+    Some(about.f_bavail.saturating_mul(about.f_frsize))
 }
 
 /// Where Fae keeps track of desktops.

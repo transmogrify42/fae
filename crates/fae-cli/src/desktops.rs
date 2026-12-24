@@ -129,6 +129,16 @@ pub enum Command {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
         desktop: Option<Which>,
     },
+    /// Talk to a program on the computer of someone who is connected, from a program in the desktop.
+    /// They connect with `fae connect --channel NAME=COMMAND`. What this gets as its input goes to
+    /// that command, and this prints what the command answers
+    Channel {
+        /// The channel's name, such as notes
+        name: String,
+        /// The desktop's name, or its display number, such as 32 or :32 [default: the one that this
+        /// runs in]
+        desktop: Option<Which>,
+    },
     /// Pass a desktop's connection through standard input and output. `fae connect` runs
     /// this on the other computer
     #[command(name = RELAY, hide = true)]
@@ -291,6 +301,10 @@ impl Command {
                 relay(desktop.as_ref(), from.or_else(ssh_comes_from), managed)
                     .map(|()| String::new())
             }
+            Self::Channel { name, desktop } => match desktop::channel(desktop.as_ref(), &name)? {
+                true => Ok(String::new()),
+                false => Err("The program on the other side is gone".into()),
+            },
             Self::Serve => {
                 desktop::serve();
                 Ok(String::new())

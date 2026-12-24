@@ -57,6 +57,11 @@ when { context.role == "owner" };
 permit (principal, action == Fae::Action::"connectDevice", resource)
 when { context.role == "owner" };
 
+// The programs are the owner's here too.
+@id("use-channel")
+permit (principal, action == Fae::Action::"useChannel", resource)
+when { context.role == "owner" };
+
 // It takes documents out of the desktop, like files.
 @id("print")
 permit (principal, action == Fae::Action::"print", resource)
@@ -78,3 +83,20 @@ when { context.role != "watching" };
 // that can, and browsers can't.
 @id("capture-screen")
 permit (principal, action == Fae::Action::"captureScreen", resource);
+
+// Everyone sees when a desktop is recorded.
+@id("recordings-for-owners")
+permit (
+  principal,
+  action in [Fae::Action::"record", Fae::Action::"watchRecordings"],
+  resource
+)
+when { context.role == "owner" };
+
+// Without their name over the picture, and without a pattern in it that they don't see.
+@id("skip-watermarks")
+permit (
+  principal,
+  action in [Fae::Action::"skipWatermark", Fae::Action::"skipHiddenWatermark"],
+  resource
+);

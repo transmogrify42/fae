@@ -5,7 +5,8 @@
 //! its keys. It runs with the account of the desktop's owner, and only starts when someone asks it
 //! something.
 
-use super::system::Program;
+use super::system::{Inputs, Program};
+use super::using::{Offer, Reach, Tools, Wants};
 use super::viewers::Viewers;
 use super::viewers::agents::{Answered, Question, Wish};
 use base64::Engine;
@@ -19,7 +20,8 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{ChildStdin, ChildStdout};
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{Receiver, UnboundedReceiver, channel};
+use tokio::sync::oneshot;
 use tokio::time::{Instant, sleep_until, timeout};
 
 /// The version of the protocol.
@@ -56,6 +58,9 @@ pub struct Setup {
     /// One of the agent's own modes, such as one in which it always asks before it does something.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// What it can do with the desktop itself. Without this it doesn't even see it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<Reach>,
 }
 
 pub fn file() -> Option<PathBuf> {
@@ -126,12 +131,12 @@ impl Watched {
     }
 
     /// Call this from time to time.
-    pub fn update(&mut self, viewers: &Viewers) {
+    pub fn update(&mut self, viewers: &Viewers, inputs: &Inputs) {
         let Some(file) = &self.file else { return };
         match Agents::load(file) {
             Ok(Agents(agents)) => {
                 self.problem = None;
-                start(viewers, agents);
+                start(viewers, inputs, agents);
             }
             // The last ones stay.
             Err(problem) => {
@@ -145,13 +150,14 @@ impl Watched {
 }
 
 /// Has these agents in the chat. Their programs start when someone asks them something.
-pub fn start(viewers: &Viewers, agents: BTreeMap<String, Setup>) {
+pub fn start(viewers: &Viewers, inputs: &Inputs, agents: BTreeMap<String, Setup>) {
     for (id, name, setup, wishes) in viewers.set_agents(agents) {
         let agent = Agent {
             id,
             name,
             setup,
             viewers: viewers.clone(),
+            inputs: inputs.clone(),
             waiting: VecDeque::new(),
         };
         tokio::spawn(agent.run(wishes));
@@ -175,6 +181,7 @@ struct Agent {
     name: String,
     setup: Setup,
     viewers: Viewers,
+    inputs: Inputs,
     waiting: VecDeque<Asked>,
 }
 
@@ -182,6 +189,8 @@ impl Agent {
     /// Answers until the desktop ends or the agent is removed.
     async fn run(mut self, mut wishes: UnboundedReceiver<Wish>) {
         let mut talk: Option<Talk> = None;
+        // Its tools ask here whether it may use the desktop.
+        let (want, mut wants) = channel(1);
         loop {
             let Some(asked) = self.waiting.pop_front() else {
                 match wishes.recv().await {
@@ -192,7 +201,13 @@ impl Agent {
             };
             let mut answered = Answered::default();
             let result = self
-                .answer(&mut talk, asked, &mut answered, &mut wishes)
+                .answer(
+                    &mut talk,
+                    asked,
+                    &mut answered,
+                    &mut wishes,
+                    (&want, &mut wants),
+                )
                 .await;
             let Ok(number) = result.inspect_err(|(number, reason)| {
                 log!("{}: {reason}", self.name);
@@ -236,14 +251,24 @@ impl Agent {
         asked: Asked,
         answered: &mut Answered,
         wishes: &mut UnboundedReceiver<Wish>,
+        (want, wants): (&Wants, &mut Receiver<oneshot::Sender<bool>>),
     ) -> Result<u64, (u64, String)> {
         let number = asked.answer;
         let fail = |reason: String| (number, reason);
         let ready = match talk.take() {
             Some(ready) => ready,
             None => {
-                let desktop = self.viewers.agent_introduction(&self.name);
-                let starting = timeout(PATIENCE, Talk::start(self.setup.clone(), desktop));
+                let reach = self.setup.desktop;
+                let desktop = self.viewers.agent_introduction(&self.name, reach);
+                let tools = reach.map(|reach| Tools {
+                    agent: self.id,
+                    reach,
+                    viewers: self.viewers.clone(),
+                    inputs: self.inputs.clone(),
+                    wants: want.clone(),
+                });
+                let starting = Talk::start(self.setup.clone(), desktop, tools);
+                let starting = timeout(PATIENCE, starting);
                 tokio::pin!(starting);
                 loop {
                     tokio::select! {
@@ -266,7 +291,13 @@ impl Agent {
         let request = talk.prompt(asked).await.map_err(fail)?;
         let mut show_at: Option<Instant> = None;
         let mut stop_at: Option<Instant> = None;
-        let mut question: Option<Value> = None;
+        // Of the last answer.
+        while wants.try_recv().is_ok() {}
+        // What it asks people, one after the other. The first one is shown.
+        let mut questions: VecDeque<(Waits, Question)> = VecDeque::new();
+        let mut count = 0_u64;
+        // Whether it may use the desktop for this answer, once someone has decided.
+        let mut may_use: Option<bool> = None;
         let never = Instant::now() + Duration::from_secs(1 << 30);
         loop {
             tokio::select! {
@@ -295,17 +326,16 @@ impl Agent {
                         }
                         Some("session/update") => {}
                         Some("session/request_permission") if stop_at.is_none() => {
-                            answered.ask(more);
-                            question = Some(id);
+                            count += 1;
+                            let question = answered.asks(more).numbered(count);
+                            questions.push_back((Waits::Agent(id), question));
                             show_at = Some(Instant::now());
                         }
                         Some("session/request_permission") => {
                             talk.reply(&id, cancelled()).await.map_err(fail)?;
                         }
                         Some(method) if !id.is_null() => {
-                            let error = json!({ "code": UNKNOWN, "message": format!("Fae has no {method}") });
-                            let reply = json!({ "jsonrpc": "2.0", "id": id, "error": error });
-                            talk.send(&reply).await.map_err(fail)?;
+                            talk.refuse(&id, method).await.map_err(fail)?;
                         }
                         Some(_) => {}
                     }
@@ -314,23 +344,49 @@ impl Agent {
                     None => return Err(fail("It was removed".into())),
                     Some(Wish::Stop(stopped)) if stopped == number && stop_at.is_none() => {
                         stop_at = Some(Instant::now() + STOPS);
-                        if let Some(id) = question.take() {
-                            talk.reply(&id, cancelled()).await.map_err(fail)?;
+                        for (who, _) in questions.drain(..) {
+                            // Its tools hear a no when nobody answers them.
+                            if let Waits::Agent(id) = who {
+                                talk.reply(&id, cancelled()).await.map_err(fail)?;
+                            }
                         }
                         talk.cancel().await.map_err(fail)?;
                     }
                     Some(Wish::Decide { message, choice }) if message == number => {
-                        if let Some(id) = question.take() {
-                            answered.question = None;
-                            show_at = Some(Instant::now());
-                            let outcome = json!({ "outcome": "selected", "optionId": choice });
-                            talk.reply(&id, json!({ "outcome": outcome })).await.map_err(fail)?;
+                        show_at = Some(Instant::now());
+                        let is_for_it = |(_, question): &mut (_, Question)| question.has(&choice);
+                        let choice = choice.split_once(' ').map_or("", |(_, choice)| choice);
+                        match questions.pop_front_if(is_for_it) {
+                            Some((Waits::Agent(id), _)) => {
+                                let outcome = json!({ "outcome": "selected", "optionId": choice });
+                                let result = json!({ "outcome": outcome });
+                                talk.reply(&id, result).await.map_err(fail)?;
+                            }
+                            Some((Waits::Tools(decide), _)) => {
+                                may_use = Some(choice == YES);
+                                let _ = decide.send(choice == YES);
+                            }
+                            None => {}
                         }
                     }
                     Some(wish) => self.note(wish),
                 },
+                Some(decide) = wants.recv() => match may_use {
+                    // Nothing waits for one that has given up.
+                    _ if stop_at.is_some() || decide.is_closed() => {}
+                    Some(may) => {
+                        let _ = decide.send(may);
+                    }
+                    None => {
+                        count += 1;
+                        let question = wants_desktop().numbered(count);
+                        questions.push_back((Waits::Tools(decide), question));
+                        show_at = Some(Instant::now());
+                    }
+                },
                 () = sleep_until(show_at.unwrap_or(never)) => {
                     show_at = None;
+                    answered.question = questions.front().map(|(_, question)| question.clone());
                     self.viewers.show_answer(number, answered);
                 }
                 () = sleep_until(stop_at.unwrap_or(never)) => {
@@ -347,16 +403,74 @@ impl Drop for Agent {
     }
 }
 
+/// Who gets the decision of a person.
+enum Waits {
+    /// With the number of its request.
+    Agent(Value),
+    Tools(oneshot::Sender<bool>),
+}
+
+const YES: &str = "yes";
+
+impl Question {
+    /// Many questions have the same choices. A click that comes late, such as the second one of two
+    /// people, must not decide about the next question, which that person hasn't read.
+    fn numbered(mut self, number: u64) -> Self {
+        for (choice, _) in &mut self.choices {
+            *choice = format!("{number} {choice}");
+        }
+        self
+    }
+
+    pub fn has(&self, choice: &str) -> bool {
+        self.choices.iter().any(|(own, _)| own == choice)
+    }
+}
+
+/// Fae asks this itself, whatever the agent's own settings are. Something on the screen may have
+/// told it what to do.
+fn wants_desktop() -> Question {
+    Question {
+        kind: "use the desktop".into(),
+        title: "Use the mouse and keyboard until it has answered".into(),
+        detail: String::new(),
+        choices: vec![(YES.into(), true), ("no".into(), false)],
+    }
+}
+
 fn cancelled() -> Value {
     json!({ "outcome": { "outcome": "cancelled" } })
 }
 
 /// Why an agent couldn't do something, for a person to read.
-fn explain(error: &Value) -> String {
+pub fn explain(error: &Value) -> String {
     let text = error["data"]["details"]
         .as_str()
         .or(error["message"].as_str());
     text.unwrap_or("It didn't say why").to_owned()
+}
+
+/// What people read for a step with one of Fae's own tools. Many agents call these `mcp__fae__click`.
+fn readable(title: &str, with: &Value) -> String {
+    let title = title.trim();
+    let Some((_, tool)) = title.rsplit_once("fae__") else {
+        return title.into();
+    };
+    let at = || match (with["x"].as_f64(), with["y"].as_f64()) {
+        (Some(x), Some(y)) => format!(" at {x}, {y}"),
+        _ => String::new(),
+    };
+    match tool {
+        "see" => "Look at the desktop".into(),
+        "wait" => "Wait".into(),
+        "click" => format!("Click{}", at()),
+        "move" => format!("Move the mouse{}", at()),
+        "drag" => format!("Drag{}", at()),
+        "scroll" => format!("Scroll{}", at()),
+        "type" => "Type".into(),
+        "press" => format!("Press {}", with["keys"].as_str().unwrap_or("keys")),
+        other => other.into(),
+    }
 }
 
 /// Cuts a text that is longer than this many characters.
@@ -414,7 +528,7 @@ impl Answered {
         let (_, title, state) = &mut self.steps[place];
         if let Some(new) = call["title"].as_str() {
             let line = new.lines().next().unwrap_or_default().trim();
-            *title = shorten(line.trim_matches('`'), 200).to_owned();
+            *title = shorten(&readable(line.trim_matches('`'), &call["rawInput"]), 200).to_owned();
         }
         match call["status"].as_str() {
             Some("completed") => *state = AnswerState::Done,
@@ -424,7 +538,8 @@ impl Answered {
         title.clone()
     }
 
-    fn ask(&mut self, more: &Value) {
+    /// Notes what it wants to do, and returns the question for that.
+    fn asks(&mut self, more: &Value) -> Question {
         self.has_paused = true;
         let call = &more["toolCall"];
         let title = self.step(call);
@@ -445,7 +560,7 @@ impl Answered {
                 (is_yes || kind == "reject_once").then_some(())?;
                 Some((one["optionId"].as_str()?.into(), is_yes))
             });
-        self.question = Some(Question {
+        Question {
             kind: call["kind"].as_str().unwrap_or("other").into(),
             detail: match shorten(&detail, LONGEST_DETAIL) {
                 all if all.len() == detail.len() => detail,
@@ -453,12 +568,12 @@ impl Answered {
             },
             title,
             choices: choices.collect(),
-        });
+        }
     }
 }
 
 /// A running agent.
-struct Talk {
+pub struct Talk {
     to: ChildStdin,
     from: Lines<BufReader<ChildStdout>>,
     next: u64,
@@ -467,10 +582,22 @@ struct Talk {
     /// What it has to know at the start.
     introduction: Option<String>,
     program: Option<Program>,
+    /// It can use its tools as long as this is here.
+    _tools: Option<Offer>,
 }
 
 impl Talk {
-    async fn start(setup: Setup, introduction: String) -> Result<Self, String> {
+    pub async fn start(
+        setup: Setup,
+        introduction: String,
+        tools: Option<Tools>,
+    ) -> Result<Self, String> {
+        let offer = match tools {
+            Some(tools) => Some(Offer::start(tools).await?),
+            None => None,
+        };
+        let servers = offer.iter().map(Offer::describe);
+        let servers = servers.collect::<Result<Vec<_>, _>>()?;
         let home = std::env::home_dir().unwrap_or_else(|| "/".into());
         let mut start = Command::new(&setup.command[0]);
         start.args(&setup.command[1..]).current_dir(&home);
@@ -487,6 +614,7 @@ impl Talk {
             takes_images: false,
             introduction: Some(introduction),
             program: Some(program),
+            _tools: offer,
         };
         let hello = json!({
             "protocolVersion": PROTOCOL,
@@ -499,7 +627,7 @@ impl Talk {
         }
         let can = &about["agentCapabilities"]["promptCapabilities"];
         talk.takes_images = can["image"].as_bool().unwrap_or_default();
-        let place = json!({ "cwd": home, "mcpServers": [] });
+        let place = json!({ "cwd": home, "mcpServers": servers });
         let session = talk.ask("session/new", place).await?;
         let id = session["sessionId"].as_str();
         talk.session = id.ok_or("It didn't start a session")?.into();
@@ -520,7 +648,7 @@ impl Talk {
         Ok(talk)
     }
 
-    async fn receive(&mut self) -> Result<Value, String> {
+    pub async fn receive(&mut self) -> Result<Value, String> {
         loop {
             let line = self
                 .from
@@ -543,7 +671,7 @@ impl Talk {
             .ok_or_else(|| "Its program has ended".into())
     }
 
-    async fn reply(&mut self, id: &Value, result: Value) -> Result<(), String> {
+    pub async fn reply(&mut self, id: &Value, result: Value) -> Result<(), String> {
         self.send(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
             .await
     }
@@ -569,6 +697,20 @@ impl Talk {
                 };
             }
         }
+    }
+
+    /// It wants something that Fae doesn't have.
+    pub async fn refuse(&mut self, id: &Value, method: &str) -> Result<(), String> {
+        let error = json!({ "code": UNKNOWN, "message": format!("Fae has no {method}") });
+        let reply = json!({ "jsonrpc": "2.0", "id": id, "error": error });
+        self.send(&reply).await
+    }
+
+    /// Only this text. Returns the number that the answer has.
+    pub async fn say(&mut self, text: &str) -> Result<Value, String> {
+        let prompt = json!([{ "type": "text", "text": text }]);
+        let params = json!({ "sessionId": self.session, "prompt": prompt });
+        self.request("session/prompt", params).await
     }
 
     async fn prompt(&mut self, asked: Asked) -> Result<Value, String> {

@@ -12,8 +12,10 @@ mod drm;
 mod gamepads;
 mod gnome;
 mod gpu;
+mod in_front;
 mod keyboard;
 mod keymap;
+mod kinds;
 mod monitors;
 mod mouse3d;
 mod nvidia;
@@ -48,6 +50,7 @@ pub use calloop::ping::Ping as Wake;
 pub use clipboard::Clipboard;
 pub use gamepads::Gamepads;
 pub use gpu::{Gpu, Source};
+pub use in_front::InFront;
 pub use mouse3d::Mice;
 pub use nvidia::OnNvidia as OnGpu;
 pub use nvidia_apps::{CHECK, check_windows};
@@ -56,8 +59,8 @@ pub use sound::record_speakers;
 
 // The modules here use these as if they were next to them.
 use super::{
-    Drawing, Options, Size, account, connections, converting, encoders, input, listening, packets,
-    policies, records, screen, streams, tell, viewers,
+    Drawing, Options, Size, account, connections, converting, encoders, input, listening, mark,
+    packets, policies, records, screen, streams, tell, viewers,
 };
 
 use calloop::channel::Channel;
@@ -79,6 +82,13 @@ use wayland_screen::{WaylandScreen, is_wayland};
 use x_display::{XDisplay, open_socket};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+/// The display that this program shows its windows on, if there is one.
+pub fn own_display() -> Option<u32> {
+    let display = std::env::var("DISPLAY").ok()?;
+    let display = display.strip_prefix(':')?;
+    display.split('.').next()?.parse().ok()
+}
 
 /// Whether this can be done at all.
 pub fn can(_: Action) -> bool {
@@ -178,6 +188,14 @@ pub fn start(
         Some(Open::X11(open)) => OpenScreen::start(*open, options, record, viewers, events),
         Some(Open::Wayland(open)) => WaylandScreen::start(*open, options, record, viewers, events),
         None => VirtualScreen::start(options, display, record, viewers, events),
+    }
+}
+
+/// From now on, this thread only runs when nothing else needs the processor.
+pub fn stand_back() {
+    // On Linux, this is about one thread only.
+    if let Err(reason) = rustix::process::setpriority_process(None, 19) {
+        log!("Reading the screen can't stand back: {reason}");
     }
 }
 

@@ -1,6 +1,7 @@
 //! A connection to a desktop: decodes what arrives, and sends what the person does.
 
 use crate::capture;
+use crate::channels::{Channels, ForChannel};
 use crate::exact::{Exact, Row};
 use crate::kept;
 use crate::rooms::Rooms;
@@ -9,21 +10,21 @@ use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::{Fingerprint, Place};
 use fae_protocol::password::Login;
 use fae_protocol::{
-    App, Code, Cursor, Direct, Fit, InRoom, Monitor, Person, Picture, Quality, Received, Said,
-    Shake, Shown, ToClient, ToServer, VERSION, receive, send,
+    App, Code, Cursor, Direct, Fit, InRoom, Monitor, Person, Picture, Quality, Received, Recording,
+    Said, Shake, Shown, ToClient, ToServer, VERSION, receive, send,
 };
 use rusty_h264::{DecodeError, Decoder};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::future::pending;
 use std::io;
-use std::pin::pin;
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Mutex, Notify};
+use tokio::task::JoinSet;
 
 /// What happens in a session.
 #[derive(Debug)]
@@ -92,6 +93,10 @@ pub enum Event {
     Blocked(String),
     /// From the administrator.
     Announcement(String),
+    /// Whether the desktop is recorded now.
+    Recording(Recording<'static>),
+    /// Something about recordings, as `ToClient::Recordings` says it.
+    Recordings(Received),
     /// How this person gets the picture, after `ToServer::AskForQuality`.
     Quality(Quality),
     /// Whether other programs may not capture the window. This comes before the first picture.
@@ -222,7 +227,7 @@ impl From<Problem> for String {
 }
 
 pub trait Route {
-    type From: AsyncRead + Unpin;
+    type From: AsyncRead + Unpin + Send + 'static;
     type To: AsyncWrite + Unpin + Send + 'static;
 
     /// Makes a new connection.
@@ -312,6 +317,7 @@ impl Running {
 /// is lost, and tries that until it works.
 pub fn start(
     mut route: impl Route + Send + 'static,
+    programs: Arc<[ForChannel]>,
     on_event: impl FnMut(Event) + Send + 'static,
 ) -> io::Result<Running> {
     let (remote, to_send) = Remote::new();
@@ -320,6 +326,7 @@ pub fn start(
         to_send: Arc::new(Mutex::new(to_send)),
         proofs: route.proofs().into(),
         can_come_back: false,
+        channels: Channels::new(programs),
     };
     // The session decodes on its own thread. Sending happens on another, so that input
     // doesn't wait for a picture to be decoded.
@@ -367,6 +374,7 @@ struct Session {
     /// The first one is in use.
     proofs: VecDeque<Proof>,
     can_come_back: bool,
+    channels: Channels,
 }
 
 /// Why a connection ended.
@@ -383,6 +391,9 @@ enum End {
 
 /// How long to wait between two attempts to come back.
 const PAUSE: Duration = Duration::from_secs(1);
+
+/// How many messages may wait for the ones before them.
+const UNREAD: usize = 64;
 
 impl Session {
     /// Returns why it ended.
@@ -429,7 +440,7 @@ impl Session {
     async fn use_connection(
         &mut self,
         route: &mut impl Route,
-        mut from: impl AsyncRead + Unpin,
+        mut from: impl AsyncRead + Unpin + Send + 'static,
         mut to: impl AsyncWrite + Unpin + Send + 'static,
         on_event: &mut impl FnMut(Event),
     ) -> End {
@@ -437,11 +448,10 @@ impl Session {
         if let Err(end) = say_hello(proof, route, &mut from, &mut to).await {
             return end;
         }
-        let to_send = Arc::clone(&self.to_send);
+        let mut messages = Arc::clone(&self.to_send).lock_owned().await;
+        // What the person did while there was no connection is out of date.
+        while messages.try_recv().is_ok() {}
         let sending = tokio::spawn(async move {
-            let mut messages = to_send.lock().await;
-            // What the person did while there was no connection is out of date.
-            while messages.try_recv().is_ok() {}
             while let Some(message) = messages.recv().await {
                 if send(&mut to, &message).await.is_err() {
                     // The receiving side sees that too, and knows why.
@@ -452,23 +462,36 @@ impl Session {
         let end = self.receive_all(route, from, on_event).await;
         sending.abort();
         let _ = sending.await;
+        self.channels.lost();
         end
     }
 
     async fn receive_all(
         &mut self,
         route: &mut impl Route,
-        mut from: impl AsyncRead + Unpin,
+        mut from: impl AsyncRead + Unpin + Send + 'static,
         on_event: &mut impl FnMut(Event),
     ) -> End {
         let mut decoders = Decoders::new();
+        // Apart from decoding, to know when each message arrived. This ends with the set.
+        let (to, mut messages) = mpsc::channel(UNREAD);
+        let mut reading = JoinSet::new();
+        reading.spawn(async move {
+            loop {
+                let message = receive(&mut from).await;
+                let is_last = !matches!(message, Ok(Some(_)));
+                if to.send((Instant::now(), message)).await.is_err() || is_last {
+                    return;
+                }
+            }
+        });
         loop {
-            let message = {
-                // Kept while waiting, because it may already have part of a message.
-                let mut next = pin!(receive(&mut from));
+            let (arrived, message) = {
                 loop {
                     tokio::select! {
-                        message = &mut next => break message,
+                        message = messages.recv() => {
+                            break message.expect("it ends after the last one");
+                        }
                         token = route.improved() => match token {
                             // The new connection starts over.
                             Some(token) => return End::Improved(token),
@@ -500,6 +523,7 @@ impl Session {
                     if route.welcome(token, direct) {
                         self.use_token(token.to_vec());
                     }
+                    self.channels.offer(&self.remote);
                     on_event(Event::Connected {
                         title: title.to_owned(),
                         width,
@@ -518,8 +542,9 @@ impl Session {
                         Err(()) => self.remote.send(ToServer::StartOver),
                     }
                     // Only now, so that the server doesn't send more than this can decode.
-                    self.remote.send(ToServer::Received {
+                    self.remote.send(ToServer::Arrived {
                         picture: picture.number,
+                        waited: arrived.elapsed(),
                     });
                 }
                 Ok(Some(ToClient::Cursor(cursor))) => {
@@ -563,6 +588,11 @@ impl Session {
                 Ok(Some(ToClient::Serial(_) | ToClient::Usb(_))) => {
                     passes_on = Some(Event::AtDevice);
                 }
+                Ok(Some(ToClient::Channel(channel))) => self.channels.hear(channel, &self.remote),
+                Ok(Some(ToClient::Recording(recording))) => {
+                    on_event(Event::Recording(recording.into_owned()));
+                }
+                Ok(Some(ToClient::Recordings(_))) => passes_on = Some(Event::Recordings),
                 Ok(Some(ToClient::Copied(_))) => passes_on = Some(Event::Clipboard),
                 Ok(Some(ToClient::Monitors(monitors))) => on_event(Event::Monitors(monitors)),
                 Ok(Some(ToClient::App(app))) => on_event(Event::App(app.into_owned())),
@@ -650,7 +680,7 @@ async fn say_hello<R: Route>(
 }
 
 /// Puts the two videos of the desktop back together.
-struct Decoders {
+pub(crate) struct Decoders {
     data: Decoder,
     color: Decoder,
     /// The last picture of each. The second one is None if there is only one video.
@@ -681,7 +711,7 @@ impl Decoded {
 }
 
 impl Decoders {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             data: Decoder::new(),
             color: Decoder::new(),
@@ -695,7 +725,7 @@ impl Decoders {
     }
 
     /// Fails if something is damaged. None until a whole picture has come after that.
-    fn decode(&mut self, picture: &Picture) -> Result<Option<Frame>, ()> {
+    pub(crate) fn decode(&mut self, picture: &Picture) -> Result<Option<Frame>, ()> {
         if self.is_lost && !picture.whole {
             return Ok(None);
         }

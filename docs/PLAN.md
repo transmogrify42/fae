@@ -1690,6 +1690,291 @@ The native clients and the browser get their own screens:
 - Build: recording; time travel (off by default) to scroll back and search
   on-screen text; watermarks; agents that see the screen and use the desktop, beyond the chat of
   Phase 6.5; extension SDK.
+- Audit of the protocol, after recordings and before the rest of this phase, because it is harder to change
+  once people use different versions. Each question gets numbers from the same links: none, 1% and 3%
+  loss, 20 to 200 ms, and 5 to 50 Mbit/s. What wins is built, and what doesn't is written down with its numbers.
+  - Streams: today video, sound, the pointer and everything else share one stream, so one lost packet
+    holds up all of them. Compare that with a stream for each kind, a stream for each picture,
+    and datagrams with error correction.
+  - Slow clients: today the desktop takes a computer that decodes slowly for a slow connection, and
+    makes the picture worse, which doesn't help. It should send fewer pictures instead.
+  - Congestion control: BBR, CUBIC and what `quinn` offers besides, also with several people on one link.
+  - Messages: Cap'n Proto against Protobuf, FlatBuffers and a format written by hand, in time, bytes and
+    size of the page.
+  - Alternatives as a whole: WebRTC and Media over QUIC, measured where there is something to
+    run, and compared on paper with RDP, Citrix HDX, DCV and Selkies.
+  - Time and memory for each step between a change on the screen and the picture, and between a key and the app.
+- Results of the audit so far. "Simulated" means that `quinn` ran in virtual time with a model of the
+  encoder. Links are written as round trip, loss and speed in Mbit/s. "Frozen" is the time in
+  gaps of more than 100 ms between pictures.
+  - Streams, simulated: a stream for each kind or each picture hardly helps with loss. Datagrams with
+    parity do, so they are built.
+
+    | Link | One stream | A stream per kind | Datagrams |
+    | --- | --- | --- | --- |
+    | 80 ms, 1%, 20 | 25.6% frozen, 36% of the sound late | 23.6%, 5% | 3.1%, 2% |
+    | 200 ms, 1%, 50 | 56% frozen, 4.5 Mbit/s | 62%, 7.0 | 10%, 35.4 |
+    | 200 ms, 3%, 5 | 75% frozen, 1.3 Mbit/s | 64%, 1.4 | 5%, 2.2 |
+
+  - How it works: everything but pictures and sound stays in the ordered stream. Sound comes in datagrams,
+    each with the packet before it. Pictures move to datagrams once the connection has lost
+    something, with as much Reed-Solomon parity as the last losses ask for, and clients ask for what is
+    still missing. All of it is in `fae-network/src/lanes`, at the edge of QUIC, so programs that
+    connect over SSH, WebSocket or a local socket notice nothing.
+  - Measured with `scripts/slow-link.py` and moving 3D at 1280x720, before and after. The longest gap is
+    the one that 99% of the gaps don't exceed.
+
+    | Link | Native client before | After | Browser before | After |
+    | --- | --- | --- | --- | --- |
+    | lan | 60 fps, 22 ms | 60 fps, 21 ms | 59 fps | 60 fps |
+    | wan, 80 ms, 1%, 20 | 60 fps, 112 ms | 60 fps, 24 ms | not measured | 59 fps |
+    | poor, 200 ms, 3%, 5 | 51 fps, 252 ms | 59 fps, 26 ms | 29 to 46 fps | 50 to 57 fps |
+
+    On the poor link two to four times as much data gets through, so the picture is better too. In three
+    runs of 18 to 25 seconds the browser was frozen for 1.9, 3.0 and 12% of the time, and before for
+    4.1 to 5.8%. So a longer gap still happens now and then: the longest took a second.
+  - Three people on one link with 200 ms, 3% and 5 Mbit/s freeze 60 to 70% of the time with every design. That is
+    rare, and there is too little room for moving 3D. It can wait.
+  - Losses in bursts, which are common on Wi-Fi and mobile links, froze pictures for 26% of the time in the audit. Parity now covers the
+    last four pictures and not only one, so the next picture's parity helps too. The usual loss is an average, because the middle
+    value was zero on links that rarely lose something, but then a lot. Simulated with the code of the server and the
+    client, at 60 pictures per second, for 8 random seeds of 60 seconds each:
+
+    | Link, always 4 lost in a row on average | Frozen before | After | Extra data before | After |
+    | --- | --- | --- | --- | --- |
+    | 20 ms, 3%, 40 Mbit/s of video | 0.3% | 0.0% | 11% | 17% |
+    | 80 ms, 1%, 12 | 24% | 11% | 5% | 8% |
+    | 80 ms, 3%, 12 | 35% | 4% | 17% | 21% |
+    | 200 ms, 3%, 2.5 | 33% | 9% | 35% | 37% |
+    | 200 ms, 3%, 40 | 70% | 15% | 11% | 17% |
+
+    With 10 lost in a row it hardly helps: 13% before and 12% after. Single losses freeze nothing any more.
+  - The same with a real desktop and `scripts/slow-link.py wireless`, which is 80 ms, 3% in bursts of 4, and 20 Mbit/s: 99% of the
+    gaps in the native client were at most 118 ms before and 68 ms after, with 58 and 60 pictures per second. The browser was
+    frozen for 3.6% and 1.9% of the time. On the poor link the browser went from 15.5% to none, and the native client
+    stayed the same. One run of 20 seconds each, or three for the poor link in the native client, so small differences mean nothing.
+    Not measured on a real wireless network.
+  - Slow clients, simulated: with 20 ms to decode a picture, the rate fell from 40 to 5 Mbit/s for no
+    reason. Clients now say how long a picture waited for the decoder. The desktop leaves that out of the
+    rate and sends fewer pictures instead: 50 per second at the full 50 Mbit/s.
+  - Congestion control, simulated: BBR, which desktops already used, did as well as none at all. With 80 ms, 1%
+    and 20 Mbit/s, CUBIC and Reno fell from about 14 to 1.1 Mbit/s. The native client still used CUBIC for what it
+    sends, and now has BBR as well.
+  - A download on the same link, simulated: Fae fell to 1 Mbit/s next to it. It now keeps 6 to 7 of 50 Mbit/s,
+    and 3 to 5 of 20.
+  - WebRTC, measured: Chrome to Chrome with H.264, similar moving gears in 1280x720, and the same links. On wan
+    55 fps, 1.8% frozen, and its buffer adds 88 ms. On poor 48 fps, 11.5% frozen, and 237 ms. Fae has no
+    such buffer. WebRTC would also bring its own signaling and encryption, and servers to find each other.
+  - Messages, measured with a picture of 10 KB: Cap'n Proto writes it in 308 ns and reads it in 274, Protobuf
+    (`prost`) in 204 and 215, FlatBuffers (`planus`) in 644 and 8, and `postcard` in 252 and 14. A pointer's
+    position has 48 bytes, 12, 48 and 9. Nothing here matters at some hundred messages per second, so
+    Cap'n Proto stays. Its code is 164 of the 208 KB of the page's worker. The page now gets scripts and styles
+    compressed, which leaves 49 KB.
+  - Each step, on 4 cores with x264 at 1920x1080. The middle values while someone types: 1.6 ms to draw,
+    1.0 to load the picture and 4.0 to encode it, and 11.5 from the key to the decoded picture. With 3D over the
+    whole screen: 1.5, 4.1 and 9.0 ms. A desktop with one viewer at 1280x720 takes 170 MB of memory, and the
+    viewer without a window 33 MB.
+  - On paper: RDP adds parity to groups of packets over UDP and has a mode without repeats. Citrix HDX moves sound and
+    graphics to a transport that accepts loss once delay and loss reach a limit, which is the closest to
+    what Fae does. Amazon DCV uses QUIC if it can and otherwise WebSocket, and doesn't document how it treats
+    loss. Selkies uses one WebSocket by default, and WebRTC if asked. Media over QUIC is still a draft
+    (23, November 2026), is about sending to many, and leaves repairing losses to others. It wasn't measured.
+  - Not measured: real networks, a really slow decoder, and time for each step on a GPU since these changes.
+- Done: a chapter about the protocol for the developer guide, `docs/PROTOCOL.md`, until the Starlight site of
+  Phase 12 takes it. It says how connections, sign-in and lost packets work, and has the numbers of the audit with
+  what wasn't tested. `docs/PROTOCOL-MESSAGES.md` has every message in both directions. It is made from
+  the schema and its comments, and a test fails if it is out of date.
+- Design of recordings: a recording holds the messages that clients get anyway: the video, sound,
+  cursor, pointers and drawings, each with its time. So nothing is encoded a second time, and clients
+  play it with what they have. It isn't a video file that other programs can open.
+  - The recorder takes the pictures that people get. If nobody watches, it takes its own. It never
+    holds anyone up, and a full disk ends the recording and not the desktop.
+  - A recording is a folder with pieces. Each piece starts with a whole picture, at most every 10
+    seconds and only if something moves. So a client can start anywhere, and a still desktop takes no
+    space.
+  - Each piece has its own key, made from the one before it. Whoever deletes old pieces keeps only
+    a later key, and nobody can go back from that. The keys are in another folder than the
+    recordings, `~/.local/state/fae/recording-keys`, so that recordings can be on shared storage. This
+    can't help against backups of the keys, or against someone who gets into the account.
+  - Time travel is a recording that forgets all but its last hours.
+  - Two new policy actions: `record`, and `watchRecordings`, which also covers searching. Deleting takes
+    both. Both are only for owners by default. Others who may watch only see recordings of the desktop as it runs now.
+  - `/etc/fae/recordings.toml` can set the folder, how many days to keep recordings, and how many
+    hours desktops may remember at most.
+  - The files belong to the desktop's owner, who can also delete them. So this is no proof
+    for auditors. The audit log says who recorded, watched and deleted what.
+- Going back in time is more than searching for text:
+  - Each moment has a tag with the app that had the focus and its window's title. Fae knows both from its
+    own compositor and from X11, whatever desktop runs in it. Text typed isn't recorded.
+  - An interactive timeline shows the apps as stretches in color, with the moments that a search found.
+    The apps' icons are above them. People can move over it to see small pictures, the app and the time,
+    zoom, and show only some apps.
+  - Dragging over it selects a period. People can ask an agent of their choice what happened in it.
+  - Text comes from the apps themselves where they give it to screen readers (AT-SPI on Linux), which is
+    exact and cheap. For all others there is OCR on the desktop's own computer, at low priority, and only
+    where the picture has changed. Compare Rust crates such as `ocrs` for errors, load and size.
+  - AI can say what someone was doing, such as "reviewing a pull request", from the tags, the text and some
+    pictures. It is off by default, and people choose the model. It can run on their own server.
+  - Search covers what was seen, said and heard, and can be limited to an app, a window or a browser's tab.
+    Replaying shows captions if there is a transcript.
+  - Tags, text and activities are encrypted with the recording's keys, and go away with it.
+  - Look at how screenpipe does this: what it reads and when, and what it costs. Only for ideas: its
+    license doesn't fit Fae's, so none of its code or crates are used.
+- Going back in time, done in the page and in the native client: the app in front and its window's title, the text on the screen,
+  search in one recording or in all, and the timeline.
+  - `fae-reading` reads text with the two small networks of PP-OCRv6 (Apache-2.0, 6 MB) and the Rust crate `rten`. On
+    a test page with 87 lines it got 0.25% of the characters wrong, and found 99.7% of the words. On one core, a full page
+    of 1920x1080 takes 3.5 s, about 28 ms for each line. The next larger networks have 31 MB, are four times slower and found all words.
+  - Only what is new and still for two seconds is read, in a thread that stands back for everything else
+    and rests three times as long as it works. On Windows and Linux that thread has the lowest priority. On a Mac it hasn't.
+  - Measured at 1920x1080 on 4 cores, with a full page of new text every 8 seconds: 12.1 ms from a key to the picture without
+    a recording, and 12.4 ms with it. Reading took 23% of one core, all of it at the lowest priority. The desktop
+    needed 144 MB more memory, and most of that stays until it ends. A minute had 40 KB of notes and 4.5 MB of video.
+  - A search over 8 hours with 60 lines on the screen takes 0.3 s, and the timeline of it 0.08 s.
+  - Each piece of a recording has a second file with its own key for this. So it goes away with the piece.
+  - On Windows and on a Mac there are no icons yet, a Mac doesn't tell the titles of windows, and a desktop with Wayland that was open
+    already doesn't tell which app is in front.
+  - People can choose a part of the timeline and ask an agent of the chat about it. Each person has a
+    conversation of their own for that, because the agents in the chat tell everyone what they know. The agent only gets text,
+    at most 120,000 letters, and longer parts lose lines everywhere. It starts in its usual mode and not in the one
+    that the owner has chosen, and whatever it wants to do is refused. So a hostile text on the screen can only change what it says,
+    unless its own settings let it act without asking. Tested with a stand-in and not with a real model.
+  - "Activities" are such a question too: "List what was done, and when". So nothing is sent anywhere
+    until someone asks, instead of labels that are made all the time.
+  - Decided against taking text from the apps themselves (AT-SPI). Each toolkit has to have it turned on inside
+    the desktop, Chrome only with an option, and Fae would change how other people's apps run. Reading the picture works for all of them.
+  - The last five searches that led somewhere are offered again. They are only in memory.
+  - The timeline shows how much people did. Each app's bar is pale, and a solid shape in it rises with the
+    share of seconds in which someone used the keyboard, a mouse, a finger, a pen or a gamepad. It isn't how much
+    the screen changed, because a video that plays is no work. Only these seconds are counted, about every five of
+    them, and never what was typed. Older recordings don't have it.
+  - Each app has a tag for what it is for, such as development, web or email. It is in the timeline and filters
+    the search. On Linux it is the category in the app's own desktop file, so Fae keeps no list of
+    apps. An app without one has no tag. There are no tags on Windows and on a Mac yet. Checked in Chromium
+    and in the native client on Linux.
+  - A browser is for everything, so its pages get a tag of their own, such as email, development, news or
+    travel. It is the kind of page and not its topic: an encyclopedia is reference, also with an article about a film.
+    `fae-reading` compares the words of the title and the page with a short description of each kind, with a
+    table of word meanings (potion-base-8M, MIT, cut to 3.8 MB). It loads in 7 ms and takes less than 0.1 ms for a page.
+    If two kinds are almost as near, the page just stays "Web".
+  - Of 96 tags that it gave in tests, 87 were right. 54 of 142 pages that have a kind got none. By group: of 97 web apps,
+    described by hand from memory, 69 were right, none was wrong and 28 had no tag. All 12 pages of real sites for developers
+    were right. Of 149 screenshots of ordinary sites, 6 were right, 8 wrong and the rest had no tag.
+    The limit was chosen with the same pages, so real use can be worse. The table is English, so other languages get fewer tags.
+    Models that look at whole sentences (MiniLM, 23 MB) and models with training on some of these pages weren't better.
+  - Not evaluated yet: a small local model that says in a few words what was done. It has to be optional and must
+    not slow the desktop down.
+- Recording is done, in the page and in the native client. What people say into the microphone of an app is
+  in it, mixed with the desktop's sound.
+  - Measured on 4 cores with x264 at 1920x1080. Typing: 11.7 ms from a key to the picture without
+    recording, 12.1 ms with it, and 11.5 ms with time travel as well, so no difference that
+    can be measured. Moving 3D: 53 frames per second without and 54 with it, for the same CPU time.
+  - A desktop where someone types took 5 kB per second in one run, and moving 3D 1.1 MB per second, which is
+    18 MB and 3.9 GB in an hour. A still desktop takes nothing.
+  - A jump took 45 to 70 ms on the same computer.
+  - Not done: files that have expired are only deleted when their owner starts a desktop or opens the
+    list. The chat and the whiteboard aren't recorded. Recordings can't be saved as a normal video.
+- Watermarks are done: the person's name, the computer and the date, faint and all over the picture. A policy decides
+  who has one, with the action `skipWatermark`. Nobody has one by default.
+  - The desktop draws it into the video. A changed client or a browser's tools can't remove it, and every client shows it.
+    A new policy applies at once, also to people who are connected.
+  - Each person with a watermark gets a video of their own, except that the main video has one if all people in the
+    desktop have the same. So whoever is alone keeps the GPU's encoder. The others' videos are encoded on the CPU.
+    While the whole screen scrolls, each of those needs about 85% of one core. With three of them and all the clients on
+    the same 4 cores, everyone got 32 to 41 pictures per second instead of 49.
+  - Recordings have none, so people with a watermark can't watch recordings.
+  - Measured on 4 cores at 1920x1080 while text scrolls by, a line at a time: drawing it takes 0.35 ms for a picture, and 1.5 ms in 4K.
+    The video needs 2.3 times the data, 3.5 instead of 1.5 Mbit/s, because the mark stays where it is while the text moves
+    under it. Typing costs nothing more, as only what changes is sent.
+  - Text is laid out with `cosmic-text`, which is Rust, for names in every script. It adds about 2.4 MB. If the
+    computer has no font for a name, boxes stand for its letters.
+  - It says who made a photo, but doesn't stop anyone from making one, and someone with patience can paint it over.
+    Not tested: on a GPU with NVENC, on Windows and on a Mac.
+- A second watermark that nobody sees is done, off by default. A policy turns it on with the action `skipHiddenWatermark`, and
+  `fae watermark` says whose picture it was.
+  - It makes half of the pixels darker by one step of 255, in blots of about five pixels. The pattern repeats every 512
+    pixels and comes from a random number that each connection gets. The audit log says whose number it was, so there is no
+    key to keep. Whoever looks for it only has to compare the picture with the patterns in the log.
+  - Research supports this: patterns of slightly brighter and darker areas over the whole screen weren't noticed in a study, and
+    cameras still see them (Gugelmann and others, 2018; Piec and Rauber, 2014). Newer work (ScreenMark, 2024) trains a neural network
+    for it, and isn't needed here because the log already says who can be in question. Only summaries of these papers were read.
+  - Tested with a page of light text, one of dark text, a web page and a photograph, through the real desktop and a browser.
+    Each was found again in a screenshot, a part of it, a JPEG of quality 75, a copy of 70% of the size, and two simulated photos,
+    from the front and from the side: 24 of 24. A mostly empty screen failed at 70% of the size with a JPEG of quality 70.
+    None of 56 pictures without a mark, or with one that isn't in the log, was given to anybody.
+  - The photos are simulated, with the screen's subpixels, blur, moiré, perspective, noise and JPEG. No real photo was tested,
+    and no real person was asked whether they see it. On these screenshots nothing can be seen.
+  - Measured on 4 cores at 1920x1080 while text scrolls by: drawing takes 1.8 ms longer, 56.5 instead of 59 pictures per second,
+    27% more CPU time, and no more data. A still page needs about 10% more data, once. Looking for it takes one or two seconds
+    for each picture.
+  - Someone with the visible one doesn't get this one. An owner who runs their own desktop can read and change their own log.
+- Agents that see and use the desktop are done. An agent only gets this if its owner chose it, with
+  `fae agent add --desktop see` or `use`.
+  - It works with every agent that speaks the Agent Client Protocol and takes tools over the Model Context Protocol.
+    Fae gives it tools to look, wait, click, move, drag, scroll, type and press keys. After each one it gets a new
+    picture, once the desktop has been still for a moment.
+  - Agents are their own kind of principal in the policies, `Fae::Agent`. `join` lets one see and `control` lets one use.
+  - The tools only work while the agent answers someone who may ask it. Fae itself asks for a yes before the first
+    click or key of each answer, whatever the agent's own settings are.
+  - Its pointer has its name. Every look, click and key press is in the audit log, but not what it typed.
+  - Measured on 4 cores at 1280x800: a look takes about 0.2 seconds, and an action with its picture 0.75 seconds. Half a second
+    of that is the wait for the desktop to be still.
+  - Tested in a browser with a small program that stands in for an agent: it clicked and typed, was refused after
+    a no, did nothing more after a stop, and couldn't do what a policy forbids. Not tested: an agent with a
+    real model, and Windows, Mac and GPU desktops.
+  - An agent runs with its owner's account. If its settings let it run commands without a question, it can
+    reach the desktop in other ways than these tools. Another account or a container would prevent that. The
+    README says so.
+- The extension SDK is done, and there is no library to learn. `fae channel NAME` in the desktop and a command on
+  the person's own computer are connected through their standard input and output, so every language works.
+  - The person names the channel and its command with `fae connect --channel NAME=COMMAND`. Only the name goes to the
+    desktop, which can't choose what runs. The policy `useChannel` says who may, by default only the owner, and
+    the audit log says when one was opened.
+  - Data on channels waits behind pictures and everything else, and its sender keeps little on the way, as with files.
+  - Measured with the release build on one computer: 300 MB there and back in 1.9 seconds, and a short question with
+    its answer in 0.35 ms.
+  - This showed that files and channels took each lost packet for a full connection, and slowed down far too much.
+    Now they only do that when everything was late for two rounds in a row. On simulated links, with
+    how long a key takes to change the picture, at the median, over the whole run:
+
+    | Link | Before | Now | Keys before | Keys now |
+    | --- | --- | --- | --- | --- |
+    | 20 Mbit/s, 80 ms, 1% loss | 1.7 up, 1.5 down | 12.9 up, 13.5 down | 90 ms | 91 to 94 ms |
+    | 5 Mbit/s, 200 ms, 3% loss | 0.5 up, 0.5 down | 0.4 up, 1.1 down | 212 ms | 212 ms |
+
+    The slowest key on the first link took 266 ms instead of 151 ms. The second link is still far from full.
+  - Tested live on Linux with the native client: answers after the end of the question, commands that don't exist, programs
+    that are killed, a policy that changes while a channel is open, and a client that leaves. Not
+    tested: Windows, where only the shell ends and not what it has started, a Mac, and files themselves
+    over the two links above. Browsers have no channels.
+- The privacy and security review of this phase is done, and no serious finding is open. The code for recordings, their keys, search,
+  agents, channels and lost packets was read as an attacker would read it: a guest, a changed client, a changed
+  desktop, a hostile page on the screen, and someone who gets the recordings' files. It was a review by the
+  same author, not by an independent one.
+  - Found and fixed:
+    - A late click could answer an agent's next question. If the owner and whoever asked both said yes to one, or one of
+      them clicked twice, the second yes counted for the next question, which nobody had read. Each question's
+      choices now have its number.
+    - A client could ask for the same lost packets again and again in one question, and each time the
+      desktop put them together. Now each counts once, and only as many as there is room for.
+    - Whoever had a channel could send without waiting, and fill the memory of the other side. Now that ends the channel. A desktop could
+      also start any number of programs through a channel, and now at most 32 at once.
+    - If a policy lets others have channels, one of them could offer the owner's channel under the same name and get what the
+      owner's programs say. Now the owner comes first.
+    - If a connection moved to another network, its count of lost packets could start again and be
+      smaller than before. That is now taken as a new start.
+  - Looked at and fine: keys of deleted pieces can't be made again, names of recordings can't lead to other files,
+    each piece, search and question asks the policy again, the page puts no text from others into its HTML, only web addresses
+    become links, and what an agent does is checked against the policy each time.
+  - Stays as it is, and the README says so where people decide: an agent runs with its owner's account. Recordings and
+    their text have all that the screen shows, also passwords that an app shows. Text for an agent goes to whoever runs its model.
+    The owner can delete their own recordings and log. Expired recordings are deleted only when their
+    owner starts a desktop or opens the list.
+  - A changed desktop can make a client use up to a few hundred MB of memory with made-up packets. It can only slow
+    down the person who chose to connect to it.
+- Still open after this phase, because nothing depends on it: a small local model that says what was done, icons and tags of
+  apps on Windows and on a Mac, and letting people with a watermark watch recordings with their mark over them. Any
+  agent for the chat can be asked what was done, also one with a local model, but that wasn't tried.
 - Test: nothing is recorded until it is turned on, and everyone connected sees
   that it is on. Policy decides who can record, watch and search.
 - Test: recordings are encrypted, expire on time, and deleted ones can't be
@@ -1733,10 +2018,17 @@ The native clients and the browser get their own screens:
 
 Phase 7 brings the microphone and camera that this needs.
 
-- Build: calls between the people in a desktop, with voice, and video for those who want it.
+- Build: calls between the people in a desktop, with voice, and video for those who want it. They only
+  exist inside the desktop. Nobody can be called, and nobody outside can join.
   Nobody's microphone or camera is on before they turn it on.
 - Test: eight people talk without echo, and with less than 200 ms of delay on a good connection.
   The desktop stays as quick as without a call.
+- Consider: live captions, and a transcript that searching can use when the call is recorded. They have to be
+  made on the desktop's own server or on people's computers, so that no voices leave them. One candidate
+  is NVIDIA's Nemotron 3.5 ASR Streaming: 0.6 billion parameters, 40 languages, and weights under
+  OpenMDW-1.1, which still has to be checked at the source. Others have converted it to ONNX, and
+  one reports 3.8 times real time on a CPU. Try it from Rust, and measure errors, load and size.
+- Build: recordings have the voices of a call too, and everyone in it knows that before they speak.
 - Test: policies can turn off voice and video separately, and everyone sees who can hear them.
 
 ### Phase 12: Release

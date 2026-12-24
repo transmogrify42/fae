@@ -1,12 +1,15 @@
 //! Who everyone is to the others, and what each of them may do.
 
+use super::channels::OwnChannels;
 use super::connecting::OwnDevices;
 use super::identifying::OwnCards;
 use super::security_keys::OwnKeys;
 use super::{List, Viewer, Viewers, Voice};
 use crate::chat::Pace;
 use crate::desktop::client::Client;
+use crate::desktop::hidden;
 use crate::desktop::keys::Grant;
+use crate::desktop::mark::Watermark;
 use crate::desktop::policies::{Action, Subject, What, role};
 use crate::desktop::strangers::Origin;
 use crate::desktop::system;
@@ -52,6 +55,7 @@ pub(super) struct Member {
     pub cards: OwnCards,
     pub keys: OwnKeys,
     pub devices: OwnDevices,
+    pub channels: OwnChannels,
     pub may_use_files: MayUseFiles,
     /// What they can have of what was copied last.
     pub gets: Vec<Kind>,
@@ -60,6 +64,10 @@ pub(super) struct Member {
     /// How much they have written in the chat lately.
     pub pace: Pace,
     pub may_capture: bool,
+    pub may_record: bool,
+    pub may_watch_recordings: bool,
+    /// Whose name is over the picture that they get. None if there is none.
+    pub mark: Option<Watermark>,
     /// Whether they ask the owner for control.
     pub asks: bool,
     /// What they tried and may not do. Each is only written down once, until that changes.
@@ -94,11 +102,15 @@ impl Member {
             cards: OwnCards::default(),
             keys: OwnKeys::default(),
             devices: OwnDevices::default(),
+            channels: OwnChannels::default(),
             may_use_files: MayUseFiles::default(),
             gets: Vec::new(),
             may_ask: false,
             pace: Pace::default(),
             may_capture: false,
+            may_record: false,
+            may_watch_recordings: false,
+            mark: None,
             asks: false,
             denied: HashSet::new(),
         }
@@ -152,7 +164,7 @@ impl Viewer {
 }
 
 impl List {
-    fn people(&self, you: Option<u64>) -> Vec<Person<'_>> {
+    pub(super) fn people(&self, you: Option<u64>) -> Vec<Person<'_>> {
         let agents = self.agents.iter().map(|agent| Person {
             number: agent.id,
             name: agent.name.as_str().into(),
@@ -261,6 +273,28 @@ impl Viewers {
         verdict.is_allowed
     }
 
+    /// The watermark that they get. The hidden one stays the same until they leave.
+    pub(super) fn mark(&self, member: &Member) -> Option<Watermark> {
+        let subject = Subject::new(&member.who, member.client);
+        let may = |action| self.policies.decide(&subject, action).is_allowed;
+        if !may(Action::SkipWatermark) {
+            return Some(Watermark::Shown(member.who.name.as_str().into()));
+        }
+        if may(Action::SkipHiddenWatermark) {
+            return None;
+        }
+        if let Some(Watermark::Hidden(_)) = member.mark {
+            return member.mark.clone();
+        }
+        let mut number = [0; 8];
+        aws_lc_rs::rand::fill(&mut number).expect("the system has random numbers");
+        let number = u64::from_le_bytes(number);
+        let mut about = member.about();
+        about["watermark"] = format!("{number:016x}").into();
+        self.audit.write(hidden::EVENT, about);
+        Some(Watermark::Hidden(number))
+    }
+
     /// Writes down that a stranger couldn't get in.
     pub fn refused(&self, origin: Origin, reason: &str) {
         let about = json!({ "address": origin.to_string(), "reason": reason });
@@ -297,6 +331,7 @@ impl Viewers {
             cards,
             keys,
             devices,
+            tapes,
             ..
         } = &mut *list;
         for viewer in viewers {
@@ -317,6 +352,12 @@ impl Viewers {
             let may_control = may(Action::Control);
             let may_chat = may(Action::Chat);
             member.may_draw = may(Action::Draw);
+            member.mark = self.mark(member);
+            // Recordings have no watermark.
+            let may_watch = may(Action::WatchRecordings) && member.mark.is_none();
+            let recordings = (may(Action::Record), may_watch);
+            let before = (member.may_record, member.may_watch_recordings);
+            (member.may_record, member.may_watch_recordings) = recordings;
             member.may_ask = may_control && may_chat && may(Action::AskAgent);
             member.denied.clear();
             has_changed |= std::mem::replace(&mut member.may_control, may_control) != may_control;
@@ -334,6 +375,7 @@ impl Viewers {
             let could_speak = std::mem::replace(&mut member.may_speak, may_speak);
             let may_film = may(Action::Film);
             let could_film = std::mem::replace(&mut member.may_film, may_film);
+            member.channels.set_may_use(may(Action::UseChannel));
             let may_connect = may(Action::ConnectDevice);
             let could_connect = member.devices.may_connect;
             if could_connect != may_connect {
@@ -350,6 +392,9 @@ impl Viewers {
                     viewer.tell(&ToClient::WantCards(may_identify));
                     cards.changed.send_replace(());
                 }
+            }
+            if before != recordings {
+                viewer.tell(&ToClient::Recording(tapes.told(viewer)));
             }
             if could_connect != may_connect {
                 viewer.tell(&ToClient::MayConnect(may_connect));
@@ -568,13 +613,18 @@ impl Viewers {
     }
 
     pub fn has_listeners(&self) -> bool {
-        self.list().viewers.iter().any(Viewer::hears)
+        let list = self.list();
+        list.tapes.are_on() || list.viewers.iter().any(Viewer::hears)
     }
 
-    /// Lets everyone who listens hear the next 10 ms of the desktop.
-    pub fn play(&self, number: u64, packet: &[u8]) {
+    /// Lets everyone who listens hear the next 10 ms of the desktop. Recordings can have others.
+    pub fn play(&self, number: u64, packet: &[u8], is_taped: bool) {
         let sound = Arc::from(ToClient::Sound { number, packet }.to_bytes());
-        for viewer in self.list().viewers.iter().filter(|viewer| viewer.hears()) {
+        let mut list = self.list();
+        if is_taped {
+            list.tape(&sound);
+        }
+        for viewer in list.viewers.iter().filter(|viewer| viewer.hears()) {
             // Nobody needs old sound, and it must not take the place of anything else.
             if viewer.messages.max_capacity() - viewer.messages.capacity() < SOUNDS_WAITING {
                 let _ = viewer.messages.try_send(Arc::clone(&sound));

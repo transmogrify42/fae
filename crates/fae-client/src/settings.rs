@@ -2,6 +2,7 @@
 
 use crate::another_device::AnotherDevice;
 use crate::connecting::Connecting;
+use crate::recordings::Recordings;
 use crate::ui::{Colors, Icon, bold, button, card, cross, ring, row, toggle};
 use egui::{
     Align, Align2, Color32, ComboBox, CornerRadius, FontId, Frame, Id, Layout, Margin, Modal, Rect,
@@ -91,6 +92,7 @@ enum Page {
     General,
     Connection,
     Devices,
+    Recording,
     /// It opens from the general one.
     AnotherDevice,
 }
@@ -103,6 +105,7 @@ pub struct Parts<'a> {
     pub is_owner: bool,
     pub connecting: &'a mut Connecting,
     pub another_device: &'a mut AnotherDevice,
+    pub recordings: &'a mut Recordings,
 }
 
 impl Page {
@@ -111,6 +114,7 @@ impl Page {
             Self::General => "General",
             Self::Connection => "Connection",
             Self::Devices => "Devices",
+            Self::Recording => "Recording",
             Self::AnotherDevice => "Another device",
         }
     }
@@ -120,6 +124,7 @@ impl Page {
             Self::General | Self::AnotherDevice => Icon::Gear,
             Self::Connection => Icon::Connection,
             Self::Devices => Icon::Plug,
+            Self::Recording => Icon::Record,
         }
     }
 }
@@ -134,6 +139,8 @@ pub struct Settings {
     less_data: bool,
     asked: Option<Instant>,
     count: Count,
+    /// Someone wants to watch a recording.
+    watches: bool,
     /// What it says about the picture.
     state_now: [String; 5],
 }
@@ -146,6 +153,16 @@ impl Settings {
         if self.page == Page::AnotherDevice {
             self.page = Page::General;
         }
+    }
+
+    /// Shows the page about recordings.
+    pub fn open_recording(&mut self) {
+        self.page = Page::Recording;
+    }
+
+    /// Whether someone has just chosen a recording to watch.
+    pub fn watches(&mut self) -> bool {
+        std::mem::take(&mut self.watches)
     }
 
     /// Whether to ask the desktop for that now.
@@ -198,12 +215,17 @@ impl Settings {
     pub fn draw(&mut self, context: &egui::Context, mut parts: Parts) -> bool {
         let colors = Colors::of(context);
         self.less_data = parts.choices.less_data;
-        let may_connect = parts.connecting.may_connect();
-        if self.page == Page::Devices && !may_connect {
+        let mut pages = vec![Page::General, Page::Connection];
+        if parts.connecting.may_connect() {
+            pages.push(Page::Devices);
+        }
+        if parts.recordings.is_useful() {
+            pages.push(Page::Recording);
+        }
+        if self.page != Page::AnotherDevice && !pages.contains(&self.page) {
             self.page = Page::General;
         }
-        let pages = [Page::General, Page::Connection, Page::Devices];
-        let pages = &pages[..if may_connect { 3 } else { 2 }];
+        let pages = &pages[..];
         let room = context.content_rect().size() - Vec2::splat(2.0 * AROUND);
         let is_wide = room.x >= SIDE + CONTENT + 2.0 * INSIDE;
         let shown = Modal::new(Id::unique("settings"))
@@ -324,6 +346,7 @@ impl Settings {
                 Page::General => self.general(ui, parts),
                 Page::Connection => self.connection(ui, parts.choices),
                 Page::Devices => devices(ui, parts.connecting),
+                Page::Recording => self.watches |= parts.recordings.page(ui),
                 Page::AnotherDevice => parts.another_device.draw(ui),
             }
         };
@@ -450,7 +473,7 @@ fn describe(limit: Limit, less_data: bool, full_color: bool) -> &'static str {
     }
 }
 
-fn choice<T: Copy + PartialEq>(
+pub fn choice<T: Copy + PartialEq>(
     ui: &mut Ui,
     label: &str,
     chosen: &mut T,
@@ -479,7 +502,7 @@ fn choice<T: Copy + PartialEq>(
     });
 }
 
-fn switch(ui: &mut Ui, label: &str, about: &str, is_on: &mut bool) {
+pub fn switch(ui: &mut Ui, label: &str, about: &str, is_on: &mut bool) {
     setting(ui, label, about, |ui| toggle(ui, label, is_on));
 }
 

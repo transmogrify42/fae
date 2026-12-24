@@ -3,6 +3,7 @@
 use crate::Options;
 use crate::browser;
 use crate::capture;
+use crate::channels::ForChannel;
 use crate::clipboard::{self, Change};
 use crate::courier::{News, Wish as FilesWish, safe_name};
 use crate::device;
@@ -18,7 +19,8 @@ use crate::one_app::{self, OneApp};
 use crate::panel::Panel;
 use crate::pen::Pen;
 use crate::picture::Painter;
-use crate::session::{CursorImage, Event, Remote, Running};
+use crate::player;
+use crate::session::{CursorImage, Event, Frame, Remote, Running};
 use crate::settings::Choices;
 use crate::shortcuts::Shortcuts;
 use crate::start::{self, Begun, FindLocal, Found, Helpers, StartWindow, Step, Wish};
@@ -77,6 +79,7 @@ fn run(
             ..kept
         },
         find_local,
+        channels: options.channels,
         address: String::new(),
         start: None,
         desktop: None,
@@ -106,6 +109,8 @@ pub enum Happened {
     /// Someone has unplugged the device with this number.
     Unplugged(u8),
     Loaded(Loaded),
+    /// In the recording with this number that someone watches.
+    Watched(u64, player::News),
     /// In the session with this number.
     Files(u64, News),
     /// Someone has chosen these files to upload.
@@ -146,6 +151,11 @@ impl Loader {
     pub fn device_failed(&self, kind: device::Kind) {
         // This only fails after the window has closed.
         let _ = self.proxy.send_event(Happened::NoDevice(kind));
+    }
+
+    pub fn watched(&self, number: u64, news: player::News) {
+        // This only fails after the window has closed.
+        let _ = self.proxy.send_event(Happened::Watched(number, news));
     }
 
     pub fn cards_are_gone(&self) {
@@ -221,6 +231,7 @@ struct Program {
     choices: Choices,
     /// None without a start window.
     find_local: Option<FindLocal>,
+    channels: Arc<[ForChannel]>,
     /// What the person has typed there.
     address: String,
     /// It stays until the desktop shows.
@@ -240,8 +251,11 @@ struct Desktop {
 
 impl Program {
     fn begin(&mut self, found: Found) -> Result<(), String> {
-        let Begun { running, helpers } = (found.begin)(self.proxy.clone(), self.number)
-            .map_err(|reason| format!("Can't start a session: {reason}"))?;
+        // They are for the desktop that they were named with, and not for others after it.
+        let channels = std::mem::take(&mut self.channels);
+        let Begun { running, helpers } =
+            (found.begin)(self.proxy.clone(), self.number, channels)
+                .map_err(|reason| format!("Can't start a session: {reason}"))?;
         let app = App::new(
             running.remote.clone(),
             helpers,
@@ -407,6 +421,16 @@ impl ApplicationHandler<Happened> for Program {
                     shown.window.request_redraw();
                 }
             }
+            Happened::Watched(number, news) => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop
+                    && let Some(shown) = &mut app.shown
+                {
+                    if let Some(frame) = shown.panel.watched(number, news) {
+                        shown.painter.set(&frame);
+                    }
+                    shown.window.request_redraw();
+                }
+            }
             Happened::Upload(files) => {
                 if let Some(Desktop { app, .. }) = &mut self.desktop
                     && let Some(shown) = &app.shown
@@ -561,6 +585,10 @@ struct Shown {
     beside: Vec<Beside>,
     /// What the panel looks like now.
     layer: Option<Layer>,
+    /// The desktop's last picture.
+    live: Option<Frame>,
+    /// A recording shows instead.
+    is_watching: bool,
 }
 
 impl Shown {
@@ -736,6 +764,8 @@ impl App {
             panel,
             beside: Vec::new(),
             layer: None,
+            live: None,
+            is_watching: false,
         });
         self.fit_at = Some(Instant::now() + SETTLED);
         Ok(())
@@ -964,6 +994,8 @@ impl App {
         let scale = shown.window.scale_factor() as f32;
         let window: (u32, u32) = shown.window.inner_size().into();
         shown.panel.pen.place(shown.painter.area(), window, scale);
+        let taken = shown.panel.recordings.taken(window.0 as f32 / scale);
+        shown.painter.left = (taken * scale).round() as u32;
         if !shown.panel.is_visible() {
             shown.layer = None;
         } else if shown.panel.is_stale() {
@@ -976,12 +1008,28 @@ impl App {
         {
             keep_picture(picture, &shown.window);
         }
-        let layer = shown.layer.as_mut();
-        if shown
-            .painter
-            .paint(&shown.window, Some(&shown.panel.pen), layer)
-            || shown.panel.is_stale()
+        let is_watching = shown.panel.recordings.is_watching();
+        if shown.is_watching
+            && !is_watching
+            && let Some(live) = &shown.live
         {
+            shown.painter.set(live);
+        }
+        shown.is_watching = is_watching;
+        let layer = shown.layer.as_mut();
+        let past =
+            (shown.painter.area()).and_then(|area| shown.panel.recordings.overlay(area, scale));
+        let tries_again = if let Some((overlay, view)) = past {
+            let strokes = overlay.strokes(view);
+            shown
+                .painter
+                .paint_with(&shown.window, &strokes, true, layer)
+        } else {
+            let pen = Some(&shown.panel.pen);
+            shown.painter.paint(&shown.window, pen, layer)
+        };
+        let has_moved = taken != shown.panel.recordings.taken(window.0 as f32 / scale);
+        if tries_again || has_moved || shown.panel.is_stale() {
             shown.window.request_redraw();
         }
         for beside in &shown.beside {
@@ -1401,6 +1449,7 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::WantKeys(are_wanted) => panel.set_wants_keys(are_wanted),
         Event::KeyCall(message) => panel.call_key(message),
         Event::MayConnect(may) => panel.set_may_connect(may),
+        Event::Recording(now) => panel.set_recording(now),
         Event::Board(shown) => panel.show_on_board(shown),
         _ => {}
     }
@@ -1511,6 +1560,9 @@ impl App {
             Event::Wakes => self.wakes = true,
             Event::Lost => {
                 self.is_lost = true;
+                if let Some(shown) = &mut self.shown {
+                    shown.panel.stop_watching(&shown.window);
+                }
                 if let Some(shown) = &self.shown {
                     let title = format!("Reconnecting - {}", self.full_title());
                     shown.window.set_title(&title);
@@ -1524,7 +1576,10 @@ impl App {
                 }
                 if let Some(shown) = &mut self.shown {
                     shown.panel.count(frame.bytes, frame.full_color);
-                    shown.painter.set(&frame);
+                    if !shown.is_watching {
+                        shown.painter.set(&frame);
+                    }
+                    shown.live = Some(frame);
                     shown.window.request_redraw();
                 }
             }
@@ -1556,7 +1611,14 @@ impl App {
             | Event::WantKeys(_)
             | Event::KeyCall(_)
             | Event::MayConnect(_)
+            | Event::Recording(_)
             | Event::Board(_) => self.show_in_panel(event),
+            Event::Recordings(message) => {
+                if let Some(shown) = &mut self.shown {
+                    shown.panel.hear_recordings(&shown.window, message);
+                    shown.window.request_redraw();
+                }
+            }
             // There is nothing to see.
             Event::Shake(shake) => self.tell_gamepads(gamepads::Change::Shake(shake)),
             Event::Filmed(number) => {

@@ -11,6 +11,7 @@ use super::container::Running;
 use super::devices;
 use super::gamepads::{Gamepads, Offered};
 use super::gpu::Gpu;
+use super::in_front::InFront;
 use super::input::Input;
 use super::monitors::{self, Monitors, Need, Wish};
 use super::mouse3d::{self, Mice};
@@ -246,6 +247,7 @@ impl VirtualScreen {
         Ok(Started {
             screen: Box::new(screen),
             program,
+            in_front: InFront::new(way_in.clone()),
             clipboard: Clipboard::start(way_in, viewers.clone())?,
             controllers: Controllers { gamepads, mice },
             hides_monitor: false,

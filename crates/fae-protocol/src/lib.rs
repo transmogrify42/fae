@@ -14,15 +14,18 @@ pub mod spacenav;
 #[allow(clippy::all, clippy::pedantic, unused)]
 #[rustfmt::skip]
 mod messages_capnp;
+pub mod channels;
 mod devices;
 pub mod names;
 pub mod password;
+mod recordings;
 pub mod saving;
 mod security_keys;
 mod usb;
 pub mod web;
 
 pub use cards::{CardAction, CardAnswer, CardCall, CardReader};
+pub use channels::{Channel, ChannelEvent};
 pub use copies::{Clipboard, CopiedPart, Gathering, Kind};
 pub use devices::{
     BREAK, CD, CTS, DSR, DTR, Device, DeviceKind, FlowControl, Parity, RI, RTS, Serial,
@@ -31,6 +34,9 @@ pub use devices::{
 pub use files::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, MayUseFiles, PART,
     Pace,
+};
+pub use recordings::{
+    Busy, Moment, Question, Recorded, Recording, RecordingsTold, RecordingsWanted, Stretch,
 };
 pub use security_keys::{KeyAction, KeyAnswer, KeyCall, SecurityKey};
 pub use usb::{Outbox, Usb, UsbEvent, UsbStatus, UsbTransfer};
@@ -57,7 +63,7 @@ pub const ALPN: &[u8] = b"fae";
 pub const STILL_DOWN: Duration = Duration::from_millis(200);
 
 /// The largest message that either side accepts, in bytes.
-const LARGEST: usize = 64 << 20;
+pub const LARGEST: usize = 64 << 20;
 
 /// The same from clients. The largest that they need is a message in the chat.
 const LARGEST_FROM_CLIENT: usize = 2 << 20;
@@ -217,8 +223,10 @@ pub enum ToServer<'a> {
         x: i32,
         y: i32,
     },
-    Received {
+    Arrived {
         picture: u64,
+        /// How long it was there until it was decoded.
+        waited: Duration,
     },
     StartOver,
     Resize {
@@ -285,6 +293,11 @@ pub enum ToServer<'a> {
     /// Instead of `SignIn`: the token of someone who has signed in, to chat in the rooms of their
     /// teams.
     JoinRooms(&'a [u8]),
+    /// Starts or ends the recording of the desktop.
+    Record(bool),
+    /// How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
+    Remember(u32),
+    Recordings(RecordingsWanted<'a>),
     /// `Say`, `React`, `Unsay` or `Typing`.
     InRoom(InRoom<'a>),
     /// The certificate whose key the person has, and those that vouch for it. Only between the two
@@ -342,6 +355,9 @@ pub enum ToServer<'a> {
     Devices(Vec<Device<'a>>),
     Serial(Serial<'a>),
     Usb(Usb<'a>),
+    /// Those for which this person's client has a program.
+    Channels(Vec<&'a str>),
+    Channel(Channel<&'a str>),
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
     /// Removes this person's last drawing.
@@ -1044,6 +1060,7 @@ pub enum ToClient<'a> {
     MayConnect(bool),
     Serial(Serial<'a>),
     Usb(Usb<'a>),
+    Channel(Channel<&'a str>),
     /// 10 ms of it. Numbers count on while there is silence, which isn't sent.
     Sound {
         number: u64,
@@ -1104,6 +1121,9 @@ pub enum ToClient<'a> {
     Waiting(&'a str),
     /// What the rooms are called. What was written there follows.
     Rooms(Vec<&'a str>),
+    /// Whether the desktop is recorded now.
+    Recording(Recording<'a>),
+    Recordings(RecordingsTold<'a>),
     /// `Said`, `Typing`, `People` or `Blocked`.
     InRoom(InRoom<'a>),
 }
@@ -1380,6 +1400,14 @@ pub async fn receive_first(from: &mut (impl AsyncRead + Unpin)) -> io::Result<Op
     receive_up_to(LARGEST_FIRST, from).await
 }
 
+/// How long the message is that starts like this, in bytes. None if it isn't one.
+pub fn length(start: &[u8]) -> Option<usize> {
+    let (more, rest) = start.split_first_chunk::<4>()?;
+    let words = u32::from_le_bytes(*rest.first_chunk()?) as usize;
+    let is_message = *more == [0; 4] && (1..=LARGEST / size_of::<Word>()).contains(&words);
+    is_message.then_some(8 + words * size_of::<Word>())
+}
+
 async fn receive_up_to(
     largest: usize,
     from: &mut (impl AsyncRead + Unpin),
@@ -1483,7 +1511,17 @@ impl Received {
                     y: scroll.get_y(),
                 }
             }
-            Which::Received(picture) => ToServer::Received { picture },
+            Which::Received(picture) => ToServer::Arrived {
+                picture,
+                waited: Duration::ZERO,
+            },
+            Which::Arrived(arrived) => {
+                let arrived = arrived?;
+                ToServer::Arrived {
+                    picture: arrived.get_picture(),
+                    waited: Duration::from_micros(arrived.get_waited().into()),
+                }
+            }
             Which::StartOver(()) => ToServer::StartOver,
             Which::PasswordProof(proof) => ToServer::PasswordProof(proof?),
             Which::Layout(layout) => ToServer::Layout(layout?.to_str()?),
@@ -1544,6 +1582,11 @@ impl Received {
             Which::Ask(what) => ToServer::Ask(what?.to_str()?),
             Which::Announce(text) => ToServer::Announce(text?.to_str()?),
             Which::JoinRooms(token) => ToServer::JoinRooms(token?),
+            Which::Record(starts) => ToServer::Record(starts),
+            Which::Remember(minutes) => ToServer::Remember(minutes),
+            Which::Recordings(what) => {
+                return Ok(RecordingsWanted::read(what?)?.map(ToServer::Recordings));
+            }
             Which::InRoom(what) => ToServer::InRoom(InRoom::new(what?)?),
             Which::Certificates(chain) => {
                 ToServer::Certificates(chain?.iter().collect::<Result<_, Error>>()?)
@@ -1596,6 +1639,13 @@ impl Received {
             }
             Which::Serial(serial) => return Ok(Serial::read(serial?)?.map(ToServer::Serial)),
             Which::Usb(usb) => return Ok(Usb::read(usb?)?.map(ToServer::Usb)),
+            Which::Channels(names) => {
+                let names = names?.iter().map(|name| Ok(name?.to_str()?));
+                ToServer::Channels(names.collect::<Result<_, Error>>()?)
+            }
+            Which::Channel(channel) => {
+                return Ok(Channel::read(channel?)?.map(ToServer::Channel));
+            }
             Which::Mouse3d(mouse) => {
                 let mouse = mouse?;
                 ToServer::Mouse3d(Mouse3d {
@@ -1782,6 +1832,10 @@ impl Received {
             Which::Report(text) => ToClient::Report(text?.to_str()?),
             Which::Announcement(text) => ToClient::Announcement(text?.to_str()?),
             Which::Waiting(text) => ToClient::Waiting(text?.to_str()?),
+            Which::Recording(now) => ToClient::Recording(Recording::read(now?)?),
+            Which::Recordings(what) => {
+                return Ok(RecordingsTold::read(what?)?.map(ToClient::Recordings));
+            }
             Which::Rooms(rooms) => ToClient::Rooms(
                 rooms?
                     .iter()
@@ -1829,6 +1883,9 @@ impl Received {
             Which::MayConnect(may) => ToClient::MayConnect(may),
             Which::Serial(serial) => return Ok(Serial::read(serial?)?.map(ToClient::Serial)),
             Which::Usb(usb) => return Ok(Usb::read(usb?)?.map(ToClient::Usb)),
+            Which::Channel(channel) => {
+                return Ok(Channel::read(channel?)?.map(ToClient::Channel));
+            }
             Which::CardCall(call) => return Ok(CardCall::read(call?)?.map(ToClient::CardCall)),
             Which::Shake(shake) => {
                 let shake = shake?;
@@ -1981,6 +2038,7 @@ impl ToServer<'_> {
             | Self::ComesFrom(text) => text.len(),
             Self::SamlForm(bytes) | Self::JoinRooms(bytes) => bytes.len(),
             Self::InRoom(what) => what.bytes(),
+            Self::Recordings(what) => what.bytes(),
             Self::Say(message) => message.text.len() + message.image.len(),
             Self::React { emoji, .. } => emoji.len(),
             Self::Decide { choice, .. } => choice.len(),
@@ -1994,6 +2052,8 @@ impl ToServer<'_> {
             Self::KeyAnswer(answer) => answer.data.len(),
             Self::Devices(devices) => devices.iter().map(Device::bytes).sum(),
             Self::Serial(serial) => serial.bytes(),
+            Self::Channels(names) => names.iter().map(|name| name.len() + 16).sum(),
+            Self::Channel(channel) => channel.bytes(),
             Self::Usb(usb) => usb.bytes(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
@@ -2041,7 +2101,11 @@ impl ToServer<'_> {
                 scroll.set_x(x);
                 scroll.set_y(y);
             }
-            Self::Received { picture } => message.set_received(picture),
+            Self::Arrived { picture, waited } => {
+                let mut arrived = message.init_arrived();
+                arrived.set_picture(picture);
+                arrived.set_waited(u32::try_from(waited.as_micros()).unwrap_or(u32::MAX));
+            }
             Self::StartOver => message.set_start_over(()),
             Self::PasswordProof(proof) => message.set_password_proof(proof),
             Self::Layout(layout) => message.set_layout(layout),
@@ -2093,6 +2157,9 @@ impl ToServer<'_> {
             Self::Ask(what) => message.set_ask(what),
             Self::Announce(text) => message.set_announce(text),
             Self::JoinRooms(token) => message.set_join_rooms(token),
+            Self::Record(starts) => message.set_record(starts),
+            Self::Remember(minutes) => message.set_remember(minutes),
+            Self::Recordings(ref what) => what.write(message.init_recordings()),
             Self::InRoom(what) => what.write(message.init_in_room()),
             Self::Certificates(ref chain) => {
                 let mut list = message.init_certificates(chain.len() as u32);
@@ -2154,6 +2221,13 @@ impl ToServer<'_> {
                 }
             }
             Self::Serial(ref serial) => serial.write(message.init_serial()),
+            Self::Channels(ref names) => {
+                let mut to = message.init_channels(names.len() as u32);
+                for (i, name) in names.iter().enumerate() {
+                    to.set(i as u32, *name);
+                }
+            }
+            Self::Channel(ref channel) => channel.write(message.init_channel()),
             Self::Usb(ref usb) => usb.write(message.init_usb()),
             Self::Mouse3d(mouse) => {
                 let mut to = message.init_mouse3d();
@@ -2285,6 +2359,7 @@ impl ToClient<'_> {
             Self::CardCall(call) => call.bytes(),
             Self::KeyCall(call) => call.bytes(),
             Self::Serial(serial) => serial.bytes(),
+            Self::Channel(channel) => channel.bytes(),
             Self::Usb(usb) => usb.bytes(),
             Self::Refused(text)
             | Self::WantMicrophone(text)
@@ -2312,6 +2387,8 @@ impl ToClient<'_> {
             Self::Said(said) => said.iter().map(Said::bytes).sum(),
             Self::Typing(people) => people.len() * 8,
             Self::Rooms(rooms) => rooms.iter().map(|name| name.len() + 16).sum(),
+            Self::Recording(now) => now.by.len(),
+            Self::Recordings(what) => what.bytes(),
             Self::InRoom(what) => what.bytes(),
             Self::Shown(shown) | Self::Board(shown) => shown.bytes(),
             Self::Question { text, .. } => text.len(),
@@ -2408,6 +2485,8 @@ impl ToClient<'_> {
             Self::Report(text) => message.set_report(text),
             Self::Announcement(text) => message.set_announcement(text),
             Self::Waiting(text) => message.set_waiting(text),
+            Self::Recording(ref now) => now.write(message.init_recording()),
+            Self::Recordings(ref what) => what.write(message.init_recordings()),
             Self::Rooms(ref rooms) => {
                 let mut names = message.init_rooms(rooms.len() as u32);
                 for (index, name) in (0..).zip(rooms) {
@@ -2455,6 +2534,7 @@ impl ToClient<'_> {
             Self::KeyCall(ref call) => call.write(message.init_key_call()),
             Self::MayConnect(may) => message.set_may_connect(may),
             Self::Serial(ref serial) => serial.write(message.init_serial()),
+            Self::Channel(ref channel) => channel.write(message.init_channel()),
             Self::Usb(ref usb) => usb.write(message.init_usb()),
             Self::Shake(ref shake) => {
                 let mut to = message.init_shake();
@@ -2614,6 +2694,19 @@ mod tests {
         receive(&mut &bytes[..]).await
     }
 
+    fn recorded() -> Recorded<'static> {
+        Recorded {
+            id: "1766600000-0badcafe".into(),
+            title: "work (:32)".into(),
+            by: "Zoe".into(),
+            started: 1_766_600_000,
+            milliseconds: 90_000,
+            bytes: 1 << 33,
+            is_on: true,
+            is_memory: false,
+        }
+    }
+
     fn file() -> FileInfo<'static> {
         FileInfo {
             number: 4,
@@ -2651,7 +2744,10 @@ mod tests {
             ToServer::Arrange(monitors()),
             ToServer::CloseApp,
             ToServer::MakeCode("fae://server:8032"),
-            ToServer::Received { picture: u64::MAX },
+            ToServer::Arrived {
+                picture: u64::MAX,
+                waited: Duration::from_micros(1500),
+            },
             ToServer::StartOver,
             ToServer::PasswordProof(&[5; 64]),
             ToServer::Layout("de(nodeadkeys)+ctrl(nocaps)"),
@@ -2845,6 +2941,35 @@ mod tests {
             ToServer::Ask("{}"),
             ToServer::Announce("The server restarts at 18:00."),
             ToServer::JoinRooms(b"token"),
+            ToServer::Record(true),
+            ToServer::Remember(60),
+            ToServer::Recordings(RecordingsWanted::List),
+            ToServer::Recordings(RecordingsWanted::Open("1-a")),
+            ToServer::Recordings(RecordingsWanted::Piece {
+                recording: "1-a",
+                number: 7,
+            }),
+            ToServer::Recordings(RecordingsWanted::Delete("1-a")),
+            ToServer::Recordings(RecordingsWanted::StopAsking),
+            ToServer::Recordings(RecordingsWanted::Ask(Question {
+                number: 3,
+                agent: "Ada",
+                recording: "1-a",
+                since: 1000,
+                until: 90_000,
+                clock: "Thursday, 14:05",
+                text: "What happened here?",
+            })),
+            ToServer::Recordings(RecordingsWanted::Search {
+                recording: "1-a",
+                words: "late invoice",
+                app: "Firefox",
+                kind: "Web",
+            }),
+            ToServer::Recordings(RecordingsWanted::Apps {
+                recording: "1-a",
+                since: 7,
+            }),
             ToServer::InRoom(InRoom {
                 room: "Animation",
                 message: &[1; 1000],
@@ -2940,6 +3065,71 @@ mod tests {
             ToClient::Announcement("The server restarts at 18:00."),
             ToClient::Waiting("Another server is starting."),
             ToClient::Rooms(vec!["Animation"; 30]),
+            ToClient::Recording(Recording {
+                by: "Zoe".into(),
+                started: 1_766_600_000,
+                remembers: 60,
+                may_record: true,
+                may_watch: true,
+                most_remembered: 480,
+            }),
+            ToClient::Recordings(RecordingsTold::List(vec![recorded(); 100])),
+            ToClient::Recordings(RecordingsTold::Opened {
+                recording: recorded(),
+                pieces: vec![(3, 30_000); 5000],
+            }),
+            ToClient::Recordings(RecordingsTold::Piece {
+                recording: "1-a",
+                number: 7,
+                is_last: true,
+                data: &[4; 5000],
+            }),
+            ToClient::Recordings(RecordingsTold::Found {
+                words: "late invoice",
+                moments: vec![
+                    Moment {
+                        recording: "1-a".into(),
+                        at: 31_000,
+                        app: "Firefox".into(),
+                        title: "Mail".into(),
+                        text: "The invoice is late".into(),
+                        place: [10, 20, 300, 18],
+                    };
+                    200
+                ],
+            }),
+            ToClient::Recordings(RecordingsTold::Apps {
+                recording: "1-a",
+                since: 7,
+                stretches: vec![
+                    Stretch {
+                        at: 30_000,
+                        app: "Firefox".into(),
+                        title: "Mail".into(),
+                        kind: "Web".into(),
+                    };
+                    1000
+                ],
+                icons: vec![("Firefox".into(), vec![3; 900].into()); 9],
+                busy: vec![
+                    Busy {
+                        since: 1000,
+                        until: 6000,
+                        percent: 80,
+                    };
+                    900
+                ],
+            }),
+            ToClient::Recordings(RecordingsTold::Answer {
+                number: 3,
+                text: "Zoe wrote an invoice at [0:00:31].",
+                is_done: true,
+                problem: "",
+            }),
+            ToClient::Recordings(RecordingsTold::Problem {
+                recording: "1-a",
+                reason: "This recording is gone",
+            }),
             ToClient::InRoom(InRoom {
                 room: "Animation",
                 message: &[1; 1000],
@@ -2985,6 +3175,14 @@ mod tests {
             ToClient::WantCards(true),
             ToClient::WantKeys(true),
             ToClient::MayConnect(true),
+            ToClient::Channel(Channel {
+                number: 3,
+                what: ChannelEvent::Open("notes"),
+            }),
+            ToClient::Channel(Channel {
+                number: 3,
+                what: ChannelEvent::Taken(9),
+            }),
             ToClient::Sound {
                 number: 1 << 40,
                 packet: b"abc",

@@ -2,6 +2,8 @@
 
 use super::Size;
 use super::encoders::{Encoder, Pixels, Video};
+use super::mark::{Mark, Watermark};
+use super::noting::{APART, Still};
 use super::rate::Budget;
 use super::system::{Gpu, Source};
 use super::timing::Timing;
@@ -23,6 +25,8 @@ const SHARP: u8 = 12;
 struct Frame {
     size: Size,
     pixels: Pixels,
+    /// Whose name is over the picture.
+    mark: Option<Watermark>,
     /// The encoder for this and the next frames, if the last one doesn't fit anymore.
     encoder: Option<Encoder>,
 }
@@ -37,11 +41,12 @@ impl Frame {
         let (pixels, encoder) = match group {
             Group::Main => gpu.encoder(frames_per_second)?,
             // A GPU can encode only a few videos at once, so those are left to the others.
-            Group::Slow => gpu.encoder_on_cpu(frames_per_second)?,
+            Group::Slow | Group::Own(_) => gpu.encoder_on_cpu(frames_per_second)?,
         };
         Ok(Self {
             size,
             pixels,
+            mark: None,
             encoder: Some(encoder),
         })
     }
@@ -65,6 +70,7 @@ pub struct Encoding {
     buffer: Option<Frame>,
     frames_per_second: u16,
     group: Group,
+    mark: Option<Arc<Mark>>,
     problem: Problem,
     /// Both are None only while it ends.
     frames: Option<SyncSender<Frame>>,
@@ -99,12 +105,15 @@ impl Encoding {
         let work = Work {
             problem: problem.clone(),
             size,
+            mark: None,
             encoder: None,
             is_new: true,
             // Nothing to sharpen until there is a picture.
             sharp_rows: 0,
             rows: 0,
             is_finished: true,
+            is_read: true,
+            offered: Instant::now(),
             bytes_per_row: 0,
             budget: Budget::new(Instant::now()),
             viewers,
@@ -123,6 +132,7 @@ impl Encoding {
             buffer: None,
             frames_per_second,
             group,
+            mark: None,
             problem,
             frames: Some(frames),
             thread: Some(thread),
@@ -134,13 +144,14 @@ impl Encoding {
         self.problem.get().is_some()
     }
 
-    /// Encodes this picture. Returns whether it was taken. It is not while
+    /// Encodes this picture, with this watermark. Returns whether it was taken. It is not while
     /// the encoder is still busy with the last one.
     pub fn offer(
         &mut self,
         size: Size,
         gpu: &mut Gpu,
         picture: &Source,
+        mark: Option<Watermark>,
         drawing: &mut Timing,
     ) -> Result<bool, Box<dyn Error>> {
         if self.buffer.is_none() {
@@ -160,7 +171,12 @@ impl Encoding {
                 *buffer = Frame::new(size, self.frames_per_second, gpu, self.group)?;
                 *self.problem.get() = None;
             }
-            let drawn = drawing.measure(|| gpu.picture(picture, &mut buffer.pixels));
+            self.mark = mark
+                .as_ref()
+                .map(|kind| Mark::renew(self.mark.take(), kind, size));
+            buffer.mark = mark;
+            let mark = self.mark.as_ref();
+            let drawn = drawing.measure(|| gpu.picture(picture, mark, &mut buffer.pixels));
             if let Err(reason) = &drawn {
                 *self.problem.get() = Some(reason.to_string());
             }
@@ -190,6 +206,8 @@ impl Drop for Work {
 struct Work {
     problem: Problem,
     size: Size,
+    /// What is over the last picture.
+    mark: Option<Watermark>,
     /// None until the first frame.
     encoder: Option<Encoder>,
     /// Nobody has a picture from this encoder yet, so its first one is whole.
@@ -200,6 +218,10 @@ struct Work {
     rows: u32,
     /// Nothing about the picture can be improved until the next one.
     is_finished: bool,
+    /// Whoever reads the text for recordings has the last picture.
+    is_read: bool,
+    /// When they were asked for the last time whether they want one.
+    offered: Instant,
     /// How much that took for each row of the last strip.
     bytes_per_row: usize,
     budget: Budget,
@@ -215,13 +237,16 @@ impl Work {
     fn run(mut self, frames: &Receiver<Frame>, give_back: &SyncSender<Frame>) {
         let mut wait = STILL;
         loop {
-            let frame = if self.is_finished {
+            self.offer_to_read();
+            let is_done = self.is_finished && (self.is_read || self.viewers.stills().is_none());
+            let frame = if is_done {
                 frames.recv().map_err(|_| RecvTimeoutError::Disconnected)
             } else {
                 frames.recv_timeout(wait)
             };
             match frame {
                 Ok(mut frame) => {
+                    self.mark = frame.mark.take();
                     if let Some(encoder) = frame.encoder.take() {
                         self.encoder = Some(encoder);
                         self.size = frame.size;
@@ -236,7 +261,10 @@ impl Work {
                             .loading
                             .measure(|| encoder.load(&frame.pixels, Instant::now()));
                         match loaded {
-                            Ok(()) => self.show(),
+                            Ok(()) => {
+                                self.is_read = false;
+                                self.show();
+                            }
                             Err(reason) => self.give_up(&reason),
                         }
                     }
@@ -245,6 +273,9 @@ impl Work {
                         return;
                     }
                     self.viewers.wake();
+                }
+                Err(RecvTimeoutError::Timeout) if self.is_finished => {
+                    wait = APART;
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     let encoder = self.encoder.as_mut();
@@ -260,13 +291,35 @@ impl Work {
         }
     }
 
+    /// Now and then, whoever reads the text gets the picture.
+    fn offer_to_read(&mut self) {
+        let is_soon = self.offered.elapsed() < APART;
+        if self.is_read || is_soon || self.group != Group::Main || self.mark.is_some() {
+            return;
+        }
+        let Some((reader, encoder)) = self.viewers.stills().zip(self.encoder.as_mut()) else {
+            return;
+        };
+        self.offered = Instant::now();
+        // An error comes again as soon as the picture is needed for the video.
+        if let Ok(pixels) = encoder.pixels() {
+            let still = Still {
+                at: self.offered,
+                size: self.size,
+                pixels: pixels.to_vec(),
+            };
+            // If they are still busy, they get the next one.
+            self.is_read = reader.try_send(still).is_ok();
+        }
+    }
+
     /// Sends a new picture, unless nobody can take it.
     fn show(&mut self) {
         // Even if nobody gets it now, someone may soon.
         self.is_finished = false;
         self.sharp_rows = 0;
         self.bytes_per_row = usize::from(self.size.width) / 2;
-        let Some(next) = self.viewers.choose(self.group) else {
+        let Some(next) = self.viewers.choose(self.group, self.mark.as_ref()) else {
             return;
         };
         let now = Instant::now();
@@ -281,7 +334,7 @@ impl Work {
     /// Improves the next strip of the last picture, first in the video, and then with the
     /// original pixels.
     fn sharpen(&mut self) {
-        let Some(next) = self.viewers.choose(self.group) else {
+        let Some(next) = self.viewers.choose(self.group, self.mark.as_ref()) else {
             return;
         };
         if next.whole || self.is_new {
@@ -350,7 +403,8 @@ impl Work {
             strips: video.strips,
             exact: video.exact,
         };
-        self.viewers.send_picture(self.group, &picture);
+        self.viewers
+            .send_picture(self.group, self.mark.as_ref(), &picture);
         Some(bytes)
     }
 }

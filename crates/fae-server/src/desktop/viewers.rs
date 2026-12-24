@@ -1,6 +1,7 @@
 //! Everyone who is connected to a desktop, and what each of them may be sent next.
 
 pub mod agents;
+mod channels;
 mod chat;
 mod connecting;
 mod copying;
@@ -11,14 +12,16 @@ mod people;
 mod printing;
 mod security_keys;
 pub mod showing;
+mod taping;
 
 use super::Size;
 use super::agents::Setup;
 use super::audit::{self, Audit};
 use super::client::Client;
 use super::keys::Grant;
+use super::mark::Watermark;
 use super::policies::{self, Policies};
-use super::rate::Rate;
+use super::rate::{Pace, Rate};
 use super::system::Wake;
 use super::timing::Timing;
 use agents::Agent;
@@ -42,8 +45,10 @@ use serde_json::json;
 use showing::Drawings;
 use std::cell::LazyCell;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+use taping::Tapes;
 use tokio::sync::{Notify, mpsc};
 
 /// How many messages may wait for a connection. One that falls further behind is stuck.
@@ -57,6 +62,8 @@ pub enum Group {
     /// Those whose connection is much worse than the best one. Pictures for that would hold
     /// theirs up for seconds.
     Slow,
+    /// Only this viewer, whose watermark differs from that of the others.
+    Own(u64),
 }
 
 /// A viewer that can't keep up belongs to the slow ones if its connection carries at most
@@ -73,6 +80,39 @@ pub struct Viewers {
     wake: Wake,
     /// Someone shows the others something new.
     shows: Arc<Notify>,
+    hands: Arc<Hands>,
+}
+
+/// Counts the seconds in which people did something, and nothing else about it.
+pub struct Hands {
+    start: Instant,
+    /// The last such second.
+    last: AtomicU64,
+    count: AtomicU32,
+}
+
+impl Default for Hands {
+    fn default() -> Self {
+        Self {
+            start: Instant::now(),
+            last: AtomicU64::new(u64::MAX),
+            count: AtomicU32::new(0),
+        }
+    }
+}
+
+impl Hands {
+    pub fn did_something(&self) {
+        let now = self.start.elapsed().as_secs();
+        if self.last.swap(now, Ordering::Relaxed) != now {
+            self.count.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// How many seconds there were since the last time.
+    pub fn take(&self) -> u32 {
+        self.count.swap(0, Ordering::Relaxed)
+    }
 }
 
 /// 10 ms of what someone's microphone has heard.
@@ -86,14 +126,20 @@ struct List {
     agents: Vec<Agent>,
     /// Those that the owner doesn't want in this desktop, with how they start.
     removed_agents: Vec<(String, Setup)>,
+    /// Those that want to see the desktop now.
+    looks: Vec<agents::Look>,
     /// The desktop's size.
     size: Size,
     next: u64,
+    /// The number of the next channel.
+    next_channel: u32,
     /// The last picture's number. The groups share these, because people can change theirs.
     number: u64,
     viewers: Vec<Viewer>,
     /// Whether a GPU encodes the video.
     is_on_gpu: bool,
+    /// The watermark of the main and the slow group.
+    mark: Option<Watermark>,
     /// The current cursor, for people who join later.
     cursor: Option<Arc<[u8]>>,
     /// The number of whoever typed or clicked last. Zero for nobody.
@@ -124,6 +170,7 @@ struct List {
     monitors: Vec<Monitor>,
     /// If it shows only one.
     app: Option<App<'static>>,
+    tapes: Tapes,
 }
 
 /// Someone gets a whole picture at most this often because they ask. Whole ones are large, and the
@@ -138,6 +185,7 @@ struct Viewer {
     /// Pictures on their way, oldest first.
     on_the_way: VecDeque<Sent>,
     rate: Rate,
+    pace: Pace,
     arriving: Timing,
     /// What has arrived since the managed service was told last.
     lately: Lately,
@@ -187,7 +235,8 @@ pub struct Next {
 impl Viewer {
     fn is_ready(&self, now: Instant) -> bool {
         let oldest = self.on_the_way.front();
-        oldest.is_none_or(|sent| !self.rate.is_late(now.duration_since(sent.at)))
+        self.pace.is_ready(now)
+            && oldest.is_none_or(|sent| !self.rate.is_late(now.duration_since(sent.at)))
     }
 
     fn kilobits_per_second(&self) -> u32 {
@@ -231,11 +280,45 @@ impl List {
             .reduce(f64::max)
     }
 
+    /// Decides which watermark most get. Someone who is alone needs no video beside the main one
+    /// then. Recordings are made from that and have none.
+    fn share_mark(&mut self) {
+        let has = |mark| self.viewers.iter().any(|viewer| viewer.member.mark == mark);
+        if self.tapes.are_on() || has(None) {
+            self.mark = None;
+        } else if !has(self.mark.clone()) {
+            self.mark = self
+                .viewers
+                .first()
+                .and_then(|viewer| viewer.member.mark.clone());
+        }
+    }
+
+    /// Of the pictures for this group.
+    fn mark_of(&self, group: Group) -> Option<Watermark> {
+        match group {
+            Group::Main | Group::Slow => self.mark.clone(),
+            Group::Own(id) => self.find(id).and_then(|viewer| viewer.member.mark.clone()),
+        }
+    }
+
     /// Brings slow viewers back whose connection is as good as the others now, and takes
     /// those away who don't allow as much as the others get.
     fn sort(&mut self) {
-        let best = self.best().unwrap_or(0.0);
+        self.share_mark();
         for viewer in &mut self.viewers {
+            let own = Group::Own(viewer.id);
+            if viewer.member.mark == self.mark {
+                if viewer.group == own {
+                    viewer.join(Group::Main);
+                }
+            } else if viewer.group != own {
+                viewer.join(own);
+            }
+        }
+        let best = self.best().unwrap_or(0.0);
+        let own = |viewer: &&mut Viewer| matches!(viewer.group, Group::Own(_));
+        for viewer in self.viewers.iter_mut().filter(|viewer| !own(viewer)) {
             let is_limited = viewer.limit > 0 && f64::from(viewer.limit) < best;
             if is_limited {
                 if viewer.group == Group::Main {
@@ -275,17 +358,25 @@ impl Drop for Joined {
 }
 
 impl Viewers {
+    /// Counts when people do something.
+    pub fn hands(&self) -> &Hands {
+        &self.hands
+    }
+
     /// `wake` is used when someone may be able to take a picture again.
     pub fn new(size: Size, wake: Wake, policies: Policies, audit: Audit) -> Self {
         let list = Arc::new(Mutex::new(List {
             agents: Vec::new(),
             removed_agents: Vec::new(),
+            looks: Vec::new(),
             size,
             // Zero is nobody.
             next: 1,
+            next_channel: 0,
             number: 0,
             viewers: Vec::new(),
             is_on_gpu: false,
+            mark: None,
             cursor: None,
             typist: 0,
             drawings: Drawings::default(),
@@ -305,6 +396,7 @@ impl Viewers {
             portrait: Vec::new(),
             monitors: Vec::new(),
             app: None,
+            tapes: Tapes::default(),
         }));
         Self {
             list,
@@ -312,6 +404,7 @@ impl Viewers {
             audit: audit.into(),
             wake,
             shows: Arc::default(),
+            hands: Arc::default(),
         }
     }
 
@@ -412,6 +505,7 @@ impl Viewers {
         list.next += 1;
         let mut member = Member::new(who, client, token);
         member.may_capture = self.may_capture(&member);
+        member.mark = self.mark(&member);
         // Before anything that can be captured.
         let block = ToClient::BlockCapture(!member.may_capture);
         let _ = messages.try_send(block.to_bytes().into());
@@ -433,6 +527,7 @@ impl Viewers {
             messages,
             on_the_way: VecDeque::new(),
             rate: Rate::new(Instant::now()),
+            pace: Pace::new(Instant::now()),
             arriving: Timing::default(),
             lately: Lately::default(),
             is_next: false,
@@ -455,6 +550,9 @@ impl Viewers {
         }
         let list = self.list();
         if let Some(viewer) = list.find(id) {
+            if list.tapes.are_on() {
+                viewer.tell(&ToClient::Recording(list.tapes.told(viewer)));
+            }
             chat::catch_up(&list.written, viewer);
         }
         drop(list);
@@ -463,12 +561,18 @@ impl Viewers {
         (Joined { id, viewers }, to_send)
     }
 
-    /// Whether some need a video of their own, because their connection is much worse than
-    /// that of others.
-    pub fn have_slow(&self) -> bool {
+    /// Who needs a video of their own now, and the watermark in it. The main group is always there.
+    pub fn groups(&self) -> Vec<(Group, Option<Watermark>)> {
         let mut list = self.list();
         list.sort();
-        list.viewers.iter().any(|v| v.group == Group::Slow)
+        let mut groups = vec![Group::Main];
+        for viewer in &list.viewers {
+            if !groups.contains(&viewer.group) {
+                groups.push(viewer.group);
+            }
+        }
+        let groups = groups.into_iter();
+        groups.map(|group| (group, list.mark_of(group))).collect()
     }
 
     /// Whether someone in the group can take a picture now, and whether one of them needs a
@@ -478,27 +582,34 @@ impl Viewers {
         let list = self.list();
         let ready = |v: &&Viewer| v.group == group && v.is_ready(now);
         let mut ready = list.viewers.iter().filter(ready).peekable();
-        ready.peek()?;
-        Some(ready.any(|viewer| viewer.needs_whole))
+        let has_tapes = group == Group::Main && list.rate_for_tapes().is_some();
+        if ready.peek().is_none() && !has_tapes {
+            return None;
+        }
+        let tapes_need = group == Group::Main && list.tapes.need_whole();
+        Some(tapes_need || ready.any(|viewer| viewer.needs_whole))
     }
 
-    /// Decides who in the group gets the next picture. None if nobody can take one now.
-    pub fn choose(&self, group: Group) -> Option<Next> {
+    /// Decides who in the group gets the next picture, which has this watermark. None if nobody can
+    /// take one now. Someone whose watermark has just changed waits for a picture that has it.
+    pub fn choose(&self, group: Group, mark: Option<&Watermark>) -> Option<Next> {
         let now = Instant::now();
         let mut list = self.list();
         for viewer in list.viewers.iter_mut().filter(|v| v.group == group) {
-            viewer.is_next = viewer.is_ready(now);
+            viewer.is_next = viewer.is_ready(now) && viewer.member.mark.as_ref() == mark;
         }
         let next = |viewer: &&Viewer| viewer.group == group && viewer.is_next;
         let next = || list.viewers.iter().filter(next);
-        let rate = next().map(Viewer::kilobits_per_second).max()?;
+        let is_taped = group == Group::Main && mark.is_none();
+        let alone = list.rate_for_tapes().filter(|_| is_taped);
+        let rate = next().map(Viewer::kilobits_per_second).max().or(alone)?;
         // In the main group nobody has a limit below that.
         let limits = next().map(|viewer| viewer.limit).filter(|&limit| limit > 0);
         let rate = limits.fold(rate, u32::min);
         let next = Next {
-            whole: next().any(|viewer| viewer.needs_whole),
+            whole: is_taped && list.tapes.like_whole() || next().any(|viewer| viewer.needs_whole),
             kilobits_per_second: rate,
-            only_data: next().all(|viewer| viewer.wants_less),
+            only_data: !(is_taped && list.tapes.are_on()) && next().all(|viewer| viewer.wants_less),
         };
         Some(next)
     }
@@ -510,9 +621,9 @@ impl Viewers {
         list.number
     }
 
-    /// Sends a picture to those in the group that `choose` chose. The rest of it needs a
-    /// whole one next.
-    pub fn send_picture(&self, group: Group, picture: &Picture) {
+    /// Sends a picture with this watermark to those in the group that `choose` chose. The rest of
+    /// it needs a whole one next.
+    pub fn send_picture(&self, group: Group, mark: Option<&Watermark>, picture: &Picture) {
         let Picture {
             number,
             whole,
@@ -538,6 +649,9 @@ impl Viewers {
         });
         let now = Instant::now();
         let mut list = self.list();
+        if group == Group::Main && mark.is_none() && list.tapes.are_on() {
+            list.tape_picture(whole, &complete);
+        }
         let too_slow = list.best().map_or(0.0, |best| best * SLOW);
         list.keep(|viewer| {
             if viewer.group != group {
@@ -548,7 +662,9 @@ impl Viewers {
                 viewer.join(Group::Slow);
                 return true;
             }
-            if !viewer.is_next || (viewer.needs_whole && !whole) {
+            // The policies may have changed since it was chosen.
+            let is_next = viewer.is_next && viewer.member.mark.as_ref() == mark;
+            if !is_next || (viewer.needs_whole && !whole) {
                 viewer.needs_whole = true;
                 return true;
             }
@@ -561,6 +677,7 @@ impl Viewers {
             } else {
                 &complete
             };
+            viewer.pace.sent(now);
             viewer.on_the_way.push_back(Sent {
                 number,
                 bytes: message.len(),
@@ -573,19 +690,23 @@ impl Viewers {
     pub fn send_cursor(&self, message: Arc<[u8]>) {
         let mut list = self.list();
         list.keep(|viewer| viewer.messages.try_send(Arc::clone(&message)).is_ok());
+        list.tape(&message);
         list.cursor = Some(message);
     }
 
-    /// Notes that a viewer has this picture and all before it.
-    pub fn received(&self, id: u64, number: u64) {
+    /// Notes that a viewer has this picture and all before it. It had `waited` there until it was
+    /// decoded.
+    pub fn arrived(&self, id: u64, number: u64, waited: Duration) {
         let mut list = self.list();
         let Some(viewer) = list.find_mut(id) else {
             return;
         };
         let now = Instant::now();
+        viewer.pace.arrived(waited, now);
         while let Some(sent) = viewer.on_the_way.pop_front_if(|sent| sent.number <= number) {
             let took = now.duration_since(sent.at);
-            viewer.rate.arrived(sent.bytes, took, now);
+            let waited = waited.min(took);
+            viewer.rate.arrived(sent.bytes, took - waited, now);
             viewer.arriving.add(took);
             viewer.lately.pictures += 1;
             viewer.lately.bytes += sent.bytes;
@@ -709,6 +830,7 @@ impl Viewers {
 
     /// Tells everyone that the desktop has ended, and removes them.
     pub fn end(&self, message: Arc<[u8]>) {
+        self.end_tapes();
         for viewer in self.list().viewers.drain(..) {
             let _ = viewer.messages.try_send(Arc::clone(&message));
         }
@@ -728,8 +850,8 @@ pub(super) mod tests {
     }
 
     fn send(viewers: &Viewers, number: u64, whole: bool) {
-        viewers.choose(Group::Main).unwrap();
-        viewers.send_picture(Group::Main, &picture(number, whole, &[1, 2, 3]));
+        viewers.choose(Group::Main, None).unwrap();
+        viewers.send_picture(Group::Main, None, &picture(number, whole, &[1, 2, 3]));
     }
 
     fn picture(number: u64, whole: bool, data: &[u8]) -> Picture<'_> {
@@ -766,6 +888,11 @@ pub(super) mod tests {
         Viewers::new(size, wake, policies, audit)
     }
 
+    fn have_slow(viewers: &Viewers) -> bool {
+        let mut groups = viewers.groups().into_iter();
+        groups.any(|(group, _)| group == Group::Slow)
+    }
+
     fn message() -> Arc<[u8]> {
         Arc::from([1, 2, 3])
     }
@@ -789,13 +916,13 @@ pub(super) mod tests {
         let (slow, _slow_messages) = join(&viewers);
         let (fast, _fast_messages) = join(&viewers);
         send(&viewers, 1, true);
-        viewers.received(fast.id, 1);
+        viewers.arrived(fast.id, 1, Duration::ZERO);
         std::thread::sleep(Duration::from_millis(70));
 
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
         send(&viewers, 2, false);
-        viewers.received(fast.id, 2);
-        viewers.received(slow.id, 1);
+        viewers.arrived(fast.id, 2, Duration::ZERO);
+        viewers.arrived(slow.id, 1, Duration::ZERO);
         assert_eq!(viewers.whole_needed(Group::Main), Some(true));
     }
 
@@ -813,34 +940,71 @@ pub(super) mod tests {
         };
         set_rate(fast.id, 50_000);
         send(&viewers, 1, true);
-        viewers.received(fast.id, 1);
-        assert!(!viewers.have_slow());
+        viewers.arrived(fast.id, 1, Duration::ZERO);
+        assert!(!have_slow(&viewers));
         assert!(to_slow.try_recv().is_ok() && to_fast.try_recv().is_ok());
         std::thread::sleep(Duration::from_millis(70));
         send(&viewers, 2, false);
-        assert!(viewers.have_slow());
+        assert!(have_slow(&viewers));
 
         // The first group goes on as if nothing had happened.
-        viewers.received(slow.id, 1);
-        viewers.received(fast.id, 2);
+        viewers.arrived(slow.id, 1, Duration::ZERO);
+        viewers.arrived(fast.id, 2, Duration::ZERO);
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
         assert_eq!(viewers.whole_needed(Group::Slow), Some(true));
-        let next = viewers.choose(Group::Slow).unwrap();
+        let next = viewers.choose(Group::Slow, None).unwrap();
         assert!(next.whole && next.kilobits_per_second < 10_000);
         assert!(to_fast.try_recv().is_ok());
-        viewers.send_picture(Group::Slow, &picture(3, true, &[1]));
+        viewers.send_picture(Group::Slow, None, &picture(3, true, &[1]));
         assert!(to_slow.try_recv().is_ok() && to_fast.try_recv().is_err());
 
         set_rate(slow.id, 40_000);
-        assert!(!viewers.have_slow());
+        assert!(!have_slow(&viewers));
         assert_eq!(viewers.whole_needed(Group::Main), Some(true));
 
         // The same happens if nobody else is left.
         set_rate(slow.id, 5_000);
         viewers.list().viewers[0].join(Group::Slow);
-        assert!(viewers.have_slow());
+        assert!(have_slow(&viewers));
         drop(fast);
-        assert!(!viewers.have_slow());
+        assert!(!have_slow(&viewers));
+    }
+
+    #[test]
+    fn nobody_gets_a_picture_without_their_watermark() {
+        let text = r#"permit (principal, action, resource);
+            forbid (principal, action == Fae::Action::"skipWatermark", resource)
+            when { context.role != "owner" };"#;
+        let viewers = nobody_with(policies("watermark", text));
+        let guest = |name| {
+            let grant = Grant::guest(name, fae_protocol::Access::Watching).unwrap();
+            viewers.join(grant, Client::default(), None)
+        };
+        let mark = |name: &str| Some(Watermark::Shown(name.into()));
+        let (ana, _to_ana) = guest("Ana");
+        assert_eq!(viewers.groups(), [(Group::Main, mark("Ana"))]);
+        assert!(!viewers.list().viewers[0].member.may_watch_recordings);
+        let (ben, _to_ben) = guest("Ben");
+        let bens = (Group::Own(ben.id), mark("Ben"));
+        assert_eq!(viewers.groups(), [(Group::Main, mark("Ana")), bens.clone()]);
+
+        // The owner has none, and what was drawn before that is for nobody anymore.
+        let (_owner, mut to_owner) = join(&viewers);
+        let anas = (Group::Own(ana.id), mark("Ana"));
+        assert_eq!(viewers.groups(), [(Group::Main, None), anas, bens]);
+        assert_eq!(viewers.choose(Group::Main, mark("Ana").as_ref()), None);
+        viewers.choose(Group::Main, None).unwrap();
+        viewers.send_picture(Group::Main, mark("Ana").as_ref(), &picture(1, true, &[1]));
+        assert!(to_owner.try_recv().is_err());
+        send(&viewers, 2, true);
+        assert!(to_owner.try_recv().is_ok());
+        assert_eq!(viewers.choose(Group::Own(ben.id), None), None);
+        assert!(
+            viewers
+                .choose(Group::Own(ben.id), mark("Ben").as_ref())
+                .unwrap()
+                .whole
+        );
     }
 
     #[test]
@@ -848,14 +1012,14 @@ pub(super) mod tests {
         let viewers = nobody();
         let (limited, _messages) = join(&viewers);
         viewers.limit(limited.id, 2_000);
-        let rate = |group| viewers.choose(group).unwrap().kilobits_per_second;
-        assert!(!viewers.have_slow());
+        let rate = |group| viewers.choose(group, None).unwrap().kilobits_per_second;
+        assert!(!have_slow(&viewers));
         assert_eq!(rate(Group::Main), 2_000);
         let (other, _other_messages) = join(&viewers);
-        assert!(viewers.have_slow());
+        assert!(have_slow(&viewers));
         assert_eq!((rate(Group::Slow), rate(Group::Main)), (2_000, 5_000));
         drop(other);
-        assert!(!viewers.have_slow());
+        assert!(!have_slow(&viewers));
         assert_eq!(rate(Group::Main), 2_000);
     }
 
@@ -884,18 +1048,18 @@ pub(super) mod tests {
         let viewers = nobody();
         let (less, mut to_less) = join(&viewers);
         viewers.want_less_data(less.id, true);
-        assert!(viewers.choose(Group::Main).unwrap().only_data);
+        assert!(viewers.choose(Group::Main, None).unwrap().only_data);
         let (_all, mut to_all) = join(&viewers);
         // The new list of people.
         let _ = to_less.try_recv();
-        assert!(!viewers.choose(Group::Main).unwrap().only_data);
+        assert!(!viewers.choose(Group::Main, None).unwrap().only_data);
         send(&viewers, 1, true);
         assert!(to_less.try_recv().unwrap().len() < 500);
         assert!(to_all.try_recv().unwrap().len() > 1000);
 
         // There is nothing in this for the first one, who doesn't miss it either.
-        viewers.choose(Group::Main).unwrap();
-        viewers.send_picture(Group::Main, &picture(2, false, &[]));
+        viewers.choose(Group::Main, None).unwrap();
+        viewers.send_picture(Group::Main, None, &picture(2, false, &[]));
         assert!(to_less.try_recv().is_err() && to_all.try_recv().is_ok());
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
 
@@ -903,7 +1067,7 @@ pub(super) mod tests {
         viewers.want_less_data(less.id, false);
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
         tokio::time::sleep(WHOLE_PAUSE).await;
-        viewers.received(less.id, 2);
+        viewers.arrived(less.id, 2, Duration::ZERO);
         assert_eq!(viewers.whole_needed(Group::Main), Some(true));
     }
 

@@ -14,6 +14,9 @@ const QUEUE: Duration = Duration::from_millis(20);
 const STEP: Duration = Duration::from_millis(500);
 const ENOUGH: u32 = 5;
 
+/// After lowering the rate this often without less waiting, it is others who fill the connection.
+const IN_VAIN: u32 = 2;
+
 /// Low, because the first picture is a large one. Better connections show it in seconds.
 const START: u32 = 5_000;
 const LOWEST: u32 = 1_000;
@@ -34,6 +37,11 @@ pub struct Rate {
     fastest_now: Duration,
     /// The rate to which the last queue led. None if there was none yet.
     limit: Option<f64>,
+    /// How much later than usual pictures were in the last step.
+    late: Duration,
+    /// How often lowering the rate hasn't changed that, and the rate before.
+    in_vain: u32,
+    before: f64,
 }
 
 impl Rate {
@@ -46,6 +54,9 @@ impl Rate {
             pictures: 0,
             fastest_now: Duration::MAX,
             limit: None,
+            late: Duration::ZERO,
+            in_vain: 0,
+            before: 0.0,
         }
     }
 
@@ -65,7 +76,7 @@ impl Rate {
         self.limit.is_some() && self.kilobits_per_second < PLENTY
     }
 
-    /// Notes that a picture was confirmed.
+    /// Notes that a picture was confirmed. `took` is only the time for the connection.
     pub fn arrived(&mut self, bytes: usize, took: Duration, now: Instant) {
         self.fastest = if self.fastest.is_zero() {
             took
@@ -80,7 +91,20 @@ impl Rate {
             return;
         }
         let rate = f64::from(self.kilobits_per_second);
-        let rate = if self.fastest_now > self.fastest + QUEUE {
+        let late = self.fastest_now.saturating_sub(self.fastest);
+        if late > QUEUE && self.late > QUEUE && late > self.late * 3 / 4 {
+            self.in_vain += 1;
+        } else {
+            (self.in_vain, self.before) = (0, rate);
+        }
+        self.late = late;
+        let rate = if self.in_vain >= IN_VAIN {
+            // Whoever makes room for a download gets nothing, because it takes all of that.
+            (self.fastest, self.late) = (self.fastest_now, Duration::ZERO);
+            self.in_vain = 0;
+            self.limit = Some(self.before);
+            self.before
+        } else if late > QUEUE {
             let carried = self.bytes as f64 * 8.0 / 1000.0 / time.as_secs_f64();
             // If little was sent, that says little about the connection.
             let lower = (carried * 0.85).clamp(rate / 2.0, rate);
@@ -97,6 +121,72 @@ impl Rate {
         self.kilobits_per_second = (rate as u32).clamp(LOWEST, HIGHEST);
         (self.started, self.bytes, self.pictures) = (now, 0, 0);
         self.fastest_now = Duration::MAX;
+    }
+}
+
+/// How many pictures the other side can decode. If it gets more, they wait there, and what people see
+/// is old.
+pub struct Pace {
+    /// Between two pictures, in seconds. Zero as long as it decodes them faster than they come.
+    pause: f64,
+    /// When the next picture may be sent.
+    next: Instant,
+    /// The shortest time that a picture has waited there.
+    shortest: Duration,
+    arrived: Instant,
+}
+
+/// A picture waits this much longer than the pause between two if there was another before it.
+const BEHIND: Duration = Duration::from_millis(4);
+
+/// With more than this, everything has to wait until it has caught up.
+const FAR_BEHIND: Duration = Duration::from_millis(40);
+
+impl Pace {
+    /// How exact the times are at which pictures can be sent.
+    const TICK: Duration = Duration::from_millis(17);
+
+    pub fn new(now: Instant) -> Self {
+        Self {
+            pause: 0.0,
+            next: now,
+            shortest: Duration::MAX,
+            arrived: now,
+        }
+    }
+
+    pub fn is_ready(&self, now: Instant) -> bool {
+        now >= self.next
+    }
+
+    pub fn sent(&mut self, now: Instant) {
+        let next = self.next.max(now.checked_sub(Self::TICK).unwrap_or(now));
+        self.next = next + Duration::from_secs_f64(self.pause);
+    }
+
+    /// Notes how long a picture was there until it was decoded.
+    pub fn arrived(&mut self, waited: Duration, now: Instant) {
+        let pause = now
+            .duration_since(self.arrived)
+            .min(Duration::from_millis(200));
+        self.arrived = now;
+        self.shortest = waited.min(self.shortest);
+        if waited > pause + BEHIND {
+            let pause = pause.as_secs_f64();
+            self.pause = if self.pause == 0.0 {
+                pause
+            } else {
+                self.pause * 0.8 + pause * 0.2
+            };
+        } else {
+            // Perhaps it can do more now.
+            self.pause *= 0.99;
+        }
+        let behind = waited - self.shortest;
+        if behind > FAR_BEHIND {
+            // Those on the way say the same again.
+            self.next = self.next.max(now + behind / 4);
+        }
     }
 }
 
@@ -173,6 +263,54 @@ mod tests {
         }
         let (rate, _) = simulate(1_000_000, Duration::from_millis(1), 20);
         assert_eq!(rate, HIGHEST);
+    }
+
+    #[test]
+    fn a_download_leaves_something() {
+        let start = Instant::now();
+        let mut rate = Rate::new(start);
+        // It fills what the router keeps, whatever Fae does.
+        for picture in 1..=600 {
+            let took = if picture < 100 { 20 } else { 120 };
+            let bytes = rate.kilobits_per_second as usize * 1000 / 8 / 60;
+            let now = start + Duration::from_secs(1) * picture / 60;
+            rate.arrived(bytes, Duration::from_millis(took), now);
+        }
+        assert!(
+            rate.kilobits_per_second > START,
+            "{}",
+            rate.kilobits_per_second
+        );
+    }
+
+    #[test]
+    fn a_slow_decoder_gets_what_it_can_decode() {
+        for (decoding, expected) in [(5, 60_i32), (20, 50), (40, 25)] {
+            let start = Instant::now();
+            let decoding = Duration::from_millis(decoding);
+            let mut pace = Pace::new(start);
+            let mut free = start;
+            let mut reports = std::collections::VecDeque::new();
+            let (mut sent, mut longest) = (0, Duration::ZERO);
+            for frame in 0..60 * 20 {
+                let now = start + Duration::from_secs(1) * frame / 60;
+                while let Some((at, waited)) = reports.pop_front_if(|(at, _)| *at <= now) {
+                    pace.arrived(waited, at);
+                }
+                if pace.is_ready(now) {
+                    pace.sent(now);
+                    let arrival = now + Duration::from_millis(20);
+                    free = free.max(arrival) + decoding;
+                    reports.push_back((free + Duration::from_millis(20), free - arrival));
+                    if frame >= 60 * 10 {
+                        sent += 1;
+                        longest = longest.max(free - arrival);
+                    }
+                }
+            }
+            assert!((sent / 10 - expected).abs() <= 2, "{decoding:?}: {sent}");
+            assert!(longest < decoding + FAR_BEHIND, "{decoding:?}: {longest:?}");
+        }
     }
 
     #[test]

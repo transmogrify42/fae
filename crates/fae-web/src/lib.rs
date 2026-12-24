@@ -4,10 +4,12 @@
 
 use fae_protocol::link::{self, Fingerprint, Secret};
 use fae_protocol::web::WebSocket;
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use pulldown_cmark::{Event, Options, Parser};
 use serde::Deserialize;
 use std::borrow::Cow;
-use std::io;
+use std::io::{self, Write};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::timeout;
@@ -348,7 +350,14 @@ pub async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
                 "/ticket" => Some(ticket(request.headers)),
                 path => file(path, pages, certificate),
             });
-        send(&mut stream, found.unwrap_or(NOT_FOUND)).await?;
+        let mut found = found.unwrap_or(NOT_FOUND);
+        let packed;
+        if matches!(found.kind, "text/css" | "text/javascript") && takes_gzip(request.headers) {
+            packed = gzip(found.body)?;
+            found.body = &packed;
+            found.status = "200 OK\r\nContent-Encoding: gzip";
+        }
+        send(&mut stream, found).await?;
         received.drain(..length);
         // A new connection takes several round trips, so it is worth waiting for the next one.
         let more = timeout(PAUSE, receive_request(&mut stream, &mut received)).await;
@@ -376,6 +385,18 @@ fn find<'a>(headers: &[httparse::Header<'a>], name: &str) -> Option<&'a str> {
     let mut found = headers.iter();
     let header = found.find(|header| header.name.eq_ignore_ascii_case(name))?;
     std::str::from_utf8(header.value).ok()
+}
+
+fn takes_gzip(headers: &[httparse::Header]) -> bool {
+    let ways = find(headers, "accept-encoding").unwrap_or_default();
+    ways.split(',').any(|way| way.trim() == "gzip")
+}
+
+/// Only for files that are the same for everyone. The size of anything else could give away what is in it.
+fn gzip(body: &[u8]) -> io::Result<Vec<u8>> {
+    let mut packed = GzEncoder::new(Vec::new(), Compression::default());
+    packed.write_all(body)?;
+    packed.finish()
 }
 
 /// None if it doesn't say so, or if it is too large.
@@ -437,6 +458,8 @@ async fn receive_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flate2::read::GzDecoder;
+    use std::io::Read;
     use tokio::io::duplex;
 
     fn page() -> Pages<'static> {
@@ -474,6 +497,25 @@ mod tests {
             let answer = ask(&format!("{wrong} HTTP/1.1\r\n\r\n")).await;
             assert!(answer.starts_with("HTTP/1.1 404 "), "{wrong}");
         }
+    }
+
+    #[tokio::test]
+    async fn scripts_are_packed_for_browsers_that_can_read_that() {
+        let (mut browser, desktop) = duplex(1 << 20);
+        let ask = "GET /worker.js HTTP/1.1\r\nAccept-Encoding: deflate, gzip, br\r\n\r\n";
+        browser.write_all(ask.as_bytes()).await.unwrap();
+        browser.shutdown().await.unwrap();
+        answer(desktop, &page(), None).await.unwrap();
+        let mut bytes = Vec::new();
+        browser.read_to_end(&mut bytes).await.unwrap();
+        let end = bytes.windows(4).position(|part| part == b"\r\n\r\n");
+        let (head, body) = bytes.split_at(end.unwrap() + 4);
+        assert!(String::from_utf8_lossy(head).contains("\r\nContent-Encoding: gzip\r\n"));
+        let mut script = Vec::new();
+        let mut unpacked = GzDecoder::new(body);
+        unpacked.read_to_end(&mut script).unwrap();
+        assert!(script == include_bytes!("../built/worker.js"));
+        assert!(body.len() * 3 < script.len());
     }
 
     #[test]

@@ -6,6 +6,7 @@ use super::clipboard::Clipboard;
 use super::connections::Controllers;
 use super::gamepads::Gamepads;
 use super::gpu::{Gpu, Source};
+use super::in_front::InFront;
 use super::input::{Input, Touch};
 use super::keymap;
 use super::listening::Listening;
@@ -288,6 +289,7 @@ impl WaylandScreen {
                 screen,
             }),
             program: open.display.desktop(),
+            in_front: InFront::new(open.display.clone()),
             clipboard: Clipboard::start(open.display, viewers.clone())?,
             // Programs that run already can't be told about these.
             controllers: Controllers {

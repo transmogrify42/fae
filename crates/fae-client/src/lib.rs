@@ -1,10 +1,12 @@
 //! Desktop client for the Fae virtual desktop system.
 
 mod another_device;
+mod asking;
 mod browser;
 mod camera;
 mod capture;
 mod cards;
+mod channels;
 mod chat;
 mod chats;
 mod clipboard;
@@ -14,6 +16,7 @@ mod courier;
 mod device;
 mod exact;
 mod files;
+mod finding;
 mod fingers;
 mod gamepads;
 pub mod identity;
@@ -34,6 +37,9 @@ mod pcsc;
 mod pen;
 mod people;
 mod picture;
+mod player;
+mod prose;
+mod recordings;
 mod rooms;
 mod security_keys;
 mod serial_port;
@@ -46,25 +52,31 @@ mod sound;
 pub mod ssh;
 mod ssh_questions;
 mod start;
+mod timeline;
 pub mod tunnel;
 mod ui;
 mod usb;
 mod wake;
+mod watching;
 mod window;
 
+pub use channels::ForChannel;
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Which;
 use identity::{Identity, Proof};
 pub use ssh_questions::answer as answer_ssh;
 pub use start::{FindLocal, Local};
+use std::sync::Arc;
 
 /// What the person wants from every desktop.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 pub struct Options {
     /// Never get a color for each pixel or exact pictures.
     pub less_data: bool,
     /// The most that pictures may take, in kilobits per second.
     pub limit: Option<u32>,
+    /// What programs in the desktop can talk to.
+    pub channels: Arc<[ForChannel]>,
 }
 
 /// Opens a window where someone can choose a desktop, and then shows that one. Must be called on

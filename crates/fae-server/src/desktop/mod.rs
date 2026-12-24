@@ -6,6 +6,7 @@
 
 pub(crate) mod account;
 mod agents;
+mod asking;
 #[cfg(not(target_os = "linux"))]
 mod attached;
 pub(crate) mod audit;
@@ -19,6 +20,7 @@ mod encoders;
 mod encoding;
 mod exact;
 mod files;
+mod hidden;
 mod input;
 mod keys;
 #[cfg(target_os = "linux")]
@@ -26,11 +28,14 @@ pub(crate) mod linux;
 mod listening;
 #[cfg(target_os = "macos")]
 mod macos;
+mod mark;
 pub(crate) mod network;
+mod noting;
 mod packets;
 pub(crate) mod policies;
 mod portrait;
 mod rate;
+mod recordings;
 pub(crate) mod records;
 pub(crate) mod remote;
 mod screen;
@@ -40,18 +45,22 @@ mod streams;
 mod timing;
 #[cfg(unix)]
 mod unix;
+mod using;
 mod viewers;
+mod watching;
 mod web_transport;
 #[cfg(windows)]
 mod windows;
 
 pub use account::{Account, account};
 pub use agents::{Agents, Setup, file as agents_file};
+pub use audit::own_file as audit_file;
 pub use certificates::Files;
 pub use certificates::Files as CertificateFiles;
 pub use client::Client;
 pub use fae_protocol::names::{Name, Which};
 pub use fae_protocol::{Access, Kind, Person};
+pub use hidden::{Given, Photo, Picture as Leaked, find as find_watermark};
 pub use keys::Grant;
 pub use policies::{Action, Counts, DEFAULT, Duty, Policies, SCHEMA, Subject, Verdict, What};
 pub use serve::serve;
@@ -59,6 +68,7 @@ pub use strangers::Origin;
 pub use system::Local;
 #[cfg(target_os = "linux")]
 pub use system::{CHECK, GUARD, check_windows, guard};
+pub use using::{Reach, pass_on as pass_on_tools};
 
 use audit::Audit;
 use fae_protocol::ToServer;
@@ -310,6 +320,25 @@ pub fn introduce(desktop: &mut Local, address: IpAddr, is_managed: bool) -> std:
         desktop.write_all(&ToServer::ManagedDevice.to_bytes())?;
     }
     desktop.write_all(&ToServer::ComesFrom(&address.to_string()).to_bytes())
+}
+
+/// Connects this program's input and output with a program that someone who is connected to the desktop
+/// has chosen for this channel. Without `which`, it is the desktop that this runs in, or the only one.
+/// Returns whether that program was there until the end.
+pub fn channel(which: Option<&Which>, name: &str) -> Result<bool, String> {
+    let own = system::own_display().filter(|display| {
+        list().is_ok_and(|desktops| desktops.iter().any(|one| one.display == *display))
+    });
+    let own = own.map(Which::Display);
+    let record = Record::new(find(which.or(own.as_ref()))?.display)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|reason| format!("Can't ask the desktop: {reason}"))?;
+    let result = runtime.block_on(connections::channel(&record, name));
+    // Something may still wait for input.
+    runtime.shutdown_background();
+    result
 }
 
 /// Connects to a desktop, or the only one if `which` is not given.

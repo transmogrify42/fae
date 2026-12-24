@@ -258,7 +258,7 @@ fn read_old_text(text: &[u8]) -> String {
 
 /// Chooses one of the icons in the property, and turns it into a PNG file. Each starts with its
 /// width and height.
-fn best_icon(mut all: &[u32]) -> Option<Vec<u8>> {
+pub fn best_icon(mut all: &[u32]) -> Option<Vec<u8>> {
     let mut best: Option<(u32, u32, &[u32])> = None;
     while let [width, height, rest @ ..] = all {
         let count = width.checked_mul(*height)? as usize;

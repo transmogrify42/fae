@@ -27,3 +27,4 @@ All of the first list ran on December 23, 2026 ([results](results/streaming-t4.m
 14. The console's GPU and encoder load, for servers and for each person, while two people use the GPU.
 15. A desktop in a container with `fae start --image`: whether OpenGL and Vulkan use the GPU, without a
     privileged container, and how fast it is next to one without a container.
+16. A watermark with NVENC: whether it shows, and the frame rate and the delay with and without it.

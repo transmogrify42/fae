@@ -30,6 +30,7 @@ import { type Paper, Pen } from "./pen.ts";
 import { People } from "./people.ts";
 import { print, save } from "./save.ts";
 import { AnotherDevice } from "./another-device.ts";
+import { Recordings } from "./recordings.ts";
 import { Settings } from "./settings.ts";
 import { Microphone } from "./microphone.ts";
 import { Sound } from "./sound.ts";
@@ -86,7 +87,7 @@ announcement.querySelector("button")!.addEventListener("click", () => {
 });
 /** What the administrator wants people to read before they sign in. */
 const banner = document.querySelector("article");
-const form = new Form(document.querySelector("form")!);
+const form = new Form(document.querySelector<HTMLFormElement>("section > form")!);
 
 /** Without encryption this is `fae tunnel`. */
 const isTunnel = location.protocol === "http:";
@@ -275,6 +276,12 @@ const anotherDevice = new AnotherDevice(
 );
 anotherDevice.onClose = takeKeyboard;
 settings.onCode = () => anotherDevice.open();
+
+const recordings = new Recordings(tell);
+recordings.onClose = takeKeyboard;
+recordings.onSettings = openSettings;
+recordings.onProblem = say;
+settings.onRecordings = () => recordings.open();
 
 const sound = new Sound(tell);
 settings.onSound = (isWanted) => (sound.isWanted = isWanted);
@@ -588,6 +595,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "people":
       showPeople(data.people);
+      recordings.player.agents = data.people.filter(({ isAgent }) => isAgent).map(({ name }) => name);
       if (!people.canControl) {
         held.clear();
       }
@@ -679,6 +687,42 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "blocked":
       say(data.reason);
       break;
+    case "recording":
+      settings.recording = recordings.now = data.recording;
+      break;
+    case "recordings":
+      recordings.show(data.recordings);
+      break;
+    case "recording problem":
+      recordings.complain(data.reason);
+      break;
+    case "found moments":
+      recordings.find(data.words, data.moments);
+      break;
+    case "answered":
+      recordings.player.asking.hear(data);
+      break;
+    case "watched apps":
+      recordings.player.setApps(data.stretches, data.icons, data.busy);
+      break;
+    case "watched peek":
+      recordings.player.showPicture(data.at, data.picture);
+      break;
+    case "watching":
+      recordings.player.follow(data.now);
+      break;
+    case "watched over":
+      recordings.player.startOver();
+      break;
+    case "watched size":
+      recordings.player.setSize(data);
+      break;
+    case "watched shown":
+      recordings.player.show(data.shown);
+      break;
+    case "watched people":
+      recordings.player.setPeople(data.people);
+      break;
     case "announcement":
       announcement.querySelector("p")!.textContent = data.text;
       announcement.hidden = false;
@@ -710,9 +754,11 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "lost":
       isLost = true;
+      recordings.leave();
       showTitle();
       break;
     case "ended":
+      recordings.leave();
       end(data.reason, data.isRefused);
   }
 }

@@ -1,6 +1,6 @@
 // The window with everything that this person can set. What they choose stays in the browser.
 
-import type { Input, Quality } from "./between.ts";
+import type { Input, Quality, Recording } from "./between.ts";
 import * as dialog from "./dialog.ts";
 import { describe } from "./quality.ts";
 import { CAN_PLAY } from "./sound.ts";
@@ -43,6 +43,8 @@ export class Settings {
   #less = this.#find<HTMLInputElement>("less");
   #sound = this.#find<HTMLInputElement>("sound");
   #full = this.#find<HTMLInputElement>("full");
+  #record = this.#find<HTMLInputElement>("record");
+  #remember = this.#find<HTMLSelectElement>("remember");
   #tell: (input: Input) => void;
   #looking: number | undefined;
   isFullColor = true;
@@ -53,6 +55,8 @@ export class Settings {
   onCode = (): void => {};
   /** Whether the person hears the desktop. */
   onSound = (_isWanted: boolean): void => {};
+  /** The person wants to see the recordings. */
+  onRecordings = (): void => {};
   onClose = (): void => {};
 
   constructor(fullScreenKeys: string, tell: (input: Input) => void) {
@@ -91,6 +95,16 @@ export class Settings {
       this.close();
       this.onCode();
     });
+    this.#record.addEventListener("change", () => {
+      this.#tell({ does: "record", isOn: this.#record.checked });
+    });
+    this.#remember.addEventListener("change", () => {
+      this.#tell({ does: "remember", minutes: Number(this.#remember.value) });
+    });
+    this.#window.querySelector(".to-recordings button")!.addEventListener("click", () => {
+      this.close();
+      this.onRecordings();
+    });
     this.#full.addEventListener("change", () => this.onFullScreen());
     document.addEventListener("fullscreenchange", () => this.#showFullScreen());
     dialog.setUp(this.#window, () => {
@@ -116,6 +130,23 @@ export class Settings {
   /** Not everyone may change the desktop's size. */
   set canResize(can: boolean) {
     this.#window.querySelector<HTMLElement>("#resolutions")!.hidden = !can;
+  }
+
+  /** Whether the desktop is recorded now, and who may change that. */
+  set recording({ by, remembers, mayRecord, mayWatch, mostRemembered }: Recording) {
+    const section = this.#window.querySelector<HTMLElement>("#recording")!;
+    section.hidden = !mayRecord && !mayWatch;
+    for (const input of [this.#record, this.#remember]) {
+      input.closest("label")!.hidden = !mayRecord;
+    }
+    section.querySelector<HTMLElement>(".to-recordings")!.hidden = !mayWatch;
+    this.#record.checked = by !== "";
+    for (const option of this.#remember.options) {
+      option.hidden = Number(option.value) > mostRemembered;
+    }
+    // Another client can offer other times.
+    const now = [...this.#remember.options].findLast(({ value }) => Number(value) <= remembers);
+    this.#remember.value = now!.value;
   }
 
   /** Only the owner can go on with another device. */

@@ -2,12 +2,14 @@
 
 mod capture;
 mod cursor;
+mod in_front;
 mod keyboard;
 mod mouse;
 mod screen;
 
 pub use super::attached::*;
 pub use super::unix::*;
+pub use in_front::InFront;
 pub use screen::Mac as This;
 
 use objc2::rc::autoreleasepool;
@@ -18,6 +20,9 @@ use tokio::net::TcpStream;
 pub fn check() -> Result<(), String> {
     Ok(())
 }
+
+/// macOS has no way that is safe to call from Rust to make one thread less important.
+pub fn stand_back() {}
 
 pub fn speed_up(_: &TcpStream) {}
 

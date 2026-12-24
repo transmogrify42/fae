@@ -89,7 +89,110 @@ export type Input =
   /** An empty folder is the one for downloads. */
   | { does: "upload"; files: File[]; folder: string }
   | { does: "download"; path: string; size: number }
-  | { does: "stop copying"; key: number };
+  | { does: "stop copying"; key: number }
+  | { does: "record"; isOn: boolean }
+  /** How much of its past the desktop keeps. Zero forgets all of it. */
+  | { does: "remember"; minutes: number }
+  | { does: "list recordings" }
+  | { does: "delete recording"; id: string }
+  /** Empty names mean all recordings and all apps. */
+  | { does: "search recordings"; recording: string; words: string; only: Only }
+  | ({ does: "ask about recording" } & Question)
+  | { does: "stop asking" };
+
+/** Whether the desktop is recorded now, and what this person may do about it. */
+export type Recording = {
+  /** Who started it. Empty if nobody has. */
+  by: string;
+  /** How many minutes of its past the desktop keeps. Zero for none. */
+  remembers: number;
+  mayRecord: boolean;
+  mayWatch: boolean;
+  /** The most that `remembers` can be. */
+  mostRemembered: number;
+};
+
+/** One that can be watched. */
+export type Recorded = {
+  id: string;
+  /** Of the desktop. */
+  title: string;
+  by: string;
+  /** In seconds since 1970. */
+  started: number;
+  /** How long it is. */
+  milliseconds: number;
+  bytes: number;
+  /** It still goes on. */
+  isOn: boolean;
+  /** It is what a desktop remembers of its past. */
+  isMemory: boolean;
+};
+
+/** Where someone is in a recording. All times are in milliseconds since it started. */
+export type Watched = {
+  /** What was before is forgotten. */
+  start: number;
+  at: number;
+  end: number;
+  isPlaying: boolean;
+  isOn: boolean;
+  /** It waits for the desktop. */
+  isBusy: boolean;
+};
+
+/** For an agent, about a part of a recording. */
+export type Question = {
+  number: number;
+  agent: string;
+  recording: string;
+  /** Both in milliseconds since the recording started. */
+  since: number;
+  until: number;
+  /** What this person's clock said when it started. */
+  clock: string;
+  text: string;
+};
+
+/** Where a search has found something. */
+export type Moment = {
+  recording: string;
+  /** In milliseconds since the recording started. */
+  at: number;
+  app: string;
+  title: string;
+  /** The line with the words. Empty if they are in the name or the title. */
+  text: string;
+  /** Of that line, in pixels of the desktop then. */
+  place: { x: number; y: number; width: number; height: number };
+};
+
+/** Which app was in front since then. */
+export type Stretch = {
+  /** In milliseconds since the recording started. */
+  at: number;
+  /** Empty if none was. */
+  app: string;
+  title: string;
+  /** What the app is for, in a word or two. Empty if it doesn't say. */
+  kind: string;
+};
+
+/** In how many percent of the seconds people did something. In between, nobody did anything. */
+export type Busy = { since: number; until: number; percent: number };
+
+/** What someone wants to see: one app, or all that are for something. Empty means all of them. */
+export type Only = { app: string; kind: string };
+
+/** What the person does with the recording that they watch. */
+export type Watching =
+  | { does: "watch"; canvas: OffscreenCanvas; recording: string }
+  /** A moment before the end if it is negative. */
+  | { does: "seek"; at: number }
+  | { does: "run"; isPlaying: boolean; speed: number }
+  /** Shows a small picture of this time. */
+  | { does: "peek"; at: number }
+  | { does: "stop watching" };
 
 /** A file on its way to the desktop or from there. */
 export type Transfer = {
@@ -294,6 +397,7 @@ export type ToWorker =
   /** A picture from the camera. */
   | { does: "film"; number: number; isWhole: boolean; data: Uint8Array }
   | Choice
+  | Watching
   | Input;
 
 export type ToPage =
@@ -350,6 +454,27 @@ export type ToPage =
     }
   /** A new desktop takes longer than usual. */
   | { tells: "waiting"; text: string }
+  | { tells: "recording"; recording: Recording }
+  | { tells: "recordings"; recordings: Recorded[] }
+  | { tells: "found moments"; words: string; moments: Moment[] }
+  /** What an agent says to a question, all of it until now. */
+  | { tells: "answered"; number: number; text: string; isDone: boolean; problem: string }
+  /** All that are known by now, and the icons of new ones. */
+  | {
+      tells: "watched apps";
+      stretches: Stretch[];
+      icons: { app: string; picture: Uint8Array }[];
+      busy: Busy[];
+    }
+  | { tells: "watched peek"; at: number; picture: ImageBitmap }
+  /** With the recording that this person watches, or with all of them. */
+  | { tells: "recording problem"; reason: string }
+  | { tells: "watching"; now: Watched }
+  /** What follows starts from nothing. */
+  | { tells: "watched over" }
+  | { tells: "watched size"; width: number; height: number }
+  | { tells: "watched shown"; shown: Shown }
+  | { tells: "watched people"; people: Pick<Person, "number" | "name">[] }
   /** From the administrator. */
   | { tells: "announcement"; text: string }
   | { tells: "opened"; token: Uint8Array; spot: Spot }

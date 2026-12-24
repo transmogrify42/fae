@@ -16,17 +16,19 @@ use super::connections::Controllers;
 use super::encoders::{Encoder, Pixels, X264};
 use super::input::{Input, OneFinger};
 use super::listening::Listening;
+use super::mark::Mark;
 use super::policies::Action;
 use super::records::{self, Claim, Record};
 use super::screen::{Screen, Started};
 use super::streams::{FRAME, Streams};
-use super::system::This;
+use super::system::{InFront, This};
 use super::viewers::Viewers;
 use super::{Drawing, Options, Size};
 use fae_protocol::{Cursor, Gamepad, Monitor, Mouse3d, ToClient};
 use repeating::Repeating;
 use std::error::Error;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError, Sender, channel};
 use std::time::{Duration, Instant};
 use translating::Theirs;
@@ -174,9 +176,20 @@ impl Gpu {
 
     pub fn give_up_encoding(&mut self, _: String) {}
 
-    pub fn picture(&mut self, &Source::Memory(memory): &Source, pixels: &mut Pixels) -> Result<()> {
+    /// Puts the picture where its encoder needs it, with this watermark.
+    pub fn picture(
+        &mut self,
+        &Source::Memory(memory): &Source,
+        mark: Option<&Arc<Mark>>,
+        pixels: &mut Pixels,
+    ) -> Result<()> {
         match pixels {
-            Pixels::InMemory(pixels) => pixels.copy_from_slice(memory),
+            Pixels::InMemory(pixels) => {
+                pixels.copy_from_slice(memory);
+                if let Some(mark) = mark {
+                    mark.draw(pixels, self.size);
+                }
+            }
             Pixels::OnGpu(never) => match *never {},
         }
         Ok(())
@@ -199,6 +212,11 @@ pub struct Mice;
 impl Mice {
     pub fn set(&self, _: u64, _: Mouse3d) {}
     pub fn let_go(&self, _: u64) {}
+}
+
+/// This person has only one desktop here.
+pub fn own_display() -> Option<u32> {
+    None
 }
 
 /// Whether this can be done at all. Apps on these systems only see cameras and other devices that a
@@ -281,6 +299,7 @@ pub fn start(
         }),
         program: This::NAME.into(),
         clipboard: Clipboard::start(viewers.clone())?,
+        in_front: InFront,
         controllers: Controllers {
             gamepads: Gamepads,
             mice: Mice,

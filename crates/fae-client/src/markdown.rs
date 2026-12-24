@@ -16,6 +16,8 @@ pub enum Kind {
     Struck,
     Link,
     Mention,
+    /// Of a recording, in milliseconds. Only answers about one have these.
+    Moment(u32),
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -1,6 +1,7 @@
 //! Picks a GPU and draws on it with no monitor attached.
 
 use super::encoders::{Encoder, Pixels, X264};
+use super::mark::Mark;
 use super::nvidia::Nvidia;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::egl::{EGLContext, EGLDevice, EGLDisplay};
@@ -23,6 +24,7 @@ use std::error::Error;
 use std::ffi::CStr;
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Where a picture of the desktop comes from.
 pub enum Source<'a> {
@@ -48,6 +50,8 @@ pub struct Gpu {
     pub on_cpu_because: Option<String>,
     screen: GlesTexture,
     size: Size<i32, Physical>,
+    /// The last watermark, on the GPU.
+    mark: Option<(Arc<Mark>, GlesTexture)>,
 }
 
 impl Gpu {
@@ -113,6 +117,7 @@ impl Gpu {
             on_cpu_because,
             screen,
             size,
+            mark: None,
         })
     }
 
@@ -160,9 +165,22 @@ impl Gpu {
         }
     }
 
-    pub fn picture(&mut self, source: &Source, pixels: &mut Pixels) -> Result<(), Box<dyn Error>> {
+    /// Puts the picture where its encoder needs it, with this watermark.
+    pub fn picture(
+        &mut self,
+        source: &Source,
+        mark: Option<&Arc<Mark>>,
+        pixels: &mut Pixels,
+    ) -> Result<(), Box<dyn Error>> {
         match pixels {
-            Pixels::InMemory(pixels) => self.copy(source, pixels),
+            Pixels::InMemory(pixels) => {
+                self.copy(source, pixels)?;
+                if let Some(mark) = mark {
+                    let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
+                    mark.draw(pixels, size);
+                }
+                Ok(())
+            }
             Pixels::OnGpu(pixels) => {
                 if let Source::Memory(memory) = source {
                     let area = (self.size.w, self.size.h).into();
@@ -171,6 +189,9 @@ impl Gpu {
                 }
                 if let Source::Windows(windows) = source {
                     self.draw(windows)?;
+                }
+                if let Some(mark) = mark {
+                    self.draw_mark(mark)?;
                 }
                 let picture = self.screen.tex_id();
                 let nvidia = self.nvidia.as_mut();
@@ -198,6 +219,11 @@ impl Gpu {
             return Ok(());
         }
         self.draw(windows)?;
+        self.read(pixels)
+    }
+
+    /// What was drawn last.
+    fn read(&mut self, pixels: &mut [u8]) -> Result<(), Box<dyn Error>> {
         let area = Rectangle::from_size((self.size.w, self.size.h).into());
         let target = self.renderer.bind(&mut self.screen)?;
         let mapping = self
@@ -249,6 +275,36 @@ impl Gpu {
         frame.clear(Color32F::BLACK, &[everything])?;
         draw_render_elements(&mut frame, 1.0, &elements, &[everything])?;
         // Whatever reads the picture waits for it.
+        let _ = frame.finish()?;
+        Ok(())
+    }
+
+    /// Puts a watermark over the picture.
+    fn draw_mark(&mut self, mark: &Arc<Mark>) -> Result<(), Box<dyn Error>> {
+        let is_there = |(last, _): &&(Arc<Mark>, _)| Arc::ptr_eq(last, mark);
+        let texture = match self.mark.as_ref().filter(is_there) {
+            Some((_, texture)) => texture.clone(),
+            None => {
+                let area = (mark.width as i32, mark.height as i32).into();
+                let pixels = mark.pixels();
+                let format = Fourcc::Argb8888;
+                let texture = self.renderer.import_memory(&pixels, format, area, false)?;
+                self.mark = Some((Arc::clone(mark), texture.clone()));
+                texture
+            }
+        };
+        let mut target = self.renderer.bind(&mut self.screen)?;
+        let mut frame = self
+            .renderer
+            .render(&mut target, self.size, Transform::Normal)?;
+        let everything = Rectangle::from_size(self.size);
+        for y in (0..self.size.h).step_by(mark.height) {
+            for x in (0..self.size.w).step_by(mark.width) {
+                let place = (x, y).into();
+                let flat = Transform::Normal;
+                frame.render_texture_at(&texture, place, 1, 1.0, flat, &[everything], &[], 1.0)?;
+            }
+        }
         let _ = frame.finish()?;
         Ok(())
     }
@@ -469,6 +525,33 @@ mod tests {
         assert_eq!(changed(3), [1, 14]);
         for (made, picture) in made.iter().zip(pictures).skip(1) {
             assert!(made.stored == picture);
+        }
+    }
+
+    #[test]
+    fn a_watermark_is_the_same_from_the_gpu_and_the_cpu() {
+        let size = super::super::Size::nearest(WIDTH as u32, HEIGHT as u32);
+        let Ok(mut gpu) = Gpu::open(None, (WIDTH as i32, HEIGHT as i32).into()) else {
+            log!("Not checked, because nothing can draw here");
+            return;
+        };
+        use crate::desktop::mark::Watermark;
+        for mark in [Watermark::Shown("Zoë".into()), Watermark::Hidden(7)] {
+            let mark = Mark::renew(None, &mark, size);
+            let mut expected = colors();
+            let area = (WIDTH as i32, HEIGHT as i32).into();
+            let format = Fourcc::Argb8888;
+            gpu.screen = gpu
+                .renderer
+                .import_memory(&expected, format, area, false)
+                .unwrap();
+            gpu.draw_mark(&mark).unwrap();
+            mark.draw(&mut expected, size);
+            let mut made = vec![0; WIDTH * HEIGHT * 4];
+            gpu.read(&mut made).unwrap();
+            let mut both = made.iter().zip(&expected).enumerate();
+            let differs = both.find(|(i, (gpu, cpu))| i % 4 < 3 && gpu.abs_diff(**cpu) > 2);
+            assert_eq!(differs, None);
         }
     }
 }

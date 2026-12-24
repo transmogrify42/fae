@@ -23,6 +23,7 @@ is done, tested and left. Read the current phase there first.
 - `crates/fae-web`: the page for browsers, in TypeScript, and what serves it.
 - `crates/fae-cli`: the `fae` command.
 - `crates/fae-clipboard`: the clipboard of the computer, for the client and for Windows and macOS hosts.
+- `crates/fae-reading`: reading the text on the screen, so that recordings can be searched.
 - `crates/fae-sound`: encoding, resampling and playing sound.
 - `crates/fae-kerberos`: Kerberos tickets.
 - `crates/fae-x264` and `crates/fae-nvenc`: encoders on the CPU and on NVIDIA GPUs.
@@ -35,8 +36,8 @@ is done, tested and left. Read the current phase there first.
   `cargo test --workspace` pass before every commit.
 - The page: `npm test` and `npm run build` in `crates/fae-web/page`. Commit `crates/fae-web/built`.
 - The protocol: edit `crates/fae-protocol/schema/messages.capnp`, only adding to the end. Then
-  run `UPDATE=1 cargo test -p fae-protocol --test generated`, and `npm run schema` and
-  `npm run build` in the page's folder.
+  run `UPDATE=1 cargo test -p fae-protocol --test generated` and the same with
+  `--test documented`, and `npm run schema` and `npm run build` in the page's folder.
 - `scripts/test-rocky8.sh` checks Rocky Linux 8, the oldest supported system.
 - `scripts/test-cluster.sh` runs a gateway and ten servers on this computer, and breaks them.
 - `scripts/benchmark.sh` measures. Benchmark and profile new work, and write the numbers down.

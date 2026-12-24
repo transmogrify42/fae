@@ -141,9 +141,23 @@ fae agent add Claude --mode default -- npx -y @agentclientprotocol/claude-agent-
 ```
 
 Write `@Claude` to ask it something. It starts then, and gets what was written in the chat, but doesn't
-see the desktop. It works with your account and your files, and with its own sign-in or key. In this mode
+see the desktop unless you let it. It works with your account and your files, and with its own sign-in or key. In this mode
 it asks before it changes something, and whoever asked it answers, or you. Guests can only ask it if they
 have control of the desktop.
+
+Add `--desktop see` to let an agent look at the desktop, or `--desktop use` to let it click and type too:
+
+```sh
+fae agent add Claude --desktop use --mode default -- npx -y @agentclientprotocol/claude-agent-acp
+```
+
+It can only do that while it answers someone. The first time in each answer, Fae asks whether it may use the mouse
+and keyboard. Everyone sees its pointer, **Stop** ends it at once, and the audit log has everything that it does.
+Pictures of your desktop go to whoever runs the agent's model. A page or an email can contain text that tries
+to give the agent a task, so watch what it does. All this is about the desktop's screen, mouse and keyboard. What an
+agent does with your files and commands is up to its own settings. It runs with your account, so an agent that may
+run commands without asking can reach all that you can. If you don't trust it with that, let its command start it
+with another account.
 
 Your picture there is the one from your sign-in provider, or else the one that your account has on
 the login screen, such as `~/.face`. Guests have their initials.
@@ -206,6 +220,25 @@ on again. Webcams, sound cards, disks and keyboards don't work this way.
 desktop they work in programs that support `spacenavd`, such as Blender, FreeCAD and OpenSCAD. The
 server needs nothing for this. If your computer runs Linux, it needs `spacenavd`.
 
+Your own programs and scripts in the desktop can work together with a program on your computer. You name a
+channel when you connect, and choose the command for it. This one shows notifications on your own computer:
+
+```sh
+fae connect work --channel notify='notify-send -- "$(cat)"'
+```
+
+Then, in the desktop:
+
+```sh
+cargo build; echo "The build is done" | fae channel notify
+```
+
+What goes into `fae channel` is the input of your command, and what the command prints comes back. That works in every
+language, and also for longer conversations, because both directions stay open. The desktop can't choose what runs on
+your computer, but it does choose what your command reads, so don't pass that to a shell. The command
+ends when the program in the desktop does, or when the connection is lost. Channels need Fae's own client, and by
+default only the desktop's owner can have them.
+
 Touch screens and pens work as what they are, with several fingers and with a pen's pressure and
 tilt. In the native client, a pen is only a mouse so far. Pull down from the middle of the top edge to
 get Fae's panel with a finger.
@@ -225,8 +258,37 @@ starts the file over by itself. A file that hasn't arrived whole never shows up,
 there already is replaced unless you say so. Fae's own window asks where to save a file. Whole folders have to be compressed first. On Wayland, dropping files on
 Fae's own window doesn't work yet. Guests can't copy files.
 
-Policies can change who may connect, have control, hear the desktop, speak, film, use their smart cards and security keys, connect devices, draw, use the whiteboard, chat, ask agents, copy out,
-paste in, upload and download files, print and capture the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
+To record a desktop, open the settings and choose **Recording**. A red mark tells everyone in the desktop
+that it is on. A recording has the picture, the sound, the pointers and drawings, and what people say
+into the microphone while an app in the desktop uses it. It doesn't have the chat, the whiteboard or
+what someone types, except where that shows on the screen. A password that an app shows is in the recording like
+everything else. You can play a recording in Fae, but not in other programs.
+Fae reads the text on the screen while it records, on the desktop's own computer. So you can search a
+recording, or all of them, for something you saw, an app or a window, and the timeline shows which app was in front. An
+administrator can turn reading off with `read-text = false`.
+
+If the desktop has an AI agent, drag over a part of the timeline and choose **Ask an agent** to ask what
+happened in it. The agent gets the names of the apps and windows and the text of that part, but no pictures. Only
+you see the answer, and the agents in the chat don't know about it. Text from your screen goes to whoever
+runs the agent's model, so choose one that you trust with it.
+**Time travel** keeps only the last minutes or hours, so that you can go back and look at something again. It is
+gone when the desktop ends.
+
+Recordings are encrypted files in `~/.local/state/fae/recordings` on the desktop's computer. The keys
+are next to that folder, in `recording-keys`. By default only the desktop's owner can record, watch and delete.
+With this policy, everyone who has control can record too:
+
+```
+@id("participants-record")
+permit (principal, action == Fae::Action::"record", resource)
+when { context.role == "control" };
+```
+
+`watchRecordings` works the same way. Guests who may watch see the recordings of the desktop as
+it runs now, and not older ones. Deleting takes both.
+
+Policies can change who may connect, have control, hear the desktop, speak, film, use their smart cards and security keys, connect devices, use channels, draw, use the whiteboard, chat, ask agents, copy out,
+paste in, upload and download files, print, capture the screen, record, watch recordings, and see the desktop without a watermark or a hidden one. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:
 
@@ -236,6 +298,45 @@ fae policy schema                   # everything that policies can be about
 fae policy check my.cedar
 fae policy test Zoë control --role control --address 10.1.2.3
 fae policy test Zoë fileDownload --role owner --path /home/zoe/plan.pdf --bytes 5000
+```
+
+People can have a watermark over the desktop, with their name, the computer and the date. A photo of the
+screen then shows whose it was. This policy puts it over the picture of everyone but the owner:
+
+```cedar
+forbid (principal, action == Fae::Action::"skipWatermark", resource)
+when { context.role != "owner" };
+```
+
+It is part of the video, so it can't be turned off in a client. People who have one can't watch recordings, because
+recordings have none. Each of them needs a video of their own, which takes about one CPU core while much moves.
+
+There is also a watermark that people don't see. It makes half of the picture's pixels darker by one step of 255, in a
+pattern that is different for each connection. It is off unless a policy like this turns it on:
+
+```cedar
+forbid (principal, action == Fae::Action::"skipHiddenWatermark", resource)
+when { context.role != "owner" };
+```
+
+If a screenshot or a photo of the desktop turns up somewhere, `fae watermark` says whose picture it was:
+
+```sh
+fae watermark screenshot.png
+fae watermark photo.jpg --screen 1920x1080 --corners 81,34 1667,2 1633,1044 32,1008
+```
+
+A photo needs the size of the desktop, and the places of its four corners in the photo. The
+answer comes from the audit log. On a managed server that is `--log /var/log/fae/audit.jsonl`, which only
+administrators can read. People on their own desktops can change their own log, so there it only traces guests without control.
+Someone who knows about the pattern can destroy it, for example with strong compression, and a picture without one proves nothing.
+In many places you have to tell people that you do this.
+
+AI agents have a role of their own. They join to see the desktop, and need control to use it. This policy
+keeps all agents away from the mouse and keyboard, and `principal == Fae::Agent::"Claude"` would be about one:
+
+```cedar
+forbid (principal is Fae::Agent, action == Fae::Action::"control", resource);
 ```
 
 Policies for files can depend on the path, the type and the size. This one keeps large files and
@@ -354,6 +455,7 @@ fae connect fae://zoe@server/work   # opens one of several
 | `/etc/fae/servers.toml` | The servers behind a gateway. See below |
 | `/etc/fae/pools.toml` | The kinds of desktops that people can start. See below |
 | `/etc/fae/gateways.toml` | The gateways that this server trusts. See below |
+| `/etc/fae/recordings.toml` | Where recordings go, for how long, and how far back time travel can go: `folder = "/recordings"`, `days = 30`, `remember-hours = 24`, and whether to read the text on the screen for searching: `read-text = false`. All are optional. Old recordings are deleted when their owner starts a desktop or opens the list |
 | `/etc/fae/history.toml` | How long to keep the history: `days = 90`. See below |
 | `/etc/fae/devices.toml` | How Fae knows which computers your organization manages. See below |
 | `/etc/pam.d/fae` | How people sign in with their password, and who may at all |

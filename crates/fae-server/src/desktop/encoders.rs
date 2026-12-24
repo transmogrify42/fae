@@ -17,6 +17,16 @@ pub enum Pixels {
     OnGpu(OnGpu),
 }
 
+impl Pixels {
+    /// Nothing if they are on the GPU.
+    pub fn in_memory(&self) -> &[u8] {
+        match self {
+            Self::InMemory(pixels) => pixels,
+            Self::OnGpu(_) => &[],
+        }
+    }
+}
+
 /// A frame, as `fae_protocol::Picture` has it.
 #[derive(Default)]
 pub struct Video<'a> {
@@ -177,6 +187,11 @@ impl Encoder {
         self.details.load(changed_details, now);
         self.exact.load(changed);
         Ok(())
+    }
+
+    /// Rows from the top. Each pixel is blue, green, red and an unused byte.
+    pub fn pixels(&mut self) -> Result<&[u8], String> {
+        Ok(&self.data.converted()?.pixels)
     }
 
     /// Nothing has moved for a while. Returns whether the picture should be shown again,

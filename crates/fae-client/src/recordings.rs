@@ -1,0 +1,410 @@
+//! What the panel shows about recordings: that there is one, those that can be watched, and one of
+//! them while someone watches it.
+
+use crate::chat::when;
+use crate::device::{self, round_button};
+use crate::files::size;
+use crate::finding::Search;
+use crate::overlay::{Overlay, View};
+use crate::player::{News, Player};
+use crate::session::Remote;
+use crate::settings::{choice, switch};
+use crate::sound::Speakers;
+use crate::timeline::Only;
+use crate::ui::{Colors, Icon, bold, button, ring};
+use crate::watching::{Watching, length};
+use crate::window::Loader;
+use egui::{
+    Align, Align2, Color32, Context, Layout, Pos2, RichText, Role, Sense, Ui, WidgetInfo, vec2,
+};
+use fae_protocol::{
+    Moment, Received, Recorded, Recording, RecordingsTold, RecordingsWanted, ToClient, ToServer,
+};
+
+/// In minutes.
+const REMEMBERS: [u32; 5] = [0, 60, 4 * 60, 8 * 60, 24 * 60];
+
+/// The red of the mark, in the light and in the dark.
+const RED: [Color32; 2] = [
+    Color32::from_rgb(0xd1, 0x20, 0x2f),
+    Color32::from_rgb(0xff, 0x5a, 0x64),
+];
+
+pub struct Recordings {
+    remote: Remote,
+    sound: Speakers,
+    loader: Loader,
+    now: Recording<'static>,
+    all: Option<Vec<Recorded<'static>>>,
+    /// Why there is no list.
+    problem: String,
+    /// The one that a click would delete for good now.
+    sure: Option<String>,
+    /// Someone wants to see what the desktop remembers, once it is clear which one that is.
+    goes_back: bool,
+    /// In all of them.
+    search: Search,
+    /// Those that this person can ask.
+    pub agents: Vec<String>,
+    watching: Option<Watching>,
+    /// Counts them, because news of an old one can still be on its way.
+    number: u64,
+}
+
+impl Recordings {
+    pub fn new(remote: Remote, sound: Speakers, loader: Loader) -> Self {
+        Self {
+            remote,
+            sound,
+            loader,
+            now: Recording::default(),
+            all: None,
+            problem: String::new(),
+            sure: None,
+            goes_back: false,
+            search: Search::default(),
+            agents: Vec::new(),
+            watching: None,
+            number: 0,
+        }
+    }
+
+    pub fn set_now(&mut self, now: Recording<'static>) {
+        self.now = now;
+        if self.all.is_some() {
+            self.ask_for_list();
+        }
+    }
+
+    pub fn is_useful(&self) -> bool {
+        self.now.may_record || self.now.may_watch
+    }
+
+    fn ask_for_list(&self) {
+        if self.now.may_watch {
+            (self.remote).send(ToServer::Recordings(RecordingsWanted::List));
+        }
+    }
+
+    /// Returns whether to show the player now, or something to say.
+    pub fn hear(&mut self, context: &Context, message: Received) -> Result<bool, String> {
+        let Ok(Some(ToClient::Recordings(told))) = message.to_client() else {
+            return Ok(false);
+        };
+        match told {
+            RecordingsTold::List(all) => {
+                self.problem.clear();
+                self.sure = None;
+                let mut all: Vec<_> = all.into_iter().map(Recorded::into_owned).collect();
+                if std::mem::take(&mut self.goes_back) {
+                    let memory = all.into_iter().find(|one| one.is_on && one.is_memory);
+                    return Ok(memory.is_some_and(|memory| self.watch(memory, None)));
+                }
+                // The newest is what most people look for.
+                all.reverse();
+                self.all = Some(all);
+            }
+            RecordingsTold::Problem { recording, reason } => {
+                let reason = reason.to_owned();
+                self.goes_back = false;
+                match &mut self.watching {
+                    Some(watching) if watching.is_of(recording) => {
+                        watching.complain(reason);
+                    }
+                    _ if self.all.is_some() => self.problem = reason,
+                    _ => return Err(reason),
+                }
+            }
+            RecordingsTold::Found { words, moments } if self.watching.is_none() => {
+                self.search.hear(words, moments);
+            }
+            told @ (RecordingsTold::Found { .. }
+            | RecordingsTold::Apps { .. }
+            | RecordingsTold::Answer { .. }) => {
+                if let Some(watching) = &mut self.watching {
+                    watching.hear(context, told);
+                }
+            }
+            RecordingsTold::Opened { .. } | RecordingsTold::Piece { .. } => {
+                if let Some(watching) = &self.watching {
+                    watching.pass_on(message);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// `moment` is what was found in it, if that is where to start.
+    fn watch(&mut self, recording: Recorded<'static>, moment: Option<Moment>) -> bool {
+        self.number += 1;
+        self.sound.take_over(true);
+        let (loader, number) = (self.loader.clone(), self.number);
+        let player = Player::start(
+            recording.id.clone().into_owned(),
+            self.remote.clone(),
+            self.sound.clone(),
+            move |news| loader.watched(number, news),
+        );
+        let remote = self.remote.clone();
+        self.watching = Some(Watching::new(recording, moment.as_ref(), remote, player));
+        true
+    }
+
+    /// Nobody watches any more.
+    pub fn close(&mut self) {
+        if self.watching.take().is_some() {
+            self.sound.take_over(false);
+        }
+    }
+
+    pub fn is_watching(&self) -> bool {
+        self.watching.is_some()
+    }
+
+    /// Nobody looks at the list any more.
+    pub fn forget_list(&mut self) {
+        self.search = Search::default();
+        self.all = None;
+        self.sure = None;
+        self.problem.clear();
+    }
+
+    /// Returns the picture, if that is what has come.
+    pub fn watched(
+        &mut self,
+        context: &Context,
+        number: u64,
+        news: News,
+    ) -> Option<crate::session::Frame> {
+        let watching = self.watching.as_mut().filter(|_| self.number == number)?;
+        watching.watched(context, news)
+    }
+
+    /// What was drawn over the desktop then.
+    pub fn overlay(&mut self, area: crate::picture::Area, scale: f32) -> Option<(&Overlay, View)> {
+        (self.watching.as_mut()).map(|watching| watching.overlay(area, scale))
+    }
+
+    /// How much of the window the picture leaves free on the left.
+    pub fn taken(&self, width: f32) -> f32 {
+        (self.watching.as_ref()).map_or(0.0, |watching| watching.taken(width))
+    }
+
+    /// How many buttons there are.
+    pub fn buttons(&self) -> usize {
+        usize::from(!self.now.by.is_empty()) + usize::from(self.now.remembers > 0)
+    }
+
+    /// What everyone sees next to the panel. Returns whether to show the settings, or
+    /// something to say.
+    pub fn draw_buttons(&mut self, context: &Context, mut place: Pos2) -> Result<bool, String> {
+        let mut result = Ok(false);
+        if !self.now.by.is_empty() {
+            let label = format!(
+                "{} is recording this desktop and what people say in it",
+                self.now.by
+            );
+            let red = RED[usize::from(context.theme() == egui::Theme::Dark)];
+            if round_button(context, "recorded", place, Icon::Record, &label, red, None) {
+                result = if self.now.may_record {
+                    Ok(true)
+                } else {
+                    Err(format!("{label}."))
+                };
+            }
+            place.x += device::SIZE + device::GAP;
+        }
+        if self.now.remembers > 0 {
+            let last = hours(self.now.remembers);
+            let label = if self.now.may_watch {
+                format!("Go back in time, up to the last {last}")
+            } else {
+                format!("This desktop keeps what was seen and heard in the last {last}")
+            };
+            let color = Colors::of(context).dim;
+            if round_button(context, "past", place, Icon::Past, &label, color, None) {
+                if self.now.may_watch {
+                    self.goes_back = true;
+                    self.ask_for_list();
+                } else {
+                    result = Err(format!("{label}."));
+                }
+            }
+        }
+        result
+    }
+
+    /// The page in the settings. Returns whether to show the player.
+    pub fn page(&mut self, ui: &mut Ui) -> bool {
+        if self.now.may_record {
+            let mut is_on = !self.now.by.is_empty();
+            let about = "With voices. Everyone here sees that it’s on";
+            switch(ui, "Record this desktop", about, &mut is_on);
+            if is_on == self.now.by.is_empty() {
+                self.remote.send(ToServer::Record(is_on));
+            }
+            let most = self.now.most_remembered;
+            let mut minutes = self.now.remembers;
+            let all = REMEMBERS.into_iter().filter(|minutes| *minutes <= most);
+            let name = |minutes| match minutes {
+                0 => "Off".to_owned(),
+                minutes => capital(&hours(minutes)),
+            };
+            choice(ui, "Time travel", &mut minutes, all, name);
+            if minutes != self.now.remembers {
+                self.remote.send(ToServer::Remember(minutes));
+            }
+        }
+        if !self.now.may_watch {
+            return false;
+        }
+        ui.add_space(10.0);
+        let colors = Colors::of(ui.ctx());
+        let Some(all) = &self.all else {
+            self.all = Some(Vec::new());
+            self.ask_for_list();
+            return false;
+        };
+        ui.label(RichText::new("Recordings").font(bold(15.0)));
+        let about = if !self.problem.is_empty() {
+            &self.problem
+        } else if all.is_empty() {
+            "There are none yet."
+        } else {
+            ""
+        };
+        if !about.is_empty() {
+            ui.label(RichText::new(about).color(colors.dim));
+        }
+        let (mut watch, mut delete) = (None, None);
+        if !all.is_empty() {
+            self.search.draw_field(ui, "Search all recordings");
+            self.search.ask(ui, &self.remote, "", &Only::default());
+        }
+        let is_search = !self.search.words().is_empty();
+        if is_search {
+            let of = |moment: &Moment| all.iter().find(|one| one.id == moment.recording);
+            let time = |moment: &Moment| {
+                of(moment).map_or_else(String::new, |one| {
+                    when(one.started + u64::from(moment.at / 1000))
+                })
+            };
+            if let Some(moment) = self.search.draw_found(ui, time, None)
+                && let Some(recording) = of(moment)
+            {
+                watch = Some((recording.clone(), Some(moment.clone())));
+            }
+        }
+        let may_record = self.now.may_record;
+        for recording in all.iter().filter(|_| !is_search) {
+            let is_sure = self.sure.as_deref() == Some(&recording.id);
+            ui.push_id(&recording.id, |ui| {
+                match recording_row(ui, recording, is_sure, may_record) {
+                    Some(Click::Watch) => watch = Some((recording.clone(), None)),
+                    Some(Click::Delete) => delete = Some(recording.id.clone().into_owned()),
+                    None => {}
+                }
+            });
+        }
+        if let Some(id) = delete {
+            // Nothing brings it back.
+            if self.sure.as_deref() == Some(&id) {
+                (self.remote).send(ToServer::Recordings(RecordingsWanted::Delete(&id)));
+            } else {
+                self.sure = Some(id);
+            }
+        }
+        watch.is_some_and(|(recording, moment)| self.watch(recording, moment))
+    }
+
+    /// The controls over the recording. Returns whether it stays open.
+    pub fn draw(&mut self, context: &Context, is_muted: bool) -> bool {
+        (self.watching.as_mut())
+            .is_some_and(|watching| watching.draw(context, is_muted, &self.agents))
+    }
+}
+
+/// Such as "4 hours", after "the last".
+fn hours(minutes: u32) -> String {
+    match minutes {
+        60 => "hour".into(),
+        minutes if minutes % 60 == 0 => format!("{} hours", minutes / 60),
+        minutes => format!("{minutes} minutes"),
+    }
+}
+
+/// The same for a choice of its own.
+fn capital(hours: &str) -> String {
+    if hours == "hour" { "1 hour" } else { hours }.to_owned()
+}
+
+enum Click {
+    Watch,
+    Delete,
+}
+
+fn recording_row(
+    ui: &mut Ui,
+    recording: &Recorded,
+    is_sure: bool,
+    may_delete: bool,
+) -> Option<Click> {
+    let colors = Colors::of(ui.ctx());
+    let title = if recording.is_memory {
+        format!("Time travel in {}", recording.title)
+    } else {
+        recording.title.clone().into_owned()
+    };
+    let how_long = if recording.is_on {
+        "still on".to_owned()
+    } else {
+        length(recording.milliseconds)
+    };
+    let started = when(recording.started);
+    let about = format!("{started}, {how_long}, {}", size(recording.bytes));
+    let (area, response) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{title}, {about}")));
+    if response.hovered() {
+        let wide = area.expand2(vec2(10.0, 0.0));
+        ui.painter().rect_filled(wide, 12.0, colors.fill);
+    }
+    let left = area.left_center();
+    let font = egui::FontId::proportional;
+    let painter = ui.painter().with_clip_rect(area);
+    let above = Align2::LEFT_BOTTOM;
+    painter.text(left + vec2(0.0, 1.0), above, title, font(15.0), colors.text);
+    let below = Align2::LEFT_TOP;
+    painter.text(left + vec2(0.0, 2.0), below, about, font(13.0), colors.dim);
+    ring(ui, &response, 12.0);
+    let mut click = response.clicked().then_some(Click::Watch);
+    if may_delete && !recording.is_on {
+        let layout = Layout::right_to_left(Align::Center);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(area).layout(layout), |ui| {
+            let text = if is_sure {
+                "Delete for good?"
+            } else {
+                "Delete"
+            };
+            if button(ui, text, is_sure, vec2(0.0, 32.0)).clicked() {
+                click = Some(Click::Delete);
+            }
+        });
+    }
+    click
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lengths_read_like_on_any_player() {
+        assert_eq!(
+            [0, 61_500, 3_725_000].map(length),
+            ["0:00", "1:01", "1:02:05"]
+        );
+        assert_eq!(hours(60), "hour");
+        assert_eq!(hours(240), "4 hours");
+        assert_eq!(hours(90), "90 minutes");
+    }
+}

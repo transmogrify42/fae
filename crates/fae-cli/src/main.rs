@@ -7,12 +7,13 @@ mod policy;
 mod profile;
 #[cfg(target_os = "linux")]
 mod service;
+mod watermark;
 
 use clap::{CommandFactory, Parser, Subcommand};
 #[cfg(any(target_os = "macos", windows))]
 use fae_client::identity::Whose;
 use fae_client::identity::{Identity, Proof};
-use fae_client::{Local, Options};
+use fae_client::{ForChannel, Local, Options};
 use fae_protocol::names::{Address, Which};
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
@@ -58,6 +59,12 @@ enum Command {
         /// Never use more than this many megabits per second for the picture
         #[arg(long, value_name = "MBIT/S", value_parser = clap::value_parser!(u32).range(1..=1000))]
         limit: Option<u32>,
+        /// Let programs in the desktop talk to a program on this computer, such as notes=my-program. In
+        /// the desktop, `fae channel notes` gets what my-program prints, and my-program what is
+        /// written there. It runs with your rights, so choose one that is careful with what it gets.
+        /// Can be given several times
+        #[arg(long = "channel", value_name = "NAME=COMMAND")]
+        channels: Vec<ForChannel>,
         #[command(flatten)]
         instead: Instead,
     },
@@ -79,6 +86,8 @@ enum Command {
     /// Check and test the policies that say who may do what
     #[command(subcommand)]
     Policy(policy::Command),
+    /// Find out whose hidden watermark is in a picture that someone has passed on
+    Watermark(watermark::Command),
     /// Set up AI agents that people can talk to in the chat of your desktops
     #[command(subcommand)]
     Agent(agent::Command),
@@ -116,6 +125,7 @@ fn main() -> ExitCode {
             desktop,
             less_data,
             limit,
+            channels,
             instead,
         } => {
             let shown = connect(
@@ -124,6 +134,7 @@ fn main() -> ExitCode {
                 Options {
                     less_data,
                     limit: limit.map(|limit| limit * 1000),
+                    channels: channels.into(),
                 },
             );
             finish(shown.map(|()| String::new()))
@@ -134,6 +145,7 @@ fn main() -> ExitCode {
         }
         Command::Tunnel { desktop } => finish(tunnel(&desktop).map(|()| String::new())),
         Command::Policy(command) => finish(command.run()),
+        Command::Watermark(command) => finish(command.run()),
         Command::Agent(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
         Command::Service(command) => finish(command.run()),

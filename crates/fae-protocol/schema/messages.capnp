@@ -17,7 +17,7 @@ struct ToServer {
     # While a key or button is down, the client repeats that message several times a second.
     # When it stops, the server lets go, so that a lost connection doesn't leave it down.
     scroll @4 :Scroll;
-    received @5 :UInt64;       # The number of the last picture that arrived.
+    received @5 :UInt64;       # Only from old clients, which now say `arrived`.
     startOver @6 :Void;        # The client can't decode, and needs a whole picture.
     resize @7 :Extent;         # Pictures show whether and when the desktop does it.
     passwordProof @8 :Data;    # OPAQUE's last message.
@@ -42,18 +42,18 @@ struct ToServer {
     text @16 :Text;
     # What someone has written without a key for each character, for example with an input
     # method. The desktop types it.
-    setAccess @17 :Change;     # Only the desktop's owner can do this and the next.
-    remove @18 :UInt64;        # Ends the connection of the person with this number.
+    setAccess @17 :Change;     # Only the desktop's owner can do this.
+    remove @18 :UInt64;
+    # Ends the connection of the person with this number. Only for the owner too.
     askForPeople @19 :Void;
     # Instead of hello, from the owner's own programs on the same computer. The answer is
-    # `people`, also to the two above, and then the connection ends.
-    offerText @20 :Void;
-    paste @21 :Text;
-    clipboard @22 :Text;
-    # These three aren't used any more. `copied` has taken their place.
-    # The next four are for the managed service. Someone signs in there, picks a desktop, and
-    # then says hello to that desktop over the same connection.
-    signIn @23 :SignIn;        # Always first.
+    # `people`, also to `setAccess` and `remove`, and then the connection ends.
+    offerText @20 :Void;       # Not used any more. `copied` has taken its place.
+    paste @21 :Text;           # The same.
+    clipboard @22 :Text;       # The same.
+    signIn @23 :SignIn;
+    # Always first with the managed service. Someone signs in there, picks a desktop, and then
+    # says hello to that desktop over the same connection.
     answer @24 :Text;          # To `question`.
     openDesktop @25 :UInt32;   # The display number of one from `signedIn`.
     startDesktop @26 :NewDesktop;
@@ -90,9 +90,8 @@ struct ToServer {
     speak @49 :Sound;          # What this person's microphone hears, while `wantMicrophone` names an app.
     copied @50 :Clipboard;     # On this person's computer.
     film @51 :Filmed;          # What this person's camera sees, while `wantCamera` names an app.
-    finger @52 :Finger;
-    stylus @53 :Stylus;
-    # Both come again several times a second while they touch or are near, like keys.
+    finger @52 :Finger;        # It comes again several times a second while it touches, like keys.
+    stylus @53 :Stylus;        # The same, also while it is near.
     gamepad @54 :Gamepad;
     # So does this while anything on it is pressed.
     cardReaders @55 :List(CardReader);
@@ -126,7 +125,22 @@ struct ToServer {
     # Instead of `signIn`: the token of someone who has signed in, to chat in the rooms of their teams.
     # The answer is `rooms`.
     inRoom @70 :InRoom;        # `say`, `react`, `unsay` or `typing`.
+    record @71 :Bool;          # Starts or ends the recording of the desktop.
+    remember @72 :UInt32;
+    # How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
+    recordings @73 :RecordingsWanted;
+    arrived @74 :Arrived;
+    channels @75 :List(Text);  # The names of those for which this person's client has a program.
+    channel @76 :Channel;
+    # Also the first message from a program on the desktop's own computer, instead of hello, with `open`.
   }
+}
+
+struct Arrived {
+  picture @0 :UInt64;        # The number of the last one that was decoded.
+  waited @1 :UInt32;
+  # In microseconds, from when all of it was there until it was decoded. The connection isn't to blame
+  # for this time.
 }
 
 struct ToClient {
@@ -140,8 +154,8 @@ struct ToClient {
     here @6 :Void;             # The answer to areYouThere.
     people @7 :List(Person);
     # Everyone who is connected, at the start and whenever that changes.
-    clipboard @8 :Text;        # These two aren't used any more. `copied` has taken their place.
-    wantClipboard @9 :Void;
+    clipboard @8 :Text;        # Not used any more. `copied` has taken its place.
+    wantClipboard @9 :Void;    # The same.
     blocked @10 :Text;         # Something this person tried isn't allowed, and why.
     question @11 :Question;    # Something that signing in needs. There can be several.
     signedIn @12 :SignedIn;
@@ -194,6 +208,9 @@ struct ToClient {
     waiting @47 :Text;         # Why a new desktop takes longer than usual.
     rooms @48 :List(Text);     # What the rooms are called. What was written there follows.
     inRoom @49 :InRoom;        # `said`, `typing`, `people` or `blocked`.
+    recording @50 :Recording;  # At the start, and whenever it changes.
+    recordings @51 :RecordingsTold;
+    channel @52 :Channel;
   }
 }
 
@@ -530,10 +547,9 @@ struct Light {
 enum Tool {
   pen @0;
   marker @1;                   # Wide, and what is below shows through.
-  # The next three go from the first point to the last. Those between don't count.
-  arrow @2;
-  rectangle @3;
-  oval @4;
+  arrow @2;                    # From the first point to the last. Those between don't count.
+  rectangle @3;                # The same.
+  oval @4;                     # The same.
   text @5;                     # Its first point is the top left of what is written.
 }
 
@@ -815,6 +831,20 @@ struct Serial {
   }
 }
 
+struct Channel {
+  # Connects a program in the desktop with one on a person's own computer.
+  number @0 :UInt32;           # The desktop chooses it.
+  union {
+    open @1 :Text;             # To the client: starts its program for the channel with this name.
+    close @2 :Void;            # This side sends no more. The client's program can still answer.
+    data @3 :Data;             # At most 16 KiB.
+    taken @4 :UInt32;
+    # How much of the other side's data its program has taken since the last time. Each `data` counts as
+    # its bytes and 1024 more. No side has more than 4 MiB on the way.
+    gone @5 :Void;             # The other side's program has ended, or nobody could start it.
+  }
+}
+
 struct SerialSettings {
   speed @0 :UInt32;            # In bits per second.
   bits @1 :UInt8;              # In each character, from 5 to 8.
@@ -941,4 +971,156 @@ enum CopiedKind {
   text @0;
   richText @1;                 # HTML.
   image @2;                    # PNG.
+}
+
+struct Recording {
+  # Whether the desktop is recorded now. Everyone sees that.
+  by @0 :Text;                 # Who started it. Empty if nobody has.
+  started @1 :UInt64;          # In seconds since 1970.
+  remembers @2 :UInt32;        # How many minutes of its past the desktop keeps. Zero for none.
+  mayRecord @3 :Bool;          # What this person may do.
+  mayWatch @4 :Bool;
+  mostRemembered @5 :UInt32;   # What `remember` can ask for, in minutes.
+}
+
+struct RecordingsWanted {
+  union {
+    list @0 :Void;
+    open @1 :Text;             # The recording with this id. Again to see how far it is now.
+    piece @2 :WantedPiece;
+    delete @3 :Text;           # The answer is `list`.
+    search @4 :Search;         # The answer is `found`.
+    apps @5 :WantedPiece;      # Those in front since this piece.
+    ask @6 :AboutRecording;    # The answer is `answer`, again and again while it grows.
+    stopAsking @7 :Void;       # Whatever was asked doesn't matter any more.
+  }
+}
+
+struct AboutRecording {
+  # A question for an agent, about a part of a recording. Nobody else gets to know what it says.
+  number @0 :UInt32;           # The client chooses it.
+  agent @1 :Text;
+  recording @2 :Text;
+  since @3 :UInt32;            # In milliseconds since the recording started.
+  until @4 :UInt32;            # The same.
+  clock @5 :Text;              # What this person's clock said when it started.
+  text @6 :Text;
+}
+
+struct Search {
+  recording @0 :Text;          # Empty for all of them.
+  words @1 :Text;              # They have to be together in a line, in any order.
+  app @2 :Text;                # Only while this one is in front. Empty for all of them.
+  kind @3 :Text;               # The same for all apps that are for this, as in `Stretch`.
+}
+
+struct WantedPiece {
+  recording @0 :Text;
+  number @1 :UInt32;
+}
+
+struct RecordingsTold {
+  union {
+    list @0 :List(Recorded);   # Oldest first.
+    opened @1 :Opened;
+    piece @2 :Piece;
+    problem @3 :Problem;
+    found @4 :Found;
+    apps @5 :Apps;
+    answer @6 :Answer;
+  }
+
+  struct Answer {
+    number @0 :UInt32;         # Of the question.
+    text @1 :Text;             # All of it until now, in Markdown. Times are like [1:02:09].
+    isDone @2 :Bool;
+    problem @3 :Text;          # Why there is no answer, or empty.
+  }
+
+  struct Found {
+    words @0 :Text;            # What this answers.
+    moments @1 :List(Moment);  # Latest first in each recording. There can be more.
+  }
+
+  struct Moment {
+    recording @0 :Text;
+    at @1 :UInt32;             # In milliseconds since the recording started.
+    app @2 :Text;
+    title @3 :Text;            # Of the app's window.
+    text @4 :Text;             # The line with the words. Empty if they are in one of the others.
+    place @5 :Place;           # Of that line.
+  }
+
+  struct Place {
+    # In pixels of the desktop then.
+    x @0 :UInt16;
+    y @1 :UInt16;
+    width @2 :UInt16;
+    height @3 :UInt16;
+  }
+
+  struct Apps {
+    recording @0 :Text;
+    since @1 :UInt32;          # The number of the first piece that this is about.
+    stretches @2 :List(Stretch);  # In order. Each goes on until the next one.
+    icons @3 :List(AppIcon);
+    busy @4 :List(Busy);       # In order. In between, nobody did anything.
+  }
+
+  struct Stretch {
+    at @0 :UInt32;             # In milliseconds since the recording started.
+    app @1 :Text;              # Empty if none was in front.
+    title @2 :Text;
+    kind @3 :Text;             # What the app is for, in a word or two. Empty if it doesn't say.
+  }
+
+  struct Busy {
+    # How much people did in a few seconds, with keys, a mouse or fingers. Not what they did.
+    since @0 :UInt32;          # In milliseconds since the recording started.
+    until @1 :UInt32;          # The same.
+    percent @2 :UInt8;         # In how many of these seconds they did something.
+  }
+
+  struct AppIcon {
+    app @0 :Text;
+    picture @1 :Data;          # A PNG file.
+  }
+
+  struct Opened {
+    recording @0 :Recorded;
+    pieces @1 :List(Start);    # In order.
+  }
+
+  struct Start {
+    number @0 :UInt32;
+    at @1 :UInt32;             # In milliseconds since the recording started.
+  }
+
+  struct Piece {
+    # Each can be played without the others. A large one comes in several parts.
+    recording @0 :Text;
+    number @1 :UInt32;
+    isLast @2 :Bool;           # The last part of this piece.
+    data @3 :Data;
+    # Messages as they were on the way to the clients: `picture`, `cursor`, `sound`, `shown` and
+    # `people`. Before each are two numbers with four bytes, the lowest first: when it came in
+    # milliseconds since the recording started, and how many bytes it has. The first message is a
+    # whole picture.
+  }
+
+  struct Problem {
+    recording @0 :Text;
+    reason @1 :Text;
+  }
+}
+
+struct Recorded {
+  id @0 :Text;
+  title @1 :Text;              # Of the desktop.
+  by @2 :Text;
+  started @3 :UInt64;          # In seconds since 1970.
+  milliseconds @4 :UInt32;     # How long it is.
+  bytes @5 :UInt64;
+  isOn @6 :Bool;               # It still goes on.
+  isMemory @7 :Bool;           # It is what a desktop remembers of its past.
 }
