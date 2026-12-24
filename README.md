@@ -59,7 +59,7 @@ On Linux, with Xwayland and an X11 desktop such as Xfce installed:
 fae start         # a desktop on the next free display number
 fae start 32      # or on :32
 fae start --name work
-fae start :0      # share the desktop that is open on the computer's monitor (X11)
+fae start :0      # share the desktop that is open on the computer's monitor
 fae list
 fae connect work  # shows it in a window; closing that leaves the desktop running
 fae stop work     # or its number
@@ -238,9 +238,13 @@ A link lets one person in, once, within a day. If the connection drops, the wind
 back by itself. If you close the window, the same link brings you back for another day, as
 long as your computer has a keychain. It works nowhere else after that.
 
-`fae start :0` shares the desktop that is open on the computer's own monitor, if that uses X11.
-While you use it from another computer, the monitor is dark, and its keyboard and mouse do
-nothing. When you leave, the screen is locked. `--keep-monitor` leaves the monitor on.
+`fae start :0` shares the desktop that is open on the computer's own monitor. With X11, the
+monitor is dark while you use it from another computer, and its keyboard and mouse do nothing.
+When you leave, the screen is locked. `--keep-monitor` leaves the monitor on.
+
+With Wayland, the monitor stays on, and you can't see or unlock a locked screen. GNOME shares its
+desktop without a question. Other desktops ask at the monitor the first time, and remember the
+answer. They need PipeWire and a portal with remote control, which KDE has.
 
 If a computer sleeps, Fae's window wakes it once you have connected to it before. Wake-on-LAN has
 to be on there, and both computers have to be in the same network.

@@ -54,6 +54,7 @@ web-transport-proto = "0.7"
 x11rb = { workspace = true, features = ["damage", "randr", "shm", "xfixes", "xinput", "xtest"] }
 x509-parser = { version = "0.18", default-features = false }
 yuv.workspace = true
+zbus = "5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-metal.workspace = true

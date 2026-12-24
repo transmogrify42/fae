@@ -52,7 +52,8 @@ pub enum Command {
         #[arg(long)]
         local: bool,
         /// Leave the computer's own monitor, keyboard and mouse on while you use an open desktop from
-        /// elsewhere. Otherwise the monitor is dark, and the screen is locked when you leave
+        /// elsewhere. Otherwise the monitor is dark, and the screen is locked when you leave. With
+        /// Wayland it always stays on
         #[arg(long)]
         keep_monitor: bool,
         /// Save a picture of the desktop when it ends
@@ -214,7 +215,7 @@ impl Command {
                     is_managed: false,
                     owner: None,
                 };
-                desktop::start(&options, fae).and_then(|desktop| started(&desktop, keep_monitor))
+                desktop::start(&options, fae).and_then(|desktop| started(&desktop))
             }
             Self::Share {
                 person,
@@ -422,7 +423,7 @@ fn pass_on(from: &mut impl Read, to: &mut impl io::Write) -> io::Result<()> {
     }
 }
 
-fn started(desktop: &Desktop, keeps_monitor: bool) -> Result<String, String> {
+fn started(desktop: &Desktop) -> Result<String, String> {
     let Desktop {
         display,
         program,
@@ -454,7 +455,7 @@ fn started(desktop: &Desktop, keeps_monitor: bool) -> Result<String, String> {
     };
     let encoding = encoding(desktop).map_or(String::new(), |text| text + "\n");
     if desktop.is_open {
-        let monitor = if keeps_monitor {
+        let monitor = if !desktop.hides_monitor {
             ""
         } else {
             "While you use it from another computer, its own monitor is dark\n"

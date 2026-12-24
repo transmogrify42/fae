@@ -37,4 +37,6 @@ pub struct Started {
     /// How apps reach it.
     pub way_in: XDisplay,
     pub controllers: Controllers,
+    /// While the owner uses it from another computer.
+    pub hides_monitor: bool,
 }

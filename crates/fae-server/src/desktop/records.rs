@@ -35,7 +35,11 @@ impl Record {
             .open(self.folder.join("lock"))
             .map_err(problem)?;
         match lock.try_lock() {
-            Ok(()) => Ok(Some(Claim(lock))),
+            Ok(()) => {
+                // What is left from the last one would mislead whoever looks.
+                let _ = fs::remove_file(self.folder.join("desktop.json"));
+                Ok(Some(Claim(lock)))
+            }
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(reason)) => Err(problem(reason)),
         }

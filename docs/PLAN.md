@@ -1484,6 +1484,32 @@ The native clients and the browser get their own screens:
 - Limits: browsers can't send the signal. The computer has to allow it, usually in its firmware, and
   most routers don't pass it on. Over SSH, the signal is sent but `ssh` isn't started again.
 - Not tested: a computer that really sleeps.
+- Built: `fae start :0` also shares Wayland desktops. The way in is the portal that desktops have in
+  common for this, with the picture through PipeWire. The desktop asks at its monitor the first
+  time and gives Fae a token, so that it doesn't ask again. GNOME also has a way for the person's
+  own programs that never asks, and Fae uses that there, so that nobody has to be at the monitor.
+- Built: the monitors' pictures are put together in one, and Fae follows when monitors are added,
+  removed, turned or scaled. If someone there stops the sharing, it ends. If the screen is locked,
+  the picture is black until it is unlocked.
+- Fixed, also for X11: keys and buttons that were down when the sharing stopped stayed down for
+  whoever sits there.
+- Tested with GNOME 46 without a graphics card: two monitors, one turned, one scaled and one removed
+  while someone watches, typing, shortcuts, clicks, scrolling, text copied both ways, sound,
+  stopping it from GNOME, and the portal's question, answered with and without control, and with
+  Ctrl+C. A stand-in for logind said that the screen was locked.
+- Tested with KDE 5.27: the portal, typing, clicks and scrolling, but not the picture. KDE gives none
+  without a graphics card. One step of a wheel scrolls two there.
+- Measured with GNOME at 1920x1080 on the CPU, on the same machine as the viewer: nothing while
+  nobody watches, 2% of a core while nothing moves, and 39% with a window of 900x700 that always
+  moves, at 46 pictures a second. GNOME itself drew on the CPU too.
+- Limits on Wayland: the monitor stays on, and the keyboard and mouse there keep working. A locked
+  screen can't be seen or unlocked. GNOME and KDE leave out characters that the computer's own
+  layout doesn't have. Desktops whose portal has no remote control, such as Sway's, can't be shared.
+  Desktops without Xwayland can't either, because they have no display number.
+- Known: GNOME 46 crashed once when its monitors changed during a test. It survived 48 changes with
+  Fae and 48 without, so the cause isn't clear.
+- Not tested: a real monitor or graphics card, KDE 6, a real lock screen, touch, a German keyboard on
+  Wayland, and pictures that stay on the graphics card.
 
 ### Phase 9: Running many desktops
 

@@ -64,19 +64,33 @@ impl Theirs {
         }
     }
 
-    /// What this key means to them, and `here` in this desktop.
-    pub fn press(&mut self, code: u16, down: bool, here: &Here, held: KeyButMask) -> Meaning {
-        let Some(state) = &mut self.state else {
-            return Meaning::Same;
-        };
+    /// What this key types for them. None if it isn't known, or if it is on the number pad, whose
+    /// keys are the same everywhere.
+    pub fn symbol(&mut self, code: u16, down: bool) -> Option<Keysym> {
+        let symbol = self.take(code, down)?;
+        let is_on_pad = matches!(code, 55 | 69 | 71..=83 | 96 | 98 | 117 | 121);
+        (!is_on_pad && symbol != Keysym::NoSymbol).then_some(symbol)
+    }
+
+    /// Returns what the key types, and remembers it if it changes what others type.
+    fn take(&mut self, code: u16, down: bool) -> Option<Keysym> {
+        let state = self.state.as_mut()?;
         let place = Keycode::new(u32::from(code + KEYS));
-        let theirs = state.key_get_one_sym(place);
+        let symbol = state.key_get_one_sym(place);
         let way = if down {
             KeyDirection::Down
         } else {
             KeyDirection::Up
         };
         state.update_key(place, way);
+        Some(symbol)
+    }
+
+    /// What this key means to them, and `here` in this desktop.
+    pub fn press(&mut self, code: u16, down: bool, here: &Here, held: KeyButMask) -> Meaning {
+        let Some(theirs) = self.take(code, down) else {
+            return Meaning::Same;
+        };
         let ours = here.symbol(code, held);
         if theirs == ours {
             return Meaning::Same;

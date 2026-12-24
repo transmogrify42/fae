@@ -6,7 +6,7 @@ use super::certificates::{Certificates, Files};
 use super::clipboard::Clipboard;
 use super::connections::Connections;
 use super::network::{self, Port};
-use super::open_screen::OpenScreen;
+use super::open_screen::{self, OpenScreen};
 use super::policies::Policies;
 use super::portrait;
 use super::programs;
@@ -14,8 +14,9 @@ use super::records::{Claim, Record};
 use super::screen::{Events, Screen};
 use super::viewers::Viewers;
 use super::virtual_screen::VirtualScreen;
-use super::x_display::open_socket;
-use super::{Desktop, Drawing, Network, Options};
+use super::wayland_screen::{self, WaylandScreen, is_wayland};
+use super::x_display::{XDisplay, open_socket};
+use super::{Desktop, Drawing, Network, Options, Size};
 use fae_protocol::ToClient;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use std::error::Error;
@@ -30,8 +31,6 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 /// Runs the desktop that [`super::start`] describes on standard input. Answers once on
 /// standard output, when the desktop is ready or has failed, and returns when it ends.
 pub fn serve() {
-    // Keep running when the terminal closes. This only fails if it is already so.
-    let _ = rustix::process::setsid();
     let result = prepare().and_then(|(mut running, record, mut desktop, screenshot)| {
         answer(Ok(&desktop));
         // The answer was the last thing `start` was waiting for.
@@ -158,6 +157,32 @@ fn describe((socket, certificates): &(Port, Arc<Certificates>)) -> Result<Networ
     })
 }
 
+/// The way into a desktop that is open already.
+enum Open {
+    X11(Box<open_screen::Open>),
+    Wayland(Box<wayland_screen::Open>),
+}
+
+impl Open {
+    fn find(display: u32, record: &Record) -> Result<Self> {
+        let (display, connection) = XDisplay::find(display).map_err(|reason| {
+            format!("Display :{display} is open, but Fae can't use it: {reason}")
+        })?;
+        Ok(if is_wayland(&connection) {
+            Self::Wayland(Box::new(WaylandScreen::find(display, connection, record)?))
+        } else {
+            Self::X11(Box::new(OpenScreen::find(display, connection)))
+        })
+    }
+
+    fn size(&self) -> Size {
+        match self {
+            Self::X11(open) => OpenScreen::size(open),
+            Self::Wayland(open) => WaylandScreen::size(open),
+        }
+    }
+}
+
 /// A desktop and everything that belongs to it. The fields stop in this order.
 struct Running {
     /// None once it has ended.
@@ -177,22 +202,25 @@ impl Running {
         network: Option<(Port, Arc<Certificates>)>,
         audit: Audit,
     ) -> Result<(Self, Desktop)> {
+        // Someone may have started this one otherwise, like the one on the computer's monitor.
+        let open = open_socket(display)
+            .is_ok()
+            .then(|| Open::find(display, record))
+            .transpose()?;
+        // Until here, Ctrl+C ends it. From now on it keeps running when the terminal closes. This
+        // only fails if it is already so.
+        let _ = rustix::process::setsid();
         // Blocking these instead would also block them in the person's programs.
         let stopping = Arc::new(AtomicBool::new(false));
         for signal in [SIGTERM, SIGINT, SIGHUP] {
             signal_hook::flag::register(signal, Arc::clone(&stopping))?;
         }
-        // Someone may have started this one otherwise, like the one on the computer's monitor.
-        let open = open_socket(display)
-            .is_ok()
-            .then(|| OpenScreen::find(display))
-            .transpose()?;
         if open.is_some() && !options.command.is_empty() {
             return Err(
                 format!("Display :{display} is open already, so nothing can start in it").into(),
             );
         }
-        let size = open.as_ref().map_or(options.size, OpenScreen::size);
+        let size = open.as_ref().map_or(options.size, Open::size);
         let (wake, woken) = calloop::ping::make_ping()?;
         let (input, inputs) = calloop::channel::channel();
         let events = Events { woken, inputs };
@@ -202,7 +230,10 @@ impl Running {
         portrait::find(viewers.clone());
         let is_open = open.is_some();
         let mut started = match open {
-            Some(open) => OpenScreen::start(open, options, record, &viewers, events)?,
+            Some(Open::X11(open)) => OpenScreen::start(*open, options, record, &viewers, events)?,
+            Some(Open::Wayland(open)) => {
+                WaylandScreen::start(*open, options, record, &viewers, events)?
+            }
             None => VirtualScreen::start(options, display, record, &viewers, events)?,
         };
         let description = Desktop {
@@ -214,6 +245,7 @@ impl Running {
             drawing: Drawing::OnCpu,
             on_cpu_because: None,
             is_open,
+            hides_monitor: started.hides_monitor,
             network: network.as_ref().map(describe).transpose()?,
             owner: options.owner.as_ref().map(|owner| owner.name.clone()),
             pid: rustix::process::getpid().as_raw_nonzero().get(),
@@ -264,14 +296,20 @@ impl Running {
                 }
             }
         }
-        let reason = if desktop.is_open && !self.screen.has_ended() {
+        let stays_open = desktop.is_open && !self.screen.has_ended();
+        let reason = if stays_open {
             "The desktop isn't shared any more"
         } else {
             "The desktop was closed"
         };
         let goodbye = ToClient::Ended(reason).to_bytes();
         self.screen.streams().viewers.end(goodbye.into());
+        // Everyone lets go of their keys and buttons then.
         drop(self.connections.take());
+        if stays_open {
+            // Otherwise they would stay down for whoever sits there.
+            self.screen.step()?;
+        }
         log!("Drawing: {}", self.screen.streams().drawing);
         Ok(())
     }

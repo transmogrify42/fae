@@ -24,6 +24,7 @@ mod encoding;
 mod exact;
 mod files;
 mod gamepads;
+mod gnome;
 mod gpu;
 mod input;
 mod keymap;
@@ -34,7 +35,10 @@ mod nvidia;
 mod nvidia_apps;
 mod offered;
 mod open_screen;
+mod pipewire;
+mod pods;
 pub(crate) mod policies;
+mod portal;
 mod portrait;
 mod printing;
 mod programs;
@@ -47,6 +51,7 @@ mod serial_ports;
 mod serve;
 mod sessions;
 mod shader;
+mod sharing;
 mod sockets;
 mod sound;
 pub(crate) mod strangers;
@@ -58,6 +63,7 @@ mod typing;
 mod usb_devices;
 mod viewers;
 mod virtual_screen;
+mod wayland_screen;
 mod web_transport;
 mod x_display;
 
@@ -181,6 +187,9 @@ pub struct Desktop {
     /// Someone had it open already, and Fae shares it.
     #[serde(default)]
     pub is_open: bool,
+    /// Its own monitor is dark while the owner uses it from another computer.
+    #[serde(default)]
+    pub hides_monitor: bool,
     /// How to reach it over the network. None if it only accepts local connections.
     pub network: Option<Network>,
     /// The person's name, if others can use the same account.
@@ -255,9 +264,19 @@ pub(crate) fn launch(options: &Options, fae: &mut Command) -> Result<(Desktop, C
     let answer: Result<Desktop, String> = BufReader::new(output.take(LONGEST_ANSWER))
         .lines()
         .map_while(Result::ok)
-        .find_map(|line| serde_json::from_str(&line).ok())
+        .find_map(|line| {
+            if let Ok(text) = serde_json::from_str::<String>(&line) {
+                eprintln!("{text}");
+            }
+            serde_json::from_str(&line).ok()
+        })
         .unwrap_or_else(|| Err("The desktop stopped before it was ready".into()));
     answer.map(|desktop| (desktop, child))
+}
+
+/// Tells whoever starts a desktop something before it is ready. `launch` shows it.
+fn tell(text: &str) {
+    println!("{}", serde_json::Value::from(text));
 }
 
 /// Lists this person's desktops on this computer.

@@ -191,6 +191,7 @@ impl VirtualScreen {
             program,
             way_in,
             controllers: Controllers { gamepads, mice },
+            hides_monitor: false,
         })
     }
 }

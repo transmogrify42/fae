@@ -90,16 +90,11 @@ pub struct OpenScreen {
 }
 
 impl OpenScreen {
-    /// Finds the way into a desktop that is open.
-    pub fn find(display: u32) -> Result<Open> {
-        let found = XDisplay::find(display);
-        let (display, connection) = found.map_err(|reason| {
-            format!("Display :{display} is open, but Fae can't use it: {reason}")
-        })?;
-        Ok(Open {
+    pub fn find(display: XDisplay, connection: RustConnection) -> Open {
+        Open {
             display,
             connection,
-        })
+        }
     }
 
     pub fn size(open: &Open) -> Size {
@@ -142,6 +137,7 @@ impl OpenScreen {
                 gamepads: Gamepads::new(&record.folder),
                 mice: Mice::new(),
             },
+            hides_monitor: !options.keeps_monitor,
         })
     }
 

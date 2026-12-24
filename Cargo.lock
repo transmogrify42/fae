@@ -2251,6 +2251,7 @@ dependencies = [
  "x11rb",
  "x509-parser",
  "yuv",
+ "zbus",
 ]
 
 [[package]]
