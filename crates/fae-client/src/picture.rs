@@ -37,6 +37,8 @@ pub struct Painter {
     part_there: wgpu::Buffer,
     /// How much of the window is for something else, above the picture.
     pub top: u32,
+    /// The same on its left.
+    pub left: u32,
 }
 
 /// The last frame, on the GPU.
@@ -203,6 +205,7 @@ impl Painter {
             sampler,
             picture: None,
             top: 0,
+            left: 0,
         })
     }
 
@@ -226,11 +229,12 @@ impl Painter {
         let part = self.part();
         let size = part.map_or(size, |part| (part.width.into(), part.height.into()));
         let window = (
-            self.config.width,
+            self.config.width.saturating_sub(self.left),
             self.config.height.saturating_sub(self.top),
         );
         let area = Area::fit(size, window);
         Some(Area {
+            x: area.x + self.left as f32,
             y: area.y + self.top as f32,
             ..area
         })

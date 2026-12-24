@@ -1,11 +1,11 @@
 //! What the people in one place write to each other: in a desktop, whose apps never see it, or in a
 //! room of their team.
 
-use crate::browser;
 use crate::composer::Composer;
 use crate::images;
 use crate::markdown::{Block, Kind, Piece, parse, plain};
 use crate::people::People;
+use crate::prose::{Ink, draw_block};
 use crate::session::Remote;
 use crate::ui::{
     Colors, Face, Icon, bold, button, card, color_of, cross, icon_button, opaque, pressed, ring,
@@ -754,15 +754,6 @@ impl Shown {
     }
 }
 
-/// Colors in one's own messages, and in those of others.
-#[derive(Clone, Copy)]
-struct Ink {
-    text: Color32,
-    dim: Color32,
-    link: Color32,
-    code: Color32,
-}
-
 fn draw_message(
     ui: &mut Ui,
     shown: &mut Shown,
@@ -952,88 +943,6 @@ fn draw_picture(ui: &mut Ui, shown: &Shown, ink: Ink) -> bool {
             false
         }
     }
-}
-
-fn draw_block(ui: &mut Ui, block: &Block, ink: Ink) {
-    match block {
-        Block::Paragraph(pieces) => draw_pieces(ui, pieces, ink),
-        Block::Quote(pieces) => {
-            let content = ui.horizontal(|ui| {
-                ui.add_space(13.0);
-                ui.vertical(|ui| {
-                    draw_pieces(
-                        ui,
-                        pieces,
-                        Ink {
-                            text: ink.dim,
-                            ..ink
-                        },
-                    )
-                });
-            });
-            let area = content.response.rect;
-            let bar = Rect::from_min_size(area.min, vec2(3.0, area.height()));
-            ui.painter().rect_filled(bar, 0.0, ink.dim);
-        }
-        Block::Code(text) => draw_code(ui, text, ink),
-        Block::List { is_numbered, items } => {
-            for (index, item) in items.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    let mark = if *is_numbered {
-                        format!("{}.", index + 1)
-                    } else {
-                        "•".to_owned()
-                    };
-                    let (area, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
-                    let place = area.right_center() - vec2(6.0, 0.0);
-                    let font = FontId::proportional(15.0);
-                    let right = egui::Align2::RIGHT_CENTER;
-                    ui.painter().text(place, right, mark, font, ink.text);
-                    ui.vertical(|ui| draw_pieces(ui, item, ink));
-                });
-            }
-        }
-    }
-}
-
-fn draw_code(ui: &mut Ui, text: &str, ink: Ink) {
-    let frame = Frame::new()
-        .fill(ink.code)
-        .corner_radius(5)
-        .inner_margin(Margin::symmetric(10, 8));
-    frame.show(ui, |ui| {
-        ui.add(Label::new(RichText::new(text).monospace().size(13.0)).wrap());
-    });
-}
-
-fn draw_pieces(ui: &mut Ui, pieces: &[Piece], ink: Ink) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::ZERO;
-        for Piece { kind, text } in pieces {
-            let plain = RichText::new(text).color(ink.text);
-            let text = match kind {
-                Kind::Text => plain,
-                Kind::Code => plain.monospace().size(13.0).background_color(ink.code),
-                Kind::Strong | Kind::Mention => plain.font(bold(15.0)),
-                Kind::Emphasis => plain.italics(),
-                Kind::Struck => plain.strikethrough(),
-                Kind::Link => {
-                    let link = plain.color(ink.link).underline();
-                    let response = ui.add(Label::new(link).sense(Sense::click()));
-                    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
-                    ring(ui, &response, 2.0);
-                    if response
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        browser::open(text);
-                    }
-                    continue;
-                }
-            };
-            ui.label(text);
-        }
-    });
 }
 
 /// What an agent has done, is doing and wants to do.

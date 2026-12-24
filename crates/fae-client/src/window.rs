@@ -988,6 +988,8 @@ impl App {
         let scale = shown.window.scale_factor() as f32;
         let window: (u32, u32) = shown.window.inner_size().into();
         shown.panel.pen.place(shown.painter.area(), window, scale);
+        let taken = shown.panel.recordings.taken(window.0 as f32 / scale);
+        shown.painter.left = (taken * scale).round() as u32;
         if !shown.panel.is_visible() {
             shown.layer = None;
         } else if shown.panel.is_stale() {
@@ -1020,7 +1022,8 @@ impl App {
             let pen = Some(&shown.panel.pen);
             shown.painter.paint(&shown.window, pen, layer)
         };
-        if tries_again || shown.panel.is_stale() {
+        let has_moved = taken != shown.panel.recordings.taken(window.0 as f32 / scale);
+        if tries_again || has_moved || shown.panel.is_stale() {
             shown.window.request_redraw();
         }
         for beside in &shown.beside {

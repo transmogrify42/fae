@@ -12,13 +12,13 @@ use crate::session::{self, Event, Route, Running};
 use crate::sound::Speakers;
 use crate::ssh::Ssh;
 use crate::ssh_questions::Questions;
-use crate::ui::{Colors, Screen, bold, cross, ring};
+use crate::ui::{Colors, Screen, bold, cross, field, ring};
 use crate::window::{Happened, attributes};
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
 use egui::{
     Align, CentralPanel, FontId, Frame, Label, Layout, Margin, RichText, Role, ScrollArea, Sense,
-    TextEdit, Ui, WidgetInfo, pos2, vec2,
+    Ui, WidgetInfo, pos2, vec2,
 };
 use egui_winit::accesskit_winit;
 use fae_protocol::OwnDesktop;
@@ -731,32 +731,6 @@ fn show_fingerprint(ui: &mut Ui, fingerprint: &str) {
             });
         }
     });
-}
-
-fn field(ui: &mut Ui, text: &mut String, hint: &str, is_secret: bool) -> egui::Response {
-    let colors = Colors::of(ui.ctx());
-    let frame = Frame::new()
-        .fill(colors.fill)
-        .corner_radius(12)
-        .inner_margin(Margin::symmetric(14, 11));
-    let shown = frame.show(ui, |ui| {
-        // Otherwise it is higher than its text, which would be at the top.
-        ui.spacing_mut().interact_size.y = 0.0;
-        let edit = TextEdit::singleline(text)
-            .password(is_secret)
-            .hint_text(RichText::new(hint).color(colors.dim))
-            .frame(Frame::NONE)
-            .desired_width(f32::INFINITY);
-        ui.add(edit)
-    });
-    let field = shown.inner;
-    if field.has_focus() {
-        let area = shown.response.rect;
-        let stroke = egui::Stroke::new(2.0, colors.focus);
-        let kind = egui::StrokeKind::Inside;
-        ui.painter().rect_stroke(area, 12.0, stroke, kind);
-    }
-    field
 }
 
 fn main_button(ui: &mut Ui, text: &str, is_ready: bool) -> bool {

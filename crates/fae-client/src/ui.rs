@@ -385,6 +385,32 @@ pub fn button(ui: &mut Ui, text: &str, is_main: bool, size: Vec2) -> Response {
     response
 }
 
+pub fn field(ui: &mut Ui, text: &mut String, hint: &str, is_secret: bool) -> Response {
+    let colors = Colors::of(ui.ctx());
+    let frame = Frame::new()
+        .fill(colors.fill)
+        .corner_radius(12)
+        .inner_margin(Margin::symmetric(14, 11));
+    let shown = frame.show(ui, |ui| {
+        // Otherwise it is higher than its text, which would be at the top.
+        ui.spacing_mut().interact_size.y = 0.0;
+        let edit = egui::TextEdit::singleline(text)
+            .password(is_secret)
+            .hint_text(egui::RichText::new(hint).color(colors.dim))
+            .frame(Frame::NONE)
+            .desired_width(f32::INFINITY);
+        ui.add(edit)
+    });
+    let field = shown.inner;
+    if field.has_focus() {
+        let area = shown.response.rect;
+        let stroke = Stroke::new(2.0, colors.focus);
+        let kind = StrokeKind::Inside;
+        ui.painter().rect_stroke(area, 12.0, stroke, kind);
+    }
+    field
+}
+
 pub fn toggle(ui: &mut Ui, label: &str, is_on: &mut bool) {
     let colors = Colors::of(ui.ctx());
     let (area, mut response) = ui.allocate_exact_size(vec2(44.0, 26.0), Sense::click());
@@ -482,6 +508,7 @@ pub enum Icon {
     Past,
     Play,
     Pause,
+    Search,
 }
 
 impl Icon {
@@ -716,6 +743,10 @@ impl Icon {
                     (15.5, 6.5),
                 ];
                 line(&outline);
+            }
+            Self::Search => {
+                painter.circle_stroke(at(8.5, 8.5), 5.5 * scale, stroke);
+                line(&[(12.5, 12.5), (17.0, 17.0)]);
             }
             Self::Chat => {
                 rectangle((2.5, 3.5), (17.5, 14.0), 2.5);

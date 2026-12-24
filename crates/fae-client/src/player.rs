@@ -1,8 +1,10 @@
 //! Plays a recording on its own thread: gets its pieces from the desktop, and tells what is in them
 //! at its time. The browser has the same in `player.ts`.
 
+use crate::exact::SIDE;
 use crate::session::{Decoders, Frame, Remote};
 use crate::sound::Speakers;
+use egui::{Color32, ColorImage};
 use fae_protocol::{Person, Received, RecordingsTold, RecordingsWanted, Shown, ToClient, ToServer};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
@@ -24,6 +26,13 @@ const FRAME: Duration = Duration::from_millis(12);
 /// The clock doesn't run away from pictures that take longer to decode, in milliseconds.
 const LATE: f64 = 250.0;
 
+/// How often to ask which apps were in front since the last time.
+const LOOK_AT_APPS: Duration = Duration::from_secs(10);
+
+/// How wide a small picture is, and how long to look for it.
+const SMALL: usize = 464;
+const PATIENCE: Duration = Duration::from_millis(1500);
+
 const LONG: Duration = Duration::from_secs(3600);
 
 enum Order {
@@ -31,6 +40,8 @@ enum Order {
     Told(Received),
     /// A moment before the end if it is negative.
     Seek(i64),
+    /// Only the last one that was asked for matters.
+    Peek(u32),
     Play(Play),
 }
 
@@ -56,6 +67,8 @@ pub struct Watched {
 pub enum News {
     Now(Watched),
     Frame(Frame),
+    /// A small picture of this time.
+    Peek(u32, ColorImage),
     /// What follows starts from nothing.
     Over,
     Shown(Shown),
@@ -89,6 +102,10 @@ impl Player {
         let _ = self.0.send(Order::Seek(at));
     }
 
+    pub fn peek(&self, at: u32) {
+        let _ = self.0.send(Order::Peek(at));
+    }
+
     pub fn play(&self, play: Play) {
         let _ = self.0.send(Order::Play(play));
     }
@@ -116,6 +133,63 @@ fn read(mut data: &[u8]) -> Vec<Taped> {
         data = rest;
     }
     all
+}
+
+/// On its way to a small picture, while the large one goes on.
+struct Peek {
+    at: u32,
+    since: Instant,
+    messages: Option<Rc<Vec<Taped>>>,
+    next: usize,
+    decoders: Decoders,
+    frame: Option<Frame>,
+}
+
+/// Makes a small picture of a large one.
+fn shrink(frame: &Frame) -> ColorImage {
+    let size = [frame.width, frame.height].map(|side| side as usize);
+    let across = SMALL.min(size[0]).max(1);
+    let down = (across * size[1] / size[0].max(1)).max(1);
+    let shift = usize::from(!frame.full_color);
+    let pixel = |x: usize, y: usize| -> [f32; 3] {
+        if let Some(Some(row)) = frame.exact.get(y / SIDE) {
+            let from = ((y % SIDE) * size[0] + x) * 4;
+            if let Some(&[red, green, blue, 255]) = row.get(from..from + 4) {
+                return [red, green, blue].map(f32::from);
+            }
+        }
+        let value = |plane: usize, shift: usize| {
+            let place = (y >> shift) * frame.strides[plane] as usize + (x >> shift);
+            f32::from(frame.planes[plane].get(place).copied().unwrap_or(128))
+        };
+        // From BT.709 with limited range.
+        let light = (value(0, 0) - 16.0) * 255.0 / 219.0;
+        let [blue, red] = [1, 2].map(|plane| (value(plane, shift) - 128.0) * 255.0 / 224.0);
+        [
+            light + 1.5748 * red,
+            light - 0.1873 * blue - 0.4681 * red,
+            light + 1.8556 * blue,
+        ]
+    };
+    // Some pixels of each part are enough.
+    const POINTS: usize = 3;
+    let pixels = (0..across * down).map(|index| {
+        let (x, y) = (index % across, index / across);
+        let mut sum = [0.0; 3];
+        for point in 0..POINTS * POINTS {
+            let part = |place: usize, step: usize, size: usize, count: usize| {
+                (place * POINTS + step) * size / (count * POINTS)
+            };
+            let x = part(x, point % POINTS, size[0], across);
+            let y = part(y, point / POINTS, size[1], down);
+            for (sum, color) in sum.iter_mut().zip(pixel(x, y)) {
+                *sum += color;
+            }
+        }
+        let [red, green, blue] = sum.map(|sum| (sum / (POINTS * POINTS) as f32) as u8);
+        Color32::from_rgb(red, green, blue)
+    });
+    ColorImage::new([across, down], pixels.collect())
 }
 
 struct Reel {
@@ -150,6 +224,9 @@ struct Reel {
     /// last one, and how much more they are. None after a jump.
     last_sound: u64,
     more: Option<u64>,
+    peek: Option<Peek>,
+    /// The first piece whose apps can still be new.
+    known: u32,
 }
 
 impl Reel {
@@ -181,6 +258,8 @@ impl Reel {
             sent_frame: Instant::now(),
             last_sound: 0,
             more: None,
+            peek: None,
+            known: 0,
         }
     }
 
@@ -188,8 +267,12 @@ impl Reel {
         self.open();
         let mut look_at = Instant::now() + LOOK;
         let mut say_at = Instant::now();
+        let mut apps_at = Instant::now() + LOOK_AT_APPS;
         loop {
             let mut wait = self.step();
+            if wait > Duration::ZERO && self.look() {
+                wait = Duration::ZERO;
+            }
             let now = Instant::now();
             if wait > Duration::ZERO || now - self.sent_frame >= FRAME && self.wanted.is_none() {
                 self.send_frame();
@@ -199,7 +282,11 @@ impl Reel {
                     look_at = now + LOOK;
                     self.open();
                 }
-                wait = wait.min(look_at - now);
+                if apps_at <= now {
+                    apps_at = now + LOOK_AT_APPS;
+                    self.ask_for_apps();
+                }
+                wait = wait.min(look_at.min(apps_at) - now);
             }
             if self.play.is_on {
                 if say_at <= now {
@@ -235,6 +322,27 @@ impl Reel {
                 self.wanted = Some(at);
                 self.say();
             }
+            Order::Peek(at) => {
+                let later = self.pieces.partition_point(|(_, start)| *start <= at);
+                let is_same = self.peek.as_ref().is_some_and(|peek| {
+                    // It can go on from where it is.
+                    let start = later.checked_sub(1).map(|index| self.pieces[index].1);
+                    peek.at <= at && start.is_some_and(|start| start <= peek.at)
+                });
+                match &mut self.peek {
+                    Some(peek) if is_same => (peek.at, peek.since) = (at, Instant::now()),
+                    _ => {
+                        self.peek = Some(Peek {
+                            at,
+                            since: Instant::now(),
+                            messages: None,
+                            next: 0,
+                            decoders: Decoders::new(),
+                            frame: None,
+                        });
+                    }
+                }
+            }
             Order::Play(play) => {
                 self.go_to(self.now());
                 self.more = None;
@@ -256,7 +364,11 @@ impl Reel {
                     // It was not complete.
                     self.loaded.retain(|(number, _)| *number != last);
                 }
+                let is_first = self.pieces.is_empty();
                 self.pieces = pieces;
+                if is_first {
+                    self.ask_for_apps();
+                }
                 self.end = recording.milliseconds;
                 self.is_on = recording.is_on;
                 self.say();
@@ -296,6 +408,15 @@ impl Reel {
     fn go_to(&mut self, at: f64) {
         self.at = at;
         self.since = Instant::now();
+    }
+
+    /// Only the last piece can have more by now.
+    fn ask_for_apps(&mut self) {
+        self.ask(RecordingsWanted::Apps {
+            recording: &self.recording,
+            since: self.known,
+        });
+        self.known = self.pieces.last().map_or(0, |(number, _)| *number);
     }
 
     fn start(&self) -> u32 {
@@ -443,6 +564,41 @@ impl Reel {
         self.say();
         self.send_frame();
         Duration::ZERO
+    }
+
+    /// Does the next small thing for a small picture. Returns whether there is more to do.
+    fn look(&mut self) -> bool {
+        let Some(mut peek) = self.peek.take() else {
+            return false;
+        };
+        if peek.messages.is_none() {
+            let later = self.pieces.partition_point(|(_, start)| *start <= peek.at);
+            if let Some(&(number, _)) = self.pieces.get(later.saturating_sub(1)) {
+                peek.messages = self.load(number);
+            }
+        }
+        let Some(messages) = &peek.messages else {
+            // It comes back when that has arrived.
+            peek.since = Instant::now();
+            self.peek = Some(peek);
+            return false;
+        };
+        let next = messages.get(peek.next);
+        let next = next.filter(|next| next.at <= peek.at || peek.frame.is_none());
+        if let Some(next) = next.filter(|_| peek.since.elapsed() < PATIENCE) {
+            if let Ok(Some(ToClient::Picture(picture))) = next.message.to_client()
+                && let Ok(Some(frame)) = peek.decoders.decode(&picture)
+            {
+                peek.frame = Some(frame);
+            }
+            peek.next += 1;
+            self.peek = Some(peek);
+            return true;
+        }
+        if let Some(frame) = &peek.frame {
+            (self.tell)(News::Peek(peek.at, shrink(frame)));
+        }
+        false
     }
 
     fn show(&mut self, taped: &Taped, is_playing: bool) {

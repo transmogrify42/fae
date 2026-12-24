@@ -1,6 +1,7 @@
 //! Desktop client for the Fae virtual desktop system.
 
 mod another_device;
+mod asking;
 mod browser;
 mod camera;
 mod capture;
@@ -14,6 +15,7 @@ mod courier;
 mod device;
 mod exact;
 mod files;
+mod finding;
 mod fingers;
 mod gamepads;
 pub mod identity;
@@ -35,6 +37,7 @@ mod pen;
 mod people;
 mod picture;
 mod player;
+mod prose;
 mod recordings;
 mod rooms;
 mod security_keys;
@@ -48,10 +51,12 @@ mod sound;
 pub mod ssh;
 mod ssh_questions;
 mod start;
+mod timeline;
 pub mod tunnel;
 mod ui;
 mod usb;
 mod wake;
+mod watching;
 mod window;
 
 use fae_protocol::link::{Link, Place};

@@ -212,6 +212,8 @@ impl Panel {
     pub fn set_people(&mut self, people: Vec<Person<'static>>) {
         let count = self.people.others().count();
         self.pen.set_people(&people);
+        let agents = people.iter().filter(|person| person.is_agent);
+        self.recordings.agents = agents.map(|agent| agent.name.to_string()).collect();
         let news = self.people.set(&self.screen.context, people);
         if self.people.others().count() > count {
             self.until = Some(Instant::now() + HELLO);
@@ -380,7 +382,7 @@ impl Panel {
     }
 
     pub fn hear_recordings(&mut self, window: &Window, message: Received) {
-        match self.recordings.hear(message) {
+        match self.recordings.hear(&self.screen.context, message) {
             Ok(true) => self.show(window, Some(Open::Player)),
             Ok(false) => {}
             Err(reason) => self.tell(reason),
