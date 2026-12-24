@@ -1543,6 +1543,26 @@ The native clients and the browser get their own screens:
   NVENC can't encode H.264 wider than 4096, so the CPU does it then.
 - Not tested: the client on several monitors on macOS and Windows, real monitors, and monitors with
   different scales next to each other, except in a unit test of how they are put together.
+- Built: single apps. `fae run server gimp x.png` starts an app on another computer over SSH, and
+  shows it in a window with its title, its icon and its size. Closing the window closes the app, which can
+  still ask whether to save. `fae start --app -- gimp` does it without SSH, for `fae connect` and browsers.
+- Built: such a desktop has no window manager of its own. Fae itself lets the app's main window fill the
+  picture, puts dialogs in front of it with a small title bar, and passes on what the app wants: full
+  screen, or more room for a large dialog. Nothing depends on GNOME or KDE.
+- Built: the desktop ends when the app has. It has its own message bus until then, so programs that start
+  others and leave, such as LibreOffice, work too. If a program is missing or ends without a window, Fae
+  says so.
+- Alt+Tab and the like stay with the person's computer here, also in full screen, and only one monitor
+  is used, because the app is one of many windows there.
+- Tested with xterm, LibreOffice, Chrome, Dolphin, Zenity and one with Qt: starting takes 1.2 to 1.8
+  seconds. Over SSH in the native client in GNOME: writing, full screen and back, maximizing, a dialog larger
+  than its app, closing from both sides, and a program that isn't there. In Chromium: the title and the icon.
+- Limits: if an app has several main windows, they share one window here, with the newest in front. A window
+  that grew for a dialog stays large. Titles of dialogs show only letters that the font Atkinson Hyperlegible
+  has. Minimizing in the app does nothing. The app's icon isn't shown on Wayland and macOS. The managed
+  service and the start window can't start single apps yet.
+- Not tested: the client on macOS and Windows. Once, the first letter typed after GNOME itself had just
+  started was lost. It didn't happen again in eight tries.
 
 ### Phase 9: Running many desktops
 

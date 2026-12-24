@@ -60,6 +60,15 @@ enum Command {
         #[command(flatten)]
         instead: Instead,
     },
+    /// Run one app on another computer, and show it in a window here, without a desktop around it.
+    /// Closing the window closes the app
+    Run {
+        /// What you would give to ssh, such as server or me@server
+        computer: String,
+        /// The app, and what to tell it, such as gimp picture.png
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        app: Vec<String>,
+    },
     /// Show a desktop on another computer in your browser, through SSH
     Tunnel {
         /// What you would give to ssh, and then the desktop's name or number, such as
@@ -115,6 +124,10 @@ fn main() -> ExitCode {
                     limit: limit.map(|limit| limit * 1000),
                 },
             );
+            finish(shown.map(|()| String::new()))
+        }
+        Command::Run { computer, app } => {
+            let shown = fae_client::run_over_ssh(&computer, &app, Options::default());
             finish(shown.map(|()| String::new()))
         }
         Command::Tunnel { desktop } => finish(tunnel(&desktop).map(|()| String::new())),

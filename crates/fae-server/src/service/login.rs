@@ -771,6 +771,7 @@ impl SignedIn<'_> {
             port: Some(0),
             certificate: None,
             command: Vec::new(),
+            is_app: false,
             keeps_monitor: false,
             screenshot: None,
             is_managed: true,

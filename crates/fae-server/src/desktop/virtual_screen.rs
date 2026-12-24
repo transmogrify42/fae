@@ -1,5 +1,6 @@
 //! A desktop of its own, with no monitor. Xwayland shows its programs, and Fae draws that.
 
+use super::app::{self, App};
 use super::camera::Camera;
 use super::cards::Cards;
 use super::compositor::{ClientState, Compositor};
@@ -8,7 +9,7 @@ use super::devices;
 use super::gamepads::{Gamepads, Offered};
 use super::gpu::Gpu;
 use super::input::Input;
-use super::monitors::{self, Monitors, Need};
+use super::monitors::{self, Monitors, Need, Wish};
 use super::mouse3d::{self, Mice};
 use super::nvidia_apps;
 use super::printing::Printing;
@@ -22,6 +23,7 @@ use super::sound::Sound;
 use super::streams::Streams;
 use super::usb_devices::UsbDevices;
 use super::viewers::Viewers;
+use super::windows::Windows;
 use super::x_display::{XDisplay, write_secret};
 use super::{Drawing, Options};
 use calloop::channel::{self, Event};
@@ -41,9 +43,13 @@ use std::time::{Duration, Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+/// How long an app may take to show a window before people can connect anyway.
+const APP_START: Duration = Duration::from_secs(20);
+
 /// The fields stop in this order.
 pub struct VirtualScreen {
     desktop: Program,
+    app: Option<App>,
     xwayland: Program,
     _sound: Option<Sound>,
     _printing: Option<Printing>,
@@ -102,7 +108,7 @@ impl VirtualScreen {
         let key = Key::create(display, record)?;
         let mut xwayland = start_xwayland(display, &key.file, theirs)?;
         let ready = when_ready(&mut xwayland);
-        let (program, mut command) = choose_program(&options.command)?;
+        let (program, mut command) = choose_program(&options.command, options.is_app)?;
         prepare_program(&mut command, display, &key.file);
         if let Err(reason) = monitors::prepare(&mut command, &record.folder) {
             log!("The desktop can ask about new monitors: {reason}");
@@ -171,22 +177,37 @@ impl VirtualScreen {
             }
             update(&mut events, &mut compositor, &mut clients)?;
         }
-        let desktop = Program::start(&mut command)?;
         let way_in = XDisplay::new(display, Some(key.secret.to_vec()));
         let (ask, asked) = channel::channel();
+        if options.is_app {
+            app::prepare(&mut command);
+            let windows =
+                Windows::manage(program.clone(), &way_in, viewers.clone(), ask.clone())
+                    .map_err(|reason| format!("Can't show an app without a desktop: {reason}"))?;
+            compositor.windows = Some(windows);
+        }
+        let mut desktop = Program::start(&mut command)?;
+        let app = desktop
+            .pipes()
+            .map(|pipes| App::new(program.clone(), pipes));
         events
             .handle()
             .insert_source(asked, |event, _, compositor| match event {
                 Event::Msg(Need::Size(wish)) => compositor.resize_xwayland(&wish),
                 Event::Msg(Need::Names(monitors)) => compositor.outputs.name(monitors),
+                Event::Msg(Need::Room(size)) => compositor.ask_for_size(Wish {
+                    size,
+                    monitors: Vec::new(),
+                }),
                 Event::Closed => {}
             })
             .map_err(|reason| reason.to_string())?;
         compositor.monitors = Monitors::start(&way_in, viewers.clone(), options.size, ask)
             .inspect_err(|reason| log!("The desktop has only one monitor: {reason}"))
             .ok();
-        let screen = Self {
+        let mut screen = Self {
             desktop,
+            app,
             xwayland,
             _sound: sound.ok(),
             _printing: printing.ok(),
@@ -202,6 +223,9 @@ impl VirtualScreen {
             clients,
             compositor,
         };
+        if options.is_app {
+            screen.wait_for_window()?;
+        }
         Ok(Started {
             screen: Box::new(screen),
             program,
@@ -209,6 +233,36 @@ impl VirtualScreen {
             controllers: Controllers { gamepads, mice },
             hides_monitor: false,
         })
+    }
+}
+
+impl VirtualScreen {
+    /// People should see the app when they come, and get a window of the right size for it.
+    fn wait_for_window(&mut self) -> Result<()> {
+        let started = Instant::now();
+        while started.elapsed() < APP_START {
+            if let Some(ended) = self.app_has_ended() {
+                return Ok(ended?);
+            }
+            if self.xwayland.has_ended() {
+                return Err("Xwayland stopped".into());
+            }
+            if self.has_window() {
+                return Ok(());
+            }
+            self.step()?;
+        }
+        log!("The app has no window yet");
+        Ok(())
+    }
+
+    fn has_window(&self) -> bool {
+        (self.compositor.windows.as_ref()).is_some_and(Windows::are_open)
+    }
+
+    fn app_has_ended(&mut self) -> Option<std::result::Result<(), String>> {
+        let has_window = self.has_window();
+        self.app.as_mut()?.has_ended(has_window)
     }
 }
 
@@ -222,7 +276,7 @@ impl Screen for VirtualScreen {
     }
 
     fn has_ended(&mut self) -> bool {
-        self.desktop.has_ended() || self.xwayland.has_ended()
+        self.desktop.has_ended() || self.xwayland.has_ended() || self.app_has_ended().is_some()
     }
 
     fn drawing(&self) -> Drawing {
@@ -289,10 +343,14 @@ fn when_ready(xwayland: &mut Program) -> Receiver<()> {
 }
 
 /// What to run, and what to call it.
-fn choose_program(wanted: &[OsString]) -> Result<(String, Command)> {
+fn choose_program(wanted: &[OsString], is_app: bool) -> Result<(String, Command)> {
     let (name, inner) = match wanted {
         [program, arguments @ ..] => {
-            let mut command = Command::new(program);
+            let mut command = if is_app {
+                app::wrap(program)
+            } else {
+                Command::new(program)
+            };
             command.args(arguments);
             (program.to_string_lossy().into_owned(), command)
         }

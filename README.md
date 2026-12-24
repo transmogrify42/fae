@@ -95,6 +95,14 @@ back after an interruption. Otherwise it stays on SSH.
 
 The desktop takes the size of the window.
 
+To use a single app from another computer, without a desktop around it:
+
+```sh
+fae run server gimp picture.png
+```
+
+It gets a window of its own, like the apps on your computer. When you close it, the app closes too.
+
 To share a desktop, make a link for each person. They can watch, and with `--control` also use
 the mouse and keyboard. That includes your files and everything you are signed in to:
 

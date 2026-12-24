@@ -111,6 +111,8 @@ struct ToServer {
     arrange @63 :List(Monitor);
     # Instead of `resize`, from someone who wants the desktop on several monitors: where each is in
     # the picture.
+    closeApp @64 :Void;
+    # Someone has closed the window where they see an app. The app may ask something before it ends.
   }
 }
 
@@ -168,7 +170,18 @@ struct ToClient {
     monitors @40 :List(Monitor);
     # Where the desktop's monitors are in its picture, whenever that changes, and at the start if
     # there are several.
+    app @41 :App;
+    # Only from a desktop that shows one app and nothing else, at the start and whenever this changes.
   }
+}
+
+struct App {
+  title @0 :Text;              # Of its main window. Empty while it has none.
+  icon @1 :Data;               # A PNG file. Empty if it has none, or if it is still the same.
+  isFullScreen @2 :Bool;       # Whether the app wants to fill the screen.
+  width @3 :UInt16;
+  height @4 :UInt16;
+  # How large the app would like the desktop to be. Zero if it doesn't ask for anything now.
 }
 
 struct Monitor {

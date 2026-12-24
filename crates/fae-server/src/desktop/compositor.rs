@@ -7,6 +7,7 @@ use super::monitors::{Monitors, Wish};
 use super::outputs::Outputs;
 use super::streams::{FRAME, Streams};
 use super::touching::Touching;
+use super::windows::Windows;
 use fae_protocol::{Cursor, ToClient};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::ImportDma;
@@ -70,6 +71,8 @@ pub struct Compositor {
     pub(super) outputs: Outputs,
     /// None if it can't start.
     pub(super) monitors: Option<Monitors>,
+    /// Those of the app, if there is no desktop around it.
+    pub(super) windows: Option<Windows>,
     // Dropping these would take them away from apps.
     _output_manager: OutputManagerState,
     _viewporter: ViewporterState,
@@ -100,6 +103,7 @@ impl Compositor {
             cursor: None,
             gpu_buffers: 0,
             monitors: None,
+            windows: None,
             committed: true,
             last_frame: Instant::now(),
             started: Instant::now(),

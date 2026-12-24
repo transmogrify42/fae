@@ -475,6 +475,11 @@ async function connect(
       case ToClient.MAY_CHAT:
         tell({ tells: "may chat", isAllowed: message.mayChat });
         break;
+      case ToClient.APP: {
+        const { title, icon } = message.app;
+        tell({ tells: "app", title, icon: new Uint8Array(icon.toUint8Array()) });
+        break;
+      }
       case ToClient.MAY_LISTEN:
         tell({ tells: "may listen", isAllowed: message.mayListen });
         break;

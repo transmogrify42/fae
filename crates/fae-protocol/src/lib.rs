@@ -227,6 +227,8 @@ pub enum ToServer<'a> {
     },
     /// The same for someone who wants the desktop on several monitors.
     Arrange(Vec<Monitor>),
+    /// Someone has closed the window where they see an app.
+    CloseApp,
     PasswordProof(&'a [u8]),
     /// The keyboard's layout, as parts of XKB's symbols: `de(nodeadkeys)+ctrl(nocaps)`.
     Layout(&'a str),
@@ -1077,11 +1079,35 @@ pub enum ToClient<'a> {
     BlockCapture(bool),
     /// Where the desktop's monitors are.
     Monitors(Vec<Monitor>),
+    /// Only from a desktop that shows one app and nothing else.
+    App(App<'a>),
     SignedIn {
         /// For coming back without signing in.
         token: &'a [u8],
         desktops: Vec<OwnDesktop<'a>>,
     },
+}
+
+/// The app that a desktop shows.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct App<'a> {
+    /// Of its main window. Empty while it has none.
+    pub title: Cow<'a, str>,
+    /// A PNG file. Empty if it has none, or if it is still the same.
+    pub icon: Cow<'a, [u8]>,
+    pub is_full_screen: bool,
+    /// How large it would like the desktop to be, if it asks for that now.
+    pub wants: Option<(u16, u16)>,
+}
+
+impl App<'_> {
+    pub fn into_owned(self) -> App<'static> {
+        App {
+            title: self.title.into_owned().into(),
+            icon: self.icon.into_owned().into(),
+            ..self
+        }
+    }
 }
 
 /// One of the desktops of someone who has signed in.
@@ -1445,6 +1471,7 @@ impl Received {
             Which::ManagedDevice(()) => ToServer::ManagedDevice,
             Which::SamlForm(form) => ToServer::SamlForm(form?),
             Which::Arrange(monitors) => ToServer::Arrange(Monitor::read_all(monitors?)),
+            Which::CloseApp(()) => ToServer::CloseApp,
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -1628,6 +1655,16 @@ impl Received {
             }
             Which::Typing(people) => ToClient::Typing(people?.iter().collect()),
             Which::Monitors(monitors) => ToClient::Monitors(Monitor::read_all(monitors?)),
+            Which::App(app) => {
+                let app = app?;
+                let wants = (app.get_width(), app.get_height());
+                ToClient::App(App {
+                    title: app.get_title()?.to_str()?.into(),
+                    icon: app.get_icon()?.into(),
+                    is_full_screen: app.get_is_full_screen(),
+                    wants: (wants != (0, 0)).then_some(wants),
+                })
+            }
             Which::BlockCapture(is_on) => ToClient::BlockCapture(is_on),
             Which::Fit(fit) => {
                 let fit = fit?;
@@ -1961,6 +1998,7 @@ impl ToServer<'_> {
             }
             Self::ManagedDevice => message.set_managed_device(()),
             Self::SamlForm(form) => message.set_saml_form(form),
+            Self::CloseApp => message.set_close_app(()),
             Self::Arrange(ref monitors) => {
                 let count = MOST_MONITORS.min(monitors.len() as u32);
                 Monitor::write_all(monitors, message.init_arrange(count));
@@ -2001,6 +2039,7 @@ impl ToClient<'_> {
             | Self::MayListen(_)
             | Self::Monitors(_)
             | Self::BlockCapture(_) => 0,
+            Self::App(app) => app.title.len() + app.icon.len(),
             Self::WantCamera(wanted) => wanted.app.len(),
             Self::CardCall(call) => call.bytes(),
             Self::KeyCall(call) => call.bytes(),
@@ -2188,6 +2227,15 @@ impl ToClient<'_> {
                 let count = MOST_MONITORS.min(monitors.len() as u32);
                 Monitor::write_all(monitors, message.init_monitors(count));
             }
+            Self::App(ref app) => {
+                let mut to = message.init_app();
+                to.set_title(&*app.title);
+                to.set_icon(&app.icon);
+                to.set_is_full_screen(app.is_full_screen);
+                let (width, height) = app.wants.unwrap_or_default();
+                to.set_width(width);
+                to.set_height(height);
+            }
             Self::BlockCapture(is_on) => message.set_block_capture(is_on),
             Self::Fit(fit) => {
                 let mut to = message.init_fit();
@@ -2297,6 +2345,7 @@ mod tests {
                 height: 720,
             },
             ToServer::Arrange(monitors()),
+            ToServer::CloseApp,
             ToServer::Received { picture: u64::MAX },
             ToServer::StartOver,
             ToServer::PasswordProof(&[5; 64]),
@@ -2567,6 +2616,13 @@ mod tests {
             ToClient::SignInAt("https://id.example.com/"),
             ToClient::BlockCapture(true),
             ToClient::Monitors(monitors()),
+            ToClient::App(App {
+                title: "Zoë's plan - Writer".into(),
+                icon: (&[7; 9000]).into(),
+                is_full_screen: true,
+                wants: Some((800, 600)),
+            }),
+            ToClient::App(App::default()),
             ToClient::Typing(vec![4, 5]),
             ToClient::MayChat(true),
             ToClient::MayUseBoard(true),

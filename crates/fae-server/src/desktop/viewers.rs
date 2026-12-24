@@ -27,7 +27,7 @@ use connecting::Devices;
 pub use connecting::{Connected, Kind, News, PortNews};
 use copying::Copied;
 use fae_protocol::link::Secret;
-use fae_protocol::{Fit, Limit, Look, Monitor, Picture, Quality, ToClient};
+use fae_protocol::{App, Fit, Limit, Look, Monitor, Picture, Quality, ToClient};
 use filming::Camera;
 pub use filming::Shot;
 use fitting::Window;
@@ -118,6 +118,8 @@ struct List {
     portrait: Vec<u8>,
     /// Where the desktop's monitors are, if there are several.
     monitors: Vec<Monitor>,
+    /// If it shows only one.
+    app: Option<App<'static>>,
 }
 
 /// Someone gets a whole picture at most this often because they ask. Whole ones are large, and the
@@ -289,6 +291,7 @@ impl Viewers {
             most: None,
             portrait: Vec::new(),
             monitors: Vec::new(),
+            app: None,
         }));
         Self {
             list,
@@ -335,6 +338,46 @@ impl Viewers {
         }
     }
 
+    /// The desktop shows only this app.
+    pub fn set_app(&self, title: &str, icon: &[u8], is_full_screen: bool) {
+        let mut list = self.list();
+        let old = list.app.get_or_insert_default();
+        let app = App {
+            title: title.to_owned().into(),
+            icon: icon.to_owned().into(),
+            is_full_screen,
+            wants: None,
+        };
+        if *old == app {
+            return;
+        }
+        // Titles change more often than icons.
+        let is_same = old.icon == app.icon;
+        *old = app.clone();
+        let icon = if is_same { Vec::new() } else { icon.to_owned() };
+        let message = ToClient::App(App {
+            icon: icon.into(),
+            ..app
+        });
+        for viewer in &mut list.viewers {
+            viewer.tell(&message);
+        }
+    }
+
+    /// Tells people that the app would like another size. Returns whether anybody is there.
+    pub fn want_size(&self, size: Size) -> bool {
+        let list = self.list();
+        let message = ToClient::App(App {
+            icon: Vec::new().into(),
+            wants: Some((size.width, size.height)),
+            ..list.app.clone().unwrap_or_default()
+        });
+        for viewer in &list.viewers {
+            viewer.tell(&message);
+        }
+        !list.viewers.is_empty()
+    }
+
     pub fn wake(&self) {
         self.wake.ping();
     }
@@ -365,6 +408,9 @@ impl Viewers {
         if !list.monitors.is_empty() {
             let monitors = ToClient::Monitors(list.monitors.clone());
             let _ = messages.try_send(monitors.to_bytes().into());
+        }
+        if let Some(app) = &list.app {
+            let _ = messages.try_send(ToClient::App(app.clone()).to_bytes().into());
         }
         self.has_joined(&member);
         list.viewers.push(Viewer {

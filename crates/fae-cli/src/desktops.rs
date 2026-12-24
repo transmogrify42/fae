@@ -59,6 +59,10 @@ pub enum Command {
         /// Save a picture of the desktop when it ends
         #[arg(long, value_name = "FILE", hide = true)]
         screenshot: Option<PathBuf>,
+        /// The command is one app, which fills the window without a desktop around it. This ends when
+        /// the app does
+        #[arg(long, requires = "command")]
+        app: bool,
         /// What to run [default: a desktop that is installed here]
         #[arg(last = true)]
         command: Vec<OsString>,
@@ -130,6 +134,9 @@ pub enum Command {
         /// The computer there is managed
         #[arg(long, requires = "from")]
         managed: bool,
+        /// Start this app first, for `fae run`
+        #[arg(last = true, conflicts_with_all = ["desktop", "from"])]
+        app: Vec<OsString>,
     },
     #[command(name = SERVE, hide = true)]
     Serve,
@@ -183,12 +190,9 @@ impl Command {
                 local,
                 keep_monitor,
                 screenshot,
+                app,
                 command,
             } => {
-                let fae = std::env::current_exe()
-                    .map_err(|reason| format!("Can't find the fae command: {reason}"))?;
-                let mut fae = std::process::Command::new(fae);
-                fae.arg(SERVE);
                 let screenshot = screenshot
                     .map(std::path::absolute)
                     .transpose()
@@ -210,12 +214,13 @@ impl Command {
                     gpu,
                     port: (!local).then_some(port.map_or(0, NonZeroU16::get)),
                     command,
+                    is_app: app,
                     keeps_monitor: keep_monitor,
                     screenshot,
                     is_managed: false,
                     owner: None,
                 };
-                desktop::start(&options, fae).and_then(|desktop| started(&desktop))
+                start(&options).and_then(|desktop| started(&desktop))
             }
             Self::Share {
                 person,
@@ -254,8 +259,13 @@ impl Command {
                 desktop,
                 from,
                 managed,
-            } => relay(desktop.as_ref(), from.or_else(ssh_comes_from), managed)
-                .map(|()| String::new()),
+                app,
+            } => {
+                let started = (!app.is_empty()).then(|| run(app)).transpose()?;
+                let desktop = started.or(desktop);
+                relay(desktop.as_ref(), from.or_else(ssh_comes_from), managed)
+                    .map(|()| String::new())
+            }
             Self::Serve => {
                 desktop::serve();
                 Ok(String::new())
@@ -264,6 +274,38 @@ impl Command {
             Self::CheckWindows => desktop::check_windows().map(|()| String::new()),
         }
     }
+}
+
+/// Starts a desktop that a copy of this program runs.
+fn start(options: &Options) -> Result<Desktop, String> {
+    let fae = std::env::current_exe()
+        .map_err(|reason| format!("Can't find the fae command: {reason}"))?;
+    let mut fae = std::process::Command::new(fae);
+    fae.arg(SERVE);
+    desktop::start(options, fae)
+}
+
+/// Starts an app without a desktop around it. Returns where it is.
+fn run(app: Vec<OsString>) -> Result<Which, String> {
+    let desktop = start(&Options {
+        display: None,
+        name: None,
+        // It gets the size that the app wants.
+        size: Size {
+            width: 1280,
+            height: 800,
+        },
+        gpu: None,
+        port: Some(0),
+        certificate: None,
+        command: app,
+        is_app: true,
+        keeps_monitor: false,
+        screenshot: None,
+        is_managed: false,
+        owner: None,
+    })?;
+    Ok(Which::Display(desktop.display))
 }
 
 const OLD_LINKS: &str = "Links from before no longer work. `fae url` and `fae share` make new ones";

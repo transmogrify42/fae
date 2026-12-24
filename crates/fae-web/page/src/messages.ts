@@ -280,7 +280,12 @@ export const ToServer_Which = {
 * the picture.
 *
 */
-  ARRANGE: 63
+  ARRANGE: 63,
+  /**
+* Someone has closed the window where they see an app. The app may ask something before it ends.
+*
+*/
+  CLOSE_APP: 64
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -348,6 +353,7 @@ export class ToServer extends $.Struct {
   static readonly USB = ToServer_Which.USB;
   static readonly MOUSE3D = ToServer_Which.MOUSE3D;
   static readonly ARRANGE = ToServer_Which.ARRANGE;
+  static readonly CLOSE_APP = ToServer_Which.CLOSE_APP;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1693,6 +1699,12 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 63, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  get _isCloseApp(): boolean {
+    return $.utils.getUint16(0, this) === 64;
+  }
+  set closeApp(_: true) {
+    $.utils.setUint16(0, 64, this);
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1856,7 +1868,12 @@ export const ToClient_Which = {
 * there are several.
 *
 */
-  MONITORS: 40
+  MONITORS: 40,
+  /**
+* Only from a desktop that shows one app and nothing else, at the start and whenever this changes.
+*
+*/
+  APP: 41
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1901,6 +1918,7 @@ export class ToClient extends $.Struct {
   static readonly SERIAL = ToClient_Which.SERIAL;
   static readonly USB = ToClient_Which.USB;
   static readonly MONITORS = ToClient_Which.MONITORS;
+  static readonly APP = ToClient_Which.APP;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -2785,10 +2803,105 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 40, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptApp(value: $.Orphan<App>): void {
+    $.utils.setUint16(0, 41, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownApp(): $.Orphan<App> {
+    return $.utils.disown(this.app);
+  }
+  /**
+* Only from a desktop that shows one app and nothing else, at the start and whenever this changes.
+*
+*/
+  get app(): App {
+    $.utils.testWhich("app", $.utils.getUint16(0, this), 41, this);
+    return $.utils.getStruct(0, App, this);
+  }
+  _hasApp(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initApp(): App {
+    $.utils.setUint16(0, 41, this);
+    return $.utils.initStructAt(0, App, this);
+  }
+  get _isApp(): boolean {
+    return $.utils.getUint16(0, this) === 41;
+  }
+  set app(value: App) {
+    $.utils.setUint16(0, 41, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
   }
+}
+export class App extends $.Struct {
+  static readonly _capnp = {
+    displayName: "App",
+    id: "bf3c08e6739ce2f7",
+    size: new $.ObjectSize(8, 2),
+  };
+  /**
+* Of its main window. Empty while it has none.
+*
+*/
+  get title(): string {
+    return $.utils.getText(0, this);
+  }
+  set title(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  _adoptIcon(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownIcon(): $.Orphan<$.Data> {
+    return $.utils.disown(this.icon);
+  }
+  /**
+* A PNG file. Empty if it has none, or if it is still the same.
+*
+*/
+  get icon(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasIcon(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initIcon(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set icon(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  /**
+* Whether the app wants to fill the screen.
+*
+*/
+  get isFullScreen(): boolean {
+    return $.utils.getBit(0, this);
+  }
+  set isFullScreen(value: boolean) {
+    $.utils.setBit(0, value, this);
+  }
+  get width(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set width(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  /**
+* How large the app would like the desktop to be. Zero if it doesn't ask for anything now.
+*
+*/
+  get height(): number {
+    return $.utils.getUint16(4, this);
+  }
+  set height(value: number) {
+    $.utils.setUint16(4, value, this);
+  }
+  toString(): string { return "App_" + super.toString(); }
 }
 export class Monitor extends $.Struct {
   static readonly _capnp = {

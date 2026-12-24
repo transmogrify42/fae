@@ -129,6 +129,13 @@ impl Seen {
                 Event::Quality(quality) => println!("{quality:?}"),
                 Event::BlockCapture(is_on) => println!("blocks capture: {is_on}"),
                 Event::Monitors(monitors) => println!("monitors: {monitors:?}"),
+                Event::App(app) => println!(
+                    "app: {:?}, icon of {} bytes, full screen {}, wants {:?}",
+                    app.title,
+                    app.icon.len(),
+                    app.is_full_screen,
+                    app.wants
+                ),
                 Event::OnlySsh => println!("only over SSH"),
                 Event::Said(all) => {
                     for said in all {
@@ -280,6 +287,7 @@ fn main() {
                 width: number(1) as u16,
                 height: number(2) as u16,
             }),
+            ["close-app"] => remote.send(ToServer::CloseApp),
             // Such as `arrange 0 0 1280 720 1280 0 1024 768`.
             ["arrange", ..] => {
                 let numbers: Vec<u16> = words[1..].iter().filter_map(|n| n.parse().ok()).collect();
@@ -365,6 +373,10 @@ fn main() {
                     remote.send(ToServer::Button { code, down });
                 }
             }
+            ["press"] | ["release"] => remote.send(ToServer::Button {
+                code: 0x110,
+                down: words[0] == "press",
+            }),
             // Presses a key many times, and shows how long a new picture takes to come.
             ["delay", _, _] => {
                 let mut times = Vec::new();

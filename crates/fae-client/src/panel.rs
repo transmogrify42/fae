@@ -106,6 +106,8 @@ pub struct Panel {
     keys: SecurityKeys,
     connecting: Connecting,
     pub choices: Choices,
+    /// The desktop shows only one app, which stays on one monitor.
+    pub is_one_app: bool,
     open: Option<Open>,
     /// Something has changed since it was drawn.
     is_stale: bool,
@@ -182,6 +184,7 @@ impl Panel {
             chat: Chat::default(),
             choices,
             open: None,
+            is_one_app: false,
             is_stale: true,
             until: Some(Instant::now() + HELLO),
             is_near: false,
@@ -419,7 +422,8 @@ impl Panel {
         match what {
             Some(Open::Settings) => {
                 self.choices.full_screen = window.fullscreen().is_some();
-                self.settings.has_several = window.available_monitors().nth(1).is_some();
+                self.settings.has_several =
+                    !self.is_one_app && window.available_monitors().nth(1).is_some();
                 self.settings.open();
                 self.connecting.look();
             }

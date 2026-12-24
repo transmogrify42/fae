@@ -6,6 +6,7 @@
 
 pub(crate) mod account;
 mod agents;
+mod app;
 pub(crate) mod audit;
 mod away;
 mod camera;
@@ -67,6 +68,7 @@ mod viewers;
 mod virtual_screen;
 mod wayland_screen;
 mod web_transport;
+mod windows;
 mod x_display;
 
 pub use account::{Account, account};
@@ -116,6 +118,9 @@ pub struct Options {
     pub certificate: Option<Files>,
     /// What to run in it. Empty means a desktop that is installed here.
     pub command: Vec<OsString>,
+    /// It is one app, which needs no desktop around it.
+    #[serde(default)]
+    pub is_app: bool,
     /// Whether the monitor of an open desktop stays on while its owner uses it from elsewhere.
     #[serde(default)]
     pub keeps_monitor: bool,
@@ -189,6 +194,9 @@ pub struct Desktop {
     /// Someone had it open already, and Fae shares it.
     #[serde(default)]
     pub is_open: bool,
+    /// It shows only one app.
+    #[serde(default)]
+    pub is_app: bool,
     /// Its own monitor is dark while the owner uses it from another computer.
     #[serde(default)]
     pub hides_monitor: bool,

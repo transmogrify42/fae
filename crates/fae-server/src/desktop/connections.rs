@@ -734,6 +734,7 @@ async fn listen(
                     });
                 }
             }
+            ToServer::CloseApp => held.pass_on(Input::CloseApp),
             ToServer::Scroll { x, y } => held.pass_on(Input::Scroll { x, y }),
             ToServer::Layout(layout) => held.set_layout(Input::Layout(layout.to_owned())),
             ToServer::Keymap(keymap) => held.set_layout(Input::Keymap(keymap.to_owned())),

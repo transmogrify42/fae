@@ -245,6 +245,7 @@ impl Running {
             drawing: Drawing::OnCpu,
             on_cpu_because: None,
             is_open,
+            is_app: options.is_app,
             hides_monitor: started.hides_monitor,
             network: network.as_ref().map(describe).transpose()?,
             owner: options.owner.as_ref().map(|owner| owner.name.clone()),
@@ -298,11 +299,13 @@ impl Running {
         }
         let stays_open = desktop.is_open && !self.screen.has_ended();
         let reason = if stays_open {
-            "The desktop isn't shared any more"
+            "The desktop isn't shared any more".into()
+        } else if desktop.is_app {
+            format!("{} was closed", desktop.program)
         } else {
-            "The desktop was closed"
+            "The desktop was closed".into()
         };
-        let goodbye = ToClient::Ended(reason).to_bytes();
+        let goodbye = ToClient::Ended(&reason).to_bytes();
         self.screen.streams().viewers.end(goodbye.into());
         // Everyone lets go of their keys and buttons then.
         drop(self.connections.take());

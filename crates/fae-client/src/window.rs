@@ -14,6 +14,7 @@ use crate::keys;
 use crate::layout::{Known, Layout};
 use crate::monitors::{self, Beside, Monitors};
 use crate::mouse3d;
+use crate::one_app::{self, OneApp};
 use crate::panel::Panel;
 use crate::pen::Pen;
 use crate::picture::Painter;
@@ -500,8 +501,11 @@ struct App {
     others: String,
     /// Otherwise this person can only watch. The desktop makes sure of it.
     can_control: bool,
+    one_app: OneApp,
     /// What someone is writing with an input method, until it is done.
     composing: String,
+    /// There is no connection at the moment.
+    is_lost: bool,
     only_ssh: bool,
     /// The computer is waking up, and the person doesn't know yet.
     wakes: bool,
@@ -582,6 +586,7 @@ impl App {
             proxy,
             choices,
             cursor: None,
+            is_lost: false,
             only_ssh: false,
             wakes: false,
             full_color: true,
@@ -596,6 +601,7 @@ impl App {
             early_files: Vec::new(),
             others: String::new(),
             can_control: true,
+            one_app: OneApp::default(),
             composing: String::new(),
             fit_at: None,
             desktop: (0, 0),
@@ -617,7 +623,8 @@ impl App {
         let Some(shown) = self.shown.as_mut().filter(|_| is_due) else {
             return Ok(());
         };
-        let is_wanted = self.choices.all_monitors && shown.is_full_screen();
+        let is_wanted =
+            self.choices.all_monitors && !self.one_app.is_shown() && shown.is_full_screen();
         let monitors = if is_wanted {
             Monitors::find(events)
         } else {
@@ -693,11 +700,7 @@ impl App {
             .or_else(|| events.available_monitors().next());
         // The desktop's own size, unless this screen is smaller.
         if let Some(monitor) = monitor {
-            let screen = monitor.size().to_logical::<f64>(monitor.scale_factor());
-            if screen.width > 0.0 && screen.height > 0.0 {
-                size.width = size.width.min(screen.width * 0.9);
-                size.height = size.height.min(screen.height * 0.85);
-            }
+            size = one_app::shrink(size, &monitor);
         }
         let options = attributes(&self.full_title())
             .with_inner_size(size)
@@ -740,7 +743,10 @@ impl App {
 
     /// Also says what is worse than usual.
     fn full_title(&self) -> String {
-        let mut title = format!("{} - Fae", self.name);
+        let mut title = match self.one_app.title() {
+            Some(title) => title.to_owned(),
+            None => format!("{} - Fae", self.name),
+        };
         let unread = (self.shown.as_ref()).map_or(0, |shown| shown.panel.chat.unread);
         if unread > 0 {
             title = format!("({unread}) {title}");
@@ -1046,10 +1052,10 @@ impl App {
     }
 
     /// In full screen, the desktop gets all of this computer's shortcuts, as if the person
-    /// sat in front of it.
+    /// sat in front of it. A single app is just one of the windows here, and gets none.
     fn share_shortcuts(&mut self, are_wanted: bool) {
         let Some(shown) = &mut self.shown else { return };
-        let fills_screen = are_wanted && shown.is_full_screen();
+        let fills_screen = are_wanted && !self.one_app.is_shown() && shown.is_full_screen();
         let beside = shown.beside.iter_mut();
         let beside = beside.map(|beside| (&beside.window, &mut beside.shortcuts));
         let main = (&shown.window, &mut shown.shortcuts);
@@ -1457,6 +1463,7 @@ impl App {
                 size_stays,
             } => {
                 self.name = title;
+                self.is_lost = false;
                 self.only_ssh = false;
                 self.sent_layout = None;
                 self.send_layout();
@@ -1498,6 +1505,7 @@ impl App {
             }
             Event::Wakes => self.wakes = true,
             Event::Lost => {
+                self.is_lost = true;
                 if let Some(shown) = &self.shown {
                     let title = format!("Reconnecting - {}", self.full_title());
                     shown.window.set_title(&title);
@@ -1569,7 +1577,31 @@ impl App {
                     self.finish(Err(reason));
                 }
             }
-            Event::Ended(reason) => self.finish(Err(reason)),
+            Event::App(app) => {
+                if let Some(shown) = &mut self.shown {
+                    shown.panel.is_one_app = true;
+                    let strip = shown.panel.strip().into();
+                    let size = self.one_app.hear(&app, &shown.window, strip);
+                    self.show_title();
+                    if let Some(size) = size {
+                        self.hear(WindowEvent::Resized(size));
+                    }
+                }
+            }
+            Event::Ended(reason) => self.finish(if self.one_app.is_over() {
+                Ok(())
+            } else {
+                Err(reason)
+            }),
+        }
+    }
+
+    /// The person closes the window.
+    fn close(&mut self) {
+        let is_owner = (self.shown.as_ref()).is_some_and(|shown| shown.panel.people.is_owner());
+        let stays = is_owner && !self.is_lost && self.one_app.close(&self.remote);
+        if !stays {
+            self.finish(Ok(()));
         }
     }
 
@@ -1600,7 +1632,8 @@ impl App {
             return;
         }
         match event {
-            WindowEvent::CloseRequested | WindowEvent::Destroyed => self.finish(Ok(())),
+            WindowEvent::CloseRequested => self.close(),
+            WindowEvent::Destroyed => self.finish(Ok(())),
             WindowEvent::Resized(size) => {
                 if let Some(shown) = &mut self.shown {
                     shown.painter.resize(size);

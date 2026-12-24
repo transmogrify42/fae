@@ -42,6 +42,7 @@ pub enum Input {
     },
     /// The same for several monitors.
     Arrange(Vec<Monitor>),
+    CloseApp,
     // The layout of their keyboard, as `fae_protocol::ToServer` describes it.
     Layout(String),
     Keymap(String),
@@ -226,6 +227,11 @@ impl Compositor {
                 }
             }
             Input::Key { .. } | Input::Touch(_) => {}
+            Input::CloseApp => {
+                if let Some(windows) = &self.windows {
+                    windows.close();
+                }
+            }
             Input::Text(text) => {
                 self.keys.typing.write(&text);
                 self.type_text();

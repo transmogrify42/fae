@@ -302,6 +302,8 @@ export type ToPage =
   | { tells: "quality"; quality: Quality }
   | { tells: "may chat"; isAllowed: boolean }
   | { tells: "may listen"; isAllowed: boolean }
+  /** The desktop shows only this app. `icon` is a PNG file, or empty if it is still the same. */
+  | { tells: "app"; title: string; icon: Uint8Array<ArrayBuffer> }
   /** The app in the desktop that records. Empty if none does, or this person may not speak. */
   | { tells: "wants the microphone"; app: string }
   /** The same for the camera, with the size that the app wants. */

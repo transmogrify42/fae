@@ -445,6 +445,8 @@ function secrets(): Proof[] {
 // The window.
 
 let title = "Fae";
+/** The title of the app, if the desktop shows only one and that has a window. */
+let app = "";
 let isLost = false;
 let isFullColor = true;
 let desktop = { width: 0, height: 0 };
@@ -453,9 +455,17 @@ function showTitle(): void {
   document.title =
     (chat.unread > 0 ? `(${chat.unread}) ` : "") +
     (isLost ? "Reconnecting - " : "") +
-    title +
+    (app || title) +
     (people.canControl ? "" : " (watching)") +
     (isFullColor ? "" : " (reduced color)");
+}
+
+const icon = document.querySelector<HTMLLinkElement>("link[rel=icon]")!;
+const ownIcon = icon.href;
+
+function showIcon(address: string): void {
+  URL.revokeObjectURL(icon.href);
+  icon.href = address;
 }
 
 const view = new View();
@@ -578,6 +588,13 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "may chat":
       shape(() => (chat.isAllowed = data.isAllowed));
+      break;
+    case "app":
+      app = data.title;
+      if (data.icon.length > 0) {
+        showIcon(URL.createObjectURL(new Blob([data.icon], { type: "image/png" })));
+      }
+      showTitle();
       break;
     case "may listen":
       settings.mayListen = data.isAllowed;
@@ -722,6 +739,8 @@ function showCover(): void {
   board.allow(false);
   pen.putDown();
   showPeople([]);
+  app = "";
+  showIcon(ownIcon);
   document.title = "Fae";
   cover.classList.remove("quiet");
   cover.hidden = false;

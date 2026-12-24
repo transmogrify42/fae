@@ -394,7 +394,7 @@ impl OpenScreen {
             | Input::LayoutInKeymap(_)
             | Input::Characters(_) => self.theirs.learn(&input),
             // The monitor belongs to whoever sits there.
-            Input::Resize { .. } | Input::Arrange(_) => {}
+            Input::Resize { .. } | Input::Arrange(_) | Input::CloseApp => {}
         }
         self.type_text()?;
         Ok(self.connection.flush()?)

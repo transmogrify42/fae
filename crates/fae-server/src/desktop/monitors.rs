@@ -64,6 +64,8 @@ pub enum Need {
     Size(Wish),
     /// Names for this many monitors.
     Names(u32),
+    /// Another size at the start, before anyone has connected.
+    Room(Size),
 }
 
 /// Does it on a thread of its own, because the desktop has to answer Xwayland meanwhile.

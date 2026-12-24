@@ -2206,6 +2206,7 @@ dependencies = [
 name = "fae-server"
 version = "0.0.0"
 dependencies = [
+ "ab_glyph",
  "aws-lc-rs",
  "base64 0.22.1",
  "calloop 0.14.5",
@@ -8064,6 +8065,7 @@ dependencies = [
  "once_cell",
  "rustix 1.1.7",
  "x11rb-protocol",
+ "xcursor",
 ]
 
 [[package]]
