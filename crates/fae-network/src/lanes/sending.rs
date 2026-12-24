@@ -1,16 +1,18 @@
 //! Turns pictures and sound into packets, and repeats what gets lost.
 
-use super::coding::{MOST, add_part};
-use super::{ASK, PICTURE, SHARD_HEAD, SOUND};
+use super::coding::{MOST, add, weight};
+use super::{ASK, PARITY, PARITY_HEAD, PART, PART_HEAD, SOUND};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// Loss is counted over this many packets.
 const COUNTED: u64 = 200;
 
-/// The usual loss is the one in the middle of the last ones. This doesn't take a moment with too much
-/// data for a bad network.
+/// The usual loss is the average of the last ones, without the worst. This doesn't take a moment with
+/// too much data for a bad network.
 const REMEMBERED: usize = 15;
+/// One of this many.
+const WORST: usize = 5;
 
 /// Less loss than this isn't worth any parity.
 const HARDLY: f64 = 0.0005;
@@ -22,26 +24,36 @@ const MOST_LOSS: f64 = 0.2;
 const LOOK: Duration = Duration::from_millis(30);
 const LONGEST_LOOK: Duration = Duration::from_secs(1);
 
+/// How many pictures a parity covers at most. More would save a little data, but what is lost comes
+/// back later.
+const PICTURES: usize = 4;
+
+/// Parities come after this many parts, or at the end of the picture.
+const STEP: usize = MOST / 2;
+
+/// How much more to expect than what usually gets lost, in standard deviations. If each packet was
+/// lost for itself, 3 would do. But networks often lose several in a row.
+const MARGIN: f64 = 10.0;
+
 pub struct Sending {
     /// Pictures that went over the stream, before the first loss.
     streamed: u32,
-    /// The number of the last picture in packets.
-    last: u32,
-    /// Those that the other side doesn't have for sure.
-    kept: VecDeque<Kept>,
+    /// Those that the other side doesn't have for sure, with their heads.
+    parts: VecDeque<Vec<u8>>,
+    /// The number of the first of them. Numbers start at 1.
+    first: u32,
+    bytes: usize,
+    /// Where the last pictures start.
+    pictures: VecDeque<u32>,
+    /// The next parity.
+    parity: u8,
+    /// Parts of parities that are still to be sent.
+    owed: f64,
     sounds: u32,
     last_sound: Vec<u8>,
     loss: Loss,
     look_at: Option<Instant>,
     look_again: Duration,
-}
-
-struct Kept {
-    number: u32,
-    message: Vec<u8>,
-    size: usize,
-    /// How many parts each block has, and its next parity.
-    blocks: Vec<(usize, u8)>,
 }
 
 #[derive(Default)]
@@ -66,65 +78,31 @@ impl Loss {
         }
         let mut sorted: Vec<f64> = self.lately.iter().copied().collect();
         sorted.sort_by(f64::total_cmp);
-        self.usual = sorted[sorted.len() / 2].min(MOST_LOSS);
+        sorted.truncate(sorted.len() - sorted.len() / WORST);
+        self.usual = (sorted.iter().sum::<f64>() / sorted.len() as f64).min(MOST_LOSS);
     }
 
-    /// How many parities let nearly every block arrive.
-    fn parities(&self, parts: usize) -> usize {
+    /// How many parities `new` parts need, if each parity covers `covered`.
+    fn parities(&self, new: usize, covered: usize) -> f64 {
         if self.usual < HARDLY {
-            return 0;
+            return 0.0;
         }
-        let expected = parts as f64 * self.usual;
-        let most = expected + 3.0 * (expected * (1.0 - self.usual)).sqrt();
-        (most.ceil() as usize).min(MOST)
+        let expected = covered as f64 * self.usual;
+        let most = expected + MARGIN * (expected * (1.0 - self.usual)).sqrt();
+        most * new as f64 / covered as f64
     }
-}
-
-impl Kept {
-    fn new(number: u32, message: Vec<u8>, most: usize) -> Self {
-        // All packets are equally large, so that parity has as little to cover as possible.
-        let size = message.len().div_ceil(message.len().div_ceil(most));
-        let parts = message.len().div_ceil(size);
-        let count = parts.div_ceil(MOST);
-        let blocks = (0..count).map(|block| (parts_of(parts, count, block), 0));
-        Self {
-            number,
-            size,
-            blocks: blocks.collect(),
-            message,
-        }
-    }
-
-    fn part(&self, block: usize, part: usize) -> &[u8] {
-        let start = (part * self.blocks.len() + block) * self.size;
-        &self.message[start..self.message.len().min(start + self.size)]
-    }
-
-    /// The next one that the other side can't have yet. After all of them, they start over.
-    fn parity(&mut self, block: usize) -> (u8, Vec<u8>) {
-        let (parts, next) = self.blocks[block];
-        self.blocks[block].1 = (next + 1) % MOST as u8;
-        let parity = MOST as u8 + next;
-        let mut sum = vec![0; self.size];
-        for part in 0..parts {
-            add_part(&mut sum, parity, part as u8, self.part(block, part));
-        }
-        (parity, sum)
-    }
-}
-
-/// How many of the parts are in one block. They take turns, so that losing several in a row hurts
-/// less.
-pub fn parts_of(parts: usize, blocks: usize, block: usize) -> usize {
-    (parts - block).div_ceil(blocks)
 }
 
 impl Sending {
     pub fn new() -> Self {
         Self {
             streamed: 0,
-            last: 0,
-            kept: VecDeque::new(),
+            parts: VecDeque::new(),
+            first: 1,
+            bytes: 0,
+            pictures: VecDeque::new(),
+            parity: 0,
+            owed: 0.0,
             sounds: 0,
             last_sound: Vec::new(),
             loss: Loss::default(),
@@ -139,12 +117,12 @@ impl Sending {
 
     /// Whether pictures are packets already.
     pub fn has_started(&self) -> bool {
-        self.last > 0
+        !self.pictures.is_empty()
     }
 
     /// How much is kept.
     pub fn bytes(&self) -> usize {
-        self.kept.iter().map(|kept| kept.message.len()).sum()
+        self.bytes
     }
 
     pub fn update_loss(&mut self, sent: u64, lost: u64) {
@@ -154,52 +132,67 @@ impl Sending {
     /// Returns the packets for a picture.
     pub fn picture(
         &mut self,
-        message: Vec<u8>,
+        message: &[u8],
         largest: usize,
         round_trip: Duration,
         now: Instant,
     ) -> Vec<Vec<u8>> {
-        self.last += 1;
-        let mut kept = Kept::new(self.last, message, largest - SHARD_HEAD);
+        // All parts are equally large, so that parity has as little to cover as possible.
+        let most = largest - PARITY_HEAD - PART_HEAD;
+        let size = message.len().div_ceil(message.len().div_ceil(most));
+        self.pictures.push_back(self.end());
+        if self.pictures.len() > PICTURES {
+            self.pictures.pop_front();
+        }
         let mut packets = Vec::new();
-        for part in 0..MOST {
-            for block in 0..kept.blocks.len() {
-                if part < kept.blocks[block].0 {
-                    let data = kept.part(block, part);
-                    packets.push(self.packet(&kept, block, part as u8, data, round_trip));
-                }
+        for (step, data) in message.chunks(STEP * size).enumerate() {
+            for (place, data) in data.chunks(size).enumerate() {
+                let left = message.len() - (step * STEP + place) * size;
+                let mut part = Vec::with_capacity(PART_HEAD + size);
+                part.extend(self.streamed.to_le_bytes());
+                part.extend((left as u32).to_le_bytes());
+                part.extend((size as u16).to_le_bytes());
+                part.extend(data);
+                part.resize(PART_HEAD + size, 0);
+                packets.push(packet(self.end(), &part, round_trip));
+                self.bytes += part.len();
+                self.parts.push_back(part);
+            }
+            let start = self.pictures[0].max(self.end().saturating_sub(MOST as u32));
+            let start = start.max(self.first);
+            let covered = (self.end() - start) as usize;
+            self.owed += self.loss.parities(data.len().div_ceil(size), covered);
+            while self.owed >= 1.0 {
+                self.owed -= 1.0;
+                packets.push(self.parity(start, covered, round_trip));
             }
         }
-        for block in 0..kept.blocks.len() {
-            for _ in 0..self.loss.parities(kept.blocks[block].0) {
-                let (parity, data) = kept.parity(block);
-                packets.push(self.packet(&kept, block, parity, &data, round_trip));
-            }
-        }
-        self.kept.push_back(kept);
         self.look_again = round_trip.max(LOOK);
         self.look_at = Some(now + self.look_again);
         packets
     }
 
-    fn packet(
-        &self,
-        kept: &Kept,
-        block: usize,
-        part: u8,
-        data: &[u8],
-        round_trip: Duration,
-    ) -> Vec<u8> {
-        let mut packet = Vec::with_capacity(SHARD_HEAD + kept.size);
-        packet.push(PICTURE);
-        packet.extend(kept.number.to_le_bytes());
-        packet.extend(self.streamed.to_le_bytes());
-        packet.extend((kept.message.len() as u32).to_le_bytes());
-        packet.extend([block as u8, part]);
-        let round_trip = u16::try_from(round_trip.as_millis()).unwrap_or(u16::MAX);
-        packet.extend(round_trip.to_le_bytes());
-        packet.extend(data);
-        packet.resize(SHARD_HEAD + kept.size, 0);
+    /// The number of the next part.
+    fn end(&self) -> u32 {
+        self.first + self.parts.len() as u32
+    }
+
+    /// All of these have to be here still.
+    fn parity(&mut self, start: u32, count: usize, round_trip: Duration) -> Vec<u8> {
+        let mut sum = Vec::new();
+        for (number, part) in (start..).zip(
+            self.parts
+                .range((start - self.first) as usize..)
+                .take(count),
+        ) {
+            add(&mut sum, part, weight(self.parity, number));
+        }
+        let mut packet = vec![PARITY];
+        packet.extend(start.to_le_bytes());
+        packet.extend([count as u8, self.parity]);
+        packet.extend(milliseconds(round_trip));
+        packet.extend(sum);
+        self.parity = (self.parity + 1) % MOST as u8;
         packet
     }
 
@@ -223,46 +216,42 @@ impl Sending {
 
     /// Does what the other side asks for.
     pub fn answer(&mut self, asked: &[u8], round_trip: Duration) -> Vec<Vec<u8>> {
-        let Some((&[ASK, ref done @ ..], missing)) = asked.split_first_chunk::<5>() else {
+        let Some((&[ASK, ref next @ ..], missing)) = asked.split_first_chunk::<5>() else {
             return Vec::new();
         };
-        let done = u32::from_le_bytes(*done);
-        while self.kept.front().is_some_and(|kept| kept.number <= done) {
-            self.kept.pop_front();
+        let next = u32::from_le_bytes(*next);
+        while self.first < next
+            && let Some(part) = self.parts.pop_front()
+        {
+            self.first += 1;
+            self.bytes -= part.len();
         }
-        if self.kept.is_empty() {
+        if self.parts.is_empty() {
             self.look_at = None;
         }
         let mut packets = Vec::new();
-        let (missing, _) = missing.as_chunks::<6>();
-        for [number @ .., block, count] in missing {
-            let number = u32::from_le_bytes(*number);
-            let block = usize::from(*block);
-            let place = self.kept.iter().position(|kept| kept.number == number);
-            let Some(mut kept) = place.and_then(|place| self.kept.remove(place)) else {
-                continue;
-            };
-            let blocks = kept.blocks.len();
-            // It may not know how many blocks there are, if it got nothing of the picture.
-            let asked = if *count == 0 {
-                0..blocks
-            } else {
-                block..block + 1
-            };
-            for block in asked.filter(|block| *block < blocks) {
-                let parts = kept.blocks[block].0;
-                let count = if *count == 0 {
-                    parts
-                } else {
-                    usize::from(*count)
-                };
-                // Some of these can be lost as well.
-                for _ in 0..(count + count.div_ceil(4)).min(MOST) {
-                    let (parity, data) = kept.parity(block);
-                    packets.push(self.packet(&kept, block, parity, &data, round_trip));
-                }
+        let (missing, _) = missing.as_chunks::<5>();
+        let missing = missing.iter().flat_map(|[start @ .., count]| {
+            let start = u32::from_le_bytes(*start);
+            start..start.saturating_add((*count).into())
+        });
+        let mut missing: Vec<u32> = missing
+            .filter(|part| (self.first..self.end()).contains(part))
+            .collect();
+        missing.dedup();
+        while let Some(&start) = missing.first() {
+            let near = |part: &&u32| part.checked_sub(start).is_some_and(|far| far < MOST as u32);
+            let count = missing.iter().take_while(near).count();
+            let parts: Vec<u32> = missing.drain(..count).collect();
+            for part in &parts {
+                let data = &self.parts[(part - self.first) as usize];
+                packets.push(packet(*part, data, round_trip));
             }
-            self.kept.insert(place.expect("it was found"), kept);
+            // Some of these can be lost as well.
+            let covered = parts.iter().max().expect("there are some") - start + 1;
+            for _ in 0..count.div_ceil(4) {
+                packets.push(self.parity(start, covered as usize, round_trip));
+            }
         }
         packets
     }
@@ -277,10 +266,17 @@ impl Sending {
     pub fn look(&mut self, round_trip: Duration, now: Instant) -> Option<Vec<u8>> {
         self.look_again = (self.look_again * 2).min(LONGEST_LOOK);
         self.look_at = Some(now + self.look_again);
-        let mut kept = self.kept.pop_back()?;
-        let (parity, data) = kept.parity(0);
-        let packet = self.packet(&kept, 0, parity, &data, round_trip);
-        self.kept.push_back(kept);
-        Some(packet)
+        let count = self.parts.len().min(MOST);
+        (count > 0).then(|| self.parity(self.end() - count as u32, count, round_trip))
     }
+}
+
+fn milliseconds(round_trip: Duration) -> [u8; 2] {
+    let round_trip = u16::try_from(round_trip.as_millis()).unwrap_or(u16::MAX);
+    round_trip.to_le_bytes()
+}
+
+fn packet(number: u32, part: &[u8], round_trip: Duration) -> Vec<u8> {
+    let number = number.to_le_bytes();
+    [&[PART], &number[..], &milliseconds(round_trip), part].concat()
 }

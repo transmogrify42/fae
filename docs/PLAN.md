@@ -1733,11 +1733,27 @@ The native clients and the browser get their own screens:
     On the poor link two to four times as much data gets through, so the picture is better too. In three
     runs of 18 to 25 seconds the browser was frozen for 1.9, 3.0 and 12% of the time, and before for
     4.1 to 5.8%. So a longer gap still happens now and then: the longest took a second.
-  - Not solved: loss in bursts of about 4 packets gains little, with about 26% frozen either way. Three
-    people on one link with 200 ms, 3% and 5 Mbit/s freeze 60 to 70% of the time with every design.
-  - Build: help with losses in bursts, which are common on Wi-Fi and mobile links. Try to spread the parity over
-    more time, and measure whether that is worth the delay it adds, if possible on a real bad network
-    first. Several people on one very bad link are rare, and there is too little room for moving 3D. That can wait.
+  - Three people on one link with 200 ms, 3% and 5 Mbit/s freeze 60 to 70% of the time with every design. That is
+    rare, and there is too little room for moving 3D. It can wait.
+  - Losses in bursts, which are common on Wi-Fi and mobile links, froze pictures for 26% of the time in the audit. Parity now covers the
+    last four pictures and not only one, so the next picture's parity helps too. The usual loss is an average, because the middle
+    value was zero on links that rarely lose something, but then a lot. Simulated with the code of the server and the
+    client, at 60 pictures per second, for 8 random seeds of 60 seconds each:
+
+    | Link, always 4 lost in a row on average | Frozen before | After | Extra data before | After |
+    | --- | --- | --- | --- | --- |
+    | 20 ms, 3%, 40 Mbit/s of video | 0.3% | 0.0% | 11% | 17% |
+    | 80 ms, 1%, 12 | 24% | 11% | 5% | 8% |
+    | 80 ms, 3%, 12 | 35% | 4% | 17% | 21% |
+    | 200 ms, 3%, 2.5 | 33% | 9% | 35% | 37% |
+    | 200 ms, 3%, 40 | 70% | 15% | 11% | 17% |
+
+    With 10 lost in a row it hardly helps: 13% before and 12% after. Single losses freeze nothing any more.
+  - The same with a real desktop and `scripts/slow-link.py wireless`, which is 80 ms, 3% in bursts of 4, and 20 Mbit/s: 99% of the
+    gaps in the native client were at most 118 ms before and 68 ms after, with 58 and 60 pictures per second. The browser was
+    frozen for 3.6% and 1.9% of the time. On the poor link the browser went from 15.5% to none, and the native client
+    stayed the same. One run of 20 seconds each, or three for the poor link in the native client, so small differences mean nothing.
+    Not measured on a real wireless network.
   - Slow clients, simulated: with 20 ms to decode a picture, the rate fell from 40 to 5 Mbit/s for no
     reason. Clients now say how long a picture waited for the decoder. The desktop leaves that out of the
     rate and sends fewer pictures instead: 50 per second at the full 50 Mbit/s.
@@ -1822,6 +1838,17 @@ The native clients and the browser get their own screens:
   - "Activities" are such a question too: "List what was done, and when". So nothing is sent anywhere
     until someone asks, instead of labels that are made all the time.
   - Text isn't taken from the apps themselves (AT-SPI) yet.
+  - Build: the timeline shows how much was going on, as a quiet band, so that busy and idle times stand out. It comes
+    from how much the screen changed, which every recording already has. No agent is needed for it.
+  - Build: tags for what someone was doing, such as development, office or email, on the timeline and as a filter for search.
+    On Linux they come from the category that each app states in its own desktop file, so Fae keeps no list of
+    apps. An app without one has no tag. Everything stays on the computer.
+  - Evaluate: a light text classifier for browser tabs, where the app says little. It sorts a tab into a few categories by its
+    title and the text on the screen, which are both there already, and only runs when the tab changes. Try this first. Measure size,
+    memory, time on a CPU and how often it is right, and prefer no tag to a wrong one.
+    A category is the kind of page and not its topic: an encyclopedia is reference, also with an article about a film.
+  - Evaluate after that: a small local model that says in a few words what was done. It has to be optional and must
+    not slow the desktop down.
 - Recording is done, in the page and in the native client. What people say into the microphone of an app is
   in it, mixed with the desktop's sound.
   - Measured on 4 cores with x264 at 1920x1080. Typing: 11.7 ms from a key to the picture without

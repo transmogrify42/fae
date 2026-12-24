@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Gatherer } from "../src/lanes.ts";
 
-/** What the server sends for a picture with 3000 bytes, and then for a question about two parts. */
+/** What the server sends for a picture with 3000 bytes, then two parities, and then for a question. */
 const packets = readFileSync(new URL("packets.txt", import.meta.url), "utf8")
   .trim()
   .split("\n")
@@ -14,13 +14,12 @@ const parts = 7;
 test("a picture that lost some packets is whole with as much parity", () => {
   const messages: Uint8Array[] = [];
   const gatherer = new Gatherer((message) => messages.push(message), () => {});
-  const arrived = packets.filter((_, i) => i !== 1 && i !== 6);
-  assert.equal(packets.length, parts + 3);
-  for (const packet of arrived.slice(0, parts - 1)) {
+  assert.equal(packets.length, parts + 5);
+  for (const packet of packets.slice(0, parts + 1).filter((_, i) => i !== 1 && i !== 6)) {
     gatherer.packet(packet);
   }
   assert.equal(messages.length, 0);
-  gatherer.packet(arrived[parts - 1]!);
+  gatherer.packet(packets[parts + 1]!);
   gatherer.close();
   assert.deepEqual(messages, [picture]);
 });
@@ -28,11 +27,23 @@ test("a picture that lost some packets is whole with as much parity", () => {
 test("it asks for what is missing", async () => {
   const sent: Uint8Array[] = [];
   const gatherer = new Gatherer(() => {}, (packet) => sent.push(packet));
-  for (const packet of packets.slice(0, parts - 2)) {
+  for (const packet of packets.slice(0, parts).filter((_, i) => i !== 1 && i !== 2)) {
     gatherer.packet(packet);
   }
   await new Promise((resolve) => setTimeout(resolve, 40));
   gatherer.close();
-  // Nothing is complete, and picture 1 lacks two parts of its first block.
-  assert.deepEqual(sent[0], Uint8Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2));
+  const question = sent.find((packet) => packet.length > 5);
+  assert.deepEqual(question, Uint8Array.of(1, 2, 0, 0, 0, 2, 0, 0, 0, 2));
+});
+
+test("what was asked for completes the picture", () => {
+  const messages: Uint8Array[] = [];
+  const gatherer = new Gatherer((message) => messages.push(message), () => {});
+  const arrived = packets.filter((_, i) => i !== 1 && i !== 2 && i !== parts && i !== parts + 1);
+  // One of the two is lost again.
+  for (const packet of arrived.filter((_, i) => i !== parts - 2)) {
+    gatherer.packet(packet);
+  }
+  gatherer.close();
+  assert.deepEqual(messages, [picture]);
 });

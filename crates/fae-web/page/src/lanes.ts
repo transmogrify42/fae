@@ -4,16 +4,29 @@
 /** What a packet is, in its first byte. */
 const HELLO = 0;
 const ASK = 1;
-const PICTURE = 2;
+const PART = 2;
 const SOUND = 3;
+const PARITY = 4;
 
-/** What is in front of each part of a picture. */
-const HEAD = 17;
+/** What is in front of a part: its kind, its number, and how long a packet takes there and back. */
+const HEAD = 7;
 
-/** How many parts a block has at most. Parities have the numbers from there. */
+/** The same for a parity, which also says how many parts it covers, and its index. */
+const PARITY_HEAD = 9;
+
+/**
+ * Each part starts with how many pictures came over the stream before, how much of the picture is left
+ * from here on, and how much of that is in here. Parity covers this too.
+ */
+const PART_HEAD = 10;
+
+/** How many parts a parity covers at most. */
 const MOST = 128;
 
-/** A picture is incomplete if nothing of it has come for this long. All times are in milliseconds. */
+/**
+ * Parts are missing if nothing has come instead of them for this long. Until then, parity that is
+ * already on its way can still save them. All times are in milliseconds.
+ */
 const OVER = 15;
 
 /** How often to say what has arrived. */
@@ -25,11 +38,10 @@ const ANSWER = 10;
 /** How long to wait at most before asking for the same thing again. */
 const LONGEST = 2000;
 
-/** Nobody sends pictures this far ahead. */
-const FAR = 1000;
+/** Nobody sends parts this far ahead. */
+const FAR = 200_000;
 
-/** How many pictures one question can be about, and how large it gets. */
-const ASKED = 100;
+/** How large a question gets. */
 const LARGEST_QUESTION = 1000;
 
 /** The powers of 2 in the field with 256 elements, twice, so that sums of logarithms fit. */
@@ -46,131 +58,151 @@ for (let i = 0, value = 1; i < 510; i++) {
   }
 }
 
-const times = (a: number, b: number): number =>
-  a && b ? powers[logarithms[a]! + logarithms[b]!]! : 0;
+/** Everything times everything, because looking it up is the fastest. */
+const products = new Uint8Array(1 << 16);
+for (let a = 1; a < 256; a++) {
+  for (let b = 1; b < 256; b++) {
+    products[(a << 8) | b] = powers[logarithms[a]! + logarithms[b]!]!;
+  }
+}
+
+const times = (a: number, b: number): number => products[(a << 8) | b]!;
 const inverse = (a: number): number => powers[255 - logarithms[a]!]!;
 
-/** Adds `from` times `factor` to `to`. */
-function add(to: Uint8Array, from: Uint8Array, factor: number): void {
-  const table = Uint8Array.from({ length: 256 }, (_, value) => times(value, factor));
-  for (let i = 0; i < from.length; i++) {
-    to[i]! ^= table[from[i]!]!;
-  }
-}
+/** What the part with this number counts in the parity with this index. */
+const weightOf = (parity: number, part: number): number =>
+  inverse((MOST + (parity % MOST)) ^ (part % MOST));
 
-type Part = { part: number; data: Uint8Array };
+/** What some missing parts add up to. */
+class Sum {
+  /** How much each of them counts. None is zero. */
+  parts = new Map<number, number>();
+  data: Uint8Array;
 
-/** Finds the parts of a block that are missing. There are as many parities. */
-function recover(parts: Part[], parities: Part[], missing: number[]): Part[] {
-  const weight = (parity: number, part: number): number => inverse(parity ^ part);
-  const sums = parities.map(({ part: parity, data }) => {
-    const sum = data.slice();
-    for (const { part, data } of parts) {
-      add(sum, data, weight(parity, part));
-    }
-    return sum;
-  });
-  const rows = parities.map(({ part }) => Uint8Array.from(missing, (lost) => weight(part, lost)));
-  for (let i = 0; i < missing.length; i++) {
-    // Nothing on the diagonal of such a matrix ever becomes zero.
-    const factor = inverse(rows[i]![i]!);
-    const [row, sum] = [rows[i]!.slice(), sums[i]!.slice()];
-    for (let j = 0; j < missing.length; j++) {
-      // Adding a row times (f + 1) to itself makes it f times as much.
-      const own = i === j ? factor ^ 1 : times(rows[j]![i]!, factor);
-      add(rows[j]!, row, own);
-      add(sums[j]!, sum, own);
-    }
-  }
-  return missing.map((part, i) => ({ part, data: sums[i]! }));
-}
-
-class Block {
-  got: Part[] = [];
-  parts: number;
-
-  constructor(parts: number) {
-    this.parts = parts;
+  constructor(data: Uint8Array) {
+    this.data = data;
   }
 
-  get missing(): number {
-    return this.parts - this.got.length;
-  }
-}
-
-class Incomplete {
-  /** How many must come over the stream before this one. */
-  after = 0;
-  message: Uint8Array | undefined;
-  blocks: Block[] = [];
-  asked: number | undefined;
-  /** How often. */
-  times = 0;
-  #last: number | undefined;
-  #length = 0;
-  #size = 0;
-
-  put(length: number, block: number, part: number, data: Uint8Array): void {
-    if (this.blocks.length === 0) {
-      const parts = Math.ceil(length / data.length);
-      const count = Math.ceil(parts / MOST);
-      [this.#length, this.#size] = [length, data.length];
-      this.blocks = Array.from(
-        { length: count },
-        (_, block) => new Block(Math.ceil((parts - block) / count)),
-      );
+  /** Adds data times `factor`. If it is shorter, the rest of it counts as zeros. */
+  addData(from: Uint8Array, factor: number): void {
+    if (this.data.length < from.length) {
+      const longer = new Uint8Array(from.length);
+      longer.set(this.data);
+      this.data = longer;
     }
-    this.#last = performance.now();
-    const place = this.blocks[block];
-    if (place && place.missing > 0 && place.got.every((has) => has.part !== part)) {
-      place.got.push({ part, data });
-    }
-    if (this.blocks.every((block) => block.missing === 0)) {
-      this.message = this.#join();
-      this.blocks = [];
+    const to = this.data;
+    const row = factor << 8;
+    for (let i = 0; i < from.length; i++) {
+      to[i]! ^= products[row | from[i]!]!;
     }
   }
 
-  #join(): Uint8Array {
-    const count = this.blocks.length;
-    // The last part can be longer than what is left.
-    const message = new Uint8Array(this.#length + this.#size * count);
-    for (const [number, { parts, got }] of this.blocks.entries()) {
-      const own = got.filter(({ part }) => part < MOST);
-      const has = new Set(own.map(({ part }) => part));
-      const missing = Array.from({ length: parts }, (_, part) => part).filter((p) => !has.has(p));
-      const parities = got.filter(({ part }) => part >= MOST);
-      for (const { part, data } of own.concat(recover(own, parities, missing))) {
-        message.set(data, (part * count + number) * this.#size);
+  add(other: Sum, factor: number): void {
+    for (const [part, weight] of other.parts) {
+      const sum = (this.parts.get(part) ?? 0) ^ times(weight, factor);
+      if (sum) {
+        this.parts.set(part, sum);
+      } else {
+        this.parts.delete(part);
       }
     }
-    return message.slice(0, this.#length);
-  }
-
-  /** None for now. */
-  askAt(isLast: boolean, roundTrip: number): number {
-    if (this.asked === undefined) {
-      return isLast && this.#last !== undefined ? this.#last + OVER : 0;
-    }
-    // Whatever fills the connection, more questions would make it worse.
-    const wait = (roundTrip * 1.125 + ANSWER) * 2 ** Math.min(this.times - 1, 6);
-    return this.asked + Math.min(wait, LONGEST);
+    this.addData(other.data, factor);
   }
 }
+
+/** Finds missing parts with parities. */
+class Solver {
+  /** The key is a part that counts once in this sum, and in no other one at all. */
+  #sums = new Map<number, Sum>();
+
+  /** Takes what a parity says about the missing parts. */
+  learn(sum: Sum): void {
+    for (const [first, other] of this.#sums) {
+      const weight = sum.parts.get(first);
+      if (weight) {
+        sum.add(other, weight);
+      }
+    }
+    const [first] = sum.parts;
+    if (!first) {
+      return;
+    }
+    const [part, weight] = first;
+    const whole = new Sum(new Uint8Array(sum.data.length));
+    whole.add(sum, inverse(weight));
+    for (const other of this.#sums.values()) {
+      const weight = other.parts.get(part);
+      if (weight) {
+        other.add(whole, weight);
+      }
+    }
+    this.#sums.set(part, whole);
+  }
+
+  /** Returns a part that is known now, if there is one. */
+  found(): [number, Uint8Array] | undefined {
+    for (const [part, sum] of this.#sums) {
+      if (sum.parts.size === 1) {
+        this.#sums.delete(part);
+        return [part, sum.data];
+      }
+    }
+    return undefined;
+  }
+
+  /** Takes a part that was missing and has come after all. */
+  know(part: number, data: Uint8Array): void {
+    const own = [...this.#sums].filter(([, sum]) => sum.parts.has(part));
+    own.forEach(([first]) => this.#sums.delete(first));
+    for (const [, sum] of own) {
+      sum.addData(data, sum.parts.get(part)!);
+      sum.parts.delete(part);
+      this.learn(sum);
+    }
+  }
+}
+
+type Head = {
+  /** How many pictures come before this one over the stream. */
+  after: number;
+  /** How many parts the picture has from here on. */
+  parts: number;
+  left: number;
+  size: number;
+};
+
+function headOf(part: Uint8Array): Head {
+  const view = new DataView(part.buffer, part.byteOffset, PART_HEAD);
+  const [left, size] = [view.getUint32(4, true), view.getUint16(8, true)];
+  return { after: view.getUint32(0, true), parts: Math.ceil(left / size), left, size };
+}
+
+/** When to ask for a part, and how often that has happened. */
+type Missing = { at: number; times: number };
 
 export class Gatherer {
   /** How many pictures came over the stream. */
   #streamed = 0;
-  /** The last picture that is complete, like all before it. */
-  #done = 0;
-  /** In the order of their numbers. */
-  #pictures = new Map<number, Incomplete>();
-  #newest = 0;
+  /** What has arrived. Some that were used already stay, because parity covers them. */
+  #parts = new Map<number, Uint8Array>();
+  /** The first of those, and the first part that isn't here. */
+  #oldest = 1;
+  #next = 1;
+  /** Where the next picture starts. */
+  #picture = 1;
+  /** Those that others came after. */
+  #missing = new Map<number, Missing>();
+  /** All before this one are here or missing. */
+  #seen = 1;
+  /** All before this one have been sent, or will be right away. */
+  #end = 1;
+  #last = 0;
+  #solver = new Solver();
   #sounds = 0;
   #roundTrip = 0;
   /** Whether the other side should hear what has arrived. */
   #owes = false;
-  #told = { done: 0, at: 0 };
+  #told = { next: 1, at: 0 };
   #timer: number | undefined;
   #onMessage: (message: Uint8Array) => void;
   #send: (packet: Uint8Array) => void;
@@ -193,8 +225,10 @@ export class Gatherer {
   }
 
   packet(packet: Uint8Array): void {
-    if (packet[0] === PICTURE) {
-      this.#picture(packet);
+    if (packet[0] === PART) {
+      this.#part(packet);
+    } else if (packet[0] === PARITY) {
+      this.#parity(packet);
     } else if (packet[0] === SOUND) {
       this.#sound(packet);
     }
@@ -206,27 +240,79 @@ export class Gatherer {
     this.#timer = undefined;
   }
 
-  #picture(packet: Uint8Array): void {
+  #part(packet: Uint8Array): void {
     const head = new DataView(packet.buffer, packet.byteOffset, HEAD);
     const number = head.getUint32(1, true);
-    this.#roundTrip = head.getUint16(15, true);
-    if (number <= this.#done) {
+    if (this.#arrives(number, 1, head.getUint16(5, true)) && !this.#parts.has(number)) {
+      const part = packet.slice(HEAD);
+      this.#solver.know(number, part);
+      this.#keep(number, part);
+      this.#solve();
+    }
+  }
+
+  #parity(packet: Uint8Array): void {
+    const head = new DataView(packet.buffer, packet.byteOffset, PARITY_HEAD);
+    const start = head.getUint32(1, true);
+    const [count, index] = [packet[5]!, packet[6]!];
+    if (!this.#arrives(start, count, head.getUint16(7, true))) {
+      return;
+    }
+    const sum = new Sum(packet.slice(PARITY_HEAD));
+    for (let number = start; number < start + count; number++) {
+      const weight = weightOf(index, number);
+      const part = this.#parts.get(number);
+      if (part) {
+        sum.addData(part, weight);
+      } else {
+        sum.parts.set(number, weight);
+      }
+    }
+    this.#solver.learn(sum);
+    this.#solve();
+  }
+
+  /** Notes that something about these parts has come. Returns whether that is of any use. */
+  #arrives(start: number, count: number, roundTrip: number): boolean {
+    this.#roundTrip = roundTrip;
+    const end = start + count;
+    if (end <= this.#next) {
       this.#owes = true;
-      return;
+      return false;
     }
-    if (number > this.#done + FAR) {
-      return;
+    if (start < this.#oldest || end > this.#next + FAR) {
+      return false;
     }
-    // Those in between that nothing came of are missing too.
-    for (; this.#newest < number; this.#newest++) {
-      this.#pictures.set(this.#newest + 1, new Incomplete());
+    this.#last = performance.now();
+    this.#miss(end, this.#last + OVER);
+    return true;
+  }
+
+  /** Everything before `end` that isn't here is missing, and worth asking for at that time. */
+  #miss(end: number, at: number): void {
+    for (; this.#seen < end; this.#seen++) {
+      this.#missing.set(this.#seen, { at, times: 0 });
     }
-    const place = this.#pictures.get(number)!;
-    if (!place.message) {
-      place.after = head.getUint32(5, true);
-      place.put(head.getUint32(9, true), packet[13]!, packet[14]!, packet.subarray(HEAD));
-      this.#release();
+    this.#end = Math.max(this.#end, end);
+  }
+
+  #keep(number: number, part: Uint8Array): void {
+    this.#missing.delete(number);
+    this.#parts.set(number, part);
+    this.#end = Math.max(this.#end, number + headOf(part).parts);
+  }
+
+  /** Takes all that parity has recovered. */
+  #solve(): void {
+    let found;
+    while ((found = this.#solver.found())) {
+      const [number, part] = found;
+      this.#keep(number, part.subarray(0, PART_HEAD + headOf(part).size));
     }
+    while (this.#parts.has(this.#next)) {
+      this.#next += 1;
+    }
+    this.#release();
   }
 
   /** The first message is the new one, and the second one, if any, the one before. */
@@ -246,31 +332,35 @@ export class Gatherer {
 
   /** Pictures only make sense one after the other. */
   #release(): void {
-    while (true) {
-      const next = this.#pictures.get(this.#done + 1);
-      if (!next?.message || next.after > this.#streamed) {
-        return;
+    while (this.#picture < this.#next) {
+      const { after, parts, left, size } = headOf(this.#parts.get(this.#picture)!);
+      if (this.#picture + parts > this.#next || after > this.#streamed) {
+        break;
       }
-      this.#done += 1;
-      this.#pictures.delete(this.#done);
-      this.#onMessage(next.message);
+      const message = new Uint8Array(left);
+      for (let i = 0; i < parts; i++) {
+        const part = this.#parts.get(this.#picture + i)!;
+        message.set(part.subarray(PART_HEAD, PART_HEAD + left - i * size), i * size);
+      }
+      this.#picture += parts;
+      this.#onMessage(message);
     }
-  }
-
-  #askAt(number: number, picture: Incomplete): number {
-    return picture.askAt(number === this.#newest, this.#roundTrip);
+    for (; this.#oldest < Math.min(this.#next - MOST, this.#picture); this.#oldest++) {
+      this.#parts.delete(this.#oldest);
+    }
   }
 
   /** Asks as soon as something is missing. */
   #plan(): void {
-    let at = this.#done > this.#told.done ? this.#told.at + NEWS : Infinity;
+    let at = this.#next > this.#told.next ? this.#told.at + NEWS : Infinity;
     if (this.#owes) {
       at = 0;
     }
-    for (const [number, picture] of this.#pictures) {
-      if (!picture.message) {
-        at = Math.min(at, this.#askAt(number, picture));
-      }
+    if (this.#end > this.#seen) {
+      at = Math.min(at, this.#last + OVER);
+    }
+    for (const missing of this.#missing.values()) {
+      at = Math.min(at, missing.at);
     }
     clearTimeout(this.#timer);
     const wait = at - performance.now();
@@ -284,37 +374,38 @@ export class Gatherer {
   #ask(): void {
     const now = performance.now();
     this.#owes = false;
-    this.#told = { done: this.#done, at: now };
-    const packet = new Uint8Array(LARGEST_QUESTION + 6);
-    const view = new DataView(packet.buffer);
-    packet[0] = ASK;
-    view.setUint32(1, this.#done, true);
-    let end = 5;
-    const say = (number: number, block: number, count: number): void => {
-      if (end < LARGEST_QUESTION) {
-        view.setUint32(end, number, true);
-        packet.set([block, count], end + 4);
-        end += 6;
-      }
-    };
-    let asked = 0;
-    for (const [number, picture] of this.#pictures) {
-      if (picture.message || this.#askAt(number, picture) > now || asked === ASKED) {
+    this.#told = { next: this.#next, at: now };
+    if (this.#last + OVER <= now) {
+      this.#miss(this.#end, now);
+    }
+    // The first part of each row, and how many there are.
+    const rows: [number, number][] = [];
+    for (const [number, missing] of this.#missing) {
+      if (missing.at > now) {
         continue;
       }
-      asked += 1;
-      picture.asked = now;
-      picture.times += 1;
-      if (picture.blocks.length === 0) {
-        say(number, 0, 0);
+      const row = rows.at(-1);
+      if (row && row[1] < 255 && row[0] + row[1] === number) {
+        row[1] += 1;
+      } else if (5 * (rows.length + 2) > LARGEST_QUESTION) {
+        break;
+      } else {
+        rows.push([number, 1]);
       }
-      for (const [place, { missing }] of picture.blocks.entries()) {
-        if (missing > 0) {
-          say(number, place, missing);
-        }
-      }
+      // Whatever fills the connection, more questions would make it worse.
+      const wait = (this.#roundTrip * 1.125 + ANSWER) * 2 ** Math.min(missing.times, 6);
+      missing.at = now + Math.min(wait, LONGEST);
+      missing.times += 1;
     }
-    this.#send(packet.slice(0, end));
+    const packet = new Uint8Array(5 + 5 * rows.length);
+    const view = new DataView(packet.buffer);
+    packet[0] = ASK;
+    view.setUint32(1, this.#next, true);
+    for (const [i, [start, count]] of rows.entries()) {
+      view.setUint32(5 + 5 * i, start, true);
+      packet[9 + 5 * i] = count;
+    }
+    this.#send(packet);
     this.#plan();
   }
 }

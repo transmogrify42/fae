@@ -15,21 +15,31 @@ import asyncio
 import random
 import sys
 
-# Delay in ms, loss in both directions, and speed towards the client in Mbit/s.
-LINKS = {"lan": (1, 0, 1000), "wan": (80, 0.01, 20), "poor": (200, 0.03, 5)}
+# Delay in ms, loss in both directions, speed towards the client in Mbit/s, and how many packets in a
+# row get lost at a time, on average.
+LINKS = {
+    "lan": (1, 0, 1000, 1),
+    "wan": (80, 0.01, 20, 1),
+    "poor": (200, 0.03, 5, 1),
+    "wireless": (80, 0.03, 20, 4),
+}
 WAITING = 0.1
 
 
 class Direction:
-    def __init__(self, delay, loss, speed):
-        self.delay, self.loss, self.speed = delay / 2000, loss, speed * 1e6 / 8
+    def __init__(self, delay, loss, speed, row):
+        self.delay, self.speed = delay / 2000, speed * 1e6 / 8
+        self.begins = loss / row / (1 - loss)
+        self.goes_on = 1 - 1 / row
+        self.is_losing = False
         self.free = 0  # When the link has sent everything that waits.
 
     def send(self, data, deliver):
         loop = asyncio.get_running_loop()
         now = loop.time()
         start = max(self.free, now)
-        if start - now > WAITING or random.random() < self.loss:
+        self.is_losing = random.random() < (self.goes_on if self.is_losing else self.begins)
+        if start - now > WAITING or self.is_losing:
             return
         self.free = start + len(data) / self.speed
         loop.call_at(self.free + self.delay, deliver, data)

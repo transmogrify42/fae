@@ -25,12 +25,17 @@ use tokio::time::sleep_until;
 /// What a packet is, in its first byte. The first two are from the client.
 const HELLO: u8 = 0;
 const ASK: u8 = 1;
-const PICTURE: u8 = 2;
+const PART: u8 = 2;
 const SOUND: u8 = 3;
+const PARITY: u8 = 4;
 
-/// What is in front of each part of a picture: its number, how many came over the stream before,
-/// the length of the message, the block, the part, and how long a packet takes there and back.
-const SHARD_HEAD: usize = 17;
+/// What is in front of the data of each part: how many pictures came over the stream before, how much
+/// of the picture is left from here on, and how much of that is in here. Parity covers this too.
+const PART_HEAD: usize = 10;
+
+/// What is in front of a parity: its kind, the first part and how many it covers, its index, and how
+/// long a packet takes there and back.
+const PARITY_HEAD: usize = 9;
 
 /// Packets smaller than this aren't worth it. All networks for QUIC carry more.
 const SMALLEST: usize = 500;
@@ -140,7 +145,7 @@ pub async fn send(
                     if sending.has_started() || is_possible && path.lost_packets > 0 {
                         let round_trip = connection.rtt();
                         let room = room.max(SMALLEST);
-                        let parts = sending.picture(message, room, round_trip, Instant::now());
+                        let parts = sending.picture(&message, room, round_trip, Instant::now());
                         for packet in parts {
                             waiting_bytes += packet.len();
                             waiting.push_back(packets.wrap(packet));
@@ -166,8 +171,11 @@ pub async fn send(
                 let asked = packets.unwrap(&asked);
                 can_receive = true;
                 for packet in sending.answer(asked, connection.rtt()) {
-                    waiting_bytes += packet.len();
-                    waiting.push_front(packets.wrap(packet));
+                    // Nobody has to answer more than fits. Honest clients ask again.
+                    if waiting_bytes < WAITING {
+                        waiting_bytes += packet.len();
+                        waiting.push_front(packets.wrap(packet));
+                    }
                 }
             }
             sent = connection.send_datagram_wait(waiting.front().cloned().unwrap_or_default().into()), if !waiting.is_empty() => {

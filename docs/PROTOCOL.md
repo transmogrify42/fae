@@ -129,19 +129,26 @@ The first byte of a datagram says what it is. Numbers have their lowest byte fir
 | First byte | From | Content |
 | --- | --- | --- |
 | 0 | Client | Nothing. It shows that datagrams arrive. Repeated every 500 ms, at most 10 times, until the desktop answers with one |
-| 1 | Client | What has arrived, and what is missing: the number of the last complete picture (4 bytes), then for each incomplete block the picture (4), the block (1) and how many parts it needs (1). Zero parts means that nothing of the picture is known |
-| 2 | Desktop | Part of a picture: its number (4), how many pictures came over the stream before (4), the length of the message (4), the block (1), the part (1), the round trip in ms (2), and the data |
+| 1 | Client | What has arrived, and what is missing: the number of the first part that isn't there (4 bytes), then for each row of missing parts the first one (4) and how many there are (1) |
+| 2 | Desktop | A part of a picture: its number (4), the round trip in ms (2), and the part itself, which is described below |
 | 3 | Desktop | Sound: its number (4), the message, and the previous message if there is room |
+| 4 | Desktop | A parity: the first part that it covers (4), how many it covers (1), its index (1), the round trip in ms (2), and the data |
 
 In WebTransport, the number of the session precedes this, as HTTP/3 requires.
 
-A picture is cut into parts of equal size, at most 1150 bytes with their header. Up to 128 parts form a block, and the
-parts take turns between blocks. A block can have up to 128 parities of a Cauchy Reed-Solomon code. Any of its parts and
-parities are enough to restore the block, as long as there are as many as it has parts. Data parts are numbered from 0, and parities from 128.
+A picture is cut into parts of equal size, so that each packet has at most 1150 bytes. Parts are numbered from 1 through the whole
+connection. Each one starts with 10 bytes: how many pictures came over the stream before the first loss (4), how much of the
+picture's message is left from this part on (4), and how much of that is in this part (2).
 
-The desktop adds as many parities as the usual loss of the last packets requires, and none below 0.05%. Losses in the middle of a
-picture are therefore repaired without asking. If something is still missing after 15 ms, the client asks for
-it, and the desktop sends new parities, with a quarter more than necessary. Clients deliver all messages in their original order.
+A parity covers up to 128 parts in a row, including those 10 bytes, and reaches back over the last four pictures. It is the sum of
+the parts, each multiplied by a weight, in the field with 256 elements and the polynomial `0x11d`. The weight is the
+inverse of `(128 + index) XOR (part modulo 128)`. This is a Cauchy Reed-Solomon code: any parities that cover the same
+parts can replace as many of them. Because parities overlap, those of the next picture also help with what was lost in this one. Networks
+often lose several packets in a row, and this is what helps then.
+
+The desktop sends as many parities as the usual loss requires, with a wide margin, and none if less than 0.05% is lost. If something is
+still missing after 15 ms, the client asks for it. The desktop then sends those parts again, and a parity for
+every four of them. Clients deliver all messages in their original order.
 
 Both sides use BBR for congestion control, because it doesn't mistake every loss for a full link.
 
@@ -195,8 +202,15 @@ WebRTC between two Chrome browsers on the same links, with similar pictures:
 | 80 ms, 1%, 20 Mbit/s | 55 | 1.8% of the time | 88 ms |
 | 200 ms, 3%, 5 Mbit/s | 48 | 11.5% of the time | 237 ms |
 
-Two cases remain weak. If packets get lost in bursts of about four, pictures are frozen for about 26% of the time on simulated links. If
-three people share one link with 200 ms, 3% and 5 Mbit/s, they are frozen for 60 to 70% of the time.
+Losses in bursts, with 80 ms, 3% in groups of about four packets, and 20 Mbit/s:
+
+| Client | Pictures per second | Gap | Frozen |
+| --- | --- | --- | --- |
+| Native | 60 | 68 ms | |
+| Browser | 56 | | 1.9% of the time |
+
+Two cases remain weak. If about ten packets in a row get lost, pictures are frozen for about 12% of the time in simulations. If three
+people share one link with 200 ms, 3% and 5 Mbit/s, they are frozen for 60 to 70% of the time.
 
 ### Messages
 
