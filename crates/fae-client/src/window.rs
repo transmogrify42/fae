@@ -12,7 +12,9 @@ use crate::images;
 use crate::kept;
 use crate::keys;
 use crate::layout::{Known, Layout};
+use crate::monitors::{self, Beside, Monitors};
 use crate::mouse3d;
+use crate::one_app::{self, OneApp};
 use crate::panel::Panel;
 use crate::pen::Pen;
 use crate::picture::Painter;
@@ -24,7 +26,7 @@ use crate::ui::Layer;
 use egui::ColorImage;
 use egui_winit::accesskit_winit;
 use fae_protocol::saving::downloads;
-use fae_protocol::{Access, Person, STILL_DOWN, ToServer};
+use fae_protocol::{Access, Monitor, Person, STILL_DOWN, ToServer};
 use image::{ImageFormat, RgbaImage};
 use std::collections::HashSet;
 use std::io::Cursor;
@@ -42,7 +44,9 @@ use winit::event_loop::{
     ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle,
 };
 use winit::keyboard::PhysicalKey;
-use winit::window::{CursorIcon, CustomCursor, Fullscreen, UserAttentionType, Window, WindowId};
+use winit::window::{
+    CursorIcon, CustomCursor, Fullscreen, UserAttentionType, Window, WindowAttributes, WindowId,
+};
 
 /// Shows the desktop that `found` leads to, until the person closes the window or the
 /// session ends. Must be called on the program's main thread.
@@ -326,6 +330,12 @@ impl Program {
             start.address().clone_into(&mut self.address);
             kept::remember(&self.address, &app.name);
         }
+        if std::mem::take(&mut app.wakes) {
+            match &mut self.start {
+                Some(start) => start.wake(),
+                None => eprintln!("Waking the computer. This can take a minute"),
+            }
+        }
         if app.choices != self.choices {
             self.choices = app.choices;
             kept::keep_choices(&self.choices);
@@ -354,7 +364,7 @@ impl ApplicationHandler<Happened> for Program {
             next = start.next();
         }
         if let Some(desktop) = &mut self.desktop {
-            next = next.into_iter().chain(desktop.app.wait()).min();
+            next = next.into_iter().chain(desktop.app.wait(events)).min();
         }
         events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
@@ -443,10 +453,12 @@ impl ApplicationHandler<Happened> for Program {
             }
             return;
         }
-        if let Some(desktop) = &mut self.desktop
-            && desktop.app.has_window(id)
-        {
-            desktop.app.hear(event);
+        if let Some(desktop) = &mut self.desktop {
+            if desktop.app.has_window(id) {
+                desktop.app.hear(event);
+            } else {
+                desktop.app.hear_beside(id, event);
+            }
         }
         self.follow(events);
     }
@@ -455,6 +467,10 @@ impl ApplicationHandler<Happened> for Program {
 /// How long the window must keep its size before the desktop gets it. While someone drags
 /// an edge, the picture is only scaled.
 const SETTLED: Duration = Duration::from_millis(150);
+
+/// How often to look for new monitors while the desktop is on all of them. Nothing tells about
+/// them.
+const LOOK: Duration = Duration::from_secs(2);
 
 struct App {
     remote: Remote,
@@ -471,6 +487,11 @@ struct App {
     sent_layout: Option<Known>,
     /// The window opens once there is a desktop to show.
     shown: Option<Shown>,
+    /// This computer's monitors, if the desktop should be on all of them, and when to look again.
+    monitors: Monitors,
+    look_at: Option<Instant>,
+    /// Where the desktop's own ones are. Empty if there is only one.
+    parts: Vec<Monitor>,
     /// What the desktop calls itself.
     name: String,
     /// What came for the panel before there was a window.
@@ -480,9 +501,14 @@ struct App {
     others: String,
     /// Otherwise this person can only watch. The desktop makes sure of it.
     can_control: bool,
+    one_app: OneApp,
     /// What someone is writing with an input method, until it is done.
     composing: String,
+    /// There is no connection at the moment.
+    is_lost: bool,
     only_ssh: bool,
+    /// The computer is waking up, and the person doesn't know yet.
+    wakes: bool,
     /// Whether the last picture had a color for each pixel.
     full_color: bool,
     /// When to give the desktop the window's size.
@@ -531,6 +557,8 @@ struct Shown {
     window: Arc<Window>,
     painter: Painter,
     panel: Panel,
+    /// The windows on other monitors.
+    beside: Vec<Beside>,
     /// What the panel looks like now.
     layer: Option<Layer>,
 }
@@ -558,16 +586,22 @@ impl App {
             proxy,
             choices,
             cursor: None,
+            is_lost: false,
             only_ssh: false,
+            wakes: false,
             full_color: true,
             layout: Layout::watch(display),
             sent_layout: None,
             shown: None,
+            monitors: Monitors::default(),
+            look_at: None,
+            parts: Vec::new(),
             name: String::new(),
             early: Vec::new(),
             early_files: Vec::new(),
             others: String::new(),
             can_control: true,
+            one_app: OneApp::default(),
             composing: String::new(),
             fit_at: None,
             desktop: (0, 0),
@@ -583,6 +617,76 @@ impl App {
         }
     }
 
+    /// Puts the desktop on all monitors, or back on one, if that is due.
+    fn spread(&mut self, events: &ActiveEventLoop) -> Result<(), String> {
+        let is_due = self.look_at.is_some_and(|time| time <= Instant::now());
+        let Some(shown) = self.shown.as_mut().filter(|_| is_due) else {
+            return Ok(());
+        };
+        let is_wanted =
+            self.choices.all_monitors && !self.one_app.is_shown() && shown.is_full_screen();
+        let monitors = if is_wanted {
+            Monitors::find(events)
+        } else {
+            Monitors::default()
+        };
+        self.look_at = is_wanted.then(|| Instant::now() + LOOK);
+        if monitors != self.monitors {
+            self.monitors = monitors;
+            self.fit_at = Some(Instant::now());
+        }
+        monitors::spread(
+            events,
+            &self.monitors,
+            &self.parts,
+            (&shown.window, &mut shown.painter),
+            &mut shown.beside,
+            self.blocks_capture,
+        )?;
+        shown.window.request_redraw();
+        self.show_cursor();
+        Ok(())
+    }
+
+    fn spread_now(&mut self) {
+        self.look_at = Some(Instant::now());
+    }
+
+    /// Takes in what happens in a window on another monitor, as if it were in the main one.
+    fn hear_beside(&mut self, id: WindowId, mut event: WindowEvent) {
+        let Some(shown) = &mut self.shown else { return };
+        let Some(beside) = shown.beside.iter_mut().find(|one| one.window.id() == id) else {
+            return;
+        };
+        let main = shown.painter.area();
+        match &mut event {
+            WindowEvent::RedrawRequested => {
+                beside.paint(&shown.painter, &shown.panel.pen, &shown.panel.people);
+                return;
+            }
+            WindowEvent::Resized(_) => {
+                beside.resize();
+                self.fit_at = Some(Instant::now() + SETTLED);
+                return;
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                *position = main.map_or(*position, |main| beside.in_main(*position, main));
+            }
+            WindowEvent::Touch(touch) => {
+                touch.location =
+                    main.map_or(touch.location, |main| beside.in_main(touch.location, main));
+            }
+            // These are about the window itself.
+            WindowEvent::ScaleFactorChanged { .. }
+            | WindowEvent::ThemeChanged(_)
+            | WindowEvent::Occluded(_)
+            | WindowEvent::Moved(_)
+            | WindowEvent::Destroyed => return,
+            _ => {}
+        }
+        self.hear(event);
+    }
+
     fn has_window(&self, id: WindowId) -> bool {
         self.shown
             .as_ref()
@@ -596,14 +700,9 @@ impl App {
             .or_else(|| events.available_monitors().next());
         // The desktop's own size, unless this screen is smaller.
         if let Some(monitor) = monitor {
-            let screen = monitor.size().to_logical::<f64>(monitor.scale_factor());
-            if screen.width > 0.0 && screen.height > 0.0 {
-                size.width = size.width.min(screen.width * 0.9);
-                size.height = size.height.min(screen.height * 0.85);
-            }
+            size = one_app::shrink(size, &monitor);
         }
-        let options = Window::default_attributes()
-            .with_title(self.full_title())
+        let options = attributes(&self.full_title())
             .with_inner_size(size)
             .with_min_inner_size(LogicalSize::new(320, 200))
             // Screen readers have to know it before it shows.
@@ -635,6 +734,7 @@ impl App {
             window,
             painter,
             panel,
+            beside: Vec::new(),
             layer: None,
         });
         self.fit_at = Some(Instant::now() + SETTLED);
@@ -643,7 +743,10 @@ impl App {
 
     /// Also says what is worse than usual.
     fn full_title(&self) -> String {
-        let mut title = format!("{} - Fae", self.name);
+        let mut title = match self.one_app.title() {
+            Some(title) => title.to_owned(),
+            None => format!("{} - Fae", self.name),
+        };
         let unread = (self.shown.as_ref()).map_or(0, |shown| shown.panel.chat.unread);
         if unread > 0 {
             title = format!("({unread}) {title}");
@@ -685,6 +788,11 @@ impl App {
             size.width as u16,
             (size.height - shown.panel.strip()) as u16,
         );
+        if self.monitors.are_several() {
+            let wanted = (self.monitors).wanted(window, shown.panel.strip(), &shown.beside);
+            self.remote.send(ToServer::Arrange(wanted));
+            return;
+        }
         let (width, height) = self.choices.size.unwrap_or(size);
         // Some systems do this to a window that is minimized.
         if width > 0 && height > 0 {
@@ -876,6 +984,9 @@ impl App {
         {
             shown.window.request_redraw();
         }
+        for beside in &shown.beside {
+            beside.window.request_redraw();
+        }
         if strip != had_strip {
             self.fit_at = Some(Instant::now());
         }
@@ -904,6 +1015,9 @@ impl App {
         if new.full_screen != old.full_screen && new.full_screen != is_full_screen {
             self.switch_full_screen();
         }
+        if new.all_monitors != old.all_monitors {
+            self.spread_now();
+        }
         if new.limit != old.limit {
             self.remote.send(ToServer::Limit(new.limit));
         }
@@ -923,23 +1037,33 @@ impl App {
         if shown.panel.has_pointer() {
             return;
         }
-        if shown.panel.pen.is_up() {
-            shown.window.set_cursor_visible(true);
-            shown.window.set_cursor(CursorIcon::Crosshair);
-            return;
-        }
-        shown.window.set_cursor_visible(self.cursor.is_some());
-        if let Some(cursor) = &self.cursor {
-            shown.window.set_cursor(cursor.clone());
+        let beside = shown.beside.iter().map(|beside| &beside.window);
+        for window in beside.chain([&shown.window]) {
+            if shown.panel.pen.is_up() {
+                window.set_cursor_visible(true);
+                window.set_cursor(CursorIcon::Crosshair);
+                continue;
+            }
+            window.set_cursor_visible(self.cursor.is_some());
+            if let Some(cursor) = &self.cursor {
+                window.set_cursor(cursor.clone());
+            }
         }
     }
 
     /// In full screen, the desktop gets all of this computer's shortcuts, as if the person
-    /// sat in front of it.
-    fn share_shortcuts(&mut self, has_focus: bool) {
-        if let Some(shown) = &mut self.shown {
-            let wanted = has_focus && shown.is_full_screen();
-            shown.shortcuts.take(&shown.window, wanted);
+    /// sat in front of it. A single app is just one of the windows here, and gets none.
+    fn share_shortcuts(&mut self, are_wanted: bool) {
+        let Some(shown) = &mut self.shown else { return };
+        let fills_screen = are_wanted && !self.one_app.is_shown() && shown.is_full_screen();
+        let beside = shown.beside.iter_mut();
+        let beside = beside.map(|beside| (&beside.window, &mut beside.shortcuts));
+        let main = (&shown.window, &mut shown.shortcuts);
+        let mut all: Vec<_> = beside.chain([main]).collect();
+        // One window has to give them back before another can take them.
+        all.sort_by_key(|(window, _)| window.has_focus());
+        for (window, shortcuts) in all {
+            shortcuts.take(window, window.has_focus(), fills_screen);
         }
     }
 
@@ -1213,6 +1337,18 @@ impl App {
 }
 
 /// One of the system's own, which stays with the window.
+/// What all of Fae's windows have.
+pub fn attributes(title: &str) -> WindowAttributes {
+    let attributes = Window::default_attributes().with_title(title);
+    // Desktops know the app by it, for example when they remember what it may do.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let attributes = {
+        use winit::platform::wayland::WindowAttributesExtWayland;
+        attributes.with_name("fae", "fae")
+    };
+    attributes
+}
+
 fn dialog(window: &Window) -> rfd::AsyncFileDialog {
     rfd::AsyncFileDialog::new().set_parent(window)
 }
@@ -1254,6 +1390,7 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::Writing(writing) => panel.set_writing(writing),
         Event::Shown(shown) => panel.show_drawings(shown),
         Event::MayUseBoard(may) => panel.set_may_use_board(may),
+        Event::Code(code) => panel.show_code(code),
         Event::MayListen(may) => panel.set_may_listen(may),
         Event::WantMicrophone(app) => panel.set_recorder(app),
         Event::WantCamera(app, size) => panel.set_filmer(app, size),
@@ -1277,7 +1414,16 @@ impl App {
     }
 
     /// Does what is due, and returns when to call this again.
-    fn wait(&mut self) -> Option<Instant> {
+    fn wait(&mut self, events: &ActiveEventLoop) -> Option<Instant> {
+        if let Err(reason) = self.spread(events) {
+            // One window still shows everything.
+            self.choices.all_monitors = false;
+            if let Some(shown) = &mut self.shown {
+                shown.panel.choices.all_monitors = false;
+            }
+            self.spread_now();
+            self.tell(reason);
+        }
         if self.fit_at.is_some_and(|time| time <= Instant::now()) {
             self.fit_at = None;
             self.fit_desktop();
@@ -1305,7 +1451,7 @@ impl App {
         if asks {
             self.remote.send(ToServer::AskForQuality);
         }
-        let next = [panel_next, self.fit_at, confirm_at];
+        let next = [panel_next, self.fit_at, confirm_at, self.look_at];
         next.into_iter().flatten().min()
     }
 
@@ -1315,8 +1461,11 @@ impl App {
                 title,
                 width,
                 height,
+                size_stays,
+                reached,
             } => {
                 self.name = title;
+                self.is_lost = false;
                 self.only_ssh = false;
                 self.sent_layout = None;
                 self.send_layout();
@@ -1335,6 +1484,8 @@ impl App {
                 }
                 self.remote.send(ToServer::PointAs(self.choices.look));
                 self.set_desktop((width.into(), height.into()));
+                self.parts.clear();
+                self.spread_now();
                 if let Some(shown) = &mut self.shown {
                     shown.panel.pen.start_over();
                     self.show_title();
@@ -1342,12 +1493,22 @@ impl App {
                 } else if let Err(reason) = self.open(events) {
                     self.finish(Err(reason));
                 }
+                if let Some(shown) = &mut self.shown {
+                    shown.panel.set_size_stays(size_stays);
+                    shown.panel.another_device.reached = reached;
+                }
+            }
+            Event::Monitors(parts) => {
+                self.parts = parts;
+                self.spread_now();
             }
             Event::OnlySsh => {
                 self.only_ssh = true;
                 self.show_title();
             }
+            Event::Wakes => self.wakes = true,
             Event::Lost => {
+                self.is_lost = true;
                 if let Some(shown) = &self.shown {
                     let title = format!("Reconnecting - {}", self.full_title());
                     shown.window.set_title(&title);
@@ -1382,6 +1543,7 @@ impl App {
             | Event::Writing(_)
             | Event::Shown(_)
             | Event::MayUseBoard(_)
+            | Event::Code(_)
             | Event::MayListen(_)
             | Event::WantMicrophone(_)
             | Event::WantCamera(..)
@@ -1410,15 +1572,40 @@ impl App {
             Event::Blocked(reason) => self.tell(reason),
             Event::BlockCapture(is_on) => {
                 self.blocks_capture = is_on;
-                let blocked = self
-                    .shown
-                    .as_ref()
-                    .map(|shown| capture::block(&shown.window, is_on));
+                let blocked = self.shown.as_ref().map(|shown| {
+                    let beside = shown.beside.iter().map(|beside| &beside.window);
+                    let mut windows = beside.chain([&shown.window]);
+                    windows.try_for_each(|window| capture::block(window, is_on))
+                });
                 if let Some(Err(reason)) = blocked {
                     self.finish(Err(reason));
                 }
             }
-            Event::Ended(reason) => self.finish(Err(reason)),
+            Event::App(app) => {
+                if let Some(shown) = &mut self.shown {
+                    shown.panel.is_one_app = true;
+                    let strip = shown.panel.strip().into();
+                    let size = self.one_app.hear(&app, &shown.window, strip);
+                    self.show_title();
+                    if let Some(size) = size {
+                        self.hear(WindowEvent::Resized(size));
+                    }
+                }
+            }
+            Event::Ended(reason) => self.finish(if self.one_app.is_over() {
+                Ok(())
+            } else {
+                Err(reason)
+            }),
+        }
+    }
+
+    /// The person closes the window.
+    fn close(&mut self) {
+        let is_owner = (self.shown.as_ref()).is_some_and(|shown| shown.panel.people.is_owner());
+        let stays = is_owner && !self.is_lost && self.one_app.close(&self.remote);
+        if !stays {
+            self.finish(Ok(()));
         }
     }
 
@@ -1449,15 +1636,17 @@ impl App {
             return;
         }
         match event {
-            WindowEvent::CloseRequested | WindowEvent::Destroyed => self.finish(Ok(())),
+            WindowEvent::CloseRequested => self.close(),
+            WindowEvent::Destroyed => self.finish(Ok(())),
             WindowEvent::Resized(size) => {
                 if let Some(shown) = &mut self.shown {
                     shown.painter.resize(size);
                     shown.window.request_redraw();
                     self.fit_at = Some(Instant::now() + SETTLED);
                     shown.panel.people.stop_fitting(&self.remote);
-                    let has_focus = shown.window.has_focus();
-                    self.share_shortcuts(has_focus);
+                    self.share_shortcuts(true);
+                    // It may have begun or ended to fill the screen.
+                    self.spread_now();
                 }
             }
             WindowEvent::RedrawRequested => self.paint(),
@@ -1465,7 +1654,7 @@ impl App {
             WindowEvent::HoveredFileCancelled => self.drop_file(None, false),
             WindowEvent::DroppedFile(file) => self.drop_file(Some(file), false),
             WindowEvent::Focused(has_focus) => {
-                self.share_shortcuts(has_focus);
+                self.share_shortcuts(true);
                 self.play();
                 if has_focus {
                     self.tell_clipboard(Change::Returned);

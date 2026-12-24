@@ -4,7 +4,7 @@ use super::Size;
 use super::converting::Converted;
 use super::details::Details;
 use super::exact::Exact;
-use super::nvidia::OnNvidia;
+use super::system::OnGpu;
 use fae_protocol::Strip;
 use fae_x264::{Picture, Settings};
 use std::ops::Range;
@@ -14,7 +14,7 @@ use std::time::Instant;
 pub enum Pixels {
     /// Rows from the top. Each pixel is blue, green, red and an unused byte.
     InMemory(Vec<u8>),
-    OnNvidia(OnNvidia),
+    OnGpu(OnGpu),
 }
 
 /// A frame, as `fae_protocol::Picture` has it.
@@ -106,7 +106,7 @@ impl DataEncoder for X264 {
     fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
         match pixels {
             Pixels::InMemory(pixels) => self.picture.load(pixels),
-            Pixels::OnNvidia(_) => Err("The picture is on the GPU".into()),
+            Pixels::OnGpu(_) => Err("The picture is on the GPU".into()),
         }
     }
 
@@ -388,10 +388,10 @@ mod tests {
         }
         assert_eq!((blocks, copied()), (14, 0));
         let picture = encoder.data.converted().unwrap();
-        let Pixels::InMemory(expected) = noise(29, moving) else {
-            unreachable!();
-        };
-        assert!(picture.pixels == expected);
+        assert!(matches!(
+            noise(29, moving),
+            Pixels::InMemory(expected) if expected == picture.pixels
+        ));
         assert!(picture.details == encoder.details.shown);
         assert!(!encoder.settle());
     }

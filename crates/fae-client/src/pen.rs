@@ -260,6 +260,17 @@ impl Pen {
         (self.surface(), view)
     }
 
+    /// Only what is over the desktop, in a window where that is there.
+    pub fn over_desktop(&self, area: Area, scale: f32) -> (&Overlay, View) {
+        let view = View {
+            area,
+            size: self.desktop,
+            scale,
+            is_board: false,
+        };
+        (&self.over_desktop, view)
+    }
+
     /// Only what is on the whiteboard.
     pub fn board(&self) -> &Overlay {
         &self.on_board

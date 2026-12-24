@@ -2,12 +2,14 @@
 
 use crate::capture;
 use crate::exact::{Exact, Row};
+use crate::kept;
+use crate::wake::Sleeper;
 use fae_protocol::color::{Channel, Plane, merge, soften};
-use fae_protocol::link::Fingerprint;
+use fae_protocol::link::{Fingerprint, Place};
 use fae_protocol::password::Login;
 use fae_protocol::{
-    Cursor, Direct, Fit, Person, Picture, Quality, Received, Said, Shake, Shown, ToClient,
-    ToServer, VERSION, receive, send,
+    App, Code, Cursor, Direct, Fit, Monitor, Person, Picture, Quality, Received, Said, Shake,
+    Shown, ToClient, ToServer, VERSION, receive, send,
 };
 use rusty_h264::{DecodeError, Decoder};
 use std::collections::VecDeque;
@@ -29,7 +31,13 @@ pub enum Event {
         title: String,
         width: u16,
         height: u16,
+        /// Nobody connected can change that.
+        size_stays: bool,
+        /// Where the desktop was reached, if over the network.
+        reached: Option<Place>,
     },
+    /// For another device.
+    Code(Code<'static>),
     Frame(Frame),
     Cursor(CursorImage),
     /// Everyone who is connected, whenever that changes.
@@ -79,8 +87,16 @@ pub enum Event {
     Quality(Quality),
     /// Whether other programs may not capture the window. This comes before the first picture.
     BlockCapture(bool),
+    /// Where the desktop's monitors are, from left to right, whenever that changes. After
+    /// `Connected` there is only one until this comes.
+    Monitors(Vec<Monitor>),
+    /// The app that the desktop shows, if there is nothing else in it. `icon` is empty if it is
+    /// still the same.
+    App(App<'static>),
     /// The desktop can only be reached over SSH, which is slower when data gets lost.
     OnlySsh,
+    /// The computer doesn't answer, but it may wake up. This only happens once.
+    Wakes,
     /// The connection is lost, and the session is trying to come back.
     Lost,
     /// The session is over, and why. Nothing follows this.
@@ -148,6 +164,16 @@ pub trait Route {
 
     /// The certificate that the other side has shown. Only passwords need it.
     fn certificate(&self) -> Option<Fingerprint> {
+        None
+    }
+
+    /// The computer that this leads to, as the person has written it. None for this one.
+    fn computer(&self) -> Option<&str> {
+        None
+    }
+
+    /// The port there, if this can simply be tried again while the computer wakes up.
+    fn port(&self) -> Option<u16> {
         None
     }
 
@@ -274,6 +300,8 @@ const PAUSE: Duration = Duration::from_secs(1);
 impl Session {
     /// Returns why it ended.
     async fn run(&mut self, route: &mut impl Route, on_event: &mut impl FnMut(Event)) -> String {
+        let mut sleeper = route.computer().and_then(Sleeper::wake);
+        let mut has_said = false;
         loop {
             let end = match route.open().await {
                 Ok((from, to)) => self.use_connection(route, from, to, on_event).await,
@@ -282,6 +310,17 @@ impl Session {
             match end {
                 End::Lost(_) if self.can_come_back => {
                     on_event(Event::Lost);
+                    tokio::time::sleep(PAUSE).await;
+                }
+                // Later, whoever sent the computer to sleep may want that.
+                End::Lost(_)
+                    if let Some(port) = route.port()
+                        && let Some(sleeper) = &mut sleeper
+                        && sleeper.may_wake(port).await =>
+                {
+                    if !std::mem::replace(&mut has_said, true) {
+                        on_event(Event::Wakes);
+                    }
                     tokio::time::sleep(PAUSE).await;
                 }
                 End::Improved(token) => self.use_token(token),
@@ -363,8 +402,13 @@ impl Session {
                     height,
                     token,
                     direct,
+                    size_stays,
+                    cards,
                     ..
                 })) => {
+                    if let Some(computer) = route.computer().filter(|_| !cards.is_empty()) {
+                        kept::remember_cards(computer, cards);
+                    }
                     if route.welcome(token, direct) {
                         self.use_token(token.to_vec());
                     }
@@ -372,6 +416,11 @@ impl Session {
                         title: title.to_owned(),
                         width,
                         height,
+                        size_stays,
+                        reached: route.port().and_then(|port| {
+                            let computer = route.computer()?.to_owned();
+                            Some(Place { computer, port })
+                        }),
                     });
                 }
                 Ok(Some(ToClient::Picture(picture))) => {
@@ -403,6 +452,7 @@ impl Session {
                 Ok(Some(ToClient::Shown(shown))) => on_event(Event::Shown(shown)),
                 Ok(Some(ToClient::MayUseBoard(may))) => on_event(Event::MayUseBoard(may)),
                 Ok(Some(ToClient::Board(shown))) => on_event(Event::Board(shown)),
+                Ok(Some(ToClient::Code(code))) => on_event(Event::Code(code.into_owned())),
                 Ok(Some(ToClient::MayListen(may))) => on_event(Event::MayListen(may)),
                 Ok(Some(ToClient::WantMicrophone(app))) => {
                     on_event(Event::WantMicrophone(app.to_owned()));
@@ -426,6 +476,8 @@ impl Session {
                     passes_on = Some(Event::AtDevice);
                 }
                 Ok(Some(ToClient::Copied(_))) => passes_on = Some(Event::Clipboard),
+                Ok(Some(ToClient::Monitors(monitors))) => on_event(Event::Monitors(monitors)),
+                Ok(Some(ToClient::App(app))) => on_event(Event::App(app.into_owned())),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
                 Ok(Some(ToClient::Quality(quality))) => on_event(Event::Quality(quality)),
                 Ok(Some(ToClient::Blocked(reason))) => {

@@ -9,8 +9,9 @@ use crate::desktop::client::Client;
 use crate::desktop::keys::Grant;
 use crate::desktop::policies::{Action, Subject, What, role};
 use crate::desktop::strangers::Origin;
+use crate::desktop::system;
 use fae_protocol::link::Secret;
-use fae_protocol::{Access, FilesTold, Kind, MayUseFiles, Person, ToClient, WantedCamera};
+use fae_protocol::{Access, Code, FilesTold, Kind, MayUseFiles, Person, ToClient, WantedCamera};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -301,7 +302,8 @@ impl Viewers {
         for viewer in viewers {
             let member = &mut viewer.member;
             let subject = Subject::new(&member.who, member.client);
-            let may = |action| self.policies.decide(&subject, action).is_allowed;
+            let may =
+                |action| system::can(action) && self.policies.decide(&subject, action).is_allowed;
             if !may(Action::Join) {
                 sent_away.push((viewer.id, NO_LONGER));
                 continue;
@@ -412,8 +414,14 @@ impl Viewers {
         })
     }
 
-    pub fn has_owner(&self) -> bool {
-        self.list().has_owner()
+    /// Whether an owner uses this from another computer.
+    pub fn has_owner_elsewhere(&self) -> bool {
+        let list = self.list();
+        let mut members = list.viewers.iter().map(|viewer| &viewer.member);
+        members.any(|member| {
+            let origin = member.client.origin;
+            member.who.access == Access::Owner && origin.is_some_and(|origin| !origin.is_here)
+        })
     }
 
     /// Changes what someone may do. Nobody becomes an owner like this, or stops being one.
@@ -501,6 +509,14 @@ impl Viewers {
         if let Some(viewer) = self.list().find(id) {
             viewer.tell(message);
         }
+    }
+
+    /// The owner gets a code for another device.
+    pub fn passes_on(&self, id: u64, code: &Code) {
+        if !code.link.is_empty() {
+            self.audit.write("code made", json!({}));
+        }
+        self.tell(id, &ToClient::Code(code.clone()));
     }
 
     /// Whether nobody else has typed since this person did, if anyone ever has.
@@ -675,9 +691,9 @@ mod tests {
         viewers.set_access(other.id, Access::Watching);
         assert_eq!(viewers.remove(same.id), token);
         assert_eq!(access(), [all, None, None, watching]);
-        assert!(viewers.has_owner());
+        assert!(viewers.list().has_owner());
         drop(owner);
-        assert!(!viewers.has_owner());
+        assert!(!viewers.list().has_owner());
     }
 
     #[test]

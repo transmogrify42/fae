@@ -12,6 +12,7 @@ repository = "https://github.com/transmogrify42/fae"
 [workspace.dependencies]
 fae-client = { path = "crates/fae-client" }
 fae-kerberos = { path = "crates/fae-kerberos" }
+fae-clipboard = { path = "crates/fae-clipboard" }
 fae-protocol = { path = "crates/fae-protocol" }
 fae-nvenc = { path = "crates/fae-nvenc" }
 fae-web = { path = "crates/fae-web" }
@@ -33,7 +34,7 @@ oximedia-core = "0.2"
 png = "0.18"
 rusty_h264 = "1.0"
 x11rb = "0.13"
-rustix = { version = "1", features = ["fs", "process", "rand", "stdio", "system"] }
+rustix = { version = "1", features = ["event", "fs", "mm", "process", "rand", "stdio", "system"] }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std"] }

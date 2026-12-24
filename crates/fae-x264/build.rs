@@ -12,12 +12,22 @@ fn main() {
     fs::create_dir_all(&out).unwrap();
 
     let compiler = cc::Build::new().get_compiler();
+    let target = env::var("TARGET").unwrap();
+    // Configure scripts have another name for this one.
+    let host = match &target[..] {
+        "x86_64-pc-windows-gnu" => "x86_64-w64-mingw32",
+        target => target,
+    };
     let mut configure = Command::new(source.join("configure"));
     configure
         .args(["--enable-static", "--enable-pic", "--bit-depth=8"])
         .args(["--disable-cli", "--disable-opencl", "--disable-interlaced"])
-        .arg(format!("--host={}", env::var("TARGET").unwrap()))
+        .arg(format!("--host={host}"))
         .env("CC", compiler.path());
+    // The other tools for it have its name in front, except on Windows itself.
+    if host != target && target != env::var("HOST").unwrap() {
+        configure.arg(format!("--cross-prefix={host}-"));
+    }
     run(configure.current_dir(&out), "configure x264");
 
     let mut make = Command::new("make");

@@ -88,7 +88,8 @@ export function setUp(onChange: (hasChosen: boolean) => void): void {
   faces.addEventListener("focus", () => onChange(false));
   faces.addEventListener("blur", () => onChange(false));
   move(Number(localStorage.getItem(SIDE) ?? 0.5));
-  followDrags();
+  // On a phone, the button for the keyboard is often there alone.
+  [faces, row.querySelector<HTMLElement>("button.keyboard")!].forEach(followDrags);
 }
 
 /** Whether someone there means the panel. */
@@ -108,7 +109,8 @@ function followPulls(onChange: (hasChosen: boolean) => void): void {
     }
   };
   addEventListener("pointerdown", ({ pointerType, pointerId, clientX, clientY, target }) => {
-    if (pointerType === "touch" && !has(target)) {
+    // The button for the keyboard is where most people pull.
+    if (pointerType === "touch" && !island.contains(target as Node)) {
       puller = clientY <= PULL.from && isBeside(clientX) ? pointerId : undefined;
       set(false);
     }
@@ -132,27 +134,27 @@ function side(): number {
   return Number(row.style.getPropertyValue("--side"));
 }
 
-function followDrags(): void {
+function followDrags(handle: HTMLElement): void {
   let from: { x: number; side: number } | undefined;
   let hasMoved = false;
-  faces.addEventListener("pointerdown", (event) => {
+  handle.addEventListener("pointerdown", (event) => {
     hasMoved = false;
     from = event.button === 0 ? { x: event.clientX, side: side() } : undefined;
     // A fast mouse is somewhere else before the first move.
-    faces.setPointerCapture(event.pointerId);
+    handle.setPointerCapture(event.pointerId);
   });
-  faces.addEventListener("pointermove", ({ clientX }) => {
+  handle.addEventListener("pointermove", ({ clientX }) => {
     if (from && (hasMoved || Math.abs(clientX - from.x) > SLIP)) {
       hasMoved = true;
       move(from.side + (clientX - from.x) / (over.clientWidth - row.offsetWidth));
     }
   });
   for (const name of ["pointerup", "pointercancel"]) {
-    faces.addEventListener(name, () => (from = undefined));
+    handle.addEventListener(name, () => (from = undefined));
   }
   // The end of a drag is no click.
-  faces.addEventListener("click", (event) => hasMoved && event.stopImmediatePropagation());
-  faces.addEventListener("keydown", ({ key }) => {
+  handle.addEventListener("click", (event) => hasMoved && event.stopImmediatePropagation());
+  handle.addEventListener("keydown", ({ key }) => {
     hasMoved = false;
     if (key === "ArrowLeft" || key === "ArrowRight") {
       move(side() + (key === "ArrowLeft" ? -STEP : STEP));

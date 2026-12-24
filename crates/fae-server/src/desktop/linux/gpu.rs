@@ -10,7 +10,9 @@ use smithay::backend::renderer::element::surface::{
 };
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture, ffi};
 use smithay::backend::renderer::utils::{draw_render_elements, with_renderer_surface_state};
-use smithay::backend::renderer::{Bind, Color32F, ExportMem, Frame, Offscreen, Renderer};
+use smithay::backend::renderer::{
+    Bind, Color32F, ExportMem, Frame, ImportMem, Offscreen, Renderer,
+};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_shm::Format;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -21,6 +23,15 @@ use std::error::Error;
 use std::ffi::CStr;
 use std::fs::File;
 use std::path::{Path, PathBuf};
+
+/// Where a picture of the desktop comes from.
+pub enum Source<'a> {
+    /// The last is on top.
+    Windows(&'a [WlSurface]),
+    /// As large as the desktop, without gaps between the rows. Each pixel is blue, green, red and
+    /// an unused byte.
+    Memory(&'a [u8]),
+}
 
 pub struct Gpu {
     /// None if NVIDIA's encoder can't be used. It reads from the renderer, so it is dropped
@@ -105,7 +116,8 @@ impl Gpu {
         })
     }
 
-    pub fn resize(&mut self, size: Size<i32, Physical>) -> Result<(), Box<dyn Error>> {
+    pub fn resize(&mut self, size: super::Size) -> Result<(), Box<dyn Error>> {
+        let size: Size<i32, Physical> = (size.width.into(), size.height.into()).into();
         let area = (size.w, size.h).into();
         self.screen = self.renderer.create_buffer(Fourcc::Argb8888, area)?;
         self.size = size;
@@ -121,7 +133,7 @@ impl Gpu {
                     log!("The GPU encodes the video");
                     self.on_cpu_because = None;
                     let encoder = Encoder::new(size, frames_per_second, data)?;
-                    return Ok((Pixels::OnNvidia(pixels), encoder));
+                    return Ok((Pixels::OnGpu(pixels), encoder));
                 }
                 // It may work again for the next size.
                 Err(reason) => self.on_cpu_because = Some(reason),
@@ -148,16 +160,18 @@ impl Gpu {
         }
     }
 
-    /// Takes a picture of the windows, last on top.
-    pub fn picture(
-        &mut self,
-        windows: &[WlSurface],
-        pixels: &mut Pixels,
-    ) -> Result<(), Box<dyn Error>> {
+    pub fn picture(&mut self, source: &Source, pixels: &mut Pixels) -> Result<(), Box<dyn Error>> {
         match pixels {
-            Pixels::InMemory(pixels) => self.copy(windows, pixels),
-            Pixels::OnNvidia(pixels) => {
-                self.draw(windows)?;
+            Pixels::InMemory(pixels) => self.copy(source, pixels),
+            Pixels::OnGpu(pixels) => {
+                if let Source::Memory(memory) = source {
+                    let area = (self.size.w, self.size.h).into();
+                    let renderer = &mut self.renderer;
+                    self.screen = renderer.import_memory(memory, Fourcc::Argb8888, area, false)?;
+                }
+                if let Source::Windows(windows) = source {
+                    self.draw(windows)?;
+                }
                 let picture = self.screen.tex_id();
                 let nvidia = self.nvidia.as_mut();
                 let nvidia = nvidia.expect("only it hands out this kind of memory");
@@ -166,9 +180,16 @@ impl Gpu {
         }
     }
 
-    /// Copies a picture of the windows, as rows from the top. Each pixel is blue, green,
-    /// red and an unused byte.
-    fn copy(&mut self, windows: &[WlSurface], pixels: &mut [u8]) -> Result<(), Box<dyn Error>> {
+    /// Copies the picture, as rows from the top. Each pixel is blue, green, red and an unused
+    /// byte.
+    fn copy(&mut self, source: &Source, pixels: &mut [u8]) -> Result<(), Box<dyn Error>> {
+        let windows = match source {
+            Source::Windows(windows) => *windows,
+            Source::Memory(memory) => {
+                pixels.copy_from_slice(memory);
+                return Ok(());
+            }
+        };
         // Without a GPU, the window that fills the desktop already is the picture.
         if let [window] = windows
             && self.render_node.is_none()
@@ -232,10 +253,10 @@ impl Gpu {
         Ok(())
     }
 
-    /// Saves a picture of the windows.
-    pub fn screenshot(&mut self, windows: &[WlSurface], path: &Path) -> Result<(), Box<dyn Error>> {
+    /// Saves the picture.
+    pub fn screenshot(&mut self, source: &Source, path: &Path) -> Result<(), Box<dyn Error>> {
         let mut pixels = vec![0; self.size.w as usize * self.size.h as usize * 4];
-        self.copy(windows, &mut pixels)?;
+        self.copy(source, &mut pixels)?;
         for pixel in pixels.chunks_exact_mut(4) {
             pixel.swap(0, 2);
             pixel[3] = 255;
@@ -301,7 +322,6 @@ impl Image {
 mod tests {
     use super::super::shader::{Shader, Shaders};
     use super::*;
-    use smithay::backend::renderer::ImportMem;
     use yuv::{
         YuvChromaSubsampling, YuvConversionMode, YuvPlanarImageMut, YuvRange, YuvStandardMatrix,
         bgra_to_yuv420,

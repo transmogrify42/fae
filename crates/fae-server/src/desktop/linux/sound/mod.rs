@@ -5,15 +5,18 @@ mod app;
 mod describe;
 mod format;
 mod recording;
+mod speakers;
 mod stream;
 mod voices;
 
+use super::packets::Packets;
 use super::sockets::Served;
 use super::viewers::Viewers;
 use app::{App, Facility, Kind, Source};
 use fae_sound::{Encoder, FRAME, RATE, Sample};
 use pulseaudio::protocol::{ChannelVolume, Command, Request, Underflow};
 use recording::Recording;
+pub use speakers::record_speakers;
 use std::cell::{RefCell, RefMut};
 use std::collections::BTreeMap;
 use std::io;
@@ -27,9 +30,6 @@ use voices::Voices;
 
 /// How long one packet is.
 const TICK: Duration = Duration::from_micros(FRAME as u64 * 1_000_000 / RATE as u64);
-
-/// After this many silent packets, nothing is sent until there is sound again.
-const HANGS_ON: u32 = 50;
 
 /// Serves the apps until it is dropped.
 pub struct Sound(Served);
@@ -121,13 +121,13 @@ impl Mixer {
     }
 
     /// Mixes what the apps play, and gives it to whoever listens.
-    async fn play(self, viewers: Viewers, mut encoder: Encoder) {
-        let mut number = 0;
+    async fn play(self, viewers: Viewers, encoder: Encoder) {
+        let mut packets = Packets::new(viewers.clone(), encoder);
         loop {
             self.wake.notified().await;
             let mut clock = tokio::time::interval(TICK);
             clock.set_missed_tick_behavior(MissedTickBehavior::Burst);
-            let mut silent = 0;
+            packets.start_over();
             let mut recorder = String::new();
             let mut voices = Voices::default();
             while self.all().is_active() {
@@ -147,12 +147,7 @@ impl Mixer {
                     spoken = voices.mix();
                 }
                 self.all().record(&sound, &mut spoken);
-                number += 1;
-                let is_silent = sound.as_flattened().iter().all(|sample| *sample == 0.0);
-                silent = if is_silent { silent + 1 } else { 0 };
-                if silent < HANGS_ON && viewers.has_listeners() {
-                    viewers.play(number, &encoder.encode(&sound));
-                }
+                packets.send(&sound);
             }
             if !recorder.is_empty() {
                 viewers.want_microphone("");

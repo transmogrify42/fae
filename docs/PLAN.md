@@ -952,8 +952,7 @@ All phases are in the first release. Each ends only when its tests pass.
 - Not tested: real smart cards, their readers, OpenSC, and Active Directory's certificates.
 - Limits: someone who breaks into the part that the network can reach could sign in as people whose
   certificates they know, because only that part sees the proof. Lists of revoked certificates are
-  files that the administrator keeps current; Fae doesn't fetch them or ask over OCSP. Fae's client
-  doesn't use the certificate stores of macOS and Windows yet. That comes with Phase 8. Browsers
+  files that the administrator keeps current; Fae doesn't fetch them or ask over OCSP. Browsers
   that sign in with a certificate use a WebSocket until they connect again.
 - Done: Kerberos tickets for the managed service, from the browser and from Fae's client on Linux. The
   system's library is opened only if someone uses it. Active Directory and FreeIPA should both
@@ -964,8 +963,7 @@ All phases are in the first release. Each ends only when its tests pass.
 - Not tested: a browser that gets the ticket itself, because the one on the test machine can't load
   the Kerberos library. Also Active Directory and FreeIPA.
 - Limits: people get no Kerberos ticket inside their desktop, which home folders on NFS can need.
-  Tickets don't say which groups someone is in. Fae's client can't use tickets on macOS and
-  Windows yet. That comes with Phase 8.
+  Tickets don't say which groups someone is in.
 - Done: SAML for the managed service, from the browser and from Fae's client. Fae checks the
   signatures itself, with a small library that brings XML into its signed form. The other libraries
   need C code that would read what strangers send as root, or were rewritten days before. Fae reads
@@ -1066,8 +1064,8 @@ All phases are in the first release. Each ends only when its tests pass.
   try. Large companies behind one address can get ten wrong passwords at once, and then one each 30
   seconds. A desktop that someone else controls gets what is in the clipboard when a person goes to
   its window. The reviews didn't cover the GPU's code, macOS or Windows.
-- The native client reads the computer's certificate from a file. Reading the certificate stores of
-  Windows and macOS, where device managers put them, comes with those clients in Phase 8.
+- The native client reads the computer's certificate from a file, or since Phase 8 from where device managers
+  put it on macOS and Windows.
 - Test: a modified client tries to type while view-only, claim to be the owner,
   skip the password and copy blocked data. All fail and are logged.
 - Test: four people in one desktop, one on the poor link. The others see no
@@ -1440,6 +1438,165 @@ The native clients and the browser get their own screens:
   desktop.
 - Done when: each host passes everything its OS allows, with the limits written
   down.
+- Built: `fae start :0` shares an X11 desktop that is open already. Fae joins it as a normal
+  program, so it needs no rights that the person doesn't have. It takes pictures only of what
+  changed and only while someone watches. `fae stop` stops sharing it, and its programs go on.
+- Built: people type with their own keyboard's layout there, and the computer keeps its own. Keys
+  that it doesn't have are lent for a moment, and given back at the end.
+- Tested with Xvfb on the CPU: picture, cursor, typing from an American and a German keyboard,
+  dead keys, AltGr, shortcuts, held keys, text copied both ways, other sizes, and the X server
+  ending.
+- Measured at 1920x1080 on the CPU, on the same machine as the viewer: nothing while nobody
+  watches, 7% of a core while nothing moves, and 38% with a window of 900x700 that always moves.
+  Taking a picture and passing it on takes 1.5 ms, 95% under 11 ms.
+- Not offered there: printing, cameras, cards, security keys, serial ports, USB devices, gamepads
+  and 3D mice. Programs that run already can't be told about them. Fingers and pens are the mouse.
+  Viewers can't change the size.
+- Not tested: a real monitor, a real graphics driver, NVENC, GNOME, KDE, touch, pens and several
+  monitors.
+- Built: the settings leave out the resolution there, in the browser and in the native client.
+- Built: sound from there. Fae records what the speakers play from PulseAudio or PipeWire, only
+  while someone listens, and follows when they switch to other speakers. Its parts come up to
+  15 ms late once something plays, so 25 ms wait on the computer.
+- Built: while the owner uses it from another computer, its monitor is dark, and its keyboard and
+  mouse do nothing. Ten seconds after they leave, the screen is locked, and only then does the
+  monitor come back. A small program of its own does this, so it also happens if Fae is killed.
+  `--keep-monitor` turns it off. Guests alone don't make it dark: someone may sit there and be
+  helped. Neither does a connection from the same computer.
+- Tested: the monitor with Xorg's dummy driver, in all these cases. Keys from the display's own
+  keyboard do nothing while the owner is away, and work before and after. The order of locking and
+  light was checked with a stand-in for `loginctl`.
+- Tested: two tones with a change of speakers between them, eight times. One short gap in 16 tones,
+  as with Fae's own desktops in the same debug build.
+- Limits: a browser that comes through `ssh -L` looks like this computer, so the monitor stays on.
+  `fae tunnel` and `fae connect` say where they come from. If no program answers to logind's request, the screen isn't locked, and the log
+  says so. A night light can show the picture for half a second. Microphones aren't offered.
+- Not tested: a real monitor going dark, a real screen lock, and PipeWire.
+- Built: waking a computer over the network. The desktop tells its owner's client the addresses of
+  its network cards. From then on, the native client sends Wake-on-LAN's signal before it connects,
+  which does nothing if the computer is awake. With a link or a password, it then tries again for
+  a minute and says "Waking the computer". It doesn't wake a computer that goes to sleep during a
+  session, because someone may have wanted that.
+- Tested on a network of its own, with a computer that only answers some time after the right signal
+  has come, for waits from 6 to 14 seconds. One without a desktop still fails after 5 seconds.
+- Limits: browsers can't send the signal. The computer has to allow it, usually in its firmware, and
+  most routers don't pass it on. Over SSH, the signal is sent but `ssh` isn't started again.
+- Not tested: a computer that really sleeps.
+- Built: `fae start :0` also shares Wayland desktops. The way in is the portal that desktops have in
+  common for this, with the picture through PipeWire. The desktop asks at its monitor the first
+  time and gives Fae a token, so that it doesn't ask again. GNOME also has a way for the person's
+  own programs that never asks, and Fae uses that there, so that nobody has to be at the monitor.
+- Built: the monitors' pictures are put together in one, and Fae follows when monitors are added,
+  removed, turned or scaled. If someone there stops the sharing, it ends. If the screen is locked,
+  the picture is black until it is unlocked.
+- Fixed, also for X11: keys and buttons that were down when the sharing stopped stayed down for
+  whoever sits there.
+- Tested with GNOME 46 without a graphics card: two monitors, one turned, one scaled and one removed
+  while someone watches, typing, shortcuts, clicks, scrolling, text copied both ways, sound,
+  stopping it from GNOME, and the portal's question, answered with and without control, and with
+  Ctrl+C. A stand-in for logind said that the screen was locked.
+- Tested with KDE 5.27: the portal, typing, clicks and scrolling, but not the picture. KDE gives none
+  without a graphics card. One step of a wheel scrolls two there.
+- Measured with GNOME at 1920x1080 on the CPU, on the same machine as the viewer: nothing while
+  nobody watches, 2% of a core while nothing moves, and 39% with a window of 900x700 that always
+  moves, at 46 pictures a second. GNOME itself drew on the CPU too.
+- Limits on Wayland: the monitor stays on, and the keyboard and mouse there keep working. A locked
+  screen can't be seen or unlocked. GNOME and KDE leave out characters that the computer's own
+  layout doesn't have. Desktops whose portal has no remote control, such as Sway's, can't be shared.
+  Desktops without Xwayland can't either, because they have no display number.
+- Known: GNOME 46 crashed once when its monitors changed during a test. It survived 48 changes with
+  Fae and 48 without, so the cause isn't clear.
+- Not tested: a real monitor or graphics card, KDE 6, a real lock screen, touch, a German keyboard on
+  Wayland, and pictures that stay on the graphics card.
+
+- Built: the page in the browser is the client for phones and tablets, without anything to install.
+  A button next to the panel opens the device's keyboard. Above it are the keys that it doesn't have:
+  Escape, Tab, Control, Alt, the arrows, and a right-click for the next tap. What someone
+  writes stays above the keyboard. When a desktop is too large for the screen, two fingers zoom and
+  move it. Otherwise all fingers are for the desktop.
+- Tested in Chromium as an iPhone 14 and an iPad Mini, with a stand-in for the device's keyboard:
+  typing, corrections, accents, Control and C, the arrows, zooming, moving, a right-click while zoomed,
+  and opening and closing the keyboard.
+- Not tested: real phones and tablets, their keyboards, Safari, and Android.
+- Limit: a tap waits up to 70 ms for a second finger when the desktop is too large for the screen.
+
+- Built: with **Use all monitors** on, the native client in full screen covers all monitors of the
+  computer, and Fae's own desktop gets the same ones, in the same places. They may be added and
+  removed at any time. The setting is off at first, and is there only if there are several monitors.
+- Built: everybody in a shared desktop hears how its monitors lie, also in one from `fae start :0`.
+- Built: Xwayland 23 and later know only one monitor. Fae gives it more in the way that headsets
+  for virtual reality are announced, and tells X which part of the desktop each one is. Older ones,
+  as in Rocky Linux 8, follow Fae's monitors by themselves.
+- Fixed: GNOME stayed at 5120x2880 whatever size the window had, with Xwayland 23, and KDE did
+  sometimes. Both took a new size for a new monitor and chose its largest one.
+- Fixed: GNOME asked "The app Unknown wants to inhibit shortcuts" each time someone came back to
+  Fae's window in full screen. It now asks once for each window, and Fae's has a name.
+- Tested with two monitors of different sizes and Xwayland 23.2. In Fae's desktop: Xfce, Openbox,
+  GNOME 46 and KDE 5.27. The native client ran in GNOME, as a program for Wayland and for X11:
+  menus on the second monitor, a drawing across both, unplugging one and plugging it in again, and
+  turning the setting off.
+- Limits: GNOME, Cinnamon and KDE in Fae's own desktops show one wide desktop across all monitors, and so do
+  programs that use Qt 5. They don't look at the parts that X tells. A way around it for later is to
+  run GNOME and KDE on Wayland without Xwayland. The page in the browser shows all monitors in one window.
+  NVENC can't encode H.264 wider than 4096, so the CPU does it then.
+- Not tested: the client on several monitors on macOS and Windows, real monitors, and monitors with
+  different scales next to each other, except in a unit test of how they are put together.
+- Built: single apps. `fae run server gimp x.png` starts an app on another computer over SSH, and
+  shows it in a window with its title, its icon and its size. Closing the window closes the app, which can
+  still ask whether to save. `fae start --app -- gimp` does it without SSH, for `fae connect` and browsers.
+- Built: such a desktop has no window manager of its own. Fae itself lets the app's main window fill the
+  picture, puts dialogs in front of it with a small title bar, and passes on what the app wants: full
+  screen, or more room for a large dialog. Nothing depends on GNOME or KDE.
+- Built: the desktop ends when the app has. It has its own message bus until then, so programs that start
+  others and leave, such as LibreOffice, work too. If a program is missing or ends without a window, Fae
+  says so.
+- Alt+Tab and the like stay with the person's computer here, also in full screen, and only one monitor
+  is used, because the app is one of many windows there.
+- Tested with xterm, LibreOffice, Chrome, Dolphin, Zenity and one with Qt: starting takes 1.2 to 1.8
+  seconds. Over SSH in the native client in GNOME: writing, full screen and back, maximizing, a dialog larger
+  than its app, closing from both sides, and a program that isn't there. In Chromium: the title and the icon.
+- Limits: if an app has several main windows, they share one window here, with the newest in front. A window
+  that grew for a dialog stays large. Titles of dialogs show only letters that the font Atkinson Hyperlegible
+  has. Minimizing in the app does nothing. The app's icon isn't shown on Wayland and macOS. The managed
+  service and the start window can't start single apps yet.
+- Not tested: the client on macOS and Windows. Once, the first letter typed after GNOME itself had just
+  started was lost. It didn't happen again in eight tries.
+- Built: moving between devices. The desktop takes the size of the device where its owner presses, types
+  or taps something. When that device leaves, another one of theirs gives it its size again.
+- Built: **Another device** in the settings of the native client and the page shows a QR code and a link
+  that open the desktop in the browser of a phone or another computer. They work once, for 10 minutes, and
+  only the owner can make them. In the managed service, they lead to where people sign in.
+- Tested in Chromium with a window and as an iPhone 14: both codes can be read, the link works once, and
+  the size changes with each switch. A device that disappears without a word is noticed after 15 seconds,
+  or at once if the other is used. The native client's code was read from a screenshot in GNOME.
+- Not tested: a real phone, and the code in a running managed service.
+- Limits: the code has the address where this device reached the desktop. If that was over SSH or on the
+  same computer, it has the server's own name, which a phone may not find. Without a certificate that
+  browsers know, the phone warns first, as with all links for browsers.
+- Built: Windows hosts. `fae start` shares the open desktop, without an administrator and without a
+  driver. The picture comes from Desktop Duplication, or from an older way that always works.
+  Clipboard, files, people, chat, agents, policies and the audit log work as on Linux.
+- Built: macOS hosts, in the same way, with ScreenCaptureKit. macOS asks the person once to allow it.
+- Built: what these two have in common is one part of the code, and each system adds only what it has
+  to: its picture, cursor, keys and mouse.
+- Tested on Windows only in Wine 9: the picture in the native client and in Chromium, typing with
+  an American keyboard, text that it doesn't have, held keys, menus, the cursor, text copied both ways, files on
+  all drives, stopping and starting, and 66 of the unit tests. A key takes 60 to 115 ms to be seen in
+  a debug build, at 10 to 20 pictures a second, because Wine only has the older way.
+- Not tested: a German keyboard, except in a unit test, and images on the clipboard there. A real Windows
+  computer, Desktop Duplication, sound, several monitors and connections
+  over SSH there. The macOS host only passed the compiler's checks, because no Mac was at hand.
+- Fae needs macOS 14.2 or later, also as a client, because its sound library does. Hearing a Mac's desktop
+  needs 14.6.
+- Limits on both: only the open desktop, so no others beside it. The monitor stays on. The CPU encodes the
+  video. Apps get no microphone, camera, card, key, USB device, gamepad or printer from people, because that
+  takes a driver and an administrator. Keys work by their place on the keyboard with the native client, while
+  browsers say what they type.
+- Built: the native client signs in with certificates from the keychain of macOS and the store of
+  Windows, also those that device managers put there, and with the Kerberos tickets of both systems. Keys stay
+  where they are.
+- Not tested: signing in with either. In Wine, only the options and their errors were tried, because it has
+  no certificates and no tickets. The part for macOS only passed the compiler's checks.
 
 ### Phase 9: Running many desktops
 

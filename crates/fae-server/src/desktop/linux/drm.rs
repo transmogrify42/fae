@@ -86,7 +86,12 @@ impl Dispatch<WlDrm, ()> for Compositor {
                 });
                 match buffer {
                     Some(buffer)
-                        if compositor.gpu.renderer.import_dmabuf(&buffer, None).is_ok() =>
+                        if compositor
+                            .streams
+                            .gpu
+                            .renderer
+                            .import_dmabuf(&buffer, None)
+                            .is_ok() =>
                     {
                         compositor.gpu_buffers += 1;
                         init.init(id, buffer);

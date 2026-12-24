@@ -13,7 +13,7 @@ use crate::sound;
 use crate::ssh::Ssh;
 use crate::ssh_questions::Questions;
 use crate::ui::{Colors, Screen, bold, cross, ring};
-use crate::window::Happened;
+use crate::window::{Happened, attributes};
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
 use egui::{
@@ -34,11 +34,11 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::window::{Window, WindowId};
 
-/// A way to a desktop on this computer. Only Linux has any.
+/// A way to a desktop on this computer.
 #[cfg(unix)]
 pub type Local = std::os::unix::net::UnixStream;
 #[cfg(not(unix))]
-pub type Local = std::convert::Infallible;
+pub type Local = std::net::TcpStream;
 
 /// Finds one of them.
 pub type FindLocal = fn(Option<&Which>) -> Result<Local, String>;
@@ -257,14 +257,8 @@ fn find_now(address: Address, find_local: FindLocal, mut asker: Asker) -> Result
     })
 }
 
-#[cfg(unix)]
 pub fn begin_local(desktop: Local) -> Begin {
     begin(crate::local::Local(Some(desktop)))
-}
-
-#[cfg(not(unix))]
-pub fn begin_local(desktop: Local) -> Begin {
-    match desktop {}
 }
 
 /// Signs in to the managed service, and opens a desktop there.
@@ -301,6 +295,8 @@ enum Stage {
     Choosing,
     /// Nothing to ask at the moment.
     Waiting,
+    /// The computer sleeps, and has been told to wake up.
+    Waking,
     Asking(Question),
 }
 
@@ -333,8 +329,7 @@ impl StartWindow {
         address: String,
         problem: Option<String>,
     ) -> Result<Self, String> {
-        let options = Window::default_attributes()
-            .with_title("Fae")
+        let options = attributes("Fae")
             .with_inner_size(LogicalSize::new(480, 620))
             .with_min_inner_size(LogicalSize::new(360, 420))
             // Screen readers have to know it before it shows.
@@ -388,6 +383,10 @@ impl StartWindow {
         } else {
             self.go_to(Stage::Asking(question));
         }
+    }
+
+    pub fn wake(&mut self) {
+        self.go_to(Stage::Waking);
     }
 
     /// Lets the person choose again.
@@ -466,7 +465,8 @@ impl Content {
         let stage = std::mem::replace(&mut self.stage, Stage::Waiting);
         let (wish, answer) = match &stage {
             Stage::Choosing => (self.choose(ui), None),
-            Stage::Waiting => (self.wait(ui), None),
+            Stage::Waiting => (self.wait(ui, "Connecting"), None),
+            Stage::Waking => (self.wait(ui, "Waking the computer"), None),
             Stage::Asking(question) => self.ask(ui, question),
         };
         if let (Some(answer), Some(answers)) = (answer, &self.answers) {
@@ -536,8 +536,8 @@ impl Content {
         wish
     }
 
-    fn wait(&mut self, ui: &mut Ui) -> Option<Wish> {
-        heading(ui, "Connecting");
+    fn wait(&mut self, ui: &mut Ui, title: &str) -> Option<Wish> {
+        heading(ui, title);
         ui.add_space(8.0);
         self.show_place(ui);
         ui.add_space(24.0);

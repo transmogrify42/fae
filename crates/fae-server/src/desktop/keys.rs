@@ -24,6 +24,9 @@ use std::time::{Duration, SystemTime};
 /// used, and when that connection ends.
 const VALID: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// The same for a code that someone scans.
+const CODE_VALID: Duration = Duration::from_secs(10 * 60);
+
 const PASSWORD: &str = "password";
 
 const SHORTEST_PASSWORD: usize = 8;
@@ -196,6 +199,16 @@ impl Keys {
         self.make("link", grant)
     }
 
+    /// Makes the secret for a link that works only for a few minutes, because it stands on a screen.
+    pub fn new_code(&self, grant: &Grant) -> Result<Secret, String> {
+        let secret = self.new_link(grant)?;
+        let file = File::options().write(true).open(self.path("link", &secret));
+        // As if it had been made long ago.
+        file.and_then(|file| file.set_modified(SystemTime::now() - (VALID - CODE_VALID)))
+            .map_err(|reason| format!("Can't make a link for a short time: {reason}"))?;
+        Ok(secret)
+    }
+
     /// Checks the secret of someone who wants to connect. Returns the token with which they
     /// can come back, or None if they may not connect.
     pub fn admit(&self, secret: &[u8]) -> Option<(Secret, Grant)> {
@@ -246,8 +259,7 @@ impl Keys {
 
     fn make(&self, kind: &str, grant: &Grant) -> Result<Secret, String> {
         let mut secret = Secret::default();
-        rustix::rand::getrandom(&mut secret, rustix::rand::GetRandomFlags::empty())
-            .map_err(|reason| format!("Can't make a secret: {reason}"))?;
+        aws_lc_rs::rand::fill(&mut secret).map_err(|_| "Can't make a secret")?;
         self.write(&name(kind, &secret), grant)?;
         Ok(secret)
     }

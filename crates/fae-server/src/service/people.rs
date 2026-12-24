@@ -1,6 +1,6 @@
 //! Runs programs as the people who have signed in.
 
-use crate::desktop::account::Person;
+use super::person::Person;
 use rustix::process::{Gid, Uid};
 use rustix::thread::{set_thread_gid, set_thread_groups, set_thread_uid};
 use std::ffi::OsStr;

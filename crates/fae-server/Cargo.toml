@@ -8,54 +8,95 @@ publish = false
 repository.workspace = true
 
 [dependencies]
-serde.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
+aws-lc-rs.workspace = true
 base64 = { version = "0.22", default-features = false, features = ["alloc"] }
-calloop.workspace = true
 cedar-policy = { version = "4.16", default-features = false, features = ["ipaddr"] }
 fae-devices.workspace = true
-fae-kerberos.workspace = true
 fae-protocol.workspace = true
-fae-nvenc.workspace = true
-fae-vaapi.workspace = true
 fae-sound.workspace = true
 fae-web.workspace = true
 fae-x264.workspace = true
-flate2 = "1"
 image.workspace = true
-libloading.workspace = true
-object.workspace = true
 miette = { version = "7", default-features = false }
-openidconnect = { version = "4.1", default-features = false }
 png.workspace = true
-pulseaudio = "0.3"
+qrcodegen = "1.8"
 quinn.workspace = true
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
-aws-lc-rs.workspace = true
-rusty_h264.workspace = true
 rustls.workspace = true
 rustls-native-certs = "0.8"
 rustls-webpki = { version = "0.103", default-features = false, features = ["std"] }
-rustix = { workspace = true, features = ["event", "net", "pty", "termios", "thread"] }
+rusty_h264.workspace = true
+serde.workspace = true
 serde_json.workspace = true
-signal-hook.workspace = true
-smithay.workspace = true
+socket2 = "0.6"
 time = { version = "0.3", features = ["formatting", "parsing"] }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 tokio-rustls.workspace = true
 tokio-util.workspace = true
 toml = { version = "1", default-features = false, features = ["display", "parse", "serde"] }
-ua-cryptography-xml-c14n = "0.1.6"
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider"] }
-wayland-scanner.workspace = true
 web-transport-proto = "0.7"
-x11rb = { workspace = true, features = ["xfixes"] }
-x509-parser = { version = "0.18", default-features = false }
 yuv.workspace = true
 
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2-metal.workspace = true
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["event", "net", "pty", "termios", "thread"] }
+signal-hook.workspace = true
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
+ab_glyph = "0.2"
+calloop.workspace = true
+fae-kerberos.workspace = true
+fae-nvenc.workspace = true
+fae-vaapi.workspace = true
+flate2 = "1"
+libloading.workspace = true
+object.workspace = true
+openidconnect = { version = "4.1", default-features = false }
+pollster = "0.4"
+pulseaudio = "0.3"
+smithay.workspace = true
+ua-cryptography-xml-c14n = "0.1.6"
+wayland-scanner.workspace = true
+x11rb = { workspace = true, features = ["cursor", "damage", "randr", "shm", "xfixes", "xinput", "xtest"] }
+x509-parser = { version = "0.18", default-features = false }
+zbus = "5"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+fae-clipboard.workspace = true
+cpal = "0.18"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSCursor", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSPasteboard", "objc2-core-graphics"] }
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-foundation = "0.3"
+objc2-metal.workspace = true
+objc2-screen-capture-kit = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_DataExchange",
+    "Win32_System_JobObjects",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["pem"] }

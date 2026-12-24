@@ -137,6 +137,55 @@ pub struct Shake {
     pub millis: u16,
 }
 
+/// Where one of several monitors is in the desktop's picture, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Monitor {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+}
+
+/// More than anyone has.
+const MOST_MONITORS: u32 = 16;
+
+impl Monitor {
+    /// How large the picture is that has all of these.
+    pub fn whole(monitors: &[Self]) -> (u16, u16) {
+        let ends = monitors.iter().map(|one| {
+            let across = one.x.saturating_add(one.width);
+            (across, one.y.saturating_add(one.height))
+        });
+        ends.fold((0, 0), |all, end| (all.0.max(end.0), all.1.max(end.1)))
+    }
+
+    fn read_all(from: capnp::struct_list::Reader<messages_capnp::monitor::Owned>) -> Vec<Self> {
+        let monitors = from.iter().take(MOST_MONITORS as usize);
+        let monitors = monitors.map(|one| Self {
+            x: one.get_x(),
+            y: one.get_y(),
+            width: one.get_width(),
+            height: one.get_height(),
+        });
+        monitors
+            .filter(|one| one.width > 0 && one.height > 0)
+            .collect()
+    }
+
+    fn write_all(
+        monitors: &[Self],
+        mut to: capnp::struct_list::Builder<messages_capnp::monitor::Owned>,
+    ) {
+        for (index, one) in (0..to.len()).zip(monitors) {
+            let mut to = to.reborrow().get(index);
+            to.set_x(one.x);
+            to.set_y(one.y);
+            to.set_width(one.width);
+            to.set_height(one.height);
+        }
+    }
+}
+
 /// A message from a client.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToServer<'a> {
@@ -176,6 +225,13 @@ pub enum ToServer<'a> {
         width: u16,
         height: u16,
     },
+    /// The same for someone who wants the desktop on several monitors.
+    Arrange(Vec<Monitor>),
+    /// Someone has closed the window where they see an app.
+    CloseApp,
+    /// The owner wants to go on with another device. This is where this one has reached the desktop,
+    /// such as `fae://server:8032`, or empty if that was in another way than over the network.
+    MakeCode(&'a str),
     PasswordProof(&'a [u8]),
     /// The keyboard's layout, as parts of XKB's symbols: `de(nodeadkeys)+ctrl(nocaps)`.
     Layout(&'a str),
@@ -951,6 +1007,11 @@ pub enum ToClient<'a> {
         token: &'a [u8],
         /// Where the token works, if that isn't the place that this comes from.
         direct: Option<Direct>,
+        /// Nobody connected can change how large the desktop is.
+        size_stays: bool,
+        /// The addresses of the computer's network cards with six bytes each, for waking it up
+        /// later. Only for the owner.
+        cards: &'a [u8],
     },
     Refused(&'a str),
     Picture(Picture<'a>),
@@ -1019,11 +1080,56 @@ pub enum ToClient<'a> {
     Fit(Fit),
     /// Whether other programs may not capture the client's window.
     BlockCapture(bool),
+    /// Where the desktop's monitors are.
+    Monitors(Vec<Monitor>),
+    /// Only from a desktop that shows one app and nothing else.
+    App(App<'a>),
+    Code(Code<'a>),
     SignedIn {
         /// For coming back without signing in.
         token: &'a [u8],
         desktops: Vec<OwnDesktop<'a>>,
     },
+}
+
+/// Leads another device to the desktop, once.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Code<'a> {
+    /// For a browser. Empty if the network can't reach the desktop.
+    pub link: Cow<'a, str>,
+    /// The same as a QR code, row by row, with one byte for each square. Zero is light.
+    pub squares: Cow<'a, [u8]>,
+}
+
+impl Code<'_> {
+    pub fn into_owned(self) -> Code<'static> {
+        Code {
+            link: self.link.into_owned().into(),
+            squares: self.squares.into_owned().into(),
+        }
+    }
+}
+
+/// The app that a desktop shows.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct App<'a> {
+    /// Of its main window. Empty while it has none.
+    pub title: Cow<'a, str>,
+    /// A PNG file. Empty if it has none, or if it is still the same.
+    pub icon: Cow<'a, [u8]>,
+    pub is_full_screen: bool,
+    /// How large it would like the desktop to be, if it asks for that now.
+    pub wants: Option<(u16, u16)>,
+}
+
+impl App<'_> {
+    pub fn into_owned(self) -> App<'static> {
+        App {
+            title: self.title.into_owned().into(),
+            icon: self.icon.into_owned().into(),
+            ..self
+        }
+    }
 }
 
 /// One of the desktops of someone who has signed in.
@@ -1386,6 +1492,9 @@ impl Received {
             }
             Which::ManagedDevice(()) => ToServer::ManagedDevice,
             Which::SamlForm(form) => ToServer::SamlForm(form?),
+            Which::Arrange(monitors) => ToServer::Arrange(Monitor::read_all(monitors?)),
+            Which::CloseApp(()) => ToServer::CloseApp,
+            Which::MakeCode(place) => ToServer::MakeCode(place?.to_str()?),
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -1421,6 +1530,8 @@ impl Received {
                             })?,
                         }),
                     },
+                    size_stays: welcome.get_size_stays(),
+                    cards: welcome.get_cards()?,
                 }
             }
             Which::Refused(reason) => ToClient::Refused(reason?.to_str()?),
@@ -1566,6 +1677,24 @@ impl Received {
                 ToClient::Said(said.collect::<Result<_, Error>>()?)
             }
             Which::Typing(people) => ToClient::Typing(people?.iter().collect()),
+            Which::Monitors(monitors) => ToClient::Monitors(Monitor::read_all(monitors?)),
+            Which::Code(code) => {
+                let code = code?;
+                ToClient::Code(Code {
+                    link: code.get_link()?.to_str()?.into(),
+                    squares: code.get_squares()?.into(),
+                })
+            }
+            Which::App(app) => {
+                let app = app?;
+                let wants = (app.get_width(), app.get_height());
+                ToClient::App(App {
+                    title: app.get_title()?.to_str()?.into(),
+                    icon: app.get_icon()?.into(),
+                    is_full_screen: app.get_is_full_screen(),
+                    wants: (wants != (0, 0)).then_some(wants),
+                })
+            }
             Which::BlockCapture(is_on) => ToClient::BlockCapture(is_on),
             Which::Fit(fit) => {
                 let fit = fit?;
@@ -1899,6 +2028,12 @@ impl ToServer<'_> {
             }
             Self::ManagedDevice => message.set_managed_device(()),
             Self::SamlForm(form) => message.set_saml_form(form),
+            Self::CloseApp => message.set_close_app(()),
+            Self::MakeCode(place) => message.set_make_code(place),
+            Self::Arrange(ref monitors) => {
+                let count = MOST_MONITORS.min(monitors.len() as u32);
+                Monitor::write_all(monitors, message.init_arrange(count));
+            }
             Self::Resize { width, height } => {
                 let mut size = message.init_resize();
                 size.set_width(width);
@@ -1915,7 +2050,12 @@ impl ToClient<'_> {
             Self::Sound { packet, .. } => packet.len(),
             Self::Files(what) => what.bytes(),
             Self::Copied(what) => what.bytes(),
-            Self::Welcome { title, token, .. } => title.len() + token.len(),
+            Self::Welcome {
+                title,
+                token,
+                cards,
+                ..
+            } => title.len() + token.len() + cards.len(),
             Self::Here
             | Self::OpenedDesktop(_)
             | Self::Filmed(_)
@@ -1928,7 +2068,10 @@ impl ToClient<'_> {
             | Self::MayChat(_)
             | Self::MayUseBoard(_)
             | Self::MayListen(_)
+            | Self::Monitors(_)
             | Self::BlockCapture(_) => 0,
+            Self::App(app) => app.title.len() + app.icon.len(),
+            Self::Code(code) => code.link.len() + code.squares.len(),
             Self::WantCamera(wanted) => wanted.app.len(),
             Self::CardCall(call) => call.bytes(),
             Self::KeyCall(call) => call.bytes(),
@@ -1973,6 +2116,8 @@ impl ToClient<'_> {
                 height,
                 token,
                 direct,
+                size_stays,
+                cards,
             } => {
                 let mut welcome = message.init_welcome();
                 welcome.set_version(version);
@@ -1980,6 +2125,8 @@ impl ToClient<'_> {
                 welcome.set_width(width);
                 welcome.set_height(height);
                 welcome.set_token(token);
+                welcome.set_size_stays(size_stays);
+                welcome.set_cards(cards);
                 if let Some(direct) = direct {
                     welcome.set_port(direct.port);
                     welcome.set_certificate(&direct.certificate);
@@ -2108,6 +2255,24 @@ impl ToClient<'_> {
                     list.set(index, *person);
                 }
             }
+            Self::Monitors(ref monitors) => {
+                let count = MOST_MONITORS.min(monitors.len() as u32);
+                Monitor::write_all(monitors, message.init_monitors(count));
+            }
+            Self::Code(ref code) => {
+                let mut to = message.init_code();
+                to.set_link(&*code.link);
+                to.set_squares(&code.squares);
+            }
+            Self::App(ref app) => {
+                let mut to = message.init_app();
+                to.set_title(&*app.title);
+                to.set_icon(&app.icon);
+                to.set_is_full_screen(app.is_full_screen);
+                let (width, height) = app.wants.unwrap_or_default();
+                to.set_width(width);
+                to.set_height(height);
+            }
             Self::BlockCapture(is_on) => message.set_block_capture(is_on),
             Self::Fit(fit) => {
                 let mut to = message.init_fit();
@@ -2153,6 +2318,21 @@ mod tests {
             text: "Zoë".repeat(100),
             size: 24,
         }
+    }
+
+    fn monitors() -> Vec<Monitor> {
+        let monitor = |x, y, width, height| Monitor {
+            x,
+            y,
+            width,
+            height,
+        };
+        vec![monitor(0, 120, 1920, 1080), monitor(1920, 0, 1080, 1920)]
+    }
+
+    #[test]
+    fn the_picture_has_all_monitors() {
+        assert_eq!(Monitor::whole(&monitors()), (3000, 1920));
     }
 
     fn light() -> Light {
@@ -2201,6 +2381,9 @@ mod tests {
                 width: 1280,
                 height: 720,
             },
+            ToServer::Arrange(monitors()),
+            ToServer::CloseApp,
+            ToServer::MakeCode("fae://server:8032"),
             ToServer::Received { picture: u64::MAX },
             ToServer::StartOver,
             ToServer::PasswordProof(&[5; 64]),
@@ -2420,6 +2603,8 @@ mod tests {
                     port: 8032,
                     certificate: [3; 32],
                 }),
+                size_stays: true,
+                cards: &[2; 12],
             },
             ToClient::Refused("no"),
             ToClient::PasswordAnswer(&[6; 320]),
@@ -2468,6 +2653,18 @@ mod tests {
             ToClient::OpenedDesktop(32),
             ToClient::SignInAt("https://id.example.com/"),
             ToClient::BlockCapture(true),
+            ToClient::Monitors(monitors()),
+            ToClient::App(App {
+                title: "Zoë's plan - Writer".into(),
+                icon: (&[7; 9000]).into(),
+                is_full_screen: true,
+                wants: Some((800, 600)),
+            }),
+            ToClient::App(App::default()),
+            ToClient::Code(Code {
+                link: "https://server:8032/#secret".into(),
+                squares: (&[1; 45 * 45]).into(),
+            }),
             ToClient::Typing(vec![4, 5]),
             ToClient::MayChat(true),
             ToClient::MayUseBoard(true),

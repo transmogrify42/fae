@@ -129,7 +129,7 @@ pub fn with_text(keymap: String, keys: &[(u16, char)]) -> Option<String> {
     with_lines(&keymap, &lines)
 }
 
-fn compile(keymap: String) -> Option<Keymap> {
+pub fn compile(keymap: String) -> Option<Keymap> {
     let context = Context::new(CONTEXT_NO_FLAGS);
     Keymap::new_from_string(&context, keymap, KEYMAP_FORMAT_TEXT_V1, COMPILE_NO_FLAGS)
 }
@@ -143,30 +143,55 @@ fn with_lines(keymap: &Keymap, lines: &str) -> Option<String> {
     Some(text)
 }
 
+/// The keys that add something to the next letter, and the combining characters that stand for them.
+const DEAD: [(u32, u32); 13] = [
+    (0x300, names::KEY_dead_grave),
+    (0x301, names::KEY_dead_acute),
+    (0x302, names::KEY_dead_circumflex),
+    (0x303, names::KEY_dead_tilde),
+    (0x304, names::KEY_dead_macron),
+    (0x306, names::KEY_dead_breve),
+    (0x307, names::KEY_dead_abovedot),
+    (0x308, names::KEY_dead_diaeresis),
+    (0x30a, names::KEY_dead_abovering),
+    (0x30b, names::KEY_dead_doubleacute),
+    (0x30c, names::KEY_dead_caron),
+    (0x327, names::KEY_dead_cedilla),
+    (0x328, names::KEY_dead_ogonek),
+];
+
 /// What XKB calls a character. A combining one stands for the dead key that adds it.
-fn symbol(character: u32) -> Option<Keysym> {
-    let dead = match character {
-        0x300 => names::KEY_dead_grave,
-        0x301 => names::KEY_dead_acute,
-        0x302 => names::KEY_dead_circumflex,
-        0x303 => names::KEY_dead_tilde,
-        0x304 => names::KEY_dead_macron,
-        0x306 => names::KEY_dead_breve,
-        0x307 => names::KEY_dead_abovedot,
-        0x308 => names::KEY_dead_diaeresis,
-        0x30a => names::KEY_dead_abovering,
-        0x30b => names::KEY_dead_doubleacute,
-        0x30c => names::KEY_dead_caron,
-        0x327 => names::KEY_dead_cedilla,
-        0x328 => names::KEY_dead_ogonek,
-        _ => {
-            let character = char::from_u32(character).filter(|c| !c.is_control())?;
-            // XKB's library has this too, but not in RHEL 8.
-            let symbol = Keysym::from_char(character);
-            return (symbol != Keysym::NoSymbol).then_some(symbol);
-        }
-    };
-    Some(dead.into())
+pub fn symbol(character: u32) -> Option<Keysym> {
+    if let Some((_, dead)) = DEAD.iter().find(|(combining, _)| *combining == character) {
+        return Some((*dead).into());
+    }
+    let character = char::from_u32(character).filter(|c| !c.is_control())?;
+    // XKB's library has this too, but not in RHEL 8.
+    let symbol = Keysym::from_char(character);
+    (symbol != Keysym::NoSymbol).then_some(symbol)
+}
+
+/// The other way around. None for what types nothing by itself, and for the number pad, whose keys
+/// are the same everywhere.
+pub fn character(symbol: Keysym) -> Option<char> {
+    if let Some((combining, _)) = DEAD.iter().find(|(_, dead)| *dead == symbol.raw()) {
+        return char::from_u32(*combining);
+    }
+    if (names::KEY_KP_Space..=names::KEY_KP_Equal).contains(&symbol.raw()) {
+        return None;
+    }
+    symbol
+        .key_char()
+        .filter(|character| !character.is_control())
+}
+
+/// The capital letter of a small one, and the other way around.
+pub fn other_case(symbol: Keysym) -> Option<Keysym> {
+    let letter = symbol.key_char()?;
+    let one = |mut letters: Box<dyn Iterator<Item = char>>| letters.next().filter(|c| *c != letter);
+    let other =
+        one(Box::new(letter.to_uppercase())).or_else(|| one(Box::new(letter.to_lowercase())))?;
+    Some(Keysym::from_char(other))
 }
 
 /// Whether a key has a name but types nothing.

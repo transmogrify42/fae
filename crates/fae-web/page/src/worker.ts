@@ -250,6 +250,9 @@ function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServe
     case "listen":
       message.listen = input.isOn;
       break;
+    case "make a code":
+      message.makeCode = input.reached;
+      break;
     case "ask for quality":
       message.askForQuality = true;
       break;
@@ -421,10 +424,10 @@ async function connect(
     }
     switch (message.which()) {
       case ToClient.WELCOME: {
-        const { title, token } = message.welcome;
+        const { title, token, sizeStays } = message.welcome;
         const kept = token.toUint8Array().slice();
         onToken(kept);
-        tell({ tells: "connected", title, token: kept });
+        tell({ tells: "connected", title, token: kept, sizeStays });
         courier.connected();
         break;
       }
@@ -475,6 +478,16 @@ async function connect(
       case ToClient.MAY_CHAT:
         tell({ tells: "may chat", isAllowed: message.mayChat });
         break;
+      case ToClient.APP: {
+        const { title, icon } = message.app;
+        tell({ tells: "app", title, icon: new Uint8Array(icon.toUint8Array()) });
+        break;
+      }
+      case ToClient.CODE: {
+        const { link, squares } = message.code;
+        tell({ tells: "code", link, squares: new Uint8Array(squares.toUint8Array()) });
+        break;
+      }
       case ToClient.MAY_LISTEN:
         tell({ tells: "may listen", isAllowed: message.mayListen });
         break;

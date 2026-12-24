@@ -5,7 +5,7 @@
 //! its keys. It runs with the account of the desktop's owner, and only starts when someone asks it
 //! something.
 
-use super::programs::Program;
+use super::system::Program;
 use super::viewers::Viewers;
 use super::viewers::agents::{Answered, Question, Wish};
 use base64::Engine;
@@ -14,12 +14,11 @@ use fae_protocol::AnswerState;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::ErrorKind;
-use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
-use tokio::net::unix::pipe;
+use tokio::process::{ChildStdin, ChildStdout};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::{Instant, sleep_until, timeout};
 
@@ -460,8 +459,8 @@ impl Answered {
 
 /// A running agent.
 struct Talk {
-    to: pipe::Sender,
-    from: Lines<BufReader<pipe::Receiver>>,
+    to: ChildStdin,
+    from: Lines<BufReader<ChildStdout>>,
     next: u64,
     session: String,
     takes_images: bool,
@@ -472,16 +471,16 @@ struct Talk {
 
 impl Talk {
     async fn start(setup: Setup, introduction: String) -> Result<Self, String> {
-        let home = std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from);
+        let home = std::env::home_dir().unwrap_or_else(|| "/".into());
         let mut start = Command::new(&setup.command[0]);
         start.args(&setup.command[1..]).current_dir(&home);
         start.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut program = Program::start(&mut start)?;
         let (to, from) = program.pipes().expect("both are piped");
         let problem = |reason: std::io::Error| reason.to_string();
-        let from = pipe::Receiver::from_owned_fd(OwnedFd::from(from)).map_err(problem)?;
+        let from = ChildStdout::from_std(from).map_err(problem)?;
         let mut talk = Self {
-            to: pipe::Sender::from_owned_fd(OwnedFd::from(to)).map_err(problem)?,
+            to: ChildStdin::from_std(to).map_err(problem)?,
             from: BufReader::new(from).lines(),
             next: 0,
             session: String::new(),

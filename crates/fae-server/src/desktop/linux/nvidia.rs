@@ -154,7 +154,7 @@ pub struct Nvenc {
 
 impl DataEncoder for Nvenc {
     fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
-        let Pixels::OnNvidia(pixels) = pixels else {
+        let Pixels::OnGpu(pixels) = pixels else {
             return Err("The picture isn't on the GPU".into());
         };
         self.stored.copy_from(&pixels.stored)?;

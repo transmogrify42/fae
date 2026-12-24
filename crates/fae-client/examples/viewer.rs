@@ -1,5 +1,5 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
-//! `wait MS`, `move X Y`, `click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
+//! `wait MS`, `move X Y`, `click`, `right-click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
 //! `text TEXT`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`,
 //! `ask`, `draw X Y X Y...`, `clear`, `offer TEXT`, `offer-bytes COUNT`, `offer-image FILE`, `silent-offer`. Prints what it measured.
 //!
@@ -14,11 +14,14 @@ use fae_client::ssh::Ssh;
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Address;
 use fae_protocol::{
-    Access, Clipboard, CopiedPart, Gathering, Kind, Light, Line, Person, Point, ToClient, ToServer,
-    Tool,
+    Access, Clipboard, CopiedPart, Gathering, Kind, Light, Line, Monitor, Person, Point, ToClient,
+    ToServer, Tool,
 };
 use std::io::BufRead;
-use std::os::unix::net::UnixStream;
+#[cfg(windows)]
+use std::net::TcpStream as Socket;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream as Socket;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -95,12 +98,14 @@ impl Seen {
             .recv_timeout(until.saturating_duration_since(Instant::now()))
         {
             match event {
-                Event::Files(_) => {}
+                Event::Files(_) | Event::Wakes => {}
                 Event::Connected {
                     title,
                     width,
                     height,
+                    ..
                 } => println!("connected to {title}, {width}x{height}"),
+                Event::Code(code) => println!("code: {}", code.link),
                 Event::Frame(frame) => {
                     self.frames.push(at);
                     self.last = Some(frame);
@@ -127,6 +132,14 @@ impl Seen {
                 Event::Blocked(reason) => println!("blocked: {reason}"),
                 Event::Quality(quality) => println!("{quality:?}"),
                 Event::BlockCapture(is_on) => println!("blocks capture: {is_on}"),
+                Event::Monitors(monitors) => println!("monitors: {monitors:?}"),
+                Event::App(app) => println!(
+                    "app: {:?}, icon of {} bytes, full screen {}, wants {:?}",
+                    app.title,
+                    app.icon.len(),
+                    app.is_full_screen,
+                    app.wants
+                ),
                 Event::OnlySsh => println!("only over SSH"),
                 Event::Said(all) => {
                     for said in all {
@@ -236,7 +249,7 @@ fn main() {
         });
         session::start(service, on_event)
     } else {
-        let socket = UnixStream::connect(place).expect("the desktop is running");
+        let socket = Socket::connect(place).expect("the desktop is running");
         session::start(Local(Some(socket)), on_event)
     }
     .unwrap();
@@ -278,6 +291,20 @@ fn main() {
                 width: number(1) as u16,
                 height: number(2) as u16,
             }),
+            ["code"] => remote.send(ToServer::MakeCode("")),
+            ["close-app"] => remote.send(ToServer::CloseApp),
+            // Such as `arrange 0 0 1280 720 1280 0 1024 768`.
+            ["arrange", ..] => {
+                let numbers: Vec<u16> = words[1..].iter().filter_map(|n| n.parse().ok()).collect();
+                let monitors = numbers.as_chunks().0.iter();
+                let monitors = monitors.map(|&[x, y, width, height]| Monitor {
+                    x,
+                    y,
+                    width,
+                    height,
+                });
+                remote.send(ToServer::Arrange(monitors.collect()));
+            }
             ["layout", layout] => remote.send(ToServer::Layout(layout)),
             ["limit", _] => remote.send(ToServer::Limit(number(1) as u32)),
             ["control", _] | ["watch", _] => remote.send(ToServer::SetAccess {
@@ -345,11 +372,16 @@ fn main() {
                 let frame = seen.last.as_ref().expect("a frame");
                 println!("{}x{}", frame.width, frame.height);
             }
-            ["click"] => {
+            ["click"] | ["right-click"] => {
+                let code = 0x110 + u16::from(words[0] == "right-click");
                 for down in [true, false] {
-                    remote.send(ToServer::Button { code: 0x110, down });
+                    remote.send(ToServer::Button { code, down });
                 }
             }
+            ["press"] | ["release"] => remote.send(ToServer::Button {
+                code: 0x110,
+                down: words[0] == "press",
+            }),
             // Presses a key many times, and shows how long a new picture takes to come.
             ["delay", _, _] => {
                 let mut times = Vec::new();
@@ -379,6 +411,14 @@ fn main() {
             ["hold", _] => remote.send(ToServer::Key {
                 code: number(1) as u16,
                 down: true,
+            }),
+            ["let-go", _] => remote.send(ToServer::Key {
+                code: number(1) as u16,
+                down: false,
+            }),
+            ["scroll", _, _] => remote.send(ToServer::Scroll {
+                x: number(1),
+                y: number(2),
             }),
             ["key", _] => {
                 seen.wait(Duration::from_millis(20));

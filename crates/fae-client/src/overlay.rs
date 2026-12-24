@@ -126,7 +126,7 @@ pub fn measure(context: &egui::Context, text: &str, size: f32) -> (f32, f32) {
 }
 
 /// As the shader has it.
-type Stroke = [f32; 12];
+pub type Stroke = [f32; 12];
 
 /// How a line looks. Half of its width is in pixels of the window.
 #[derive(Clone, Copy)]

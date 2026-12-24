@@ -3,9 +3,10 @@
 use super::accounts::Identity;
 use super::kept::{Kept, make_secret};
 use super::pam::Pam;
+use super::person::{Person, password_mark};
 use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people};
 use super::{Ways, openid, saml};
-use crate::desktop::account::{Account, Person, password_mark};
+use crate::desktop::Account;
 use crate::desktop::audit::{self, Audit};
 use crate::desktop::policies::{Action, Policies, Subject, Verdict};
 use crate::desktop::{self, Client, Desktop, Grant, Options, Origin, Size};
@@ -771,6 +772,8 @@ impl SignedIn<'_> {
             port: Some(0),
             certificate: None,
             command: Vec::new(),
+            is_app: false,
+            keeps_monitor: false,
             screenshot: None,
             is_managed: true,
             owner: self.is_vouched_for.then(|| Account {

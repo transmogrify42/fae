@@ -48,7 +48,7 @@ impl Viewers {
             return false;
         }
         let mut key = [0; 16];
-        if rustix::rand::getrandom(&mut key, rustix::rand::GetRandomFlags::empty()).is_err() {
+        if aws_lc_rs::rand::fill(&mut key).is_err() {
             return false;
         }
         let key: String = key.iter().map(|byte| format!("{byte:02x}")).collect();

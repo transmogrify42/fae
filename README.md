@@ -45,6 +45,9 @@ cargo build
 cargo run -p fae-cli -- probe
 ```
 
+On Windows, build with the `x86_64-pc-windows-gnu` toolchain in [MSYS2](https://www.msys2.org), which has
+the C compiler, `make` and `nasm`.
+
 ## Desktops
 
 The browser client in `crates/fae-web/page` is TypeScript, and its result is in the repository, so building
@@ -59,6 +62,7 @@ On Linux, with Xwayland and an X11 desktop such as Xfce installed:
 fae start         # a desktop on the next free display number
 fae start 32      # or on :32
 fae start --name work
+fae start :0      # share the desktop that is open on the computer's monitor
 fae list
 fae connect work  # shows it in a window; closing that leaves the desktop running
 fae stop work     # or its number
@@ -77,7 +81,8 @@ of the desktop and choose **Settings**, or press Ctrl+Alt+Comma. On a Mac it is 
 In the browser, while others are connected, the gear next to your name opens them.
 
 Ctrl+Alt+Enter switches to full screen and back. On a Mac it is Ctrl+Cmd+F. In full screen on
-Linux, shortcuts such as Alt+Tab go to the desktop instead of your own computer.
+Linux, shortcuts such as Alt+Tab go to the desktop instead of your own computer. If your computer
+has several monitors, **Use all monitors** in the settings gives the desktop the same ones.
 
 From another computer, put what you would give to `ssh` in front. `fae` must be installed
 on both, and on the server be found by commands that run over SSH:
@@ -92,6 +97,18 @@ reached, it then switches to that by itself, which copes better with bad network
 back after an interruption. Otherwise it stays on SSH.
 
 The desktop takes the size of the window.
+
+To use a single app from another computer, without a desktop around it:
+
+```sh
+fae run server gimp picture.png
+```
+
+It gets a window of its own, like the apps on your computer. When you close it, the app closes too.
+
+To go on with your phone or another computer, open the settings and choose **Show code** next to
+**Another device**. Scan it, or copy the link. Everything stays open, and the desktop always takes the size
+of the device that you are using.
 
 To share a desktop, make a link for each person. They can watch, and with `--control` also use
 the mouse and keyboard. That includes your files and everything you are signed in to:
@@ -193,6 +210,9 @@ Touch screens and pens work as what they are, with several fingers and with a pe
 tilt. In the native client, a pen is only a mouse so far. Pull down from the middle of the top edge to
 get Fae's panel with a finger.
 
+On a phone or a tablet, open the desktop's link in the browser. The button at the top opens the
+keyboard. If the desktop is too large for the screen, zoom and move it with two fingers.
+
 Programs in the desktop can print on your own computer. Choose **Your-printer** when you print. A
 browser then shows its own dialog for printing, and the native client opens the document as a PDF, to print from
 there. Nothing has to be installed on the server, and its own printers are still in the list. By
@@ -236,6 +256,21 @@ Without SSH, use the link that `fae start` prints, or make another with `fae url
 A link lets one person in, once, within a day. If the connection drops, the window comes
 back by itself. If you close the window, the same link brings you back for another day, as
 long as your computer has a keychain. It works nowhere else after that.
+
+`fae start :0` shares the desktop that is open on the computer's own monitor. With X11, the
+monitor is dark while you use it from another computer, and its keyboard and mouse do nothing.
+When you leave, the screen is locked. `--keep-monitor` leaves the monitor on.
+
+With Wayland, the monitor stays on, and you can't see or unlock a locked screen. GNOME shares its
+desktop without a question. Other desktops ask at the monitor the first time, and remember the
+answer. They need PipeWire and a portal with remote control, which KDE has.
+
+On Windows and macOS, `fae start` always shares the open desktop. Run it at the computer, not over SSH.
+The monitor stays on there. macOS asks once whether your terminal may record the screen and control the
+computer. Allow both in System Settings under Privacy & Security, and open the terminal again.
+
+If a computer sleeps, Fae's window wakes it once you have connected to it before. Wake-on-LAN has
+to be on there, and both computers have to be in the same network.
 
 To use a browser instead, where nothing has to be installed, open the link that
 `fae url --browser` prints. The browser warns about the certificate, because the desktop made
@@ -426,6 +461,9 @@ fae connect --smart-card fae://server
 Smart cards need [OpenSC](https://github.com/OpenSC/OpenSC), or the PKCS #11 library of the card's
 maker: `--smart-card=/usr/lib/library.so`.
 
+On macOS and Windows, `--my-certificate` uses the certificates in your keychain or Windows' own store, and
+on the smart cards that the system knows.
+
 ### Kerberos
 
 People who have signed in to Active Directory, FreeIPA or another Kerberos realm don't have to type
@@ -449,6 +487,9 @@ the address:
 ```sh
 fae connect --kerberos fae://server.example.com
 ```
+
+On Linux and macOS, get a ticket with `kinit` first. Windows has one if you signed in to it with your
+organization's account.
 
 Browsers only send tickets to computers that their settings allow. In Chrome that is the policy
 `AuthServerAllowlist`, and in Firefox it is `network.negotiate-auth.trusted-uris`.
@@ -483,6 +524,9 @@ certificate and its key:
 ```sh
 fae connect --device-certificate laptop.pem fae://server
 ```
+
+On macOS and Windows, `--managed-computer` takes it from where device managers put it. You need the right to
+use its key, which the device manager gives.
 
 - The certificate is checked each time that someone connects. To shut out a computer, revoke it.
 - What the provider says lasts until the person signs in again, at most 24 hours.

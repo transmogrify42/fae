@@ -274,7 +274,24 @@ export const ToServer_Which = {
 * This comes again several times a second too, while it isn't in its middle or a button is down.
 *
 */
-  MOUSE3D: 62
+  MOUSE3D: 62,
+  /**
+* Instead of `resize`, from someone who wants the desktop on several monitors: where each is in
+* the picture.
+*
+*/
+  ARRANGE: 63,
+  /**
+* Someone has closed the window where they see an app. The app may ask something before it ends.
+*
+*/
+  CLOSE_APP: 64,
+  /**
+* The owner wants to go on with another device. This is where this one has reached the desktop,
+* such as `server:8032`, or empty if that was in another way than over the network.
+*
+*/
+  MAKE_CODE: 65
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -341,6 +358,9 @@ export class ToServer extends $.Struct {
   static readonly SERIAL = ToServer_Which.SERIAL;
   static readonly USB = ToServer_Which.USB;
   static readonly MOUSE3D = ToServer_Which.MOUSE3D;
+  static readonly ARRANGE = ToServer_Which.ARRANGE;
+  static readonly CLOSE_APP = ToServer_Which.CLOSE_APP;
+  static readonly MAKE_CODE = ToServer_Which.MAKE_CODE;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -350,6 +370,7 @@ export class ToServer extends $.Struct {
   static _CardReaders: $.ListCtor<CardReader>;
   static _SecurityKeys: $.ListCtor<SecurityKey>;
   static _Devices: $.ListCtor<Device>;
+  static _Arrange: $.ListCtor<Monitor>;
   _adoptHello(value: $.Orphan<Hello>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -1655,6 +1676,58 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 62, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptArrange(value: $.Orphan<$.List<Monitor>>): void {
+    $.utils.setUint16(0, 63, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownArrange(): $.Orphan<$.List<Monitor>> {
+    return $.utils.disown(this.arrange);
+  }
+  /**
+* Instead of `resize`, from someone who wants the desktop on several monitors: where each is in
+* the picture.
+*
+*/
+  get arrange(): $.List<Monitor> {
+    $.utils.testWhich("arrange", $.utils.getUint16(0, this), 63, this);
+    return $.utils.getList(0, ToServer._Arrange, this);
+  }
+  _hasArrange(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initArrange(length: number): $.List<Monitor> {
+    $.utils.setUint16(0, 63, this);
+    return $.utils.initList(0, ToServer._Arrange, length, this);
+  }
+  get _isArrange(): boolean {
+    return $.utils.getUint16(0, this) === 63;
+  }
+  set arrange(value: $.List<Monitor>) {
+    $.utils.setUint16(0, 63, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get _isCloseApp(): boolean {
+    return $.utils.getUint16(0, this) === 64;
+  }
+  set closeApp(_: true) {
+    $.utils.setUint16(0, 64, this);
+  }
+  /**
+* The owner wants to go on with another device. This is where this one has reached the desktop,
+* such as `server:8032`, or empty if that was in another way than over the network.
+*
+*/
+  get makeCode(): string {
+    $.utils.testWhich("makeCode", $.utils.getUint16(0, this), 65, this);
+    return $.utils.getText(0, this);
+  }
+  get _isMakeCode(): boolean {
+    return $.utils.getUint16(0, this) === 65;
+  }
+  set makeCode(value: string) {
+    $.utils.setUint16(0, 65, this);
+    $.utils.setText(0, value, this);
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1812,7 +1885,23 @@ export const ToClient_Which = {
 */
   MAY_CONNECT: 37,
   SERIAL: 38,
-  USB: 39
+  USB: 39,
+  /**
+* Where the desktop's monitors are in its picture, whenever that changes, and at the start if
+* there are several.
+*
+*/
+  MONITORS: 40,
+  /**
+* Only from a desktop that shows one app and nothing else, at the start and whenever this changes.
+*
+*/
+  APP: 41,
+  /**
+* The answer to `makeCode`.
+*
+*/
+  CODE: 42
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1856,6 +1945,9 @@ export class ToClient extends $.Struct {
   static readonly MAY_CONNECT = ToClient_Which.MAY_CONNECT;
   static readonly SERIAL = ToClient_Which.SERIAL;
   static readonly USB = ToClient_Which.USB;
+  static readonly MONITORS = ToClient_Which.MONITORS;
+  static readonly APP = ToClient_Which.APP;
+  static readonly CODE = ToClient_Which.CODE;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1863,6 +1955,7 @@ export class ToClient extends $.Struct {
   };
   static _People: $.ListCtor<Person>;
   static _Said: $.ListCtor<Said>;
+  static _Monitors: $.ListCtor<Monitor>;
   _adoptWelcome(value: $.Orphan<Welcome>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -2709,10 +2802,237 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 39, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptMonitors(value: $.Orphan<$.List<Monitor>>): void {
+    $.utils.setUint16(0, 40, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownMonitors(): $.Orphan<$.List<Monitor>> {
+    return $.utils.disown(this.monitors);
+  }
+  /**
+* Where the desktop's monitors are in its picture, whenever that changes, and at the start if
+* there are several.
+*
+*/
+  get monitors(): $.List<Monitor> {
+    $.utils.testWhich("monitors", $.utils.getUint16(0, this), 40, this);
+    return $.utils.getList(0, ToClient._Monitors, this);
+  }
+  _hasMonitors(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initMonitors(length: number): $.List<Monitor> {
+    $.utils.setUint16(0, 40, this);
+    return $.utils.initList(0, ToClient._Monitors, length, this);
+  }
+  get _isMonitors(): boolean {
+    return $.utils.getUint16(0, this) === 40;
+  }
+  set monitors(value: $.List<Monitor>) {
+    $.utils.setUint16(0, 40, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptApp(value: $.Orphan<App>): void {
+    $.utils.setUint16(0, 41, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownApp(): $.Orphan<App> {
+    return $.utils.disown(this.app);
+  }
+  /**
+* Only from a desktop that shows one app and nothing else, at the start and whenever this changes.
+*
+*/
+  get app(): App {
+    $.utils.testWhich("app", $.utils.getUint16(0, this), 41, this);
+    return $.utils.getStruct(0, App, this);
+  }
+  _hasApp(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initApp(): App {
+    $.utils.setUint16(0, 41, this);
+    return $.utils.initStructAt(0, App, this);
+  }
+  get _isApp(): boolean {
+    return $.utils.getUint16(0, this) === 41;
+  }
+  set app(value: App) {
+    $.utils.setUint16(0, 41, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptCode(value: $.Orphan<Code>): void {
+    $.utils.setUint16(0, 42, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCode(): $.Orphan<Code> {
+    return $.utils.disown(this.code);
+  }
+  /**
+* The answer to `makeCode`.
+*
+*/
+  get code(): Code {
+    $.utils.testWhich("code", $.utils.getUint16(0, this), 42, this);
+    return $.utils.getStruct(0, Code, this);
+  }
+  _hasCode(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCode(): Code {
+    $.utils.setUint16(0, 42, this);
+    return $.utils.initStructAt(0, Code, this);
+  }
+  get _isCode(): boolean {
+    return $.utils.getUint16(0, this) === 42;
+  }
+  set code(value: Code) {
+    $.utils.setUint16(0, 42, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
   }
+}
+export class Code extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Code",
+    id: "dd229c7fe4b36445",
+    size: new $.ObjectSize(0, 2),
+  };
+  /**
+* For a browser. Empty if the network can't reach the desktop.
+*
+*/
+  get link(): string {
+    return $.utils.getText(0, this);
+  }
+  set link(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  _adoptSquares(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownSquares(): $.Orphan<$.Data> {
+    return $.utils.disown(this.squares);
+  }
+  /**
+* The same link as a QR code, row by row from the top left, with one byte for each square. Zero is
+* light. It is as wide as it is high, and has no margin.
+*
+*/
+  get squares(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasSquares(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initSquares(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set squares(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "Code_" + super.toString(); }
+}
+export class App extends $.Struct {
+  static readonly _capnp = {
+    displayName: "App",
+    id: "bf3c08e6739ce2f7",
+    size: new $.ObjectSize(8, 2),
+  };
+  /**
+* Of its main window. Empty while it has none.
+*
+*/
+  get title(): string {
+    return $.utils.getText(0, this);
+  }
+  set title(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  _adoptIcon(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownIcon(): $.Orphan<$.Data> {
+    return $.utils.disown(this.icon);
+  }
+  /**
+* A PNG file. Empty if it has none, or if it is still the same.
+*
+*/
+  get icon(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasIcon(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initIcon(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set icon(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  /**
+* Whether the app wants to fill the screen.
+*
+*/
+  get isFullScreen(): boolean {
+    return $.utils.getBit(0, this);
+  }
+  set isFullScreen(value: boolean) {
+    $.utils.setBit(0, value, this);
+  }
+  get width(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set width(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  /**
+* How large the app would like the desktop to be. Zero if it doesn't ask for anything now.
+*
+*/
+  get height(): number {
+    return $.utils.getUint16(4, this);
+  }
+  set height(value: number) {
+    $.utils.setUint16(4, value, this);
+  }
+  toString(): string { return "App_" + super.toString(); }
+}
+export class Monitor extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Monitor",
+    id: "d084a0f290106add",
+    size: new $.ObjectSize(8, 0),
+  };
+  get x(): number {
+    return $.utils.getUint16(0, this);
+  }
+  set x(value: number) {
+    $.utils.setUint16(0, value, this);
+  }
+  get y(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set y(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  get width(): number {
+    return $.utils.getUint16(4, this);
+  }
+  set width(value: number) {
+    $.utils.setUint16(4, value, this);
+  }
+  get height(): number {
+    return $.utils.getUint16(6, this);
+  }
+  set height(value: number) {
+    $.utils.setUint16(6, value, this);
+  }
+  toString(): string { return "Monitor_" + super.toString(); }
 }
 export class Hello extends $.Struct {
   static readonly _capnp = {
@@ -2807,7 +3127,7 @@ export class Welcome extends $.Struct {
   static readonly _capnp = {
     displayName: "Welcome",
     id: "ae79dc92dcd2721d",
-    size: new $.ObjectSize(8, 3),
+    size: new $.ObjectSize(16, 4),
   };
   get version(): number {
     return $.utils.getUint16(0, this);
@@ -2886,6 +3206,39 @@ export class Welcome extends $.Struct {
   }
   set certificate(value: $.Data) {
     $.utils.copyFrom(value, $.utils.getPointer(2, this));
+  }
+  /**
+* Nobody connected can change how large the desktop is.
+*
+*/
+  get sizeStays(): boolean {
+    return $.utils.getBit(64, this);
+  }
+  set sizeStays(value: boolean) {
+    $.utils.setBit(64, value, this);
+  }
+  _adoptCards(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(3, this));
+  }
+  _disownCards(): $.Orphan<$.Data> {
+    return $.utils.disown(this.cards);
+  }
+  /**
+* The addresses of the computer's network cards with six bytes each, for waking it up later. Only
+* for the owner.
+*
+*/
+  get cards(): $.Data {
+    return $.utils.getData(3, this);
+  }
+  _hasCards(): boolean {
+    return !$.utils.isNull($.utils.getPointer(3, this));
+  }
+  _initCards(length: number): $.Data {
+    return $.utils.initData(3, length, this);
+  }
+  set cards(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(3, this));
   }
   toString(): string { return "Welcome_" + super.toString(); }
 }
@@ -7603,8 +7956,10 @@ ToServer._Characters = $.CompositeList(Character);
 ToServer._CardReaders = $.CompositeList(CardReader);
 ToServer._SecurityKeys = $.CompositeList(SecurityKey);
 ToServer._Devices = $.CompositeList(Device);
+ToServer._Arrange = $.CompositeList(Monitor);
 ToClient._People = $.CompositeList(Person);
 ToClient._Said = $.CompositeList(Said);
+ToClient._Monitors = $.CompositeList(Monitor);
 SignedIn._Desktops = $.CompositeList(Desktop);
 Picture._Strips = $.CompositeList(Strip);
 Shown._Lines = $.CompositeList(Line);

@@ -3,25 +3,24 @@
 use super::agents::{self, Watched};
 use super::certificates::Certificates;
 use super::client::Client;
-use super::clipboard;
 use super::files::Files;
-use super::gamepads::Gamepads;
+use super::input::{Input, Touch};
 use super::keys::{Grant, Keys, Password};
-use super::mouse3d::Mice;
 use super::network::Port;
 use super::policies::Action;
 use super::records::Record;
 use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
 use super::strangers::{Origin, Place};
-use super::touching::Touch;
-use super::viewers::Viewers;
+use super::system::{
+    self, Clipboard as OwnClipboard, Door, Gamepads, Inputs, Local, LocalTask, Mice,
+};
 use super::viewers::showing::Surface;
-use super::{Desktop, input::Input};
-use calloop::channel::Sender;
+use super::viewers::{Room, Viewers};
+use super::{Desktop, Network, code};
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{
-    Access, Character, Clipboard, Direct, Gamepad, Mouse3d, Person, Point, Received, STILL_DOWN,
-    ToClient, ToServer, VERSION, receive, receive_first, receive_from_client, send,
+    Access, Character, Clipboard, Code, Direct, Gamepad, Mouse3d, Person, Point, Received,
+    STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, receive_from_client, send,
 };
 use fae_web::DESKTOP;
 use std::borrow::Cow;
@@ -29,15 +28,11 @@ use std::collections::HashSet;
 use std::io;
 use std::mem::discriminant;
 use std::net::IpAddr;
-use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, timeout, timeout_at};
 use tokio_util::task::TaskTracker;
@@ -60,12 +55,12 @@ pub struct Controllers {
 struct Shared {
     title: Arc<str>,
     viewers: Viewers,
-    input: Sender<Input>,
-    clipboard: clipboard::Clipboard,
+    input: Inputs,
+    clipboard: OwnClipboard,
     controllers: Controllers,
     keys: Arc<Keys>,
     /// None if the desktop isn't open to the network.
-    door: Option<Door>,
+    door: Option<Network>,
 }
 
 impl Shared {
@@ -87,14 +82,6 @@ impl Shared {
     }
 }
 
-/// What strangers have to get through.
-#[derive(Clone, Copy)]
-struct Door {
-    port: u16,
-    /// The desktop's own certificate.
-    certificate: Fingerprint,
-}
-
 /// Everything through which people can connect.
 pub struct Connections {
     /// Both are None only while this ends.
@@ -110,17 +97,13 @@ impl Connections {
         desktop: &Desktop,
         network: Option<(Port, Arc<Certificates>)>,
         viewers: Viewers,
-        input: Sender<Input>,
-        clipboard: clipboard::Clipboard,
+        input: Inputs,
+        clipboard: OwnClipboard,
         controllers: Controllers,
     ) -> Result<Self, String> {
         let problem = |reason: io::Error| format!("Can't accept connections: {reason}");
         let keys = Keys::new(record.clone());
         keys.forget_all()?;
-        let door = desktop.network.as_ref().map(|network| Door {
-            port: network.port,
-            certificate: network.fingerprint,
-        });
         let shared = Shared {
             title: desktop.title().into(),
             viewers,
@@ -128,36 +111,32 @@ impl Connections {
             clipboard,
             controllers,
             keys: keys.into(),
-            door,
+            door: desktop.network.clone(),
         };
-        let _ = std::fs::remove_file(record.folder.join("socket"));
-        let short = ShortPath::new(record)?;
-        let listener = std::os::unix::net::UnixListener::bind(short.path()).map_err(problem)?;
-        listener.set_nonblocking(true).map_err(problem)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(problem)?;
-        let remote = {
+        let (door, remote) = {
             let _running = runtime.enter();
-            network
+            let door = Door::open(record).map_err(problem)?;
+            let remote = network
                 .map(|(port, certificates)| {
                     Remote::listen(port, certificates, None, shared.clone())
                 })
                 .transpose()
-                .map_err(|reason| format!("Can't accept connections: {reason}"))?
+                .map_err(|reason| format!("Can't accept connections: {reason}"))?;
+            (door, remote)
         };
         let (end, ending) = oneshot::channel();
         let thread = std::thread::Builder::new()
             .name("connections".into())
             .spawn(move || {
                 runtime.block_on(async {
-                    let listener =
-                        UnixListener::from_std(listener).expect("the runtime is running");
                     tokio::spawn(watch_settings(shared.viewers.clone()));
                     tokio::spawn(shared.viewers.clone().keep_showing());
                     let local = TaskTracker::new();
-                    tokio::spawn(accept_local(listener, shared, local.clone()));
+                    tokio::spawn(accept_local(door, shared, local.clone()));
                     let remote = remote.map(Remote::accept);
                     let _ = ending.await;
                     local.close();
@@ -204,10 +183,10 @@ async fn watch_settings(viewers: Viewers) {
     }
 }
 
-async fn accept_local(listener: UnixListener, shared: Shared, running: TaskTracker) {
+async fn accept_local(mut door: Door, shared: Shared, running: TaskTracker) {
     loop {
-        match listener.accept().await {
-            Ok((stream, _)) => {
+        match door.next().await {
+            Ok(stream) => {
                 let (mut from, mut to) = stream.into_split();
                 let shared = shared.clone();
                 running.spawn(async move {
@@ -252,9 +231,9 @@ impl Host for Shared {
 /// Asks a desktop on this computer who is connected, or for a change to that.
 pub async fn ask(record: &Record, message: ToServer<'_>) -> Result<Vec<Person<'static>>, String> {
     let lost = |reason: io::Error| format!("The desktop didn't answer: {reason}");
-    let desktop = connect_local(record)?;
+    let desktop = connect(record)?;
     desktop.set_nonblocking(true).map_err(lost)?;
-    let mut desktop = tokio::net::UnixStream::from_std(desktop).map_err(lost)?;
+    let mut desktop = LocalTask::from_std(desktop).map_err(lost)?;
     send(&mut desktop, &message.to_bytes())
         .await
         .map_err(lost)?;
@@ -271,27 +250,8 @@ pub async fn ask(record: &Record, message: ToServer<'_>) -> Result<Vec<Person<'s
 }
 
 /// Connects to one of this person's desktops on this computer.
-pub fn connect_local(record: &Record) -> Result<UnixStream, String> {
-    let short = ShortPath::new(record)?;
-    let connected = UnixStream::connect(short.path());
-    connected.map_err(|reason| format!("Can't connect to the desktop: {reason}"))
-}
-
-/// A way to name the socket that always fits. Sockets can't have names longer than 107
-/// bytes, and a home folder with a computer's full name in it can pass that.
-struct ShortPath(std::fs::File);
-
-impl ShortPath {
-    fn new(record: &Record) -> Result<Self, String> {
-        let folder = std::fs::File::open(&record.folder);
-        folder
-            .map(Self)
-            .map_err(|reason| format!("Can't open {}: {reason}", record.folder.display()))
-    }
-
-    fn path(&self) -> PathBuf {
-        format!("/proc/self/fd/{}/socket", self.0.as_raw_fd()).into()
-    }
+pub fn connect(record: &Record) -> Result<Local, String> {
+    system::connect(record).map_err(|reason| format!("Can't connect to the desktop: {reason}"))
 }
 
 /// What an owner decides about someone else.
@@ -375,6 +335,8 @@ async fn greet(
         Ok(Ok(None)) => None,
         Ok(Ok(Some(admitted))) => {
             let size = shared.viewers.size();
+            let is_owner = admitted.who.access == Access::Owner;
+            let cards = is_owner.then(network_cards).unwrap_or_default();
             let welcome = ToClient::Welcome {
                 version: VERSION,
                 title: &shared.title,
@@ -382,6 +344,8 @@ async fn greet(
                 height: size.height,
                 token: admitted.token.as_ref().map_or(&[], |token| &token[..]),
                 direct: admitted.direct,
+                size_stays: shared.viewers.keeps_size(),
+                cards: &cards,
             };
             let sent = timeout(PATIENCE, send(to, &welcome.to_bytes())).await;
             sent.ok()?.ok()?;
@@ -464,7 +428,7 @@ async fn admit(
     if is_local {
         let who = Grant::owner();
         shared.viewers.may_join(&who, client)?;
-        let door = shared.door.filter(|_| wants_direct);
+        let door = shared.door.as_ref().filter(|_| wants_direct);
         let token = door.and_then(|_| shared.keys.new_token(&who).ok());
         return Ok(Some(Admitted {
             who,
@@ -472,16 +436,16 @@ async fn admit(
             token,
             direct: door.map(|door| Direct {
                 port: door.port,
-                certificate: door.certificate,
+                certificate: door.fingerprint,
             }),
         }));
     }
-    let (Some(door), Some(origin)) = (shared.door, origin) else {
+    let (Some(door), Some(origin)) = (&shared.door, origin) else {
         return Err("The network can't reach this desktop".into());
     };
     let keys = &shared.keys;
     let found = if !password.is_empty() {
-        check_password(password, from, to, keys, &door.certificate, origin).await
+        check_password(password, from, to, keys, &door.fingerprint, origin).await
     } else if !plain_password.is_empty() {
         check_plain_password(plain_password.to_owned(), keys, origin).await
     } else {
@@ -501,6 +465,24 @@ async fn admit(
         token: Some(token),
         direct: None,
     }))
+}
+
+/// The addresses of this computer's own network cards, one after another.
+fn network_cards() -> Vec<u8> {
+    let all = std::fs::read_dir("/sys/class/net").into_iter().flatten();
+    // Others, such as bridges, are only made up.
+    let real = all.flatten().map(|card| card.path());
+    let real = real.filter(|card| card.join("device").exists());
+    let addresses = real.filter_map(|card| {
+        let text = std::fs::read_to_string(card.join("address")).ok()?;
+        let bytes = text.trim().split(':');
+        let bytes: Option<Vec<u8>> = bytes
+            .map(|byte| u8::from_str_radix(byte, 16).ok())
+            .collect();
+        // Some kinds of networks have longer ones, and can't do this.
+        bytes.filter(|address| address.len() == 6)
+    });
+    addresses.flatten().collect()
 }
 
 fn order(message: &ToServer) -> Option<Order> {
@@ -693,14 +675,19 @@ async fn listen(
                 }
             }
             ToServer::AskForControl => viewers.ask_for_control(id),
-            ToServer::Resize { width, height } => {
-                let (width, height) = viewers.has_window(id, (width, height));
-                // Guests don't decide how large the owner's windows are. Clients always say
-                // this, so it isn't an attempt to do something forbidden.
-                if held.may_control() && (viewers.is_owner(id) || !viewers.has_owner()) {
-                    held.pass_on(Input::Resize { width, height });
+            ToServer::Resize { width, height } => held.has_room(Room::window(width, height)),
+            ToServer::Arrange(monitors) => held.has_room(Room::monitors(monitors)),
+            ToServer::MakeCode(reached) => {
+                if viewers.is_owner(id) {
+                    let code = code::make(shared.door.as_ref(), &shared.keys, reached);
+                    let code = code.unwrap_or_else(|reason| {
+                        log!("Can't make a code for another device: {reason}");
+                        Code::default()
+                    });
+                    viewers.passes_on(id, &code);
                 }
             }
+            ToServer::CloseApp => held.pass_on(Input::CloseApp),
             ToServer::Scroll { x, y } => held.pass_on(Input::Scroll { x, y }),
             ToServer::Layout(layout) => held.set_layout(Input::Layout(layout.to_owned())),
             ToServer::Keymap(keymap) => held.set_layout(Input::Keymap(keymap.to_owned())),
@@ -794,7 +781,7 @@ struct Held {
     /// may have another one.
     layout: Vec<Input>,
     viewers: Viewers,
-    input: Sender<Input>,
+    input: Inputs,
     controllers: Controllers,
 }
 
@@ -932,19 +919,34 @@ impl Held {
         if !self.is_allowed() {
             return;
         }
-        let is_new = match input {
-            Input::Key { .. } | Input::Text(_) | Input::Button { .. } => {
-                self.viewers.types(self.id)
-            }
-            _ => false,
-        };
-        if is_new {
+        let types = matches!(
+            input,
+            Input::Key { .. } | Input::Text(_) | Input::Button { .. }
+        );
+        // Just moving the mouse isn't enough. It may have been touched by accident.
+        let uses = types || matches!(input, Input::Touch(_));
+        if types && self.viewers.types(self.id) {
             for layout in &self.layout {
                 let _ = self.input.send(layout.clone());
             }
         }
         // This only fails while the desktop is ending.
         let _ = self.input.send(input);
+        // Only now, because they saw the old size when they did this.
+        if uses {
+            self.adjust(self.viewers.uses(self.id));
+        }
+    }
+
+    fn has_room(&self, room: Room) {
+        self.adjust(self.viewers.has_room(self.id, room));
+    }
+
+    /// Changes the desktop's size.
+    fn adjust(&self, input: Option<Input>) {
+        if let Some(input) = input {
+            let _ = self.input.send(input);
+        }
     }
 }
 
@@ -952,5 +954,6 @@ impl Drop for Held {
     fn drop(&mut self) {
         self.let_go();
         self.controllers.gamepads.remove(self.id, None);
+        self.adjust(self.viewers.follow_another(self.id));
     }
 }

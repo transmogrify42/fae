@@ -105,6 +105,13 @@ impl Typing {
         batch
     }
 
+    /// None if all keys are still needed. Otherwise the key, and what has to change for it.
+    pub fn borrow(&mut self, wanted: char, now: Instant) -> Option<(u16, Vec<(u16, char)>)> {
+        let mut lent = Vec::new();
+        let code = self.lend(wanted, now, &mut lent)?;
+        Some((code, lent))
+    }
+
     /// None if all keys are still needed.
     fn lend(&mut self, wanted: char, now: Instant, lent: &mut Vec<(u16, char)>) -> Option<u16> {
         let has_it = |key: &Option<(char, Instant)>| key.is_some_and(|(has, _)| has == wanted);
@@ -167,10 +174,10 @@ mod tests {
     #[test]
     fn no_layout_needs_the_borrowed_keys() {
         for layout in ["us", "de", "fr", "jp", "kr", "br", "ru"] {
-            let keymap = super::super::keymap::with_layout(layout).unwrap();
+            let keymap = crate::desktop::linux::keymap::with_layout(layout).unwrap();
             for code in SPARE {
                 assert!(
-                    super::super::keymap::is_unused(&keymap, code),
+                    crate::desktop::linux::keymap::is_unused(&keymap, code),
                     "{layout} {code}"
                 );
             }

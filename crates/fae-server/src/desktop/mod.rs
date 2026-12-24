@@ -6,53 +6,44 @@
 
 pub(crate) mod account;
 mod agents;
+#[cfg(not(target_os = "linux"))]
+mod attached;
 pub(crate) mod audit;
-mod camera;
-mod cards;
 pub(crate) mod certificates;
 mod client;
-mod clipboard;
-mod compositor;
+mod code;
 mod connections;
 mod converting;
 mod details;
-mod devices;
-mod drm;
 mod encoders;
 mod encoding;
 mod exact;
 mod files;
-mod gamepads;
-mod gpu;
 mod input;
-mod keymap;
 mod keys;
-mod mouse3d;
+#[cfg(target_os = "linux")]
+mod linux;
+mod listening;
+#[cfg(target_os = "macos")]
+mod macos;
 pub(crate) mod network;
-mod nvidia;
-mod nvidia_apps;
-mod offered;
+mod packets;
 pub(crate) mod policies;
 mod portrait;
-mod printing;
-mod programs;
 mod rate;
 mod records;
 pub(crate) mod remote;
-mod security_keys;
-mod serial_ports;
+mod screen;
 mod serve;
-mod sessions;
-mod shader;
-mod sockets;
-mod sound;
 pub(crate) mod strangers;
+mod streams;
 mod timing;
-mod touching;
-mod typing;
-mod usb_devices;
+#[cfg(unix)]
+mod unix;
 mod viewers;
 mod web_transport;
+#[cfg(windows)]
+mod windows;
 
 pub use account::{Account, account};
 pub use agents::{Agents, Setup, file as agents_file};
@@ -62,27 +53,33 @@ pub use client::Client;
 pub use fae_protocol::names::{Name, Which};
 pub use fae_protocol::{Access, Kind, Person};
 pub use keys::Grant;
-pub use nvidia_apps::{CHECK, check_windows};
 pub use policies::{Action, Counts, DEFAULT, Policies, SCHEMA, Subject, Verdict, What};
 pub use serve::serve;
 pub use strangers::Origin;
+pub use system::Local;
+#[cfg(target_os = "linux")]
+pub use system::{CHECK, GUARD, check_windows, guard};
 
 use audit::Audit;
 use fae_protocol::ToServer;
 use fae_protocol::link::{Fingerprint, Link, Place};
 use keys::Keys;
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
 use records::Record;
-use rustix::process::{Pid, Signal, kill_process};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::IpAddr;
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::str::FromStr;
 use std::time::{Duration, Instant};
+#[cfg(windows)]
+use windows as system;
 
 /// How to start a desktop.
 #[derive(Debug, Serialize, Deserialize)]
@@ -100,6 +97,12 @@ pub struct Options {
     pub certificate: Option<Files>,
     /// What to run in it. Empty means a desktop that is installed here.
     pub command: Vec<OsString>,
+    /// It is one app, which needs no desktop around it.
+    #[serde(default)]
+    pub is_app: bool,
+    /// Whether the monitor of an open desktop stays on while its owner uses it from elsewhere.
+    #[serde(default)]
+    pub keeps_monitor: bool,
     /// Where to save a picture of the desktop when it ends.
     pub screenshot: Option<PathBuf>,
     /// Whether the managed service starts it, and reads what is for the audit log from its
@@ -167,12 +170,21 @@ pub struct Desktop {
     /// Why the CPU encodes its video although there is a GPU.
     #[serde(default)]
     pub on_cpu_because: Option<String>,
+    /// Someone had it open already, and Fae shares it.
+    #[serde(default)]
+    pub is_open: bool,
+    /// It shows only one app.
+    #[serde(default)]
+    pub is_app: bool,
+    /// Its own monitor is dark while the owner uses it from another computer.
+    #[serde(default)]
+    pub hides_monitor: bool,
     /// How to reach it over the network. None if it only accepts local connections.
     pub network: Option<Network>,
     /// The person's name, if others can use the same account.
     #[serde(default)]
     pub owner: Option<String>,
-    pid: i32,
+    pid: u32,
 }
 
 impl Desktop {
@@ -185,7 +197,7 @@ impl Desktop {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Network {
     /// This computer's name for itself, or the one in the certificate for browsers.
     computer: String,
@@ -220,6 +232,7 @@ const LONGEST_ANSWER: u64 = 1 << 20;
 pub fn start(options: &Options, mut fae: Command) -> Result<Desktop, String> {
     // It opens its own log, and reports anything before that in its answer.
     fae.stderr(Stdio::null());
+    system::detach(&mut fae);
     launch(options, &mut fae).map(|(desktop, _)| desktop)
 }
 
@@ -241,9 +254,19 @@ pub(crate) fn launch(options: &Options, fae: &mut Command) -> Result<(Desktop, C
     let answer: Result<Desktop, String> = BufReader::new(output.take(LONGEST_ANSWER))
         .lines()
         .map_while(Result::ok)
-        .find_map(|line| serde_json::from_str(&line).ok())
+        .find_map(|line| {
+            if let Ok(text) = serde_json::from_str::<String>(&line) {
+                eprintln!("{text}");
+            }
+            serde_json::from_str(&line).ok()
+        })
         .unwrap_or_else(|| Err("The desktop stopped before it was ready".into()));
     answer.map(|desktop| (desktop, child))
+}
+
+/// Tells whoever starts a desktop something before it is ready. `launch` shows it.
+fn tell(text: &str) {
+    println!("{}", serde_json::Value::from(text));
 }
 
 /// Lists this person's desktops on this computer.
@@ -271,11 +294,7 @@ fn find(which: Option<&Which>) -> Result<Desktop, String> {
 
 /// Says where a connection to one of this person's desktops comes from, and whether the computer
 /// there is managed.
-pub fn introduce(
-    desktop: &mut UnixStream,
-    address: IpAddr,
-    is_managed: bool,
-) -> std::io::Result<()> {
+pub fn introduce(desktop: &mut Local, address: IpAddr, is_managed: bool) -> std::io::Result<()> {
     if is_managed {
         desktop.write_all(&ToServer::ManagedDevice.to_bytes())?;
     }
@@ -283,9 +302,9 @@ pub fn introduce(
 }
 
 /// Connects to a desktop, or the only one if `which` is not given.
-pub fn connect(which: Option<&Which>) -> Result<UnixStream, String> {
+pub fn connect(which: Option<&Which>) -> Result<Local, String> {
     let desktop = find(which)?;
-    connections::connect_local(&Record::new(desktop.display)?)
+    connections::connect(&Record::new(desktop.display)?)
 }
 
 /// Makes a link to a desktop that lets one person in, once. Uses the only desktop if
@@ -362,10 +381,9 @@ fn find_door(which: Option<&Which>) -> Result<(u32, Network, Keys), String> {
 /// Ends a desktop, or the only one if `which` is not given.
 pub fn stop(which: Option<&Which>) -> Result<Desktop, String> {
     let desktop = find(which)?;
-    let pid = Pid::from_raw(desktop.pid).ok_or("The desktop's record is damaged")?;
-    kill_process(pid, Signal::TERM)
-        .map_err(|reason| format!("Can't stop desktop :{}: {reason}", desktop.display))?;
     let record = Record::new(desktop.display)?;
+    system::ask_to_end(desktop.pid, &record)
+        .map_err(|reason| format!("Can't stop desktop :{}: {reason}", desktop.display))?;
     let started = Instant::now();
     while record.is_running() {
         if started.elapsed() > Duration::from_secs(15) {

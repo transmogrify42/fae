@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::{IpAddr, Ipv6Addr, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -16,17 +16,25 @@ const PLACES_EACH: usize = 8;
 /// Where someone connects from. Whoever has one IPv6 address usually has all those with the
 /// same first half too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Origin(IpAddr);
+pub struct Origin {
+    address: IpAddr,
+    /// It is this computer.
+    pub is_here: bool,
+}
 
 impl From<IpAddr> for Origin {
     fn from(address: IpAddr) -> Self {
-        Self(match address.to_canonical() {
+        let address = address.to_canonical();
+        // Only a computer's own addresses can be taken.
+        let is_here = address.is_loopback() || UdpSocket::bind((address, 0)).is_ok();
+        let address = match address {
             IpAddr::V6(address) => {
                 let half = u128::MAX << 64;
                 Ipv6Addr::from_bits(address.to_bits() & half).into()
             }
             address @ IpAddr::V4(_) => address,
-        })
+        };
+        Self { address, is_here }
     }
 }
 
@@ -34,7 +42,7 @@ impl Origin {
     /// What whoever has this address can probably use too. Homes and companies often get this
     /// many IPv6 addresses, and limits shouldn't depend on which one someone takes.
     fn network(self) -> IpAddr {
-        match self.0 {
+        match self.address {
             IpAddr::V6(address) => {
                 let network = u128::MAX << 80;
                 Ipv6Addr::from_bits(address.to_bits() & network).into()
@@ -46,7 +54,7 @@ impl Origin {
 
 impl fmt::Display for Origin {
     fn fmt(&self, to: &mut fmt::Formatter) -> fmt::Result {
-        self.0.fmt(to)
+        self.address.fmt(to)
     }
 }
 

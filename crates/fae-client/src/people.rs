@@ -73,6 +73,8 @@ pub struct People {
     /// What the owner said no to.
     refused: Option<Size>,
     pub desktop: Size,
+    /// Nobody connected can change that.
+    pub size_stays: bool,
 }
 
 impl People {
@@ -147,7 +149,7 @@ impl People {
     /// Guests don't decide how large the owner's windows are. The desktop makes sure of it.
     pub fn can_resize(&self) -> bool {
         let has_owner = self.all.iter().any(|one| one.access == Access::Owner);
-        self.is_owner() || self.can_control() && !has_owner
+        !self.size_stays && (self.is_owner() || self.can_control() && !has_owner)
     }
 
     pub fn name_of(&self, number: u64) -> Option<&str> {

@@ -2,6 +2,7 @@
 //! and angle. X11 makes a mouse out of them for programs that don't know them.
 
 use super::compositor::Compositor;
+use super::input::Touch;
 use fae_protocol::Stylus;
 use smithay::backend::input::{
     ButtonState, TabletToolCapabilities, TabletToolDescriptor, TabletToolType, TouchSlot,
@@ -22,15 +23,6 @@ const NOTICE: Duration = Duration::from_millis(150);
 /// The buttons on a pen, as Linux numbers them. Programs open a menu with the first, like with
 /// the right mouse button, and the second is like the middle one.
 const BUTTONS: [u32; 2] = [0x14c, 0x14b];
-
-/// A finger, or a pen.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Touch {
-    /// Where it is, or none if it doesn't touch any more. In 256ths of a pixel.
-    Finger(u32, Option<(i32, i32)>),
-    /// None if it is away.
-    Stylus(Option<Stylus>),
-}
 
 /// What touches the desktop now.
 pub struct Touching {

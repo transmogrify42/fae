@@ -19,17 +19,18 @@ use super::client::Client;
 use super::keys::Grant;
 use super::policies::Policies;
 use super::rate::Rate;
+use super::system::Wake;
 use super::timing::Timing;
 use agents::Agent;
-use calloop::ping::Ping;
 use chat::Written;
 use connecting::Devices;
 pub use connecting::{Connected, Kind, News, PortNews};
 use copying::Copied;
 use fae_protocol::link::Secret;
-use fae_protocol::{Fit, Limit, Look, Picture, Quality, ToClient};
+use fae_protocol::{App, Fit, Limit, Look, Monitor, Picture, Quality, ToClient};
 use filming::Camera;
 pub use filming::Shot;
+pub use fitting::Room;
 use fitting::Window;
 use identifying::Cards;
 pub use identifying::{Answer, Reader};
@@ -68,7 +69,7 @@ pub struct Viewers {
     list: Arc<Mutex<List>>,
     policies: Arc<Policies>,
     audit: Arc<Audit>,
-    wake: Ping,
+    wake: Wake,
     /// Someone shows the others something new.
     shows: Arc<Notify>,
 }
@@ -110,10 +111,18 @@ struct List {
     devices: Devices,
     copied: Copied,
     printed: VecDeque<Printed>,
+    /// Someone sits at the desktop, and it is as large as their monitor.
+    keeps_size: bool,
     /// How large the desktop may be, once the owner wants it to suit everyone.
     most: Option<Window>,
+    /// Who it follows with its size now.
+    follows: u64,
     /// Of the owner. Empty if there is none.
     portrait: Vec<u8>,
+    /// Where the desktop's monitors are, if there are several.
+    monitors: Vec<Monitor>,
+    /// If it shows only one.
+    app: Option<App<'static>>,
 }
 
 /// Someone gets a whole picture at most this often because they ask. Whole ones are large, and the
@@ -144,8 +153,8 @@ struct Viewer {
     limit: u32,
     /// How the others see their pointer.
     look: Look,
-    /// How large theirs is, for a desktop.
-    window: Option<Window>,
+    /// How large a desktop they can see.
+    room: Option<Room>,
     /// What this owner was told last.
     knows_fit: Fit,
 }
@@ -258,7 +267,7 @@ impl Drop for Joined {
 
 impl Viewers {
     /// `wake` is used when someone may be able to take a picture again.
-    pub fn new(size: Size, wake: Ping, policies: Policies, audit: Audit) -> Self {
+    pub fn new(size: Size, wake: Wake, policies: Policies, audit: Audit) -> Self {
         let list = Arc::new(Mutex::new(List {
             agents: Vec::new(),
             removed_agents: Vec::new(),
@@ -281,8 +290,12 @@ impl Viewers {
             devices: Devices::default(),
             copied: Copied::default(),
             printed: VecDeque::new(),
+            keeps_size: false,
             most: None,
+            follows: 0,
             portrait: Vec::new(),
+            monitors: Vec::new(),
+            app: None,
         }));
         Self {
             list,
@@ -297,8 +310,76 @@ impl Viewers {
         self.list().size
     }
 
+    /// Whether nobody connected can change the size.
+    pub fn keeps_size(&self) -> bool {
+        self.list().keeps_size
+    }
+
+    /// Someone sits at the desktop, and it is as large as their monitor.
+    pub fn never_resize(&self) {
+        self.list().keeps_size = true;
+    }
+
     pub fn set_size(&self, size: Size) {
         self.list().size = size;
+    }
+
+    /// Without several of them, there is nothing to say.
+    pub fn set_monitors(&self, mut monitors: Vec<Monitor>) {
+        // Everyone puts them in the same order. Two can show the same.
+        monitors.sort_unstable();
+        monitors.dedup();
+        if monitors.len() < 2 {
+            monitors.clear();
+        }
+        let mut list = self.list();
+        if list.monitors != monitors {
+            let message = ToClient::Monitors(monitors.clone());
+            list.viewers
+                .iter_mut()
+                .for_each(|viewer| viewer.tell(&message));
+            list.monitors = monitors;
+        }
+    }
+
+    /// The desktop shows only this app.
+    pub fn set_app(&self, title: &str, icon: &[u8], is_full_screen: bool) {
+        let mut list = self.list();
+        let old = list.app.get_or_insert_default();
+        let app = App {
+            title: title.to_owned().into(),
+            icon: icon.to_owned().into(),
+            is_full_screen,
+            wants: None,
+        };
+        if *old == app {
+            return;
+        }
+        // Titles change more often than icons.
+        let is_same = old.icon == app.icon;
+        *old = app.clone();
+        let icon = if is_same { Vec::new() } else { icon.to_owned() };
+        let message = ToClient::App(App {
+            icon: icon.into(),
+            ..app
+        });
+        for viewer in &mut list.viewers {
+            viewer.tell(&message);
+        }
+    }
+
+    /// Tells people that the app would like another size. Returns whether anybody is there.
+    pub fn want_size(&self, size: Size) -> bool {
+        let list = self.list();
+        let message = ToClient::App(App {
+            icon: Vec::new().into(),
+            wants: Some((size.width, size.height)),
+            ..list.app.clone().unwrap_or_default()
+        });
+        for viewer in &list.viewers {
+            viewer.tell(&message);
+        }
+        !list.viewers.is_empty()
     }
 
     pub fn wake(&self) {
@@ -328,6 +409,13 @@ impl Viewers {
         if let Some(cursor) = &list.cursor {
             let _ = messages.try_send(Arc::clone(cursor));
         }
+        if !list.monitors.is_empty() {
+            let monitors = ToClient::Monitors(list.monitors.clone());
+            let _ = messages.try_send(monitors.to_bytes().into());
+        }
+        if let Some(app) = &list.app {
+            let _ = messages.try_send(ToClient::App(app.clone()).to_bytes().into());
+        }
         self.has_joined(&member);
         list.viewers.push(Viewer {
             id,
@@ -345,7 +433,7 @@ impl Viewers {
             wants_less_next: false,
             limit: 0,
             look: Look::default(),
-            window: None,
+            room: None,
             knows_fit: Fit::default(),
         });
         if let (Some(shown), Some(viewer)) = (list.shown(), list.find(id)) {
@@ -596,9 +684,7 @@ pub(super) mod tests {
     /// Without what everyone gets first: what they may do, the whiteboard and the list of people.
     pub fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
-        for _ in 0..11 {
-            messages.try_recv().unwrap();
-        }
+        while messages.try_recv().is_ok() {}
         (joined, messages)
     }
 
@@ -635,8 +721,9 @@ pub(super) mod tests {
 
     pub(in crate::desktop) fn nobody_with(policies: Policies) -> Viewers {
         let size = "640x480".parse().unwrap();
-        let wake = calloop::ping::make_ping().unwrap().0;
-        let audit = Audit::in_file("/dev/null".into(), None, "jdf");
+        let wake = crate::desktop::system::events().unwrap().0;
+        let nowhere = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        let audit = Audit::in_file(nowhere.into(), None, "jdf");
         Viewers::new(size, wake, policies, audit)
     }
 
@@ -795,6 +882,7 @@ pub(super) mod tests {
         assert_eq!(viewers.whole_needed(Group::Main), None);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn only_the_owner_speaks_and_only_while_an_app_records() {
         let viewers = nobody();

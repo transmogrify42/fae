@@ -1,7 +1,8 @@
 //! The settings, drawn over the desktop.
 
+use crate::another_device::AnotherDevice;
 use crate::connecting::Connecting;
-use crate::ui::{Colors, Icon, bold, card, cross, ring, row, toggle};
+use crate::ui::{Colors, Icon, bold, button, card, cross, ring, row, toggle};
 use egui::{
     Align, Align2, Color32, ComboBox, CornerRadius, FontId, Frame, Id, Layout, Margin, Modal, Rect,
     RichText, Role, ScrollArea, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
@@ -38,7 +39,7 @@ const FULL_SCREEN_KEYS: &str = if cfg!(target_os = "macos") {
 const SIDE: f32 = 184.0;
 const CONTENT: f32 = 384.0;
 /// The same for every page, so that nothing jumps.
-const HEIGHT: f32 = 340.0;
+const HEIGHT: f32 = 364.0;
 /// The space inside, and around the window.
 const INSIDE: f32 = 24.0;
 const AROUND: f32 = 16.0;
@@ -55,6 +56,8 @@ pub struct Choices {
     /// Doesn't want to hear the desktop.
     pub is_muted: bool,
     pub full_screen: bool,
+    /// On all of this computer's monitors.
+    pub all_monitors: bool,
     pub place: Place,
     /// How far the panel is from the middle, from -1 at the left to 1 at the right.
     pub side: f32,
@@ -88,6 +91,18 @@ enum Page {
     General,
     Connection,
     Devices,
+    /// It opens from the general one.
+    AnotherDevice,
+}
+
+/// What the pages show and change.
+pub struct Parts<'a> {
+    pub choices: &'a mut Choices,
+    /// Not everyone may change the desktop's size.
+    pub can_resize: bool,
+    pub is_owner: bool,
+    pub connecting: &'a mut Connecting,
+    pub another_device: &'a mut AnotherDevice,
 }
 
 impl Page {
@@ -96,12 +111,13 @@ impl Page {
             Self::General => "General",
             Self::Connection => "Connection",
             Self::Devices => "Devices",
+            Self::AnotherDevice => "Another device",
         }
     }
 
     fn icon(self) -> Icon {
         match self {
-            Self::General => Icon::Gear,
+            Self::General | Self::AnotherDevice => Icon::Gear,
             Self::Connection => Icon::Connection,
             Self::Devices => Icon::Plug,
         }
@@ -113,6 +129,8 @@ pub struct Settings {
     page: Page,
     pub full_color: bool,
     pub may_listen: bool,
+    /// Whether this computer has several monitors.
+    pub has_several: bool,
     less_data: bool,
     asked: Option<Instant>,
     count: Count,
@@ -125,6 +143,9 @@ impl Settings {
     pub fn open(&mut self) {
         self.asked = None;
         self.count = Count::default();
+        if self.page == Page::AnotherDevice {
+            self.page = Page::General;
+        }
     }
 
     /// Whether to ask the desktop for that now.
@@ -174,20 +195,15 @@ impl Settings {
     }
 
     /// Returns whether it stays open.
-    pub fn draw(
-        &mut self,
-        context: &egui::Context,
-        choices: &mut Choices,
-        can_resize: bool,
-        connecting: &mut Connecting,
-    ) -> bool {
+    pub fn draw(&mut self, context: &egui::Context, mut parts: Parts) -> bool {
         let colors = Colors::of(context);
-        self.less_data = choices.less_data;
-        if self.page == Page::Devices && !connecting.may_connect() {
+        self.less_data = parts.choices.less_data;
+        let may_connect = parts.connecting.may_connect();
+        if self.page == Page::Devices && !may_connect {
             self.page = Page::General;
         }
         let pages = [Page::General, Page::Connection, Page::Devices];
-        let pages = &pages[..if connecting.may_connect() { 3 } else { 2 }];
+        let pages = &pages[..if may_connect { 3 } else { 2 }];
         let room = context.content_rect().size() - Vec2::splat(2.0 * AROUND);
         let is_wide = room.x >= SIDE + CONTENT + 2.0 * INSIDE;
         let shown = Modal::new(Id::unique("settings"))
@@ -211,7 +227,7 @@ impl Settings {
                                         ui.set_min_size(size);
                                         let closes = heading(ui, self.page.name());
                                         ui.add_space(16.0);
-                                        self.page(ui, choices, can_resize, connecting);
+                                        self.page(ui, &mut parts);
                                         closes
                                     },
                                 )
@@ -236,7 +252,7 @@ impl Settings {
                                 }
                             });
                             ui.add_space(12.0);
-                            self.page(ui, choices, can_resize, connecting);
+                            self.page(ui, &mut parts);
                             closes
                         })
                         .inner
@@ -276,7 +292,8 @@ impl Settings {
         if response.clicked() {
             self.page = page;
         }
-        let is_chosen = self.page == page;
+        let is_chosen =
+            self.page == page || (self.page, page) == (Page::AnotherDevice, Page::General);
         response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_chosen, page.name()));
         let painter = ui.painter();
         if is_chosen {
@@ -299,27 +316,24 @@ impl Settings {
     }
 
     /// What is on the page that this person has chosen.
-    fn page(
-        &self,
-        ui: &mut Ui,
-        choices: &mut Choices,
-        can_resize: bool,
-        connecting: &mut Connecting,
-    ) {
+    fn page(&mut self, ui: &mut Ui, parts: &mut Parts) {
+        let page = self.page;
         let content = |ui: &mut Ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
-            match self.page {
-                Page::General => self.general(ui, choices, can_resize),
-                Page::Connection => self.connection(ui, choices),
-                Page::Devices => devices(ui, connecting),
+            match page {
+                Page::General => self.general(ui, parts),
+                Page::Connection => self.connection(ui, parts.choices),
+                Page::Devices => devices(ui, parts.connecting),
+                Page::AnotherDevice => parts.another_device.draw(ui),
             }
         };
         // Only in small windows, or with many devices.
-        ScrollArea::vertical().id_salt(self.page).show(ui, content);
+        ScrollArea::vertical().id_salt(page).show(ui, content);
     }
 
-    fn general(&self, ui: &mut Ui, choices: &mut Choices, can_resize: bool) {
-        if can_resize {
+    fn general(&mut self, ui: &mut Ui, parts: &mut Parts) {
+        let choices = &mut *parts.choices;
+        if parts.can_resize {
             let name = |size: Option<(u16, u16)>| match size {
                 None => "Automatic".to_owned(),
                 Some((width, height)) => format!("{width} × {height}"),
@@ -329,11 +343,25 @@ impl Settings {
         }
         let full = &mut choices.full_screen;
         switch(ui, "Full screen", FULL_SCREEN_KEYS, full);
+        if self.has_several {
+            let all = &mut choices.all_monitors;
+            switch(ui, "Use all monitors", "In full screen", all);
+        }
         if self.may_listen {
             let mut plays = !choices.is_muted;
             let about = "Hear what the desktop plays";
             switch(ui, "Sound", about, &mut plays);
             choices.is_muted = !plays;
+        }
+        if parts.is_owner {
+            let about = "Continue on your phone or elsewhere";
+            let shows = setting(ui, "Another device", about, |ui| {
+                button(ui, "Show code", false, vec2(0.0, 32.0)).clicked()
+            });
+            if shows {
+                parts.another_device.ask();
+                self.page = Page::AnotherDevice;
+            }
         }
     }
 
@@ -452,6 +480,11 @@ fn choice<T: Copy + PartialEq>(
 }
 
 fn switch(ui: &mut Ui, label: &str, about: &str, is_on: &mut bool) {
+    setting(ui, label, about, |ui| toggle(ui, label, is_on));
+}
+
+/// What this is about, and what changes it on the right.
+fn setting<T>(ui: &mut Ui, label: &str, about: &str, what: impl FnOnce(&mut Ui) -> T) -> T {
     let colors = Colors::of(ui.ctx());
     row(ui, 48.0, |ui| {
         ui.vertical(|ui| {
@@ -460,10 +493,9 @@ fn switch(ui: &mut Ui, label: &str, about: &str, is_on: &mut bool) {
             ui.label(label);
             ui.label(RichText::new(about).size(13.0).color(colors.dim));
         });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            toggle(ui, label, is_on);
-        });
-    });
+        ui.with_layout(Layout::right_to_left(Align::Center), what)
+            .inner
+    })
 }
 
 #[cfg(test)]

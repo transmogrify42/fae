@@ -37,9 +37,20 @@ struct Better {
 
 impl Ssh {
     pub fn new(computer: &str, desktop: Option<&Which>, questions: Option<Questions>) -> Self {
+        Self::with(computer, relay(computer, desktop), questions)
+    }
+
+    /// Starts an app there, and leads to that.
+    pub fn run(computer: &str, app: &[String]) -> Self {
+        let mut command = relay(computer, None);
+        command.arg("--").args(app.iter().map(|part| quote(part)));
+        Self::with(computer, command, None)
+    }
+
+    fn with(computer: &str, command: Command, questions: Option<Questions>) -> Self {
         Self {
             computer: computer.into(),
-            command: relay(computer, desktop),
+            command,
             questions,
             trying: None,
             direct: None,
@@ -58,6 +69,11 @@ pub fn relay(computer: &str, desktop: Option<&Which>) -> Command {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
     command
+}
+
+/// A shell on the other computer reads what `ssh` runs. In quotes it changes nothing.
+fn quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 /// `ssh` ends by itself when its input is closed.
@@ -84,6 +100,10 @@ impl Route for Ssh {
         let from = ssh.stdout.take().expect("the output is piped");
         let to = ssh.stdin.take().expect("the input is piped");
         Ok((Box::new(from), Box::new(to)))
+    }
+
+    fn computer(&self) -> Option<&str> {
+        Some(&self.computer)
     }
 
     fn proofs(&self) -> Vec<Proof> {
@@ -154,4 +174,20 @@ async fn real_name(computer: &str) -> Option<String> {
         .lines()
         .find_map(|line| line.strip_prefix("hostname "));
     name.map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quote;
+
+    #[test]
+    fn a_shell_reads_the_same_text() {
+        for text in ["plain", "two words", "it's $HOME; `ls` \"x\" \\", ""] {
+            let shell = std::process::Command::new("sh")
+                .args(["-c", &format!("printf %s {}", quote(text))])
+                .output();
+            let Ok(shell) = shell else { return };
+            assert_eq!(String::from_utf8_lossy(&shell.stdout), text);
+        }
+    }
 }

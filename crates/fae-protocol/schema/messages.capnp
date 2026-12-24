@@ -108,6 +108,14 @@ struct ToServer {
     usb @61 :Usb;
     mouse3d @62 :Mouse3d;
     # This comes again several times a second too, while it isn't in its middle or a button is down.
+    arrange @63 :List(Monitor);
+    # Instead of `resize`, from someone who wants the desktop on several monitors: where each is in
+    # the picture.
+    closeApp @64 :Void;
+    # Someone has closed the window where they see an app. The app may ask something before it ends.
+    makeCode @65 :Text;
+    # The owner wants to go on with another device. This is where this one has reached the desktop,
+    # such as `fae://server:8032`, or empty if that was in another way than over the network.
   }
 }
 
@@ -162,7 +170,36 @@ struct ToClient {
     mayConnect @37 :Bool;      # Whether this person may connect devices to the desktop.
     serial @38 :Serial;
     usb @39 :Usb;
+    monitors @40 :List(Monitor);
+    # Where the desktop's monitors are in its picture, whenever that changes, and at the start if
+    # there are several.
+    app @41 :App;
+    # Only from a desktop that shows one app and nothing else, at the start and whenever this changes.
+    code @42 :Code;            # The answer to `makeCode`.
   }
+}
+
+struct Code {
+  link @0 :Text;               # For a browser. Empty if the network can't reach the desktop.
+  squares @1 :Data;
+  # The same link as a QR code, row by row from the top left, with one byte for each square. Zero is
+  # light. It is as wide as it is high, and has no margin.
+}
+
+struct App {
+  title @0 :Text;              # Of its main window. Empty while it has none.
+  icon @1 :Data;               # A PNG file. Empty if it has none, or if it is still the same.
+  isFullScreen @2 :Bool;       # Whether the app wants to fill the screen.
+  width @3 :UInt16;
+  height @4 :UInt16;
+  # How large the app would like the desktop to be. Zero if it doesn't ask for anything now.
+}
+
+struct Monitor {
+  x @0 :UInt16;
+  y @1 :UInt16;
+  width @2 :UInt16;
+  height @3 :UInt16;
 }
 
 struct Hello {
@@ -185,6 +222,10 @@ struct Welcome {
   token @4 :Data;              # The secret for coming back, if the client needs one.
   port @5 :UInt16;             # Where to come back, if the client asked. Zero for nowhere.
   certificate @6 :Data;        # The SHA-256 hash of the certificate there.
+  sizeStays @7 :Bool;          # Nobody connected can change how large the desktop is.
+  cards @8 :Data;
+  # The addresses of the computer's network cards with six bytes each, for waking it up later. Only
+  # for the owner.
 }
 
 struct SignIn {

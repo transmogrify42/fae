@@ -1,5 +1,6 @@
 //! Desktop client for the Fae virtual desktop system.
 
+mod another_device;
 mod browser;
 mod camera;
 mod capture;
@@ -20,11 +21,12 @@ mod kept;
 mod keychain;
 mod keys;
 mod layout;
-#[cfg(unix)]
 pub mod local;
 mod markdown;
+mod monitors;
 mod mouse3d;
 pub mod network;
+mod one_app;
 mod overlay;
 mod panel;
 mod pcsc;
@@ -45,6 +47,7 @@ mod start;
 pub mod tunnel;
 mod ui;
 mod usb;
+mod wake;
 mod window;
 
 use fae_protocol::link::{Link, Place};
@@ -94,6 +97,11 @@ pub fn show_over_ssh(
     options: Options,
 ) -> Result<(), String> {
     show_route(ssh::Ssh::new(computer, desktop, None), options)
+}
+
+/// Starts an app on another computer and shows only that, in the same way.
+pub fn run_over_ssh(computer: &str, app: &[String], options: Options) -> Result<(), String> {
+    show_route(ssh::Ssh::run(computer, app), options)
 }
 
 /// Shows the desktop that a link leads to. On the computer that used it first, the same link

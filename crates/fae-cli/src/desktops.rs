@@ -12,7 +12,6 @@ use std::io::{self, Read};
 use std::net::IpAddr;
 use std::net::Shutdown;
 use std::num::NonZeroU16;
-use std::os::fd::AsFd;
 use std::path::PathBuf;
 
 /// The hidden command that runs a desktop in the background.
@@ -20,22 +19,26 @@ pub const SERVE: &str = "serve-desktop";
 /// Passes a connection to a desktop on.
 pub const RELAY: &str = "relay";
 
+/// These systems have no desktops beside the open one, so nobody needs the options for them.
+const ONLY_SHARES: bool = cfg!(any(target_os = "macos", windows));
+
 #[derive(Subcommand)]
 pub enum Command {
-    /// Start a virtual desktop. It keeps running until you stop it or log out of it
+    /// Start a virtual desktop. It keeps running until you stop it or log out of it. If the display
+    /// is open already, such as :0 on the computer's own monitor, share that desktop
     Start {
         /// The display number, such as 32 or :32 [default: the next free one]
-        #[arg(value_parser = display)]
+        #[arg(value_parser = display, hide = ONLY_SHARES)]
         display: Option<u32>,
         /// What to call it, such as work
         #[arg(long)]
         name: Option<Name>,
         /// Width and height in pixels
-        #[arg(long, default_value = "1920x1080")]
+        #[arg(long, default_value = "1920x1080", hide = ONLY_SHARES)]
         size: Size,
         /// The GPU to draw on, such as /dev/dri/renderD128 [default: the first one, or
         /// the CPU if there is none]
-        #[arg(long, value_name = "DEVICE")]
+        #[arg(long, value_name = "DEVICE", hide = ONLY_SHARES)]
         gpu: Option<PathBuf>,
         /// The port for connections with a link, for UDP and TCP [default: 8000 plus the display number]
         #[arg(long, conflicts_with = "local")]
@@ -50,11 +53,20 @@ pub enum Command {
         /// Open no port. Then only this computer and SSH can reach it
         #[arg(long)]
         local: bool,
+        /// Leave the computer's own monitor, keyboard and mouse on while you use an open desktop from
+        /// elsewhere. Otherwise the monitor is dark, and the screen is locked when you leave. With
+        /// Wayland it always stays on
+        #[arg(long, hide = ONLY_SHARES)]
+        keep_monitor: bool,
         /// Save a picture of the desktop when it ends
         #[arg(long, value_name = "FILE", hide = true)]
         screenshot: Option<PathBuf>,
+        /// The command is one app, which fills the window without a desktop around it. This ends when
+        /// the app does
+        #[arg(long, requires = "command", hide = ONLY_SHARES)]
+        app: bool,
         /// What to run [default: a desktop that is installed here]
-        #[arg(last = true)]
+        #[arg(last = true, hide = ONLY_SHARES)]
         command: Vec<OsString>,
     },
     /// Let someone else into a desktop. Prints a link for them, which works once, within a day
@@ -107,7 +119,8 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// End one of your desktops, and the apps in it
+    /// End one of your desktops, and the apps in it. One that was open already is only not
+    /// shared any more
     Stop {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
         desktop: Option<Which>,
@@ -123,10 +136,17 @@ pub enum Command {
         /// The computer there is managed
         #[arg(long, requires = "from")]
         managed: bool,
+        /// Start this app first, for `fae run`
+        #[arg(last = true, conflicts_with_all = ["desktop", "from"])]
+        app: Vec<OsString>,
     },
     #[command(name = SERVE, hide = true)]
     Serve,
+    #[cfg(target_os = "linux")]
+    #[command(name = desktop::GUARD, hide = true)]
+    GuardMonitor { display: u32 },
     /// Fails if windows can be see-through. Fae's scripts for browsers ask this
+    #[cfg(target_os = "linux")]
     #[command(name = desktop::CHECK, hide = true)]
     CheckWindows,
 }
@@ -172,13 +192,11 @@ impl Command {
                 certificate,
                 key,
                 local,
+                keep_monitor,
                 screenshot,
+                app,
                 command,
             } => {
-                let fae = std::env::current_exe()
-                    .map_err(|reason| format!("Can't find the fae command: {reason}"))?;
-                let mut fae = std::process::Command::new(fae);
-                fae.arg(SERVE);
                 let screenshot = screenshot
                     .map(std::path::absolute)
                     .transpose()
@@ -200,11 +218,13 @@ impl Command {
                     gpu,
                     port: (!local).then_some(port.map_or(0, NonZeroU16::get)),
                     command,
+                    is_app: app,
+                    keeps_monitor: keep_monitor,
                     screenshot,
                     is_managed: false,
                     owner: None,
                 };
-                desktop::start(&options, fae).and_then(|desktop| started(&desktop))
+                start(&options).and_then(|desktop| started(&desktop))
             }
             Self::Share {
                 person,
@@ -231,20 +251,67 @@ impl Command {
                     Ok(table(&desktops))
                 }
             }
-            Self::Stop { desktop } => desktop::stop(desktop.as_ref())
-                .map(|desktop| format!("Stopped desktop {}\n", desktop.title())),
+            Self::Stop { desktop } => desktop::stop(desktop.as_ref()).map(|desktop| {
+                let title = desktop.title();
+                if desktop.is_open {
+                    format!("Stopped sharing desktop {title}. It stays open\n")
+                } else {
+                    format!("Stopped desktop {title}\n")
+                }
+            }),
             Self::Relay {
                 desktop,
                 from,
                 managed,
-            } => relay(desktop.as_ref(), from, managed).map(|()| String::new()),
+                app,
+            } => {
+                let started = (!app.is_empty()).then(|| run(app)).transpose()?;
+                let desktop = started.or(desktop);
+                relay(desktop.as_ref(), from.or_else(ssh_comes_from), managed)
+                    .map(|()| String::new())
+            }
             Self::Serve => {
                 desktop::serve();
                 Ok(String::new())
             }
+            #[cfg(target_os = "linux")]
+            Self::GuardMonitor { display } => desktop::guard(display).map(|()| String::new()),
+            #[cfg(target_os = "linux")]
             Self::CheckWindows => desktop::check_windows().map(|()| String::new()),
         }
     }
+}
+
+/// Starts a desktop that a copy of this program runs.
+fn start(options: &Options) -> Result<Desktop, String> {
+    let fae = std::env::current_exe()
+        .map_err(|reason| format!("Can't find the fae command: {reason}"))?;
+    let mut fae = std::process::Command::new(fae);
+    fae.arg(SERVE);
+    desktop::start(options, fae)
+}
+
+/// Starts an app without a desktop around it. Returns where it is.
+fn run(app: Vec<OsString>) -> Result<Which, String> {
+    let desktop = start(&Options {
+        display: None,
+        name: None,
+        // It gets the size that the app wants.
+        size: Size {
+            width: 1280,
+            height: 800,
+        },
+        gpu: None,
+        port: Some(0),
+        certificate: None,
+        command: app,
+        is_app: true,
+        keeps_monitor: false,
+        screenshot: None,
+        is_managed: false,
+        owner: None,
+    })?;
+    Ok(Which::Display(desktop.display))
 }
 
 const OLD_LINKS: &str = "Links from before no longer work. `fae url` and `fae share` make new ones";
@@ -363,12 +430,7 @@ fn relay(desktop: Option<&Which>, from: Option<IpAddr>, is_managed: bool) -> Res
         desktop::introduce(&mut from_desktop, from, is_managed).map_err(failed)?;
     }
     let mut to_desktop = from_desktop.try_clone().map_err(failed)?;
-    // As files, because Rust's own standard output waits for the end of a line.
-    let [mut input, mut output] = [
-        io::stdin().as_fd().try_clone_to_owned(),
-        io::stdout().as_fd().try_clone_to_owned(),
-    ]
-    .map(|file| file.map(File::from));
+    let [mut input, mut output] = pipes();
     std::thread::spawn(move || {
         if let Ok(input) = &mut input {
             let _ = pass_on(input, &mut to_desktop);
@@ -382,6 +444,36 @@ fn relay(desktop: Option<&Which>, from: Option<IpAddr>, is_managed: bool) -> Res
     // An error here means that the client has gone.
     let _ = pass_on(&mut from_desktop, output);
     Ok(())
+}
+
+/// What this gets and what it says, as files, because Rust's own standard output waits for the end
+/// of a line.
+fn pipes() -> [io::Result<File>; 2] {
+    #[cfg(unix)]
+    let pipes = {
+        use std::os::fd::AsFd;
+        [
+            io::stdin().as_fd().try_clone_to_owned(),
+            io::stdout().as_fd().try_clone_to_owned(),
+        ]
+    };
+    #[cfg(windows)]
+    let pipes = {
+        use std::os::windows::io::AsHandle;
+        [
+            io::stdin().as_handle().try_clone_to_owned(),
+            io::stdout().as_handle().try_clone_to_owned(),
+        ]
+    };
+    pipes.map(|pipe| pipe.map(File::from))
+}
+
+/// Where the person is, if this runs over SSH.
+fn ssh_comes_from() -> Option<IpAddr> {
+    let connection = std::env::var("SSH_CONNECTION").ok()?;
+    let address = connection.split(' ').next()?;
+    // Some name the network card after it.
+    address.split('%').next()?.parse().ok()
 }
 
 /// Copies until the end. `io::copy` would let the kernel move the data, but that locks a
@@ -427,6 +519,17 @@ fn started(desktop: &Desktop) -> Result<String, String> {
         ),
     };
     let encoding = encoding(desktop).map_or(String::new(), |text| text + "\n");
+    if desktop.is_open {
+        let monitor = if !desktop.hides_monitor {
+            ""
+        } else {
+            "While you use it from another computer, its own monitor is dark\n"
+        };
+        return Ok(format!(
+            "Sharing desktop {title}, which is open already\n{monitor}{encoding}\
+             See it with `fae connect {stop}`. Stop sharing it with `fae stop {stop}`\n{link}"
+        ));
+    }
     Ok(format!(
         "Started desktop {title}, running {program}\n{drawing}\n{encoding}\
          See it with `fae connect {stop}`. End it with `fae stop {stop}`\n{link}"
@@ -455,7 +558,9 @@ fn table(desktops: &[Desktop]) -> String {
         let Size { width, height } = desktop.size;
         let display = format!(":{}", desktop.display);
         let size = format!("{width}x{height}");
-        let drawing = if desktop.drawing == Drawing::OnGpu {
+        let drawing = if desktop.is_open {
+            "open"
+        } else if desktop.drawing == Drawing::OnGpu {
             "GPU"
         } else {
             "CPU"

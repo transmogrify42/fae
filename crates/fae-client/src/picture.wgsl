@@ -6,6 +6,8 @@
 @group(0) @binding(3) var red: texture_2d<f32>;
 // The original pixels, or 0 where there are none.
 @group(0) @binding(4) var exact: texture_2d<f32>;
+// Which part of the picture shows: its left upper corner and its size, all from 0 to 1.
+@group(0) @binding(5) var<uniform> part: vec4f;
 
 struct Corner {
     @builtin(position) position: vec4f,
@@ -16,7 +18,8 @@ struct Corner {
 @vertex
 fn corner(@builtin(vertex_index) index: u32) -> Corner {
     let place = vec2f(f32((index << 1u) & 2u), f32(index & 2u));
-    return Corner(vec4f(place.x * 2.0 - 1.0, 1.0 - place.y * 2.0, 0.0, 1.0), place);
+    let there = part.xy + place * part.zw;
+    return Corner(vec4f(place.x * 2.0 - 1.0, 1.0 - place.y * 2.0, 0.0, 1.0), there);
 }
 
 // From BT.709 with limited range to red, green and blue.

@@ -1,15 +1,14 @@
 //! The `fae` command.
 
-#[cfg(target_os = "linux")]
 mod agent;
-#[cfg(target_os = "linux")]
 mod desktops;
-#[cfg(target_os = "linux")]
 mod policy;
 #[cfg(target_os = "linux")]
 mod service;
 
 use clap::{CommandFactory, Parser, Subcommand};
+#[cfg(any(target_os = "macos", windows))]
+use fae_client::identity::Whose;
 use fae_client::identity::{Identity, Proof};
 use fae_client::{Local, Options};
 use fae_protocol::names::{Address, Which};
@@ -60,6 +59,15 @@ enum Command {
         #[command(flatten)]
         instead: Instead,
     },
+    /// Run one app on another computer, and show it in a window here, without a desktop around it.
+    /// Closing the window closes the app
+    Run {
+        /// What you would give to ssh, such as server or me@server
+        computer: String,
+        /// The app, and what to tell it, such as gimp picture.png
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        app: Vec<String>,
+    },
     /// Show a desktop on another computer in your browser, through SSH
     Tunnel {
         /// What you would give to ssh, and then the desktop's name or number, such as
@@ -67,18 +75,15 @@ enum Command {
         desktop: Address,
     },
     /// Check and test the policies that say who may do what
-    #[cfg(target_os = "linux")]
     #[command(subcommand)]
     Policy(policy::Command),
     /// Set up AI agents that people can talk to in the chat of your desktops
-    #[cfg(target_os = "linux")]
     #[command(subcommand)]
     Agent(agent::Command),
     /// Give many people desktops on this computer, for administrators
     #[cfg(target_os = "linux")]
     #[command(subcommand)]
     Service(service::Command),
-    #[cfg(target_os = "linux")]
     #[command(flatten)]
     Desktops(desktops::Command),
 }
@@ -117,14 +122,15 @@ fn main() -> ExitCode {
             );
             finish(shown.map(|()| String::new()))
         }
+        Command::Run { computer, app } => {
+            let shown = fae_client::run_over_ssh(&computer, &app, Options::default());
+            finish(shown.map(|()| String::new()))
+        }
         Command::Tunnel { desktop } => finish(tunnel(&desktop).map(|()| String::new())),
-        #[cfg(target_os = "linux")]
         Command::Policy(command) => finish(command.run()),
-        #[cfg(target_os = "linux")]
         Command::Agent(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
         Command::Service(command) => finish(command.run()),
-        #[cfg(target_os = "linux")]
         Command::Desktops(command) => finish(command.run()),
     }
 }
@@ -141,14 +147,8 @@ fn start() -> ExitCode {
 }
 
 /// Finds a desktop on this computer.
-#[cfg(target_os = "linux")]
 fn find_local(desktop: Option<&Which>) -> Result<Local, String> {
     fae_server::desktop::connect(desktop)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn find_local(_: Option<&Which>) -> Result<Local, String> {
-    Err("Desktops run on Linux. Say on which computer, such as server:32".into())
 }
 
 /// Puts `connect` in front of an address that is given instead of a command. No command
@@ -192,17 +192,46 @@ struct Instead {
         conflicts_with_all = ["certificate", "smart_card"]
     )]
     device_certificate: Option<PathBuf>,
+    /// Sign in to the managed service with a certificate of yours that this computer keeps
+    #[cfg(any(target_os = "macos", windows))]
+    #[arg(long, conflicts_with_all = ["certificate", "smart_card", "kerberos", "device_certificate"])]
+    my_certificate: bool,
+    /// Show the managed service that this computer is managed, with the certificate that your
+    /// device manager has put on it
+    #[cfg(any(target_os = "macos", windows))]
+    #[arg(long, conflicts_with_all = ["certificate", "smart_card", "device_certificate", "my_certificate"])]
+    managed_computer: bool,
 }
 
 impl Instead {
     fn is_used(&self) -> bool {
+        #[cfg(any(target_os = "macos", windows))]
+        if self.my_certificate || self.managed_computer {
+            return true;
+        }
         self.certificate.is_some()
             || self.smart_card.is_some()
             || self.kerberos
             || self.device_certificate.is_some()
     }
 
+    /// What shows that the computer is managed.
+    fn device(&self) -> Result<Option<Identity>, String> {
+        #[cfg(any(target_os = "macos", windows))]
+        if self.managed_computer {
+            return Identity::from_system(Whose::Computer).map(Some);
+        }
+        let file = self.device_certificate.as_deref();
+        file.map(|file| Identity::from_files(file, None))
+            .transpose()
+    }
+
     fn proof(self) -> Result<Option<Proof>, String> {
+        #[cfg(any(target_os = "macos", windows))]
+        if self.my_certificate {
+            let identity = Identity::from_system(Whose::Person)?;
+            return Ok(Some(Proof::Certificate(Arc::new(identity))));
+        }
         let identity = if let Some(certificate) = self.certificate {
             Identity::from_files(&certificate, self.key.as_deref())?
         } else if let Some(library) = self.smart_card {
@@ -237,9 +266,7 @@ fn connect(address: Option<Address>, instead: Instead, options: Options) -> Resu
             desktop,
         } => {
             let desktop = desktop.as_ref();
-            let device = instead.device_certificate.as_deref();
-            let device = device.map(|file| Identity::from_files(file, None));
-            let device = device.transpose()?;
+            let device = instead.device()?;
             fae_client::show_from_service(
                 place,
                 account.as_deref(),

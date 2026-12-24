@@ -5,9 +5,9 @@
 //! bring along. What someone has copied at home stays there until something here pastes it.
 
 use super::viewers::Viewers;
+use super::x_display::XDisplay;
 use fae_protocol::{CopiedPart, Gathering, Kind};
 use std::error::Error;
-use std::os::unix::net::UnixStream;
 use std::time::Duration;
 use tokio::io::unix::AsyncFd;
 use tokio::sync::{mpsc, oneshot};
@@ -19,7 +19,7 @@ use x11rb::protocol::xproto::{
     Atom, AtomEnum, ConnectionExt, CreateWindowAux, EventMask, PropMode, Property,
     SELECTION_NOTIFY_EVENT, SelectionNotifyEvent, SelectionRequestEvent, Window, WindowClass,
 };
-use x11rb::rust_connection::{DefaultStream, RustConnection};
+use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME, NONE};
 
@@ -91,8 +91,7 @@ enum Change {
 pub struct Clipboard(mpsc::UnboundedSender<Change>);
 
 impl Clipboard {
-    /// `secret` is the display's own.
-    pub fn start(display: u32, secret: [u8; 16], viewers: Viewers) -> std::io::Result<Self> {
+    pub fn start(display: XDisplay, viewers: Viewers) -> std::io::Result<Self> {
         let (send, changes) = mpsc::unbounded_channel();
         std::thread::Builder::new()
             .name("clipboard".into())
@@ -101,9 +100,7 @@ impl Clipboard {
                     .enable_all()
                     .build();
                 let ran = runtime.map_err(Into::into).and_then(|runtime| {
-                    runtime.block_on(async {
-                        App::connect(display, secret, viewers)?.run(changes).await
-                    })
+                    runtime.block_on(async { App::connect(&display, viewers)?.run(changes).await })
                 });
                 // It usually ends like this, when the desktop does.
                 if let Err(reason) = ran {
@@ -173,12 +170,8 @@ struct App {
 }
 
 impl App {
-    fn connect(display: u32, secret: [u8; 16], viewers: Viewers) -> Result<Self> {
-        let socket = UnixStream::connect(format!("/tmp/.X11-unix/X{display}"))?;
-        let (stream, _) = DefaultStream::from_unix_stream(socket)?;
-        let kind = b"MIT-MAGIC-COOKIE-1".to_vec();
-        let connection =
-            RustConnection::connect_to_stream_with_auth_info(stream, 0, kind, secret.to_vec())?;
+    fn connect(display: &XDisplay, viewers: Viewers) -> Result<Self> {
+        let connection = display.connect()?;
         let atoms = Atoms::new(&connection)?.reply()?;
         let window = connection.generate_id()?;
         let root = connection.setup().roots[0].root;

@@ -2,9 +2,9 @@
 //! with LD_PRELOAD. When they open one of the devices, they talk to a socket of Fae's instead, and
 //! everything else works as before.
 
-#![cfg(target_os = "linux")]
-
 mod usb;
+#[cfg(target_os = "linux")]
+mod usb_files;
 
 pub use usb::{
     LARGEST_TRANSFER, USB_HELLO, USB_REQUEST, USB_RESULT, UsbAbout, UsbHello, UsbRequest,
@@ -15,6 +15,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 /// The library's contents.
+#[cfg(target_os = "linux")]
 pub const LIBRARY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/devices.so"));
 
 /// The variable with the number of the camera and its socket.
@@ -191,7 +192,7 @@ impl Event {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use std::ffi::{CStr, c_char, c_void};
