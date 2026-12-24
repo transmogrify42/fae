@@ -17,6 +17,7 @@ use egui::{
 };
 use egui_winit::accesskit_winit;
 use fae_protocol::{Fit, Person, Quality, Said, Shown};
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use winit::dpi::PhysicalPosition;
@@ -99,7 +100,7 @@ impl Panel {
     pub fn new(
         events: &ActiveEventLoop,
         display: &OwnedDisplayHandle,
-        window: &Window,
+        window: &Arc<Window>,
         proxy: EventLoopProxy<Happened>,
         remote: Remote,
         courier: Sender<courier::Wish>,
@@ -110,7 +111,7 @@ impl Panel {
             pen: Pen::new(remote.clone()),
             files: Files::new(remote.clone(), courier),
             remote,
-            loader: Loader::new(proxy),
+            loader: Loader::new(proxy, Arc::clone(window)),
             settings: Settings::default(),
             people: People::default(),
             chat: Chat::default(),
@@ -488,6 +489,7 @@ impl Panel {
                     Done::Nothing => {}
                     Done::Closed => next = None,
                     Done::Upload => self.loader.pick_uploads(),
+                    Done::Download { path, size } => self.loader.pick_place(path, size),
                 }
             }
             if self.open == Some(Open::Settings) {

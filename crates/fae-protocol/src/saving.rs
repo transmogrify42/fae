@@ -24,6 +24,12 @@ impl Unfinished {
         })
     }
 
+    /// Also if something with this name is there, because someone wants that.
+    pub fn replace(self, name: &OsStr) -> io::Result<()> {
+        self.file.sync_all()?;
+        fs::rename(&self.path, self.folder.join(name))
+    }
+
     /// Returns the name that it has now. Nothing that is there is ever replaced: a second one
     /// gets a number.
     pub fn keep(self, name: &str) -> io::Result<String> {

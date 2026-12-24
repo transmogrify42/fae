@@ -48,12 +48,17 @@ pub struct Files {
 }
 
 /// What someone has done in the window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Done {
     Nothing,
     Closed,
     /// They want to choose files to upload.
     Upload,
+    /// They want to choose where this file goes.
+    Download {
+        path: String,
+        size: u64,
+    },
 }
 
 impl Files {
@@ -150,9 +155,13 @@ impl Files {
         if self.may.send && !files.is_empty() {
             let folder = self.shown().map(|folder| folder.path.clone().into_owned());
             let folder = folder.unwrap_or_default();
-            // This only fails after the session has ended.
-            let _ = self.courier.send(Wish::Upload { files, folder });
+            self.wish(Wish::Upload { files, folder });
         }
+    }
+
+    pub fn wish(&self, wish: Wish) {
+        // This only fails after the session has ended.
+        let _ = self.courier.send(wish);
     }
 
     /// Whether there is something to see apart from the window.
@@ -256,7 +265,10 @@ impl Files {
                     } else {
                         0.0
                     };
-                    self.draw_folder(ui, (size.y - 96.0 - below).max(120.0));
+                    let wanted = self.draw_folder(ui, (size.y - 96.0 - below).max(120.0));
+                    if let Some((path, size)) = wanted {
+                        done = Done::Download { path, size };
+                    }
                 }
                 if !self.transfers.is_empty() {
                     ui.add_space(12.0);
@@ -322,7 +334,8 @@ impl Files {
         }
     }
 
-    fn draw_folder(&mut self, ui: &mut Ui, height: f32) {
+    /// Returns a file that someone wants to download, and its size.
+    fn draw_folder(&mut self, ui: &mut Ui, height: f32) -> Option<(String, u64)> {
         let colors = Colors::of(ui.ctx());
         let had = self.column;
         let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
@@ -357,7 +370,7 @@ impl Files {
         let height = height - 32.0;
         let Some(folder) = &self.folder else {
             ui.allocate_space(vec2(1.0, height));
-            return;
+            return None;
         };
         let note = match &*folder.problem {
             "" if folder.entries.is_empty() => "This folder is empty.",
@@ -372,7 +385,7 @@ impl Files {
                     ui.label(RichText::new(note).color(colors.dim));
                 });
             });
-            return;
+            return None;
         }
         let list = ScrollArea::vertical()
             // Another folder starts at its top.
@@ -389,13 +402,12 @@ impl Files {
                 }
             }
         });
-        match next {
-            Some((path, true, _)) => self.list(&path),
-            Some((path, false, size)) => {
-                let _ = self.courier.send(Wish::Download { path, size });
-            }
-            None => {}
+        let (path, is_folder, size) = next?;
+        if is_folder {
+            self.list(&path);
+            return None;
         }
+        Some((path, size))
     }
 
     fn draw_transfers(&mut self, ui: &mut Ui, most: f32) {
@@ -424,7 +436,7 @@ impl Files {
         });
         if let Some(key) = gone {
             self.transfers.retain(|(transfer, _)| transfer.key != key);
-            let _ = self.courier.send(Wish::Stop(key));
+            self.wish(Wish::Stop(key));
         }
     }
 

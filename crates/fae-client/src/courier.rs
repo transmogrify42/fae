@@ -2,14 +2,14 @@
 //! its own thread, so that a slow disk holds up nothing else.
 
 use crate::session::Remote;
-use fae_protocol::saving::{self, Unfinished};
+use fae_protocol::saving::Unfinished;
 use fae_protocol::{
     FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, MayUseFiles, PART, Pace,
     Received, ToClient, ToServer,
 };
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -26,10 +26,11 @@ pub enum Wish {
         files: Vec<PathBuf>,
         folder: String,
     },
-    /// From there to this person's own downloads.
+    /// From there to this place on this computer.
     Download {
         path: String,
         size: u64,
+        to: PathBuf,
     },
     Stop(u64),
     /// The desktop has forgotten what was on its way before this connection.
@@ -90,8 +91,8 @@ struct Courier {
 
 struct Job {
     about: Transfer,
-    /// Where it is on this computer. None for a download.
-    source: Option<PathBuf>,
+    /// Where it is on this computer, or will be.
+    here: PathBuf,
     /// Where it is in the desktop, or the folder that it goes to.
     path: String,
     /// On this connection. Without one it waits.
@@ -119,9 +120,8 @@ impl Courier {
                         self.add_upload(file, &folder);
                     }
                 }
-                Wish::Download { path, size } => {
-                    let name = path.rsplit('/').next().unwrap_or_default().to_owned();
-                    self.add(name, size, None, path);
+                Wish::Download { path, size, to } => {
+                    self.add(false, size, to, path);
                 }
                 Wish::Stop(key) => {
                     let place = self.jobs.iter().position(|job| job.about.key == key);
@@ -152,8 +152,6 @@ impl Courier {
     }
 
     fn add_upload(&mut self, file: PathBuf, folder: &str) {
-        let name = file.file_name().unwrap_or_default();
-        let name = name.to_string_lossy().into_owned();
         let about = fs::metadata(&file);
         let problem = match &about {
             Ok(about) if about.is_dir() => {
@@ -163,19 +161,21 @@ impl Courier {
             Err(_) => Some(UNREADABLE),
         };
         let size = about.map_or(0, |about| about.len());
-        self.add(name, size, Some(file), folder.to_owned());
+        self.add(true, size, file, folder.to_owned());
         if let Some(problem) = problem {
             let place = self.jobs.len() - 1;
             self.finish(place, State::Failed(problem.into()));
         }
     }
 
-    fn add(&mut self, name: String, size: u64, source: Option<PathBuf>, path: String) {
+    fn add(&mut self, is_upload: bool, size: u64, here: PathBuf, path: String) {
+        let name = here.file_name().unwrap_or_default();
+        let name = name.to_string_lossy().into_owned();
         self.keys += 1;
         let about = Transfer {
             key: self.keys,
             name,
-            is_upload: source.is_some(),
+            is_upload,
             size,
             bytes: 0,
             state: State::Waiting,
@@ -183,7 +183,7 @@ impl Courier {
         (self.tell)(News::Transfer(about.clone()));
         self.jobs.push(Job {
             about,
-            source,
+            here,
             path,
             going: None,
             told: Instant::now(),
@@ -200,7 +200,8 @@ impl Courier {
             self.numbers += 1;
             let number = self.numbers;
             let job = &mut self.jobs[place];
-            let file = job.source.as_ref().map(File::open).transpose();
+            let is_upload = job.about.is_upload;
+            let file = is_upload.then(|| File::open(&job.here)).transpose();
             let Ok(file) = file else {
                 self.finish(place, State::Failed(UNREADABLE.into()));
                 continue;
@@ -220,7 +221,6 @@ impl Courier {
                 name: job.about.name.clone().into(),
                 size: job.about.size,
             };
-            let is_upload = job.about.is_upload;
             self.ask(if is_upload {
                 FilesWanted::Send(file)
             } else {
@@ -313,12 +313,10 @@ impl Job {
 
     fn open(&mut self, file: &FileInfo) -> Outcome {
         self.about.size = file.size;
-        self.about.name = safe_name(&file.name, cfg!(windows));
-        let folder = saving::downloads().ok_or("You have no folder for downloads")?;
+        let folder = self.here.parent().unwrap_or(Path::new("."));
         let problem = |reason| format!("Can't write to {}: {reason}", folder.display());
-        fs::create_dir_all(&folder).map_err(problem)?;
         let hidden = format!(".fae-{}-{}.part", std::process::id(), file.number);
-        let unfinished = Unfinished::new(&folder, &hidden).map_err(problem)?;
+        let unfinished = Unfinished::new(folder, &hidden).map_err(problem)?;
         if let Some(going) = &mut self.going {
             going.unfinished = Some(unfinished);
         }
@@ -346,14 +344,15 @@ impl Job {
         let unfinished = self.going.as_mut().and_then(|job| job.unfinished.take());
         let unfinished = unfinished.ok_or("This file didn't arrive")?;
         let folder = unfinished.folder.to_string_lossy().into_owned();
-        let name = unfinished.keep(&self.about.name);
-        self.about.name = name.map_err(|reason| format!("Can't save this file: {reason}"))?;
+        let name = self.here.file_name().unwrap_or_default();
+        let problem = |reason| format!("Can't save this file: {reason}");
+        unfinished.replace(name).map_err(problem)?;
         Ok(Some(State::Done(folder)))
     }
 }
 
-/// The desktop chooses the name, but not where the file goes.
-fn safe_name(name: &str, is_windows: bool) -> String {
+/// The desktop suggests the name, but not where the file goes.
+pub fn safe_name(name: &str, is_windows: bool) -> String {
     let is_bad = |letter: char| {
         letter.is_control() || letter == '/' || is_windows && r#"\:*?"<>|"#.contains(letter)
     };

@@ -1191,7 +1191,8 @@ The native clients and the browser get their own screens:
   and downloads have their own policies, `fileUpload` and `fileDownload`, about the path, type and
   size. By default only the owner may. They are about where a file really is, so links don't get
   around them, and are asked again every second while a file is on its way.
-- A file is hidden until it is whole and on the disk, and nothing is ever replaced. After a lost
+- A file is hidden until it is whole and on the disk, and only replaces another if someone chose that in the
+  system's own dialog. After a lost
   connection, files start over by themselves. Whoever sends watches how long parts take, and keeps
   so little on the way that nothing else has to wait. Files also have their own queue, behind
   pictures and everything else.
@@ -1210,8 +1211,8 @@ The native clients and the browser get their own screens:
 - Tested live: 41 and 60 MB in both directions and an empty file, compared by checksum, in Chromium
   and in the native client on X11. In Chromium also stopping a file, and a connection that broke with
   a file on its way in each direction.
-- Not tested: the dialog that chooses files and dropping them in the native client, because the test
-  computer has neither, macOS and Windows, WebTransport and QUIC with a slow link, and Firefox and
+- Not tested: dropping files on the native client, the file dialogs of GNOME and KDE (zenity's
+  works), macOS and Windows, WebTransport and QUIC with a slow link, and Firefox and
   Safari. Dropping files on the native client can't work on Wayland yet, because winit has no
   support for it.
 

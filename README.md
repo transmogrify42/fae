@@ -140,7 +140,7 @@ To copy files, drop them on the desktop's window, which puts them in its Downloa
 **Files** next to the whiteboard. It shows the desktop's folders, and can upload and download. Files
 never go ahead of what you type and see, so the desktop stays quick. If the connection drops, Fae
 starts the file over by itself. A file that hasn't arrived whole never shows up, and nothing that is
-there already is replaced. Whole folders have to be compressed first. On Wayland, dropping files on
+there already is replaced unless you say so. Fae's own window asks where to save a file. Whole folders have to be compressed first. On Wayland, dropping files on
 Fae's own window doesn't work yet. Guests can't copy files.
 
 Policies can change who may connect, have control, draw, use the whiteboard, chat, ask agents, copy out,

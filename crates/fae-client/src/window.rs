@@ -3,7 +3,7 @@
 use crate::Options;
 use crate::capture;
 use crate::clipboard::{self, Change};
-use crate::courier::{News, Wish as FilesWish};
+use crate::courier::{News, Wish as FilesWish, safe_name};
 use crate::images;
 use crate::kept;
 use crate::keys;
@@ -18,6 +18,7 @@ use crate::start::{self, Begun, FindLocal, Found, StartWindow, Step, Wish};
 use crate::ui::Layer;
 use egui::ColorImage;
 use egui_winit::accesskit_winit;
+use fae_protocol::saving::downloads;
 use fae_protocol::{Access, Person, STILL_DOWN, ToServer};
 use image::{ImageFormat, RgbaImage};
 use std::collections::HashSet;
@@ -92,6 +93,8 @@ pub enum Happened {
     Files(u64, News),
     /// Someone has chosen these files to upload.
     Upload(Vec<PathBuf>),
+    /// Someone has chosen where to put a file.
+    Download(FilesWish),
 }
 
 /// What another thread has read. None if it isn't an image.
@@ -103,17 +106,20 @@ pub enum Loaded {
     Attached(Option<Vec<u8>>),
 }
 
-/// Reads images on other threads, because that can take a while.
+/// Asks for files and reads images, both on other threads, because that can take a while.
 #[derive(Clone)]
-pub struct Loader(EventLoopProxy<Happened>);
+pub struct Loader {
+    proxy: EventLoopProxy<Happened>,
+    window: Arc<Window>,
+}
 
 impl Loader {
-    pub fn new(proxy: EventLoopProxy<Happened>) -> Self {
-        Self(proxy)
+    pub fn new(proxy: EventLoopProxy<Happened>, window: Arc<Window>) -> Self {
+        Self { proxy, window }
     }
 
     pub fn load(&self, read: impl FnOnce() -> Loaded + Send + 'static) {
-        let proxy = self.0.clone();
+        let proxy = self.proxy.clone();
         std::thread::spawn(move || {
             // This only fails after the window has closed.
             let _ = proxy.send_event(Happened::Loaded(read()));
@@ -123,8 +129,8 @@ impl Loader {
     /// Lets the person choose files to upload.
     pub fn pick_uploads(&self) {
         // macOS wants this on the main thread.
-        let choice = rfd::AsyncFileDialog::new().pick_files();
-        let proxy = self.0.clone();
+        let choice = dialog(&self.window).pick_files();
+        let proxy = self.proxy.clone();
         std::thread::spawn(move || {
             let files = pollster::block_on(choice).unwrap_or_default();
             let files = files.iter().map(|file| file.path().to_owned());
@@ -132,13 +138,32 @@ impl Loader {
         });
     }
 
+    /// Lets the person choose where to put a file from the desktop.
+    pub fn pick_place(&self, path: String, size: u64) {
+        let name = path.rsplit('/').next().unwrap_or_default();
+        let mut dialog = dialog(&self.window).set_file_name(safe_name(name, cfg!(windows)));
+        if let Some(folder) = downloads().filter(|folder| folder.is_dir()) {
+            dialog = dialog.set_directory(folder);
+        }
+        // macOS wants this on the main thread.
+        let choice = dialog.save_file();
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            if let Some(place) = pollster::block_on(choice) {
+                let to = place.path().to_owned();
+                let wish = FilesWish::Download { path, size, to };
+                let _ = proxy.send_event(Happened::Download(wish));
+            }
+        });
+    }
+
     /// Lets the person choose an image.
     pub fn pick(&self) {
         // macOS wants this on the main thread.
-        let choice = rfd::AsyncFileDialog::new()
+        let choice = dialog(&self.window)
             .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
             .pick_file();
-        let proxy = self.0.clone();
+        let proxy = self.proxy.clone();
         std::thread::spawn(move || {
             pollster::block_on(async {
                 if let Some(file) = choice.await {
@@ -325,6 +350,13 @@ impl ApplicationHandler<Happened> for Program {
                     && let Some(shown) = &app.shown
                 {
                     shown.panel.files.upload(files);
+                }
+            }
+            Happened::Download(wish) => {
+                if let Some(Desktop { app, .. }) = &self.desktop
+                    && let Some(shown) = &app.shown
+                {
+                    shown.panel.files.wish(wish);
                 }
             }
             Happened::Loaded(loaded) => {
@@ -774,7 +806,7 @@ impl App {
         if std::mem::take(&mut shown.panel.pen.wants_picture)
             && let Some(picture) = shown.painter.save(shown.panel.pen.board())
         {
-            keep_picture(picture);
+            keep_picture(picture, &shown.window);
         }
         let layer = shown.layer.as_mut();
         if shown
@@ -1031,10 +1063,15 @@ impl App {
     }
 }
 
+/// One of the system's own, which stays with the window.
+fn dialog(window: &Window) -> rfd::AsyncFileDialog {
+    rfd::AsyncFileDialog::new().set_parent(window)
+}
+
 /// Asks where to keep it, and writes it there.
-fn keep_picture(picture: RgbaImage) {
+fn keep_picture(picture: RgbaImage, window: &Window) {
     // macOS wants this on the main thread.
-    let choice = rfd::AsyncFileDialog::new()
+    let choice = dialog(window)
         .set_file_name("Whiteboard.png")
         .add_filter("PNG image", &["png"])
         .save_file();
