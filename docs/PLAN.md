@@ -1112,8 +1112,7 @@ The native clients and the browser get their own screens:
   name. That panel only shows while others are connected, so someone alone needs a way too.
   Done: someone alone sees a Settings button for a few seconds after connecting,
   and again when the mouse rests at the top edge. Ctrl+Alt+Comma opens it too, or Ctrl+Cmd+Comma
-  on a Mac. The native client shows that button while others are connected too, because it doesn't
-  have the panel with the people yet. The browser has nothing to choose about the keyboard, because only full screen
+  on a Mac. The browser has nothing to choose about the keyboard, because only full screen
   changes which keys reach the desktop.
 - Build: a start window, so that nobody needs a terminal. It lists recent desktops and takes
   an address. Command-line options stay.
@@ -1127,16 +1126,22 @@ The native clients and the browser get their own screens:
   reader, and signing in with the browser from this window.
 - Build: chat for the people in a desktop, next to the list of who is there. Someone who joins
   later sees what was written before.
-  Done in the browser, with a preview when someone writes and a count of what is unread. The
-  policies call it `chat`. The desktop keeps the last 500 messages in memory, so they are gone when
-  it ends. Not there yet: the native client.
+  Done, with a preview when someone writes and a count of what is unread. The policies call it
+  `chat`. The desktop keeps the last 500 messages in memory, so they are gone when it ends.
+- Build: the panel with the people in the native client, so that it does what the browser does.
+  Done: the list, control, requests, one size that fits everyone, Float, Dock and Hide, and the
+  chat with its agents. Ctrl+Alt+Period opens it, or Ctrl+Cmd+Period on a Mac. Not there yet: the
+  drawing tools and how one's own pointer looks, which come with the whiteboard. It draws only when
+  something changes, so an open chat uses 0% of the CPU while nothing happens. The chat made `fae`
+  4 MB larger, 69 MB in all. Not tested: a real
+  screen reader, input methods in the chat, and the window on macOS, Windows and Wayland.
 - Build: the rest of what people expect from a chat, chosen from what Mattermost and Slack have.
   It stays a chat for the people in one desktop, so that nobody needs another program next to it.
   It has formatting (bold, italic, code, lists, quotes and links), replies that quote a message,
   reactions, mentions, changing and deleting one's own messages, images that are pasted or
   dropped, and who is writing. The owner can delete any message. Other files come with file
   transfer in Phase 7. It doesn't get channels, direct messages, scheduled messages or a search
-  over many desktops. Done in the browser.
+  over many desktops. Done in the browser and the native client.
 - Build: AI agents in the chat. An owner adds one, and it is in the list of people with a mark
   that says it is an agent. It gets a message when someone mentions it, with what was written
   before. People see that it works on something, its answer appears while it is written, and
@@ -1145,7 +1150,7 @@ The native clients and the browser get their own screens:
   program that speaks the open Agent Client Protocol, as many do already, and it keeps its own keys.
   Policies call asking one `askAgent`. Agents as their own kind of principal, seeing the screen and
   using the desktop come in Phase 10.
-  Done in the browser and with `fae agent`. Whoever asks also needs control of the desktop, because an
+  Done in the browser, the native client and with `fae agent`. Whoever asks also needs control of the desktop, because an
   agent works with the owner's account. When it asks for a yes is up to the agent, so the owner can
   choose its mode. Tested with a small program that speaks the protocol. Claude's own agent starts and
   opens a session, but hasn't answered yet, because that needs an account.

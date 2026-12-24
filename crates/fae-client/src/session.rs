@@ -6,7 +6,8 @@ use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::Fingerprint;
 use fae_protocol::password::Login;
 use fae_protocol::{
-    Cursor, Direct, Person, Picture, Quality, Shown, ToClient, ToServer, VERSION, receive, send,
+    Cursor, Direct, Fit, Person, Picture, Quality, Said, Shown, ToClient, ToServer, VERSION,
+    receive, send,
 };
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
@@ -36,6 +37,14 @@ pub enum Event {
     People(Vec<Person<'static>>),
     /// What the others point at and draw.
     Shown(Shown),
+    /// What suits everyone's window.
+    Fit(Fit),
+    /// Whether this person may use the chat.
+    MayChat(bool),
+    /// New messages in the chat, and those that have changed.
+    Said(Vec<Said<'static>>),
+    /// The numbers of those who are writing.
+    Writing(Vec<u64>),
     /// Text was copied in the desktop.
     Copied(String),
     /// Something in the desktop pastes what this person offered.
@@ -355,6 +364,14 @@ impl Session {
                     let people = people.into_iter().map(Person::into_owned);
                     on_event(Event::People(people.collect()));
                 }
+                Ok(Some(ToClient::Fit(fit))) => on_event(Event::Fit(fit)),
+                Ok(Some(ToClient::MayChat(may))) => on_event(Event::MayChat(may)),
+                Ok(Some(ToClient::Said(said))) => {
+                    on_event(Event::Said(
+                        said.into_iter().map(Said::into_owned).collect(),
+                    ));
+                }
+                Ok(Some(ToClient::Typing(people))) => on_event(Event::Writing(people)),
                 Ok(Some(ToClient::Shown(shown))) => on_event(Event::Shown(shown)),
                 Ok(Some(ToClient::Clipboard(text))) => on_event(Event::Copied(text.to_owned())),
                 Ok(Some(ToClient::WantClipboard)) => on_event(Event::ClipboardWanted),
@@ -373,11 +390,6 @@ impl Session {
                         | ToClient::Question { .. }
                         | ToClient::Banner(_)
                         | ToClient::OpenedDesktop(_)
-                        // There is nothing to choose it with yet, or to chat with.
-                        | ToClient::Fit(_)
-                        | ToClient::MayChat(_)
-                        | ToClient::Said(_)
-                        | ToClient::Typing(_)
                         | ToClient::SignInAt(_)
                         | ToClient::SignedIn { .. },
                     )

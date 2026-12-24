@@ -102,8 +102,8 @@ fae people work                     # who is connected, and what they may do
 fae people work --control Zoë       # or --watch, or --remove
 ```
 
-Everyone sees where the others point. The faces at the top of the browser's page show who is there.
-Click them to ask for control, to give it, to draw over the desktop for the others, or to chat.
+Everyone sees where the others point. The faces at the top show who is there. Click them to
+ask for control, to give it, or to chat. In a browser you can also draw over the desktop for the others.
 Ctrl+Alt+Period opens the same list, or Ctrl+Cmd+Period on a Mac.
 A spotlight shows everyone where to look. If the desktop is too large for someone's window, Fae
 asks you whether to resize it to fit everyone.

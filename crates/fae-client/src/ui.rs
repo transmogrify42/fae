@@ -1,11 +1,18 @@
 //! What everything that egui draws has in common: its look, and how it gets events.
 
-use egui::epaint::text::{FontInsert, FontPriority, FontTweak, InsertFontFamily, VariationCoords};
-use egui::{
-    Align, Color32, CornerRadius, FontFamily, FontId, Layout, Margin, Response, Role, Sense,
-    Stroke, Theme, Ui, Vec2, WidgetInfo, vec2,
+use egui::epaint::text::{
+    FallbackRequest, FontInsert, FontPriority, FontProvider, FontTweak, InsertFontFamily,
+    VariationCoords,
 };
+use egui::{
+    Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Layout, Margin, Painter, Pos2,
+    Rect, Response, Role, Sense, Shadow, Stroke, StrokeKind, Theme, Ui, Vec2, WidgetInfo, pos2,
+    vec2,
+};
+use egui_system_font_provider::SystemFontProvider;
 use egui_winit::accesskit_winit;
+use fontique::{Collection, GenericFamily, QueryFamily, SourceCache};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy, OwnedDisplayHandle};
@@ -60,7 +67,9 @@ impl Screen {
 
     /// Returns whether to draw it again.
     pub fn hear(&mut self, window: &Window, event: &WindowEvent) -> bool {
-        self.state.on_window_event(window, event).repaint
+        // egui says yes to this one too, and then it would never end.
+        let is_drawing = *event == WindowEvent::RedrawRequested;
+        self.state.on_window_event(window, event).repaint && !is_drawing
     }
 
     /// Forgets what it has heard, because nothing is there to use it.
@@ -97,8 +106,13 @@ impl Screen {
         self.again = Instant::now()
             .checked_add(delay)
             .filter(|_| delay < Duration::from_secs(3600));
+        let had_methods = self.state.allow_ime();
         self.state
             .handle_platform_output(window, output.platform_output);
+        if had_methods && !self.state.allow_ime() {
+            // The desktop needs input methods too.
+            window.set_ime_allowed(true);
+        }
         Layer {
             shapes: self
                 .context
@@ -168,19 +182,34 @@ impl Colors {
     }
 }
 
+/// Everyone has one of these, by their number. The browser has the same.
+pub const PEOPLE: [u32; 8] = [
+    0xc2185b, 0x1565c0, 0xb35900, 0x1b7f5c, 0x7b3fc4, 0x8a6d00, 0x007a8a, 0xc0392b,
+];
+
+pub fn color_of(person: u64) -> u32 {
+    PEOPLE[(person % PEOPLE.len() as u64) as usize]
+}
+
+pub fn opaque(color: u32) -> Color32 {
+    let [_, r, g, b] = color.to_be_bytes();
+    Color32::from_rgb(r, g, b)
+}
+
 pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
 }
 
 fn add_fonts(context: &egui::Context) {
     context.set_fonts(egui::FontDefinitions::empty());
-    for (name, family, weight) in [
-        ("regular", FontFamily::Proportional, 450.0),
-        ("bold", FontFamily::Name("bold".into()), 680.0),
-        // Nothing uses it, but egui wants one.
-        ("fixed", FontFamily::Monospace, 450.0),
+    let text = include_bytes!("../fonts/atkinson.ttf").as_slice();
+    let code = include_bytes!("../fonts/atkinson-mono.ttf").as_slice();
+    for (name, family, font, weight) in [
+        ("regular", FontFamily::Proportional, text, 450.0),
+        ("bold", FontFamily::Name("bold".into()), text, 680.0),
+        ("code", FontFamily::Monospace, code, 450.0),
     ] {
-        let data = egui::FontData::from_static(include_bytes!("../fonts/atkinson.ttf"));
+        let data = egui::FontData::from_static(font);
         let data = data.tweak(FontTweak {
             coords: VariationCoords::new([(b"wght", weight)]),
             ..Default::default()
@@ -191,11 +220,53 @@ fn add_fonts(context: &egui::Context) {
         };
         context.add_font(FontInsert::new(name, data, vec![family]));
     }
+    context.add_font_provider(Arc::new(Emoji::default()));
+    // For other scripts.
+    context.add_font_provider(Arc::new(SystemFontProvider::new()));
+}
+
+/// Takes a key from what has happened. egui's own way also finds it with Shift.
+pub fn pressed(ui: &Ui, wanted: egui::Key) -> bool {
+    let is_wanted = |event: &egui::Event| {
+        matches!(event, egui::Event::Key { key, pressed: true, modifiers, .. }
+            if *key == wanted && modifiers.is_none())
+    };
+    ui.input_mut(|input| {
+        let place = input.events.iter().position(is_wanted);
+        place.map(|place| input.events.remove(place)).is_some()
+    })
+}
+
+/// Finds the system's font for emoji. Many others have some too, but without color.
+#[derive(Default)]
+struct Emoji(OnceLock<Option<egui::FontData>>);
+
+impl FontProvider for Emoji {
+    fn font_for(&self, request: &FallbackRequest) -> Option<FontInsert> {
+        const FIRST: char = '\u{2600}';
+        if request.cluster.chars().next()? < FIRST {
+            return None;
+        }
+        let font = self.0.get_or_init(|| {
+            let mut fonts = Collection::new(Default::default());
+            let mut files = SourceCache::new(Default::default());
+            let mut query = fonts.query(&mut files);
+            query.set_families([QueryFamily::Generic(GenericFamily::Emoji)]);
+            let font = query.first_available_font()?;
+            let (bytes, _) = font.blob.into_raw_parts();
+            Some(egui::FontData::from_blob(bytes, font.index))
+        });
+        let family = InsertFontFamily {
+            family: request.family.clone(),
+            priority: FontPriority::Lowest,
+        };
+        Some(FontInsert::new("emoji", font.clone()?, vec![family]))
+    }
 }
 
 fn dress(style: &mut egui::Style, colors: &Colors) {
     for font in style.text_styles.values_mut() {
-        *font = FontId::proportional(15.0);
+        font.size = 15.0;
     }
     style.spacing.interact_size.y = 36.0;
     style.spacing.button_padding = vec2(12.0, 6.0);
@@ -240,7 +311,7 @@ pub fn ring(ui: &Ui, response: &Response, radius: f32) {
     if response.has_focus() {
         let stroke = Stroke::new(2.0, Colors::of(ui.ctx()).focus);
         let area = response.rect.expand(3.0);
-        let kind = egui::StrokeKind::Middle;
+        let kind = StrokeKind::Middle;
         ui.painter().rect_stroke(area, radius + 3.0, stroke, kind);
     }
 }
@@ -265,4 +336,214 @@ pub fn cross(ui: &mut Ui, label: &str, is_visible: bool) -> Response {
     }
     ring(ui, &response, 14.0);
     response
+}
+
+/// What floats over the desktop.
+pub fn card(colors: &Colors, radius: u8) -> Frame {
+    Frame::new()
+        .fill(colors.panel)
+        .corner_radius(radius)
+        .stroke(Stroke::new(1.0, colors.edge))
+        .shadow(Shadow {
+            offset: [0, 12],
+            blur: 40,
+            spread: 0,
+            color: Color32::from_black_alpha(56),
+        })
+}
+
+/// A button as wide as its text, or as wide as this.
+pub fn button(ui: &mut Ui, text: &str, is_main: bool, size: Vec2) -> Response {
+    let colors = Colors::of(ui.ctx());
+    let (fill, letters) = if is_main {
+        (colors.text, colors.panel)
+    } else {
+        (colors.fill, colors.text)
+    };
+    let text_size = if size.y < 32.0 { 14.0 } else { 15.0 };
+    let galley = (ui.painter()).layout_no_wrap(text.to_owned(), bold(text_size), letters);
+    let size = vec2(size.x.max(galley.size().x + 28.0), size.y);
+    let (area, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, text));
+    let fill = if response.hovered() {
+        fill.lerp_to_gamma(letters, 0.12)
+    } else {
+        fill
+    };
+    let radius = size.y / 2.0;
+    ui.painter().rect_filled(area, radius, fill);
+    let place = area.center() - galley.size() / 2.0;
+    ui.painter().galley(place, galley, letters);
+    ring(ui, &response, radius);
+    response
+}
+
+pub fn toggle(ui: &mut Ui, label: &str, is_on: &mut bool) {
+    let colors = Colors::of(ui.ctx());
+    let (area, mut response) = ui.allocate_exact_size(vec2(44.0, 26.0), Sense::click());
+    if response.clicked() {
+        *is_on = !*is_on;
+        response.mark_changed();
+    }
+    response.widget_info(|| WidgetInfo::selected(Role::Switch, true, *is_on, label));
+    let on = ui.ctx().animate_bool(response.id, *is_on);
+    let color = colors.switch.lerp_to_gamma(colors.on, on);
+    ui.painter().rect_filled(area, 13.0, color);
+    let x = egui::lerp(area.left() + 13.0..=area.right() - 13.0, on);
+    let knob = pos2(x, area.center().y);
+    ui.painter().circle_filled(knob, 11.0, Color32::WHITE);
+    ring(ui, &response, 13.0);
+}
+
+/// Someone, as others see them.
+#[derive(Clone, Copy)]
+pub struct Face<'a> {
+    pub number: u64,
+    pub name: &'a str,
+    pub picture: Option<&'a egui::TextureHandle>,
+    /// Not a person, and nobody should need a color to see that.
+    pub is_agent: bool,
+}
+
+impl Face<'_> {
+    /// Their picture, or their initials.
+    pub fn paint(&self, painter: &Painter, area: Rect) {
+        let share = if self.is_agent { 0.28 } else { 0.5 };
+        let radius = area.width() * share;
+        if let Some(picture) = self.picture {
+            let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            let shape = egui::epaint::RectShape::filled(area, radius, Color32::WHITE);
+            painter.add(shape.with_texture(picture.id(), all));
+            return;
+        }
+        painter.rect_filled(area, radius, opaque(color_of(self.number)));
+        let font = bold(area.width() * 0.38);
+        let middle = Align2::CENTER_CENTER;
+        painter.text(
+            area.center(),
+            middle,
+            initials(self.name),
+            font,
+            Color32::WHITE,
+        );
+    }
+}
+
+/// The first letters of the first name and the last.
+fn initials(name: &str) -> String {
+    let is_between = |letter: char| letter.is_whitespace() || ".-_@".contains(letter);
+    let mut words = name.split(is_between).filter(|word| !word.is_empty());
+    let first = words.next();
+    let picked = first.into_iter().chain(words.next_back());
+    let letters = picked.filter_map(|word| word.chars().next());
+    letters.flat_map(char::to_uppercase).collect()
+}
+
+#[derive(Clone, Copy)]
+pub enum Icon {
+    Gear,
+    React,
+    Reply,
+    Edit,
+    Delete,
+    Add,
+    Send,
+}
+
+impl Icon {
+    /// Twenty units wide.
+    pub fn paint(self, painter: &Painter, middle: Pos2, size: f32, stroke: Stroke) {
+        let scale = size / 20.0;
+        let at = |x: f32, y: f32| middle + scale * vec2(x - 10.0, y - 10.0);
+        let line = |points: &[(f32, f32)]| {
+            let points = points.iter().map(|&(x, y)| at(x, y)).collect();
+            painter.line(points, stroke);
+        };
+        // From one angle to another, in parts of a full turn.
+        let arc = |x: f32, y: f32, radius: f32, from: f32, to: f32| {
+            let points = (0..=12).map(|step| {
+                let turn = egui::lerp(from..=to, step as f32 / 12.0) * std::f32::consts::TAU;
+                at(x, y) + scale * radius * Vec2::angled(turn)
+            });
+            painter.line(points.collect(), stroke);
+        };
+        match self {
+            Self::Gear => {
+                let tooth = [(-0.27, 5.7), (-0.17, 7.9), (0.17, 7.9), (0.27, 5.7)];
+                let points = (0..8).flat_map(|number| {
+                    let turn = number as f32 * std::f32::consts::TAU / 8.0;
+                    tooth.map(|(angle, far)| middle + scale * far * Vec2::angled(turn + angle))
+                });
+                let outline = egui::Shape::closed_line(points.collect(), stroke);
+                painter.add(outline);
+                painter.circle_stroke(middle, 2.4 * scale, stroke);
+            }
+            Self::React => {
+                painter.circle_stroke(middle, 7.5 * scale, stroke);
+                arc(10.0, 10.4, 3.4, 0.07, 0.43);
+                for x in [7.5, 12.5] {
+                    painter.circle_filled(at(x, 8.0), 1.1 * scale, stroke.color);
+                }
+            }
+            Self::Reply => {
+                line(&[(8.0, 5.0), (3.5, 9.5), (8.0, 14.0)]);
+                line(&[(4.0, 9.5), (11.5, 9.5)]);
+                arc(11.5, 14.5, 5.0, -0.25, 0.0);
+                line(&[(16.5, 14.5), (16.5, 16.0)]);
+            }
+            Self::Edit => {
+                let outline = [
+                    (3.5, 16.5),
+                    (4.4, 12.9),
+                    (13.6, 3.7),
+                    (15.9, 3.7),
+                    (16.3, 4.1),
+                    (16.3, 6.4),
+                    (7.1, 15.6),
+                    (3.5, 16.5),
+                ];
+                line(&outline);
+            }
+            Self::Delete => {
+                line(&[(4.0, 6.0), (16.0, 6.0)]);
+                line(&[(8.0, 6.0), (8.0, 4.0), (12.0, 4.0), (12.0, 6.0)]);
+                line(&[(5.5, 6.0), (6.2, 16.5), (13.8, 16.5), (14.5, 6.0)]);
+            }
+            Self::Add => {
+                line(&[(10.0, 4.0), (10.0, 16.0)]);
+                line(&[(4.0, 10.0), (16.0, 10.0)]);
+            }
+            Self::Send => {
+                line(&[(10.0, 16.0), (10.0, 4.5)]);
+                line(&[(5.0, 9.0), (10.0, 4.0), (15.0, 9.0)]);
+            }
+        }
+    }
+}
+
+/// A round button with only an icon.
+pub fn icon_button(ui: &mut Ui, icon: Icon, label: &str, size: f32) -> Response {
+    let colors = Colors::of(ui.ctx());
+    let (area, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    if response.hovered() {
+        (ui.painter()).circle_filled(area.center(), size / 2.0, colors.fill_more);
+    }
+    let stroke = Stroke::new(1.4, colors.dim);
+    icon.paint(ui.painter(), area.center(), 18.0, stroke);
+    ring(ui, &response, size / 2.0);
+    response.on_hover_text(label)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initials_come_from_the_first_name_and_the_last() {
+        assert_eq!(initials("zoë van der Müller"), "ZM");
+        assert_eq!(initials("tester"), "T");
+        assert_eq!(initials("kim.lee@example"), "KE");
+        assert_eq!(initials(""), "");
+    }
 }

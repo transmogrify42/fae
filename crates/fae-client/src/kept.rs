@@ -3,7 +3,7 @@
 //!
 //! This is a convenience. If the files can't be read or written, everything else still works.
 
-use crate::panel::Choices;
+use crate::settings::{Choices, Place};
 use fae_protocol::link;
 use fae_protocol::names::Address;
 use std::io::Write;
@@ -122,6 +122,12 @@ fn parse_choices(text: &str) -> Choices {
             }
             Some(("limit", limit)) => choices.limit = limit.parse().unwrap_or(0),
             Some(("less-data", "yes")) => choices.less_data = true,
+            Some(("panel", "dock")) => choices.place = Place::Dock,
+            Some(("panel", "hide")) => choices.place = Place::Hide,
+            Some(("panel-side", side)) => {
+                let side = side.parse().ok().filter(|side: &f32| side.is_finite());
+                choices.side = side.unwrap_or(0.0).clamp(-1.0, 1.0);
+            }
             // Something from a newer version.
             _ => {}
         }
@@ -139,6 +145,14 @@ fn print_choices(choices: &Choices) -> String {
     }
     if choices.less_data {
         text += "less-data yes\n";
+    }
+    text += match choices.place {
+        Place::Float => "",
+        Place::Dock => "panel dock\n",
+        Place::Hide => "panel hide\n",
+    };
+    if choices.side != 0.0 {
+        text += &format!("panel-side {}\n", choices.side);
     }
     text
 }
@@ -185,6 +199,8 @@ mod tests {
             limit: 5000,
             less_data: true,
             full_screen: false,
+            place: Place::Dock,
+            side: -0.25,
         };
         assert_eq!(parse_choices(&print_choices(&choices)), choices);
         assert_eq!(parse_choices("sound loud\nlimit much"), Choices::default());

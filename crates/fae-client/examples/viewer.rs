@@ -75,6 +75,12 @@ impl Seen {
                 Event::Quality(quality) => println!("{quality:?}"),
                 Event::BlockCapture(is_on) => println!("blocks capture: {is_on}"),
                 Event::OnlySsh => println!("only over SSH"),
+                Event::Said(all) => {
+                    for said in all {
+                        println!("{}: {}", said.name, said.text);
+                    }
+                }
+                Event::Fit(_) | Event::MayChat(_) | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),
                 Event::Ended(reason) => {
                     println!("ended: {reason}");

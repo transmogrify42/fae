@@ -650,6 +650,50 @@ impl Person<'_> {
     }
 }
 
+impl Said<'_> {
+    pub fn into_owned(self) -> Said<'static> {
+        let reactions = self.reactions.into_iter().map(|one| Reactions {
+            emoji: own(one.emoji),
+            names: one.names.into_iter().map(own).collect(),
+            is_yours: one.is_yours,
+        });
+        Said {
+            name: own(self.name),
+            text: own(self.text),
+            reactions: reactions.collect(),
+            image: self.image.into_owned().into(),
+            answer: self.answer.map(Answer::into_owned),
+            ..self
+        }
+    }
+}
+
+impl Answer<'_> {
+    fn into_owned(self) -> Answer<'static> {
+        let steps = self.steps.into_iter();
+        let permission = self.permission.map(|permission| Permission {
+            title: own(permission.title),
+            detail: own(permission.detail),
+            choices: (permission.choices.into_iter())
+                .map(|choice| Choice {
+                    id: own(choice.id),
+                    name: own(choice.name),
+                    is_yes: choice.is_yes,
+                })
+                .collect(),
+        });
+        Answer {
+            steps: steps.map(|(title, state)| (own(title), state)).collect(),
+            permission,
+            ..self
+        }
+    }
+}
+
+fn own(text: Cow<str>) -> Cow<'static, str> {
+    text.into_owned().into()
+}
+
 /// The schema says what these mean.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Character {

@@ -1,163 +1,338 @@
-//! The settings, drawn over the desktop, and the button that opens them.
+//! What floats over the desktop. It takes the shape of what there is to do: the faces of who is
+//! there, an answer to someone, the list of people, the chat, or the settings.
 
-use crate::ui::{Colors, Layer, Screen, bold, cross, ring, row};
+use crate::chat::Chat;
+use crate::people::{self, People, Wish};
+use crate::session::Remote;
+use crate::settings::{Choices, Place, Settings};
+use crate::ui::{Colors, Icon, Layer, Screen, bold, card, ring};
+use crate::window::{Happened, Loaded, Loader};
+use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Align, Align2, Area, Color32, ComboBox, FontId, Frame, Id, Layout, Margin, Modal, Pos2, Rect,
-    Response, RichText, Role, Sense, Shadow, Shape, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align2, Area, FontId, Frame, Id, Margin, Order, Pos2, Rect, Response, Role, Sense, Stroke, Ui,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use egui_winit::accesskit_winit;
-use fae_protocol::{Limit, Quality};
+use fae_protocol::{Fit, Person, Quality, Said};
 use std::time::{Duration, Instant};
 use winit::dpi::PhysicalPosition;
-use winit::event::WindowEvent;
+use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy, OwnedDisplayHandle};
 use winit::window::{CursorIcon, Window};
 
-/// What most monitors have.
-const SIZES: [(u16, u16); 9] = [
-    (1280, 720),
-    (1366, 768),
-    (1440, 900),
-    (1600, 900),
-    (1920, 1080),
-    (1920, 1200),
-    (2560, 1440),
-    (2560, 1600),
-    (3840, 2160),
-];
-
-/// In megabits per second.
-const LIMITS: [u32; 5] = [50, 20, 10, 5, 2];
-
-/// How long the button stays after connecting, so that people know where it is.
+/// How long it shows itself after connecting and when someone joins, so that people know where it
+/// is.
 const HELLO: Duration = Duration::from_secs(4);
 
-/// How long the mouse has to rest at the top edge before the button comes out, so that it isn't
-/// in the way of someone who only passes.
+/// How long the mouse has to rest at the top edge before it comes out, so that it isn't in the way
+/// of someone who only passes.
 const REST: Duration = Duration::from_millis(400);
 
-/// How far from the middle that can be, and how far down the mouse is gone again.
-const REACH: f32 = 170.0;
+/// How far from it that can be, and how far down the mouse is gone again.
+const REACH: f32 = 100.0;
 const GONE: f32 = 90.0;
 
-/// How often to look how the picture arrives, while someone sees it.
-const LOOK: Duration = Duration::from_secs(1);
+/// How long it says something.
+const NOTICE: Duration = Duration::from_secs(6);
 
-const FULL_SCREEN_KEYS: &str = if cfg!(target_os = "macos") {
-    "Control-Command-F"
-} else {
-    "Ctrl+Alt+Enter"
-};
+/// How high the strip is that it can be in, and how far it stays from the edges.
+const STRIP: f32 = 48.0;
+const EDGE: f32 = 8.0;
 
-/// What this person has chosen.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Choices {
-    /// None follows the window.
-    pub size: Option<(u16, u16)>,
-    /// In kilobits per second. Zero for none.
-    pub limit: u32,
-    pub less_data: bool,
-    pub full_screen: bool,
+const LINE: Vec2 = vec2(36.0, 12.0);
+const WIDTH: f32 = 352.0;
+
+/// What someone has opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Open {
+    List,
+    Chat,
+    Settings,
 }
 
-/// How pictures have arrived since the last answer.
-#[derive(Debug, Default)]
-struct Count {
-    since: Option<Instant>,
-    frames: u32,
-    bytes: usize,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// The button for someone who is alone.
+    Settings,
+    Line,
+    Faces,
+    Question,
+    News,
+    List,
+    Chat,
 }
 
 pub struct Panel {
     screen: Screen,
-    pub is_open: bool,
+    remote: Remote,
+    loader: Loader,
+    settings: Settings,
+    pub people: People,
+    pub chat: Chat,
     pub choices: Choices,
-    /// Not everyone may change the desktop's size.
-    pub can_resize: bool,
-    pub full_color: bool,
-    /// The button shows until then.
+    open: Option<Open>,
+    /// Something has changed since it was drawn.
+    is_stale: bool,
+    /// It shows until then, even if nobody looks for it.
     until: Option<Instant>,
     is_near: bool,
     resting: Option<Instant>,
     pointer: Pos2,
-    button: Rect,
-    asked: Option<Instant>,
-    count: Count,
-    /// What it says about the picture.
-    state_now: [String; 5],
+    /// Whether the last click was here. Then the keyboard is too.
+    was_clicked: bool,
+    /// What to say, and until when.
+    notice: Option<(String, Instant)>,
+    /// Where it was, for the next frame and the mouse.
+    area: Rect,
 }
 
 impl Panel {
     /// `window` must not be visible yet.
-    pub fn new<T: From<accesskit_winit::Event> + Send>(
+    pub fn new(
         events: &ActiveEventLoop,
         display: &OwnedDisplayHandle,
         window: &Window,
-        proxy: EventLoopProxy<T>,
+        proxy: EventLoopProxy<Happened>,
+        remote: Remote,
         choices: Choices,
     ) -> Self {
         Self {
-            screen: Screen::new(events, display, window, proxy),
-            is_open: false,
+            screen: Screen::new(events, display, window, proxy.clone()),
+            remote,
+            loader: Loader::new(proxy),
+            settings: Settings::default(),
+            people: People::default(),
+            chat: Chat::default(),
             choices,
-            can_resize: true,
-            full_color: true,
+            open: None,
+            is_stale: true,
             until: Some(Instant::now() + HELLO),
             is_near: false,
             resting: None,
             pointer: Pos2::ZERO,
-            button: Rect::NOTHING,
-            asked: None,
-            count: Count::default(),
-            state_now: Default::default(),
+            was_clicked: false,
+            notice: None,
+            area: Rect::NOTHING,
         }
     }
 
-    pub fn open(&mut self, window: &Window) {
-        self.is_open = true;
-        self.choices.full_screen = window.fullscreen().is_some();
-        self.asked = None;
-        self.count = Count::default();
-        window.set_cursor_visible(true);
-        window.set_cursor(CursorIcon::Default);
+    // What the desktop tells.
+
+    pub fn set_people(&mut self, people: Vec<Person<'static>>) {
+        let count = self.people.others().count();
+        let news = self.people.set(&self.screen.context, people);
+        if self.people.others().count() > count {
+            self.until = Some(Instant::now() + HELLO);
+        }
+        if let Some(news) = news {
+            self.tell(news.into());
+        }
+        self.chat.set_people(&self.people);
+        self.is_stale = true;
     }
 
-    fn shows_button(&self) -> bool {
+    /// Returns whether the desktop needs another size now.
+    pub fn set_fit(&mut self, fit: Fit) -> bool {
+        self.is_stale = true;
+        self.people.set_fit(fit)
+    }
+
+    pub fn set_desktop(&mut self, size: (u32, u32)) {
+        self.is_stale |= self.people.desktop != size;
+        self.people.desktop = size;
+    }
+
+    pub fn set_may_chat(&mut self, may: bool) {
+        self.chat.is_allowed = may;
+        self.is_stale = true;
+    }
+
+    /// Returns whether someone has written something new.
+    pub fn add_said(&mut self, said: Vec<Said<'static>>) -> bool {
+        self.is_stale = true;
+        self.chat.add(said, &self.people)
+    }
+
+    pub fn set_writing(&mut self, writing: Vec<u64>) {
+        self.chat.set_writing(writing);
+        self.is_stale = true;
+    }
+
+    pub fn has_loaded(&mut self, loaded: Loaded) {
+        self.chat.has_loaded(&self.screen.context, loaded);
+        self.is_stale = true;
+    }
+
+    pub fn set_quality(&mut self, quality: Quality) {
+        self.settings.set_quality(quality);
+        self.is_stale = true;
+    }
+
+    /// Another frame has come.
+    pub fn count(&mut self, bytes: usize, full_color: bool) {
+        self.settings.full_color = full_color;
+        self.settings.count(bytes);
+    }
+
+    /// Says something for a moment.
+    pub fn tell(&mut self, notice: String) {
+        self.notice = Some((notice, Instant::now() + NOTICE));
+        self.is_stale = true;
+    }
+
+    // What the person does.
+
+    /// Whether the desktop waits for it to close.
+    pub fn is_settings(&self) -> bool {
+        self.open == Some(Open::Settings)
+    }
+
+    fn show(&mut self, window: &Window, what: Option<Open>) {
+        if what == self.open {
+            return;
+        }
+        if self.open == Some(Open::Chat) {
+            self.chat.close();
+        }
+        self.open = what;
+        self.was_clicked = what.is_some();
+        self.is_stale = true;
+        match what {
+            Some(Open::Settings) => {
+                self.choices.full_screen = window.fullscreen().is_some();
+                self.settings.open();
+            }
+            Some(Open::Chat) => self.chat.open(),
+            Some(Open::List) => {}
+            None => self.give_up_keyboard(),
+        }
+        if what.is_some() {
+            window.set_cursor_visible(true);
+            window.set_cursor(CursorIcon::Default);
+        }
+    }
+
+    pub fn open_settings(&mut self, window: &Window) {
+        self.show(window, Some(Open::Settings));
+    }
+
+    /// Returns whether there is something to show.
+    pub fn open_people(&mut self, window: &Window) -> bool {
+        let has_others = self.has_others();
+        if has_others {
+            self.show(window, Some(Open::List));
+        }
+        has_others
+    }
+
+    fn give_up_keyboard(&mut self) {
+        self.was_clicked = false;
+        self.screen.context.memory_mut(|memory| {
+            if let Some(focused) = memory.focused() {
+                memory.surrender_focus(focused);
+            }
+        });
+    }
+
+    fn has_others(&self) -> bool {
+        self.people.others().next().is_some()
+    }
+
+    /// Whether someone looks for it, or it has something new.
+    fn is_wanted(&self) -> bool {
         self.is_near || self.until.is_some() || self.screen.is_read
+    }
+
+    fn shape(&self) -> Option<Shape> {
+        if !self.has_others() {
+            return self.is_wanted().then_some(Shape::Settings);
+        }
+        Some(match self.open {
+            Some(Open::List) => Shape::List,
+            Some(Open::Chat) => Shape::Chat,
+            _ if self.people.has_question() => Shape::Question,
+            _ if self.chat.news.is_some() => Shape::News,
+            _ if self.choices.place == Place::Hide && !self.is_wanted() => Shape::Line,
+            _ => Shape::Faces,
+        })
     }
 
     /// Whether there is anything to draw.
     pub fn is_visible(&self) -> bool {
-        self.is_open || self.shows_button()
+        self.is_settings() || self.notice.is_some() || self.shape().is_some()
     }
 
     /// Whether the mouse is on it, and not on the desktop.
     pub fn has_pointer(&self) -> bool {
-        self.is_open || self.shows_button() && self.button.contains(self.pointer)
+        self.is_settings()
+            || self.is_visible()
+                && (self.pointer.y < self.strip()
+                    || (self.screen.context.layer_id_at(self.pointer))
+                        .is_some_and(|layer| layer.order != Order::Background))
     }
 
-    /// Returns whether to draw it again.
-    pub fn hear(&mut self, window: &Window, event: &WindowEvent) -> bool {
-        let was_visible = self.is_visible();
-        if let WindowEvent::CursorMoved { position, .. } = event {
-            self.moved(window, *position);
-        } else if matches!(event, WindowEvent::CursorLeft { .. }) {
-            (self.is_near, self.resting) = (false, None);
+    /// Whether what the person types is for it.
+    pub fn has_keyboard(&self) -> bool {
+        self.open.is_some() && self.was_clicked || self.is_settings()
+    }
+
+    /// How much of the window it takes away from the desktop.
+    pub fn strip(&self) -> f32 {
+        // For someone alone it comes and goes, and the desktop shouldn't change its size with that.
+        if self.choices.place == Place::Dock && self.has_others() {
+            STRIP
+        } else {
+            0.0
         }
-        let wants_more = self.screen.hear(window, event);
-        if !self.is_visible() {
+    }
+
+    pub fn hear(&mut self, window: &Window, event: &WindowEvent) {
+        let was_visible = self.is_visible();
+        let had_pointer = self.has_pointer();
+        match event {
+            WindowEvent::CursorMoved { position, .. } => self.moved(window, *position),
+            WindowEvent::CursorLeft { .. } => (self.is_near, self.resting) = (false, None),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            } => self.pressed(window),
+            _ => {}
+        }
+        let is_for_desktop = match event {
+            WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_) => !self.has_keyboard(),
+            WindowEvent::CursorMoved { .. } => {
+                let is_held = self.screen.context.input(|input| input.pointer.any_down());
+                !had_pointer && !self.has_pointer() && !is_held
+            }
+            // It hears that someone clicks elsewhere, but not what they scroll there.
+            WindowEvent::MouseWheel { .. } => !self.has_pointer(),
+            _ => false,
+        };
+        let draws = !is_for_desktop && self.screen.hear(window, event);
+        if self.is_visible() {
+            self.is_stale |= draws;
+        } else {
             // Nobody else looks at them.
             self.screen.ignore();
         }
-        was_visible != self.is_visible() || self.is_visible() && wants_more
+        self.is_stale |= was_visible != self.is_visible();
+    }
+
+    fn pressed(&mut self, window: &Window) {
+        self.was_clicked = self.has_pointer();
+        if !self.was_clicked {
+            self.give_up_keyboard();
+            if self.open == Some(Open::List) {
+                self.show(window, None);
+            }
+        }
     }
 
     fn moved(&mut self, window: &Window, position: PhysicalPosition<f64>) {
-        let scale = window.scale_factor();
-        let place = position.to_logical::<f32>(scale);
-        let middle = window.inner_size().to_logical::<f32>(scale).width / 2.0;
+        let place = position.to_logical::<f32>(window.scale_factor());
         self.pointer = pos2(place.x, place.y);
-        let is_there = (place.x - middle).abs() < REACH;
+        let far = (place.x - self.middle(window)).abs() - self.area.width().max(LINE.x) / 2.0;
+        let is_there = far < REACH;
         if place.y > 1.0 || !is_there {
             self.resting = None;
         } else if !self.is_near {
@@ -166,297 +341,303 @@ impl Panel {
         self.is_near &= is_there && place.y < GONE;
     }
 
-    /// Does what is due. Returns whether to draw it again, and whether to ask the desktop how
-    /// the picture arrives.
-    pub fn wait(&mut self) -> (bool, bool) {
+    /// Where its middle is, from the left. It always stays inside.
+    fn middle(&self, window: &Window) -> f32 {
+        let size = window.inner_size().to_logical::<f32>(window.scale_factor());
+        let free = (size.width - self.area.width().max(0.0) - 2.0 * EDGE).max(0.0);
+        size.width / 2.0 + self.choices.side * free / 2.0
+    }
+
+    /// Does what is due. Returns whether to ask the desktop how the picture arrives.
+    pub fn wait(&mut self) -> bool {
         let now = Instant::now();
         let is_due = |time: &mut Option<Instant>| time.take_if(|time| *time <= now).is_some();
         let is_near = is_due(&mut self.resting);
         self.is_near |= is_near;
-        let mut draws = is_near | is_due(&mut self.until) | self.screen.is_due();
-        let asks = self.is_open && self.asked.is_none_or(|asked| asked + LOOK <= now);
-        if asks {
-            self.asked = Some(now);
-        }
-        draws |= asks;
-        (draws, asks)
+        let is_over = self.notice.take_if(|(_, until)| *until <= now).is_some();
+        self.is_stale |= is_near | is_over | is_due(&mut self.until);
+        self.is_stale |= self.chat.fade() | self.screen.is_due();
+        self.is_settings() && self.settings.asks()
     }
 
     /// When to call `wait` again.
     pub fn next(&self) -> Option<Instant> {
-        let ask = self.asked.filter(|_| self.is_open).map(|at| at + LOOK);
-        let times = [self.resting, self.until, self.screen.next(), ask];
-        times.into_iter().flatten().min()
+        let settings = self.settings.next().filter(|_| self.is_settings());
+        let notice = self.notice.as_ref().map(|(_, until)| *until);
+        let screen = self.screen.next();
+        let times = [self.resting, self.until, settings, notice, screen];
+        times
+            .into_iter()
+            .flatten()
+            .chain(self.chat.next_fade())
+            .min()
     }
 
     pub fn read(&mut self, event: accesskit_winit::WindowEvent) {
         self.screen.read(event);
+        self.is_stale = true;
     }
 
-    pub fn count(&mut self, bytes: usize) {
-        self.count.frames += 1;
-        self.count.bytes += bytes;
-    }
-
-    pub fn set_quality(&mut self, quality: Quality) {
-        let now = Instant::now();
-        let count = std::mem::replace(
-            &mut self.count,
-            Count {
-                since: Some(now),
-                ..Count::default()
-            },
-        );
-        let delay = self.asked.map_or(Duration::ZERO, |asked| now - asked);
-        let seconds = count
-            .since
-            .map_or(LOOK, |since| now - since)
-            .as_secs_f64()
-            .max(0.001);
-        let state = describe(quality.limit, self.choices.less_data, self.full_color);
-        self.state_now = [
-            state.into(),
-            format!("{} ms", delay.as_millis()),
-            format!(
-                "{} per second",
-                (f64::from(count.frames) / seconds).round() as u32
-            ),
-            format!("{:.1} Mbit/s", count.bytes as f64 * 8e-6 / seconds),
-            if quality.on_gpu { "GPU" } else { "CPU" }.into(),
-        ];
+    /// Whether it has to be drawn again.
+    pub fn is_stale(&self) -> bool {
+        self.is_stale
     }
 
     /// Lays everything out, and changes the choices to what this person does with it.
     pub fn draw(&mut self, window: &Window) -> Layer {
+        self.is_stale = false;
         let input = self.screen.start(window);
         let context = self.screen.context.clone();
-        let mut opens = false;
+        let mut next = self.open;
         let output = context.run_ui(input, |ui| {
-            if self.is_open {
-                self.settings(ui.ctx());
-            } else if self.shows_button() {
-                let shown = Area::new(Id::unique("button"))
-                    .anchor(Align2::CENTER_TOP, vec2(0.0, 8.0))
-                    .show(ui.ctx(), settings_button);
-                self.button = shown.response.rect;
-                opens |= shown.inner.clicked();
+            let context = ui.ctx().clone();
+            if self.strip() > 0.0 {
+                draw_strip(ui);
+            }
+            if let Some(shape) = self.shape() {
+                self.float(&context, window, shape, &mut next);
+            }
+            if self.is_settings() {
+                let can_resize = self.people.can_resize();
+                if !(self.settings).draw(&context, &mut self.choices, can_resize) {
+                    next = None;
+                }
+            }
+            if let Some((notice, _)) = &self.notice {
+                let below = if self.shape().is_some() {
+                    self.area.bottom()
+                } else {
+                    0.0
+                };
+                draw_notice(&context, notice, below + EDGE);
             }
         });
-        if opens {
-            self.open(window);
-            context.request_repaint();
+        let escapes = context.input(|input| input.key_pressed(egui::Key::Escape));
+        if escapes && next == Some(Open::List) {
+            next = None;
         }
+        if next == Some(Open::Chat) && !self.chat.is_allowed || !self.has_others() {
+            next = next.filter(|open| *open == Open::Settings);
+        }
+        self.show(window, next);
+        self.is_stale |= next != self.open;
         self.screen.finish(window, output)
     }
 
-    fn settings(&mut self, context: &egui::Context) {
+    fn float(
+        &mut self,
+        context: &egui::Context,
+        window: &Window,
+        shape: Shape,
+        next: &mut Option<Open>,
+    ) {
         let colors = Colors::of(context);
-        let frame = Frame::new()
-            .fill(colors.panel)
-            .corner_radius(28)
-            .inner_margin(24)
-            .stroke(Stroke::new(1.0, colors.edge))
-            .shadow(Shadow {
-                offset: [0, 14],
-                blur: 60,
-                spread: 0,
-                color: Color32::from_black_alpha(90),
-            });
-        let shown = Modal::new(Id::unique("settings"))
-            // The desktop stays as it is, so that a choice shows what it does.
-            .backdrop_color(Color32::TRANSPARENT)
-            .frame(frame)
-            .show(context, |ui| {
-                ui.set_width(384.0);
-                ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
-                let closes = row(ui, 32.0, |ui| {
-                    ui.label(RichText::new("Settings").font(bold(26.0)));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        cross(ui, "Close", true)
-                    })
-                    .inner
-                    .clicked()
-                });
-                ui.add_space(20.0);
-                if self.can_resize {
-                    let name = |size: Option<(u16, u16)>| match size {
-                        None => "Automatic".to_owned(),
-                        Some((width, height)) => format!("{width} × {height}"),
-                    };
-                    let all = std::iter::once(None).chain(SIZES.map(Some));
-                    choice(ui, "Resolution", &mut self.choices.size, all, name);
+        let is_large = matches!(shape, Shape::List | Shape::Chat);
+        let is_docked = self.strip() > 0.0;
+        // It comes out of the edge, so there is no gap where the mouse would lose it.
+        let is_at_edge = self.choices.place == Place::Hide && self.has_others();
+        let top = match shape {
+            Shape::Line => 0.0,
+            _ if is_at_edge => 0.0,
+            _ if is_docked && !is_large => (STRIP - people::BUTTON) / 2.0,
+            _ => EDGE,
+        };
+        let mut frame = card(colors, if is_large { 22 } else { 18 });
+        if is_at_edge {
+            (frame.corner_radius.nw, frame.corner_radius.ne) = (0, 0);
+        }
+        if shape == Shape::Line {
+            frame = Frame::NONE;
+        }
+        let most = context.content_rect().height() - top - EDGE;
+        let area = Area::new(Id::unique("panel"))
+            .pivot(Align2::CENTER_TOP)
+            .fixed_pos(pos2(self.middle(window), top))
+            .constrain(false);
+        let shown = area.show(context, |ui| {
+            frame.show(ui, |ui| self.fill(ui, shape, most, next));
+        });
+        let area = shown.response.rect;
+        if (area.width() - self.area.width()).abs() > 0.5 {
+            // Its place depends on that.
+            context.request_discard("the panel has another width");
+        }
+        self.area = area;
+    }
+
+    fn fill(&mut self, ui: &mut Ui, shape: Shape, most: f32, next: &mut Option<Open>) {
+        match shape {
+            Shape::Settings => {
+                if settings_button(ui).clicked() {
+                    *next = Some(Open::Settings);
                 }
-                let full = &mut self.choices.full_screen;
-                switch(ui, "Full screen", FULL_SCREEN_KEYS, full);
-                ui.add_space(20.0);
-                let name = |limit: u32| match limit {
-                    0 => "None".to_owned(),
-                    limit => format!("{} Mbit/s", limit / 1000),
+            }
+            Shape::Line => {
+                let (area, response) = ui.allocate_exact_size(LINE, Sense::click());
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "People"));
+                draw_line(ui, area, self.chat.unread > 0);
+                if response.clicked() {
+                    *next = Some(Open::List);
+                }
+            }
+            Shape::Faces => {
+                let response = self.people.faces(ui, self.chat.unread);
+                self.follow_drag(ui, &response);
+                if response.clicked() {
+                    *next = Some(Open::List);
+                }
+            }
+            Shape::Question => {
+                ui.horizontal(|ui| self.people.question(ui, &self.remote));
+            }
+            Shape::News => {
+                if self.draw_news(ui).clicked() {
+                    *next = Some(Open::Chat);
+                }
+            }
+            Shape::List => {
+                let margin = Margin {
+                    left: 18,
+                    right: 18,
+                    top: 8,
+                    bottom: 16,
                 };
-                let limit = &mut self.choices.limit;
-                let all = std::iter::once(0).chain(LIMITS.map(|limit| limit * 1000));
-                choice(ui, "Speed limit", limit, all, name);
-                let about = "Colored text and fine lines look softer";
-                switch(ui, "Use less data", about, &mut self.choices.less_data);
-                ui.add_space(8.0);
-                self.quality(ui, colors);
-                closes
-            });
-        if shown.inner || shown.should_close() {
-            self.is_open = false;
-            context.request_repaint();
+                Frame::new().inner_margin(margin).show(ui, |ui| {
+                    ui.set_width(WIDTH - 36.0);
+                    let place = &mut self.choices.place;
+                    let had = *place;
+                    let (may_chat, unread) = (self.chat.is_allowed, self.chat.unread);
+                    let list = &mut self.people;
+                    let wish = list.list(ui, &self.remote, place, may_chat, unread);
+                    if *place != had && *place == Place::Hide {
+                        // Someone who hides it wants to see that.
+                        *next = None;
+                    }
+                    match wish {
+                        Some(Wish::Settings) => *next = Some(Open::Settings),
+                        Some(Wish::Chat) => *next = Some(Open::Chat),
+                        None => {}
+                    }
+                });
+            }
+            Shape::Chat => {
+                let is_read = self.screen.is_read;
+                let chat = &mut self.chat;
+                let most = most.min(544.0);
+                if chat.draw(ui, most, &self.people, &self.remote, &self.loader, is_read) {
+                    *next = None;
+                }
+            }
         }
     }
 
-    fn quality(&self, ui: &mut Ui, colors: &Colors) {
-        let [state, values @ ..] = &self.state_now;
-        let frame = Frame::new()
-            .fill(colors.fill)
-            .corner_radius(14)
-            .inner_margin(Margin::symmetric(16, 14));
-        frame.show(ui, |ui| {
-            ui.label(RichText::new(state).font(bold(15.0)));
-            ui.add_space(6.0);
-            let left = ui.max_rect().left();
-            let top = ui.cursor().top();
-            let places = [0.0, 78.0, 203.0, 305.0];
-            let names = ["Delay", "Frames", "Data", "Encoder"];
-            // They stay where they are, however long the numbers get.
-            for ((x, name), value) in places.into_iter().zip(names).zip(values) {
-                let area = Rect::from_min_size(pos2(left + x, top), vec2(124.0, 38.0));
-                ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(RichText::new(name).size(13.0).color(colors.dim));
-                    ui.label(RichText::new(value).size(13.0));
-                });
-            }
-            ui.allocate_space(vec2(ui.available_width(), 0.0));
+    /// People can move it to the side.
+    fn follow_drag(&mut self, ui: &Ui, response: &Response) {
+        let free = ui.ctx().content_rect().width() - self.area.width() - 2.0 * EDGE;
+        if response.dragged() && free > 0.0 {
+            let side = self.choices.side + 2.0 * response.drag_delta().x / free;
+            self.choices.side = side.clamp(-1.0, 1.0);
+        }
+    }
+
+    /// What someone has just written.
+    fn draw_news(&self, ui: &mut Ui) -> Response {
+        let Some(news) = &self.chat.news else {
+            return ui.allocate_response(Vec2::ZERO, Sense::click());
+        };
+        let colors = Colors::of(ui.ctx());
+        let line = |text: &str, font: FontId, width: f32| {
+            let mut job = LayoutJob::simple_singleline(text.to_owned(), font, colors.text);
+            job.wrap = TextWrapping::truncate_at_width(width);
+            ui.painter().layout_job(job)
+        };
+        let name = line(&news.name, bold(15.0), 160.0);
+        let text = line(
+            &news.text,
+            FontId::proportional(15.0),
+            280.0 - name.size().x / 2.0,
+        );
+        // The face, the name and the text, and what is between them.
+        let size = vec2(
+            42.0 + name.size().x + 6.0 + text.size().x + 16.0,
+            people::BUTTON,
+        );
+        let (area, response) = ui.allocate_exact_size(size, Sense::click());
+        response.widget_info(|| {
+            let label = format!("{}: {}", news.name, news.text);
+            WidgetInfo::labeled(Role::Button, true, label)
         });
+        let picture = Rect::from_min_size(area.min + Vec2::splat(4.0), Vec2::splat(28.0));
+        let face = self.people.face(news.person, &news.name, news.is_agent);
+        face.paint(ui.painter(), picture);
+        let mut place = pos2(area.left() + 42.0, area.center().y - name.size().y / 2.0);
+        let width = name.size().x;
+        ui.painter().galley(place, name, colors.text);
+        place.x += width + 6.0;
+        ui.painter().galley(place, text, colors.text);
+        ring(ui, &response, people::BUTTON / 2.0);
+        response
     }
 }
 
-/// The first thing to say about the picture.
-fn describe(limit: Limit, less_data: bool, full_color: bool) -> &'static str {
-    match limit {
-        Limit::Person => "Your speed limit is lowering the quality",
-        Limit::Connection => "Your connection is lowering the quality",
-        Limit::Nothing if less_data => "Using less data",
-        Limit::Nothing if !full_color => "Reduced color",
-        Limit::Nothing => "Full quality",
-    }
+fn draw_strip(ui: &Ui) {
+    let context = ui.ctx();
+    let mut area = context.content_rect();
+    area.max.y = area.top() + STRIP;
+    let painter = context.layer_painter(egui::LayerId::background());
+    let colors = Colors::of(context);
+    painter.rect_filled(area, 0.0, colors.panel.lerp_to_gamma(colors.fill_more, 0.6));
 }
 
-fn choice<T: Copy + PartialEq>(
-    ui: &mut Ui,
-    label: &str,
-    chosen: &mut T,
-    all: impl Iterator<Item = T>,
-    name: impl Fn(T) -> String,
-) {
-    row(ui, 44.0, |ui| {
-        ui.label(label);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let list = ComboBox::from_id_salt(label)
-                .width(152.0)
-                .height(460.0)
-                .selected_text(name(*chosen))
-                .show_ui(ui, |ui| {
-                    for one in all {
-                        ui.selectable_value(chosen, one, name(one));
-                    }
-                });
-            ring(ui, &list.response, 12.0);
-            list.response.widget_info(|| {
-                let mut info = WidgetInfo::labeled(Role::ComboBox, true, label);
-                info.current_text_value = Some(name(*chosen));
-                info
+/// Dark on bright desktops, with a bright edge on dark ones.
+fn draw_line(ui: &Ui, area: Rect, has_news: bool) {
+    let mut line = area.with_max_y(area.top() + 4.0);
+    let round = egui::CornerRadius {
+        nw: 0,
+        ne: 0,
+        sw: 4,
+        se: 4,
+    };
+    let bright = egui::Color32::from_white_alpha(217);
+    ui.painter().rect_filled(line.expand(1.0), round, bright);
+    line.min.y -= 1.0;
+    let color = if has_news {
+        egui::Color32::from_rgb(0x2f, 0x80, 0xff)
+    } else {
+        egui::Color32::from_rgb(0x1d, 0x1d, 0x1f)
+    };
+    ui.painter().rect_filled(line, round, color);
+}
+
+fn draw_notice(context: &egui::Context, notice: &str, top: f32) {
+    let colors = Colors::of(context);
+    Area::new(Id::unique("notice"))
+        .anchor(Align2::CENTER_TOP, vec2(0.0, top))
+        .interactable(false)
+        .show(context, |ui| {
+            let frame = card(colors, 18).inner_margin(Margin::symmetric(16, 8));
+            frame.show(ui, |ui| {
+                ui.set_max_width(480.0);
+                let response = ui.label(notice);
+                response.widget_info(|| WidgetInfo::labeled(Role::Alert, true, notice));
             });
         });
-    });
-}
-
-fn switch(ui: &mut Ui, label: &str, about: &str, is_on: &mut bool) {
-    let colors = Colors::of(ui.ctx());
-    row(ui, 48.0, |ui| {
-        ui.vertical(|ui| {
-            ui.add_space(4.0);
-            ui.spacing_mut().item_spacing.y = 1.0;
-            ui.label(label);
-            ui.label(RichText::new(about).size(13.0).color(colors.dim));
-        });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let (area, mut response) = ui.allocate_exact_size(vec2(44.0, 26.0), Sense::click());
-            if response.clicked() {
-                *is_on = !*is_on;
-                response.mark_changed();
-            }
-            response.widget_info(|| WidgetInfo::selected(Role::Switch, true, *is_on, label));
-            let on = ui.ctx().animate_bool(response.id, *is_on);
-            let color = colors.switch.lerp_to_gamma(colors.on, on);
-            ui.painter().rect_filled(area, 13.0, color);
-            let x = egui::lerp(area.left() + 13.0..=area.right() - 13.0, on);
-            let knob = pos2(x, area.center().y);
-            ui.painter().circle_filled(knob, 11.0, Color32::WHITE);
-            ring(ui, &response, 13.0);
-        });
-    });
 }
 
 fn settings_button(ui: &mut Ui) -> Response {
     let colors = Colors::of(ui.ctx());
-    let (area, response) = ui.allocate_exact_size(vec2(110.0, 36.0), Sense::click());
+    let size = vec2(110.0, people::BUTTON);
+    let (area, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Settings"));
-    let shadow = Shadow {
-        offset: [0, 6],
-        blur: 24,
-        spread: 0,
-        color: Color32::from_black_alpha(60),
-    };
-    let fill = if response.hovered() {
-        colors.fill
-    } else {
-        colors.panel
-    };
     let painter = ui.painter();
-    painter.add(shadow.as_shape(area, 18));
-    let edge = Stroke::new(1.0, colors.edge);
-    painter.rect(area, 18.0, fill, edge, egui::StrokeKind::Inside);
-    let stroke = Stroke::new(1.5, colors.text);
+    if response.hovered() {
+        painter.rect_filled(area, 18.0, colors.fill);
+    }
     let middle = pos2(area.left() + 23.0, area.center().y);
-    painter.add(Shape::closed_line(gear(middle), stroke));
-    painter.circle_stroke(middle, 2.4, stroke);
-    painter.text(
-        pos2(area.left() + 40.0, area.center().y),
-        Align2::LEFT_CENTER,
-        "Settings",
-        FontId::proportional(15.0),
-        colors.text,
-    );
+    Icon::Gear.paint(painter, middle, 20.0, Stroke::new(1.5, colors.text));
+    let font = FontId::proportional(15.0);
+    let place = pos2(area.left() + 40.0, area.center().y);
+    painter.text(place, Align2::LEFT_CENTER, "Settings", font, colors.text);
     ring(ui, &response, 18.0);
     response
-}
-
-/// The outline of one with eight teeth.
-fn gear(middle: Pos2) -> Vec<Pos2> {
-    let tooth = [(-0.27, 5.7), (-0.17, 7.9), (0.17, 7.9), (0.27, 5.7)];
-    (0..8)
-        .flat_map(|number| {
-            let turn = number as f32 * std::f32::consts::TAU / 8.0;
-            tooth.map(|(angle, far)| middle + far * Vec2::angled(turn + angle))
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn it_says_what_lowers_the_quality() {
-        assert_eq!(describe(Limit::Nothing, false, true), "Full quality");
-        assert_eq!(describe(Limit::Nothing, false, false), "Reduced color");
-        assert_eq!(describe(Limit::Nothing, true, false), "Using less data");
-        let limited = "Your speed limit is lowering the quality";
-        assert_eq!(describe(Limit::Person, true, false), limited);
-    }
 }

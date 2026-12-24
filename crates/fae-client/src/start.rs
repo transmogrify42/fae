@@ -411,8 +411,8 @@ impl StartWindow {
                 wish = shown.inner.or(wish.take());
             });
         });
-        let layer = self.screen.finish(&self.window, output);
-        if (self.painter).paint(&self.window, &Overlay::default(), Some(layer)) {
+        let mut layer = self.screen.finish(&self.window, output);
+        if (self.painter).paint(&self.window, &Overlay::default(), Some(&mut layer)) {
             self.window.request_redraw();
         }
         wish

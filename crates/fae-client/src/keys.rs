@@ -7,6 +7,7 @@ pub const ENTER: u16 = 28;
 pub const LEFT_CONTROL: u16 = 29;
 pub const F: u16 = 33;
 pub const COMMA: u16 = 51;
+pub const PERIOD: u16 = 52;
 pub const LEFT_ALT: u16 = 56;
 pub const KEYPAD_ENTER: u16 = 96;
 pub const RIGHT_CONTROL: u16 = 97;
@@ -67,7 +68,7 @@ pub fn key(code: KeyCode) -> Option<u16> {
         KeyCode::KeyN => 49,
         KeyCode::KeyM => 50,
         KeyCode::Comma => COMMA,
-        KeyCode::Period => 52,
+        KeyCode::Period => PERIOD,
         KeyCode::Slash => 53,
         KeyCode::ShiftRight => 54,
         KeyCode::NumpadMultiply => 55,

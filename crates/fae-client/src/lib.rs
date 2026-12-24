@@ -2,21 +2,27 @@
 
 mod browser;
 mod capture;
+mod chat;
 mod clipboard;
+mod composer;
 mod exact;
 pub mod identity;
+mod images;
 mod kept;
 mod keychain;
 mod keys;
 mod layout;
 #[cfg(unix)]
 pub mod local;
+mod markdown;
 pub mod network;
 mod overlay;
 mod panel;
+mod people;
 mod picture;
 pub mod service;
 pub mod session;
+mod settings;
 mod shapes;
 mod shortcuts;
 pub mod ssh;

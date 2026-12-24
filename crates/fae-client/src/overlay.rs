@@ -2,6 +2,7 @@
 
 use crate::picture::Area;
 use crate::shapes::{Place, outline};
+use crate::ui::color_of;
 use fae_protocol::{Light, Line, Person, Point, Shown, Tool};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -9,11 +10,6 @@ use wgpu::util::DeviceExt;
 
 /// How long a pointer stays after it has moved.
 const POINTING: Duration = Duration::from_secs(5);
-
-/// Everyone has one of these, by their number. The browser has the same.
-const COLORS: [u32; 8] = [
-    0xc2185b, 0x1565c0, 0xb35900, 0x1b7f5c, 0x7b3fc4, 0x8a6d00, 0x007a8a, 0xc0392b,
-];
 
 /// More than anyone could tell apart.
 const MOST_POINTERS: usize = 1000;
@@ -141,7 +137,6 @@ impl Overlay {
                 area.y + y * area.height / desktop.1.max(1) as f32,
             ]
         };
-        let color = |person: u64| COLORS[(person % COLORS.len() as u64) as usize];
         let solid = |half: f32, color| Style {
             half: half * scale,
             color,
@@ -152,7 +147,7 @@ impl Overlay {
             if strokes.len() > MOST_STROKES {
                 break;
             }
-            let color = color(line.person);
+            let color = color_of(line.person);
             let styles = if line.tool == Tool::Marker {
                 &[Style {
                     opacity: THROUGH,
@@ -186,7 +181,7 @@ impl Overlay {
         for (person, (point, _)) in self.pointers.iter().take(MOST_POINTERS) {
             let place = [place(middle(point))];
             strokes.extend(solid(POINTER + EDGE, WHITE).strokes(&place));
-            strokes.extend(solid(POINTER, color(*person)).strokes(&place));
+            strokes.extend(solid(POINTER, color_of(*person)).strokes(&place));
         }
         strokes
     }

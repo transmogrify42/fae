@@ -20,6 +20,8 @@ pub struct Painter {
     panels: egui_wgpu::Renderer,
     sampler: wgpu::Sampler,
     picture: Option<Picture>,
+    /// How much of the window is for something else, above the picture.
+    pub top: u32,
 }
 
 /// The last frame, on the GPU.
@@ -143,6 +145,7 @@ impl Painter {
             pipeline,
             sampler,
             picture: None,
+            top: 0,
         })
     }
 
@@ -156,8 +159,15 @@ impl Painter {
     /// Where the picture is in the window. None before the first one.
     pub fn area(&self) -> Option<Area> {
         let picture = self.picture.as_ref()?;
-        let window = (self.config.width, self.config.height);
-        Some(Area::fit(picture.size, window))
+        let window = (
+            self.config.width,
+            self.config.height.saturating_sub(self.top),
+        );
+        let area = Area::fit(picture.size, window);
+        Some(Area {
+            y: area.y + self.top as f32,
+            ..area
+        })
     }
 
     pub fn set(&mut self, frame: &Frame) {
@@ -278,14 +288,28 @@ impl Painter {
     }
 
     /// Returns whether it has to be tried again.
-    pub fn paint(&mut self, window: &Window, overlay: &Overlay, layer: Option<Layer>) -> bool {
+    /// Takes the changes to the textures from `layer`, which can be shown again after that.
+    pub fn paint(&mut self, window: &Window, overlay: &Overlay, layer: Option<&mut Layer>) -> bool {
+        let Some(layer) = layer else {
+            return self.show(window, overlay, None);
+        };
         // Even if nothing can be painted now, because these don't come again.
-        for (id, changes) in layer.iter().flat_map(|layer| &layer.textures.set) {
+        let mut textures = std::mem::take(&mut layer.textures);
+        for (id, changes) in &textures.set {
             for change in changes {
                 self.panels
                     .update_texture(&self.device, &self.queue, *id, change);
             }
         }
+        let retry = self.show(window, overlay, Some(layer));
+        for id in &textures.free {
+            self.panels.free_texture(id);
+        }
+        textures.clear();
+        retry
+    }
+
+    fn show(&mut self, window: &Window, overlay: &Overlay, layer: Option<&Layer>) -> bool {
         let (target, retry) = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(target) => (target, false),
             CurrentSurfaceTexture::Suboptimal(target) => (target, true),
@@ -300,9 +324,9 @@ impl Painter {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [self.config.width, self.config.height],
-            pixels_per_point: layer.as_ref().map_or(1.0, |layer| layer.pixels_per_point),
+            pixels_per_point: layer.map_or(1.0, |layer| layer.pixels_per_point),
         };
-        let shapes = layer.as_ref().map_or(&[][..], |layer| &layer.shapes);
+        let shapes = layer.map_or(&[][..], |layer| &layer.shapes);
         self.panels
             .update_buffers(&self.device, &self.queue, &mut encoder, shapes, &screen);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -338,9 +362,6 @@ impl Painter {
         self.panels.render(&mut pass, shapes, &screen);
         drop(pass);
         self.queue.submit([encoder.finish()]);
-        for id in layer.iter().flat_map(|layer| &layer.textures.free) {
-            self.panels.free_texture(id);
-        }
         window.pre_present_notify();
         self.queue.present(target);
         if retry {
