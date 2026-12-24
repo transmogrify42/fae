@@ -11,81 +11,122 @@
   <div id="board" role="region" tabindex="-1" aria-label="Whiteboard" aria-live="polite" hidden><figure></figure></div>
   <textarea placeholder=" " aria-label="Desktop" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
   <div id="over">
-    <div id="island" role="region" aria-label="Fae" hidden>
-      <button type="button" id="faces" aria-expanded="false" aria-controls="list"></button>
-      <div id="alone">
-        <button type="button" class="settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 4.5L8.7 2.2L11.3 2.2L11.5 4.5L12.8 5.0L14.6 3.5L16.5 5.4L15.0 7.2L15.5 8.5L17.8 8.7L17.8 11.3L15.5 11.5L15.0 12.8L16.5 14.6L14.6 16.5L12.8 15.0L11.5 15.5L11.3 17.8L8.7 17.8L8.5 15.5L7.2 15.0L5.4 16.5L3.5 14.6L5.0 12.8L4.5 11.5L2.2 11.3L2.2 8.7L4.5 8.5L5.0 7.2L3.5 5.4L5.4 3.5L7.2 5.0z"/><circle cx="10" cy="10" r="2.400"/></svg>Settings</button>
-        <button type="button" class="to-board" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="3.500" width="15" height="10.500" rx="1.500"/><path d="M7 17l1-3M13 17l-1-3M6 10c1.300-3 2.700-3 4-1.200s2.700 1.800 4-1.200"/></svg>Whiteboard</button>
-      </div>
-      <div id="question" role="alert"></div>
-      <div id="list">
-        <header>
-          <h2></h2>
-          <span>Control</span>
-          <button type="button" class="ask" hidden>Request control</button>
-        </header>
-        <ul></ul>
-        <footer>
-          <button type="button" id="draw" title="Draw on the screen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 16.5l.9-3.6L13.6 3.7a1.6 1.6 0 012.3 0l.4.4a1.6 1.6 0 010 2.3l-9.2 9.2z"/><path d="M11.8 5.5l2.7 2.7"/></svg>Draw</button>
+    <div id="row">
+      <div id="island" role="region" aria-label="Fae" hidden>
+        <button type="button" id="faces" aria-expanded="false" aria-controls="list"></button>
+        <div id="alone">
+          <button type="button" class="settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 4.5L8.7 2.2L11.3 2.2L11.5 4.5L12.8 5.0L14.6 3.5L16.5 5.4L15.0 7.2L15.5 8.5L17.8 8.7L17.8 11.3L15.5 11.5L15.0 12.8L16.5 14.6L14.6 16.5L12.8 15.0L11.5 15.5L11.3 17.8L8.7 17.8L8.5 15.5L7.2 15.0L5.4 16.5L3.5 14.6L5.0 12.8L4.5 11.5L2.2 11.3L2.2 8.7L4.5 8.5L5.0 7.2L3.5 5.4L5.4 3.5L7.2 5.0z"/><circle cx="10" cy="10" r="2.400"/></svg>Settings</button>
           <button type="button" class="to-board" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="3.500" width="15" height="10.500" rx="1.500"/><path d="M7 17l1-3M13 17l-1-3M6 10c1.300-3 2.700-3 4-1.200s2.700 1.800 4-1.200"/></svg>Whiteboard</button>
-          <button type="button" id="to-chat"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.500h10a2.500 2.500 0 012.500 2.500v5.500A2.500 2.500 0 0115 14H9.500L6 17v-3H5a2.500 2.500 0 01-2.500-2.500V6A2.500 2.500 0 015 3.500z"/></svg><span>Chat</span></button>
-          <button type="button" class="clear" hidden>Clear drawings</button>
-        </footer>
-        <fieldset id="looks">
-          <legend>Your pointer, as others see it</legend>
-          <div>
-            <label title="Name"><input type="radio" name="look" value="name" aria-label="Name"><b class="pointer name"><span></span></b></label>
-            <label title="Arrow"><input type="radio" name="look" value="arrow" aria-label="Arrow"><b class="pointer arrow"><span></span></b></label>
-            <label title="Laser"><input type="radio" name="look" value="dot" aria-label="Laser"><b class="pointer dot"><span></span></b></label>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Panel</legend>
-          <div>
-            <label title="Over the desktop"><input type="radio" name="place" value="float">Float</label>
-            <label title="In a strip above the desktop"><input type="radio" name="place" value="dock">Dock</label>
-            <label title="As a line at the edge until you point at it"><input type="radio" name="place" value="hide">Hide</label>
-          </div>
-        </fieldset>
-      </div>
-      <button type="button" id="said" aria-live="polite"></button>
-      <div id="chat" role="group" aria-label="Chat">
-        <header>
-          <h2>Chat</h2>
-          <button type="button" class="close" aria-label="Close" title="Close"></button>
-        </header>
-        <div>
-          <ol role="log" aria-label="Messages"></ol>
+          <button type="button" class="to-files" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.500 5.500a1.500 1.500 0 011.500-1.500h3.600l1.900 2H16a1.500 1.500 0 011.500 1.500v7a1.500 1.500 0 01-1.500 1.500H4a1.500 1.500 0 01-1.500-1.500z"/></svg>Files</button>
         </div>
-        <footer>
-          <p id="typing" role="status"></p>
-          <div id="about" hidden></div>
-          <ul id="names" role="listbox" aria-label="People"></ul>
-          <button type="button" class="attach" aria-label="Add an image" title="Add an image"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
-          <input type="file" accept="image/*" hidden>
-          <textarea rows="1" maxlength="4000" placeholder="Message" aria-label="Message"></textarea>
-          <button type="button" class="send main" aria-label="Send" title="Send"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4.500M5 9l5-5 5 5"/></svg></button>
-        </footer>
-        <div id="reactions" popover role="group" aria-label="Reactions"></div>
+        <div id="question" role="alert"></div>
+        <div id="microphone" class="device" role="alert">
+          <p><strong></strong> wants to use your microphone</p>
+          <button type="button">Not now</button>
+          <button type="button" class="main">Allow</button>
+        </div>
+        <div id="camera" class="device" role="alert">
+          <p><strong></strong> wants to use your camera</p>
+          <button type="button">Not now</button>
+          <button type="button" class="main">Allow</button>
+        </div>
+        <div id="list">
+          <header>
+            <h2></h2>
+            <span>Control</span>
+            <button type="button" class="ask" hidden>Request control</button>
+          </header>
+          <ul></ul>
+          <footer>
+            <button type="button" id="draw" title="Draw on the screen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 16.5l.9-3.6L13.6 3.7a1.6 1.6 0 012.3 0l.4.4a1.6 1.6 0 010 2.3l-9.2 9.2z"/><path d="M11.8 5.5l2.7 2.7"/></svg>Draw</button>
+            <button type="button" class="to-board" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="3.500" width="15" height="10.500" rx="1.500"/><path d="M7 17l1-3M13 17l-1-3M6 10c1.300-3 2.700-3 4-1.200s2.700 1.800 4-1.200"/></svg>Whiteboard</button>
+            <button type="button" id="to-chat"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.500h10a2.500 2.500 0 012.500 2.500v5.500A2.500 2.500 0 0115 14H9.500L6 17v-3H5a2.500 2.500 0 01-2.500-2.500V6A2.500 2.500 0 015 3.500z"/></svg><span>Chat</span></button>
+            <button type="button" class="to-files" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.500 5.500a1.500 1.500 0 011.500-1.500h3.600l1.900 2H16a1.500 1.500 0 011.500 1.500v7a1.500 1.500 0 01-1.500 1.500H4a1.500 1.500 0 01-1.500-1.500z"/></svg>Files</button>
+            <button type="button" class="clear" hidden>Clear drawings</button>
+          </footer>
+          <fieldset id="looks">
+            <legend>Your pointer, as others see it</legend>
+            <div>
+              <label title="Name"><input type="radio" name="look" value="name" aria-label="Name"><b class="pointer name"><span></span></b></label>
+              <label title="Arrow"><input type="radio" name="look" value="arrow" aria-label="Arrow"><b class="pointer arrow"><span></span></b></label>
+              <label title="Laser"><input type="radio" name="look" value="dot" aria-label="Laser"><b class="pointer dot"><span></span></b></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Panel</legend>
+            <div>
+              <label title="Over the desktop"><input type="radio" name="place" value="float">Float</label>
+              <label title="In a strip above the desktop"><input type="radio" name="place" value="dock">Dock</label>
+              <label title="As a line at the edge until you point at it"><input type="radio" name="place" value="hide">Hide</label>
+            </div>
+          </fieldset>
+        </div>
+        <button type="button" id="said" aria-live="polite"></button>
+        <div id="chat" role="group" aria-label="Chat">
+          <header>
+            <h2>Chat</h2>
+            <button type="button" class="close" aria-label="Close" title="Close"></button>
+          </header>
+          <div>
+            <ol role="log" aria-label="Messages"></ol>
+          </div>
+          <footer>
+            <p id="typing" role="status"></p>
+            <div id="about" hidden></div>
+            <ul id="names" role="listbox" aria-label="People"></ul>
+            <button type="button" class="attach" aria-label="Add an image" title="Add an image"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
+            <input type="file" accept="image/*" hidden>
+            <textarea rows="1" maxlength="4000" placeholder="Message" aria-label="Message"></textarea>
+            <button type="button" class="send main" aria-label="Send" title="Send"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4.500M5 9l5-5 5 5"/></svg></button>
+          </footer>
+          <div id="reactions" popover role="group" aria-label="Reactions"></div>
+        </div>
+        <div id="pen">
+          <fieldset aria-label="Tools">
+            <label title="Pen"><input type="radio" name="tool" value="pen" checked aria-label="Pen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 16.5l.9-3.6L13.6 3.7a1.6 1.6 0 012.3 0l.4.4a1.6 1.6 0 010 2.3l-9.2 9.2z"/><path d="M11.8 5.5l2.7 2.7"/></svg></label>
+            <label title="Highlighter"><input type="radio" name="tool" value="marker" aria-label="Highlighter"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 9.5l6.6-6 4 4-6 6.6H7.8L6 12.300z"/><path d="M6.300 13.700L4.500 15.500h3.200"/><path d="M3 18h14" stroke-width="2.500" opacity=".5"/></svg></label>
+            <label title="Arrow"><input type="radio" name="tool" value="arrow" aria-label="Arrow"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16L16 4M8 4h8v8"/></svg></label>
+            <label title="Rectangle"><input type="radio" name="tool" value="rectangle" aria-label="Rectangle"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.500" width="14" height="11" rx="1.500"/></svg></label>
+            <label title="Oval"><input type="radio" name="tool" value="oval" aria-label="Oval"><svg viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="10" cy="10" rx="7.500" ry="5.800"/></svg></label>
+            <label title="Text"><input type="radio" name="tool" value="text" aria-label="Text"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6V4h12v2M10 4v12.500M7.500 16.500h5"/></svg></label>
+            <label title="Eraser"><input type="radio" name="tool" value="eraser" aria-label="Eraser"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.500 16.500L3.200 12.200a1.500 1.500 0 010-2.100l6.900-6.900a1.500 1.500 0 012.100 0l4.300 4.300a1.500 1.500 0 010 2.100l-6.900 6.900zM6.800 6.600l6.300 6.300M7.500 16.500h9"/></svg></label>
+            <label title="Spotlight: click to keep it in place, scroll to resize"><input type="radio" name="tool" value="light" aria-label="Spotlight"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.200" fill="currentColor"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.300 4.300l1.400 1.400M14.300 14.300l1.400 1.400M4.300 15.700l1.400-1.400M14.300 5.700l1.400-1.400"/></svg></label>
+          </fieldset>
+          <button type="button" id="undo" aria-label="Undo" title="Undo" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4L3.500 7.500 7 11M3.500 7.500h8a5 5 0 010 10H8"/></svg></button>
+          <button type="button" id="save" aria-label="Save as picture" title="Save as picture" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9.500M6 9l4 4 4-4M4 16.500h12"/></svg></button>
+          <button type="button" class="clear">Clear</button>
+          <button type="button" id="done" class="main">Done</button>
+        </div>
       </div>
-      <div id="pen">
-        <fieldset aria-label="Tools">
-          <label title="Pen"><input type="radio" name="tool" value="pen" checked aria-label="Pen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 16.5l.9-3.6L13.6 3.7a1.6 1.6 0 012.3 0l.4.4a1.6 1.6 0 010 2.3l-9.2 9.2z"/><path d="M11.8 5.5l2.7 2.7"/></svg></label>
-          <label title="Highlighter"><input type="radio" name="tool" value="marker" aria-label="Highlighter"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 9.5l6.6-6 4 4-6 6.6H7.8L6 12.300z"/><path d="M6.300 13.700L4.500 15.500h3.200"/><path d="M3 18h14" stroke-width="2.500" opacity=".5"/></svg></label>
-          <label title="Arrow"><input type="radio" name="tool" value="arrow" aria-label="Arrow"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16L16 4M8 4h8v8"/></svg></label>
-          <label title="Rectangle"><input type="radio" name="tool" value="rectangle" aria-label="Rectangle"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.500" width="14" height="11" rx="1.500"/></svg></label>
-          <label title="Oval"><input type="radio" name="tool" value="oval" aria-label="Oval"><svg viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="10" cy="10" rx="7.500" ry="5.800"/></svg></label>
-          <label title="Text"><input type="radio" name="tool" value="text" aria-label="Text"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6V4h12v2M10 4v12.500M7.500 16.500h5"/></svg></label>
-          <label title="Eraser"><input type="radio" name="tool" value="eraser" aria-label="Eraser"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.500 16.500L3.200 12.200a1.500 1.500 0 010-2.100l6.900-6.900a1.500 1.500 0 012.100 0l4.300 4.300a1.500 1.500 0 010 2.100l-6.900 6.900zM6.800 6.600l6.300 6.300M7.500 16.500h9"/></svg></label>
-          <label title="Spotlight: click to keep it in place, scroll to resize"><input type="radio" name="tool" value="light" aria-label="Spotlight"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.200" fill="currentColor"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.300 4.300l1.400 1.400M14.300 14.300l1.400 1.400M4.300 15.700l1.400-1.400M14.300 5.700l1.400-1.400"/></svg></label>
-        </fieldset>
-        <button type="button" id="undo" aria-label="Undo" title="Undo" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4L3.500 7.500 7 11M3.500 7.500h8a5 5 0 010 10H8"/></svg></button>
-        <button type="button" id="save" aria-label="Save as picture" title="Save as picture" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9.500M6 9l4 4 4-4M4 16.500h12"/></svg></button>
-        <button type="button" class="clear">Clear</button>
-        <button type="button" id="done" class="main">Done</button>
-      </div>
+      <button type="button" class="device microphone" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7.500" y="2.500" width="5" height="9.500" rx="2.500"/><path d="M4.500 9.500a5.500 5.500 0 0011 0M10 15v2.500"/><path class="off" d="M3.500 3.500l13 13"/></svg></button>
+      <button type="button" class="device camera" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="5.500" width="10" height="9" rx="2"/><path d="M12.500 9l5-3v8l-5-3"/><path class="off" d="M3.500 3.500l13 13"/></svg></button>
     </div>
     <aside role="alert" hidden></aside>
+    <ul id="going" aria-label="Files being copied"></ul>
+    <p id="target" hidden></p>
+    <dialog id="files" autofocus aria-labelledby="files-title">
+      <header>
+        <h2 id="files-title">Files</h2>
+        <button type="button" class="close" aria-label="Close" title="Close"></button>
+      </header>
+      <nav aria-label="Folder">
+        <button type="button" class="up" aria-label="Up one folder" title="Up one folder"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16.500V4M5 9l5-5 5 5"/></svg></button>
+        <ol></ol>
+        <button type="button" class="upload">Upload</button>
+        <input type="file" multiple hidden>
+      </nav>
+      <div>
+        <table>
+          <thead>
+            <tr>
+              <th data-column="name" aria-sort="ascending"><button type="button">Name</button>
+              <th data-column="changed" aria-sort="none"><button type="button">Modified</button>
+              <th data-column="size" aria-sort="none"><button type="button">Size</button>
+          <tbody></tbody>
+        </table>
+        <p class="about" role="status"></p>
+      </div>
+    </dialog>
     <dialog id="settings" autofocus aria-labelledby="settings-title">
       <header>
         <h2 id="settings-title">Settings</h2>
@@ -97,6 +138,9 @@
         </label>
         <label><span>Full screen <small id="full-keys"></small></span>
           <input type="checkbox" role="switch" name="full">
+        </label>
+        <label id="sound" hidden><span>Sound <small>Hear what the desktop plays</small></span>
+          <input type="checkbox" role="switch" name="sound">
         </label>
       </section>
       <section>

@@ -1,13 +1,16 @@
 //! Who everyone is to the others, and what each of them may do.
 
 use super::chat::Pace;
-use super::{List, Viewer, Viewers};
+use super::connecting::OwnDevices;
+use super::identifying::OwnCards;
+use super::security_keys::OwnKeys;
+use super::{List, Viewer, Viewers, Voice};
 use crate::desktop::client::Client;
 use crate::desktop::keys::Grant;
-use crate::desktop::policies::{Action, Subject, role};
+use crate::desktop::policies::{Action, Subject, What, role};
 use crate::desktop::strangers::Origin;
 use fae_protocol::link::Secret;
-use fae_protocol::{Access, LARGEST_TEXT, Person, ToClient};
+use fae_protocol::{Access, FilesTold, Kind, MayUseFiles, Person, ToClient, WantedCamera};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -23,8 +26,6 @@ const MOST_GUESTS: usize = 100;
 /// Connections of the same person, such as with several tabs.
 const MOST_EACH: usize = 8;
 
-const TOO_LARGE: &str = "This text is too large to copy. The limit is 1 MiB";
-
 const NO_LONGER: &str = "You no longer have permission to use this desktop";
 
 /// Someone who is connected.
@@ -38,6 +39,21 @@ pub(super) struct Member {
     pub may_draw: bool,
     pub may_chat: bool,
     pub may_use_board: bool,
+    pub may_listen: bool,
+    /// Whether they want to.
+    pub listens: bool,
+    pub may_speak: bool,
+    /// Whether they have since an app began to record.
+    pub has_spoken: bool,
+    pub may_film: bool,
+    /// Whether they have since an app began to film.
+    pub has_filmed: bool,
+    pub cards: OwnCards,
+    pub keys: OwnKeys,
+    pub devices: OwnDevices,
+    pub may_use_files: MayUseFiles,
+    /// What they can have of what was copied last.
+    pub gets: Vec<Kind>,
     /// Whether they can ask agents in the chat.
     pub may_ask: bool,
     /// How much they have written in the chat lately.
@@ -49,6 +65,15 @@ pub(super) struct Member {
     pub denied: HashSet<Action>,
 }
 
+/// No sound is sent while this many messages wait for a connection.
+const SOUNDS_WAITING: usize = 32;
+
+/// How much of what the microphones hear may wait for the apps.
+const VOICES_WAITING: usize = 256;
+
+/// A packet of ours is much smaller.
+const LARGEST_VOICE: usize = 1500;
+
 impl Member {
     pub fn new(who: Grant, client: Client, token: Option<Secret>) -> Self {
         Self {
@@ -59,6 +84,17 @@ impl Member {
             may_draw: false,
             may_chat: false,
             may_use_board: false,
+            may_listen: false,
+            listens: false,
+            may_speak: false,
+            has_spoken: false,
+            may_film: false,
+            has_filmed: false,
+            cards: OwnCards::default(),
+            keys: OwnKeys::default(),
+            devices: OwnDevices::default(),
+            may_use_files: MayUseFiles::default(),
+            gets: Vec::new(),
             may_ask: false,
             pace: Pace::default(),
             may_capture: false,
@@ -76,7 +112,7 @@ impl Member {
     }
 
     /// For the audit log.
-    fn about(&self) -> Value {
+    pub(super) fn about(&self) -> Value {
         json!({
             "person": self.who.name,
             "role": role(self.who.access),
@@ -86,7 +122,7 @@ impl Member {
 }
 
 /// Adds more to a JSON object.
-fn with(mut about: Value, more: Value) -> Value {
+pub(super) fn with(mut about: Value, more: Value) -> Value {
     if let (Value::Object(about), Value::Object(more)) = (&mut about, more) {
         about.extend(more);
     }
@@ -102,6 +138,10 @@ impl Viewer {
     /// Whether this is the one with that number, or came with the same token.
     pub(super) fn is_same(&self, id: u64, token: Option<Secret>) -> bool {
         self.id == id || (token.is_some() && self.member.token == token)
+    }
+
+    fn hears(&self) -> bool {
+        self.member.may_listen && self.member.listens
     }
 
     pub(super) fn tell(&self, message: &ToClient) {
@@ -154,6 +194,10 @@ impl List {
             viewer.tell(&ToClient::People(self.people(Some(viewer.id))));
         }
         self.offer_fit();
+        // Someone may have left with their readers, security keys and devices.
+        self.cards.changed.send_replace(());
+        self.keys.changed.send_replace(());
+        self.devices.changed.send_replace(());
     }
 }
 
@@ -198,7 +242,7 @@ impl Viewers {
             if action == Action::CaptureScreen && client.blocks_capture {
                 continue;
             }
-            let verdict = self.policies.decide(&subject, action, 0);
+            let verdict = self.policies.decide(&subject, action);
             if !verdict.is_allowed {
                 let about = Member::new(who.clone(), client, None).about();
                 let why = denied(action, &verdict.because);
@@ -212,7 +256,7 @@ impl Viewers {
     /// Whether other programs may capture this person's window.
     pub(super) fn may_capture(&self, member: &Member) -> bool {
         let subject = Subject::new(&member.who, member.client);
-        let verdict = self.policies.decide(&subject, Action::CaptureScreen, 0);
+        let verdict = self.policies.decide(&subject, Action::CaptureScreen);
         verdict.is_allowed
     }
 
@@ -244,11 +288,20 @@ impl Viewers {
         let mut list = self.list();
         let mut has_changed = false;
         let mut sent_away = Vec::new();
-        let List { viewers, board, .. } = &mut *list;
+        let List {
+            viewers,
+            board,
+            recorder,
+            camera,
+            cards,
+            keys,
+            devices,
+            ..
+        } = &mut *list;
         for viewer in viewers {
             let member = &mut viewer.member;
             let subject = Subject::new(&member.who, member.client);
-            let may = |action| self.policies.decide(&subject, action, 0).is_allowed;
+            let may = |action| self.policies.decide(&subject, action).is_allowed;
             if !may(Action::Join) {
                 sent_away.push((viewer.id, NO_LONGER));
                 continue;
@@ -268,6 +321,37 @@ impl Viewers {
             let could_chat = std::mem::replace(&mut member.may_chat, may_chat);
             let may_use_board = may(Action::Whiteboard);
             let could_use_board = std::mem::replace(&mut member.may_use_board, may_use_board);
+            let may_use_files = MayUseFiles {
+                send: may(Action::FileUpload),
+                get: may(Action::FileDownload),
+            };
+            let could_use_files = std::mem::replace(&mut member.may_use_files, may_use_files);
+            let may_listen = may(Action::Listen);
+            let could_listen = std::mem::replace(&mut member.may_listen, may_listen);
+            let may_speak = may(Action::Speak);
+            let could_speak = std::mem::replace(&mut member.may_speak, may_speak);
+            let may_film = may(Action::Film);
+            let could_film = std::mem::replace(&mut member.may_film, may_film);
+            let may_connect = may(Action::ConnectDevice);
+            let could_connect = member.devices.may_connect;
+            if could_connect != may_connect {
+                member.devices.set_may_connect(may_connect);
+                devices.changed.send_replace(());
+            }
+            let may_identify = may(Action::Identify);
+            if member.cards.may_offer != may_identify {
+                member.keys.set_may_offer(may_identify);
+                keys.changed.send_replace(());
+                member.cards.set_may_offer(may_identify);
+                viewer.tell(&ToClient::WantKeys(may_identify));
+                if cards.are_wanted() {
+                    viewer.tell(&ToClient::WantCards(may_identify));
+                    cards.changed.send_replace(());
+                }
+            }
+            if could_connect != may_connect {
+                viewer.tell(&ToClient::MayConnect(may_connect));
+            }
             if could_chat != may_chat {
                 viewer.tell(&ToClient::MayChat(may_chat));
             }
@@ -276,6 +360,24 @@ impl Viewers {
                 if may_use_board {
                     viewer.tell(&ToClient::Board(board.all()));
                 }
+            }
+            if could_listen != may_listen {
+                viewer.tell(&ToClient::MayListen(may_listen));
+            }
+            if could_speak != may_speak {
+                let app = if may_speak { recorder.as_str() } else { "" };
+                viewer.tell(&ToClient::WantMicrophone(app));
+            }
+            if could_film != may_film {
+                let wanted = if may_film {
+                    camera.wanted()
+                } else {
+                    WantedCamera::default()
+                };
+                viewer.tell(&ToClient::WantCamera(wanted));
+            }
+            if could_use_files != may_use_files {
+                viewer.tell(&ToClient::Files(FilesTold::MayUse(may_use_files)));
             }
             if could_capture != may_capture {
                 viewer.tell(&ToClient::BlockCapture(!may_capture));
@@ -357,7 +459,7 @@ impl Viewers {
         };
         let verdict = self
             .policies
-            .decide(&Subject::new(&who, member.client), Action::Control, 0);
+            .decide(&Subject::new(&who, member.client), Action::Control);
         if !verdict.is_allowed {
             self.note_denied(viewer, Action::Control, &verdict.because);
             let reason = "You don't have permission to control this desktop";
@@ -394,6 +496,13 @@ impl Viewers {
         std::mem::replace(&mut self.list().typist, id) != id
     }
 
+    /// Says something to this person alone.
+    pub fn tell(&self, id: u64, message: &ToClient) {
+        if let Some(viewer) = self.list().find(id) {
+            viewer.tell(message);
+        }
+    }
+
     /// Whether nobody else has typed since this person did, if anyone ever has.
     pub fn is_typist(&self, id: u64) -> bool {
         [0, id].contains(&self.list().typist)
@@ -411,7 +520,7 @@ impl Viewers {
         let is_first = !viewer.member.denied.contains(&action);
         if is_first {
             let subject = Subject::new(&viewer.member.who, viewer.member.client);
-            let verdict = self.policies.decide(&subject, action, 0);
+            let verdict = self.policies.decide(&subject, action);
             self.note_denied(viewer, action, &verdict.because);
         }
         is_first
@@ -429,91 +538,101 @@ impl Viewers {
         self.audit.write(event, with(viewer.member.about(), more));
     }
 
-    fn note_denied(&self, viewer: &mut Viewer, action: Action, why: &[String]) {
+    pub(super) fn note_denied(&self, viewer: &mut Viewer, action: Action, why: &[String]) {
         if viewer.member.denied.insert(action) {
             self.audit
                 .write("denied", with(viewer.member.about(), denied(action, why)));
         }
     }
 
-    /// Whether the policies let someone copy or paste this much. If not, that is written down.
-    fn may_use_clipboard(&self, viewer: &mut Viewer, action: Action, bytes: usize) -> bool {
+    pub fn listen(&self, id: u64, wants: bool) {
+        if let Some(viewer) = self.list().find_mut(id) {
+            viewer.member.listens = wants;
+        }
+    }
+
+    pub fn has_listeners(&self) -> bool {
+        self.list().viewers.iter().any(Viewer::hears)
+    }
+
+    /// Lets everyone who listens hear the next 10 ms of the desktop.
+    pub fn play(&self, number: u64, packet: &[u8]) {
+        let sound = Arc::from(ToClient::Sound { number, packet }.to_bytes());
+        for viewer in self.list().viewers.iter().filter(|viewer| viewer.hears()) {
+            // Nobody needs old sound, and it must not take the place of anything else.
+            if viewer.messages.max_capacity() - viewer.messages.capacity() < SOUNDS_WAITING {
+                let _ = viewer.messages.try_send(Arc::clone(&sound));
+            }
+        }
+    }
+
+    /// An app records now. Without a name, none does any more.
+    pub fn want_microphone(&self, app: &str) {
+        let mut list = self.list();
+        app.clone_into(&mut list.recorder);
+        list.voices.clear();
+        for viewer in &mut list.viewers {
+            viewer.member.has_spoken = false;
+            if viewer.member.may_speak {
+                viewer.tell(&ToClient::WantMicrophone(app));
+            }
+        }
+    }
+
+    /// Keeps what someone's microphone hears for the app that records.
+    pub fn speak(&self, id: u64, number: u64, packet: &[u8]) {
+        let mut list = self.list();
+        let List {
+            viewers,
+            voices,
+            recorder,
+            ..
+        } = &mut *list;
+        // The app can have stopped just before.
+        if recorder.is_empty() || voices.len() >= VOICES_WAITING || packet.len() > LARGEST_VOICE {
+            return;
+        }
+        let viewer = viewers.iter_mut().find(|viewer| viewer.id == id);
+        let Some(viewer) = viewer.filter(|viewer| viewer.member.may_speak) else {
+            return;
+        };
+        if !std::mem::replace(&mut viewer.member.has_spoken, true) {
+            self.note(viewer, "used the microphone", json!({ "app": recorder }));
+        }
+        voices.push(Voice {
+            person: id,
+            number,
+            packet: packet.to_vec(),
+        });
+    }
+
+    /// What the microphones have heard since the last time.
+    pub fn take_voices(&self) -> Vec<Voice> {
+        std::mem::take(&mut self.list().voices)
+    }
+
+    /// Whether someone may copy this file.
+    pub fn may_copy_file(&self, id: u64, action: Action, path: &str, bytes: u64) -> bool {
+        let mut list = self.list();
+        let Some(viewer) = list.find_mut(id) else {
+            return false;
+        };
         let member = &viewer.member;
         let subject = Subject::new(&member.who, member.client);
-        let verdict = self.policies.decide(&subject, action, bytes);
+        let verdict = (self.policies).decide_about(&subject, action, bytes, What::File(path));
         if !verdict.is_allowed {
             self.note_denied(viewer, action, &verdict.because);
         }
         verdict.is_allowed
     }
 
-    /// Gives text that was copied in the desktop to those who may have it. None if it is too
-    /// large. Someone who may not have it hears that only if it can have been them who copied
-    /// it.
-    pub fn copy_out(&self, text: Option<&str>) {
-        let mut list = self.list();
-        let typist = list.typist;
-        let message = match text {
-            Some(text) => ToClient::Clipboard(text),
-            None => ToClient::Blocked(TOO_LARGE),
-        };
-        let message: Arc<[u8]> = message.to_bytes().into();
-        let bytes = text.map_or(LARGEST_TEXT + 1, str::len);
-        for viewer in &mut list.viewers {
-            // Others haven't tried anything.
-            let is_typist = viewer.id == typist;
-            let member = &viewer.member;
-            let subject = Subject::new(&member.who, member.client);
-            let verdict = self.policies.decide(&subject, Action::CopyOut, bytes);
-            if verdict.is_allowed {
-                if text.is_some() {
-                    self.note_copied(viewer, Action::CopyOut, bytes);
-                }
-                let _ = viewer.messages.try_send(Arc::clone(&message));
-            } else if is_typist {
-                self.note_denied(viewer, Action::CopyOut, &verdict.because);
-                let reason = "You don't have permission to copy from this desktop";
-                viewer.tell(&ToClient::Blocked(reason));
-            }
+    pub fn note_file(&self, id: u64, action: Action, path: &str, bytes: u64) {
+        if let Some(viewer) = self.list().find(id) {
+            let what = json!({
+                "action": action.name(), "type": "file", "path": path, "bytes": bytes,
+            });
+            self.note(viewer, "copied", what);
         }
-    }
-
-    fn note_copied(&self, viewer: &Viewer, action: Action, bytes: usize) {
-        let what = json!({ "action": action.name(), "type": "text", "bytes": bytes });
-        self.note(viewer, "copied", what);
-    }
-
-    /// Whether this person may bring text along. If not, this tells them.
-    pub fn may_paste(&self, id: u64, bytes: usize) -> bool {
-        let mut list = self.list();
-        let Some(viewer) = list.find_mut(id) else {
-            return false;
-        };
-        let reason = if !self.may_use_clipboard(viewer, Action::PasteIn, bytes) {
-            "You don't have permission to paste into this desktop"
-        } else if bytes > LARGEST_TEXT {
-            TOO_LARGE
-        } else {
-            if bytes > 0 {
-                self.note_copied(viewer, Action::PasteIn, bytes);
-            }
-            return true;
-        };
-        viewer.tell(&ToClient::Blocked(reason));
-        false
-    }
-
-    /// Asks someone for the text that they have copied. Fails if they aren't there, or aren't
-    /// allowed any more.
-    pub fn want_clipboard(&self, id: u64) -> bool {
-        let mut list = self.list();
-        let viewer = list.find_mut(id);
-        viewer.is_some_and(|viewer| {
-            self.may_use_clipboard(viewer, Action::PasteIn, 0) && {
-                let message = ToClient::WantClipboard.to_bytes();
-                viewer.messages.try_send(message.into()).is_ok()
-            }
-        })
     }
 }
 
@@ -645,7 +764,7 @@ mod tests {
         let (owner, _to_owner) = viewers.join(Grant::owner(), Client::default(), None);
         let (ana, mut to_ana) = viewers.join(guest("Ana"), Client::default(), None);
         let (bo, _to_bo) = viewers.join(guest("Bo"), Client::default(), None);
-        assert!(viewers.may_control(ana.id) && viewers.may_paste(ana.id, 5));
+        assert!(viewers.may_control(ana.id) && viewers.may_paste(ana.id, Kind::Text, 5));
 
         let less = r#"permit (principal, action, resource);
             forbid (principal is Fae::Guest, action, resource)
@@ -653,8 +772,8 @@ mod tests {
             forbid (principal == Fae::Guest::"Bo", action, resource);"#;
         std::fs::write(&file, less).unwrap();
         viewers.update_policies();
-        assert!(viewers.may_control(owner.id) && viewers.may_paste(owner.id, 5));
-        assert!(!viewers.may_control(ana.id) && !viewers.may_paste(ana.id, 5));
+        assert!(viewers.may_control(owner.id) && viewers.may_paste(owner.id, Kind::Text, 5));
+        assert!(!viewers.may_control(ana.id) && !viewers.may_paste(ana.id, Kind::Text, 5));
         assert!(viewers.list().find(ana.id).is_some() && viewers.list().find(bo.id).is_none());
         assert!(viewers.may_join(&guest("Ana"), Client::default()).is_ok());
         assert!(viewers.may_join(&guest("Bo"), Client::default()).is_err());

@@ -449,6 +449,8 @@ fn initials(name: &str) -> String {
 #[derive(Clone, Copy)]
 pub enum Icon {
     Gear,
+    Connection,
+    Plug,
     React,
     Reply,
     Edit,
@@ -466,6 +468,16 @@ pub enum Icon {
     Save,
     Board,
     Chat,
+    Folder,
+    File,
+    Microphone,
+    MicrophoneOff,
+    Camera,
+    CameraOff,
+    Card,
+    CardOff,
+    Key,
+    KeyOff,
 }
 
 impl Icon {
@@ -501,11 +513,52 @@ impl Icon {
                 painter.add(outline);
                 painter.circle_stroke(middle, 2.4 * scale, stroke);
             }
+            Self::Connection => {
+                for radius in [4.0, 8.0, 12.0] {
+                    arc(10.0, 15.0, radius, 0.625, 0.875);
+                }
+                painter.circle_filled(at(10.0, 15.0), 1.2 * scale, stroke.color);
+            }
+            Self::Plug => {
+                rectangle((5.5, 7.0), (14.5, 13.5), 2.0);
+                line(&[(8.0, 7.0), (8.0, 3.0), (12.0, 3.0), (12.0, 7.0)]);
+                line(&[(10.0, 13.5), (10.0, 17.5)]);
+            }
             Self::React => {
                 painter.circle_stroke(middle, 7.5 * scale, stroke);
                 arc(10.0, 10.4, 3.4, 0.07, 0.43);
                 for x in [7.5, 12.5] {
                     painter.circle_filled(at(x, 8.0), 1.1 * scale, stroke.color);
+                }
+            }
+            Self::Camera | Self::CameraOff => {
+                rectangle((2.5, 5.5), (12.5, 14.5), 2.0);
+                line(&[(12.5, 9.0), (17.5, 6.0), (17.5, 14.0), (12.5, 11.0)]);
+                if matches!(self, Self::CameraOff) {
+                    line(&[(3.5, 3.5), (16.5, 16.5)]);
+                }
+            }
+            Self::Card | Self::CardOff => {
+                rectangle((2.5, 4.5), (17.5, 15.5), 2.0);
+                rectangle((5.5, 8.0), (9.5, 11.5), 0.8);
+                if matches!(self, Self::CardOff) {
+                    line(&[(3.5, 2.5), (16.5, 17.5)]);
+                }
+            }
+            Self::Key | Self::KeyOff => {
+                arc(6.0, 10.0, 3.5, 0.0, 1.0);
+                line(&[(9.5, 10.0), (17.5, 10.0), (17.5, 13.0)]);
+                line(&[(14.0, 10.0), (14.0, 12.5)]);
+                if matches!(self, Self::KeyOff) {
+                    line(&[(3.5, 3.0), (16.5, 17.0)]);
+                }
+            }
+            Self::Microphone | Self::MicrophoneOff => {
+                rectangle((7.5, 2.5), (12.5, 12.0), 2.5);
+                arc(10.0, 9.5, 5.5, 0.0, 0.5);
+                line(&[(10.0, 15.0), (10.0, 17.5)]);
+                if matches!(self, Self::MicrophoneOff) {
+                    line(&[(3.5, 3.5), (16.5, 16.5)]);
                 }
             }
             Self::Reply => {
@@ -605,6 +658,38 @@ impl Icon {
                 line(&[(13.0, 17.0), (12.0, 14.0)]);
                 arc(8.0, 10.4, 2.0, 0.5, 1.0);
                 arc(12.0, 7.2, 2.0, 0.5, 0.0);
+            }
+            Self::Folder => {
+                let outline = [
+                    (2.5, 5.0),
+                    (3.5, 4.0),
+                    (7.6, 4.0),
+                    (9.5, 6.0),
+                    (16.5, 6.0),
+                    (17.5, 7.0),
+                    (17.5, 15.0),
+                    (16.5, 16.0),
+                    (3.5, 16.0),
+                    (2.5, 15.0),
+                    (2.5, 5.0),
+                ];
+                line(&outline);
+            }
+            Self::File => {
+                let outline = [
+                    (11.5, 2.5),
+                    (5.5, 2.5),
+                    (4.5, 3.5),
+                    (4.5, 16.5),
+                    (5.5, 17.5),
+                    (14.5, 17.5),
+                    (15.5, 16.5),
+                    (15.5, 6.5),
+                    (11.5, 2.5),
+                    (11.5, 6.5),
+                    (15.5, 6.5),
+                ];
+                line(&outline);
             }
             Self::Chat => {
                 rectangle((2.5, 3.5), (17.5, 14.0), 2.5);

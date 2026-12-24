@@ -2,6 +2,7 @@
 
 use super::compositor::Compositor;
 use super::keymap;
+use super::touching::Touch;
 use super::typing::{Step, Typing};
 use fae_protocol::Character;
 use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
@@ -43,6 +44,7 @@ pub enum Input {
     Keymap(String),
     LayoutInKeymap(u8),
     Characters(Vec<Character>),
+    Touch(Touch),
     /// To be typed.
     Text(String),
 }
@@ -204,6 +206,10 @@ impl Compositor {
     }
 
     pub fn handle(&mut self, input: Input) {
+        if let Input::Touch(touch) = input {
+            self.touch(touch);
+            return;
+        }
         let (serial, time) = (SERIAL_COUNTER.next_serial(), self.time());
         let pointer = self.seat.get_pointer().expect("the seat has a pointer");
         let is_key = matches!(input, Input::Key { .. });
@@ -216,7 +222,7 @@ impl Compositor {
                     self.keys.typing.press(code, down);
                 }
             }
-            Input::Key { .. } => {}
+            Input::Key { .. } | Input::Touch(_) => {}
             Input::Text(text) => {
                 self.keys.typing.write(&text);
                 self.type_text();

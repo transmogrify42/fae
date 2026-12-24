@@ -1,33 +1,43 @@
 //! The window that shows a desktop.
 
 use crate::Options;
+use crate::browser;
 use crate::capture;
 use crate::clipboard::{self, Change};
+use crate::courier::{News, Wish as FilesWish, safe_name};
+use crate::device;
+use crate::fingers::Fingers;
+use crate::gamepads;
 use crate::images;
 use crate::kept;
 use crate::keys;
 use crate::layout::{Known, Layout};
+use crate::mouse3d;
 use crate::panel::Panel;
 use crate::pen::Pen;
 use crate::picture::Painter;
 use crate::session::{CursorImage, Event, Remote, Running};
 use crate::settings::Choices;
 use crate::shortcuts::Shortcuts;
-use crate::start::{self, FindLocal, Found, StartWindow, Step, Wish};
+use crate::start::{self, Begun, FindLocal, Found, Helpers, StartWindow, Step, Wish};
 use crate::ui::Layer;
 use egui::ColorImage;
 use egui_winit::accesskit_winit;
+use fae_protocol::saving::downloads;
 use fae_protocol::{Access, Person, STILL_DOWN, ToServer};
 use image::{ImageFormat, RgbaImage};
 use std::collections::HashSet;
 use std::io::Cursor;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{
+    ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent,
+};
 use winit::event_loop::{
     ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle,
 };
@@ -85,7 +95,19 @@ pub enum Happened {
     /// In the attempt with this number to find a desktop.
     Start(u64, Step),
     Reader(accesskit_winit::Event),
+    /// This can't be used, or not any more.
+    NoDevice(device::Kind),
+    /// No reader has a smart card any more.
+    NoCards,
+    /// Someone has unplugged the device with this number.
+    Unplugged(u8),
     Loaded(Loaded),
+    /// In the session with this number.
+    Files(u64, News),
+    /// Someone has chosen these files to upload.
+    Upload(Vec<PathBuf>),
+    /// Someone has chosen where to put a file.
+    Download(FilesWish),
 }
 
 /// What another thread has read. None if it isn't an image.
@@ -97,30 +119,79 @@ pub enum Loaded {
     Attached(Option<Vec<u8>>),
 }
 
-/// Reads images on other threads, because that can take a while.
+/// Asks for files and reads images, both on other threads, because that can take a while.
 #[derive(Clone)]
-pub struct Loader(EventLoopProxy<Happened>);
+pub struct Loader {
+    proxy: EventLoopProxy<Happened>,
+    window: Arc<Window>,
+}
 
 impl Loader {
-    pub fn new(proxy: EventLoopProxy<Happened>) -> Self {
-        Self(proxy)
+    pub fn new(proxy: EventLoopProxy<Happened>, window: Arc<Window>) -> Self {
+        Self { proxy, window }
     }
 
     pub fn load(&self, read: impl FnOnce() -> Loaded + Send + 'static) {
-        let proxy = self.0.clone();
+        let proxy = self.proxy.clone();
         std::thread::spawn(move || {
             // This only fails after the window has closed.
             let _ = proxy.send_event(Happened::Loaded(read()));
         });
     }
 
+    pub fn device_failed(&self, kind: device::Kind) {
+        // This only fails after the window has closed.
+        let _ = self.proxy.send_event(Happened::NoDevice(kind));
+    }
+
+    pub fn cards_are_gone(&self) {
+        // This only fails after the window has closed.
+        let _ = self.proxy.send_event(Happened::NoCards);
+    }
+
+    pub fn is_unplugged(&self, number: u8) {
+        // This only fails after the window has closed.
+        let _ = self.proxy.send_event(Happened::Unplugged(number));
+    }
+
+    /// Lets the person choose files to upload.
+    pub fn pick_uploads(&self) {
+        // macOS wants this on the main thread.
+        let choice = dialog(&self.window).pick_files();
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let files = pollster::block_on(choice).unwrap_or_default();
+            let files = files.iter().map(|file| file.path().to_owned());
+            let _ = proxy.send_event(Happened::Upload(files.collect()));
+        });
+    }
+
+    /// Lets the person choose where to put a file from the desktop.
+    pub fn pick_place(&self, path: String, size: u64) {
+        let name = path.rsplit('/').next().unwrap_or_default();
+        let mut dialog = dialog(&self.window).set_file_name(safe_name(name, cfg!(windows)));
+        if let Some(folder) = downloads().filter(|folder| folder.is_dir()) {
+            dialog = dialog.set_directory(folder);
+        }
+        // macOS wants this on the main thread.
+        let choice = dialog.save_file();
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            if let Some(place) = pollster::block_on(choice) {
+                let to = place.path().to_owned();
+                let wish = FilesWish::Download { path, size, to };
+                let _ = proxy.send_event(Happened::Download(wish));
+            }
+        });
+    }
+
     /// Lets the person choose an image.
     pub fn pick(&self) {
         // macOS wants this on the main thread.
-        let choice = rfd::AsyncFileDialog::new()
+        let choice = dialog(&self.window)
             .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
             .pick_file();
-        let proxy = self.0.clone();
+        let proxy = self.proxy.clone();
         std::thread::spawn(move || {
             pollster::block_on(async {
                 if let Some(file) = choice.await {
@@ -165,10 +236,11 @@ struct Desktop {
 
 impl Program {
     fn begin(&mut self, found: Found) -> Result<(), String> {
-        let running = (found.begin)(self.proxy.clone(), self.number)
+        let Begun { running, helpers } = (found.begin)(self.proxy.clone(), self.number)
             .map_err(|reason| format!("Can't start a session: {reason}"))?;
         let app = App::new(
             running.remote.clone(),
+            helpers,
             self.proxy.clone(),
             self.display.clone(),
             self.choices,
@@ -295,7 +367,50 @@ impl ApplicationHandler<Happened> for Program {
                 }
             }
             Happened::Start(number, step) if number == self.number => self.step(events, step),
-            Happened::Session(..) | Happened::Start(..) => {}
+            Happened::Files(number, news) if number == self.number => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop {
+                    app.hear_files(news);
+                }
+            }
+            Happened::Session(..) | Happened::Start(..) | Happened::Files(..) => {}
+            Happened::NoDevice(kind) => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop
+                    && let Some(shown) = &mut app.shown
+                {
+                    shown.panel.device_failed(kind);
+                    shown.window.request_redraw();
+                }
+            }
+            Happened::Unplugged(number) => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop
+                    && let Some(shown) = &mut app.shown
+                {
+                    shown.panel.is_unplugged(number);
+                    shown.window.request_redraw();
+                }
+            }
+            Happened::NoCards => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop
+                    && let Some(shown) = &mut app.shown
+                {
+                    shown.panel.cards_are_gone();
+                    shown.window.request_redraw();
+                }
+            }
+            Happened::Upload(files) => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop
+                    && let Some(shown) = &app.shown
+                {
+                    shown.panel.files.upload(files);
+                }
+            }
+            Happened::Download(wish) => {
+                if let Some(Desktop { app, .. }) = &self.desktop
+                    && let Some(shown) = &app.shown
+                {
+                    shown.panel.files.wish(wish);
+                }
+            }
             Happened::Loaded(loaded) => {
                 if let Some(Desktop { app, .. }) = &mut self.desktop {
                     app.has_loaded(loaded);
@@ -343,6 +458,7 @@ const SETTLED: Duration = Duration::from_millis(150);
 
 struct App {
     remote: Remote,
+    helpers: Helpers,
     clipboard: Sender<Change>,
     /// For a screen reader.
     proxy: EventLoopProxy<Happened>,
@@ -359,6 +475,7 @@ struct App {
     name: String,
     /// What came for the panel before there was a window.
     early: Vec<Event>,
+    early_files: Vec<News>,
     /// Who else is connected, for the title.
     others: String,
     /// Otherwise this person can only watch. The desktop makes sure of it.
@@ -374,6 +491,11 @@ struct App {
     desktop: (u32, u32),
     /// The keys and mouse buttons that are down.
     held: HashSet<Held>,
+    fingers: Fingers,
+    gamepads: Sender<gamepads::Change>,
+    mouse3d: mouse3d::Mouse,
+    /// One that does what the mouse does, because it isn't for programs in the desktop.
+    as_mouse: Option<u64>,
     /// The keys that are down, also those that the desktop doesn't get.
     down: HashSet<u16>,
     /// When to tell the desktop again that they are.
@@ -422,12 +544,16 @@ impl Shown {
 impl App {
     fn new(
         remote: Remote,
+        helpers: Helpers,
         proxy: EventLoopProxy<Happened>,
         display: OwnedDisplayHandle,
         choices: Choices,
     ) -> Self {
         Self {
+            helpers,
             clipboard: clipboard::start(remote.clone()),
+            gamepads: gamepads::start(remote.clone()),
+            mouse3d: mouse3d::start(remote.clone()),
             remote,
             proxy,
             choices,
@@ -439,12 +565,15 @@ impl App {
             shown: None,
             name: String::new(),
             early: Vec::new(),
+            early_files: Vec::new(),
             others: String::new(),
             can_control: true,
             composing: String::new(),
             fit_at: None,
             desktop: (0, 0),
             held: HashSet::new(),
+            fingers: Fingers::default(),
+            as_mouse: None,
             down: HashSet::new(),
             confirm_at: Instant::now(),
             scrolled: (0.0, 0.0),
@@ -489,7 +618,12 @@ impl App {
         let display = events.owned_display_handle();
         let proxy = self.proxy.clone();
         let remote = self.remote.clone();
-        let mut panel = Panel::new(events, &display, &window, proxy, remote, self.choices);
+        let helpers = self.helpers.clone();
+        let choices = self.choices;
+        let mut panel = Panel::new(events, &display, &window, proxy, remote, helpers, choices);
+        for news in std::mem::take(&mut self.early_files) {
+            panel.hear_files(news);
+        }
         for event in std::mem::take(&mut self.early) {
             tell_panel(&mut panel, event);
         }
@@ -732,7 +866,7 @@ impl App {
         if std::mem::take(&mut shown.panel.pen.wants_picture)
             && let Some(picture) = shown.painter.save(shown.panel.pen.board())
         {
-            keep_picture(picture);
+            keep_picture(picture, &shown.window);
         }
         let layer = shown.layer.as_mut();
         if shown
@@ -775,6 +909,9 @@ impl App {
         }
         if new.less_data != old.less_data {
             self.remote.send(ToServer::LessData(new.less_data));
+        }
+        if new.is_muted != old.is_muted {
+            self.remote.send(ToServer::Listen(!new.is_muted));
         }
         if new.look != old.look {
             self.remote.send(ToServer::PointAs(new.look));
@@ -829,6 +966,68 @@ impl App {
         for what in std::mem::take(&mut self.held) {
             self.remote.send(what.message(false));
         }
+        for finger in self.fingers.all(false) {
+            self.remote.send(finger);
+        }
+        self.fingers.clear();
+    }
+
+    fn touch(&mut self, touch: Touch) {
+        let Touch { id, location, .. } = touch;
+        let is_new = touch.phase == TouchPhase::Started;
+        if let Some(shown) = &mut self.shown {
+            shown.panel.touched(&shown.window, location, is_new);
+            if shown.panel.is_stale() {
+                shown.window.request_redraw();
+            }
+        }
+        let is_only = self.as_mouse.is_none() && self.fingers.is_empty();
+        if is_new && is_only && !self.is_for_desktop(location) {
+            self.as_mouse = Some(id);
+        }
+        if self.as_mouse == Some(id) {
+            let device_id = touch.device_id;
+            self.hear(WindowEvent::CursorMoved {
+                device_id,
+                position: location,
+            });
+            let state = match touch.phase {
+                TouchPhase::Moved => return,
+                TouchPhase::Started => ElementState::Pressed,
+                TouchPhase::Ended | TouchPhase::Cancelled => {
+                    self.as_mouse = None;
+                    ElementState::Released
+                }
+            };
+            return self.hear(WindowEvent::MouseInput {
+                device_id,
+                state,
+                button: MouseButton::Left,
+            });
+        }
+        let place = self.place(location).filter(|_| self.can_control);
+        let Some(place) = place.map(|(x, y)| ((x * 256.0) as i32, (y * 256.0) as i32)) else {
+            return;
+        };
+        let message = match touch.phase {
+            TouchPhase::Started => self.fingers.start(id, place),
+            TouchPhase::Moved => self.fingers.go(id, place),
+            TouchPhase::Ended | TouchPhase::Cancelled => self.fingers.end(id),
+        };
+        if let Some(message) = message {
+            self.remote.send(message);
+        }
+    }
+
+    /// Whether a finger there touches programs in the desktop.
+    fn is_for_desktop(&self, place: PhysicalPosition<f64>) -> bool {
+        let is_free = |shown: &Shown| {
+            !shown.panel.pen.is_up()
+                && !shown
+                    .panel
+                    .is_at(place.to_logical(shown.window.scale_factor()))
+        };
+        self.can_control && self.shown.as_ref().is_some_and(is_free)
     }
 
     fn compose(&mut self, event: Ime) {
@@ -862,19 +1061,25 @@ impl App {
     }
 
     fn point(&self, position: PhysicalPosition<f64>) {
-        let area = self.shown.as_ref().and_then(|shown| shown.painter.area());
-        let Some(area) = area.filter(|_| self.can_control || !self.others.is_empty()) else {
+        let Some((x, y)) = self.place(position) else {
             return;
         };
+        if self.can_control || !self.others.is_empty() {
+            self.remote.send(ToServer::Pointer {
+                x: x.floor() as i32,
+                y: y.floor() as i32,
+            });
+        }
+    }
+
+    /// Where that is in the desktop, which keeps it inside.
+    fn place(&self, position: PhysicalPosition<f64>) -> Option<(f64, f64)> {
+        let area = self.shown.as_ref()?.painter.area()?;
         let (x, y) = (
             (position.x - f64::from(area.x)) / f64::from(area.width),
             (position.y - f64::from(area.y)) / f64::from(area.height),
         );
-        // The desktop keeps the pointer inside.
-        self.remote.send(ToServer::Pointer {
-            x: (x * f64::from(self.desktop.0)).floor() as i32,
-            y: (y * f64::from(self.desktop.1)).floor() as i32,
-        });
+        Some((x * f64::from(self.desktop.0), y * f64::from(self.desktop.1)))
     }
 
     fn scroll(&mut self, delta: MouseScrollDelta) {
@@ -901,6 +1106,19 @@ impl App {
         }
     }
 
+    fn tell_gamepads(&self, change: gamepads::Change) {
+        // This only fails if this computer can't have any.
+        let _ = self.gamepads.send(change);
+    }
+
+    /// Gamepads and 3D mice are for this window only while someone looks at it.
+    fn play(&self) {
+        let has_focus = (self.shown.as_ref()).is_some_and(|shown| shown.window.has_focus());
+        let plays = has_focus && self.can_control;
+        self.tell_gamepads(gamepads::Change::Plays(plays));
+        self.mouse3d.tell(mouse3d::Change::Plays(plays));
+    }
+
     fn tell_clipboard(&self, change: Change) {
         // This only fails if this computer has no clipboard.
         let _ = self.clipboard.send(change);
@@ -919,6 +1137,27 @@ impl App {
             self.tell("Only images work in the chat so far".into());
         } else if let Some(shown) = &mut self.shown {
             shown.panel.has_loaded(loaded);
+            shown.window.request_redraw();
+        }
+    }
+
+    fn hear_files(&mut self, news: News) {
+        if let News::Printed(file) = &news {
+            browser::open_file(file);
+        }
+        if let Some(shown) = &mut self.shown {
+            shown.panel.hear_files(news);
+            shown.window.request_redraw();
+        } else {
+            self.early_files.push(news);
+        }
+    }
+
+    /// Follows what someone drags over the window.
+    fn drop_file(&mut self, file: Option<PathBuf>, is_dropping: bool) {
+        if let Some(shown) = &mut self.shown {
+            shown.panel.set_dropping(is_dropping);
+            shown.panel.files.upload(file.into_iter().collect());
             shown.window.request_redraw();
         }
     }
@@ -949,7 +1188,9 @@ impl App {
         self.can_control = you.is_none_or(|you| you.access > Access::Watching);
         if !self.can_control {
             self.held.clear();
+            self.fingers.clear();
         }
+        self.play();
         let others = people.iter().filter(|person| !person.is_you);
         let others: Vec<&str> = others.map(|person| &*person.name).collect();
         self.others = match others[..] {
@@ -971,10 +1212,15 @@ impl App {
     }
 }
 
+/// One of the system's own, which stays with the window.
+fn dialog(window: &Window) -> rfd::AsyncFileDialog {
+    rfd::AsyncFileDialog::new().set_parent(window)
+}
+
 /// Asks where to keep it, and writes it there.
-fn keep_picture(picture: RgbaImage) {
+fn keep_picture(picture: RgbaImage, window: &Window) {
     // macOS wants this on the main thread.
-    let choice = rfd::AsyncFileDialog::new()
+    let choice = dialog(window)
         .set_file_name("Whiteboard.png")
         .add_filter("PNG image", &["png"])
         .save_file();
@@ -994,7 +1240,7 @@ fn is_for_panel(panel: &Panel, event: &WindowEvent) -> bool {
     match event {
         WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_) => panel.has_keyboard(),
         WindowEvent::MouseWheel { .. } => panel.has_pointer(),
-        WindowEvent::CursorMoved { .. } => panel.is_settings(),
+        WindowEvent::CursorMoved { .. } => panel.has_window(),
         _ => false,
     }
 }
@@ -1008,6 +1254,14 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::Writing(writing) => panel.set_writing(writing),
         Event::Shown(shown) => panel.show_drawings(shown),
         Event::MayUseBoard(may) => panel.set_may_use_board(may),
+        Event::MayListen(may) => panel.set_may_listen(may),
+        Event::WantMicrophone(app) => panel.set_recorder(app),
+        Event::WantCamera(app, size) => panel.set_filmer(app, size),
+        Event::WantCards(are_wanted) => panel.set_wants_cards(are_wanted),
+        Event::CardCall(message) => panel.call_card(message),
+        Event::WantKeys(are_wanted) => panel.set_wants_keys(are_wanted),
+        Event::KeyCall(message) => panel.call_key(message),
+        Event::MayConnect(may) => panel.set_may_connect(may),
         Event::Board(shown) => panel.show_on_board(shown),
         _ => {}
     }
@@ -1028,13 +1282,17 @@ impl App {
             self.fit_at = None;
             self.fit_desktop();
         }
-        if !self.held.is_empty() && self.confirm_at <= Instant::now() {
+        let is_held = !self.held.is_empty() || !self.fingers.is_empty();
+        if is_held && self.confirm_at <= Instant::now() {
             self.confirm_at = Instant::now() + STILL_DOWN;
             for what in &self.held {
                 self.remote.send(what.message(true));
             }
+            for finger in self.fingers.all(true) {
+                self.remote.send(finger);
+            }
         }
-        let confirm_at = (!self.held.is_empty()).then_some(self.confirm_at);
+        let confirm_at = is_held.then_some(self.confirm_at);
         let (mut draws, mut asks, mut panel_next) = (false, false, None);
         if let Some(shown) = &mut self.shown {
             asks = shown.panel.wait();
@@ -1063,11 +1321,17 @@ impl App {
                 self.sent_layout = None;
                 self.send_layout();
                 self.tell_clipboard(Change::Connected);
+                self.tell_gamepads(gamepads::Change::Connected);
+                self.mouse3d.tell(mouse3d::Change::Connected);
+                self.play();
                 if self.choices.limit > 0 {
                     self.remote.send(ToServer::Limit(self.choices.limit));
                 }
                 if self.choices.less_data {
                     self.remote.send(ToServer::LessData(true));
+                }
+                if !self.choices.is_muted {
+                    self.remote.send(ToServer::Listen(true));
                 }
                 self.remote.send(ToServer::PointAs(self.choices.look));
                 self.set_desktop((width.into(), height.into()));
@@ -1118,9 +1382,25 @@ impl App {
             | Event::Writing(_)
             | Event::Shown(_)
             | Event::MayUseBoard(_)
+            | Event::MayListen(_)
+            | Event::WantMicrophone(_)
+            | Event::WantCamera(..)
+            | Event::WantCards(_)
+            | Event::CardCall(_)
+            | Event::WantKeys(_)
+            | Event::KeyCall(_)
+            | Event::MayConnect(_)
             | Event::Board(_) => self.show_in_panel(event),
-            Event::Copied(text) => self.tell_clipboard(Change::Copied(text)),
-            Event::ClipboardWanted => self.tell_clipboard(Change::Wanted),
+            // There is nothing to see.
+            Event::Shake(shake) => self.tell_gamepads(gamepads::Change::Shake(shake)),
+            Event::Filmed(number) => {
+                if let Some(shown) = &self.shown {
+                    shown.panel.has_filmed(number);
+                }
+            }
+            // Something else has it already.
+            Event::Files(_) | Event::Sound(..) | Event::AtDevice(_) => {}
+            Event::Clipboard(message) => self.tell_clipboard(Change::Heard(message)),
             Event::Quality(quality) => {
                 if let Some(shown) = &mut self.shown {
                     shown.panel.set_quality(quality);
@@ -1150,6 +1430,9 @@ impl App {
                 ..
             } if self.is_shortcut(event) => return,
             WindowEvent::Focused(_) => self.down.clear(),
+            WindowEvent::Touch(touch) => return self.touch(*touch),
+            // Some systems also move the mouse to where a finger is.
+            WindowEvent::CursorMoved { .. } if !self.fingers.is_empty() => return,
             _ => {}
         }
         if let Some(shown) = &mut self.shown {
@@ -1178,8 +1461,12 @@ impl App {
                 }
             }
             WindowEvent::RedrawRequested => self.paint(),
+            WindowEvent::HoveredFile(_) => self.drop_file(None, true),
+            WindowEvent::HoveredFileCancelled => self.drop_file(None, false),
+            WindowEvent::DroppedFile(file) => self.drop_file(Some(file), false),
             WindowEvent::Focused(has_focus) => {
                 self.share_shortcuts(has_focus);
+                self.play();
                 if has_focus {
                     self.tell_clipboard(Change::Returned);
                 } else {

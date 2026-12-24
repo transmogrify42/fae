@@ -1,0 +1,16 @@
+# `gilrs` finds gamepads with this crate, and `Cargo.toml` of the workspace puts it in the place of
+# the one from crates.io. So it has the same name.
+[package]
+name = "libudev-sys"
+description = "Finds libudev when a program runs, so that computers without it can run the program too"
+version = "0.1.4"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading.workspace = true

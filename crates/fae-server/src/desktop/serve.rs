@@ -2,18 +2,28 @@
 
 use super::account;
 use super::audit::Audit;
+use super::camera::Camera;
+use super::cards::Cards;
 use super::certificates::{Certificates, Files};
 use super::clipboard::Clipboard;
 use super::compositor::{ClientState, Compositor, FRAMES_PER_SECOND};
-use super::connections::Connections;
+use super::connections::{Connections, Controllers};
+use super::devices;
 use super::encoding::Encoding;
+use super::gamepads::{Gamepads, Offered};
 use super::gpu::Gpu;
+use super::mouse3d::{self, Mice};
 use super::network::{self, Port};
 use super::policies::Policies;
 use super::portrait;
+use super::printing::Printing;
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
+use super::security_keys::SecurityKeys;
+use super::serial_ports::SerialPorts;
 use super::sessions::Session;
+use super::sound::Sound;
+use super::usb_devices::UsbDevices;
 use super::viewers::{Group, Viewers};
 use super::{Desktop, Drawing, Network, Options, nvidia_apps};
 use calloop::channel::Event;
@@ -186,6 +196,15 @@ struct Running {
     connections: Option<Connections>,
     desktop: Program,
     xwayland: Program,
+    _sound: Option<Sound>,
+    _printing: Option<Printing>,
+    _camera: Option<Camera>,
+    _cards: Option<Cards>,
+    _keys: Option<SecurityKeys>,
+    _ports: Option<SerialPorts>,
+    _usb: Option<UsbDevices>,
+    _mouse3d: Option<mouse3d::Offered>,
+    _gamepads: Option<Offered>,
     _key: Key,
     events: EventLoop<'static, Compositor>,
     clients: DisplayHandle,
@@ -259,6 +278,56 @@ impl Running {
         let ready = when_ready(&mut xwayland);
         let (program, mut command) = choose_program(&options.command)?;
         prepare_program(&mut command, display, &key.file);
+        let sound = Sound::start(&record.folder, viewers.clone());
+        match &sound {
+            Ok(sound) => drop(command.env("PULSE_SERVER", sound.server())),
+            Err(reason) => log!("This desktop has no sound: {reason}"),
+        }
+        let printing = Printing::start(&record.folder, viewers.clone());
+        match &printing {
+            Ok(printing) => drop(command.env("CUPS_SERVER", printing.server())),
+            Err(reason) => log!("Apps can't print on people's own computers: {reason}"),
+        }
+        let camera = Camera::start(&record.folder, viewers.clone());
+        match &camera {
+            Ok(camera) => camera.prepare(&mut command),
+            Err(reason) => log!("Apps have no camera: {reason}"),
+        }
+        let cards = Cards::start(&record.folder, viewers.clone());
+        match &cards {
+            Ok(cards) => cards.prepare(&mut command),
+            Err(reason) => log!("Apps have no smart cards: {reason}"),
+        }
+        let keys = SecurityKeys::start(&record.folder, viewers.clone());
+        match &keys {
+            Ok(keys) => keys.prepare(&mut command),
+            Err(reason) => log!("Apps have no security keys: {reason}"),
+        }
+        let ports = SerialPorts::start(&record.folder, viewers.clone());
+        match &ports {
+            Ok(ports) => ports.prepare(&mut command),
+            Err(reason) => log!("Apps have no serial ports: {reason}"),
+        }
+        let usb = UsbDevices::start(&record.folder, viewers.clone());
+        match &usb {
+            Ok(usb) => usb.prepare(&mut command),
+            Err(reason) => log!("Apps have no USB devices: {reason}"),
+        }
+        let gamepads = Gamepads::new(&record.folder);
+        let offered = gamepads.offer(&record.folder, viewers.clone());
+        match &offered {
+            Ok(offered) => offered.prepare(&mut command),
+            Err(reason) => log!("Apps have no gamepads: {reason}"),
+        }
+        let mice = Mice::new();
+        let mouse3d = mice.offer(&record.folder);
+        match &mouse3d {
+            Ok(mouse3d) => mouse3d.prepare(&mut command),
+            Err(reason) => log!("Apps have no 3D mouse: {reason}"),
+        }
+        if let Err(reason) = devices::prepare(&mut command, &record.folder) {
+            log!("Apps have no camera and no gamepads: {reason}");
+        }
         if let Some(node) = nvidia {
             nvidia_apps::prepare(&mut command, &record.folder, &node)?;
         }
@@ -289,12 +358,28 @@ impl Running {
             pid: rustix::process::getpid().as_raw_nonzero().get(),
         };
         let clipboard = Clipboard::start(display, key.secret, viewers.clone())?;
-        let connections =
-            Connections::start(record, &description, network, viewers, input, clipboard)?;
+        let connections = Connections::start(
+            record,
+            &description,
+            network,
+            viewers,
+            input,
+            clipboard,
+            Controllers { gamepads, mice },
+        )?;
         let running = Self {
             connections: Some(connections),
             desktop,
             xwayland,
+            _sound: sound.ok(),
+            _printing: printing.ok(),
+            _camera: camera.ok(),
+            _cards: cards.ok(),
+            _keys: keys.ok(),
+            _ports: ports.ok(),
+            _usb: usb.ok(),
+            _mouse3d: mouse3d.ok(),
+            _gamepads: offered.ok(),
             _key: key,
             events,
             clients,

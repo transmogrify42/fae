@@ -11,6 +11,8 @@ is done, tested and left. Read the current phase there first.
 - Every screen is designed with care, and nothing is on it that doesn't earn its place. Native
   clients follow the conventions of their system.
 - Comments and messages use short, plain sentences. Comments say why. No emoji.
+- Prefer crates written in Rust to C and C++. Look for one before adding anything else, and measure
+  it.
 - Other projects may inspire, but never copy their code.
 
 ## Layout
@@ -19,8 +21,11 @@ is done, tested and left. Read the current phase there first.
 - `crates/fae-client`: the native client for Linux, macOS and Windows.
 - `crates/fae-web`: the page for browsers, in TypeScript, and what serves it.
 - `crates/fae-cli`: the `fae` command.
+- `crates/fae-sound`: encoding, resampling and playing sound.
 - `crates/fae-kerberos`: Kerberos tickets.
 - `crates/fae-x264` and `crates/fae-nvenc`: encoders on the CPU and on NVIDIA GPUs.
+- `crates/fae-devices`: cameras and gamepads for programs in the desktop, without root.
+- `crates/fae-udev`: the part of libudev that finding gamepads needs, loaded only if it is there.
 - `crates/fae-vaapi`: video decoding for Chrome on NVIDIA GPUs.
 
 ## Build and test

@@ -1,8 +1,5 @@
-// Text to and from the desktop's clipboard, as far as browsers allow. A page can't see that
-// someone has copied something elsewhere, so it asks when they paste.
-
-/** The largest text that the clipboard carries, in bytes. */
-const LARGEST = 1 << 20;
+// Text and images to and from the desktop's clipboard, as far as browsers allow. A page can't see
+// that someone has copied something elsewhere, so it looks when they paste.
 
 /** Whether these keys paste in most programs. */
 export function isPaste(event: KeyboardEvent): boolean {
@@ -14,27 +11,29 @@ export function isPaste(event: KeyboardEvent): boolean {
 }
 
 export class Clipboard {
-  /** What both sides have. */
+  /** The text that both sides have. */
   #known = "";
   /** What the browser hasn't taken yet. */
-  #waiting: string | undefined;
+  #waiting: Blob[] | undefined;
 
-  /** Text was copied in the desktop. */
-  async copied(text: string): Promise<void> {
-    this.#known = text;
-    this.#waiting = text;
+  /** Something was copied in the desktop. */
+  async copied(things: Blob[]): Promise<void> {
+    this.#waiting = things;
+    const text = things.find(({ type }) => type === "text/plain");
+    this.#known = (await text?.text()) ?? "";
     await this.write();
   }
 
-  /** Some browsers only take text right after a click or a key, so this is worth trying then. */
+  /** Some browsers only take it right after a click or a key, so this is worth trying then. */
   async write(): Promise<void> {
-    const text = this.#waiting;
-    if (text === undefined) {
+    const things = this.#waiting;
+    if (things === undefined) {
       return;
     }
     try {
-      await navigator.clipboard.writeText(text);
-      if (this.#waiting === text) {
+      const byType = things.map((thing) => [thing.type, thing] as const);
+      await navigator.clipboard.write([new ClipboardItem(Object.fromEntries(byType))]);
+      if (this.#waiting === things) {
         this.#waiting = undefined;
       }
     } catch {
@@ -42,15 +41,22 @@ export class Clipboard {
     }
   }
 
-  /** Returns what the desktop needs to have before it pastes. */
-  pasted(event: ClipboardEvent): string | undefined {
-    const text = event.clipboardData?.getData("text/plain") ?? "";
-    // While something waits, the desktop's text is newer.
-    if (text === "" || text === this.#known || this.#waiting !== undefined) {
-      return undefined;
+  /** Returns what the desktop needs to hear of before it pastes. */
+  pasted({ clipboardData: data }: ClipboardEvent): Blob[] {
+    // While something waits, what the desktop has is newer.
+    if (!data || this.#waiting !== undefined) {
+      return [];
     }
-    this.#known = text;
-    // The desktop says that it is too large. It doesn't need all of it for that.
-    return text.slice(0, LARGEST + 1);
+    const text = data.getData("text/plain");
+    if (text !== "") {
+      const isNew = text !== this.#known;
+      this.#known = text;
+      const all = ["text/plain", "text/html"].map((type) => new Blob([data.getData(type)], { type }));
+      return isNew ? all.filter(({ size }) => size > 0) : [];
+    }
+    const image = [...data.files].find(({ type }) => type === "image/png");
+    this.#known = "";
+    // Whether both sides have it already would take too long to find out.
+    return image ? [image] : [];
   }
 }

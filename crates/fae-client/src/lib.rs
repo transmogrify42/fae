@@ -1,11 +1,19 @@
 //! Desktop client for the Fae virtual desktop system.
 
 mod browser;
+mod camera;
 mod capture;
+mod cards;
 mod chat;
 mod clipboard;
 mod composer;
+mod connecting;
+mod courier;
+mod device;
 mod exact;
+mod files;
+mod fingers;
+mod gamepads;
 pub mod identity;
 mod images;
 mod kept;
@@ -15,22 +23,28 @@ mod layout;
 #[cfg(unix)]
 pub mod local;
 mod markdown;
+mod mouse3d;
 pub mod network;
 mod overlay;
 mod panel;
+mod pcsc;
 mod pen;
 mod people;
 mod picture;
+mod security_keys;
+mod serial_port;
 pub mod service;
 pub mod session;
 mod settings;
 mod shapes;
 mod shortcuts;
+mod sound;
 pub mod ssh;
 mod ssh_questions;
 mod start;
 pub mod tunnel;
 mod ui;
+mod usb;
 mod window;
 
 use fae_protocol::link::{Link, Place};

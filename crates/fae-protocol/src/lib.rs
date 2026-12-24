@@ -4,14 +4,36 @@
 //! Anyone can build a compatible client with this crate, so don't add GPL or LGPL code or
 //! dependencies to it.
 
+mod cards;
 pub mod color;
+mod copies;
+pub mod ctaphid;
+mod files;
 pub mod link;
+pub mod spacenav;
 #[allow(clippy::all, clippy::pedantic, unused)]
 #[rustfmt::skip]
 mod messages_capnp;
+mod devices;
 pub mod names;
 pub mod password;
+pub mod saving;
+mod security_keys;
+mod usb;
 pub mod web;
+
+pub use cards::{CardAction, CardAnswer, CardCall, CardReader};
+pub use copies::{Clipboard, CopiedPart, Gathering, Kind};
+pub use devices::{
+    BREAK, CD, CTS, DSR, DTR, Device, DeviceKind, FlowControl, Parity, RI, RTS, Serial,
+    SerialEvent, SerialSettings, UsbDevice,
+};
+pub use files::{
+    Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, MayUseFiles, PART,
+    Pace,
+};
+pub use security_keys::{KeyAction, KeyAnswer, KeyCall, SecurityKey};
+pub use usb::{Outbox, Usb, UsbEvent, UsbStatus, UsbTransfer};
 
 use crate::link::Fingerprint;
 use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
@@ -19,6 +41,7 @@ use capnp::{Error, Word};
 use messages_capnp::{to_client, to_server};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use std::fmt;
 use std::io;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -36,11 +59,83 @@ pub const STILL_DOWN: Duration = Duration::from_millis(200);
 /// The largest message that either side accepts, in bytes.
 const LARGEST: usize = 64 << 20;
 
-/// The same from clients. The largest that they need is a copied text.
-const LARGEST_FROM_CLIENT: usize = 2 * LARGEST_TEXT;
+/// The same from clients. The largest that they need is a message in the chat.
+const LARGEST_FROM_CLIENT: usize = 2 << 20;
 
 /// The same from strangers. Some providers answer a sign-in with a few kilobytes.
 const LARGEST_FIRST: usize = 64 << 10;
+
+/// A pen.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Stylus {
+    /// In 256ths of a pixel in the desktop.
+    pub x: i32,
+    pub y: i32,
+    /// All bits are the most.
+    pub pressure: u16,
+    /// In degrees from upright, to the right and towards the person.
+    pub tilt_x: i8,
+    pub tilt_y: i8,
+    /// Around itself, in degrees clockwise.
+    pub rotation: u16,
+    pub is_down: bool,
+    /// This is the other end.
+    pub is_eraser: bool,
+    /// The lowest bit is the one that opens menus, like the right mouse button. The next is like
+    /// the middle one.
+    pub buttons: u8,
+}
+
+/// What is pressed on a gamepad.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Gamepad {
+    /// A bit for each, in the order of the web's "standard gamepad", from the lowest.
+    pub buttons: u32,
+    /// To the right and down.
+    pub left: (i16, i16),
+    pub right: (i16, i16),
+    /// How far they are pressed.
+    pub triggers: (u8, u8),
+}
+
+/// Where someone's 3D mouse is, such as a SpaceMouse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Mouse3d {
+    /// The numbers from USB, or zero.
+    pub vendor: u16,
+    pub product: u16,
+    /// How far it is pushed to the right, up, and away from the person.
+    pub pushed: [i16; 3],
+    /// How far it is turned around each of them.
+    pub turned: [i16; 3],
+    /// A bit for each.
+    pub buttons: u32,
+}
+
+impl Mouse3d {
+    /// The same one when nobody touches it.
+    pub fn at_rest(self) -> Self {
+        Self {
+            vendor: self.vendor,
+            product: self.product,
+            ..Self::default()
+        }
+    }
+
+    pub fn is_at_rest(self) -> bool {
+        self == self.at_rest()
+    }
+}
+
+/// How a game wants to shake one of someone's gamepads.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Shake {
+    pub number: u8,
+    /// How strong the motor with slow vibrations is, and the other one.
+    pub slow: u16,
+    pub fast: u16,
+    pub millis: u16,
+}
 
 /// A message from a client.
 #[derive(Debug, Clone, PartialEq)]
@@ -106,12 +201,7 @@ pub enum ToServer<'a> {
     Remove(u64),
     /// Instead of hello, from the owner's own programs on the same computer.
     AskForPeople,
-    /// This person has copied text, which the desktop can ask for.
-    OfferText,
-    /// The same, with the text itself.
-    Paste(&'a str),
-    /// The answer to `ToClient::WantClipboard`.
-    Clipboard(&'a str),
+    Copied(Clipboard<'a>),
     /// Instead of hello, to the managed service. Someone who has a token needs no account.
     SignIn {
         version: u16,
@@ -153,6 +243,51 @@ pub enum ToServer<'a> {
     /// One over the desktop.
     Erase(Mark),
     OnBoard(OnBoard),
+    Files(FilesWanted<'a>),
+    /// Whether this person wants to hear the desktop.
+    Listen(bool),
+    /// 10 ms of what their microphone hears, only while an app records.
+    Speak {
+        number: u64,
+        packet: &'a [u8],
+    },
+    /// What their camera sees, as H.264, only while an app films.
+    Film {
+        number: u64,
+        /// It doesn't need the one before.
+        is_whole: bool,
+        data: &'a [u8],
+    },
+    Finger {
+        /// From 0 to 31. It stays the same until the finger is up.
+        number: u8,
+        /// In 256ths of a pixel in the desktop.
+        x: i32,
+        y: i32,
+        is_down: bool,
+    },
+    Stylus {
+        stylus: Stylus,
+        /// If not, it is gone, and the rest means nothing.
+        is_near: bool,
+    },
+    Mouse3d(Mouse3d),
+    Gamepad {
+        /// It stays the same while this person has it.
+        number: u8,
+        /// None if it is gone.
+        now: Option<Gamepad>,
+    },
+    /// All of this person's, after [`ToClient::WantCards`] and after each change.
+    CardReaders(Vec<CardReader<'a>>),
+    CardAnswer(CardAnswer<'a>),
+    /// All of this person's, after [`ToClient::WantKeys`] and after each change.
+    SecurityKeys(Vec<SecurityKey>),
+    KeyAnswer(KeyAnswer<'a>),
+    /// All that this person connects, after [`ToClient::MayConnect`] and after each change.
+    Devices(Vec<Device<'a>>),
+    Serial(Serial<'a>),
+    Usb(Usb<'a>),
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
     /// Removes this person's last drawing.
@@ -188,9 +323,6 @@ pub enum ToServer<'a> {
     /// brought from the organization's SAML provider. The answer is `SignInAt`.
     SamlForm(&'a [u8]),
 }
-
-/// The largest text that the clipboard carries, in bytes. Pictures wait while it is on its way.
-pub const LARGEST_TEXT: usize = 1 << 20;
 
 /// What someone may do in a desktop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -797,6 +929,16 @@ pub struct Direct {
     pub certificate: Fingerprint,
 }
 
+/// The camera that an app in the desktop needs.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct WantedCamera<'a> {
+    /// The one that films now. Empty if none does, or this person may not.
+    pub app: &'a str,
+    /// The size that suits it. Others work too.
+    pub width: u16,
+    pub height: u16,
+}
+
 /// A message from the server.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToClient<'a> {
@@ -824,6 +966,30 @@ pub enum ToClient<'a> {
     MayUseBoard(bool),
     /// What is new on it.
     Board(Shown),
+    Files(FilesTold<'a>),
+    MayListen(bool),
+    /// The app in the desktop that records now. Empty if none does, or this person may not speak.
+    WantMicrophone(&'a str),
+    WantCamera(WantedCamera<'a>),
+    /// The number of the [`ToServer::Film`] that has just arrived.
+    Filmed(u64),
+    Shake(Shake),
+    /// Whether apps look for smart cards, and this person may offer theirs.
+    WantCards(bool),
+    /// Those for one card come one after the other.
+    CardCall(CardCall<'a>),
+    /// Whether this person may offer their security keys.
+    WantKeys(bool),
+    KeyCall(KeyCall<'a>),
+    /// Whether this person may connect devices to the desktop.
+    MayConnect(bool),
+    Serial(Serial<'a>),
+    Usb(Usb<'a>),
+    /// 10 ms of it. Numbers count on while there is silence, which isn't sent.
+    Sound {
+        number: u64,
+        packet: &'a [u8],
+    },
     /// What someone has written in the chat, or what was written before this person came. The
     /// same number again means that the message has changed.
     Said(Vec<Said<'a>>),
@@ -831,10 +997,7 @@ pub enum ToClient<'a> {
     Typing(Vec<u64>),
     /// Everyone who is connected.
     People(Vec<Person<'a>>),
-    /// What was copied in the desktop.
-    Clipboard(&'a str),
-    /// Something in the desktop pastes what this person offered.
-    WantClipboard,
+    Copied(Clipboard<'a>),
     /// Something this person tried isn't allowed, and why.
     Blocked(&'a str),
     /// Something that signing in needs.
@@ -918,6 +1081,12 @@ pub struct Cursor<'a> {
 
 /// A message as it arrived. Reading it borrows its data instead of copying it.
 pub struct Received(capnp::message::Reader<OnePiece>);
+
+impl fmt::Debug for Received {
+    fn fmt(&self, to: &mut fmt::Formatter) -> fmt::Result {
+        to.write_str("Received")
+    }
+}
 
 struct OnePiece(Vec<Word>);
 
@@ -1059,9 +1228,8 @@ impl Received {
             }
             Which::Remove(person) => ToServer::Remove(person),
             Which::AskForPeople(()) => ToServer::AskForPeople,
-            Which::OfferText(()) => ToServer::OfferText,
-            Which::Paste(text) => ToServer::Paste(text?.to_str()?),
-            Which::Clipboard(text) => ToServer::Clipboard(text?.to_str()?),
+            Which::OfferText(()) | Which::Paste(_) | Which::Clipboard(_) => return Ok(None),
+            Which::Copied(what) => return Ok(Clipboard::read(what?)?.map(ToServer::Copied)),
             Which::SignIn(sign_in) => {
                 let sign_in = sign_in?;
                 ToServer::SignIn {
@@ -1096,6 +1264,95 @@ impl Received {
             Which::UndoDrawing(()) => ToServer::UndoDrawing,
             Which::Erase(mark) => ToServer::Erase(Mark::read(mark?)),
             Which::OnBoard(what) => ToServer::OnBoard(OnBoard::read(what?)?),
+            Which::Files(what) => return Ok(FilesWanted::read(what?)?.map(ToServer::Files)),
+            Which::Listen(wants) => ToServer::Listen(wants),
+            Which::Film(filmed) => {
+                let filmed = filmed?;
+                ToServer::Film {
+                    number: filmed.get_number(),
+                    is_whole: filmed.get_is_whole(),
+                    data: filmed.get_data()?,
+                }
+            }
+            Which::Finger(finger) => {
+                let finger = finger?;
+                ToServer::Finger {
+                    number: finger.get_number(),
+                    x: finger.get_x(),
+                    y: finger.get_y(),
+                    is_down: finger.get_is_down(),
+                }
+            }
+            Which::CardReaders(readers) => {
+                let readers = readers?.iter().map(CardReader::read);
+                ToServer::CardReaders(readers.collect::<Result<_, Error>>()?)
+            }
+            Which::CardAnswer(answer) => ToServer::CardAnswer(CardAnswer::read(answer?)?),
+            Which::SecurityKeys(keys) => {
+                let keys = keys?.iter().map(|key| SecurityKey {
+                    number: key.get_number(),
+                    abilities: key.get_abilities(),
+                });
+                ToServer::SecurityKeys(keys.collect())
+            }
+            Which::KeyAnswer(answer) => ToServer::KeyAnswer(KeyAnswer::read(answer?)?),
+            Which::Devices(devices) => {
+                let devices = devices?.iter().map(Device::read);
+                ToServer::Devices(
+                    devices
+                        .filter_map(Result::transpose)
+                        .collect::<Result<_, _>>()?,
+                )
+            }
+            Which::Serial(serial) => return Ok(Serial::read(serial?)?.map(ToServer::Serial)),
+            Which::Usb(usb) => return Ok(Usb::read(usb?)?.map(ToServer::Usb)),
+            Which::Mouse3d(mouse) => {
+                let mouse = mouse?;
+                ToServer::Mouse3d(Mouse3d {
+                    vendor: mouse.get_vendor(),
+                    product: mouse.get_product(),
+                    pushed: [mouse.get_x(), mouse.get_y(), mouse.get_z()],
+                    turned: [mouse.get_turn_x(), mouse.get_turn_y(), mouse.get_turn_z()],
+                    buttons: mouse.get_buttons(),
+                })
+            }
+            Which::Gamepad(gamepad) => {
+                let gamepad = gamepad?;
+                let now = Gamepad {
+                    buttons: gamepad.get_buttons(),
+                    left: (gamepad.get_left_x(), gamepad.get_left_y()),
+                    right: (gamepad.get_right_x(), gamepad.get_right_y()),
+                    triggers: (gamepad.get_left_trigger(), gamepad.get_right_trigger()),
+                };
+                ToServer::Gamepad {
+                    number: gamepad.get_number(),
+                    now: gamepad.get_is_there().then_some(now),
+                }
+            }
+            Which::Stylus(stylus) => {
+                let stylus = stylus?;
+                ToServer::Stylus {
+                    is_near: stylus.get_is_near(),
+                    stylus: Stylus {
+                        x: stylus.get_x(),
+                        y: stylus.get_y(),
+                        pressure: stylus.get_pressure(),
+                        tilt_x: stylus.get_tilt_x(),
+                        tilt_y: stylus.get_tilt_y(),
+                        rotation: stylus.get_rotation(),
+                        is_down: stylus.get_is_down(),
+                        is_eraser: stylus.get_is_eraser(),
+                        buttons: stylus.get_buttons(),
+                    },
+                }
+            }
+            Which::Speak(sound) => {
+                let sound = sound?;
+                ToServer::Speak {
+                    number: sound.get_number(),
+                    packet: sound.get_packet()?,
+                }
+            }
             Which::Light(light) => ToServer::Light(Light::read(light?)?),
             Which::PointAs(look) => ToServer::PointAs(look.into()),
             Which::FitEveryone(is_on) => ToServer::FitEveryone(is_on),
@@ -1207,8 +1464,8 @@ impl Received {
             }
             Which::Ended(reason) => ToClient::Ended(reason?.to_str()?),
             Which::Here(()) => ToClient::Here,
-            Which::Clipboard(text) => ToClient::Clipboard(text?.to_str()?),
-            Which::WantClipboard(()) => ToClient::WantClipboard,
+            Which::Clipboard(_) | Which::WantClipboard(()) => return Ok(None),
+            Which::Copied(what) => return Ok(Clipboard::read(what?)?.map(ToClient::Copied)),
             Which::Blocked(reason) => ToClient::Blocked(reason?.to_str()?),
             Which::People(people) => {
                 let people = people?.iter().map(|person| {
@@ -1239,6 +1496,41 @@ impl Received {
             }
             Which::MayChat(may) => ToClient::MayChat(may),
             Which::MayUseBoard(may) => ToClient::MayUseBoard(may),
+            Which::Files(what) => return Ok(FilesTold::read(what?)?.map(ToClient::Files)),
+            Which::MayListen(may) => ToClient::MayListen(may),
+            Which::WantMicrophone(app) => ToClient::WantMicrophone(app?.to_str()?),
+            Which::WantCamera(wanted) => {
+                let wanted = wanted?;
+                ToClient::WantCamera(WantedCamera {
+                    app: wanted.get_app()?.to_str()?,
+                    width: wanted.get_width(),
+                    height: wanted.get_height(),
+                })
+            }
+            Which::Filmed(number) => ToClient::Filmed(number),
+            Which::WantCards(want) => ToClient::WantCards(want),
+            Which::WantKeys(want) => ToClient::WantKeys(want),
+            Which::KeyCall(call) => return Ok(KeyCall::read(call?)?.map(ToClient::KeyCall)),
+            Which::MayConnect(may) => ToClient::MayConnect(may),
+            Which::Serial(serial) => return Ok(Serial::read(serial?)?.map(ToClient::Serial)),
+            Which::Usb(usb) => return Ok(Usb::read(usb?)?.map(ToClient::Usb)),
+            Which::CardCall(call) => return Ok(CardCall::read(call?)?.map(ToClient::CardCall)),
+            Which::Shake(shake) => {
+                let shake = shake?;
+                ToClient::Shake(Shake {
+                    number: shake.get_number(),
+                    slow: shake.get_slow(),
+                    fast: shake.get_fast(),
+                    millis: shake.get_millis(),
+                })
+            }
+            Which::Sound(sound) => {
+                let sound = sound?;
+                ToClient::Sound {
+                    number: sound.get_number(),
+                    packet: sound.get_packet()?,
+                }
+            }
             Which::Board(shown) => ToClient::Board(Shown::read(shown?)?),
             Which::Said(said) => {
                 let said = said?.iter().map(|one| {
@@ -1334,14 +1626,23 @@ impl ToServer<'_> {
             Self::Layout(text)
             | Self::Keymap(text)
             | Self::Text(text)
-            | Self::Paste(text)
-            | Self::Clipboard(text)
             | Self::Answer(text)
             | Self::ComesFrom(text) => text.len(),
             Self::SamlForm(form) => form.len(),
             Self::Say(message) => message.text.len() + message.image.len(),
             Self::React { emoji, .. } => emoji.len(),
             Self::Decide { choice, .. } => choice.len(),
+            Self::Files(what) => what.bytes(),
+            Self::Copied(what) => what.bytes(),
+            Self::Speak { packet, .. } => packet.len(),
+            Self::Film { data, .. } => data.len(),
+            Self::CardReaders(readers) => readers.iter().map(CardReader::bytes).sum(),
+            Self::CardAnswer(answer) => answer.data.len(),
+            Self::SecurityKeys(keys) => keys.len() * 8,
+            Self::KeyAnswer(answer) => answer.data.len(),
+            Self::Devices(devices) => devices.iter().map(Device::bytes).sum(),
+            Self::Serial(serial) => serial.bytes(),
+            Self::Usb(usb) => usb.bytes(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
             Self::SignIn {
@@ -1420,9 +1721,6 @@ impl ToServer<'_> {
             }
             Self::Remove(person) => message.set_remove(person),
             Self::AskForPeople => message.set_ask_for_people(()),
-            Self::OfferText => message.set_offer_text(()),
-            Self::Paste(text) => message.set_paste(text),
-            Self::Clipboard(text) => message.set_clipboard(text),
             Self::SignIn {
                 version,
                 account,
@@ -1469,6 +1767,104 @@ impl ToServer<'_> {
             Self::UndoDrawing => message.set_undo_drawing(()),
             Self::Erase(mark) => mark.write(message.init_erase()),
             Self::OnBoard(ref what) => what.write(message.init_on_board()),
+            Self::Files(ref what) => what.write(message.init_files()),
+            Self::Copied(ref what) => what.write(message.init_copied()),
+            Self::Listen(wants) => message.set_listen(wants),
+            Self::Film {
+                number,
+                is_whole,
+                data,
+            } => {
+                let mut filmed = message.init_film();
+                filmed.set_number(number);
+                filmed.set_is_whole(is_whole);
+                filmed.set_data(data);
+            }
+            Self::Finger {
+                number,
+                x,
+                y,
+                is_down,
+            } => {
+                let mut finger = message.init_finger();
+                finger.set_number(number);
+                finger.set_x(x);
+                finger.set_y(y);
+                finger.set_is_down(is_down);
+            }
+            Self::CardReaders(ref readers) => {
+                let mut list = message.init_card_readers(readers.len() as u32);
+                for (index, reader) in (0..).zip(readers) {
+                    reader.write(list.reborrow().get(index));
+                }
+            }
+            Self::CardAnswer(ref answer) => answer.write(message.init_card_answer()),
+            Self::SecurityKeys(ref keys) => {
+                let mut list = message.init_security_keys(keys.len() as u32);
+                for (index, key) in (0..).zip(keys) {
+                    let mut to = list.reborrow().get(index);
+                    to.set_number(key.number);
+                    to.set_abilities(key.abilities);
+                }
+            }
+            Self::KeyAnswer(ref answer) => answer.write(message.init_key_answer()),
+            Self::Devices(ref devices) => {
+                let mut list = message.init_devices(devices.len() as u32);
+                for (index, device) in (0..).zip(devices) {
+                    device.write(list.reborrow().get(index));
+                }
+            }
+            Self::Serial(ref serial) => serial.write(message.init_serial()),
+            Self::Usb(ref usb) => usb.write(message.init_usb()),
+            Self::Mouse3d(mouse) => {
+                let mut to = message.init_mouse3d();
+                to.set_vendor(mouse.vendor);
+                to.set_product(mouse.product);
+                let [x, y, z] = mouse.pushed;
+                to.set_x(x);
+                to.set_y(y);
+                to.set_z(z);
+                let [x, y, z] = mouse.turned;
+                to.set_turn_x(x);
+                to.set_turn_y(y);
+                to.set_turn_z(z);
+                to.set_buttons(mouse.buttons);
+            }
+            Self::Gamepad { number, ref now } => {
+                let mut to = message.init_gamepad();
+                to.set_number(number);
+                if let Some(now) = now {
+                    to.set_is_there(true);
+                    to.set_buttons(now.buttons);
+                    to.set_left_x(now.left.0);
+                    to.set_left_y(now.left.1);
+                    to.set_right_x(now.right.0);
+                    to.set_right_y(now.right.1);
+                    to.set_left_trigger(now.triggers.0);
+                    to.set_right_trigger(now.triggers.1);
+                }
+            }
+            Self::Stylus {
+                ref stylus,
+                is_near,
+            } => {
+                let mut to = message.init_stylus();
+                to.set_is_near(is_near);
+                to.set_x(stylus.x);
+                to.set_y(stylus.y);
+                to.set_pressure(stylus.pressure);
+                to.set_tilt_x(stylus.tilt_x);
+                to.set_tilt_y(stylus.tilt_y);
+                to.set_rotation(stylus.rotation);
+                to.set_is_down(stylus.is_down);
+                to.set_is_eraser(stylus.is_eraser);
+                to.set_buttons(stylus.buttons);
+            }
+            Self::Speak { number, packet } => {
+                let mut sound = message.init_speak();
+                sound.set_number(number);
+                sound.set_packet(packet);
+            }
             Self::Light(light) => light.write(message.init_light()),
             Self::PointAs(look) => message.set_point_as(look.into()),
             Self::FitEveryone(is_on) => message.set_fit_everyone(is_on),
@@ -1516,18 +1912,31 @@ impl ToServer<'_> {
 impl ToClient<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
+            Self::Sound { packet, .. } => packet.len(),
+            Self::Files(what) => what.bytes(),
+            Self::Copied(what) => what.bytes(),
             Self::Welcome { title, token, .. } => title.len() + token.len(),
             Self::Here
-            | Self::WantClipboard
             | Self::OpenedDesktop(_)
+            | Self::Filmed(_)
+            | Self::Shake(_)
+            | Self::WantCards(_)
+            | Self::WantKeys(_)
+            | Self::MayConnect(_)
             | Self::Fit(_)
             | Self::Quality(_)
             | Self::MayChat(_)
             | Self::MayUseBoard(_)
+            | Self::MayListen(_)
             | Self::BlockCapture(_) => 0,
+            Self::WantCamera(wanted) => wanted.app.len(),
+            Self::CardCall(call) => call.bytes(),
+            Self::KeyCall(call) => call.bytes(),
+            Self::Serial(serial) => serial.bytes(),
+            Self::Usb(usb) => usb.bytes(),
             Self::Refused(text)
+            | Self::WantMicrophone(text)
             | Self::Ended(text)
-            | Self::Clipboard(text)
             | Self::Blocked(text)
             | Self::SignInAt(text)
             | Self::Banner(text) => text.len(),
@@ -1605,8 +2014,6 @@ impl ToClient<'_> {
             }
             Self::Ended(reason) => message.set_ended(reason),
             Self::Here => message.set_here(()),
-            Self::Clipboard(text) => message.set_clipboard(text),
-            Self::WantClipboard => message.set_want_clipboard(()),
             Self::Blocked(reason) => message.set_blocked(reason),
             Self::People(ref people) => {
                 let mut list = message.init_people(people.len() as u32);
@@ -1634,6 +2041,36 @@ impl ToClient<'_> {
             }
             Self::MayChat(may) => message.set_may_chat(may),
             Self::MayUseBoard(may) => message.set_may_use_board(may),
+            Self::Files(ref what) => what.write(message.init_files()),
+            Self::Copied(ref what) => what.write(message.init_copied()),
+            Self::MayListen(may) => message.set_may_listen(may),
+            Self::WantMicrophone(app) => message.set_want_microphone(app),
+            Self::WantCamera(wanted) => {
+                let mut message = message.init_want_camera();
+                message.set_app(wanted.app);
+                message.set_width(wanted.width);
+                message.set_height(wanted.height);
+            }
+            Self::Filmed(number) => message.set_filmed(number),
+            Self::WantCards(want) => message.set_want_cards(want),
+            Self::CardCall(ref call) => call.write(message.init_card_call()),
+            Self::WantKeys(want) => message.set_want_keys(want),
+            Self::KeyCall(ref call) => call.write(message.init_key_call()),
+            Self::MayConnect(may) => message.set_may_connect(may),
+            Self::Serial(ref serial) => serial.write(message.init_serial()),
+            Self::Usb(ref usb) => usb.write(message.init_usb()),
+            Self::Shake(ref shake) => {
+                let mut to = message.init_shake();
+                to.set_number(shake.number);
+                to.set_slow(shake.slow);
+                to.set_fast(shake.fast);
+                to.set_millis(shake.millis);
+            }
+            Self::Sound { number, packet } => {
+                let mut sound = message.init_sound();
+                sound.set_number(number);
+                sound.set_packet(packet);
+            }
             Self::Board(ref shown) => shown.write(message.init_board()),
             Self::Said(ref said) => {
                 let mut list = message.init_said(said.len() as u32);
@@ -1730,6 +2167,15 @@ mod tests {
         receive(&mut &bytes[..]).await
     }
 
+    fn file() -> FileInfo<'static> {
+        FileInfo {
+            number: 4,
+            path: "/home/zo\u{eb}".into(),
+            name: "Notes.txt".into(),
+            size: 1 << 40,
+        }
+    }
+
     #[tokio::test]
     async fn messages_to_the_server_arrive_as_they_were_sent() {
         let messages = [
@@ -1771,9 +2217,21 @@ mod tests {
             },
             ToServer::Remove(u64::MAX),
             ToServer::AskForPeople,
-            ToServer::OfferText,
-            ToServer::Paste(&"text ".repeat(100_000)),
-            ToServer::Clipboard(""),
+            ToServer::Copied(Clipboard::Offer {
+                number: 7,
+                kinds: vec![Kind::Text, Kind::RichText, Kind::Image],
+            }),
+            ToServer::Copied(Clipboard::Want {
+                number: 7,
+                kind: Kind::Image,
+                start: 1 << 20,
+            }),
+            ToServer::Copied(Clipboard::Part(CopiedPart::of(
+                &[7; 40_000],
+                7,
+                Kind::RichText,
+                5,
+            ))),
             ToServer::SignIn {
                 version: VERSION,
                 account: "jdf",
@@ -1795,8 +2253,109 @@ mod tests {
             ToServer::OnBoard(OnBoard::Draw(line())),
             ToServer::OnBoard(OnBoard::Erase(line().mark())),
             ToServer::OnBoard(OnBoard::Undo),
+            ToServer::Listen(true),
+            ToServer::Finger {
+                number: 3,
+                x: 700,
+                y: -5,
+                is_down: true,
+            },
+            ToServer::CardReaders(vec![
+                CardReader {
+                    name: "Zoë's reader",
+                    state: 3 << 16 | 0x20,
+                    about: &[0x3b, 0x80],
+                };
+                2
+            ]),
+            ToServer::CardAnswer(CardAnswer {
+                card: 7,
+                result: 0,
+                protocol: 2,
+                data: b"abc",
+            }),
+            ToServer::SecurityKeys(vec![SecurityKey {
+                number: 3,
+                abilities: ctaphid::CBOR,
+            }]),
+            ToServer::KeyAnswer(KeyAnswer {
+                session: 7,
+                code: ctaphid::ERROR,
+                data: &[1],
+            }),
+            ToServer::Devices(vec![
+                Device {
+                    number: 3,
+                    name: "Zoë's board",
+                    vendor: 0x2341,
+                    product: 0x43,
+                    kind: DeviceKind::Usb(UsbDevice {
+                        descriptors: &[7; 300],
+                        configuration: 1,
+                        speed: 480_000,
+                        manufacturer: "Zoë",
+                        serial_number: "1",
+                    }),
+                };
+                2
+            ]),
+            ToServer::Mouse3d(Mouse3d {
+                vendor: 1,
+                product: 2,
+                pushed: [3, -4, 5],
+                turned: [-6, 7, -350],
+                buttons: 1 << 31,
+            }),
+            ToServer::Gamepad {
+                number: 1,
+                now: Some(Gamepad {
+                    buttons: 1 << 16 | 1,
+                    left: (i16::MIN, 2),
+                    right: (3, i16::MAX),
+                    triggers: (4, 255),
+                }),
+            },
+            ToServer::Gamepad {
+                number: 1,
+                now: None,
+            },
+            ToServer::Stylus {
+                stylus: Stylus {
+                    x: 9,
+                    y: 70_000,
+                    pressure: 65_535,
+                    tilt_x: -60,
+                    tilt_y: 30,
+                    rotation: 359,
+                    is_down: true,
+                    is_eraser: true,
+                    buttons: 2,
+                },
+                is_near: true,
+            },
+            ToServer::Film {
+                number: 7,
+                is_whole: true,
+                data: &[9; 20_000],
+            },
+            ToServer::Speak {
+                number: 1 << 40,
+                packet: &[7; 1000],
+            },
             ToServer::OnBoard(OnBoard::Clear),
             ToServer::OnBoard(OnBoard::Point(Point { x: 1, y: 2 })),
+            ToServer::Files(FilesWanted::List("/home")),
+            ToServer::Files(FilesWanted::Send(file())),
+            ToServer::Files(FilesWanted::Part(FilePart {
+                number: 4,
+                data: &[7; PART],
+            })),
+            ToServer::Files(FilesWanted::Get(file())),
+            ToServer::Files(FilesWanted::Received(FileProgress {
+                number: 4,
+                bytes: 1 << 40,
+            })),
+            ToServer::Files(FilesWanted::Stop(4)),
             ToServer::FitEveryone(true),
             ToServer::AskForQuality,
             ToServer::Say(Message {
@@ -1890,8 +2449,21 @@ mod tests {
             }),
             ToClient::Ended("it was stopped"),
             ToClient::Here,
-            ToClient::Clipboard(&"text ".repeat(100_000)),
-            ToClient::WantClipboard,
+            ToClient::Copied(Clipboard::Offer {
+                number: 7,
+                kinds: vec![Kind::Text, Kind::RichText, Kind::Image],
+            }),
+            ToClient::Copied(Clipboard::Want {
+                number: 7,
+                kind: Kind::Image,
+                start: 1 << 20,
+            }),
+            ToClient::Copied(Clipboard::Part(CopiedPart::of(
+                &[7; 40_000],
+                7,
+                Kind::RichText,
+                5,
+            ))),
             ToClient::Blocked("not here"),
             ToClient::OpenedDesktop(32),
             ToClient::SignInAt("https://id.example.com/"),
@@ -1899,6 +2471,55 @@ mod tests {
             ToClient::Typing(vec![4, 5]),
             ToClient::MayChat(true),
             ToClient::MayUseBoard(true),
+            ToClient::MayListen(true),
+            ToClient::WantMicrophone("Zoë's recorder"),
+            ToClient::WantCamera(WantedCamera {
+                app: "Zoë's camera",
+                width: 1280,
+                height: 720,
+            }),
+            ToClient::Shake(Shake {
+                number: 1,
+                slow: 2,
+                fast: 65_535,
+                millis: 300,
+            }),
+            ToClient::Filmed(1 << 40),
+            ToClient::WantCards(true),
+            ToClient::WantKeys(true),
+            ToClient::MayConnect(true),
+            ToClient::Sound {
+                number: 1 << 40,
+                packet: b"abc",
+            },
+            ToClient::Files(FilesTold::MayUse(MayUseFiles {
+                send: true,
+                get: false,
+            })),
+            ToClient::Files(FilesTold::Folder(Folder {
+                path: "/home".into(),
+                problem: "None".into(),
+                entries: vec![Entry {
+                    name: "Notes".into(),
+                    is_folder: true,
+                    size: 5,
+                    changed: 1 << 33,
+                }],
+            })),
+            ToClient::Files(FilesTold::Opened(file())),
+            ToClient::Files(FilesTold::Part(FilePart {
+                number: 4,
+                data: &[8; 9],
+            })),
+            ToClient::Files(FilesTold::Received(FileProgress {
+                number: 4,
+                bytes: 5,
+            })),
+            ToClient::Files(FilesTold::Done(file())),
+            ToClient::Files(FilesTold::Stopped {
+                number: 4,
+                reason: "There is no room",
+            }),
             ToClient::Board(Shown {
                 lines: vec![line()],
                 ..Shown::default()

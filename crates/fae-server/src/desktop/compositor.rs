@@ -2,6 +2,7 @@
 
 use super::drm;
 use super::gpu::{Gpu, Image};
+use super::touching::Touching;
 use super::{
     encoding::Encoding,
     input::Keys,
@@ -36,10 +37,11 @@ use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
+use smithay::wayland::tablet_manager::TabletSeatHandler;
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::{
     delegate_compositor, delegate_dmabuf, delegate_output, delegate_seat, delegate_shm,
-    delegate_viewporter, delegate_xdg_shell,
+    delegate_tablet_manager, delegate_viewporter, delegate_xdg_shell,
 };
 use std::error::Error;
 use std::os::unix::fs::MetadataExt;
@@ -91,6 +93,7 @@ pub struct Compositor {
     seats: SeatState<Self>,
     pub(super) seat: Seat<Self>,
     pub(super) keys: Keys,
+    pub(super) touching: Touching,
     output: Output,
     // Dropping these would take them away from apps.
     _output_manager: OutputManagerState,
@@ -131,7 +134,7 @@ impl Compositor {
         let mut seat = seats.new_wl_seat(display, "fae");
         seat.add_keyboard(Default::default(), 400, 30)?;
         seat.add_pointer();
-        Ok(Self {
+        let mut compositor = Self {
             gpu,
             viewers,
             drawing: Timing::default(),
@@ -150,22 +153,28 @@ impl Compositor {
             seats,
             seat,
             keys: Keys::default(),
+            touching: Touching::new(display),
             output,
             _output_manager: OutputManagerState::new_with_xdg_output::<Self>(display),
             _viewporter: ViewporterState::new::<Self>(display),
-        })
+        };
+        compositor.add_pen(display);
+        Ok(compositor)
     }
 
     /// Does what is due, and returns how long to wait before calling this again if nothing
     /// happens until then.
     pub fn update(&mut self) -> Result<Duration, Box<dyn Error>> {
         self.type_text();
+        self.touch_early();
         let wait = self.draw()?;
-        Ok(if self.keys.typing.is_done() {
-            wait
-        } else {
-            wait.min(FRAME)
-        })
+        Ok(
+            if self.keys.typing.is_done() && !self.touching.has_early() {
+                wait
+            } else {
+                wait.min(FRAME)
+            },
+        )
     }
 
     fn draw(&mut self) -> Result<Duration, Box<dyn Error>> {
@@ -415,6 +424,9 @@ impl DmabufHandler for Compositor {
     }
 }
 
+// Their cursors are the mouse's.
+impl TabletSeatHandler for Compositor {}
+
 impl SeatHandler for Compositor {
     type KeyboardFocus = WlSurface;
     type PointerFocus = WlSurface;
@@ -463,5 +475,6 @@ delegate_dmabuf!(Compositor);
 delegate_output!(Compositor);
 delegate_seat!(Compositor);
 delegate_shm!(Compositor);
+delegate_tablet_manager!(Compositor);
 delegate_viewporter!(Compositor);
 delegate_xdg_shell!(Compositor);

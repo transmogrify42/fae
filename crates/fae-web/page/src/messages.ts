@@ -98,18 +98,10 @@ export const ToServer_Which = {
 *
 */
   ASK_FOR_PEOPLE: 19,
-  /**
-* This person has copied text. The desktop asks for it once something there wants it.
-*
-*/
   OFFER_TEXT: 20,
-  /**
-* The same, with the text itself, from clients that can't be asked.
-*
-*/
   PASTE: 21,
   /**
-* The answer to `wantClipboard`.
+* These three aren't used any more. `copied` has taken their place.
 * The next four are for the managed service. Someone signs in there, picks a desktop, and
 * then says hello to that desktop over the same connection.
 *
@@ -225,7 +217,64 @@ export const ToServer_Which = {
 *
 */
   ERASE: 45,
-  ON_BOARD: 46
+  ON_BOARD: 46,
+  FILES: 47,
+  /**
+* Whether this person wants to hear the desktop. Not until they say so.
+*
+*/
+  LISTEN: 48,
+  /**
+* What this person's microphone hears, while `wantMicrophone` names an app.
+*
+*/
+  SPEAK: 49,
+  /**
+* On this person's computer.
+*
+*/
+  COPIED: 50,
+  /**
+* What this person's camera sees, while `wantCamera` names an app.
+*
+*/
+  FILM: 51,
+  FINGER: 52,
+  /**
+* Both come again several times a second while they touch or are near, like keys.
+*
+*/
+  STYLUS: 53,
+  /**
+* So does this while anything on it is pressed.
+*
+*/
+  GAMEPAD: 54,
+  /**
+* All of this person's, again after each change, once `wantCards` is true.
+*
+*/
+  CARD_READERS: 55,
+  CARD_ANSWER: 56,
+  /**
+* All that this person has plugged in, again after each change, once `wantKeys` is true.
+*
+*/
+  SECURITY_KEYS: 57,
+  KEY_ANSWER: 58,
+  /**
+* All that this person connects to the desktop, again after each change, once `mayConnect` is
+* true.
+*
+*/
+  DEVICES: 59,
+  SERIAL: 60,
+  USB: 61,
+  /**
+* This comes again several times a second too, while it isn't in its middle or a button is down.
+*
+*/
+  MOUSE3D: 62
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -276,12 +325,31 @@ export class ToServer extends $.Struct {
   static readonly DECIDE = ToServer_Which.DECIDE;
   static readonly ERASE = ToServer_Which.ERASE;
   static readonly ON_BOARD = ToServer_Which.ON_BOARD;
+  static readonly FILES = ToServer_Which.FILES;
+  static readonly LISTEN = ToServer_Which.LISTEN;
+  static readonly SPEAK = ToServer_Which.SPEAK;
+  static readonly COPIED = ToServer_Which.COPIED;
+  static readonly FILM = ToServer_Which.FILM;
+  static readonly FINGER = ToServer_Which.FINGER;
+  static readonly STYLUS = ToServer_Which.STYLUS;
+  static readonly GAMEPAD = ToServer_Which.GAMEPAD;
+  static readonly CARD_READERS = ToServer_Which.CARD_READERS;
+  static readonly CARD_ANSWER = ToServer_Which.CARD_ANSWER;
+  static readonly SECURITY_KEYS = ToServer_Which.SECURITY_KEYS;
+  static readonly KEY_ANSWER = ToServer_Which.KEY_ANSWER;
+  static readonly DEVICES = ToServer_Which.DEVICES;
+  static readonly SERIAL = ToServer_Which.SERIAL;
+  static readonly USB = ToServer_Which.USB;
+  static readonly MOUSE3D = ToServer_Which.MOUSE3D;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
     size: new $.ObjectSize(16, 1),
   };
   static _Characters: $.ListCtor<Character>;
+  static _CardReaders: $.ListCtor<CardReader>;
+  static _SecurityKeys: $.ListCtor<SecurityKey>;
+  static _Devices: $.ListCtor<Device>;
   _adoptHello(value: $.Orphan<Hello>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -681,10 +749,6 @@ export class ToServer extends $.Struct {
   set offerText(_: true) {
     $.utils.setUint16(0, 20, this);
   }
-  /**
-* The same, with the text itself, from clients that can't be asked.
-*
-*/
   get paste(): string {
     $.utils.testWhich("paste", $.utils.getUint16(0, this), 21, this);
     return $.utils.getText(0, this);
@@ -697,7 +761,7 @@ export class ToServer extends $.Struct {
     $.utils.setText(0, value, this);
   }
   /**
-* The answer to `wantClipboard`.
+* These three aren't used any more. `copied` has taken their place.
 * The next four are for the managed service. Someone signs in there, picks a desktop, and
 * then says hello to that desktop over the same connection.
 *
@@ -1164,6 +1228,433 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 46, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptFiles(value: $.Orphan<FilesWanted>): void {
+    $.utils.setUint16(0, 47, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFiles(): $.Orphan<FilesWanted> {
+    return $.utils.disown(this.files);
+  }
+  get files(): FilesWanted {
+    $.utils.testWhich("files", $.utils.getUint16(0, this), 47, this);
+    return $.utils.getStruct(0, FilesWanted, this);
+  }
+  _hasFiles(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFiles(): FilesWanted {
+    $.utils.setUint16(0, 47, this);
+    return $.utils.initStructAt(0, FilesWanted, this);
+  }
+  get _isFiles(): boolean {
+    return $.utils.getUint16(0, this) === 47;
+  }
+  set files(value: FilesWanted) {
+    $.utils.setUint16(0, 47, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Whether this person wants to hear the desktop. Not until they say so.
+*
+*/
+  get listen(): boolean {
+    $.utils.testWhich("listen", $.utils.getUint16(0, this), 48, this);
+    return $.utils.getBit(64, this);
+  }
+  get _isListen(): boolean {
+    return $.utils.getUint16(0, this) === 48;
+  }
+  set listen(value: boolean) {
+    $.utils.setUint16(0, 48, this);
+    $.utils.setBit(64, value, this);
+  }
+  _adoptSpeak(value: $.Orphan<Sound>): void {
+    $.utils.setUint16(0, 49, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSpeak(): $.Orphan<Sound> {
+    return $.utils.disown(this.speak);
+  }
+  /**
+* What this person's microphone hears, while `wantMicrophone` names an app.
+*
+*/
+  get speak(): Sound {
+    $.utils.testWhich("speak", $.utils.getUint16(0, this), 49, this);
+    return $.utils.getStruct(0, Sound, this);
+  }
+  _hasSpeak(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSpeak(): Sound {
+    $.utils.setUint16(0, 49, this);
+    return $.utils.initStructAt(0, Sound, this);
+  }
+  get _isSpeak(): boolean {
+    return $.utils.getUint16(0, this) === 49;
+  }
+  set speak(value: Sound) {
+    $.utils.setUint16(0, 49, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptCopied(value: $.Orphan<Clipboard>): void {
+    $.utils.setUint16(0, 50, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCopied(): $.Orphan<Clipboard> {
+    return $.utils.disown(this.copied);
+  }
+  /**
+* On this person's computer.
+*
+*/
+  get copied(): Clipboard {
+    $.utils.testWhich("copied", $.utils.getUint16(0, this), 50, this);
+    return $.utils.getStruct(0, Clipboard, this);
+  }
+  _hasCopied(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCopied(): Clipboard {
+    $.utils.setUint16(0, 50, this);
+    return $.utils.initStructAt(0, Clipboard, this);
+  }
+  get _isCopied(): boolean {
+    return $.utils.getUint16(0, this) === 50;
+  }
+  set copied(value: Clipboard) {
+    $.utils.setUint16(0, 50, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptFilm(value: $.Orphan<Filmed>): void {
+    $.utils.setUint16(0, 51, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFilm(): $.Orphan<Filmed> {
+    return $.utils.disown(this.film);
+  }
+  /**
+* What this person's camera sees, while `wantCamera` names an app.
+*
+*/
+  get film(): Filmed {
+    $.utils.testWhich("film", $.utils.getUint16(0, this), 51, this);
+    return $.utils.getStruct(0, Filmed, this);
+  }
+  _hasFilm(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFilm(): Filmed {
+    $.utils.setUint16(0, 51, this);
+    return $.utils.initStructAt(0, Filmed, this);
+  }
+  get _isFilm(): boolean {
+    return $.utils.getUint16(0, this) === 51;
+  }
+  set film(value: Filmed) {
+    $.utils.setUint16(0, 51, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptFinger(value: $.Orphan<Finger>): void {
+    $.utils.setUint16(0, 52, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFinger(): $.Orphan<Finger> {
+    return $.utils.disown(this.finger);
+  }
+  get finger(): Finger {
+    $.utils.testWhich("finger", $.utils.getUint16(0, this), 52, this);
+    return $.utils.getStruct(0, Finger, this);
+  }
+  _hasFinger(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFinger(): Finger {
+    $.utils.setUint16(0, 52, this);
+    return $.utils.initStructAt(0, Finger, this);
+  }
+  get _isFinger(): boolean {
+    return $.utils.getUint16(0, this) === 52;
+  }
+  set finger(value: Finger) {
+    $.utils.setUint16(0, 52, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptStylus(value: $.Orphan<Stylus>): void {
+    $.utils.setUint16(0, 53, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownStylus(): $.Orphan<Stylus> {
+    return $.utils.disown(this.stylus);
+  }
+  /**
+* Both come again several times a second while they touch or are near, like keys.
+*
+*/
+  get stylus(): Stylus {
+    $.utils.testWhich("stylus", $.utils.getUint16(0, this), 53, this);
+    return $.utils.getStruct(0, Stylus, this);
+  }
+  _hasStylus(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initStylus(): Stylus {
+    $.utils.setUint16(0, 53, this);
+    return $.utils.initStructAt(0, Stylus, this);
+  }
+  get _isStylus(): boolean {
+    return $.utils.getUint16(0, this) === 53;
+  }
+  set stylus(value: Stylus) {
+    $.utils.setUint16(0, 53, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptGamepad(value: $.Orphan<Gamepad>): void {
+    $.utils.setUint16(0, 54, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownGamepad(): $.Orphan<Gamepad> {
+    return $.utils.disown(this.gamepad);
+  }
+  /**
+* So does this while anything on it is pressed.
+*
+*/
+  get gamepad(): Gamepad {
+    $.utils.testWhich("gamepad", $.utils.getUint16(0, this), 54, this);
+    return $.utils.getStruct(0, Gamepad, this);
+  }
+  _hasGamepad(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initGamepad(): Gamepad {
+    $.utils.setUint16(0, 54, this);
+    return $.utils.initStructAt(0, Gamepad, this);
+  }
+  get _isGamepad(): boolean {
+    return $.utils.getUint16(0, this) === 54;
+  }
+  set gamepad(value: Gamepad) {
+    $.utils.setUint16(0, 54, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptCardReaders(value: $.Orphan<$.List<CardReader>>): void {
+    $.utils.setUint16(0, 55, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCardReaders(): $.Orphan<$.List<CardReader>> {
+    return $.utils.disown(this.cardReaders);
+  }
+  /**
+* All of this person's, again after each change, once `wantCards` is true.
+*
+*/
+  get cardReaders(): $.List<CardReader> {
+    $.utils.testWhich("cardReaders", $.utils.getUint16(0, this), 55, this);
+    return $.utils.getList(0, ToServer._CardReaders, this);
+  }
+  _hasCardReaders(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCardReaders(length: number): $.List<CardReader> {
+    $.utils.setUint16(0, 55, this);
+    return $.utils.initList(0, ToServer._CardReaders, length, this);
+  }
+  get _isCardReaders(): boolean {
+    return $.utils.getUint16(0, this) === 55;
+  }
+  set cardReaders(value: $.List<CardReader>) {
+    $.utils.setUint16(0, 55, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptCardAnswer(value: $.Orphan<CardAnswer>): void {
+    $.utils.setUint16(0, 56, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCardAnswer(): $.Orphan<CardAnswer> {
+    return $.utils.disown(this.cardAnswer);
+  }
+  get cardAnswer(): CardAnswer {
+    $.utils.testWhich("cardAnswer", $.utils.getUint16(0, this), 56, this);
+    return $.utils.getStruct(0, CardAnswer, this);
+  }
+  _hasCardAnswer(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCardAnswer(): CardAnswer {
+    $.utils.setUint16(0, 56, this);
+    return $.utils.initStructAt(0, CardAnswer, this);
+  }
+  get _isCardAnswer(): boolean {
+    return $.utils.getUint16(0, this) === 56;
+  }
+  set cardAnswer(value: CardAnswer) {
+    $.utils.setUint16(0, 56, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptSecurityKeys(value: $.Orphan<$.List<SecurityKey>>): void {
+    $.utils.setUint16(0, 57, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSecurityKeys(): $.Orphan<$.List<SecurityKey>> {
+    return $.utils.disown(this.securityKeys);
+  }
+  /**
+* All that this person has plugged in, again after each change, once `wantKeys` is true.
+*
+*/
+  get securityKeys(): $.List<SecurityKey> {
+    $.utils.testWhich("securityKeys", $.utils.getUint16(0, this), 57, this);
+    return $.utils.getList(0, ToServer._SecurityKeys, this);
+  }
+  _hasSecurityKeys(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSecurityKeys(length: number): $.List<SecurityKey> {
+    $.utils.setUint16(0, 57, this);
+    return $.utils.initList(0, ToServer._SecurityKeys, length, this);
+  }
+  get _isSecurityKeys(): boolean {
+    return $.utils.getUint16(0, this) === 57;
+  }
+  set securityKeys(value: $.List<SecurityKey>) {
+    $.utils.setUint16(0, 57, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptKeyAnswer(value: $.Orphan<KeyAnswer>): void {
+    $.utils.setUint16(0, 58, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownKeyAnswer(): $.Orphan<KeyAnswer> {
+    return $.utils.disown(this.keyAnswer);
+  }
+  get keyAnswer(): KeyAnswer {
+    $.utils.testWhich("keyAnswer", $.utils.getUint16(0, this), 58, this);
+    return $.utils.getStruct(0, KeyAnswer, this);
+  }
+  _hasKeyAnswer(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initKeyAnswer(): KeyAnswer {
+    $.utils.setUint16(0, 58, this);
+    return $.utils.initStructAt(0, KeyAnswer, this);
+  }
+  get _isKeyAnswer(): boolean {
+    return $.utils.getUint16(0, this) === 58;
+  }
+  set keyAnswer(value: KeyAnswer) {
+    $.utils.setUint16(0, 58, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptDevices(value: $.Orphan<$.List<Device>>): void {
+    $.utils.setUint16(0, 59, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownDevices(): $.Orphan<$.List<Device>> {
+    return $.utils.disown(this.devices);
+  }
+  /**
+* All that this person connects to the desktop, again after each change, once `mayConnect` is
+* true.
+*
+*/
+  get devices(): $.List<Device> {
+    $.utils.testWhich("devices", $.utils.getUint16(0, this), 59, this);
+    return $.utils.getList(0, ToServer._Devices, this);
+  }
+  _hasDevices(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initDevices(length: number): $.List<Device> {
+    $.utils.setUint16(0, 59, this);
+    return $.utils.initList(0, ToServer._Devices, length, this);
+  }
+  get _isDevices(): boolean {
+    return $.utils.getUint16(0, this) === 59;
+  }
+  set devices(value: $.List<Device>) {
+    $.utils.setUint16(0, 59, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptSerial(value: $.Orphan<Serial>): void {
+    $.utils.setUint16(0, 60, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSerial(): $.Orphan<Serial> {
+    return $.utils.disown(this.serial);
+  }
+  get serial(): Serial {
+    $.utils.testWhich("serial", $.utils.getUint16(0, this), 60, this);
+    return $.utils.getStruct(0, Serial, this);
+  }
+  _hasSerial(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSerial(): Serial {
+    $.utils.setUint16(0, 60, this);
+    return $.utils.initStructAt(0, Serial, this);
+  }
+  get _isSerial(): boolean {
+    return $.utils.getUint16(0, this) === 60;
+  }
+  set serial(value: Serial) {
+    $.utils.setUint16(0, 60, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptUsb(value: $.Orphan<Usb>): void {
+    $.utils.setUint16(0, 61, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownUsb(): $.Orphan<Usb> {
+    return $.utils.disown(this.usb);
+  }
+  get usb(): Usb {
+    $.utils.testWhich("usb", $.utils.getUint16(0, this), 61, this);
+    return $.utils.getStruct(0, Usb, this);
+  }
+  _hasUsb(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initUsb(): Usb {
+    $.utils.setUint16(0, 61, this);
+    return $.utils.initStructAt(0, Usb, this);
+  }
+  get _isUsb(): boolean {
+    return $.utils.getUint16(0, this) === 61;
+  }
+  set usb(value: Usb) {
+    $.utils.setUint16(0, 61, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptMouse3d(value: $.Orphan<Mouse3d>): void {
+    $.utils.setUint16(0, 62, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownMouse3d(): $.Orphan<Mouse3d> {
+    return $.utils.disown(this.mouse3d);
+  }
+  /**
+* This comes again several times a second too, while it isn't in its middle or a button is down.
+*
+*/
+  get mouse3d(): Mouse3d {
+    $.utils.testWhich("mouse3d", $.utils.getUint16(0, this), 62, this);
+    return $.utils.getStruct(0, Mouse3d, this);
+  }
+  _hasMouse3d(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initMouse3d(): Mouse3d {
+    $.utils.setUint16(0, 62, this);
+    return $.utils.initStructAt(0, Mouse3d, this);
+  }
+  get _isMouse3d(): boolean {
+    return $.utils.getUint16(0, this) === 62;
+  }
+  set mouse3d(value: Mouse3d) {
+    $.utils.setUint16(0, 62, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1203,14 +1694,10 @@ export const ToClient_Which = {
 */
   PEOPLE: 7,
   /**
-* What was copied in the desktop.
+* These two aren't used any more. `copied` has taken their place.
 *
 */
   CLIPBOARD: 8,
-  /**
-* Something in the desktop pastes what this person offered.
-*
-*/
   WANT_CLIPBOARD: 9,
   /**
 * Something this person tried isn't allowed, and why.
@@ -1278,7 +1765,54 @@ export const ToClient_Which = {
 * What is new on it. There is no light.
 *
 */
-  BOARD: 24
+  BOARD: 24,
+  FILES: 25,
+  /**
+* To the desktop's sound. False until this comes.
+*
+*/
+  MAY_LISTEN: 26,
+  SOUND: 27,
+  /**
+* The app that records now. Empty if none does, or this person may not speak.
+*
+*/
+  WANT_MICROPHONE: 28,
+  /**
+* In the desktop.
+*
+*/
+  COPIED: 29,
+  WANT_CAMERA: 30,
+  /**
+* The number of the `film` that has just arrived.
+*
+*/
+  FILMED: 31,
+  SHAKE: 32,
+  /**
+* Whether apps look for smart cards, and this person may offer theirs.
+*
+*/
+  WANT_CARDS: 33,
+  /**
+* Each gets one answer, and those for one card come one after the other.
+*
+*/
+  CARD_CALL: 34,
+  /**
+* Whether this person may offer their security keys.
+*
+*/
+  WANT_KEYS: 35,
+  KEY_CALL: 36,
+  /**
+* Whether this person may connect devices to the desktop.
+*
+*/
+  MAY_CONNECT: 37,
+  SERIAL: 38,
+  USB: 39
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1307,10 +1841,25 @@ export class ToClient extends $.Struct {
   static readonly TYPING = ToClient_Which.TYPING;
   static readonly MAY_USE_BOARD = ToClient_Which.MAY_USE_BOARD;
   static readonly BOARD = ToClient_Which.BOARD;
+  static readonly FILES = ToClient_Which.FILES;
+  static readonly MAY_LISTEN = ToClient_Which.MAY_LISTEN;
+  static readonly SOUND = ToClient_Which.SOUND;
+  static readonly WANT_MICROPHONE = ToClient_Which.WANT_MICROPHONE;
+  static readonly COPIED = ToClient_Which.COPIED;
+  static readonly WANT_CAMERA = ToClient_Which.WANT_CAMERA;
+  static readonly FILMED = ToClient_Which.FILMED;
+  static readonly SHAKE = ToClient_Which.SHAKE;
+  static readonly WANT_CARDS = ToClient_Which.WANT_CARDS;
+  static readonly CARD_CALL = ToClient_Which.CARD_CALL;
+  static readonly WANT_KEYS = ToClient_Which.WANT_KEYS;
+  static readonly KEY_CALL = ToClient_Which.KEY_CALL;
+  static readonly MAY_CONNECT = ToClient_Which.MAY_CONNECT;
+  static readonly SERIAL = ToClient_Which.SERIAL;
+  static readonly USB = ToClient_Which.USB;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
-    size: new $.ObjectSize(8, 1),
+    size: new $.ObjectSize(16, 1),
   };
   static _People: $.ListCtor<Person>;
   static _Said: $.ListCtor<Said>;
@@ -1488,7 +2037,7 @@ export class ToClient extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   /**
-* What was copied in the desktop.
+* These two aren't used any more. `copied` has taken their place.
 *
 */
   get clipboard(): string {
@@ -1835,6 +2384,329 @@ export class ToClient extends $.Struct {
   }
   set board(value: Shown) {
     $.utils.setUint16(0, 24, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptFiles(value: $.Orphan<FilesTold>): void {
+    $.utils.setUint16(0, 25, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFiles(): $.Orphan<FilesTold> {
+    return $.utils.disown(this.files);
+  }
+  get files(): FilesTold {
+    $.utils.testWhich("files", $.utils.getUint16(0, this), 25, this);
+    return $.utils.getStruct(0, FilesTold, this);
+  }
+  _hasFiles(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFiles(): FilesTold {
+    $.utils.setUint16(0, 25, this);
+    return $.utils.initStructAt(0, FilesTold, this);
+  }
+  get _isFiles(): boolean {
+    return $.utils.getUint16(0, this) === 25;
+  }
+  set files(value: FilesTold) {
+    $.utils.setUint16(0, 25, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* To the desktop's sound. False until this comes.
+*
+*/
+  get mayListen(): boolean {
+    $.utils.testWhich("mayListen", $.utils.getUint16(0, this), 26, this);
+    return $.utils.getBit(32, this);
+  }
+  get _isMayListen(): boolean {
+    return $.utils.getUint16(0, this) === 26;
+  }
+  set mayListen(value: boolean) {
+    $.utils.setUint16(0, 26, this);
+    $.utils.setBit(32, value, this);
+  }
+  _adoptSound(value: $.Orphan<Sound>): void {
+    $.utils.setUint16(0, 27, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSound(): $.Orphan<Sound> {
+    return $.utils.disown(this.sound);
+  }
+  get sound(): Sound {
+    $.utils.testWhich("sound", $.utils.getUint16(0, this), 27, this);
+    return $.utils.getStruct(0, Sound, this);
+  }
+  _hasSound(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSound(): Sound {
+    $.utils.setUint16(0, 27, this);
+    return $.utils.initStructAt(0, Sound, this);
+  }
+  get _isSound(): boolean {
+    return $.utils.getUint16(0, this) === 27;
+  }
+  set sound(value: Sound) {
+    $.utils.setUint16(0, 27, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* The app that records now. Empty if none does, or this person may not speak.
+*
+*/
+  get wantMicrophone(): string {
+    $.utils.testWhich("wantMicrophone", $.utils.getUint16(0, this), 28, this);
+    return $.utils.getText(0, this);
+  }
+  get _isWantMicrophone(): boolean {
+    return $.utils.getUint16(0, this) === 28;
+  }
+  set wantMicrophone(value: string) {
+    $.utils.setUint16(0, 28, this);
+    $.utils.setText(0, value, this);
+  }
+  _adoptCopied(value: $.Orphan<Clipboard>): void {
+    $.utils.setUint16(0, 29, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCopied(): $.Orphan<Clipboard> {
+    return $.utils.disown(this.copied);
+  }
+  /**
+* In the desktop.
+*
+*/
+  get copied(): Clipboard {
+    $.utils.testWhich("copied", $.utils.getUint16(0, this), 29, this);
+    return $.utils.getStruct(0, Clipboard, this);
+  }
+  _hasCopied(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCopied(): Clipboard {
+    $.utils.setUint16(0, 29, this);
+    return $.utils.initStructAt(0, Clipboard, this);
+  }
+  get _isCopied(): boolean {
+    return $.utils.getUint16(0, this) === 29;
+  }
+  set copied(value: Clipboard) {
+    $.utils.setUint16(0, 29, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptWantCamera(value: $.Orphan<WantedCamera>): void {
+    $.utils.setUint16(0, 30, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownWantCamera(): $.Orphan<WantedCamera> {
+    return $.utils.disown(this.wantCamera);
+  }
+  get wantCamera(): WantedCamera {
+    $.utils.testWhich("wantCamera", $.utils.getUint16(0, this), 30, this);
+    return $.utils.getStruct(0, WantedCamera, this);
+  }
+  _hasWantCamera(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initWantCamera(): WantedCamera {
+    $.utils.setUint16(0, 30, this);
+    return $.utils.initStructAt(0, WantedCamera, this);
+  }
+  get _isWantCamera(): boolean {
+    return $.utils.getUint16(0, this) === 30;
+  }
+  set wantCamera(value: WantedCamera) {
+    $.utils.setUint16(0, 30, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* The number of the `film` that has just arrived.
+*
+*/
+  get filmed(): bigint {
+    $.utils.testWhich("filmed", $.utils.getUint16(0, this), 31, this);
+    return $.utils.getUint64(8, this);
+  }
+  get _isFilmed(): boolean {
+    return $.utils.getUint16(0, this) === 31;
+  }
+  set filmed(value: bigint) {
+    $.utils.setUint16(0, 31, this);
+    $.utils.setUint64(8, value, this);
+  }
+  _adoptShake(value: $.Orphan<Shake>): void {
+    $.utils.setUint16(0, 32, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownShake(): $.Orphan<Shake> {
+    return $.utils.disown(this.shake);
+  }
+  get shake(): Shake {
+    $.utils.testWhich("shake", $.utils.getUint16(0, this), 32, this);
+    return $.utils.getStruct(0, Shake, this);
+  }
+  _hasShake(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initShake(): Shake {
+    $.utils.setUint16(0, 32, this);
+    return $.utils.initStructAt(0, Shake, this);
+  }
+  get _isShake(): boolean {
+    return $.utils.getUint16(0, this) === 32;
+  }
+  set shake(value: Shake) {
+    $.utils.setUint16(0, 32, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Whether apps look for smart cards, and this person may offer theirs.
+*
+*/
+  get wantCards(): boolean {
+    $.utils.testWhich("wantCards", $.utils.getUint16(0, this), 33, this);
+    return $.utils.getBit(32, this);
+  }
+  get _isWantCards(): boolean {
+    return $.utils.getUint16(0, this) === 33;
+  }
+  set wantCards(value: boolean) {
+    $.utils.setUint16(0, 33, this);
+    $.utils.setBit(32, value, this);
+  }
+  _adoptCardCall(value: $.Orphan<CardCall>): void {
+    $.utils.setUint16(0, 34, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCardCall(): $.Orphan<CardCall> {
+    return $.utils.disown(this.cardCall);
+  }
+  /**
+* Each gets one answer, and those for one card come one after the other.
+*
+*/
+  get cardCall(): CardCall {
+    $.utils.testWhich("cardCall", $.utils.getUint16(0, this), 34, this);
+    return $.utils.getStruct(0, CardCall, this);
+  }
+  _hasCardCall(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCardCall(): CardCall {
+    $.utils.setUint16(0, 34, this);
+    return $.utils.initStructAt(0, CardCall, this);
+  }
+  get _isCardCall(): boolean {
+    return $.utils.getUint16(0, this) === 34;
+  }
+  set cardCall(value: CardCall) {
+    $.utils.setUint16(0, 34, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Whether this person may offer their security keys.
+*
+*/
+  get wantKeys(): boolean {
+    $.utils.testWhich("wantKeys", $.utils.getUint16(0, this), 35, this);
+    return $.utils.getBit(32, this);
+  }
+  get _isWantKeys(): boolean {
+    return $.utils.getUint16(0, this) === 35;
+  }
+  set wantKeys(value: boolean) {
+    $.utils.setUint16(0, 35, this);
+    $.utils.setBit(32, value, this);
+  }
+  _adoptKeyCall(value: $.Orphan<KeyCall>): void {
+    $.utils.setUint16(0, 36, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownKeyCall(): $.Orphan<KeyCall> {
+    return $.utils.disown(this.keyCall);
+  }
+  get keyCall(): KeyCall {
+    $.utils.testWhich("keyCall", $.utils.getUint16(0, this), 36, this);
+    return $.utils.getStruct(0, KeyCall, this);
+  }
+  _hasKeyCall(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initKeyCall(): KeyCall {
+    $.utils.setUint16(0, 36, this);
+    return $.utils.initStructAt(0, KeyCall, this);
+  }
+  get _isKeyCall(): boolean {
+    return $.utils.getUint16(0, this) === 36;
+  }
+  set keyCall(value: KeyCall) {
+    $.utils.setUint16(0, 36, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Whether this person may connect devices to the desktop.
+*
+*/
+  get mayConnect(): boolean {
+    $.utils.testWhich("mayConnect", $.utils.getUint16(0, this), 37, this);
+    return $.utils.getBit(32, this);
+  }
+  get _isMayConnect(): boolean {
+    return $.utils.getUint16(0, this) === 37;
+  }
+  set mayConnect(value: boolean) {
+    $.utils.setUint16(0, 37, this);
+    $.utils.setBit(32, value, this);
+  }
+  _adoptSerial(value: $.Orphan<Serial>): void {
+    $.utils.setUint16(0, 38, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSerial(): $.Orphan<Serial> {
+    return $.utils.disown(this.serial);
+  }
+  get serial(): Serial {
+    $.utils.testWhich("serial", $.utils.getUint16(0, this), 38, this);
+    return $.utils.getStruct(0, Serial, this);
+  }
+  _hasSerial(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSerial(): Serial {
+    $.utils.setUint16(0, 38, this);
+    return $.utils.initStructAt(0, Serial, this);
+  }
+  get _isSerial(): boolean {
+    return $.utils.getUint16(0, this) === 38;
+  }
+  set serial(value: Serial) {
+    $.utils.setUint16(0, 38, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptUsb(value: $.Orphan<Usb>): void {
+    $.utils.setUint16(0, 39, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownUsb(): $.Orphan<Usb> {
+    return $.utils.disown(this.usb);
+  }
+  get usb(): Usb {
+    $.utils.testWhich("usb", $.utils.getUint16(0, this), 39, this);
+    return $.utils.getStruct(0, Usb, this);
+  }
+  _hasUsb(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initUsb(): Usb {
+    $.utils.setUint16(0, 39, this);
+    return $.utils.initStructAt(0, Usb, this);
+  }
+  get _isUsb(): boolean {
+    return $.utils.getUint16(0, this) === 39;
+  }
+  set usb(value: Usb) {
+    $.utils.setUint16(0, 39, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
@@ -3894,7 +4766,2843 @@ export class Pointer extends $.Struct {
   }
   toString(): string { return "Pointer_" + super.toString(); }
 }
+/**
+* Files go in parts, in both directions, and several can be on their way at once. The client
+* chooses a number for each and never uses one again.
+*
+*/
+export const FilesWanted_Which = {
+  /**
+* A folder on the desktop's computer. Empty for the home folder.
+*
+*/
+  LIST: 0,
+  /**
+* To the desktop. The path is that of a folder, or empty for the one for downloads. The parts
+* follow without waiting for an answer.
+*
+*/
+  SEND: 1,
+  PART: 2,
+  /**
+* From the desktop. Name and size don't count.
+*
+*/
+  GET: 3,
+  RECEIVED: 4,
+  /**
+* Either direction.
+*
+*/
+  STOP: 5,
+  /**
+* The same as `get`, for what `printed` said. Its path is only to find it again.
+*
+*/
+  GET_PRINTED: 6
+} as const;
+export type FilesWanted_Which = (typeof FilesWanted_Which)[keyof typeof FilesWanted_Which];
+/**
+* Files go in parts, in both directions, and several can be on their way at once. The client
+* chooses a number for each and never uses one again.
+*
+*/
+export class FilesWanted extends $.Struct {
+  static readonly LIST = FilesWanted_Which.LIST;
+  static readonly SEND = FilesWanted_Which.SEND;
+  static readonly PART = FilesWanted_Which.PART;
+  static readonly GET = FilesWanted_Which.GET;
+  static readonly RECEIVED = FilesWanted_Which.RECEIVED;
+  static readonly STOP = FilesWanted_Which.STOP;
+  static readonly GET_PRINTED = FilesWanted_Which.GET_PRINTED;
+  static readonly _capnp = {
+    displayName: "FilesWanted",
+    id: "d9408ecc3e63646d",
+    size: new $.ObjectSize(16, 1),
+  };
+  /**
+* A folder on the desktop's computer. Empty for the home folder.
+*
+*/
+  get list(): string {
+    $.utils.testWhich("list", $.utils.getUint16(0, this), 0, this);
+    return $.utils.getText(0, this);
+  }
+  get _isList(): boolean {
+    return $.utils.getUint16(0, this) === 0;
+  }
+  set list(value: string) {
+    $.utils.setUint16(0, 0, this);
+    $.utils.setText(0, value, this);
+  }
+  _adoptSend(value: $.Orphan<File>): void {
+    $.utils.setUint16(0, 1, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSend(): $.Orphan<File> {
+    return $.utils.disown(this.send);
+  }
+  /**
+* To the desktop. The path is that of a folder, or empty for the one for downloads. The parts
+* follow without waiting for an answer.
+*
+*/
+  get send(): File {
+    $.utils.testWhich("send", $.utils.getUint16(0, this), 1, this);
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasSend(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSend(): File {
+    $.utils.setUint16(0, 1, this);
+    return $.utils.initStructAt(0, File, this);
+  }
+  get _isSend(): boolean {
+    return $.utils.getUint16(0, this) === 1;
+  }
+  set send(value: File) {
+    $.utils.setUint16(0, 1, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptPart(value: $.Orphan<FilePart>): void {
+    $.utils.setUint16(0, 2, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPart(): $.Orphan<FilePart> {
+    return $.utils.disown(this.part);
+  }
+  get part(): FilePart {
+    $.utils.testWhich("part", $.utils.getUint16(0, this), 2, this);
+    return $.utils.getStruct(0, FilePart, this);
+  }
+  _hasPart(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPart(): FilePart {
+    $.utils.setUint16(0, 2, this);
+    return $.utils.initStructAt(0, FilePart, this);
+  }
+  get _isPart(): boolean {
+    return $.utils.getUint16(0, this) === 2;
+  }
+  set part(value: FilePart) {
+    $.utils.setUint16(0, 2, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptGet(value: $.Orphan<File>): void {
+    $.utils.setUint16(0, 3, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownGet(): $.Orphan<File> {
+    return $.utils.disown(this.get);
+  }
+  /**
+* From the desktop. Name and size don't count.
+*
+*/
+  get get(): File {
+    $.utils.testWhich("get", $.utils.getUint16(0, this), 3, this);
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasGet(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initGet(): File {
+    $.utils.setUint16(0, 3, this);
+    return $.utils.initStructAt(0, File, this);
+  }
+  get _isGet(): boolean {
+    return $.utils.getUint16(0, this) === 3;
+  }
+  set get(value: File) {
+    $.utils.setUint16(0, 3, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptReceived(value: $.Orphan<FileProgress>): void {
+    $.utils.setUint16(0, 4, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownReceived(): $.Orphan<FileProgress> {
+    return $.utils.disown(this.received);
+  }
+  get received(): FileProgress {
+    $.utils.testWhich("received", $.utils.getUint16(0, this), 4, this);
+    return $.utils.getStruct(0, FileProgress, this);
+  }
+  _hasReceived(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initReceived(): FileProgress {
+    $.utils.setUint16(0, 4, this);
+    return $.utils.initStructAt(0, FileProgress, this);
+  }
+  get _isReceived(): boolean {
+    return $.utils.getUint16(0, this) === 4;
+  }
+  set received(value: FileProgress) {
+    $.utils.setUint16(0, 4, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Either direction.
+*
+*/
+  get stop(): bigint {
+    $.utils.testWhich("stop", $.utils.getUint16(0, this), 5, this);
+    return $.utils.getUint64(8, this);
+  }
+  get _isStop(): boolean {
+    return $.utils.getUint16(0, this) === 5;
+  }
+  set stop(value: bigint) {
+    $.utils.setUint16(0, 5, this);
+    $.utils.setUint64(8, value, this);
+  }
+  _adoptGetPrinted(value: $.Orphan<File>): void {
+    $.utils.setUint16(0, 6, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownGetPrinted(): $.Orphan<File> {
+    return $.utils.disown(this.getPrinted);
+  }
+  /**
+* The same as `get`, for what `printed` said. Its path is only to find it again.
+*
+*/
+  get getPrinted(): File {
+    $.utils.testWhich("getPrinted", $.utils.getUint16(0, this), 6, this);
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasGetPrinted(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initGetPrinted(): File {
+    $.utils.setUint16(0, 6, this);
+    return $.utils.initStructAt(0, File, this);
+  }
+  get _isGetPrinted(): boolean {
+    return $.utils.getUint16(0, this) === 6;
+  }
+  set getPrinted(value: File) {
+    $.utils.setUint16(0, 6, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "FilesWanted_" + super.toString(); }
+  which(): FilesWanted_Which {
+    return $.utils.getUint16(0, this) as FilesWanted_Which;
+  }
+}
+export const FilesTold_Which = {
+  /**
+* At the start if this person may, and whenever it changes.
+*
+*/
+  MAY_USE: 0,
+  FOLDER: 1,
+  /**
+* The answer to `get`. The parts follow.
+*
+*/
+  OPENED: 2,
+  PART: 3,
+  RECEIVED: 4,
+  /**
+* A whole file has arrived in the desktop, with the name it has there.
+*
+*/
+  DONE: 5,
+  STOPPED: 6,
+  /**
+* This person has printed something, as PDF. There is no number.
+*
+*/
+  PRINTED: 7
+} as const;
+export type FilesTold_Which = (typeof FilesTold_Which)[keyof typeof FilesTold_Which];
+export class FilesTold extends $.Struct {
+  static readonly MAY_USE = FilesTold_Which.MAY_USE;
+  static readonly FOLDER = FilesTold_Which.FOLDER;
+  static readonly OPENED = FilesTold_Which.OPENED;
+  static readonly PART = FilesTold_Which.PART;
+  static readonly RECEIVED = FilesTold_Which.RECEIVED;
+  static readonly DONE = FilesTold_Which.DONE;
+  static readonly STOPPED = FilesTold_Which.STOPPED;
+  static readonly PRINTED = FilesTold_Which.PRINTED;
+  static readonly _capnp = {
+    displayName: "FilesTold",
+    id: "b8bc66d4ba10e295",
+    size: new $.ObjectSize(8, 1),
+  };
+  _adoptMayUse(value: $.Orphan<MayUseFiles>): void {
+    $.utils.setUint16(0, 0, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownMayUse(): $.Orphan<MayUseFiles> {
+    return $.utils.disown(this.mayUse);
+  }
+  /**
+* At the start if this person may, and whenever it changes.
+*
+*/
+  get mayUse(): MayUseFiles {
+    $.utils.testWhich("mayUse", $.utils.getUint16(0, this), 0, this);
+    return $.utils.getStruct(0, MayUseFiles, this);
+  }
+  _hasMayUse(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initMayUse(): MayUseFiles {
+    $.utils.setUint16(0, 0, this);
+    return $.utils.initStructAt(0, MayUseFiles, this);
+  }
+  get _isMayUse(): boolean {
+    return $.utils.getUint16(0, this) === 0;
+  }
+  set mayUse(value: MayUseFiles) {
+    $.utils.setUint16(0, 0, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptFolder(value: $.Orphan<Folder>): void {
+    $.utils.setUint16(0, 1, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFolder(): $.Orphan<Folder> {
+    return $.utils.disown(this.folder);
+  }
+  get folder(): Folder {
+    $.utils.testWhich("folder", $.utils.getUint16(0, this), 1, this);
+    return $.utils.getStruct(0, Folder, this);
+  }
+  _hasFolder(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFolder(): Folder {
+    $.utils.setUint16(0, 1, this);
+    return $.utils.initStructAt(0, Folder, this);
+  }
+  get _isFolder(): boolean {
+    return $.utils.getUint16(0, this) === 1;
+  }
+  set folder(value: Folder) {
+    $.utils.setUint16(0, 1, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptOpened(value: $.Orphan<File>): void {
+    $.utils.setUint16(0, 2, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownOpened(): $.Orphan<File> {
+    return $.utils.disown(this.opened);
+  }
+  /**
+* The answer to `get`. The parts follow.
+*
+*/
+  get opened(): File {
+    $.utils.testWhich("opened", $.utils.getUint16(0, this), 2, this);
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasOpened(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initOpened(): File {
+    $.utils.setUint16(0, 2, this);
+    return $.utils.initStructAt(0, File, this);
+  }
+  get _isOpened(): boolean {
+    return $.utils.getUint16(0, this) === 2;
+  }
+  set opened(value: File) {
+    $.utils.setUint16(0, 2, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptPart(value: $.Orphan<FilePart>): void {
+    $.utils.setUint16(0, 3, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPart(): $.Orphan<FilePart> {
+    return $.utils.disown(this.part);
+  }
+  get part(): FilePart {
+    $.utils.testWhich("part", $.utils.getUint16(0, this), 3, this);
+    return $.utils.getStruct(0, FilePart, this);
+  }
+  _hasPart(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPart(): FilePart {
+    $.utils.setUint16(0, 3, this);
+    return $.utils.initStructAt(0, FilePart, this);
+  }
+  get _isPart(): boolean {
+    return $.utils.getUint16(0, this) === 3;
+  }
+  set part(value: FilePart) {
+    $.utils.setUint16(0, 3, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptReceived(value: $.Orphan<FileProgress>): void {
+    $.utils.setUint16(0, 4, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownReceived(): $.Orphan<FileProgress> {
+    return $.utils.disown(this.received);
+  }
+  get received(): FileProgress {
+    $.utils.testWhich("received", $.utils.getUint16(0, this), 4, this);
+    return $.utils.getStruct(0, FileProgress, this);
+  }
+  _hasReceived(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initReceived(): FileProgress {
+    $.utils.setUint16(0, 4, this);
+    return $.utils.initStructAt(0, FileProgress, this);
+  }
+  get _isReceived(): boolean {
+    return $.utils.getUint16(0, this) === 4;
+  }
+  set received(value: FileProgress) {
+    $.utils.setUint16(0, 4, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptDone(value: $.Orphan<File>): void {
+    $.utils.setUint16(0, 5, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownDone(): $.Orphan<File> {
+    return $.utils.disown(this.done);
+  }
+  /**
+* A whole file has arrived in the desktop, with the name it has there.
+*
+*/
+  get done(): File {
+    $.utils.testWhich("done", $.utils.getUint16(0, this), 5, this);
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasDone(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initDone(): File {
+    $.utils.setUint16(0, 5, this);
+    return $.utils.initStructAt(0, File, this);
+  }
+  get _isDone(): boolean {
+    return $.utils.getUint16(0, this) === 5;
+  }
+  set done(value: File) {
+    $.utils.setUint16(0, 5, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptStopped(value: $.Orphan<FileStopped>): void {
+    $.utils.setUint16(0, 6, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownStopped(): $.Orphan<FileStopped> {
+    return $.utils.disown(this.stopped);
+  }
+  get stopped(): FileStopped {
+    $.utils.testWhich("stopped", $.utils.getUint16(0, this), 6, this);
+    return $.utils.getStruct(0, FileStopped, this);
+  }
+  _hasStopped(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initStopped(): FileStopped {
+    $.utils.setUint16(0, 6, this);
+    return $.utils.initStructAt(0, FileStopped, this);
+  }
+  get _isStopped(): boolean {
+    return $.utils.getUint16(0, this) === 6;
+  }
+  set stopped(value: FileStopped) {
+    $.utils.setUint16(0, 6, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptPrinted(value: $.Orphan<File>): void {
+    $.utils.setUint16(0, 7, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPrinted(): $.Orphan<File> {
+    return $.utils.disown(this.printed);
+  }
+  /**
+* This person has printed something, as PDF. There is no number.
+*
+*/
+  get printed(): File {
+    $.utils.testWhich("printed", $.utils.getUint16(0, this), 7, this);
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasPrinted(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPrinted(): File {
+    $.utils.setUint16(0, 7, this);
+    return $.utils.initStructAt(0, File, this);
+  }
+  get _isPrinted(): boolean {
+    return $.utils.getUint16(0, this) === 7;
+  }
+  set printed(value: File) {
+    $.utils.setUint16(0, 7, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "FilesTold_" + super.toString(); }
+  which(): FilesTold_Which {
+    return $.utils.getUint16(0, this) as FilesTold_Which;
+  }
+}
+export class File extends $.Struct {
+  static readonly _capnp = {
+    displayName: "File",
+    id: "fbeea54c66552e6c",
+    size: new $.ObjectSize(16, 2),
+  };
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  get path(): string {
+    return $.utils.getText(0, this);
+  }
+  set path(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get name(): string {
+    return $.utils.getText(1, this);
+  }
+  set name(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  get size(): bigint {
+    return $.utils.getUint64(8, this);
+  }
+  set size(value: bigint) {
+    $.utils.setUint64(8, value, this);
+  }
+  toString(): string { return "File_" + super.toString(); }
+}
+export class FilePart extends $.Struct {
+  static readonly _capnp = {
+    displayName: "FilePart",
+    id: "e8188e11281307ff",
+    size: new $.ObjectSize(8, 1),
+  };
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  /**
+* At most 32 KiB.
+*
+*/
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "FilePart_" + super.toString(); }
+}
+/**
+* How much has arrived. Whoever sends doesn't have more on the way than the connection can carry
+* without delay, so that the rest stays quick.
+*
+*/
+export class FileProgress extends $.Struct {
+  static readonly _capnp = {
+    displayName: "FileProgress",
+    id: "a0da76b26a7d49ca",
+    size: new $.ObjectSize(16, 0),
+  };
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  get bytes(): bigint {
+    return $.utils.getUint64(8, this);
+  }
+  set bytes(value: bigint) {
+    $.utils.setUint64(8, value, this);
+  }
+  toString(): string { return "FileProgress_" + super.toString(); }
+}
+export class FileStopped extends $.Struct {
+  static readonly _capnp = {
+    displayName: "FileStopped",
+    id: "f9c6dac16b7a6c78",
+    size: new $.ObjectSize(8, 1),
+  };
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* For a person to read.
+*
+*/
+  get reason(): string {
+    return $.utils.getText(0, this);
+  }
+  set reason(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  toString(): string { return "FileStopped_" + super.toString(); }
+}
+export class MayUseFiles extends $.Struct {
+  static readonly _capnp = {
+    displayName: "MayUseFiles",
+    id: "d0631106196be661",
+    size: new $.ObjectSize(8, 0),
+  };
+  get send(): boolean {
+    return $.utils.getBit(0, this);
+  }
+  set send(value: boolean) {
+    $.utils.setBit(0, value, this);
+  }
+  get get(): boolean {
+    return $.utils.getBit(1, this);
+  }
+  set get(value: boolean) {
+    $.utils.setBit(1, value, this);
+  }
+  toString(): string { return "MayUseFiles_" + super.toString(); }
+}
+export class Folder_Entry extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Entry",
+    id: "e19ef14dd2a9a7ff",
+    size: new $.ObjectSize(24, 1),
+  };
+  get name(): string {
+    return $.utils.getText(0, this);
+  }
+  set name(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get isFolder(): boolean {
+    return $.utils.getBit(0, this);
+  }
+  set isFolder(value: boolean) {
+    $.utils.setBit(0, value, this);
+  }
+  get size(): bigint {
+    return $.utils.getUint64(8, this);
+  }
+  set size(value: bigint) {
+    $.utils.setUint64(8, value, this);
+  }
+  /**
+* In seconds since 1970.
+*
+*/
+  get changed(): bigint {
+    return $.utils.getUint64(16, this);
+  }
+  set changed(value: bigint) {
+    $.utils.setUint64(16, value, this);
+  }
+  toString(): string { return "Folder_Entry_" + super.toString(); }
+}
+export class Folder extends $.Struct {
+  static readonly Entry = Folder_Entry;
+  static readonly _capnp = {
+    displayName: "Folder",
+    id: "ab64bd5a0cc2d2cb",
+    size: new $.ObjectSize(0, 3),
+  };
+  static _Entries: $.ListCtor<Folder_Entry>;
+  /**
+* The whole one, without links.
+*
+*/
+  get path(): string {
+    return $.utils.getText(0, this);
+  }
+  set path(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* Why it can't be shown, for a person to read. Else empty.
+*
+*/
+  get problem(): string {
+    return $.utils.getText(1, this);
+  }
+  set problem(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  _adoptEntries(value: $.Orphan<$.List<Folder_Entry>>): void {
+    $.utils.adopt(value, $.utils.getPointer(2, this));
+  }
+  _disownEntries(): $.Orphan<$.List<Folder_Entry>> {
+    return $.utils.disown(this.entries);
+  }
+  get entries(): $.List<Folder_Entry> {
+    return $.utils.getList(2, Folder._Entries, this);
+  }
+  _hasEntries(): boolean {
+    return !$.utils.isNull($.utils.getPointer(2, this));
+  }
+  _initEntries(length: number): $.List<Folder_Entry> {
+    return $.utils.initList(2, Folder._Entries, length, this);
+  }
+  set entries(value: $.List<Folder_Entry>) {
+    $.utils.copyFrom(value, $.utils.getPointer(2, this));
+  }
+  toString(): string { return "Folder_" + super.toString(); }
+}
+export class WantedCamera extends $.Struct {
+  static readonly _capnp = {
+    displayName: "WantedCamera",
+    id: "b145383f424abfd2",
+    size: new $.ObjectSize(8, 1),
+  };
+  /**
+* The one that films now. Empty if none does, or this person may not.
+*
+*/
+  get app(): string {
+    return $.utils.getText(0, this);
+  }
+  set app(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The size that suits the app. Others work too.
+*
+*/
+  get width(): number {
+    return $.utils.getUint16(0, this);
+  }
+  set width(value: number) {
+    $.utils.setUint16(0, value, this);
+  }
+  get height(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set height(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  toString(): string { return "WantedCamera_" + super.toString(); }
+}
+export class CardReader extends $.Struct {
+  static readonly _capnp = {
+    displayName: "CardReader",
+    id: "9eea7fe2306206b9",
+    size: new $.ObjectSize(8, 2),
+  };
+  get name(): string {
+    return $.utils.getText(0, this);
+  }
+  set name(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* What is so has a low bit. Above 16 bits is the number of changes.
+*
+*/
+  get state(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set state(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  _adoptAbout(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownAbout(): $.Orphan<$.Data> {
+    return $.utils.disown(this.about);
+  }
+  /**
+* What the card says about itself first, its ATR. Empty without one.
+*
+*/
+  get about(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasAbout(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initAbout(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set about(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "CardReader_" + super.toString(); }
+}
+export class CardCall_Connect extends $.Struct {
+  static readonly _capnp = {
+    displayName: "connect",
+    id: "c75353fde96a3d72",
+    size: new $.ObjectSize(24, 2),
+  };
+  get reader(): string {
+    return $.utils.getText(0, this);
+  }
+  set reader(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The one that wants to use it.
+*
+*/
+  get app(): string {
+    return $.utils.getText(1, this);
+  }
+  set app(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  get sharing(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set sharing(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  get protocols(): number {
+    return $.utils.getUint32(8, this);
+  }
+  set protocols(value: number) {
+    $.utils.setUint32(8, value, this);
+  }
+  toString(): string { return "CardCall_Connect_" + super.toString(); }
+}
+export class CardCall_Reconnect extends $.Struct {
+  static readonly _capnp = {
+    displayName: "reconnect",
+    id: "8fb2b9fac597d8c4",
+    size: new $.ObjectSize(24, 2),
+  };
+  get sharing(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set sharing(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  get protocols(): number {
+    return $.utils.getUint32(8, this);
+  }
+  set protocols(value: number) {
+    $.utils.setUint32(8, value, this);
+  }
+  get start(): number {
+    return $.utils.getUint32(16, this);
+  }
+  set start(value: number) {
+    $.utils.setUint32(16, value, this);
+  }
+  toString(): string { return "CardCall_Reconnect_" + super.toString(); }
+}
+export class CardCall_Transmit extends $.Struct {
+  static readonly _capnp = {
+    displayName: "transmit",
+    id: "db5df763589592dd",
+    size: new $.ObjectSize(24, 2),
+  };
+  get protocol(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set protocol(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "CardCall_Transmit_" + super.toString(); }
+}
+export class CardCall_Control extends $.Struct {
+  static readonly _capnp = {
+    displayName: "control",
+    id: "c73abdb8d9b53fff",
+    size: new $.ObjectSize(24, 2),
+  };
+  get code(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set code(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "CardCall_Control_" + super.toString(); }
+}
+export class CardCall_SetAttribute extends $.Struct {
+  static readonly _capnp = {
+    displayName: "setAttribute",
+    id: "dcb6e08eff3b4f25",
+    size: new $.ObjectSize(24, 2),
+  };
+  get attribute(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set attribute(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "CardCall_SetAttribute_" + super.toString(); }
+}
+export const CardCall_Which = {
+  CONNECT: 0,
+  RECONNECT: 1,
+  /**
+* What to do with it.
+*
+*/
+  DISCONNECT: 2,
+  /**
+* Nobody else uses it until `end`.
+*
+*/
+  BEGIN: 3,
+  /**
+* What to do with it.
+*
+*/
+  END: 4,
+  STATUS: 5,
+  TRANSMIT: 6,
+  CONTROL: 7,
+  ATTRIBUTE: 8,
+  SET_ATTRIBUTE: 9
+} as const;
+export type CardCall_Which = (typeof CardCall_Which)[keyof typeof CardCall_Which];
+export class CardCall extends $.Struct {
+  static readonly CONNECT = CardCall_Which.CONNECT;
+  static readonly RECONNECT = CardCall_Which.RECONNECT;
+  static readonly DISCONNECT = CardCall_Which.DISCONNECT;
+  static readonly BEGIN = CardCall_Which.BEGIN;
+  static readonly END = CardCall_Which.END;
+  static readonly STATUS = CardCall_Which.STATUS;
+  static readonly TRANSMIT = CardCall_Which.TRANSMIT;
+  static readonly CONTROL = CardCall_Which.CONTROL;
+  static readonly ATTRIBUTE = CardCall_Which.ATTRIBUTE;
+  static readonly SET_ATTRIBUTE = CardCall_Which.SET_ATTRIBUTE;
+  static readonly _capnp = {
+    displayName: "CardCall",
+    id: "849cbe92e5a93392",
+    size: new $.ObjectSize(24, 2),
+  };
+  /**
+* The desktop chooses it with `connect`, and it counts until `disconnect`.
+*
+*/
+  get card(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set card(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  get connect(): CardCall_Connect {
+    $.utils.testWhich("connect", $.utils.getUint16(12, this), 0, this);
+    return $.utils.getAs(CardCall_Connect, this);
+  }
+  _initConnect(): CardCall_Connect {
+    $.utils.setUint16(12, 0, this);
+    return $.utils.getAs(CardCall_Connect, this);
+  }
+  get _isConnect(): boolean {
+    return $.utils.getUint16(12, this) === 0;
+  }
+  set connect(_: true) {
+    $.utils.setUint16(12, 0, this);
+  }
+  get reconnect(): CardCall_Reconnect {
+    $.utils.testWhich("reconnect", $.utils.getUint16(12, this), 1, this);
+    return $.utils.getAs(CardCall_Reconnect, this);
+  }
+  _initReconnect(): CardCall_Reconnect {
+    $.utils.setUint16(12, 1, this);
+    return $.utils.getAs(CardCall_Reconnect, this);
+  }
+  get _isReconnect(): boolean {
+    return $.utils.getUint16(12, this) === 1;
+  }
+  set reconnect(_: true) {
+    $.utils.setUint16(12, 1, this);
+  }
+  /**
+* What to do with it.
+*
+*/
+  get disconnect(): number {
+    $.utils.testWhich("disconnect", $.utils.getUint16(12, this), 2, this);
+    return $.utils.getUint32(4, this);
+  }
+  get _isDisconnect(): boolean {
+    return $.utils.getUint16(12, this) === 2;
+  }
+  set disconnect(value: number) {
+    $.utils.setUint16(12, 2, this);
+    $.utils.setUint32(4, value, this);
+  }
+  get _isBegin(): boolean {
+    return $.utils.getUint16(12, this) === 3;
+  }
+  set begin(_: true) {
+    $.utils.setUint16(12, 3, this);
+  }
+  /**
+* What to do with it.
+*
+*/
+  get end(): number {
+    $.utils.testWhich("end", $.utils.getUint16(12, this), 4, this);
+    return $.utils.getUint32(4, this);
+  }
+  get _isEnd(): boolean {
+    return $.utils.getUint16(12, this) === 4;
+  }
+  set end(value: number) {
+    $.utils.setUint16(12, 4, this);
+    $.utils.setUint32(4, value, this);
+  }
+  get _isStatus(): boolean {
+    return $.utils.getUint16(12, this) === 5;
+  }
+  set status(_: true) {
+    $.utils.setUint16(12, 5, this);
+  }
+  get transmit(): CardCall_Transmit {
+    $.utils.testWhich("transmit", $.utils.getUint16(12, this), 6, this);
+    return $.utils.getAs(CardCall_Transmit, this);
+  }
+  _initTransmit(): CardCall_Transmit {
+    $.utils.setUint16(12, 6, this);
+    return $.utils.getAs(CardCall_Transmit, this);
+  }
+  get _isTransmit(): boolean {
+    return $.utils.getUint16(12, this) === 6;
+  }
+  set transmit(_: true) {
+    $.utils.setUint16(12, 6, this);
+  }
+  get control(): CardCall_Control {
+    $.utils.testWhich("control", $.utils.getUint16(12, this), 7, this);
+    return $.utils.getAs(CardCall_Control, this);
+  }
+  _initControl(): CardCall_Control {
+    $.utils.setUint16(12, 7, this);
+    return $.utils.getAs(CardCall_Control, this);
+  }
+  get _isControl(): boolean {
+    return $.utils.getUint16(12, this) === 7;
+  }
+  set control(_: true) {
+    $.utils.setUint16(12, 7, this);
+  }
+  get attribute(): number {
+    $.utils.testWhich("attribute", $.utils.getUint16(12, this), 8, this);
+    return $.utils.getUint32(4, this);
+  }
+  get _isAttribute(): boolean {
+    return $.utils.getUint16(12, this) === 8;
+  }
+  set attribute(value: number) {
+    $.utils.setUint16(12, 8, this);
+    $.utils.setUint32(4, value, this);
+  }
+  get setAttribute(): CardCall_SetAttribute {
+    $.utils.testWhich("setAttribute", $.utils.getUint16(12, this), 9, this);
+    return $.utils.getAs(CardCall_SetAttribute, this);
+  }
+  _initSetAttribute(): CardCall_SetAttribute {
+    $.utils.setUint16(12, 9, this);
+    return $.utils.getAs(CardCall_SetAttribute, this);
+  }
+  get _isSetAttribute(): boolean {
+    return $.utils.getUint16(12, this) === 9;
+  }
+  set setAttribute(_: true) {
+    $.utils.setUint16(12, 9, this);
+  }
+  toString(): string { return "CardCall_" + super.toString(); }
+  which(): CardCall_Which {
+    return $.utils.getUint16(12, this) as CardCall_Which;
+  }
+}
+export class CardAnswer extends $.Struct {
+  static readonly _capnp = {
+    displayName: "CardAnswer",
+    id: "d8e9636056e339a1",
+    size: new $.ObjectSize(16, 1),
+  };
+  get card(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set card(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* Zero if it worked.
+*
+*/
+  get result(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set result(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  /**
+* For `connect`, `reconnect` and `transmit`.
+*
+*/
+  get protocol(): number {
+    return $.utils.getUint32(8, this);
+  }
+  set protocol(value: number) {
+    $.utils.setUint32(8, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "CardAnswer_" + super.toString(); }
+}
+export class SecurityKey extends $.Struct {
+  static readonly _capnp = {
+    displayName: "SecurityKey",
+    id: "e6d94ce5ab3da4a9",
+    size: new $.ObjectSize(8, 0),
+  };
+  /**
+* It stays the same while the key is plugged in.
+*
+*/
+  get number(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  /**
+* What it can do, from its answer to INIT.
+*
+*/
+  get abilities(): number {
+    return $.utils.getUint8(1, this);
+  }
+  set abilities(value: number) {
+    $.utils.setUint8(1, value, this);
+  }
+  toString(): string { return "SecurityKey_" + super.toString(); }
+}
+/**
+* It gets one answer, before the next.
+*
+*/
+export class KeyCall_Command extends $.Struct {
+  static readonly _capnp = {
+    displayName: "command",
+    id: "b8785e97d9dc995b",
+    size: new $.ObjectSize(8, 2),
+  };
+  get key(): number {
+    return $.utils.getUint8(4, this);
+  }
+  set key(value: number) {
+    $.utils.setUint8(4, value, this);
+  }
+  /**
+* The one that wants to use it.
+*
+*/
+  get app(): string {
+    return $.utils.getText(0, this);
+  }
+  set app(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get code(): number {
+    return $.utils.getUint8(5, this);
+  }
+  set code(value: number) {
+    $.utils.setUint8(5, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "KeyCall_Command_" + super.toString(); }
+}
+export const KeyCall_Which = {
+  /**
+* It gets one answer, before the next.
+*
+*/
+  COMMAND: 0,
+  /**
+* The command, if there is one. It still gets its answer.
+*
+*/
+  CANCEL: 1,
+  /**
+* Also ends the command. There is no answer.
+*
+*/
+  END: 2
+} as const;
+export type KeyCall_Which = (typeof KeyCall_Which)[keyof typeof KeyCall_Which];
+export class KeyCall extends $.Struct {
+  static readonly COMMAND = KeyCall_Which.COMMAND;
+  static readonly CANCEL = KeyCall_Which.CANCEL;
+  static readonly END = KeyCall_Which.END;
+  static readonly _capnp = {
+    displayName: "KeyCall",
+    id: "fbaeacc43fc43616",
+    size: new $.ObjectSize(8, 2),
+  };
+  /**
+* One that an app has with a key. It starts with the first command.
+*
+*/
+  get session(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set session(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* It gets one answer, before the next.
+*
+*/
+  get command(): KeyCall_Command {
+    $.utils.testWhich("command", $.utils.getUint16(6, this), 0, this);
+    return $.utils.getAs(KeyCall_Command, this);
+  }
+  _initCommand(): KeyCall_Command {
+    $.utils.setUint16(6, 0, this);
+    return $.utils.getAs(KeyCall_Command, this);
+  }
+  get _isCommand(): boolean {
+    return $.utils.getUint16(6, this) === 0;
+  }
+  set command(_: true) {
+    $.utils.setUint16(6, 0, this);
+  }
+  get _isCancel(): boolean {
+    return $.utils.getUint16(6, this) === 1;
+  }
+  set cancel(_: true) {
+    $.utils.setUint16(6, 1, this);
+  }
+  get _isEnd(): boolean {
+    return $.utils.getUint16(6, this) === 2;
+  }
+  set end(_: true) {
+    $.utils.setUint16(6, 2, this);
+  }
+  toString(): string { return "KeyCall_" + super.toString(); }
+  which(): KeyCall_Which {
+    return $.utils.getUint16(6, this) as KeyCall_Which;
+  }
+}
+export class KeyAnswer extends $.Struct {
+  static readonly _capnp = {
+    displayName: "KeyAnswer",
+    id: "e44474907e96ef23",
+    size: new $.ObjectSize(8, 1),
+  };
+  get session(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set session(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* That of the command, or the one for an error.
+*
+*/
+  get code(): number {
+    return $.utils.getUint8(4, this);
+  }
+  set code(value: number) {
+    $.utils.setUint8(4, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "KeyAnswer_" + super.toString(); }
+}
+/**
+* One of the person's own computer, which programs in the desktop can use like their own.
+*
+*/
+export const Device_Which = {
+  SERIAL_PORT: 0,
+  /**
+* Programs talk to it themselves.
+*
+*/
+  USB: 1
+} as const;
+export type Device_Which = (typeof Device_Which)[keyof typeof Device_Which];
+/**
+* One of the person's own computer, which programs in the desktop can use like their own.
+*
+*/
+export class Device extends $.Struct {
+  static readonly SERIAL_PORT = Device_Which.SERIAL_PORT;
+  static readonly USB = Device_Which.USB;
+  static readonly _capnp = {
+    displayName: "Device",
+    id: "f4b376dbd7345141",
+    size: new $.ObjectSize(8, 2),
+  };
+  /**
+* It stays the same while the device is connected.
+*
+*/
+  get number(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  get name(): string {
+    return $.utils.getText(0, this);
+  }
+  set name(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The numbers from USB, or zero.
+*
+*/
+  get vendor(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set vendor(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  get product(): number {
+    return $.utils.getUint16(4, this);
+  }
+  set product(value: number) {
+    $.utils.setUint16(4, value, this);
+  }
+  get _isSerialPort(): boolean {
+    return $.utils.getUint16(6, this) === 0;
+  }
+  set serialPort(_: true) {
+    $.utils.setUint16(6, 0, this);
+  }
+  _adoptUsb(value: $.Orphan<UsbDevice>): void {
+    $.utils.setUint16(6, 1, this);
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownUsb(): $.Orphan<UsbDevice> {
+    return $.utils.disown(this.usb);
+  }
+  /**
+* Programs talk to it themselves.
+*
+*/
+  get usb(): UsbDevice {
+    $.utils.testWhich("usb", $.utils.getUint16(6, this), 1, this);
+    return $.utils.getStruct(1, UsbDevice, this);
+  }
+  _hasUsb(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initUsb(): UsbDevice {
+    $.utils.setUint16(6, 1, this);
+    return $.utils.initStructAt(1, UsbDevice, this);
+  }
+  get _isUsb(): boolean {
+    return $.utils.getUint16(6, this) === 1;
+  }
+  set usb(value: UsbDevice) {
+    $.utils.setUint16(6, 1, this);
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "Device_" + super.toString(); }
+  which(): Device_Which {
+    return $.utils.getUint16(6, this) as Device_Which;
+  }
+}
+export class UsbDevice extends $.Struct {
+  static readonly _capnp = {
+    displayName: "UsbDevice",
+    id: "b47d975b32df2da1",
+    size: new $.ObjectSize(8, 3),
+  };
+  _adoptDescriptors(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownDescriptors(): $.Orphan<$.Data> {
+    return $.utils.disown(this.descriptors);
+  }
+  /**
+* That of the device, and then those of all its configurations.
+*
+*/
+  get descriptors(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasDescriptors(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initDescriptors(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set descriptors(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* The one that it is in, or zero.
+*
+*/
+  get configuration(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set configuration(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  /**
+* In kilobits per second.
+*
+*/
+  get speed(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set speed(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  get manufacturer(): string {
+    return $.utils.getText(1, this);
+  }
+  set manufacturer(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  get serialNumber(): string {
+    return $.utils.getText(2, this);
+  }
+  set serialNumber(value: string) {
+    $.utils.setText(2, value, this);
+  }
+  toString(): string { return "UsbDevice_" + super.toString(); }
+}
+/**
+* Between a program in the desktop and a USB device. Whoever sends doesn't have more on the way than
+* the connection can carry without delay, so that the rest stays quick.
+*
+*/
+export const Usb_Which = {
+  /**
+* These go to the client, which answers all but `cancel` with `done`.
+*
+*/
+  TRANSFER: 0,
+  CANCEL: 1,
+  /**
+* The number of an interface.
+*
+*/
+  CLAIM: 2,
+  RELEASE: 3,
+  CHOOSE: 4,
+  CONFIGURE: 5,
+  /**
+* The endpoint has stopped, and should go on.
+*
+*/
+  CLEAR: 6,
+  RESET: 7,
+  /**
+* To the desktop.
+*
+*/
+  DONE: 8,
+  /**
+* At most 32 KiB of a transfer: after `transfer` if it goes to the device, else before `done`.
+*
+*/
+  DATA: 9,
+  /**
+* In both directions: how much has arrived for this device in all. Each of the others counts as the
+* bytes in its `data`, and one more.
+*
+*/
+  RECEIVED: 10
+} as const;
+export type Usb_Which = (typeof Usb_Which)[keyof typeof Usb_Which];
+/**
+* Between a program in the desktop and a USB device. Whoever sends doesn't have more on the way than
+* the connection can carry without delay, so that the rest stays quick.
+*
+*/
+export class Usb extends $.Struct {
+  static readonly TRANSFER = Usb_Which.TRANSFER;
+  static readonly CANCEL = Usb_Which.CANCEL;
+  static readonly CLAIM = Usb_Which.CLAIM;
+  static readonly RELEASE = Usb_Which.RELEASE;
+  static readonly CHOOSE = Usb_Which.CHOOSE;
+  static readonly CONFIGURE = Usb_Which.CONFIGURE;
+  static readonly CLEAR = Usb_Which.CLEAR;
+  static readonly RESET = Usb_Which.RESET;
+  static readonly DONE = Usb_Which.DONE;
+  static readonly DATA = Usb_Which.DATA;
+  static readonly RECEIVED = Usb_Which.RECEIVED;
+  static readonly _capnp = {
+    displayName: "Usb",
+    id: "bcec39e43e91e949",
+    size: new $.ObjectSize(16, 1),
+  };
+  get device(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set device(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  /**
+* The desktop chooses it, and `done` has the same. Zero for `received`.
+*
+*/
+  get request(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set request(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  _adoptTransfer(value: $.Orphan<UsbTransfer>): void {
+    $.utils.setUint16(2, 0, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownTransfer(): $.Orphan<UsbTransfer> {
+    return $.utils.disown(this.transfer);
+  }
+  /**
+* These go to the client, which answers all but `cancel` with `done`.
+*
+*/
+  get transfer(): UsbTransfer {
+    $.utils.testWhich("transfer", $.utils.getUint16(2, this), 0, this);
+    return $.utils.getStruct(0, UsbTransfer, this);
+  }
+  _hasTransfer(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initTransfer(): UsbTransfer {
+    $.utils.setUint16(2, 0, this);
+    return $.utils.initStructAt(0, UsbTransfer, this);
+  }
+  get _isTransfer(): boolean {
+    return $.utils.getUint16(2, this) === 0;
+  }
+  set transfer(value: UsbTransfer) {
+    $.utils.setUint16(2, 0, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get _isCancel(): boolean {
+    return $.utils.getUint16(2, this) === 1;
+  }
+  set cancel(_: true) {
+    $.utils.setUint16(2, 1, this);
+  }
+  /**
+* The number of an interface.
+*
+*/
+  get claim(): number {
+    $.utils.testWhich("claim", $.utils.getUint16(2, this), 2, this);
+    return $.utils.getUint8(1, this);
+  }
+  get _isClaim(): boolean {
+    return $.utils.getUint16(2, this) === 2;
+  }
+  set claim(value: number) {
+    $.utils.setUint16(2, 2, this);
+    $.utils.setUint8(1, value, this);
+  }
+  get release(): number {
+    $.utils.testWhich("release", $.utils.getUint16(2, this), 3, this);
+    return $.utils.getUint8(1, this);
+  }
+  get _isRelease(): boolean {
+    return $.utils.getUint16(2, this) === 3;
+  }
+  set release(value: number) {
+    $.utils.setUint16(2, 3, this);
+    $.utils.setUint8(1, value, this);
+  }
+  _adoptChoose(value: $.Orphan<UsbSetting>): void {
+    $.utils.setUint16(2, 4, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownChoose(): $.Orphan<UsbSetting> {
+    return $.utils.disown(this.choose);
+  }
+  get choose(): UsbSetting {
+    $.utils.testWhich("choose", $.utils.getUint16(2, this), 4, this);
+    return $.utils.getStruct(0, UsbSetting, this);
+  }
+  _hasChoose(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initChoose(): UsbSetting {
+    $.utils.setUint16(2, 4, this);
+    return $.utils.initStructAt(0, UsbSetting, this);
+  }
+  get _isChoose(): boolean {
+    return $.utils.getUint16(2, this) === 4;
+  }
+  set choose(value: UsbSetting) {
+    $.utils.setUint16(2, 4, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get configure(): number {
+    $.utils.testWhich("configure", $.utils.getUint16(2, this), 5, this);
+    return $.utils.getUint8(1, this);
+  }
+  get _isConfigure(): boolean {
+    return $.utils.getUint16(2, this) === 5;
+  }
+  set configure(value: number) {
+    $.utils.setUint16(2, 5, this);
+    $.utils.setUint8(1, value, this);
+  }
+  /**
+* The endpoint has stopped, and should go on.
+*
+*/
+  get clear(): number {
+    $.utils.testWhich("clear", $.utils.getUint16(2, this), 6, this);
+    return $.utils.getUint8(1, this);
+  }
+  get _isClear(): boolean {
+    return $.utils.getUint16(2, this) === 6;
+  }
+  set clear(value: number) {
+    $.utils.setUint16(2, 6, this);
+    $.utils.setUint8(1, value, this);
+  }
+  get _isReset(): boolean {
+    return $.utils.getUint16(2, this) === 7;
+  }
+  set reset(_: true) {
+    $.utils.setUint16(2, 7, this);
+  }
+  _adoptDone(value: $.Orphan<UsbResult>): void {
+    $.utils.setUint16(2, 8, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownDone(): $.Orphan<UsbResult> {
+    return $.utils.disown(this.done);
+  }
+  /**
+* To the desktop.
+*
+*/
+  get done(): UsbResult {
+    $.utils.testWhich("done", $.utils.getUint16(2, this), 8, this);
+    return $.utils.getStruct(0, UsbResult, this);
+  }
+  _hasDone(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initDone(): UsbResult {
+    $.utils.setUint16(2, 8, this);
+    return $.utils.initStructAt(0, UsbResult, this);
+  }
+  get _isDone(): boolean {
+    return $.utils.getUint16(2, this) === 8;
+  }
+  set done(value: UsbResult) {
+    $.utils.setUint16(2, 8, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.setUint16(2, 9, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  /**
+* At most 32 KiB of a transfer: after `transfer` if it goes to the device, else before `done`.
+*
+*/
+  get data(): $.Data {
+    $.utils.testWhich("data", $.utils.getUint16(2, this), 9, this);
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    $.utils.setUint16(2, 9, this);
+    return $.utils.initData(0, length, this);
+  }
+  get _isData(): boolean {
+    return $.utils.getUint16(2, this) === 9;
+  }
+  set data(value: $.Data) {
+    $.utils.setUint16(2, 9, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* In both directions: how much has arrived for this device in all. Each of the others counts as the
+* bytes in its `data`, and one more.
+*
+*/
+  get received(): bigint {
+    $.utils.testWhich("received", $.utils.getUint16(2, this), 10, this);
+    return $.utils.getUint64(8, this);
+  }
+  get _isReceived(): boolean {
+    return $.utils.getUint16(2, this) === 10;
+  }
+  set received(value: bigint) {
+    $.utils.setUint16(2, 10, this);
+    $.utils.setUint64(8, value, this);
+  }
+  toString(): string { return "Usb_" + super.toString(); }
+  which(): Usb_Which {
+    return $.utils.getUint16(2, this) as Usb_Which;
+  }
+}
+export class UsbTransfer extends $.Struct {
+  static readonly _capnp = {
+    displayName: "UsbTransfer",
+    id: "ab099c6209a771bc",
+    size: new $.ObjectSize(8, 1),
+  };
+  /**
+* As in the descriptors, or zero for control.
+*
+*/
+  get endpoint(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set endpoint(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  get length(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set length(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  _adoptSetup(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSetup(): $.Orphan<$.Data> {
+    return $.utils.disown(this.setup);
+  }
+  /**
+* Eight bytes, only for control.
+*
+*/
+  get setup(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasSetup(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSetup(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set setup(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "UsbTransfer_" + super.toString(); }
+}
+export class UsbSetting extends $.Struct {
+  static readonly _capnp = {
+    displayName: "UsbSetting",
+    id: "f877b268ba39ef45",
+    size: new $.ObjectSize(8, 0),
+  };
+  get interface(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set interface(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  get setting(): number {
+    return $.utils.getUint8(1, this);
+  }
+  set setting(value: number) {
+    $.utils.setUint8(1, value, this);
+  }
+  toString(): string { return "UsbSetting_" + super.toString(); }
+}
+export class UsbResult extends $.Struct {
+  static readonly _capnp = {
+    displayName: "UsbResult",
+    id: "e7d07850ed749491",
+    size: new $.ObjectSize(8, 0),
+  };
+  get status(): UsbStatus {
+    return $.utils.getUint16(0, this) as UsbStatus;
+  }
+  set status(value: UsbStatus) {
+    $.utils.setUint16(0, value, this);
+  }
+  /**
+* How much of the transfer the device has taken or given.
+*
+*/
+  get length(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set length(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  toString(): string { return "UsbResult_" + super.toString(); }
+}
+export const UsbStatus = {
+  DONE: 0,
+  CANCELLED: 1,
+  /**
+* The device doesn't want this.
+*
+*/
+  STALLED: 2,
+  GONE: 3,
+  FAILED: 4,
+  /**
+* Another program has it.
+*
+*/
+  BUSY: 5
+} as const;
+export type UsbStatus = (typeof UsbStatus)[keyof typeof UsbStatus];
+/**
+* What happens at a serial port. The person's client does it in this order.
+*
+*/
+export const Serial_Which = {
+  /**
+* To the client, also when the settings change. `lines` is the answer.
+*
+*/
+  OPEN: 0,
+  /**
+* To the client. To the desktop, it says that this can't be opened.
+*
+*/
+  CLOSE: 1,
+  /**
+* In both directions.
+*
+*/
+  DATA: 2,
+  /**
+* To the desktop: how many bytes the port has sent since the last time.
+*
+*/
+  TAKEN: 3,
+  /**
+* Those that are on. To the client: DTR and RTS, from the lowest bit, and a break. To the desktop:
+* CTS, DSR, RI and CD.
+*
+*/
+  LINES: 4
+} as const;
+export type Serial_Which = (typeof Serial_Which)[keyof typeof Serial_Which];
+/**
+* What happens at a serial port. The person's client does it in this order.
+*
+*/
+export class Serial extends $.Struct {
+  static readonly OPEN = Serial_Which.OPEN;
+  static readonly CLOSE = Serial_Which.CLOSE;
+  static readonly DATA = Serial_Which.DATA;
+  static readonly TAKEN = Serial_Which.TAKEN;
+  static readonly LINES = Serial_Which.LINES;
+  static readonly _capnp = {
+    displayName: "Serial",
+    id: "f0d4878b61adda86",
+    size: new $.ObjectSize(8, 1),
+  };
+  get device(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set device(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  _adoptOpen(value: $.Orphan<SerialSettings>): void {
+    $.utils.setUint16(2, 0, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownOpen(): $.Orphan<SerialSettings> {
+    return $.utils.disown(this.open);
+  }
+  /**
+* To the client, also when the settings change. `lines` is the answer.
+*
+*/
+  get open(): SerialSettings {
+    $.utils.testWhich("open", $.utils.getUint16(2, this), 0, this);
+    return $.utils.getStruct(0, SerialSettings, this);
+  }
+  _hasOpen(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initOpen(): SerialSettings {
+    $.utils.setUint16(2, 0, this);
+    return $.utils.initStructAt(0, SerialSettings, this);
+  }
+  get _isOpen(): boolean {
+    return $.utils.getUint16(2, this) === 0;
+  }
+  set open(value: SerialSettings) {
+    $.utils.setUint16(2, 0, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get _isClose(): boolean {
+    return $.utils.getUint16(2, this) === 1;
+  }
+  set close(_: true) {
+    $.utils.setUint16(2, 1, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.setUint16(2, 2, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  /**
+* In both directions.
+*
+*/
+  get data(): $.Data {
+    $.utils.testWhich("data", $.utils.getUint16(2, this), 2, this);
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    $.utils.setUint16(2, 2, this);
+    return $.utils.initData(0, length, this);
+  }
+  get _isData(): boolean {
+    return $.utils.getUint16(2, this) === 2;
+  }
+  set data(value: $.Data) {
+    $.utils.setUint16(2, 2, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* To the desktop: how many bytes the port has sent since the last time.
+*
+*/
+  get taken(): number {
+    $.utils.testWhich("taken", $.utils.getUint16(2, this), 3, this);
+    return $.utils.getUint32(4, this);
+  }
+  get _isTaken(): boolean {
+    return $.utils.getUint16(2, this) === 3;
+  }
+  set taken(value: number) {
+    $.utils.setUint16(2, 3, this);
+    $.utils.setUint32(4, value, this);
+  }
+  /**
+* Those that are on. To the client: DTR and RTS, from the lowest bit, and a break. To the desktop:
+* CTS, DSR, RI and CD.
+*
+*/
+  get lines(): number {
+    $.utils.testWhich("lines", $.utils.getUint16(2, this), 4, this);
+    return $.utils.getUint8(4, this);
+  }
+  get _isLines(): boolean {
+    return $.utils.getUint16(2, this) === 4;
+  }
+  set lines(value: number) {
+    $.utils.setUint16(2, 4, this);
+    $.utils.setUint8(4, value, this);
+  }
+  toString(): string { return "Serial_" + super.toString(); }
+  which(): Serial_Which {
+    return $.utils.getUint16(2, this) as Serial_Which;
+  }
+}
+export class SerialSettings extends $.Struct {
+  static readonly _capnp = {
+    displayName: "SerialSettings",
+    id: "9aec851ed6868511",
+    size: new $.ObjectSize(16, 0),
+  };
+  /**
+* In bits per second.
+*
+*/
+  get speed(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set speed(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* In each character, from 5 to 8.
+*
+*/
+  get bits(): number {
+    return $.utils.getUint8(4, this);
+  }
+  set bits(value: number) {
+    $.utils.setUint8(4, value, this);
+  }
+  /**
+* 1 or 2.
+*
+*/
+  get stopBits(): number {
+    return $.utils.getUint8(5, this);
+  }
+  set stopBits(value: number) {
+    $.utils.setUint8(5, value, this);
+  }
+  get parity(): Parity {
+    return $.utils.getUint16(6, this) as Parity;
+  }
+  set parity(value: Parity) {
+    $.utils.setUint16(6, value, this);
+  }
+  get flow(): FlowControl {
+    return $.utils.getUint16(8, this) as FlowControl;
+  }
+  set flow(value: FlowControl) {
+    $.utils.setUint16(8, value, this);
+  }
+  toString(): string { return "SerialSettings_" + super.toString(); }
+}
+export const Parity = {
+  NONE: 0,
+  ODD: 1,
+  EVEN: 2
+} as const;
+export type Parity = (typeof Parity)[keyof typeof Parity];
+export const FlowControl = {
+  NONE: 0,
+  /**
+* With the characters XON and XOFF.
+*
+*/
+  SOFTWARE: 1,
+  /**
+* With RTS and CTS.
+*
+*/
+  HARDWARE: 2
+} as const;
+export type FlowControl = (typeof FlowControl)[keyof typeof FlowControl];
+/**
+* One of this person's gamepads, all of it each time.
+*
+*/
+export class Gamepad extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Gamepad",
+    id: "e26740f23172c67d",
+    size: new $.ObjectSize(16, 0),
+  };
+  /**
+* It stays the same while they have it.
+*
+*/
+  get number(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  /**
+* If not, it is gone, and the rest means nothing.
+*
+*/
+  get isThere(): boolean {
+    return $.utils.getBit(8, this);
+  }
+  set isThere(value: boolean) {
+    $.utils.setBit(8, value, this);
+  }
+  /**
+* A bit for each, in the order of the web's "standard gamepad", from the lowest: the right four, down,
+* right, left and up; the bumpers, the triggers, back and start, the two sticks; the cross, up,
+* down, left and right; and the one in the middle.
+*
+*/
+  get buttons(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set buttons(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  /**
+* To the right.
+*
+*/
+  get leftX(): number {
+    return $.utils.getInt16(2, this);
+  }
+  set leftX(value: number) {
+    $.utils.setInt16(2, value, this);
+  }
+  /**
+* Down.
+*
+*/
+  get leftY(): number {
+    return $.utils.getInt16(8, this);
+  }
+  set leftY(value: number) {
+    $.utils.setInt16(8, value, this);
+  }
+  get rightX(): number {
+    return $.utils.getInt16(10, this);
+  }
+  set rightX(value: number) {
+    $.utils.setInt16(10, value, this);
+  }
+  get rightY(): number {
+    return $.utils.getInt16(12, this);
+  }
+  set rightY(value: number) {
+    $.utils.setInt16(12, value, this);
+  }
+  /**
+* How far they are pressed.
+*
+*/
+  get leftTrigger(): number {
+    return $.utils.getUint8(14, this);
+  }
+  set leftTrigger(value: number) {
+    $.utils.setUint8(14, value, this);
+  }
+  get rightTrigger(): number {
+    return $.utils.getUint8(15, this);
+  }
+  set rightTrigger(value: number) {
+    $.utils.setUint8(15, value, this);
+  }
+  toString(): string { return "Gamepad_" + super.toString(); }
+}
+/**
+* This person's 3D mouse, such as a SpaceMouse, all of it each time.
+*
+*/
+export class Mouse3d extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Mouse3d",
+    id: "f289866fcddc4375",
+    size: new $.ObjectSize(24, 0),
+  };
+  /**
+* From USB, or zero.
+*
+*/
+  get vendor(): number {
+    return $.utils.getUint16(0, this);
+  }
+  set vendor(value: number) {
+    $.utils.setUint16(0, value, this);
+  }
+  get product(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set product(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  /**
+* How far it is pushed to the right, up, and away from the person.
+*
+*/
+  get x(): number {
+    return $.utils.getInt16(4, this);
+  }
+  set x(value: number) {
+    $.utils.setInt16(4, value, this);
+  }
+  get y(): number {
+    return $.utils.getInt16(6, this);
+  }
+  set y(value: number) {
+    $.utils.setInt16(6, value, this);
+  }
+  get z(): number {
+    return $.utils.getInt16(8, this);
+  }
+  set z(value: number) {
+    $.utils.setInt16(8, value, this);
+  }
+  /**
+* How far it is turned around each of them.
+*
+*/
+  get turnX(): number {
+    return $.utils.getInt16(10, this);
+  }
+  set turnX(value: number) {
+    $.utils.setInt16(10, value, this);
+  }
+  get turnY(): number {
+    return $.utils.getInt16(12, this);
+  }
+  set turnY(value: number) {
+    $.utils.setInt16(12, value, this);
+  }
+  get turnZ(): number {
+    return $.utils.getInt16(14, this);
+  }
+  set turnZ(value: number) {
+    $.utils.setInt16(14, value, this);
+  }
+  /**
+* A bit for each.
+*
+*/
+  get buttons(): number {
+    return $.utils.getUint32(16, this);
+  }
+  set buttons(value: number) {
+    $.utils.setUint32(16, value, this);
+  }
+  toString(): string { return "Mouse3d_" + super.toString(); }
+}
+/**
+* A game wants to shake one of this person's gamepads. Each of these takes the place of the last.
+*
+*/
+export class Shake extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Shake",
+    id: "e9ee63e936ddbd51",
+    size: new $.ObjectSize(8, 0),
+  };
+  get number(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  /**
+* How strong the motor with slow vibrations is.
+*
+*/
+  get slow(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set slow(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  get fast(): number {
+    return $.utils.getUint16(4, this);
+  }
+  set fast(value: number) {
+    $.utils.setUint16(4, value, this);
+  }
+  get millis(): number {
+    return $.utils.getUint16(6, this);
+  }
+  set millis(value: number) {
+    $.utils.setUint16(6, value, this);
+  }
+  toString(): string { return "Shake_" + super.toString(); }
+}
+export class Finger extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Finger",
+    id: "dbfb8d8a4f6b4e66",
+    size: new $.ObjectSize(16, 0),
+  };
+  /**
+* From 0 to 31. It stays the same until the finger is up.
+*
+*/
+  get number(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  /**
+* In 256ths of a pixel in the desktop.
+*
+*/
+  get x(): number {
+    return $.utils.getInt32(4, this);
+  }
+  set x(value: number) {
+    $.utils.setInt32(4, value, this);
+  }
+  get y(): number {
+    return $.utils.getInt32(8, this);
+  }
+  set y(value: number) {
+    $.utils.setInt32(8, value, this);
+  }
+  get isDown(): boolean {
+    return $.utils.getBit(8, this);
+  }
+  set isDown(value: boolean) {
+    $.utils.setBit(8, value, this);
+  }
+  toString(): string { return "Finger_" + super.toString(); }
+}
+/**
+* A pen, all of it each time.
+*
+*/
+export class Stylus extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Stylus",
+    id: "b2d67002514be66d",
+    size: new $.ObjectSize(16, 0),
+  };
+  /**
+* In 256ths of a pixel in the desktop.
+*
+*/
+  get x(): number {
+    return $.utils.getInt32(0, this);
+  }
+  set x(value: number) {
+    $.utils.setInt32(0, value, this);
+  }
+  get y(): number {
+    return $.utils.getInt32(4, this);
+  }
+  set y(value: number) {
+    $.utils.setInt32(4, value, this);
+  }
+  /**
+* All bits are the most.
+*
+*/
+  get pressure(): number {
+    return $.utils.getUint16(8, this);
+  }
+  set pressure(value: number) {
+    $.utils.setUint16(8, value, this);
+  }
+  /**
+* In degrees from upright, to the right.
+*
+*/
+  get tiltX(): number {
+    return $.utils.getInt8(10, this);
+  }
+  set tiltX(value: number) {
+    $.utils.setInt8(10, value, this);
+  }
+  /**
+* And towards the person.
+*
+*/
+  get tiltY(): number {
+    return $.utils.getInt8(11, this);
+  }
+  set tiltY(value: number) {
+    $.utils.setInt8(11, value, this);
+  }
+  /**
+* Around itself, in degrees clockwise.
+*
+*/
+  get rotation(): number {
+    return $.utils.getUint16(12, this);
+  }
+  set rotation(value: number) {
+    $.utils.setUint16(12, value, this);
+  }
+  /**
+* If not, it is gone, and the rest means nothing.
+*
+*/
+  get isNear(): boolean {
+    return $.utils.getBit(112, this);
+  }
+  set isNear(value: boolean) {
+    $.utils.setBit(112, value, this);
+  }
+  get isDown(): boolean {
+    return $.utils.getBit(113, this);
+  }
+  set isDown(value: boolean) {
+    $.utils.setBit(113, value, this);
+  }
+  /**
+* This is the other end.
+*
+*/
+  get isEraser(): boolean {
+    return $.utils.getBit(114, this);
+  }
+  set isEraser(value: boolean) {
+    $.utils.setBit(114, value, this);
+  }
+  /**
+* The lowest bit is the one that opens menus, like the right mouse button. The next is like the
+* middle one.
+*
+*/
+  get buttons(): number {
+    return $.utils.getUint8(15, this);
+  }
+  set buttons(value: number) {
+    $.utils.setUint8(15, value, this);
+  }
+  toString(): string { return "Stylus_" + super.toString(); }
+}
+export class Filmed extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Filmed",
+    id: "b2e3e7092f7419f8",
+    size: new $.ObjectSize(16, 1),
+  };
+  /**
+* One more than the last.
+*
+*/
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* It doesn't need the one before. The first one is, and some later.
+*
+*/
+  get isWhole(): boolean {
+    return $.utils.getBit(64, this);
+  }
+  set isWhole(value: boolean) {
+    $.utils.setBit(64, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  /**
+* H.264 with start codes, in 4:2:0.
+*
+*/
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "Filmed_" + super.toString(); }
+}
+/**
+* 10 ms in stereo at 48 kHz, as one Opus packet.
+*
+*/
+export class Sound extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Sound",
+    id: "ff6b571a0c32c4cc",
+    size: new $.ObjectSize(8, 1),
+  };
+  /**
+* One more than the last, also for those that aren't sent because nothing can be heard in them.
+*
+*/
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  _adoptPacket(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPacket(): $.Orphan<$.Data> {
+    return $.utils.disown(this.packet);
+  }
+  get packet(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasPacket(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPacket(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set packet(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "Sound_" + super.toString(); }
+}
+export class Clipboard_Offer extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Offer",
+    id: "a728ab8c13aeac77",
+    size: new $.ObjectSize(8, 1),
+  };
+  /**
+* Of this copy. What was offered before is gone.
+*
+*/
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  _adoptKinds(value: $.Orphan<$.List<CopiedKind>>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownKinds(): $.Orphan<$.List<CopiedKind>> {
+    return $.utils.disown(this.kinds);
+  }
+  get kinds(): $.List<CopiedKind> {
+    return $.utils.getList(0, $.Uint16List, this) as $.List<CopiedKind>;
+  }
+  _hasKinds(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initKinds(length: number): $.List<CopiedKind> {
+    return $.utils.initList(0, $.Uint16List, length, this) as $.List<CopiedKind>;
+  }
+  set kinds(value: $.List<CopiedKind>) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "Clipboard_Offer_" + super.toString(); }
+}
+export class Clipboard_Want extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Want",
+    id: "b912eb859a878983",
+    size: new $.ObjectSize(24, 0),
+  };
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  get kind(): CopiedKind {
+    return $.utils.getUint16(8, this) as CopiedKind;
+  }
+  set kind(value: CopiedKind) {
+    $.utils.setUint16(8, value, this);
+  }
+  /**
+* Up to 32 KiB from there.
+*
+*/
+  get start(): bigint {
+    return $.utils.getUint64(16, this);
+  }
+  set start(value: bigint) {
+    $.utils.setUint64(16, value, this);
+  }
+  toString(): string { return "Clipboard_Want_" + super.toString(); }
+}
+export class Clipboard_Part extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Part",
+    id: "ca59e81cab6dbeff",
+    size: new $.ObjectSize(32, 1),
+  };
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  get kind(): CopiedKind {
+    return $.utils.getUint16(8, this) as CopiedKind;
+  }
+  set kind(value: CopiedKind) {
+    $.utils.setUint16(8, value, this);
+  }
+  get start(): bigint {
+    return $.utils.getUint64(16, this);
+  }
+  set start(value: bigint) {
+    $.utils.setUint64(16, value, this);
+  }
+  /**
+* Of all of it. Zero if it is gone.
+*
+*/
+  get size(): bigint {
+    return $.utils.getUint64(24, this);
+  }
+  set size(value: bigint) {
+    $.utils.setUint64(24, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "Clipboard_Part_" + super.toString(); }
+}
+/**
+* Either side says when something was copied there. The other one asks for what it wants of that,
+* and gets it part by part. The desktop only asks once something there pastes.
+*
+*/
+export const Clipboard_Which = {
+  OFFER: 0,
+  WANT: 1,
+  PART: 2
+} as const;
+export type Clipboard_Which = (typeof Clipboard_Which)[keyof typeof Clipboard_Which];
+/**
+* Either side says when something was copied there. The other one asks for what it wants of that,
+* and gets it part by part. The desktop only asks once something there pastes.
+*
+*/
+export class Clipboard extends $.Struct {
+  static readonly OFFER = Clipboard_Which.OFFER;
+  static readonly WANT = Clipboard_Which.WANT;
+  static readonly PART = Clipboard_Which.PART;
+  static readonly Offer = Clipboard_Offer;
+  static readonly Want = Clipboard_Want;
+  static readonly Part = Clipboard_Part;
+  static readonly _capnp = {
+    displayName: "Clipboard",
+    id: "eb436fa3b2625d72",
+    size: new $.ObjectSize(8, 1),
+  };
+  _adoptOffer(value: $.Orphan<Clipboard_Offer>): void {
+    $.utils.setUint16(0, 0, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownOffer(): $.Orphan<Clipboard_Offer> {
+    return $.utils.disown(this.offer);
+  }
+  get offer(): Clipboard_Offer {
+    $.utils.testWhich("offer", $.utils.getUint16(0, this), 0, this);
+    return $.utils.getStruct(0, Clipboard_Offer, this);
+  }
+  _hasOffer(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initOffer(): Clipboard_Offer {
+    $.utils.setUint16(0, 0, this);
+    return $.utils.initStructAt(0, Clipboard_Offer, this);
+  }
+  get _isOffer(): boolean {
+    return $.utils.getUint16(0, this) === 0;
+  }
+  set offer(value: Clipboard_Offer) {
+    $.utils.setUint16(0, 0, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptWant(value: $.Orphan<Clipboard_Want>): void {
+    $.utils.setUint16(0, 1, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownWant(): $.Orphan<Clipboard_Want> {
+    return $.utils.disown(this.want);
+  }
+  get want(): Clipboard_Want {
+    $.utils.testWhich("want", $.utils.getUint16(0, this), 1, this);
+    return $.utils.getStruct(0, Clipboard_Want, this);
+  }
+  _hasWant(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initWant(): Clipboard_Want {
+    $.utils.setUint16(0, 1, this);
+    return $.utils.initStructAt(0, Clipboard_Want, this);
+  }
+  get _isWant(): boolean {
+    return $.utils.getUint16(0, this) === 1;
+  }
+  set want(value: Clipboard_Want) {
+    $.utils.setUint16(0, 1, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptPart(value: $.Orphan<Clipboard_Part>): void {
+    $.utils.setUint16(0, 2, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPart(): $.Orphan<Clipboard_Part> {
+    return $.utils.disown(this.part);
+  }
+  get part(): Clipboard_Part {
+    $.utils.testWhich("part", $.utils.getUint16(0, this), 2, this);
+    return $.utils.getStruct(0, Clipboard_Part, this);
+  }
+  _hasPart(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPart(): Clipboard_Part {
+    $.utils.setUint16(0, 2, this);
+    return $.utils.initStructAt(0, Clipboard_Part, this);
+  }
+  get _isPart(): boolean {
+    return $.utils.getUint16(0, this) === 2;
+  }
+  set part(value: Clipboard_Part) {
+    $.utils.setUint16(0, 2, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "Clipboard_" + super.toString(); }
+  which(): Clipboard_Which {
+    return $.utils.getUint16(0, this) as Clipboard_Which;
+  }
+}
+export const CopiedKind = {
+  TEXT: 0,
+  /**
+* HTML.
+*
+*/
+  RICH_TEXT: 1,
+  /**
+* PNG.
+*
+*/
+  IMAGE: 2
+} as const;
+export type CopiedKind = (typeof CopiedKind)[keyof typeof CopiedKind];
 ToServer._Characters = $.CompositeList(Character);
+ToServer._CardReaders = $.CompositeList(CardReader);
+ToServer._SecurityKeys = $.CompositeList(SecurityKey);
+ToServer._Devices = $.CompositeList(Device);
 ToClient._People = $.CompositeList(Person);
 ToClient._Said = $.CompositeList(Said);
 SignedIn._Desktops = $.CompositeList(Desktop);
@@ -3906,3 +7614,4 @@ Said._Reactions = $.CompositeList(Reactions);
 Answer._Steps = $.CompositeList(Step);
 Permission._Choices = $.CompositeList(Choice);
 Line._Points = $.CompositeList(Point);
+Folder._Entries = $.CompositeList(Folder_Entry);

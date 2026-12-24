@@ -3,21 +3,25 @@
 use super::agents::{self, Watched};
 use super::certificates::Certificates;
 use super::client::Client;
-use super::clipboard::Clipboard;
+use super::clipboard;
+use super::files::Files;
+use super::gamepads::Gamepads;
 use super::keys::{Grant, Keys, Password};
+use super::mouse3d::Mice;
 use super::network::Port;
 use super::policies::Action;
 use super::records::Record;
 use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
 use super::strangers::{Origin, Place};
+use super::touching::Touch;
 use super::viewers::Viewers;
 use super::viewers::showing::Surface;
 use super::{Desktop, input::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{
-    Access, Character, Direct, Person, Point, Received, STILL_DOWN, ToClient, ToServer, VERSION,
-    receive, receive_first, receive_from_client, send,
+    Access, Character, Clipboard, Direct, Gamepad, Mouse3d, Person, Point, Received, STILL_DOWN,
+    ToClient, ToServer, VERSION, receive, receive_first, receive_from_client, send,
 };
 use fae_web::DESKTOP;
 use std::borrow::Cow;
@@ -34,7 +38,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixListener;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, timeout, timeout_at};
 use tokio_util::task::TaskTracker;
 
@@ -44,13 +48,21 @@ const LOOK: Duration = Duration::from_secs(2);
 /// How long keys and buttons stay down without word from the client.
 const LET_GO: Duration = STILL_DOWN.saturating_mul(5);
 
+/// What people can hold besides a mouse.
+#[derive(Clone)]
+pub struct Controllers {
+    pub gamepads: Gamepads,
+    pub mice: Mice,
+}
+
 /// What a connection needs to know about the desktop.
 #[derive(Clone)]
 struct Shared {
     title: Arc<str>,
     viewers: Viewers,
     input: Sender<Input>,
-    clipboard: Clipboard,
+    clipboard: clipboard::Clipboard,
+    controllers: Controllers,
     keys: Arc<Keys>,
     /// None if the desktop isn't open to the network.
     door: Option<Door>,
@@ -99,7 +111,8 @@ impl Connections {
         network: Option<(Port, Arc<Certificates>)>,
         viewers: Viewers,
         input: Sender<Input>,
-        clipboard: Clipboard,
+        clipboard: clipboard::Clipboard,
+        controllers: Controllers,
     ) -> Result<Self, String> {
         let problem = |reason: io::Error| format!("Can't accept connections: {reason}");
         let keys = Keys::new(record.clone());
@@ -113,6 +126,7 @@ impl Connections {
             viewers,
             input,
             clipboard,
+            controllers,
             keys: keys.into(),
             door,
         };
@@ -296,6 +310,9 @@ struct Admitted {
     direct: Option<Direct>,
 }
 
+/// How many parts of what was copied may wait for a connection. Our clients never ask for as many.
+const PARTS: usize = 32;
+
 /// Serves one connection until it ends.
 async fn talk(
     from: &mut (impl AsyncRead + Unpin + Send),
@@ -313,10 +330,24 @@ async fn talk(
             None => drop(shared.viewers.remove(joined.id)),
         }
     }
+    // Few, because what waits here holds up the rest as well.
+    let (to_files, mut from_files) = mpsc::channel(2);
+    let (to_copies, mut from_copies) = mpsc::channel::<Vec<u8>>(PARTS);
+    let mut files = Files::new(joined.id, shared.viewers.clone(), to_files);
     let sending = async {
-        // It ends when the viewer is removed from the list.
-        while let Some(message) = messages.recv().await {
-            if send(to, &message).await.is_err() {
+        loop {
+            let sent = tokio::select! {
+                // Files and what was copied come after everything else.
+                biased;
+                message = messages.recv() => match message {
+                    Some(message) => send(to, &message).await,
+                    // The viewer was removed from the list.
+                    None => break,
+                },
+                Some(message) = from_copies.recv() => send(to, &message).await,
+                Some(message) = from_files.recv() => send(to, &message).await,
+            };
+            if sent.is_err() {
                 break;
             }
         }
@@ -324,7 +355,7 @@ async fn talk(
     let mut held = Held::new(joined.id, shared);
     tokio::select! {
         () = sending => {}
-        result = listen(from, shared, &mut held) => {
+        result = listen(from, shared, &mut held, &mut files, &to_copies) => {
             if let Err(reason) = result {
                 log!("A connection ended: {reason}");
             }
@@ -526,6 +557,8 @@ async fn listen(
     from: &mut (impl AsyncRead + Unpin + Send),
     shared: &Shared,
     held: &mut Held,
+    files: &mut Files,
+    copies: &mpsc::Sender<Vec<u8>>,
 ) -> io::Result<()> {
     let (viewers, id) = (&shared.viewers, held.id);
     let mut confirmed = Instant::now();
@@ -533,7 +566,7 @@ async fn listen(
         let message = {
             let mut next = pin!(receive_from_client(from));
             loop {
-                if held.pressed.is_empty() {
+                if held.is_empty() {
                     break next.await?;
                 }
                 match timeout_at(confirmed + LET_GO, &mut next).await {
@@ -568,11 +601,17 @@ async fn listen(
             ToServer::LessData(less) => viewers.want_less_data(id, less),
             ToServer::Limit(limit) => viewers.limit(id, limit),
             ToServer::Key { code, down } => {
-                held.press(Pressed::Key(code), down);
+                held.press(
+                    Pressed::Key(code),
+                    down.then_some(Input::Key { code, down }),
+                );
                 confirmed = Instant::now();
             }
             ToServer::Button { code, down } => {
-                held.press(Pressed::Button(code), down);
+                held.press(
+                    Pressed::Button(code),
+                    down.then_some(Input::Button { code, down }),
+                );
                 confirmed = Instant::now();
             }
             ToServer::Pointer { x, y } => {
@@ -582,11 +621,60 @@ async fn listen(
                     held.pass_on(Input::Pointer { x, y });
                 }
             }
+            ToServer::Finger {
+                number,
+                x,
+                y,
+                is_down,
+            } => {
+                if is_down {
+                    viewers.point(id, whole_pixel(x, y));
+                }
+                if number < FINGERS {
+                    let touch = Touch::Finger(finger(id, number), Some((x, y)));
+                    held.press(
+                        Pressed::Finger(number),
+                        is_down.then_some(Input::Touch(touch)),
+                    );
+                }
+                confirmed = Instant::now();
+            }
+            ToServer::Stylus { stylus, is_near } => {
+                if is_near {
+                    viewers.point(id, whole_pixel(stylus.x, stylus.y));
+                }
+                let touch = Input::Touch(Touch::Stylus(Some(stylus)));
+                held.press(Pressed::Stylus, is_near.then_some(touch));
+                confirmed = Instant::now();
+            }
+            ToServer::Gamepad { number, now } => {
+                held.play(number, now);
+                confirmed = Instant::now();
+            }
+            ToServer::Mouse3d(mouse) => {
+                held.move_3d(mouse);
+                confirmed = Instant::now();
+            }
             ToServer::Draw(line) => viewers.draw(id, Surface::Desktop, line),
             ToServer::Erase(mark) => viewers.erase(id, Surface::Desktop, mark),
             ToServer::ClearDrawings => viewers.clear_drawings(id, Surface::Desktop),
             ToServer::UndoDrawing => viewers.undo_drawing(id, Surface::Desktop),
             ToServer::OnBoard(what) => viewers.on_board(id, what),
+            ToServer::Files(what) => files.wanted(what),
+            ToServer::Listen(wants) => viewers.listen(id, wants),
+            ToServer::Film {
+                number,
+                is_whole,
+                data,
+            } => viewers.film(id, number, is_whole, data),
+            ToServer::CardReaders(readers) => viewers.set_readers(id, &readers),
+            ToServer::CardAnswer(answer) => viewers.card_answered(id, &answer),
+            ToServer::SecurityKeys(keys) => viewers.set_keys(id, keys),
+            ToServer::KeyAnswer(answer) => viewers.key_answered(id, &answer),
+            ToServer::Devices(devices) => viewers.set_devices(id, &devices),
+            ToServer::Serial(serial) => viewers.port_tells(id, &serial),
+            ToServer::Usb(usb) => viewers.usb_tells(id, usb),
+            ToServer::Speak { number, packet } => viewers.speak(id, number, packet),
             ToServer::Light(light) => viewers.light(id, light),
             ToServer::PointAs(look) => viewers.point_as(id, look),
             ToServer::Say(message) => viewers.say(id, &message),
@@ -619,21 +707,21 @@ async fn listen(
             ToServer::LayoutInKeymap(number) => held.set_layout(Input::LayoutInKeymap(number)),
             ToServer::Characters(new) => held.set_layout(Input::Characters(new)),
             ToServer::Text(text) => held.pass_on(Input::Text(text.to_owned())),
-            ToServer::OfferText => {
-                if viewers.may_paste(id, 0) {
-                    shared.clipboard.offer(id).await;
+            ToServer::Copied(Clipboard::Offer { number, kinds }) => {
+                let kinds = viewers.may_offer(id, kinds);
+                if !kinds.is_empty() {
+                    shared.clipboard.offer(id, number, kinds).await;
                 }
             }
-            ToServer::Paste(text) => {
-                if viewers.may_paste(id, text.len()) {
-                    shared.clipboard.paste(text).await;
-                }
+            ToServer::Copied(Clipboard::Want {
+                number,
+                kind,
+                start,
+            }) => {
+                // Whoever asks for more than fits has to do without.
+                let _ = copies.try_send(viewers.copied_part(id, number, kind, start));
             }
-            ToServer::Clipboard(text) => {
-                if viewers.may_paste(id, text.len()) {
-                    shared.clipboard.answer(id, text).await;
-                }
-            }
+            ToServer::Copied(Clipboard::Part(part)) => shared.clipboard.arrived(id, part),
             ToServer::AreYouThere => viewers.answer(id),
             ToServer::AskForQuality => viewers.tell_quality(id),
             // These have no meaning now, or were looked at before.
@@ -658,15 +746,36 @@ async fn listen(
 enum Pressed {
     Key(u16),
     Button(u16),
+    Finger(u8),
+    Stylus,
+}
+
+/// The most fingers of one person.
+const FINGERS: u8 = 32;
+
+/// What the desktop calls it, because several people can touch it at once.
+fn finger(person: u64, number: u8) -> u32 {
+    (person as u32)
+        .wrapping_mul(FINGERS.into())
+        .wrapping_add(number.into())
 }
 
 impl Pressed {
-    fn input(self, down: bool) -> Input {
+    /// What happens when this person lets go of it.
+    fn end(self, person: u64) -> Input {
+        let down = false;
         match self {
             Self::Key(code) => Input::Key { code, down },
             Self::Button(code) => Input::Button { code, down },
+            Self::Finger(number) => Input::Touch(Touch::Finger(finger(person, number), None)),
+            Self::Stylus => Input::Touch(Touch::Stylus(None)),
         }
     }
+}
+
+fn whole_pixel(x: i32, y: i32) -> Point {
+    let (x, y) = (x.div_euclid(256), y.div_euclid(256));
+    Point { x, y }
 }
 
 /// More than all keys can type, each with and without Shift and AltGr.
@@ -677,11 +786,16 @@ const MOST_CHARACTERS: usize = 1000;
 struct Held {
     id: u64,
     pressed: HashSet<Pressed>,
+    /// The numbers of their gamepads with something pressed.
+    playing: HashSet<u8>,
+    /// Whether their 3D mouse isn't at rest.
+    moves_3d: bool,
     /// What they said about their keyboard. It counts whenever they type, because someone else
     /// may have another one.
     layout: Vec<Input>,
     viewers: Viewers,
     input: Sender<Input>,
+    controllers: Controllers,
 }
 
 impl Held {
@@ -689,10 +803,17 @@ impl Held {
         Self {
             id,
             pressed: HashSet::new(),
+            playing: HashSet::new(),
+            moves_3d: false,
             layout: Vec::new(),
             viewers: shared.viewers.clone(),
             input: shared.input.clone(),
+            controllers: shared.controllers.clone(),
         }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.pressed.is_empty() && self.playing.is_empty() && !self.moves_3d
     }
 
     fn may_control(&self) -> bool {
@@ -705,28 +826,67 @@ impl Held {
         let is_allowed = self.may_control();
         if !is_allowed {
             self.let_go();
+            self.controllers.gamepads.remove(self.id, None);
             self.viewers.deny_control(self.id);
         }
         is_allowed
     }
 
-    fn press(&mut self, what: Pressed, down: bool) {
+    /// `now` is what this does to the desktop, or none if they let go of it.
+    fn press(&mut self, what: Pressed, now: Option<Input>) {
         if !self.is_allowed() {
             return;
         }
-        let changed = if down {
-            self.pressed.insert(what)
-        } else {
-            self.pressed.remove(&what)
-        };
-        if changed {
-            self.pass_on(what.input(down));
+        match now {
+            Some(input) => {
+                let is_new = self.pressed.insert(what);
+                // Fingers and pens move while they are down.
+                if is_new || matches!(input, Input::Touch(_)) {
+                    self.pass_on(input);
+                }
+            }
+            None => {
+                if self.pressed.remove(&what) {
+                    self.pass_on(what.end(self.id));
+                }
+            }
         }
     }
 
     fn let_go(&mut self) {
         for what in std::mem::take(&mut self.pressed) {
-            let _ = self.input.send(what.input(false));
+            let _ = self.input.send(what.end(self.id));
+        }
+        for number in std::mem::take(&mut self.playing) {
+            self.controllers
+                .gamepads
+                .set(self.id, number, Gamepad::default());
+        }
+        if std::mem::take(&mut self.moves_3d) {
+            self.controllers.mice.let_go(self.id);
+        }
+    }
+
+    fn move_3d(&mut self, mouse: Mouse3d) {
+        if self.is_allowed() {
+            self.moves_3d = !mouse.is_at_rest();
+            self.controllers.mice.set(self.id, mouse);
+        }
+    }
+
+    /// What is pressed on one of their gamepads, or none if it is gone.
+    fn play(&mut self, number: u8, now: Option<Gamepad>) {
+        if !self.is_allowed() {
+            return;
+        }
+        if now.as_ref().is_some_and(|now| *now != Gamepad::default()) {
+            self.playing.insert(number);
+        } else {
+            self.playing.remove(&number);
+        }
+        match now {
+            Some(now) => self.controllers.gamepads.set(self.id, number, now),
+            None => self.controllers.gamepads.remove(self.id, Some(number)),
         }
     }
 
@@ -791,5 +951,6 @@ impl Held {
 impl Drop for Held {
     fn drop(&mut self) {
         self.let_go();
+        self.controllers.gamepads.remove(self.id, None);
     }
 }

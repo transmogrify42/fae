@@ -80,7 +80,7 @@ fn who_writes(names: &[&str]) -> String {
 }
 
 /// Only the time if it was today.
-fn when(seconds: u64) -> String {
+pub fn when(seconds: u64) -> String {
     let zone = jiff::tz::TimeZone::system();
     let Ok(time) = jiff::Timestamp::from_second(seconds.try_into().unwrap_or(0)) else {
         return String::new();

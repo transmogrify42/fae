@@ -1,9 +1,10 @@
 //! The settings, drawn over the desktop.
 
-use crate::ui::{Colors, bold, card, cross, ring, row, toggle};
+use crate::connecting::Connecting;
+use crate::ui::{Colors, Icon, bold, card, cross, ring, row, toggle};
 use egui::{
-    Align, Color32, ComboBox, Frame, Id, Layout, Margin, Modal, Rect, RichText, Role, Ui,
-    WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, ComboBox, CornerRadius, FontId, Frame, Id, Layout, Margin, Modal, Rect,
+    RichText, Role, ScrollArea, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use fae_protocol::{Limit, Look, Quality};
 use std::time::{Duration, Instant};
@@ -33,6 +34,16 @@ const FULL_SCREEN_KEYS: &str = if cfg!(target_os = "macos") {
     "Ctrl+Alt+Enter"
 };
 
+/// How wide the names of the pages are, and what is on one.
+const SIDE: f32 = 184.0;
+const CONTENT: f32 = 384.0;
+/// The same for every page, so that nothing jumps.
+const HEIGHT: f32 = 340.0;
+/// The space inside, and around the window.
+const INSIDE: f32 = 24.0;
+const AROUND: f32 = 16.0;
+const RADIUS: u8 = 28;
+
 /// What this person has chosen.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Choices {
@@ -41,6 +52,8 @@ pub struct Choices {
     /// In kilobits per second. Zero for none.
     pub limit: u32,
     pub less_data: bool,
+    /// Doesn't want to hear the desktop.
+    pub is_muted: bool,
     pub full_screen: bool,
     pub place: Place,
     /// How far the panel is from the middle, from -1 at the left to 1 at the right.
@@ -69,9 +82,37 @@ struct Count {
     bytes: usize,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+enum Page {
+    #[default]
+    General,
+    Connection,
+    Devices,
+}
+
+impl Page {
+    fn name(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Connection => "Connection",
+            Self::Devices => "Devices",
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            Self::General => Icon::Gear,
+            Self::Connection => Icon::Connection,
+            Self::Devices => Icon::Plug,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Settings {
+    page: Page,
     pub full_color: bool,
+    pub may_listen: bool,
     less_data: bool,
     asked: Option<Instant>,
     count: Count,
@@ -138,50 +179,176 @@ impl Settings {
         context: &egui::Context,
         choices: &mut Choices,
         can_resize: bool,
+        connecting: &mut Connecting,
     ) -> bool {
         let colors = Colors::of(context);
         self.less_data = choices.less_data;
+        if self.page == Page::Devices && !connecting.may_connect() {
+            self.page = Page::General;
+        }
+        let pages = [Page::General, Page::Connection, Page::Devices];
+        let pages = &pages[..if connecting.may_connect() { 3 } else { 2 }];
+        let room = context.content_rect().size() - Vec2::splat(2.0 * AROUND);
+        let is_wide = room.x >= SIDE + CONTENT + 2.0 * INSIDE;
         let shown = Modal::new(Id::unique("settings"))
             // The desktop stays as it is, so that a choice shows what it does.
             .backdrop_color(Color32::TRANSPARENT)
-            .frame(card(colors, 28).inner_margin(24))
+            .frame(card(colors, RADIUS))
             .show(context, |ui| {
-                ui.set_width(384.0);
-                ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
-                let closes = row(ui, 32.0, |ui| {
-                    ui.label(RichText::new("Settings").font(bold(26.0)));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        cross(ui, "Close", true)
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                let height = room.y.min(HEIGHT);
+                if is_wide {
+                    ui.horizontal_top(|ui| {
+                        self.side(ui, pages, height);
+                        let content = Frame::new().inner_margin(INSIDE);
+                        content
+                            .show(ui, |ui| {
+                                let size = vec2(CONTENT, height - 2.0 * INSIDE);
+                                ui.allocate_ui_with_layout(
+                                    size,
+                                    Layout::top_down(Align::Min),
+                                    |ui| {
+                                        ui.set_min_size(size);
+                                        let closes = heading(ui, self.page.name());
+                                        ui.add_space(16.0);
+                                        self.page(ui, choices, can_resize, connecting);
+                                        closes
+                                    },
+                                )
+                                .inner
+                            })
+                            .inner
                     })
                     .inner
-                    .clicked()
-                });
-                ui.add_space(20.0);
-                if can_resize {
-                    let name = |size: Option<(u16, u16)>| match size {
-                        None => "Automatic".to_owned(),
-                        Some((width, height)) => format!("{width} × {height}"),
-                    };
-                    let all = std::iter::once(None).chain(SIZES.map(Some));
-                    choice(ui, "Resolution", &mut choices.size, all, name);
+                } else {
+                    let content = Frame::new().inner_margin(16);
+                    content
+                        .show(ui, |ui| {
+                            ui.set_width((room.x - 32.0).min(CONTENT));
+                            ui.set_max_height(room.y - 32.0);
+                            ui.set_min_height(height - 32.0);
+                            let closes = heading(ui, "Settings");
+                            ui.add_space(12.0);
+                            let width = ui.available_width() / pages.len() as f32;
+                            ui.horizontal(|ui| {
+                                for page in pages {
+                                    self.entry(ui, *page, width, colors.fill);
+                                }
+                            });
+                            ui.add_space(12.0);
+                            self.page(ui, choices, can_resize, connecting);
+                            closes
+                        })
+                        .inner
                 }
-                let full = &mut choices.full_screen;
-                switch(ui, "Full screen", FULL_SCREEN_KEYS, full);
-                ui.add_space(20.0);
-                let name = |limit: u32| match limit {
-                    0 => "None".to_owned(),
-                    limit => format!("{} Mbit/s", limit / 1000),
-                };
-                let limit = &mut choices.limit;
-                let all = std::iter::once(0).chain(LIMITS.map(|limit| limit * 1000));
-                choice(ui, "Speed limit", limit, all, name);
-                let about = "Colored text and fine lines look softer";
-                switch(ui, "Use less data", about, &mut choices.less_data);
-                ui.add_space(8.0);
-                self.quality(ui, colors);
-                closes
             });
         !(shown.inner || shown.should_close())
+    }
+
+    /// The names of all pages, on the left.
+    fn side(&mut self, ui: &mut Ui, pages: &[Page], height: f32) {
+        let colors = Colors::of(ui.ctx());
+        let corners = CornerRadius {
+            nw: RADIUS,
+            sw: RADIUS,
+            ..CornerRadius::ZERO
+        };
+        let frame = Frame::new().fill(colors.fill).corner_radius(corners);
+        frame.inner_margin(12).show(ui, |ui| {
+            let size = vec2(SIDE - 24.0, height - 24.0);
+            ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                ui.set_min_size(size);
+                ui.spacing_mut().item_spacing.y = 4.0;
+                row(ui, 56.0, |ui| {
+                    ui.add_space(12.0);
+                    ui.label(RichText::new("Settings").font(bold(22.0)));
+                });
+                for page in pages {
+                    self.entry(ui, *page, size.x, colors.panel);
+                }
+            });
+        });
+    }
+
+    fn entry(&mut self, ui: &mut Ui, page: Page, width: f32, chosen: Color32) {
+        let colors = Colors::of(ui.ctx());
+        let (area, response) = ui.allocate_exact_size(vec2(width, 40.0), Sense::click());
+        if response.clicked() {
+            self.page = page;
+        }
+        let is_chosen = self.page == page;
+        response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_chosen, page.name()));
+        let painter = ui.painter();
+        if is_chosen {
+            painter.rect_filled(area, 12.0, chosen);
+        } else if response.hovered() {
+            painter.rect_filled(area, 12.0, colors.fill_more);
+        }
+        let color = if is_chosen { colors.text } else { colors.dim };
+        let middle = pos2(area.left() + 22.0, area.center().y);
+        let stroke = Stroke::new(1.5, color);
+        page.icon().paint(painter, middle, 20.0, stroke);
+        let place = pos2(area.left() + 40.0, area.center().y);
+        let font = if is_chosen {
+            bold(15.0)
+        } else {
+            FontId::proportional(15.0)
+        };
+        painter.text(place, Align2::LEFT_CENTER, page.name(), font, colors.text);
+        ring(ui, &response, 12.0);
+    }
+
+    /// What is on the page that this person has chosen.
+    fn page(
+        &self,
+        ui: &mut Ui,
+        choices: &mut Choices,
+        can_resize: bool,
+        connecting: &mut Connecting,
+    ) {
+        let content = |ui: &mut Ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+            match self.page {
+                Page::General => self.general(ui, choices, can_resize),
+                Page::Connection => self.connection(ui, choices),
+                Page::Devices => devices(ui, connecting),
+            }
+        };
+        // Only in small windows, or with many devices.
+        ScrollArea::vertical().id_salt(self.page).show(ui, content);
+    }
+
+    fn general(&self, ui: &mut Ui, choices: &mut Choices, can_resize: bool) {
+        if can_resize {
+            let name = |size: Option<(u16, u16)>| match size {
+                None => "Automatic".to_owned(),
+                Some((width, height)) => format!("{width} × {height}"),
+            };
+            let all = std::iter::once(None).chain(SIZES.map(Some));
+            choice(ui, "Resolution", &mut choices.size, all, name);
+        }
+        let full = &mut choices.full_screen;
+        switch(ui, "Full screen", FULL_SCREEN_KEYS, full);
+        if self.may_listen {
+            let mut plays = !choices.is_muted;
+            let about = "Hear what the desktop plays";
+            switch(ui, "Sound", about, &mut plays);
+            choices.is_muted = !plays;
+        }
+    }
+
+    fn connection(&self, ui: &mut Ui, choices: &mut Choices) {
+        let name = |limit: u32| match limit {
+            0 => "None".to_owned(),
+            limit => format!("{} Mbit/s", limit / 1000),
+        };
+        let limit = &mut choices.limit;
+        let all = std::iter::once(0).chain(LIMITS.map(|limit| limit * 1000));
+        choice(ui, "Speed limit", limit, all, name);
+        let about = "Colored text and fine lines look softer";
+        switch(ui, "Use less data", about, &mut choices.less_data);
+        ui.add_space(8.0);
+        self.quality(ui, Colors::of(ui.ctx()));
     }
 
     fn quality(&self, ui: &mut Ui, colors: &Colors) {
@@ -208,6 +375,39 @@ impl Settings {
             }
             ui.allocate_space(vec2(ui.available_width(), 0.0));
         });
+    }
+}
+
+/// Returns whether to close the settings.
+fn heading(ui: &mut Ui, text: &str) -> bool {
+    row(ui, 32.0, |ui| {
+        ui.label(RichText::new(text).font(bold(22.0)));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            cross(ui, "Close", true)
+        })
+        .inner
+        .clicked()
+    })
+}
+
+fn devices(ui: &mut Ui, connecting: &mut Connecting) {
+    let colors = Colors::of(ui.ctx());
+    let devices = connecting.devices();
+    let about = if devices.is_empty() {
+        "Plug in a USB or serial device, and turn it on here to use it in the desktop."
+    } else {
+        "Turn on what the desktop can use. Other programs on your computer can’t use it then."
+    };
+    ui.label(RichText::new(about).color(colors.dim));
+    ui.add_space(8.0);
+    for (index, device) in devices.iter().enumerate() {
+        let mut wants = device.is_connected;
+        ui.push_id(index, |ui| {
+            switch(ui, &device.name, device.kind, &mut wants)
+        });
+        if wants != device.is_connected {
+            connecting.switch(index);
+        }
     }
 }
 

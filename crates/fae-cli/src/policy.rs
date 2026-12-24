@@ -2,7 +2,7 @@
 
 use clap::{Subcommand, ValueEnum};
 use fae_server::desktop::{
-    Access, Action, Client, Counts, DEFAULT, Grant, Policies, SCHEMA, Subject, account,
+    Access, Action, Client, Counts, DEFAULT, Grant, Kind, Policies, SCHEMA, Subject, What, account,
 };
 use std::fmt::Write;
 use std::net::IpAddr;
@@ -31,9 +31,15 @@ pub enum Command {
         /// Their computer is managed
         #[arg(long)]
         managed: bool,
-        /// How much text they copy
+        /// How much they copy
         #[arg(long, default_value_t = 1)]
-        bytes: usize,
+        bytes: u64,
+        /// What they copy or paste
+        #[arg(long, value_name = "KIND", default_value = "text")]
+        kind: CopiedKind,
+        /// The file that they copy, such as `/home/zoe/plan.pdf`
+        #[arg(long)]
+        path: Option<String>,
         /// How many desktops the computer already has, for `start`
         #[arg(long, value_name = "COUNT", default_value_t = 0)]
         desktops: usize,
@@ -55,6 +61,15 @@ pub enum Role {
     Owner,
     Control,
     Watching,
+}
+
+/// As policies call them.
+#[derive(Clone, Copy, ValueEnum)]
+#[value(rename_all = "camelCase")]
+pub enum CopiedKind {
+    Text,
+    RichText,
+    Image,
 }
 
 #[derive(Clone, Copy)]
@@ -111,6 +126,8 @@ impl Command {
                 address,
                 managed,
                 bytes,
+                kind,
+                path,
                 desktops,
                 own_desktops,
                 file,
@@ -146,7 +163,15 @@ impl Command {
                     groups,
                 };
                 let verdict = match action {
-                    Wanted::WithDesktop(action) => policies.decide(&subject, action, bytes),
+                    Wanted::WithDesktop(action) => {
+                        let copied = What::Copied(match kind {
+                            CopiedKind::Text => Kind::Text,
+                            CopiedKind::RichText => Kind::RichText,
+                            CopiedKind::Image => Kind::Image,
+                        });
+                        let what = path.as_deref().map_or(copied, What::File);
+                        policies.decide_about(&subject, action, bytes, what)
+                    }
                     Wanted::Start if access != Access::Owner => {
                         return Err("Guests can't start desktops".into());
                     }

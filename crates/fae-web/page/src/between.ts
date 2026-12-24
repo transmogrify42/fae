@@ -3,11 +3,47 @@
 /** What the person does. */
 export type Press = { does: "key" | "button"; code: number; down: boolean };
 
+/** Places are in pixels, and can be between two. */
+export type Finger = { does: "finger"; number: number; x: number; y: number; down: boolean };
+
+/** `near` is false once it has gone away. */
+export type Stylus = {
+  does: "stylus";
+  x: number;
+  y: number;
+  /** From 0 to 1. */
+  pressure: number;
+  /** In degrees. */
+  tiltX: number;
+  tiltY: number;
+  rotation: number;
+  near: boolean;
+  down: boolean;
+  eraser: boolean;
+  /** The lowest bit is the one that opens menus. */
+  buttons: number;
+};
+
 /** The schema says what these mean. */
+export type Pad = {
+  does: "play";
+  number: number;
+  isThere: boolean;
+  buttons: number;
+  /** The left stick to the right and down, and then the right one. */
+  axes: [number, number, number, number];
+  triggers: [number, number];
+};
+
+export type Shake = { number: number; slow: number; fast: number; millis: number };
+
 export type Character = { code: number; level: number; character: number };
 
 export type Input =
   | Press
+  | Finger
+  | Stylus
+  | Pad
   | { does: "learn"; characters: Character[] }
   | { does: "write"; text: string }
   | { does: "point" | "scroll"; x: number; y: number }
@@ -15,7 +51,8 @@ export type Input =
   /** Only the owner can do these. */
   | { does: "allow"; person: bigint; control: boolean }
   | { does: "remove"; person: bigint }
-  | { does: "paste"; text: string }
+  /** What was copied on the person's computer. */
+  | { does: "offer"; things: Blob[] }
   | { does: "ask for control" }
   | { does: "draw"; on: Surface; line: Stroke }
   | { does: "erase"; on: Surface; mark: Mark }
@@ -27,6 +64,7 @@ export type Input =
   /** In kilobits per second. Zero for none. */
   | { does: "limit"; rate: number }
   | { does: "use less data"; isOn: boolean }
+  | { does: "listen"; isOn: boolean }
   | { does: "ask for quality" }
   /** In the chat. */
   | {
@@ -43,7 +81,44 @@ export type Input =
   | { does: "type in the chat" }
   /** Of an agent. */
   | { does: "stop answer"; message: bigint }
-  | { does: "decide"; message: bigint; choice: string };
+  | { does: "decide"; message: bigint; choice: string }
+  /** In the desktop. Empty for the home folder. */
+  | { does: "list"; folder: string }
+  /** An empty folder is the one for downloads. */
+  | { does: "upload"; files: File[]; folder: string }
+  | { does: "download"; path: string; size: number }
+  | { does: "stop copying"; key: number };
+
+/** A file on its way to the desktop or from there. */
+export type Transfer = {
+  key: number;
+  name: string;
+  isUpload: boolean;
+  /** Something that was printed in the desktop. */
+  isPrint: boolean;
+  /** Both in bytes. */
+  size: number;
+  bytes: number;
+  state: "waiting" | "going" | "done" | "failed";
+  /** Why it failed, or the folder in the desktop that it is in now. */
+  text: string;
+};
+
+export type Folder = {
+  path: string;
+  /** Why it can't be shown, or empty. */
+  problem: string;
+  entries: Entry[];
+};
+
+export type Entry = {
+  name: string;
+  isFolder: boolean;
+  /** In bytes. */
+  size: number;
+  /** In seconds since 1970. */
+  changed: number;
+};
 
 /** Someone who is connected. */
 export type Person = {
@@ -207,6 +282,12 @@ export type ToWorker =
       /** Whether to connect again by itself. */
       comesBack: boolean;
     }
+  /** Where the desktop's sound goes. */
+  | { does: "play to"; speaker: MessagePort }
+  /** Where the microphone's comes from. */
+  | { does: "speak"; from: MessagePort }
+  /** A picture from the camera. */
+  | { does: "film"; number: number; isWhole: boolean; data: Uint8Array }
   | Choice
   | Input;
 
@@ -220,10 +301,25 @@ export type ToPage =
   | { tells: "fit"; fit: Fit }
   | { tells: "quality"; quality: Quality }
   | { tells: "may chat"; isAllowed: boolean }
+  | { tells: "may listen"; isAllowed: boolean }
+  /** The app in the desktop that records. Empty if none does, or this person may not speak. */
+  | { tells: "wants the microphone"; app: string }
+  /** The same for the camera, with the size that the app wants. */
+  | { tells: "wants the camera"; app: string; width: number; height: number }
+  /** The desktop has this picture of the camera. */
+  | { tells: "filmed"; number: number }
+  | ({ tells: "shake" } & Shake)
+  /** Whether the desktop makes any sound now. */
+  | { tells: "sound"; isPlaying: boolean }
   | { tells: "typing"; people: bigint[] }
   | { tells: "said"; said: Said[] }
   /** In the desktop. */
-  | { tells: "copied"; text: string }
+  | { tells: "copied"; things: Blob[] }
+  | { tells: "may copy files"; canSend: boolean; canGet: boolean }
+  | { tells: "folder"; folder: Folder }
+  | { tells: "copying"; transfer: Transfer }
+  /** From the desktop, or something that was printed there. */
+  | { tells: "downloaded" | "printed"; name: string; file: Blob }
   /** Something this person tried isn't allowed. */
   | { tells: "blocked"; reason: string }
   /** The next three are from the managed service. */

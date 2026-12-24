@@ -30,6 +30,13 @@ namespace Fae {
     managedDevice: Bool,
   };
 
+  // "listen" is for the desktop's sound, and "speak" and "film" are for giving its apps
+  // a microphone and a camera. "identify" is for letting them use the person's smart cards and security
+  // keys, and "connectDevice" for letting them use devices of the person's computer, such as serial
+  // ports. Everyone with control of the desktop can use those apps.
+  // "print" is for printing from the desktop on the person's own computer. They get all of the
+  // document, so whoever may print can also take it along.
+  //
   // "draw" is for drawing over the desktop. The apps there never see that, the whiteboard or the
   // chat. Without "whiteboard" or "chat", someone can't see what is there either.
   //
@@ -38,7 +45,8 @@ namespace Fae {
   // someone with a changed client or a camera.
   // An agent answers in the chat and works with the owner's account. "askAgent" lets someone ask it,
   // allow what it wants to do, and stop it, but only if they also may "control" and "chat".
-  action "join", "control", "draw", "chat", "whiteboard", "askAgent", "captureScreen"
+  action "join", "control", "draw", "chat", "whiteboard", "askAgent", "captureScreen",
+    "listen", "speak", "film", "identify", "connectDevice", "print"
   appliesTo {
     principal: [Person, Guest],
     resource: Desktop,
@@ -65,10 +73,30 @@ namespace Fae {
       role: String,
       address?: ipaddr,
       managedDevice: Bool,
-      // Only "text" so far.
+      // "text", "richText" or "image".
       contentType: String,
       // Zero when someone has only said that they copied something.
       sizeBytes: Long,
+    },
+  };
+
+  // Copying files to the desktop and from there. Looking into a folder counts as "fileDownload".
+  action "fileUpload", "fileDownload" appliesTo {
+    principal: [Person, Guest],
+    resource: Desktop,
+    context: {
+      role: String,
+      address?: ipaddr,
+      managedDevice: Bool,
+      sizeBytes: Long,
+      // Missing when Fae only asks whether to offer this to someone at all.
+      file?: {
+        // On the desktop's computer, without links, such as "/home/zoe/Documents/plan.pdf". That of
+        // a folder ends with a slash.
+        path: String,
+        // The end of its name in small letters, such as "pdf", or nothing.
+        type: String,
+      },
     },
   };
 }

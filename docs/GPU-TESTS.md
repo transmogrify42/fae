@@ -12,3 +12,9 @@ All of the first list ran on December 23, 2026 ([results](results/streaming-t4.m
 4. Everything in `scripts/test-gpu.sh` again after larger changes to drawing or encoding.
 5. Four people in one desktop, one on the poor link, with the viewers on another computer: the
    others keep their frame rate.
+6. `scripts/test-map.html` in Chrome: a map in 3D from MapLibre that never stops moving, with a video on it.
+7. A film in 1080p60 and 4K, with Chrome decoding on the GPU, and how far its sound is from the picture.
+8. GravityMark and Unigine Heaven or Superposition in Fae and on a plain X server with the same GPU:
+   the score, and the frame rate that arrives.
+9. Blender's Open Data benchmark in Fae and without it. It mostly measures rendering, so this shows
+   whether programs lose speed in Fae.

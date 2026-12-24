@@ -48,9 +48,9 @@ struct ToServer {
     # Instead of hello, from the owner's own programs on the same computer. The answer is
     # `people`, also to the two above, and then the connection ends.
     offerText @20 :Void;
-    # This person has copied text. The desktop asks for it once something there wants it.
-    paste @21 :Text;           # The same, with the text itself, from clients that can't be asked.
-    clipboard @22 :Text;       # The answer to `wantClipboard`.
+    paste @21 :Text;
+    clipboard @22 :Text;
+    # These three aren't used any more. `copied` has taken their place.
     # The next four are for the managed service. Someone signs in there, picks a desktop, and
     # then says hello to that desktop over the same connection.
     signIn @23 :SignIn;        # Always first.
@@ -85,6 +85,29 @@ struct ToServer {
     decide @44 :Decision;      # Answers what an agent asks in its message.
     erase @45 :Mark;           # A drawing over the desktop: this person's own, or any for the owner.
     onBoard @46 :OnBoard;
+    files @47 :FilesWanted;
+    listen @48 :Bool;          # Whether this person wants to hear the desktop. Not until they say so.
+    speak @49 :Sound;          # What this person's microphone hears, while `wantMicrophone` names an app.
+    copied @50 :Clipboard;     # On this person's computer.
+    film @51 :Filmed;          # What this person's camera sees, while `wantCamera` names an app.
+    finger @52 :Finger;
+    stylus @53 :Stylus;
+    # Both come again several times a second while they touch or are near, like keys.
+    gamepad @54 :Gamepad;
+    # So does this while anything on it is pressed.
+    cardReaders @55 :List(CardReader);
+    # All of this person's, again after each change, once `wantCards` is true.
+    cardAnswer @56 :CardAnswer;
+    securityKeys @57 :List(SecurityKey);
+    # All that this person has plugged in, again after each change, once `wantKeys` is true.
+    keyAnswer @58 :KeyAnswer;
+    devices @59 :List(Device);
+    # All that this person connects to the desktop, again after each change, once `mayConnect` is
+    # true.
+    serial @60 :Serial;
+    usb @61 :Usb;
+    mouse3d @62 :Mouse3d;
+    # This comes again several times a second too, while it isn't in its middle or a button is down.
   }
 }
 
@@ -99,8 +122,8 @@ struct ToClient {
     here @6 :Void;             # The answer to areYouThere.
     people @7 :List(Person);
     # Everyone who is connected, at the start and whenever that changes.
-    clipboard @8 :Text;        # What was copied in the desktop.
-    wantClipboard @9 :Void;    # Something in the desktop pastes what this person offered.
+    clipboard @8 :Text;        # These two aren't used any more. `copied` has taken their place.
+    wantClipboard @9 :Void;
     blocked @10 :Text;         # Something this person tried isn't allowed, and why.
     question @11 :Question;    # Something that signing in needs. There can be several.
     signedIn @12 :SignedIn;
@@ -124,6 +147,21 @@ struct ToClient {
     typing @22 :List(UInt64);  # The others who are writing in the chat, whenever that changes.
     mayUseBoard @23 :Bool;     # The whiteboard. False until this comes, and then `board` follows.
     board @24 :Shown;          # What is new on it. There is no light.
+    files @25 :FilesTold;
+    mayListen @26 :Bool;       # To the desktop's sound. False until this comes.
+    sound @27 :Sound;
+    wantMicrophone @28 :Text;  # The app that records now. Empty if none does, or this person may not speak.
+    copied @29 :Clipboard;     # In the desktop.
+    wantCamera @30 :WantedCamera;
+    filmed @31 :UInt64;        # The number of the `film` that has just arrived.
+    shake @32 :Shake;
+    wantCards @33 :Bool;       # Whether apps look for smart cards, and this person may offer theirs.
+    cardCall @34 :CardCall;    # Each gets one answer, and those for one card come one after the other.
+    wantKeys @35 :Bool;        # Whether this person may offer their security keys.
+    keyCall @36 :KeyCall;
+    mayConnect @37 :Bool;      # Whether this person may connect devices to the desktop.
+    serial @38 :Serial;
+    usb @39 :Usb;
   }
 }
 
@@ -449,4 +487,368 @@ struct Pointer {
   person @0 :UInt64;
   place @1 :Point;
   look @2 :Look;
+}
+
+struct FilesWanted {
+  # Files go in parts, in both directions, and several can be on their way at once. The client
+  # chooses a number for each and never uses one again.
+  union {
+    list @0 :Text;             # A folder on the desktop's computer. Empty for the home folder.
+    send @1 :File;
+    # To the desktop. The path is that of a folder, or empty for the one for downloads. The parts
+    # follow without waiting for an answer.
+    part @2 :FilePart;
+    get @3 :File;              # From the desktop. Name and size don't count.
+    received @4 :FileProgress;
+    stop @5 :UInt64;           # Either direction.
+    getPrinted @6 :File;
+    # The same as `get`, for what `printed` said. Its path is only to find it again.
+  }
+}
+
+struct FilesTold {
+  union {
+    mayUse @0 :MayUseFiles;    # At the start if this person may, and whenever it changes.
+    folder @1 :Folder;
+    opened @2 :File;           # The answer to `get`. The parts follow.
+    part @3 :FilePart;
+    received @4 :FileProgress;
+    done @5 :File;             # A whole file has arrived in the desktop, with the name it has there.
+    stopped @6 :FileStopped;
+    printed @7 :File;          # This person has printed something, as PDF. There is no number.
+  }
+}
+
+struct File {
+  number @0 :UInt64;
+  path @1 :Text;
+  name @2 :Text;
+  size @3 :UInt64;
+}
+
+struct FilePart {
+  number @0 :UInt64;
+  data @1 :Data;               # At most 32 KiB.
+}
+
+struct FileProgress {
+  # How much has arrived. Whoever sends doesn't have more on the way than the connection can carry
+  # without delay, so that the rest stays quick.
+  number @0 :UInt64;
+  bytes @1 :UInt64;
+}
+
+struct FileStopped {
+  number @0 :UInt64;
+  reason @1 :Text;             # For a person to read.
+}
+
+struct MayUseFiles {
+  send @0 :Bool;
+  get @1 :Bool;
+}
+
+struct Folder {
+  path @0 :Text;               # The whole one, without links.
+  problem @1 :Text;            # Why it can't be shown, for a person to read. Else empty.
+  entries @2 :List(Entry);
+
+  struct Entry {
+    name @0 :Text;
+    isFolder @1 :Bool;
+    size @2 :UInt64;
+    changed @3 :UInt64;        # In seconds since 1970.
+  }
+}
+
+struct WantedCamera {
+  app @0 :Text;                # The one that films now. Empty if none does, or this person may not.
+  width @1 :UInt16;            # The size that suits the app. Others work too.
+  height @2 :UInt16;
+}
+
+# Names, codes and numbers for smart cards are those of PC/SC on Linux.
+
+struct CardReader {
+  name @0 :Text;
+  state @1 :UInt32;            # What is so has a low bit. Above 16 bits is the number of changes.
+  about @2 :Data;              # What the card says about itself first, its ATR. Empty without one.
+}
+
+struct CardCall {
+  card @0 :UInt32;             # The desktop chooses it with `connect`, and it counts until `disconnect`.
+  union {
+    connect :group {
+      reader @1 :Text;
+      app @2 :Text;            # The one that wants to use it.
+      sharing @3 :UInt32;
+      protocols @4 :UInt32;
+    }
+    reconnect :group {
+      sharing @5 :UInt32;
+      protocols @6 :UInt32;
+      start @7 :UInt32;
+    }
+    disconnect @8 :UInt32;     # What to do with it.
+    begin @9 :Void;            # Nobody else uses it until `end`.
+    end @10 :UInt32;           # What to do with it.
+    status @11 :Void;
+    transmit :group {
+      protocol @12 :UInt32;
+      data @13 :Data;
+    }
+    control :group {
+      code @14 :UInt32;
+      data @15 :Data;
+    }
+    attribute @16 :UInt32;
+    setAttribute :group {
+      attribute @17 :UInt32;
+      data @18 :Data;
+    }
+  }
+}
+
+struct CardAnswer {
+  card @0 :UInt32;
+  result @1 :UInt32;           # Zero if it worked.
+  protocol @2 :UInt32;         # For `connect`, `reconnect` and `transmit`.
+  data @3 :Data;
+}
+
+# Commands and errors for security keys are those of CTAPHID, without its packets and channels.
+
+struct SecurityKey {
+  number @0 :UInt8;            # It stays the same while the key is plugged in.
+  abilities @1 :UInt8;         # What it can do, from its answer to INIT.
+}
+
+struct KeyCall {
+  session @0 :UInt32;          # One that an app has with a key. It starts with the first command.
+  union {
+    command :group {           # It gets one answer, before the next.
+      key @1 :UInt8;
+      app @2 :Text;            # The one that wants to use it.
+      code @3 :UInt8;
+      data @4 :Data;
+    }
+    cancel @5 :Void;           # The command, if there is one. It still gets its answer.
+    end @6 :Void;              # Also ends the command. There is no answer.
+  }
+}
+
+struct KeyAnswer {
+  session @0 :UInt32;
+  code @1 :UInt8;              # That of the command, or the one for an error.
+  data @2 :Data;
+}
+
+struct Device {
+  # One of the person's own computer, which programs in the desktop can use like their own.
+  number @0 :UInt8;            # It stays the same while the device is connected.
+  name @1 :Text;
+  vendor @2 :UInt16;           # The numbers from USB, or zero.
+  product @3 :UInt16;
+  union {
+    serialPort @4 :Void;
+    usb @5 :UsbDevice;         # Programs talk to it themselves.
+  }
+}
+
+struct UsbDevice {
+  descriptors @0 :Data;        # That of the device, and then those of all its configurations.
+  configuration @1 :UInt8;     # The one that it is in, or zero.
+  speed @2 :UInt32;            # In kilobits per second.
+  manufacturer @3 :Text;
+  serialNumber @4 :Text;
+}
+
+struct Usb {
+  # Between a program in the desktop and a USB device. Whoever sends doesn't have more on the way than
+  # the connection can carry without delay, so that the rest stays quick.
+  device @0 :UInt8;
+  request @1 :UInt32;          # The desktop chooses it, and `done` has the same. Zero for `received`.
+  union {
+    transfer @2 :UsbTransfer;  # These go to the client, which answers all but `cancel` with `done`.
+    cancel @3 :Void;
+    claim @4 :UInt8;           # The number of an interface.
+    release @5 :UInt8;
+    choose @6 :UsbSetting;
+    configure @7 :UInt8;
+    clear @8 :UInt8;           # The endpoint has stopped, and should go on.
+    reset @9 :Void;
+    done @10 :UsbResult;       # To the desktop.
+    data @11 :Data;
+    # At most 32 KiB of a transfer: after `transfer` if it goes to the device, else before `done`.
+    received @12 :UInt64;
+    # In both directions: how much has arrived for this device in all. Each of the others counts as the
+    # bytes in its `data`, and one more.
+  }
+}
+
+struct UsbTransfer {
+  endpoint @0 :UInt8;          # As in the descriptors, or zero for control.
+  length @1 :UInt32;
+  setup @2 :Data;              # Eight bytes, only for control.
+}
+
+struct UsbSetting {
+  interface @0 :UInt8;
+  setting @1 :UInt8;
+}
+
+struct UsbResult {
+  status @0 :UsbStatus;
+  length @1 :UInt32;           # How much of the transfer the device has taken or given.
+}
+
+enum UsbStatus {
+  done @0;
+  cancelled @1;
+  stalled @2;                  # The device doesn't want this.
+  gone @3;
+  failed @4;
+  busy @5;                     # Another program has it.
+}
+
+struct Serial {
+  # What happens at a serial port. The person's client does it in this order.
+  device @0 :UInt8;
+  union {
+    open @1 :SerialSettings;   # To the client, also when the settings change. `lines` is the answer.
+    close @2 :Void;            # To the client. To the desktop, it says that this can't be opened.
+    data @3 :Data;             # In both directions.
+    taken @4 :UInt32;          # To the desktop: how many bytes the port has sent since the last time.
+    lines @5 :UInt8;
+    # Those that are on. To the client: DTR and RTS, from the lowest bit, and a break. To the desktop:
+    # CTS, DSR, RI and CD.
+  }
+}
+
+struct SerialSettings {
+  speed @0 :UInt32;            # In bits per second.
+  bits @1 :UInt8;              # In each character, from 5 to 8.
+  stopBits @2 :UInt8;          # 1 or 2.
+  parity @3 :Parity;
+  flow @4 :FlowControl;
+}
+
+enum Parity {
+  none @0;
+  odd @1;
+  even @2;
+}
+
+enum FlowControl {
+  none @0;
+  software @1;                 # With the characters XON and XOFF.
+  hardware @2;                 # With RTS and CTS.
+}
+
+struct Gamepad {
+  # One of this person's gamepads, all of it each time.
+  number @0 :UInt8;            # It stays the same while they have it.
+  isThere @1 :Bool;            # If not, it is gone, and the rest means nothing.
+  buttons @2 :UInt32;
+  # A bit for each, in the order of the web's "standard gamepad", from the lowest: the right four, down,
+  # right, left and up; the bumpers, the triggers, back and start, the two sticks; the cross, up,
+  # down, left and right; and the one in the middle.
+  leftX @3 :Int16;             # To the right.
+  leftY @4 :Int16;             # Down.
+  rightX @5 :Int16;
+  rightY @6 :Int16;
+  leftTrigger @7 :UInt8;       # How far they are pressed.
+  rightTrigger @8 :UInt8;
+}
+
+struct Mouse3d {
+  # This person's 3D mouse, such as a SpaceMouse, all of it each time.
+  vendor @0 :UInt16;           # From USB, or zero.
+  product @1 :UInt16;
+  x @2 :Int16;                 # How far it is pushed to the right, up, and away from the person.
+  y @3 :Int16;
+  z @4 :Int16;
+  turnX @5 :Int16;             # How far it is turned around each of them.
+  turnY @6 :Int16;
+  turnZ @7 :Int16;
+  buttons @8 :UInt32;          # A bit for each.
+}
+
+struct Shake {
+  # A game wants to shake one of this person's gamepads. Each of these takes the place of the last.
+  number @0 :UInt8;
+  slow @1 :UInt16;             # How strong the motor with slow vibrations is.
+  fast @2 :UInt16;
+  millis @3 :UInt16;
+}
+
+struct Finger {
+  number @0 :UInt8;            # From 0 to 31. It stays the same until the finger is up.
+  x @1 :Int32;                 # In 256ths of a pixel in the desktop.
+  y @2 :Int32;
+  isDown @3 :Bool;
+}
+
+struct Stylus {
+  # A pen, all of it each time.
+  x @0 :Int32;                 # In 256ths of a pixel in the desktop.
+  y @1 :Int32;
+  pressure @2 :UInt16;         # All bits are the most.
+  tiltX @3 :Int8;              # In degrees from upright, to the right.
+  tiltY @4 :Int8;              # And towards the person.
+  rotation @5 :UInt16;         # Around itself, in degrees clockwise.
+  isNear @6 :Bool;             # If not, it is gone, and the rest means nothing.
+  isDown @7 :Bool;
+  isEraser @8 :Bool;           # This is the other end.
+  buttons @9 :UInt8;
+  # The lowest bit is the one that opens menus, like the right mouse button. The next is like the
+  # middle one.
+}
+
+struct Filmed {
+  number @0 :UInt64;           # One more than the last.
+  isWhole @1 :Bool;            # It doesn't need the one before. The first one is, and some later.
+  data @2 :Data;               # H.264 with start codes, in 4:2:0.
+}
+
+struct Sound {
+  # 10 ms in stereo at 48 kHz, as one Opus packet.
+  number @0 :UInt64;
+  # One more than the last, also for those that aren't sent because nothing can be heard in them.
+  packet @1 :Data;
+}
+
+struct Clipboard {
+  # Either side says when something was copied there. The other one asks for what it wants of that,
+  # and gets it part by part. The desktop only asks once something there pastes.
+  union {
+    offer @0 :Offer;
+    want @1 :Want;
+    part @2 :Part;
+  }
+
+  struct Offer {
+    number @0 :UInt64;         # Of this copy. What was offered before is gone.
+    kinds @1 :List(CopiedKind);
+  }
+
+  struct Want {
+    number @0 :UInt64;
+    kind @1 :CopiedKind;
+    start @2 :UInt64;          # Up to 32 KiB from there.
+  }
+
+  struct Part {
+    number @0 :UInt64;
+    kind @1 :CopiedKind;
+    start @2 :UInt64;
+    size @3 :UInt64;           # Of all of it. Zero if it is gone.
+    data @4 :Data;
+  }
+}
+
+enum CopiedKind {
+  text @0;
+  richText @1;                 # HTML.
+  image @2;                    # PNG.
 }

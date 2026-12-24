@@ -1,11 +1,20 @@
 //! What floats over the desktop. It takes the shape of what there is to do: the faces of who is
 //! there, an answer to someone, the list of people, the chat, what to draw with, or the settings.
 
+use crate::camera;
+use crate::cards::Cards;
 use crate::chat::{Chat, News};
+use crate::connecting::Connecting;
+use crate::courier;
+use crate::device::{self, Device, Kind};
+use crate::files::{Done, Files};
 use crate::pen::{Pen, Surface};
 use crate::people::{self, Offer, People, Wish};
+use crate::security_keys::SecurityKeys;
 use crate::session::Remote;
 use crate::settings::{Choices, Place, Settings};
+use crate::sound;
+use crate::start::Helpers;
 use crate::ui::{Colors, Icon, Layer, Screen, bold, card, ring};
 use crate::window::{Happened, Loaded, Loader};
 use egui::text::{LayoutJob, TextWrapping};
@@ -14,9 +23,13 @@ use egui::{
     Vec2, WidgetInfo, pos2, vec2,
 };
 use egui_winit::accesskit_winit;
-use fae_protocol::{Fit, Person, Quality, Said, Shown};
+use fae_protocol::{Fit, Person, Quality, Received, Said, Shown};
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-use winit::dpi::PhysicalPosition;
+use winit::dpi::{LogicalPosition, PhysicalPosition};
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy, OwnedDisplayHandle};
 use winit::window::{CursorIcon, Window};
@@ -33,12 +46,19 @@ const REST: Duration = Duration::from_millis(400);
 const REACH: f32 = 100.0;
 const GONE: f32 = 90.0;
 
+/// A finger can't rest there without touching something. It pulls the panel out of the top edge:
+/// from at most this far below it, to at least that far.
+const PULL: (f32, f32) = (16.0, 40.0);
+
 /// How long it says something.
 const NOTICE: Duration = Duration::from_secs(6);
 
 /// How high the strip is that it can be in, and how far it stays from the edges.
 const STRIP: f32 = 48.0;
 const EDGE: f32 = 8.0;
+
+/// Between it and the buttons next to it.
+const GAP: f32 = 6.0;
 
 const LINE: Vec2 = vec2(36.0, 12.0);
 const WIDTH: f32 = 352.0;
@@ -49,6 +69,7 @@ enum Open {
     List,
     Chat,
     Settings,
+    Files,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +80,8 @@ enum Shape {
     Line,
     Faces,
     Question,
+    /// Whether an app may hear or see this person.
+    Device,
     News,
     List,
     Chat,
@@ -69,9 +92,19 @@ pub struct Panel {
     remote: Remote,
     loader: Loader,
     settings: Settings,
+    pub files: Files,
     pub people: People,
     pub chat: Chat,
     pub pen: Pen,
+    microphone: Device,
+    camera: Device,
+    /// The size that the app wants from the camera.
+    filmed_size: Rc<Cell<(u16, u16)>>,
+    /// The number of the last picture from the camera that the desktop has.
+    filmed: Arc<AtomicU64>,
+    cards: Cards,
+    keys: SecurityKeys,
+    connecting: Connecting,
     pub choices: Choices,
     open: Option<Open>,
     /// Something has changed since it was drawn.
@@ -80,6 +113,8 @@ pub struct Panel {
     until: Option<Instant>,
     is_near: bool,
     resting: Option<Instant>,
+    /// Whether a finger has started at the top edge there.
+    is_pulled: bool,
     pointer: Pos2,
     /// Whether the last click was here. Then the keyboard is too.
     was_clicked: bool,
@@ -94,16 +129,54 @@ impl Panel {
     pub fn new(
         events: &ActiveEventLoop,
         display: &OwnedDisplayHandle,
-        window: &Window,
+        window: &Arc<Window>,
         proxy: EventLoopProxy<Happened>,
         remote: Remote,
+        helpers: Helpers,
         choices: Choices,
     ) -> Self {
+        let loader = Loader::new(proxy.clone(), Arc::clone(window));
+        let failed = |kind| {
+            let loader = loader.clone();
+            move || loader.device_failed(kind)
+        };
+        let microphone = Device::new(Kind::Microphone, {
+            let (remote, failed) = (remote.clone(), failed(Kind::Microphone));
+            move || sound::record(remote.clone(), failed.clone())
+        });
+        let filmed_size = Rc::new(Cell::default());
+        let filmed = Arc::new(AtomicU64::new(camera::NOTHING));
+        let camera = Device::new(Kind::Camera, {
+            let (remote, failed) = (remote.clone(), failed(Kind::Camera));
+            let (size, filmed) = (Rc::clone(&filmed_size), Arc::clone(&filmed));
+            move || {
+                camera::film(
+                    remote.clone(),
+                    size.get(),
+                    Arc::clone(&filmed),
+                    failed.clone(),
+                )
+            }
+        });
         Self {
-            screen: Screen::new(events, display, window, proxy.clone()),
+            screen: Screen::new(events, display, window, proxy),
             pen: Pen::new(remote.clone()),
+            files: Files::new(remote.clone(), helpers.files),
+            microphone,
+            camera,
+            filmed_size,
+            filmed,
+            cards: Cards::new(remote.clone(), {
+                let loader = loader.clone();
+                move || loader.cards_are_gone()
+            }),
+            keys: SecurityKeys::new(remote.clone()),
+            connecting: Connecting::new(remote.clone(), helpers.devices, {
+                let loader = loader.clone();
+                move |number| loader.is_unplugged(number)
+            }),
             remote,
-            loader: Loader::new(proxy),
+            loader,
             settings: Settings::default(),
             people: People::default(),
             chat: Chat::default(),
@@ -113,6 +186,7 @@ impl Panel {
             until: Some(Instant::now() + HELLO),
             is_near: false,
             resting: None,
+            is_pulled: false,
             pointer: Pos2::ZERO,
             was_clicked: false,
             notice: None,
@@ -164,6 +238,103 @@ impl Panel {
         self.is_stale = true;
     }
 
+    pub fn set_may_listen(&mut self, may: bool) {
+        self.settings.may_listen = may;
+    }
+
+    /// An app in the desktop records. Without a name, none does any more.
+    pub fn set_recorder(&mut self, app: String) {
+        self.microphone.set_app(app);
+        self.is_stale = true;
+    }
+
+    /// The same for one that films, and the size that it wants.
+    pub fn set_filmer(&mut self, app: String, size: (u16, u16)) {
+        // That also comes again after the connection was lost.
+        self.filmed.store(camera::NOTHING, Ordering::Relaxed);
+        if self.filmed_size.replace(size) != size && !app.is_empty() {
+            self.camera.restart();
+        }
+        self.camera.set_app(app);
+        self.is_stale = true;
+    }
+
+    /// The desktop has this picture from the camera.
+    pub fn has_filmed(&self, number: u64) {
+        self.filmed.store(number, Ordering::Relaxed);
+    }
+
+    pub fn set_wants_cards(&mut self, are_wanted: bool) {
+        self.cards.set_wanted(are_wanted);
+        self.is_stale = true;
+    }
+
+    /// An app does something with a smart card.
+    pub fn call_card(&mut self, message: Received) {
+        self.cards.call(message);
+        self.is_stale = true;
+    }
+
+    /// No reader has one any more.
+    pub fn cards_are_gone(&mut self) {
+        self.cards.are_gone();
+        self.is_stale = true;
+    }
+
+    pub fn set_wants_keys(&mut self, are_wanted: bool) {
+        self.keys.set_wanted(are_wanted);
+        self.is_stale = true;
+    }
+
+    /// An app does something with a security key.
+    pub fn call_key(&mut self, message: Received) {
+        self.keys.call(message);
+        self.is_stale = true;
+    }
+
+    pub fn set_may_connect(&mut self, may: bool) {
+        self.connecting.set_may_connect(may);
+        self.is_stale = true;
+    }
+
+    pub fn is_unplugged(&mut self, device: u8) {
+        self.connecting.is_gone(device);
+        self.is_stale = true;
+    }
+
+    pub fn device_failed(&mut self, kind: Kind) {
+        for device in self.devices_mut() {
+            if device.kind == kind {
+                device.has_failed();
+            }
+        }
+        self.tell(format!("The {} couldn’t be used", kind.name()));
+    }
+
+    fn devices_mut(&mut self) -> [&mut Device; 4] {
+        [
+            &mut self.microphone,
+            &mut self.camera,
+            &mut self.cards.device,
+            &mut self.keys.device,
+        ]
+    }
+
+    fn devices(&self) -> [&Device; 4] {
+        [
+            &self.microphone,
+            &self.camera,
+            &self.cards.device,
+            &self.keys.device,
+        ]
+    }
+
+    /// How many buttons there are next to the panel.
+    fn buttons(&self) -> usize {
+        let devices = self.devices();
+        devices.iter().filter(|device| device.has_button()).count()
+    }
+
     pub fn set_may_use_board(&mut self, may: bool) {
         self.pen.set_may_use_board(may);
         self.is_stale = true;
@@ -194,6 +365,17 @@ impl Panel {
         self.is_stale = true;
     }
 
+    pub fn hear_files(&mut self, news: courier::News) {
+        self.files.hear(news);
+        self.is_stale = true;
+    }
+
+    /// Someone drags files over the window, or doesn't any more.
+    pub fn set_dropping(&mut self, is_dropping: bool) {
+        self.files.is_dropping = is_dropping;
+        self.is_stale = true;
+    }
+
     pub fn set_quality(&mut self, quality: Quality) {
         self.settings.set_quality(quality);
         self.is_stale = true;
@@ -214,8 +396,8 @@ impl Panel {
     // What the person does.
 
     /// Whether the desktop waits for it to close.
-    pub fn is_settings(&self) -> bool {
-        self.open == Some(Open::Settings)
+    pub fn has_window(&self) -> bool {
+        matches!(self.open, Some(Open::Settings | Open::Files))
     }
 
     fn show(&mut self, window: &Window, what: Option<Open>) {
@@ -226,13 +408,16 @@ impl Panel {
             self.chat.close();
         }
         self.open = what;
+        self.files.is_open = what == Some(Open::Files);
         self.was_clicked = what.is_some();
         self.is_stale = true;
         match what {
             Some(Open::Settings) => {
                 self.choices.full_screen = window.fullscreen().is_some();
                 self.settings.open();
+                self.connecting.look();
             }
+            Some(Open::Files) => self.files.open(),
             Some(Open::Chat) => self.chat.open(),
             Some(Open::List) => {}
             None => self.give_up_keyboard(),
@@ -286,6 +471,10 @@ impl Panel {
         if self.pen.is_up() {
             return Some(Shape::Pen);
         }
+        let asks = self.devices().iter().any(|device| device.asks());
+        if asks && !matches!(self.open, Some(Open::List | Open::Chat)) {
+            return Some(Shape::Device);
+        }
         if !self.has_others() {
             return self.is_wanted().then_some(Shape::Alone);
         }
@@ -301,24 +490,31 @@ impl Panel {
 
     /// Whether there is anything to draw.
     pub fn is_visible(&self) -> bool {
-        self.is_settings()
+        self.has_window()
             || self.pen.has_letters()
+            || self.files.is_visible()
             || self.notice.is_some()
+            || self.buttons() > 0
             || self.shape().is_some()
     }
 
     /// Whether the mouse is on it, and not on the desktop.
     pub fn has_pointer(&self) -> bool {
-        self.is_settings()
+        self.is_at(LogicalPosition::new(self.pointer.x, self.pointer.y))
+    }
+
+    /// Whether it covers the desktop there.
+    pub fn is_at(&self, place: LogicalPosition<f32>) -> bool {
+        self.has_window()
             || self.is_visible()
-                && (self.pointer.y < self.strip()
-                    || (self.screen.context.layer_id_at(self.pointer))
+                && (place.y < self.strip()
+                    || (self.screen.context.layer_id_at(pos2(place.x, place.y)))
                         .is_some_and(|layer| layer.order != Order::Background))
     }
 
     /// Whether what the person types is for it.
     pub fn has_keyboard(&self) -> bool {
-        self.open.is_some() && self.was_clicked || self.is_settings() || self.pen.has_keyboard()
+        self.open.is_some() && self.was_clicked || self.has_window() || self.pen.has_keyboard()
     }
 
     /// How much of the window it takes away from the desktop.
@@ -373,11 +569,31 @@ impl Panel {
         }
     }
 
+    /// A finger is there. It can pull the panel out of the top edge.
+    pub fn touched(&mut self, window: &Window, position: PhysicalPosition<f64>, starts: bool) {
+        let place = position.to_logical::<f32>(window.scale_factor());
+        let was_near = self.is_near;
+        if starts && self.is_at(place) {
+            self.is_pulled = false;
+        } else if starts {
+            self.is_pulled = place.y <= PULL.0 && self.is_beside(window, place.x);
+            self.is_near = false;
+        } else if self.is_pulled && place.y >= PULL.1 {
+            self.is_pulled = false;
+            self.is_near = true;
+        }
+        self.is_stale |= was_near != self.is_near;
+    }
+
+    /// Whether someone there means the panel.
+    fn is_beside(&self, window: &Window, x: f32) -> bool {
+        (x - self.middle(window)).abs() - self.area.width().max(LINE.x) / 2.0 < REACH
+    }
+
     fn moved(&mut self, window: &Window, position: PhysicalPosition<f64>) {
         let place = position.to_logical::<f32>(window.scale_factor());
         self.pointer = pos2(place.x, place.y);
-        let far = (place.x - self.middle(window)).abs() - self.area.width().max(LINE.x) / 2.0;
-        let is_there = far < REACH;
+        let is_there = self.is_beside(window, place.x);
         if place.y > 1.0 || !is_there {
             self.resting = None;
         } else if !self.is_near {
@@ -401,17 +617,35 @@ impl Panel {
         self.is_near |= is_near;
         let is_over = self.notice.take_if(|(_, until)| *until <= now).is_some();
         self.is_stale |= is_near | is_over | is_due(&mut self.until);
-        self.is_stale |= self.chat.fade() | self.screen.is_due() | self.pen.wait();
-        self.is_settings() && self.settings.asks()
+        self.is_stale |=
+            self.chat.fade() | self.screen.is_due() | self.pen.wait() | self.files.wait();
+        let asks = self.open == Some(Open::Settings) && self.settings.asks();
+        // Someone may plug in a device while they look there.
+        if asks && self.connecting.look() {
+            self.is_stale = true;
+        }
+        asks
     }
 
     /// When to call `wait` again.
     pub fn next(&self) -> Option<Instant> {
-        let settings = self.settings.next().filter(|_| self.is_settings());
+        let settings = self
+            .settings
+            .next()
+            .filter(|_| self.open == Some(Open::Settings));
         let notice = self.notice.as_ref().map(|(_, until)| *until);
         let screen = self.screen.next();
         let pen = self.pen.next();
-        let times = [self.resting, self.until, settings, notice, screen, pen];
+        let files = self.files.next();
+        let times = [
+            self.resting,
+            self.until,
+            settings,
+            notice,
+            screen,
+            pen,
+            files,
+        ];
         times
             .into_iter()
             .flatten()
@@ -447,16 +681,38 @@ impl Panel {
             if let Some(shape) = self.shape() {
                 self.float(&context, window, shape, &mut next, &mut surface);
             }
+            let mut place = self.beside(window);
+            for device in self.devices_mut() {
+                if device.has_button() {
+                    device.draw(&context, place);
+                    place.x += device::SIZE + GAP;
+                }
+            }
             self.pen.draw_note(&context, scale);
-            if self.is_settings() {
+            self.files.draw_over(&context);
+            if self.open == Some(Open::Files) {
+                match self.files.draw(&context) {
+                    Done::Nothing => {}
+                    Done::Closed => next = None,
+                    Done::Upload => self.loader.pick_uploads(),
+                    Done::Download { path, size } => self.loader.pick_place(path, size),
+                }
+            }
+            if self.open == Some(Open::Settings) {
                 let can_resize = self.people.can_resize();
-                if !(self.settings).draw(&context, &mut self.choices, can_resize) {
+                let devices = &mut self.connecting;
+                if !(self.settings).draw(&context, &mut self.choices, can_resize, devices) {
                     next = None;
                 }
+            }
+            if let Some(notice) = self.connecting.take_notice() {
+                self.tell(notice);
             }
             if let Some((notice, _)) = &self.notice {
                 let below = if self.shape().is_some() {
                     self.area.bottom()
+                } else if self.buttons() > 0 {
+                    EDGE + device::SIZE
                 } else {
                     0.0
                 };
@@ -464,6 +720,8 @@ impl Panel {
             }
         });
         self.pen.follow_keys(&context);
+        self.cards.update();
+        self.keys.update();
         if let Some(surface) = surface {
             next = None;
             self.draw_on(window, surface);
@@ -473,7 +731,10 @@ impl Panel {
             next = None;
         }
         if next == Some(Open::Chat) && !self.chat.is_allowed || !self.has_others() {
-            next = next.filter(|open| *open == Open::Settings);
+            next = next.filter(|open| matches!(open, Open::Settings | Open::Files));
+        }
+        if !self.files.is_allowed() {
+            next = next.filter(|open| *open != Open::Files);
         }
         self.show(window, next);
         self.is_stale |= next != self.open;
@@ -522,6 +783,28 @@ impl Panel {
         self.area = area;
     }
 
+    /// Where the first button for a microphone, camera, smart card or security key is: next to the panel, or in its place.
+    fn beside(&self, window: &Window) -> Pos2 {
+        let top = if self.strip() > 0.0 {
+            (STRIP - device::SIZE) / 2.0
+        } else {
+            EDGE
+        };
+        let count = self.buttons() as f32;
+        let wide = count * (device::SIZE + GAP) - GAP;
+        if self.shape().is_none() {
+            return pos2(self.middle(window) - wide / 2.0, top);
+        }
+        let right = self.area.right() + GAP;
+        let width = window
+            .inner_size()
+            .to_logical::<f32>(window.scale_factor())
+            .width;
+        let left = self.area.left() - GAP - wide;
+        let is_inside = right + wide + EDGE <= width;
+        pos2(if is_inside { right } else { left }, top)
+    }
+
     fn fill(
         &mut self,
         ui: &mut Ui,
@@ -541,6 +824,11 @@ impl Panel {
                         && labeled_button(ui, Icon::Board, "Whiteboard").clicked()
                     {
                         *surface = Some(Surface::Board);
+                    }
+                    if self.files.is_allowed()
+                        && labeled_button(ui, Icon::Folder, "Files").clicked()
+                    {
+                        *next = Some(Open::Files);
                     }
                 });
             }
@@ -564,6 +852,12 @@ impl Panel {
             }
             Shape::Question => {
                 ui.horizontal(|ui| self.people.question(ui, &self.remote));
+            }
+            Shape::Device => {
+                let device = self.devices_mut().into_iter().find(|device| device.asks());
+                if let Some(device) = device {
+                    ui.horizontal(|ui| device.question(ui));
+                }
             }
             Shape::News => {
                 let is_board = self.chat.news.as_ref().is_some_and(|news| news.is_board);
@@ -589,6 +883,7 @@ impl Panel {
                         chat: self.chat.is_allowed,
                         unread: self.chat.unread,
                         board: self.pen.may_use_board,
+                        files: self.files.is_allowed(),
                         clear: self.pen.can_clear_desktop(),
                     };
                     let list = &mut self.people;
@@ -599,6 +894,7 @@ impl Panel {
                     }
                     match wish {
                         Some(Wish::Settings) => *next = Some(Open::Settings),
+                        Some(Wish::Files) => *next = Some(Open::Files),
                         Some(Wish::Chat) => *next = Some(Open::Chat),
                         Some(Wish::Draw) => *surface = Some(Surface::Desktop),
                         Some(Wish::Board) => *surface = Some(Surface::Board),

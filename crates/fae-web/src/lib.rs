@@ -22,7 +22,7 @@ const MOST_HEADERS: usize = 64;
 /// The page can only load and reach what comes from the same desktop, and no other page can
 /// show it as a part of its own.
 const RULES: &str = "default-src 'none'; script-src 'self'; worker-src 'self'; \
-    style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; font-src 'self'; base-uri 'none'; \
+    style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; frame-src blob:; font-src 'self'; base-uri 'none'; \
     form-action 'none'; frame-ancestors 'none'";
 
 /// How long a connection stays open for another request. Strangers can only have a few.
@@ -140,6 +140,7 @@ fn file<'a>(path: &str, page: &'a str, certificate: Option<&'a Fingerprint>) -> 
         "/" => ("text/html", page.as_bytes()),
         "/page.css" => ("text/css", include_bytes!("../built/page.css")),
         "/page.js" => ("text/javascript", include_bytes!("../built/page.js")),
+        "/speaker.js" => ("text/javascript", include_bytes!("../built/speaker.js")),
         "/worker.js" => ("text/javascript", include_bytes!("../built/worker.js")),
         "/atkinson.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson.woff2")),
         "/atkinson-ext.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson-ext.woff2")),

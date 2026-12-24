@@ -20,10 +20,13 @@ import {
   type ToWorker,
 } from "./between.ts";
 import { Connection } from "./connection.ts";
+import { Copies } from "./copies.ts";
+import { Courier, type Wish } from "./courier.ts";
 import {
   Access,
   type Answer as AnswerMessage,
   type Cursor,
+  FilesTold,
   type Line as LineMessage,
   type Look as LookMessage,
   type Mark as MarkMessage,
@@ -35,6 +38,8 @@ import {
   type ToServer,
   type Tool as ToolMessage,
 } from "./messages.ts";
+import { Hearing } from "./hearing.ts";
+import { Speaking } from "./speaking.ts";
 import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
 import { Service } from "./service.ts";
@@ -62,6 +67,11 @@ let asked = 0;
 /** None if this is a single desktop. */
 let service: Service | undefined;
 
+/** The desktop counts in 256ths of a pixel. */
+function part(place: number): number {
+  return Math.round(place * 256);
+}
+
 function tell(message: ToPage): void {
   self.postMessage(message);
 }
@@ -72,27 +82,96 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       ({ reason, why }) => tell({ tells: "ended", reason, isRefused: why === "refused" }),
       (reason: Error) => tell({ tells: "ended", reason: reason.message, isRefused: false }),
     );
+  } else if (data.does === "play to") {
+    hearing.playTo(data.speaker);
+  } else if (data.does === "speak") {
+    speaking.listenTo(data.from);
+  } else if (data.does === "film") {
+    current?.send((message) => {
+      const picture = message._initFilm();
+      picture.number = BigInt(data.number);
+      picture.isWhole = data.isWhole;
+      picture._initData(data.data.length).copyBuffer(data.data);
+    });
+  } else if (data.does === "offer") {
+    copies.offer(data.things);
   } else if (isInput(data)) {
     if (data.does === "ask for quality") {
       asked = performance.now();
     }
     current?.send((message) => write(data, message));
+  } else if (isWish(data)) {
+    courier.wish(data);
   } else {
     service?.hear(data);
   }
 };
 
-function isInput(data: Choice | Input): data is Input {
-  return !["answer", "open", "begin"].includes(data.does);
+const speaking = new Speaking((number, packet) => {
+  current?.send((message) => {
+    const sound = message._initSpeak();
+    sound.number = BigInt(number);
+    sound._initPacket(packet.length).copyBuffer(packet);
+  });
+});
+
+const hearing = new Hearing((isPlaying) => tell({ tells: "sound", isPlaying }));
+
+const courier = new Courier(tell, (write) => {
+  current?.send((message) => write(message._initFiles()));
+});
+
+const copies = new Copies(
+  (things) => tell({ tells: "copied", things }),
+  (write) => current?.send((message) => write(message._initCopied())),
+);
+
+function isWish(data: Choice | Input): data is Wish {
+  return ["upload", "download", "stop copying"].includes(data.does);
 }
 
-function write(input: Input, message: ToServer): void {
+function isInput(data: Choice | Input): data is Exclude<Input, Wish | { does: "offer" }> {
+  return !["answer", "open", "begin"].includes(data.does) && !isWish(data);
+}
+
+function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServer): void {
   switch (input.does) {
     case "key":
     case "button": {
       const pressed = input.does === "key" ? message._initKey() : message._initButton();
       pressed.code = input.code;
       pressed.down = input.down;
+      break;
+    }
+    case "finger": {
+      const finger = message._initFinger();
+      finger.number = input.number;
+      finger.x = part(input.x);
+      finger.y = part(input.y);
+      finger.isDown = input.down;
+      break;
+    }
+    case "play": {
+      const pad = message._initGamepad();
+      pad.number = input.number;
+      pad.isThere = input.isThere;
+      pad.buttons = input.buttons;
+      [pad.leftX, pad.leftY, pad.rightX, pad.rightY] = input.axes;
+      [pad.leftTrigger, pad.rightTrigger] = input.triggers;
+      break;
+    }
+    case "stylus": {
+      const stylus = message._initStylus();
+      stylus.x = part(input.x);
+      stylus.y = part(input.y);
+      stylus.pressure = Math.round(input.pressure * 0xffff);
+      stylus.tiltX = input.tiltX;
+      stylus.tiltY = input.tiltY;
+      stylus.rotation = input.rotation;
+      stylus.isNear = input.near;
+      stylus.isDown = input.down;
+      stylus.isEraser = input.eraser;
+      stylus.buttons = input.buttons;
       break;
     }
     case "point":
@@ -168,6 +247,9 @@ function write(input: Input, message: ToServer): void {
     case "use less data":
       message.lessData = input.isOn;
       break;
+    case "listen":
+      message.listen = input.isOn;
+      break;
     case "ask for quality":
       message.askForQuality = true;
       break;
@@ -199,8 +281,8 @@ function write(input: Input, message: ToServer): void {
     case "point as":
       message.pointAs = LOOKS.indexOf(input.look) as LookMessage;
       break;
-    case "paste":
-      message.paste = input.text;
+    case "list":
+      message._initFiles().list = input.folder;
   }
 }
 
@@ -343,6 +425,7 @@ async function connect(
         const kept = token.toUint8Array().slice();
         onToken(kept);
         tell({ tells: "connected", title, token: kept });
+        courier.connected();
         break;
       }
       case ToClient.PICTURE: {
@@ -392,6 +475,31 @@ async function connect(
       case ToClient.MAY_CHAT:
         tell({ tells: "may chat", isAllowed: message.mayChat });
         break;
+      case ToClient.MAY_LISTEN:
+        tell({ tells: "may listen", isAllowed: message.mayListen });
+        break;
+      case ToClient.WANT_MICROPHONE:
+        tell({ tells: "wants the microphone", app: message.wantMicrophone });
+        break;
+      case ToClient.WANT_CAMERA: {
+        const { app, width, height } = message.wantCamera;
+        tell({ tells: "wants the camera", app, width, height });
+        break;
+      }
+      case ToClient.FILMED:
+        tell({ tells: "filmed", number: Number(message.filmed) });
+        break;
+      case ToClient.SHAKE: {
+        const { number, slow, fast, millis } = message.shake;
+        tell({ tells: "shake", number, slow, fast, millis });
+        break;
+      }
+      case ToClient.WANT_CARDS:
+        // Browsers don't let pages use smart cards. The desktop shouldn't wait for them.
+        if (message.wantCards) {
+          connection.send((answer) => answer._initCardReaders(0));
+        }
+        break;
       case ToClient.TYPING:
         tell({ tells: "typing", people: [...message.typing] });
         break;
@@ -425,8 +533,8 @@ async function connect(
       case ToClient.BOARD:
         tell({ tells: "shown", on: "board", shown: readShown(message.board) });
         break;
-      case ToClient.CLIPBOARD:
-        tell({ tells: "copied", text: message.clipboard });
+      case ToClient.COPIED:
+        copies.hear(message.copied);
         break;
       case ToClient.BLOCKED:
         tell({ tells: "blocked", reason: message.blocked });
@@ -449,6 +557,16 @@ async function connect(
     showsCertificate,
     () => (service ? service.begin((write) => connection.send(write)) : sayHello()),
     (message) => {
+      // Neither of these waits for pictures. How long files take decides how fast they go.
+      if (message.which() === ToClient.FILES) {
+        hearFiles(message.files);
+        return;
+      }
+      if (message.which() === ToClient.SOUND) {
+        const { number, packet } = message.sound;
+        hearing.hear(Number(number), packet.toUint8Array());
+        return;
+      }
       last = last
         .then(() => handle(message))
         .then(
@@ -496,6 +614,29 @@ function readShown(shown: ShownMessage): Shown {
         }
       : undefined,
   };
+}
+
+function hearFiles(told: FilesTold): void {
+  if (courier.hear(told)) {
+    return;
+  }
+  switch (told.which()) {
+    case FilesTold.MAY_USE: {
+      const { send, get } = told.mayUse;
+      tell({ tells: "may copy files", canSend: send, canGet: get });
+      break;
+    }
+    case FilesTold.FOLDER: {
+      const { path, problem, entries } = told.folder;
+      const read = entries.map(({ name, isFolder, size, changed }) => ({
+        name,
+        isFolder,
+        size: Number(size),
+        changed: Number(changed),
+      }));
+      tell({ tells: "folder", folder: { path, problem, entries: read } });
+    }
+  }
 }
 
 async function readCursor(cursor: Cursor): Promise<ToPage> {

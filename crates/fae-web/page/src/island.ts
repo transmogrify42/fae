@@ -1,14 +1,18 @@
 // The one thing that floats over a desktop. It takes the shape of what there is to do: the faces
 // of who is there, an answer to someone, the list of people, or a pen.
 
+import type { Kind } from "./device.ts";
+
 const CALM = matchMedia("(prefers-reduced-motion: reduce)");
 
 const over = document.querySelector<HTMLElement>("#over")!;
+/** The panel, and what can be next to it. */
+const row = document.querySelector<HTMLElement>("#row")!;
 const island = document.querySelector<HTMLElement>("#island")!;
 const faces = find("#faces");
 
 /** The line is what is left of it when someone hides it. Nobody is watched without a sign. */
-export type Shape = "faces" | "question" | "list" | "pen" | "line" | "alone" | "said" | "chat";
+export type Shape = "faces" | "question" | "list" | "pen" | "line" | "alone" | "said" | "chat" | Kind;
 
 /** Where the browser keeps what this person has chosen. */
 const PLACE = "people";
@@ -31,6 +35,10 @@ const REST = 400;
 const REACH = 100;
 const GONE = 90;
 
+/** A finger can't rest there without touching something. It pulls the panel out of the top edge:
+ * from at most this far below it, to at least that far. */
+const PULL = { from: 16, to: 40 };
+
 let isNear = false;
 let resting: number | undefined;
 let news: number | undefined;
@@ -49,16 +57,20 @@ export function setUp(onChange: (hasChosen: boolean) => void): void {
     });
   }
   for (const [name, near] of [["pointerenter", true], ["pointerleave", false]] as const) {
-    island.addEventListener(name, () => {
-      isNear = near;
-      onChange(false);
+    island.addEventListener(name, ({ pointerType }) => {
+      // A finger also leaves when it is lifted.
+      if (pointerType !== "touch") {
+        isNear = near;
+        onChange(false);
+      }
     });
   }
-  addEventListener("pointermove", ({ clientX, clientY }) => {
-    // While it is hidden, it has no width and no place of its own.
-    const half = island.offsetWidth / 2;
-    const middle = half + side() * (over.clientWidth - 2 * half);
-    const isThere = Math.abs(clientX - middle) < half + REACH;
+  followPulls(onChange);
+  addEventListener("pointermove", ({ clientX, clientY, pointerType }) => {
+    if (pointerType === "touch") {
+      return;
+    }
+    const isThere = isBeside(clientX);
     if (clientY > 1 || !isThere) {
       clearTimeout(resting);
       resting = undefined;
@@ -79,15 +91,45 @@ export function setUp(onChange: (hasChosen: boolean) => void): void {
   followDrags();
 }
 
+/** Whether someone there means the panel. */
+function isBeside(x: number): boolean {
+  // While it is hidden, it has no width and no place of its own.
+  const half = row.offsetWidth / 2;
+  const middle = half + side() * (over.clientWidth - 2 * half);
+  return Math.abs(x - middle) < half + REACH;
+}
+
+function followPulls(onChange: (hasChosen: boolean) => void): void {
+  let puller: number | undefined;
+  const set = (near: boolean): void => {
+    if (isNear !== near) {
+      isNear = near;
+      onChange(false);
+    }
+  };
+  addEventListener("pointerdown", ({ pointerType, pointerId, clientX, clientY, target }) => {
+    if (pointerType === "touch" && !has(target)) {
+      puller = clientY <= PULL.from && isBeside(clientX) ? pointerId : undefined;
+      set(false);
+    }
+  });
+  addEventListener("pointermove", ({ pointerId, clientY }) => {
+    if (pointerId === puller && clientY >= PULL.to) {
+      puller = undefined;
+      set(true);
+    }
+  });
+}
+
 /** From zero at the left to one at the right. */
 function move(side: number): void {
   const inside = Math.min(1, Math.max(0, side || 0));
-  island.style.setProperty("--side", String(inside));
+  row.style.setProperty("--side", String(inside));
   localStorage.setItem(SIDE, String(inside));
 }
 
 function side(): number {
-  return Number(island.style.getPropertyValue("--side"));
+  return Number(row.style.getPropertyValue("--side"));
 }
 
 function followDrags(): void {
@@ -102,7 +144,7 @@ function followDrags(): void {
   faces.addEventListener("pointermove", ({ clientX }) => {
     if (from && (hasMoved || Math.abs(clientX - from.x) > SLIP)) {
       hasMoved = true;
-      move(from.side + (clientX - from.x) / (over.clientWidth - island.offsetWidth));
+      move(from.side + (clientX - from.x) / (over.clientWidth - row.offsetWidth));
     }
   });
   for (const name of ["pointerup", "pointercancel"]) {

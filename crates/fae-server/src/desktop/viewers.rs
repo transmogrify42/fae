@@ -2,8 +2,14 @@
 
 pub mod agents;
 mod chat;
+mod connecting;
+mod copying;
+mod filming;
 mod fitting;
+mod identifying;
 mod people;
+mod printing;
+mod security_keys;
 pub mod showing;
 
 use super::Size;
@@ -17,10 +23,20 @@ use super::timing::Timing;
 use agents::Agent;
 use calloop::ping::Ping;
 use chat::Written;
+use connecting::Devices;
+pub use connecting::{Connected, Kind, News, PortNews};
+use copying::Copied;
 use fae_protocol::link::Secret;
 use fae_protocol::{Fit, Limit, Look, Picture, Quality, ToClient};
+use filming::Camera;
+pub use filming::Shot;
 use fitting::Window;
+use identifying::Cards;
+pub use identifying::{Answer, Reader};
 use people::Member;
+use printing::Printed;
+use security_keys::Keys;
+pub use security_keys::Reply;
 use showing::Drawings;
 use std::cell::LazyCell;
 use std::collections::VecDeque;
@@ -57,6 +73,13 @@ pub struct Viewers {
     shows: Arc<Notify>,
 }
 
+/// 10 ms of what someone's microphone has heard.
+pub struct Voice {
+    pub person: u64,
+    pub number: u64,
+    pub packet: Vec<u8>,
+}
+
 struct List {
     agents: Vec<Agent>,
     /// Those that the owner doesn't want in this desktop, with how they start.
@@ -77,6 +100,16 @@ struct List {
     /// On the whiteboard.
     board: Drawings,
     written: Written,
+    /// The app that records now. Empty if none does.
+    recorder: String,
+    /// What the microphones have heard for it.
+    voices: Vec<Voice>,
+    camera: Camera,
+    cards: Cards,
+    keys: Keys,
+    devices: Devices,
+    copied: Copied,
+    printed: VecDeque<Printed>,
     /// How large the desktop may be, once the owner wants it to suit everyone.
     most: Option<Window>,
     /// Of the owner. Empty if there is none.
@@ -240,6 +273,14 @@ impl Viewers {
             drawings: Drawings::default(),
             board: Drawings::default(),
             written: Written::default(),
+            recorder: String::new(),
+            voices: Vec::new(),
+            camera: Camera::default(),
+            cards: Cards::default(),
+            keys: Keys::default(),
+            devices: Devices::default(),
+            copied: Copied::default(),
+            printed: VecDeque::new(),
             most: None,
             portrait: Vec::new(),
         }));
@@ -548,14 +589,14 @@ impl Viewers {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::time::Duration;
 
     /// Without what everyone gets first: what they may do, the whiteboard and the list of people.
-    fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
+    pub fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
-        for _ in 0..5 {
+        for _ in 0..11 {
             messages.try_recv().unwrap();
         }
         (joined, messages)
@@ -580,11 +621,11 @@ mod tests {
         }
     }
 
-    pub(super) fn nobody() -> Viewers {
+    pub(in crate::desktop) fn nobody() -> Viewers {
         nobody_with(Policies::standard())
     }
 
-    pub(super) fn policies(name: &str, text: &str) -> Policies {
+    pub(in crate::desktop) fn policies(name: &str, text: &str) -> Policies {
         let file = std::env::temp_dir().join(format!("fae-policy-{name}-{}", std::process::id()));
         std::fs::write(&file, text).unwrap();
         let policies = Policies::from_file(file.clone()).unwrap();
@@ -592,7 +633,7 @@ mod tests {
         policies
     }
 
-    pub(super) fn nobody_with(policies: Policies) -> Viewers {
+    pub(in crate::desktop) fn nobody_with(policies: Policies) -> Viewers {
         let size = "640x480".parse().unwrap();
         let wake = calloop::ping::make_ping().unwrap().0;
         let audit = Audit::in_file("/dev/null".into(), None, "jdf");
@@ -752,5 +793,31 @@ mod tests {
             viewers.send_cursor(message());
         }
         assert_eq!(viewers.whole_needed(Group::Main), None);
+    }
+
+    #[test]
+    fn only_the_owner_speaks_and_only_while_an_app_records() {
+        let viewers = nobody();
+        let (owner, mut to_owner) = join(&viewers);
+        let guest = Grant {
+            access: fae_protocol::Access::Control,
+            ..Grant::owner()
+        };
+        let (guest, mut to_guest) = viewers.join(guest, Client::default(), None);
+        while to_owner.try_recv().is_ok() || to_guest.try_recv().is_ok() {}
+        viewers.speak(owner.id, 1, b"early");
+        viewers.want_microphone("Recorder");
+        let wants = ToClient::WantMicrophone("Recorder").to_bytes();
+        assert_eq!(*to_owner.try_recv().unwrap(), *wants);
+        assert!(to_guest.try_recv().is_err());
+        viewers.speak(owner.id, 2, b"hello");
+        viewers.speak(guest.id, 3, b"me too");
+        viewers.speak(owner.id, 4, &[0; 5000]);
+        let heard = viewers.take_voices();
+        assert_eq!(heard.len(), 1);
+        assert_eq!((heard[0].person, heard[0].number), (owner.id, 2));
+        viewers.want_microphone("");
+        viewers.speak(owner.id, 5, b"late");
+        assert!(viewers.take_voices().is_empty());
     }
 }

@@ -577,7 +577,7 @@ mod tests {
             assert!(read(&settings, &wrong).is_err(), "{wrong}");
         }
         // Comments aren't signed, so they can't cut a name short.
-        let with_comment = one.replace("zoe", "zo<!-- -->e");
+        let with_comment = one.replace(">zoe", ">zo<!-- -->e");
         assert_eq!(read(&settings, &with_comment).unwrap().0, "zoe");
         let odd = response(&assertion("_a", "zoe<?a b?>.example.com"));
         assert!(read(&settings, &issuer.sign(&odd, "_a")).is_err());

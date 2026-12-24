@@ -21,9 +21,46 @@ permit (
 )
 when { context.role == "owner" };
 
+// The owner's files. In control, someone could still open them in the desktop.
+@id("files-for-owners")
+permit (
+  principal,
+  action in [Fae::Action::"fileUpload", Fae::Action::"fileDownload"],
+  resource
+)
+when { context.role == "owner" };
+
 // Everyone who is connected can show the others something.
 @id("draw")
 permit (principal, action == Fae::Action::"draw", resource);
+
+// People who watch together also listen together.
+@id("listen")
+permit (principal, action == Fae::Action::"listen", resource);
+
+// The desktop's apps hear them as if they were the owner.
+@id("speak")
+permit (principal, action == Fae::Action::"speak", resource)
+when { context.role == "owner" };
+
+// The apps are the owner's.
+@id("film")
+permit (principal, action == Fae::Action::"film", resource)
+when { context.role == "owner" };
+
+// The apps are the owner's here too.
+@id("identify")
+permit (principal, action == Fae::Action::"identify", resource)
+when { context.role == "owner" };
+
+@id("connect-device")
+permit (principal, action == Fae::Action::"connectDevice", resource)
+when { context.role == "owner" };
+
+// It takes documents out of the desktop, like files.
+@id("print")
+permit (principal, action == Fae::Action::"print", resource)
+when { context.role == "owner" };
 
 @id("chat")
 permit (principal, action == Fae::Action::"chat", resource);

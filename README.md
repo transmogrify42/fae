@@ -6,8 +6,8 @@ that run on a server, use its GPU, and are reached from a desktop client or a
 browser.
 
 **Fae is at an early stage.** It can run desktops on Linux and show them in a window,
-on the same computer, over SSH or straight over the network. The clipboard only carries text, and there is no
-sound yet. Everything under Goals is a goal, not a working feature.
+on the same computer, over SSH or straight over the network. Everything under Goals is a goal,
+not a working feature.
 
 ## Goals
 
@@ -131,13 +131,82 @@ have control of the desktop.
 Your picture there is the one from your sign-in provider, or else the one that your account has on
 the login screen, such as `~/.face`. Guests have their initials.
 
-Text that you copy in the desktop can be pasted on your own computer, and the other way around,
-up to 1 MiB. Your text only goes to the desktop once something there pastes it. In a browser,
+Text and images that you copy in the desktop can be pasted on your own computer, and the other way
+around. Text keeps its look, and can have up to 1 MiB. An image can have up to 32 MiB as PNG. What you
+copy only goes to the desktop once something there pastes it. In a browser,
 paste with Ctrl+V: a menu in the desktop doesn't know yet what you copied elsewhere. Guests
 can't use the clipboard in either direction, also with control.
 
-Policies can change who may connect, have control, draw, use the whiteboard, chat, ask agents, copy out,
-paste in and capture the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
+You hear what the desktop plays, and so does everyone who watches. **Sound** in the settings turns
+that off for you. In a browser, sound starts after your first click or key. Nothing has to be
+installed on the server: Fae is the sound server for its own desktops, and speaks PulseAudio's
+language, which nearly all programs know. Programs that only know PipeWire stay silent, and so do
+those that only know ALSA, unless ALSA's PulseAudio plugin is installed. Sound is always stereo.
+
+When a program in the desktop starts to record, Fae asks whether it may use your microphone. While it
+records, a button at the top shows whether it hears you, and turns the microphone off and on. Fae
+forgets your answers when you close the window. By default only the desktop's owner can speak. In
+browsers, this needs HTTPS and a recent version. The native client doesn't remove echoes, so wear
+headphones in calls there. Programs can also record what the desktop plays.
+
+Your camera works the same way: Fae asks when a program in the desktop starts to film, and a button
+at the top shows whether it sees you. Nothing has to be installed on the server for this. Programs
+load a small library of Fae's, which gives them **Your camera**. It doesn't work for programs that
+use PipeWire's cameras, for 32-bit programs, and in Flatpak. By default only the desktop's owner can film.
+
+Gamepads work in games that use SDL, which most do, in Wine through it, and in browsers, with vibration. Plug one
+in, press a button, and it is there, also in the middle of a game. Everyone who may control the desktop
+can bring one, up to 16 in all. Nothing has to be installed on the server for this either.
+
+Smart cards work with Fae's own client: programs in the desktop use the reader on your computer, for
+signing in to websites, signing documents or SSH. Fae asks when a program wants to use your card, and
+a button at the top turns that off and on. The server needs the software for your card, such as
+OpenSC, but no reader and no `pcscd`. On Linux, your computer needs `pcscd`. Readers on the server
+itself don't show up in the desktop. Browsers can't use smart cards for this. By default only the
+desktop's owner can.
+
+Security keys work with Fae's own client too, for websites that ask for a passkey or a second factor,
+and for SSH. Plug the key into your computer, answer Fae's question, and touch it. The server needs
+nothing for this. On Windows, only administrators can use it, because Windows keeps
+security keys to itself. Browsers don't let pages do this. By default only the desktop's owner can.
+
+Serial devices, such as an Arduino, a network switch's console port or a 3D printer, work with Fae's own
+client. Plug the device into your computer, open the settings, and turn it on under **Devices**. In the
+desktop it is `/dev/ttyUSB500`, or the next free number. Other programs on your computer can't use it
+at the same time. On Linux, your account needs to be in the group that may use serial ports, often
+`dialout`. A few programs don't see it: 32-bit ones, those in Flatpak or Snap, and those that don't
+use the system's C library, such as `arduino-cli`. By default only the desktop's owner can connect
+devices.
+
+USB devices that need their own program work the same way, such as an Android phone with `adb`,
+a programmer or debugger for microcontrollers, a logic analyzer, or a device that takes updates with
+`dfu-util`. On Linux, your account needs permission for the device. The program for it often brings a
+udev rule that gives it, and your computer needs that rule, not the server. On Windows, the device
+needs the WinUSB driver. When a device restarts as a different one, as phones do for updates, turn it
+on again. Webcams, sound cards, disks and keyboards don't work this way.
+
+3D mice, such as a SpaceMouse, work with Fae's own client while its window has the focus. In the
+desktop they work in programs that support `spacenavd`, such as Blender, FreeCAD and OpenSCAD. The
+server needs nothing for this. If your computer runs Linux, it needs `spacenavd`.
+
+Touch screens and pens work as what they are, with several fingers and with a pen's pressure and
+tilt. In the native client, a pen is only a mouse so far. Pull down from the middle of the top edge to
+get Fae's panel with a finger.
+
+Programs in the desktop can print on your own computer. Choose **Your-printer** when you print. A
+browser then shows its own dialog for printing, and the native client opens the document as a PDF, to print from
+there. Nothing has to be installed on the server, and its own printers are still in the list. By
+default only the desktop's owner can print, because printing takes the document out of the desktop.
+
+To copy files, drop them on the desktop's window, which puts them in its Downloads folder, or open
+**Files** next to the whiteboard. It shows the desktop's folders, and can upload and download. Files
+never go ahead of what you type and see, so the desktop stays quick. If the connection drops, Fae
+starts the file over by itself. A file that hasn't arrived whole never shows up, and nothing that is
+there already is replaced unless you say so. Fae's own window asks where to save a file. Whole folders have to be compressed first. On Wayland, dropping files on
+Fae's own window doesn't work yet. Guests can't copy files.
+
+Policies can change who may connect, have control, hear the desktop, speak, film, use their smart cards and security keys, connect devices, draw, use the whiteboard, chat, ask agents, copy out,
+paste in, upload and download files, print and capture the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:
 
@@ -146,10 +215,22 @@ fae policy default                  # what Fae allows without a file, to start f
 fae policy schema                   # everything that policies can be about
 fae policy check my.cedar
 fae policy test Zoë control --role control --address 10.1.2.3
+fae policy test Zoë fileDownload --role owner --path /home/zoe/plan.pdf --bytes 5000
+```
+
+Policies for files can depend on the path, the type and the size. This one keeps large files and
+everything in one folder where they are:
+
+```cedar
+forbid (principal, action == Fae::Action::"fileDownload", resource)
+when {
+  context.sizeBytes > 100000000 ||
+  context has file && context.file.path like "/srv/secret/*"
+};
 ```
 
 Fae notes who connected, who had control, who wrote in the chat, what people allowed agents to do, what was denied and how much text
-was copied, but never any of that text, in `audit.jsonl` in a folder for each computer in `~/.local/state/fae`.
+and which files were copied, but never what is in them, in `audit.jsonl` in a folder for each computer in `~/.local/state/fae`.
 
 Without SSH, use the link that `fae start` prints, or make another with `fae url work`.
 A link lets one person in, once, within a day. If the connection drops, the window comes

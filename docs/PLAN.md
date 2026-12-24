@@ -298,7 +298,7 @@ switches for common choices.
 How it works:
 - Each action is separate: create a desktop, join, view, control, clipboard copy out, clipboard
   paste in, file upload, file download, audio out, microphone, webcam, printing,
-  screenshot, recording, reading or writing each shared local folder, and each
+  screenshot, recording, and each
   kind of device.
 - Policies can require proof that the person's computer is managed and up to date.
   The proof comes from a device manager or the sign-in provider, because a modified
@@ -426,8 +426,6 @@ user can choose 4:2:0 to save bandwidth, but Fae never drops to it silently.
 - Following someone's view and drawing on a shared screen
 - AI agents that join as named participants, limited by Cedar policies, shown in
   the list of connected people, and stopped by the owner at any time
-- Folders from the person's own computer inside the desktop, with Cedar rules per
-  folder
 - Picking up the desktop already open on a physical Linux machine
 - Desktop pools, templates, roaming profiles, containers and Kubernetes, and a web
   admin console
@@ -528,9 +526,9 @@ SSH tunnel:
   It carries what browsers can't, such as full USB and smart card redirection,
   system keyboard shortcuts and better multi-monitor support.
 - Browser client: WebCodecs decoding in a worker, drawn with WebGPU or WebGL.
-- The first encoder is x264 and the first decoder OpenH264, both built into `fae`, because
-  H.264 works everywhere. Later options to try: AV1, whose tools for screen content suit
-  text and flat color, x265 for slow connections, and JPEG XS for wired local networks.
+- The first encoder is x264 and the first decoder `rusty_h264`, both built into `fae`, because
+  H.264 works everywhere. AV1, H.265 and JPEG XS follow in Phase 11.
+  `rusty_h264` decodes the same pictures as OpenH264, in 4.7 instead of 7.2 ms at 1080p.
 - Messages use Cap'n Proto, for control and video alike. Its libraries for Rust and
   TypeScript read each other's messages, and a 500 KB frame sent in one piece can be
   read without copying it. The TypeScript one, `capnp-es`, is young (0.0.17), so pin its
@@ -591,6 +589,9 @@ All phases are in the first release. Each ends only when its tests pass.
 
 ### Rules for every phase
 
+- Fae works as an ordinary user. Something can need more, such as access to a device or a package
+  that only an administrator can install, but then it is optional, and everything else works
+  without it.
 - A phase ends only when all its tests pass on every host and client it covers. Up to
   Phase 10 the GPU is NVIDIA. Code for other vendors isn't blocked, only untested. Failures and skipped tests are listed, never hidden.
 - Every pull request runs unit tests, format, clippy, `cargo deny` and
@@ -1105,7 +1106,7 @@ The native clients and the browser get their own screens:
   of 31. The browser remembers the choices. The native client keeps them in
   its settings folder. Not tested: a real screen reader, and the native window on macOS, Windows
   and Wayland.
-- Later: once Phase 7 brings settings for folders, sound, printing and devices, one page gets
+- Later: once Phase 7 brings settings for sound, printing and devices, one page gets
   too long. Then they get a list of sections on the left, like the settings of macOS.
 - Build: a small gear opens it, in the panel with the people, to the right of the person's own
   name. That panel only shows while others are connected, so someone alone needs a way too.
@@ -1172,30 +1173,259 @@ The native clients and the browser get their own screens:
 
 ### Phase 7: Data and devices
 
-- Build: folders from the person's own computer inside the desktop, with Cedar
-  rules per folder for read, write, file type and size.
 - Build: full clipboard, files, audio, microphone, webcam, printing, touch,
   stylus, gamepad, USB, smart card, WebAuthn, other redirection.
 - Test: each device with real hardware, per client, including unplugging it
   mid-use.
 - Test: large and interrupted file transfers arrive intact and never slow input.
   Audio stays within 50 ms of video.
-- Test: open, edit, rename and save in a local folder on all three links, and
-  drop the connection mid-save. No file is damaged.
-- Test: links and paths that point outside the shared folder are refused. Other
-  people in a shared desktop can't use the folder unless allowed.
 - Test: each feature is blocked when its policy says no.
 - Done when: the client and feature matrix is filled in from real runs.
+- Decided: folders from the person's own computer don't show up inside the desktop. Uploading and
+  downloading is enough. A mount needs a package and permissions that many servers don't have, and
+  apps would hang on slow connections.
+- Done: copying files in both directions, in the browser and in the native client. A window shows the
+  desktop's folders, and files that someone drops on the desktop go to its Downloads folder. Uploads
+  and downloads have their own policies, `fileUpload` and `fileDownload`, about the path, type and
+  size. By default only the owner may. They are about where a file really is, so links don't get
+  around them, and are asked again every second while a file is on its way.
+- A file is hidden until it is whole and on the disk, and only replaces another if someone chose that in the
+  system's own dialog. After a lost
+  connection, files start over by themselves. Whoever sends watches how long parts take, and keeps
+  so little on the way that nothing else has to wait. Files also have their own queue, behind
+  pictures and everything else.
+- Measured with a browser over a WebSocket through a simulated link, how long the desktop took to
+  answer while a large file was on its way:
 
-### Phase 7.5: Calls
+  | Link | No file | Download, median and most | Upload, median and most |
+  | --- | --- | --- | --- |
+  | 1 Gbit/s, 4 ms | 6 ms | 6 and 30 ms | 6 and 35 ms |
+  | 100 Mbit/s, 40 ms | 42 ms | 49 and 76 ms | 50 and 78 ms |
+  | 20 Mbit/s, 40 ms | 42 ms | 48 and 86 ms | 59 and 83 ms |
+  | 5 Mbit/s, 80 ms | 83 ms | 82 and 114 ms | not measured |
 
-Phase 7 brings the microphone and camera that this needs.
+  The download used 88, 67 and 36% of the last three. With 5 Mbit/s and less, being quick costs
+  half of the speed.
+- Tested live: 41 and 60 MB in both directions and an empty file, compared by checksum, in Chromium
+  and in the native client on X11. In Chromium also stopping a file, and a connection that broke with
+  a file on its way in each direction.
+- Not tested: dropping files on the native client, the file dialogs of GNOME and KDE (zenity's
+  works), macOS and Windows, WebTransport and QUIC with a slow link, and Firefox and
+  Safari. Dropping files on the native client can't work on Wayland yet, because winit has no
+  support for it.
+- Done: the desktop's sound, in the browser and in the native client. Fae itself is the PulseAudio
+  server for its desktop, so it needs no root and no packages, and each desktop has its own sound.
+  It mixes what apps play and sends it as Opus with 128 kbit/s, but only while someone listens and
+  something can be heard. The policy `listen` says who may, by default everyone who may join.
+- Opus comes from `rusty-opus`. Against libopus, on synthetic sound: the same delay, bitrate and
+  closeness to the original, encoding in 6.2 instead of 7.4 ms for each second, and decoding in 3.1
+  instead of 2.3 ms. Nobody has compared them by ear.
+- Measured with a video that flashes and beeps at once, on one computer without a GPU: when the beep
+  came, compared with the flash. Chrome alone, without a remote desktop, is 25 ms late.
 
-- Build: calls between the people in a desktop, with voice, and video for those who want it.
-  Nobody's microphone or camera is on before they turn it on.
-- Test: eight people talk without echo, and with less than 200 ms of delay on a good connection.
-  The desktop stays as quick as without a call.
-- Test: policies can turn off voice and video separately, and everyone sees who can hear them.
+  | Client | Average | Earliest and latest |
+  | --- | --- | --- |
+  | Fae, native client on Linux | 19 ms early | 35 and 13 ms early |
+  | Fae, Chromium | 23 ms late | 0 and 52 ms late |
+  | Selkies 2.3.1, Chromium | 102 ms late | 83 and 113 ms late |
+
+  Three of 24 beeps in Chromium were 1 or 2 ms over the goal of 50 ms.
+- CPU use of the threads for sound: nothing while the desktop is silent, 1.2% of a core with nobody
+  listening, and 5% for the desktop and one native client together.
+- Tested live: a 12 s tone without a gap in Chromium and in the native client, Chrome's Web Audio
+  and PulseAudio's own tools in the desktop, volume and mute, a sound server that goes away and
+  comes back on the person's side, and a policy that forbids listening while something plays.
+- Not tested: how it sounds to people, real speakers and headphones, macOS and Windows (they only
+  compile), Firefox and Safari, slow or lossy connections with sound, games and other apps that
+  need little delay, and more than two channels from a real app.
+- Done: the microphone, in the browser and in the native client. It is used only while an app in the
+  desktop records, and only after the person has said yes to that app. A button at the top stays
+  while it records. The policy `speak` says who may, by default only the owner. The audit log says
+  who has used it, and with which app. Apps can also record what the desktop plays.
+- Measured on one computer: the native client brings a beep to a recording app 46 ms after it came out
+  of the microphone, between 42 and 50 ms.
+- Tested live: a tone in PulseAudio's recorder and in Chrome in the desktop, turning the microphone
+  off and on while recording, a tone that the desktop plays, and Chromium's own test microphone in the browser client.
+- Not tested: a real microphone and voice, echoes, unplugging it, macOS and Windows, where the
+  packages also have to say why they need it, Firefox and Safari, and the delay in browsers. The
+  native client doesn't remove echoes. Browsers do that themselves.
+- Done: rich text and images on the clipboard, in both directions, in the browser and in the native
+  client. Policies tell them apart by `contentType`: "text", "richText" and "image". They go in parts
+  behind everything else, up to 256 KiB at once. Copied files stay out of the clipboard, because
+  uploading and downloading does that.
+- Measured with Chrome in the desktop and Chromium as the client, with images full of noise that
+  nothing can compress:
+
+  | Link | Image | Copying out | Pasting in |
+  | --- | --- | --- | --- |
+  | Same computer | 16 MB | 1.2 s | 0.6 s |
+  | 20 Mbit/s, 80 ms, 1% lost | 1.8 MB | not measured | 1.4 s |
+  | 20 Mbit/s, 80 ms, 1% lost | 7.2 MB | 4.7 s | 4.1 s |
+
+  Chrome in the desktop gives up after some seconds, so very large images on slow links may not
+  paste.
+- Tested live: every pixel is the same in both directions and both clients, text with and without its
+  look, and pasting the same twice.
+- Not tested: LibreOffice, Firefox and other apps in the desktop, Firefox and Safari as the client,
+  and macOS and Windows.
+- Done: printing on the person's own computer. Fae answers its desktop's apps like CUPS does, on a
+  socket of its own, so it needs no root and no packages. There is one more printer, "Your-printer".
+  The server's own printers stay in the list, because Fae passes on everything that isn't about its
+  own. A document goes to whoever typed last, or else to the owner. The browser opens its dialog for
+  printing, and the native client opens the PDF in the person's own program. The policy `print` says
+  who may, by default only the owner, and the audit log has each document's name and size.
+- Tested live: `lp` and `lpstat`, GTK's dialog and Chrome's in the desktop, without a CUPS on the
+  server and `lp` also next to one with a printer of its own, in Chromium and in the native client on X11,
+  and a document of 100 MB in Chromium.
+- Not tested: paper from a real printer, macOS and Windows, Firefox and Safari, whose dialogs work
+  differently, LibreOffice and Qt apps, and a CUPS on another server that wants a
+  password. In the tests Chromium loaded the document for printing, but had no dialog to show.
+- Limits: apps can only send PDF, which GTK and Chrome do. Two-sided printing, copies and the
+  printer itself are chosen on the person's own computer. The native client leaves the PDF in the
+  computer's temporary folder.
+- Done: the camera, in the browser and in the native client. Programs in the desktop get "Your camera"
+  from a library that Fae gives them through `LD_PRELOAD`, so it needs no root and no kernel module. It
+  asks like the microphone does, and shares its button and its question. Until someone agrees, the
+  picture is black. The policy `film` says who may, by default only the owner, and the audit log says
+  who was seen by which app. The person's computer sends H.264 of at most 1280 x 720 with 2 Mbit/s,
+  and less on slow connections. Encoding is `rusty_h264` in the native client and the browser's own in
+  browsers.
+- Measured on one computer: the native client brings a picture to a program in the desktop 25 ms
+  after the camera had it, 95% within 30 ms. 17 to 20 ms of that are for encoding. All 30 pictures a
+  second arrive. With 800 kbit/s for uploads, noise at 1280 x 720 starts at 2 Mbit/s, and
+  settles at 0.2 Mbit/s and 14 pictures a second after 8 seconds.
+- Tested live: ffmpeg and Chrome in the desktop, two sizes, turning the camera off and on, the
+  microphone at the same time, WebTransport and a WebSocket, Chromium's test camera, and a camera made
+  of Fae's own library for the native client.
+- Not tested: a real camera, unplugging it, macOS and Windows, where the packages also have to say why
+  they need it, Firefox and Safari as the client, phones held upright, and Zoom, Teams and Firefox
+  in the desktop.
+- Limits: 32-bit programs, Flatpak and programs that use PipeWire's cameras don't find it. A server
+  where root installs `v4l2loopback` could do that later, as an option.
+- Tested with a film, the first 30 seconds of Big Buck Bunny in 1080p60, on 4 CPUs without a GPU that
+  also ran the client: 59.8 pictures a second at 1280 x 720, and 40 at 1920 x 1080, where the player
+  itself only shows about 43 without Fae. In Chrome, its sound came 27 to 49 ms before the
+  picture in the native client and 14 ms after it in the browser. Without Fae it is 8 ms after.
+- Tested with a map in 3D from MapLibre with a video on it (`scripts/test-map.html`), in Chrome in
+  the desktop: Fae shows all 22 pictures a second that Chrome draws without a GPU at 1280 x 720. At
+  1920 x 1080 there are 11.
+- Done: touch and pens. Programs in the desktop get up to 32 fingers of each person, and a pen with
+  its pressure, tilt, rotation, buttons and eraser. X11 makes a mouse out of them for programs that
+  only know that. They need the same permission as the mouse. The desktop only has a touch screen once
+  someone touches it, because websites change with one. Fae's own panel comes out when a finger pulls
+  it from the top edge, and drawing works with fingers.
+- Tested live: two fingers, a pen and a mouse from Chromium's test tools, a program that lists what X11
+  gives it, one that only knows a mouse, drawing on the whiteboard, and the native client inside
+  another desktop, with its panel.
+- Not tested: a real touch screen, a real pen, Safari on an iPad, Windows and GIMP or Krita.
+- Left: the native client treats a pen as a mouse, or on Windows as a finger. winit, which makes its
+  window, tells pens apart from version 0.31, which is a beta now. Until then, pressure needs the
+  browser.
+- Done: gamepads, in the browser and in the native client. The library that gives programs a camera
+  also gives them gamepads, and is now the crate `fae-devices`. Each one that someone has looks like a
+  wired Xbox 360 gamepad to games, comes and goes while they run, and vibrates. It needs the same
+  permission as the keyboard. While the window doesn't have someone's attention, nothing on their
+  gamepad counts. The native client reads them with `gilrs`,
+  which would make `fae` need libudev, so `fae-udev` loads that only when it is there.
+- Tested live: a program with SDL in the desktop, started before the gamepad came, all buttons,
+  sticks and triggers, vibration, two gamepads, and unplugging one. The browser had made-up gamepads,
+  and the native client ran in another desktop with Fae's own.
+- Not tested: a real gamepad, a real game, Wine, macOS and Windows.
+- Limits: 32-bit programs and Flatpak don't see them. Steam has 32-bit parts and wasn't tried. Where
+  an administrator lets people use `/dev/uinput`, Fae could make real ones later, as an option.
+- Done: programs also find the camera and gamepads through `libudev` and in `/sys`, as browsers, OBS
+  Studio and Cheese do. `fae-devices` adds them to what the real `libudev` finds, and says when one
+  comes or goes. It also offers the older kind of gamepad, `/dev/input/js0`, which Chrome reads. SDL
+  now sees a new gamepad right away, and not after up to 3 seconds.
+- Tested live: Chromium in the desktop with two gamepads, all buttons, vibration and unplugging one, a
+  program with SDL, Cheese and OBS Studio with the camera, and a small program with the `libudev` of
+  Ubuntu 24.04 and Rocky Linux 8. OBS Studio crashed before, whenever it used a camera, because
+  `fae-devices` didn't find `libv4l2` for its plugins.
+- Done: smart cards, in the native client. Programs look for `pcscd`, which needs root, at a socket
+  whose place they take from `PCSCLITE_CSOCK_NAME`. Fae answers there, and the native client asks the
+  PC/SC of the person's computer: a part of Windows and macOS, and pcsc-lite on Linux, which is
+  loaded when it is there. It asks like the camera does, for each program, when that wants to use a
+  card. The names of the readers, and what a card says about itself first, need no answer. The policy
+  `identify` says who may, by default only the owner, and the audit log says which program asked. When
+  the person turns it off or closes the window, the card is reset, so that it forgets the PIN.
+- Tested live with a virtual reader and a made-up PIV card: a program in the desktop signs with
+  OpenSC and the PIN, and the signature is right. That takes 1.3 seconds, as without Fae. Refusing,
+  turning it off in the middle, taking the card out and putting it back, and pcsc-lite 1.9.5 from
+  Rocky Linux 8, 2.0.3 from Ubuntu and 2.5.5. Red Hat's has room for more readers than the others and
+  doesn't say so, so Fae looks at the library that the program has loaded.
+- Not tested: a real reader or card, macOS and Windows, readers with a keypad, and browsers in the
+  desktop.
+- Limits: browsers don't let pages use smart cards. Readers on the server don't show up in the
+  desktop, and programs in Flatpak don't see Fae's.
+- Done: security keys, in the native client. `fae-devices` shows each as a `/dev/hidraw` device, which
+  programs find through `libudev`. Fae speaks CTAPHID, the protocol between programs and keys, on the
+  server, and sends only whole commands to the client. Chrome waits 3 seconds for a key to say hello,
+  but as long as it takes for the person to touch it, so a slow link or a question from Fae doesn't
+  break anything. The client talks to the real key with `async-hid`, which is written in Rust. It asks
+  for each program, like with smart cards, and the same policy, `identify`, says who may.
+- Tested live with a made-up key on the client's computer: Chromium in the desktop makes a passkey and
+  signs in with it, and `ssh-keygen` makes a key, signs a file and checks the signature. Refusing, and
+  cancelling in Chromium, both during Fae's question and while the key waits for a touch.
+- Not tested: a real key, keys that only know the older protocol, plugging one in while connected,
+  macOS, Windows, and Firefox in the desktop.
+- Limits: Windows lets only administrators talk to security keys. Browsers don't let pages do it at
+  all. 32-bit programs, and those in Flatpak or Snap, don't see the key.
+- Done: serial ports, in the native client. Behind each is a terminal that the kernel makes for
+  everyone, so data goes through it as fast as through any other. `fae-devices` shows it as
+  `/dev/ttyUSB500` and on, and tells the desktop what terminals don't have: speeds, parity, breaks, and
+  lines such as DTR, which restarts an Arduino. The client uses `serial2`, which is written in Rust.
+  The person turns a port on in the settings, so nothing asks later, and the policy `connectDevice`
+  says who may, by default only the owner.
+- Done: the native client's settings have pages, General, Connection and Devices, with their names at
+  the side, or at the top of small windows.
+- Tested live with a made-up device on the client's computer: a program with pySerial finds the port,
+  opens it with 115200 8E2, and gets an answer after 1.3 ms. 400 KB come back whole in 3.05 seconds,
+  against 3.01 without Fae, because the made-up device takes that long. Breaks, another speed, `stty`,
+  and unplugging it in the middle.
+- Not tested: a real device, the lines that aren't data on real hardware, macOS and Windows.
+- Limits: browsers as clients could do it with Web Serial, but don't yet. Programs that don't use the C
+  library, 32-bit ones, and those in Flatpak or Snap don't see the port.
+- Done: USB devices that programs talk to themselves, in the native client, without a kernel module
+  and without root on the server. `fae-devices` shows each in `/sys/bus/usb/devices` and
+  `/dev/bus/usb`, answers in place of the kernel's `usbfs`, and tells libudev about it, so everything
+  that uses libusb works, and `adb`. Several programs can use one device, each with its own
+  interfaces. What a program has is free when it ends. The client uses `nusb`, which is written in
+  Rust. Transfers wait behind what people type and see, like files. The person turns a device on in the
+  settings, and the policy is `connectDevice`, as for serial ports.
+- What programs want from devices doesn't wait for the client's window any more. While that drew
+  the settings, each answer took 8.1 ms. Now it takes 0.4.
+- Tested live with a made-up device on the client's computer: `lsusb`, `dfu-util -l`, `adb devices`,
+  and a program with pyusb: control, bulk and interrupt transfers, stalls, timeouts, settings and
+  resets, two programs at once, one that is killed, and unplugging. 8 MB there and back come whole in
+  0.1 seconds. An answer takes 0.4 ms in the median.
+- Not tested: a real device, writing with `dfu-util`, a phone, macOS and Windows.
+- Limits: no isochronous transfers, so no webcams and sound cards. Those have their own ways in Fae.
+  Programs that ask the kernel without the C library, such as those with `nusb`, 32-bit ones, and those
+  in Flatpak or Snap don't see the device. A device that comes back as another one has to be turned on
+  again. Browsers as clients could do it with WebUSB, but don't yet.
+- Done: 3D mice, in the native client. Programs on Linux get them from a service, `spacenavd`. Fae
+  answers in its place on a socket of the desktop's own, in both versions of its protocol, and
+  `fae-devices` leads programs there that only know the usual place. The client reads the mouse with
+  `async-hid` on macOS and Windows, and asks the computer's own `spacenavd` on Linux. Like a gamepad, it
+  needs control of the desktop, and it works while the window has the focus.
+- Tested live with a made-up `spacenavd` on the client's computer: a program with the real `libspnav`
+  gets all 121 movements in order, the buttons and which mouse it is, and one that only knows the
+  usual place connects too. A model in OpenSCAD turns.
+- Not tested: a real 3D mouse, Blender and FreeCAD, macOS and Windows.
+- Limits: no browsers as clients. Programs that only know the maker's own driver, which speaks
+  through X11, don't see the mouse. On macOS and Windows, buttons have the numbers that the mouse
+  gives them, where `spacenavd` changes a few.
+- Done: which features work in which client, in `docs/CLIENTS.md`. macOS, Windows and Safari haven't
+  run at all. That is part of Phase 8, on real computers.
+- Done: Firefox as a client. Before, it never got past "Connecting…", because it only gives decoded
+  video as finished colors. The page makes the original values out of them again: brightness is off by at
+  most 1 of 255 and color by at most 2, except for the most extreme colors. That takes 9 ms for each video in
+  a picture of 1920 x 1080, measured in Node.
+- Tested live in Firefox 153: typing, moving pictures, a tone without a gap, the microphone, the
+  camera, text on the clipboard in both directions, and 40 MB down and 30 MB up, compared by checksum.
+- Not tested in Firefox: how many pictures a second it shows, its delay, and what the table says.
+- Tested on Rocky Linux 8: `scripts/test-rocky8.sh` passes with everything in this phase but Firefox's
+  change, which is only in the page.
 
 ### Phase 8: All hosts and clients
 
@@ -1253,14 +1483,41 @@ Phase 7 brings the microphone and camera that this needs.
 - Done when: all pass, and a privacy and security review has no serious open
   findings.
 
-### Phase 11: AMD and Intel GPUs
+### Phase 11: AMD and Intel GPUs, and more formats
 
 - Build: whatever `fae probe`, the desktop, the encoders, Chrome, containers and pools
   need on AMD and Intel.
+- Build: AV1 and H.265, on the GPU where it can and otherwise on the CPU, for clients that can
+  decode them. AV1's tools for screen content suit text and flat color, and both help on slow
+  connections.
+- Build: JPEG XS for wired local networks, in the native client, because browsers can't decode it.
+  It needs far more bandwidth, for less delay.
+- Build: more effort in the encoder for people with a slow connection, if that is measurably
+  better. Until then only the bitrate follows the connection.
+- Measure first, because they are written in Rust: `rusty_h265`, which only decodes, `rusty_av1e` and
+  `rusty_av1d` for AV1, or `rusty-av1-toolkit`, and `oxideav-jpegxs` for JPEG XS.
+- Measure: the encoder of `rusty_h264` against x264 again. Without x264, all of `fae` could be
+  Apache-2.0. In version 1.0, on 1080p with scrolling text, it takes 22 ms for a picture instead of
+  6 on one core, and up to 0.5 s for some. The pictures are 3.8 times as large, for 1.3 dB more. It also
+  can't sharpen only a part of a picture.
+- Measure: Vulkan Video, one interface to encode on GPUs of all three makers, and to decode in the
+  native client, which uses the CPU today. It needs recent drivers, so Rocky Linux 8 may lack them.
+- Test: each format against H.264 on the same recordings, for size, sharpness of text, delay and
+  load. A format that isn't better at anything is left out.
 - Test: every earlier GPU test, on real AMD and Intel machines, including RHEL 8.
 - Test: a computer with GPUs from two vendors uses the one the user picks.
 - Done when: both match NVIDIA, or a gap is documented as impossible on that hardware,
   with your agreement.
+
+### Phase 11.5: Calls
+
+Phase 7 brings the microphone and camera that this needs.
+
+- Build: calls between the people in a desktop, with voice, and video for those who want it.
+  Nobody's microphone or camera is on before they turn it on.
+- Test: eight people talk without echo, and with less than 200 ms of delay on a good connection.
+  The desktop stays as quick as without a call.
+- Test: policies can turn off voice and video separately, and everyone sees who can hear them.
 
 ### Phase 12: Release
 

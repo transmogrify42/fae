@@ -1,7 +1,7 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
 //! `wait MS`, `move X Y`, `click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
 //! `text TEXT`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`,
-//! `ask`, `draw X Y X Y...`, `clear`, `paste TEXT`, `paste-bytes COUNT`, `offer TEXT`, `silent-offer`, `answer TEXT`. Prints what it measured.
+//! `ask`, `draw X Y X Y...`, `clear`, `offer TEXT`, `offer-bytes COUNT`, `offer-image FILE`, `silent-offer`. Prints what it measured.
 //!
 //! viewer SOCKET-OR-ADDRESS < commands
 
@@ -13,7 +13,10 @@ use fae_client::session::{self, Event, Frame, Remote};
 use fae_client::ssh::Ssh;
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Address;
-use fae_protocol::{Access, Light, Line, Person, Point, ToServer, Tool};
+use fae_protocol::{
+    Access, Clipboard, CopiedPart, Gathering, Kind, Light, Line, Person, Point, ToClient, ToServer,
+    Tool,
+};
 use std::io::BufRead;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
@@ -22,8 +25,9 @@ use std::time::{Duration, Instant};
 
 struct Seen {
     remote: Remote,
-    /// What to answer when the desktop wants the clipboard.
-    offered: Option<String>,
+    /// What to answer when the desktop wants the clipboard, and how often that has changed.
+    offered: (u64, Option<(Kind, Vec<u8>)>),
+    coming: Vec<Gathering>,
     events: Receiver<(Instant, Event)>,
     frames: Vec<Instant>,
     last: Option<Frame>,
@@ -31,6 +35,59 @@ struct Seen {
 }
 
 impl Seen {
+    fn offer(&mut self, kind: Kind, data: Vec<u8>) {
+        let number = self.offered.0 + 1;
+        self.offered = (number, Some((kind, data)));
+        self.remote.send(ToServer::Copied(Clipboard::Offer {
+            number,
+            kinds: vec![kind],
+        }));
+    }
+
+    fn hear_clipboard(&mut self, what: Clipboard) {
+        match what {
+            Clipboard::Offer { number, kinds } => {
+                let kinds = kinds.into_iter();
+                self.coming = kinds.map(|kind| Gathering::new(number, kind)).collect();
+            }
+            Clipboard::Want {
+                number,
+                kind,
+                start,
+            } => {
+                if start == 0 {
+                    println!("asked for the clipboard");
+                }
+                if let (offered, Some((_, data))) = &self.offered
+                    && *offered == number
+                {
+                    let part = CopiedPart::of(data, number, kind, start);
+                    self.remote.send(ToServer::Copied(Clipboard::Part(part)));
+                }
+            }
+            Clipboard::Part(part) => {
+                for coming in self.coming.iter_mut().filter(|one| one.is_about(&part)) {
+                    if !coming.add(&part) {
+                        println!("the clipboard has nothing");
+                    } else if coming.is_whole() {
+                        let start =
+                            String::from_utf8_lossy(&coming.data[..coming.data.len().min(20)]);
+                        println!(
+                            "copied {:?}, {} bytes: {start}",
+                            coming.kind,
+                            coming.data.len()
+                        );
+                    }
+                }
+            }
+        }
+        for coming in &mut self.coming {
+            while let Some(want) = coming.want() {
+                self.remote.send(ToServer::Copied(want));
+            }
+        }
+    }
+
     fn wait(&mut self, time: Duration) {
         let until = Instant::now() + time;
         while let Ok((at, event)) = self
@@ -38,6 +95,7 @@ impl Seen {
             .recv_timeout(until.saturating_duration_since(Instant::now()))
         {
             match event {
+                Event::Files(_) => {}
                 Event::Connected {
                     title,
                     width,
@@ -60,14 +118,9 @@ impl Seen {
                     let people: Vec<_> = people.iter().map(show).collect();
                     println!("people: {}", people.join(", "));
                 }
-                Event::Copied(text) => {
-                    let start: String = text.chars().take(20).collect();
-                    println!("copied {} bytes: {start}", text.len());
-                }
-                Event::ClipboardWanted => {
-                    println!("asked for the clipboard");
-                    if let Some(text) = &self.offered {
-                        self.remote.send(ToServer::Clipboard(text));
+                Event::Clipboard(message) => {
+                    if let Ok(Some(ToClient::Copied(what))) = message.to_client() {
+                        self.hear_clipboard(what);
                     }
                 }
                 Event::Shown(shown) => println!("shown: {shown:?}"),
@@ -80,9 +133,23 @@ impl Seen {
                         println!("{}: {}", said.name, said.text);
                     }
                 }
+                Event::Sound(number, packet) => {
+                    println!("sound {number}: {} bytes", packet.len());
+                }
                 Event::Fit(_)
                 | Event::MayChat(_)
                 | Event::MayUseBoard(_)
+                | Event::MayListen(_)
+                | Event::WantMicrophone(_)
+                | Event::WantCamera(..)
+                | Event::Filmed(_)
+                | Event::Shake(_)
+                | Event::WantCards(_)
+                | Event::CardCall(_)
+                | Event::WantKeys(_)
+                | Event::KeyCall(_)
+                | Event::MayConnect(_)
+                | Event::AtDevice(_)
                 | Event::Board(_)
                 | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),
@@ -176,7 +243,8 @@ fn main() {
     let remote = session.remote.clone();
     let mut seen = Seen {
         remote: remote.clone(),
-        offered: None,
+        offered: (0, None),
+        coming: Vec::new(),
         events,
         frames: Vec::new(),
         last: None,
@@ -262,19 +330,16 @@ fn main() {
                 radius: number(3) as u16,
             })),
             ["remove", _] => remote.send(ToServer::Remove(number(1) as u64)),
-            ["paste", text] => remote.send(ToServer::Paste(text)),
-            ["paste-bytes", _] => {
-                let text = "x".repeat(number(1) as usize);
-                remote.send(ToServer::Paste(&text));
-            }
-            ["offer", text] => {
-                seen.offered = Some(text.to_owned());
-                remote.send(ToServer::OfferText);
-            }
-            ["silent-offer"] => remote.send(ToServer::OfferText),
-            // Without having been asked.
-            ["answer", text] => remote.send(ToServer::Clipboard(text)),
+            ["offer", text] => seen.offer(Kind::Text, text.as_bytes().to_vec()),
+            ["offer-bytes", _] => seen.offer(Kind::Text, vec![b'x'; number(1) as usize]),
+            ["offer-image", file] => seen.offer(Kind::Image, std::fs::read(file).expect("a file")),
+            // It says so, but doesn't answer.
+            ["silent-offer"] => remote.send(ToServer::Copied(Clipboard::Offer {
+                number: u64::MAX,
+                kinds: vec![Kind::Text],
+            })),
             ["text", text] => remote.send(ToServer::Text(text)),
+            ["listen"] => remote.send(ToServer::Listen(true)),
             ["less"] => remote.send(ToServer::LessData(true)),
             ["size"] => {
                 let frame = seen.last.as_ref().expect("a frame");
