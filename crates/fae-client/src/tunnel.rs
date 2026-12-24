@@ -122,6 +122,7 @@ async fn pass_on(
             title,
             width,
             height,
+            size_stays,
             ..
         })) => {
             let welcome = ToClient::Welcome {
@@ -131,6 +132,7 @@ async fn pass_on(
                 height,
                 token: secret,
                 direct: None,
+                size_stays,
             };
             send(browser, &welcome.to_bytes()).await?;
         }

@@ -382,6 +382,7 @@ async fn greet(
                 height: size.height,
                 token: admitted.token.as_ref().map_or(&[], |token| &token[..]),
                 direct: admitted.direct,
+                size_stays: shared.viewers.keeps_size(),
             };
             let sent = timeout(PATIENCE, send(to, &welcome.to_bytes())).await;
             sent.ok()?.ok()?;

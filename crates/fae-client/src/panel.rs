@@ -222,6 +222,11 @@ impl Panel {
         self.pen.set_desktop(size);
     }
 
+    pub fn set_size_stays(&mut self, stays: bool) {
+        self.is_stale |= self.people.size_stays != stays;
+        self.people.size_stays = stays;
+    }
+
     pub fn set_may_chat(&mut self, may: bool) {
         self.chat.is_allowed = may;
         self.is_stale = true;

@@ -951,6 +951,8 @@ pub enum ToClient<'a> {
         token: &'a [u8],
         /// Where the token works, if that isn't the place that this comes from.
         direct: Option<Direct>,
+        /// Nobody connected can change how large the desktop is.
+        size_stays: bool,
     },
     Refused(&'a str),
     Picture(Picture<'a>),
@@ -1421,6 +1423,7 @@ impl Received {
                             })?,
                         }),
                     },
+                    size_stays: welcome.get_size_stays(),
                 }
             }
             Which::Refused(reason) => ToClient::Refused(reason?.to_str()?),
@@ -1973,6 +1976,7 @@ impl ToClient<'_> {
                 height,
                 token,
                 direct,
+                size_stays,
             } => {
                 let mut welcome = message.init_welcome();
                 welcome.set_version(version);
@@ -1980,6 +1984,7 @@ impl ToClient<'_> {
                 welcome.set_width(width);
                 welcome.set_height(height);
                 welcome.set_token(token);
+                welcome.set_size_stays(size_stays);
                 if let Some(direct) = direct {
                     welcome.set_port(direct.port);
                     welcome.set_certificate(&direct.certificate);
@@ -2420,6 +2425,7 @@ mod tests {
                     port: 8032,
                     certificate: [3; 32],
                 }),
+                size_stays: true,
             },
             ToClient::Refused("no"),
             ToClient::PasswordAnswer(&[6; 320]),

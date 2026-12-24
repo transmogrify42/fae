@@ -185,6 +185,7 @@ struct Welcome {
   token @4 :Data;              # The secret for coming back, if the client needs one.
   port @5 :UInt16;             # Where to come back, if the client asked. Zero for nowhere.
   certificate @6 :Data;        # The SHA-256 hash of the certificate there.
+  sizeStays @7 :Bool;          # Nobody connected can change how large the desktop is.
 }
 
 struct SignIn {

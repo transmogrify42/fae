@@ -110,6 +110,8 @@ struct List {
     devices: Devices,
     copied: Copied,
     printed: VecDeque<Printed>,
+    /// Someone sits at the desktop, and it is as large as their monitor.
+    keeps_size: bool,
     /// How large the desktop may be, once the owner wants it to suit everyone.
     most: Option<Window>,
     /// Of the owner. Empty if there is none.
@@ -281,6 +283,7 @@ impl Viewers {
             devices: Devices::default(),
             copied: Copied::default(),
             printed: VecDeque::new(),
+            keeps_size: false,
             most: None,
             portrait: Vec::new(),
         }));
@@ -295,6 +298,16 @@ impl Viewers {
 
     pub fn size(&self) -> Size {
         self.list().size
+    }
+
+    /// Whether nobody connected can change the size.
+    pub fn keeps_size(&self) -> bool {
+        self.list().keeps_size
+    }
+
+    /// Someone sits at the desktop, and it is as large as their monitor.
+    pub fn never_resize(&self) {
+        self.list().keeps_size = true;
     }
 
     pub fn set_size(&self, size: Size) {

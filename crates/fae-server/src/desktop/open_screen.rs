@@ -119,6 +119,7 @@ impl OpenScreen {
         let size = (size.width.into(), size.height.into()).into();
         let gpu = Gpu::open(options.gpu.as_deref(), size)?;
         let screen = Self::new(open.connection, gpu, viewers.clone())?;
+        viewers.never_resize();
         let waits = EventLoop::try_new()?;
         screen.listen(&waits, events)?;
         Ok(Started {

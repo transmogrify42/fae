@@ -1315,6 +1315,7 @@ impl App {
                 title,
                 width,
                 height,
+                size_stays,
             } => {
                 self.name = title;
                 self.only_ssh = false;
@@ -1341,6 +1342,9 @@ impl App {
                     self.fit_at = Some(Instant::now());
                 } else if let Err(reason) = self.open(events) {
                     self.finish(Err(reason));
+                }
+                if let Some(shown) = &mut self.shown {
+                    shown.panel.set_size_stays(size_stays);
                 }
             }
             Event::OnlySsh => {

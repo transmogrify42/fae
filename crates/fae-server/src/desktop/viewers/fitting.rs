@@ -18,6 +18,9 @@ impl List {
     /// The largest desktop that everyone sees whole without shrinking it. None if nobody else is
     /// here.
     fn fits_everyone(&self) -> Option<Window> {
+        if self.keeps_size {
+            return None;
+        }
         let windows = |of_owners| {
             let some = self.viewers.iter();
             let some = some.filter(move |v| (v.member.who.access == Access::Owner) == of_owners);

@@ -2807,7 +2807,7 @@ export class Welcome extends $.Struct {
   static readonly _capnp = {
     displayName: "Welcome",
     id: "ae79dc92dcd2721d",
-    size: new $.ObjectSize(8, 3),
+    size: new $.ObjectSize(16, 3),
   };
   get version(): number {
     return $.utils.getUint16(0, this);
@@ -2886,6 +2886,16 @@ export class Welcome extends $.Struct {
   }
   set certificate(value: $.Data) {
     $.utils.copyFrom(value, $.utils.getPointer(2, this));
+  }
+  /**
+* Nobody connected can change how large the desktop is.
+*
+*/
+  get sizeStays(): boolean {
+    return $.utils.getBit(64, this);
+  }
+  set sizeStays(value: boolean) {
+    $.utils.setBit(64, value, this);
   }
   toString(): string { return "Welcome_" + super.toString(); }
 }

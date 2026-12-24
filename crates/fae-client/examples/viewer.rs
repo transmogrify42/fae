@@ -100,6 +100,7 @@ impl Seen {
                     title,
                     width,
                     height,
+                    ..
                 } => println!("connected to {title}, {width}x{height}"),
                 Event::Frame(frame) => {
                     self.frames.push(at);

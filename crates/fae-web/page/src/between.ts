@@ -292,7 +292,7 @@ export type ToWorker =
   | Input;
 
 export type ToPage =
-  | { tells: "connected"; title: string; token: Uint8Array }
+  | { tells: "connected"; title: string; token: Uint8Array; sizeStays: boolean }
   | { tells: "size"; width: number; height: number }
   | { tells: "color"; isFull: boolean }
   | { tells: "people"; people: Person[] }

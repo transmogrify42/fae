@@ -511,6 +511,8 @@ function hear({ data }: MessageEvent<ToPage>): void {
       }
       title = `${data.title} - Fae`;
       isLost = false;
+      people.sizeStays = data.sizeStays;
+      settings.canResize = people.canResize;
       // It comes again.
       overlay.clear(0n);
       showTitle();

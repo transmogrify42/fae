@@ -1456,8 +1456,9 @@ The native clients and the browser get their own screens:
   Viewers can't change the size.
 - Not tested: a real monitor, a real graphics driver, NVENC, GNOME, KDE, touch, pens and several
   monitors.
-- Left for X11: sound, hiding the screen and ignoring its keyboard and mouse while someone is
-  connected from elsewhere, and saying in the settings that the size stays.
+- Built: the settings leave out the resolution there, in the browser and in the native client.
+- Left for X11: sound, and hiding the screen and ignoring its keyboard and mouse while someone
+  is connected from elsewhere.
 
 ### Phase 9: Running many desktops
 

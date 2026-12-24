@@ -29,6 +29,8 @@ pub enum Event {
         title: String,
         width: u16,
         height: u16,
+        /// Nobody connected can change that.
+        size_stays: bool,
     },
     Frame(Frame),
     Cursor(CursorImage),
@@ -363,6 +365,7 @@ impl Session {
                     height,
                     token,
                     direct,
+                    size_stays,
                     ..
                 })) => {
                     if route.welcome(token, direct) {
@@ -372,6 +375,7 @@ impl Session {
                         title: title.to_owned(),
                         width,
                         height,
+                        size_stays,
                     });
                 }
                 Ok(Some(ToClient::Picture(picture))) => {

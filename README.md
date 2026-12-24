@@ -59,7 +59,7 @@ On Linux, with Xwayland and an X11 desktop such as Xfce installed:
 fae start         # a desktop on the next free display number
 fae start 32      # or on :32
 fae start --name work
-fae start :0        # share the desktop that is open on the computer's monitor (X11)
+fae start :0      # share the desktop that is open on the computer's monitor (X11)
 fae list
 fae connect work  # shows it in a window; closing that leaves the desktop running
 fae stop work     # or its number

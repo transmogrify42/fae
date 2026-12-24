@@ -63,6 +63,8 @@ export class People {
   #tell: (change: Change) => void;
   /** Otherwise this person can only watch. The desktop makes sure of it. */
   canControl = true;
+  /** Nobody connected can change how large the desktop is. */
+  sizeStays = false;
   /** Has the gear in the row of this person. */
   onSettings = (): void => {};
   /** A question has gone without telling the desktop. */
@@ -83,7 +85,7 @@ export class People {
   /** Guests don't decide how large the owner's windows are. The desktop makes sure of it. */
   get canResize(): boolean {
     const hasOwner = this.#people.some(({ access }) => access === "owner");
-    return this.isOwner || (this.canControl && !hasOwner);
+    return !this.sizeStays && (this.isOwner || (this.canControl && !hasOwner));
   }
 
   get isOwner(): boolean {

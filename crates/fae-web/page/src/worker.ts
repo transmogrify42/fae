@@ -421,10 +421,10 @@ async function connect(
     }
     switch (message.which()) {
       case ToClient.WELCOME: {
-        const { title, token } = message.welcome;
+        const { title, token, sizeStays } = message.welcome;
         const kept = token.toUint8Array().slice();
         onToken(kept);
-        tell({ tells: "connected", title, token: kept });
+        tell({ tells: "connected", title, token: kept, sizeStays });
         courier.connected();
         break;
       }
