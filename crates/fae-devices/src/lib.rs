@@ -74,7 +74,8 @@ pub struct Event {
     pub value: i32,
 }
 
-/// The first event from a program. The code is the gamepad's number.
+/// The first event from a program. The code is the gamepad's number. The value is one if the program
+/// opened it by its older kind of name, `js`, and expects the kernel's `js_event` from then on.
 pub const IS: u16 = 0x101;
 
 /// A program has prepared a way to shake the gamepad. The code is its number, and the value has
@@ -110,8 +111,10 @@ impl Event {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::{CStr, c_char, c_void};
     use std::fs::File;
     use std::io::{Read, Write};
+    use std::mem::transmute;
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
     use std::os::unix::net::UnixListener;
@@ -120,7 +123,7 @@ mod tests {
 
     /// Numbers that no computer has.
     const VIDEO: u32 = 57;
-    const PAD: u16 = 257;
+    const PAD: u16 = 507;
 
     /// This runs itself again, with the library.
     #[test]
@@ -128,6 +131,7 @@ mod tests {
         if env::var_os(CAMERA).is_some() {
             find_camera();
             find_gamepad();
+            find_with_udev();
             return;
         }
         let folder = env::temp_dir().join(format!("fae-devices-{}", std::process::id()));
@@ -156,8 +160,11 @@ mod tests {
         let about = fs::metadata(&path).unwrap();
         assert!(about.file_type().is_char_device());
         assert_eq!(about.rdev(), libc::makedev(81, VIDEO));
-        let mut devices = fs::read_dir("/dev").unwrap();
-        assert!(devices.any(|device| device.unwrap().path() == Path::new(&path)));
+        for folder in ["/dev", "/sys/class/video4linux"] {
+            let name = format!("video{VIDEO}");
+            let mut devices = fs::read_dir(folder).unwrap();
+            assert!(devices.any(|device| device.unwrap().file_name() == name.as_str()));
+        }
 
         // The kernel calls this VIDIOC_QUERYCAP. The name is after the driver's, in 32 bytes.
         let about: [u8; 104] = ask(&File::open(&path).unwrap(), 0x8068_5600);
@@ -167,7 +174,7 @@ mod tests {
     fn find_gamepad() {
         let path = format!("/dev/input/event{PAD}");
         assert!(fs::metadata(&path).unwrap().file_type().is_char_device());
-        assert!(fs::metadata("/dev/input/event258").is_err());
+        assert!(fs::metadata("/dev/input/event508").is_err());
         let devices = fs::read_dir("/dev/input").unwrap();
         let names: Vec<_> = devices.map(|one| one.unwrap().file_name()).collect();
         assert_eq!(names, [format!("event{PAD}").as_str()]);
@@ -198,6 +205,34 @@ mod tests {
         };
         assert_eq!(Event::read(bytes), shakes);
         pad.write_all(&bytes).unwrap();
+    }
+
+    /// Browsers look for devices like this.
+    fn find_with_udev() {
+        // SAFETY: these are the types that libudev's header gives them.
+        unsafe {
+            let library = libc::dlopen(c"libudev.so.1".as_ptr(), libc::RTLD_NOW);
+            if library.is_null() {
+                eprintln!("There is no libudev here.");
+                return;
+            }
+            type New = extern "C" fn() -> *mut c_void;
+            type Find = extern "C" fn(*mut c_void, c_char, libc::dev_t) -> *mut c_void;
+            type Parent = extern "C" fn(*mut c_void) -> *mut c_void;
+            type Text = extern "C" fn(*mut c_void) -> *const c_char;
+            type Value = extern "C" fn(*mut c_void, *const c_char) -> *const c_char;
+            let get = |name: &CStr| libc::dlsym(library, name.as_ptr());
+            let new: New = transmute(get(c"udev_new"));
+            let find: Find = transmute(get(c"udev_device_new_from_devnum"));
+            let parent: Parent = transmute(get(c"udev_device_get_parent"));
+            let node: Text = transmute(get(c"udev_device_get_devnode"));
+            let value: Value = transmute(get(c"udev_device_get_sysattr_value"));
+            let pad = find(new(), b'c' as _, libc::makedev(13, 64 + u32::from(PAD)));
+            let path = CStr::from_ptr(node(pad)).to_str().unwrap();
+            assert_eq!(path, format!("/dev/input/event{PAD}"));
+            let name = CStr::from_ptr(value(parent(pad), c"name".as_ptr()));
+            assert_eq!(name, c"Your gamepad");
+        }
     }
 
     const PRESS: Event = Event {

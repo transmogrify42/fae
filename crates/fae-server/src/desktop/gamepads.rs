@@ -29,6 +29,10 @@ const CHANGES: usize = 256;
 const KEY: u16 = 1;
 const AXIS: u16 = 3;
 const SHAKE: u16 = 0x15;
+/// From `joystick.h`.
+const OLD_KEY: u8 = 1;
+const OLD_AXIS: u8 = 2;
+const OLD_STATE: u8 = 0x80;
 /// Codes from here on aren't numbers of what programs have prepared.
 const SETTINGS: u16 = 0x60;
 
@@ -177,11 +181,16 @@ impl Gamepads {
         let Some((person, number, now, mut changes)) = found else {
             return Ok(());
         };
+        let is_old = first.value == 1;
         let tell = async {
             let mut shown = Gamepad::default();
+            if is_old {
+                to.write_all(&old_start()).await?;
+            }
             let mut next = now;
             loop {
                 let events = differences(&shown, &next);
+                let events = if is_old { old_events(&events) } else { events };
                 if !events.is_empty() {
                     to.write_all(&events).await?;
                     shown = next;
@@ -248,10 +257,6 @@ impl Offered {
     pub fn prepare(&self, command: &mut Command) {
         let variable = fae_devices::gamepads(&self.folder, self.served.path());
         command.env(fae_devices::GAMEPADS, variable);
-        // Most games find gamepads with SDL. These make them look themselves, because the computer's
-        // own list of devices doesn't have Fae's.
-        command.env("SDL_JOYSTICK_DISABLE_UDEV", "1");
-        command.env("GILRS_DISABLE_UDEV", "1");
     }
 }
 
@@ -301,6 +306,56 @@ fn differences(old: &Gamepad, new: &Gamepad) -> Vec<u8> {
     events
 }
 
+/// What programs with the older kind of name hear for these events: the kernel's `js_event`.
+fn old_events(events: &[u8]) -> Vec<u8> {
+    let mut told = Vec::new();
+    for event in events.as_chunks::<EVENT>().0 {
+        let event = Event::read(*event);
+        let millis = (event.micros / 1000) as u32;
+        match event.kind {
+            KEY => {
+                let is_before = |code: &&u16| **code < event.code;
+                let number = KEYS.iter().flatten().filter(is_before).count();
+                write_old(&mut told, millis, event.value as i16, OLD_KEY, number);
+            }
+            AXIS => {
+                let place = axes(&Gamepad::default())
+                    .iter()
+                    .position(|(code, _)| *code == event.code);
+                let Some(number) = place else { continue };
+                // All axes have the same range there.
+                let value = match event.code {
+                    2 | 5 => event.value * 2 * i32::from(i16::MAX) / 255 - i32::from(i16::MAX),
+                    0x10 | 0x11 => event.value * i32::from(i16::MAX),
+                    _ => event.value,
+                };
+                write_old(&mut told, millis, value as i16, OLD_AXIS, number);
+            }
+            _ => {}
+        }
+    }
+    told
+}
+
+/// They first hear about everything there is, with nothing pressed.
+fn old_start() -> Vec<u8> {
+    let mut told = Vec::new();
+    for number in 0..KEYS.iter().flatten().count() {
+        write_old(&mut told, 0, 0, OLD_KEY | OLD_STATE, number);
+    }
+    for (number, (code, _)) in axes(&Gamepad::default()).into_iter().enumerate() {
+        let value = if matches!(code, 2 | 5) { -i16::MAX } else { 0 };
+        write_old(&mut told, 0, value, OLD_AXIS | OLD_STATE, number);
+    }
+    told
+}
+
+fn write_old(to: &mut Vec<u8>, millis: u32, value: i16, kind: u8, number: usize) {
+    to.extend(millis.to_ne_bytes());
+    to.extend(value.to_ne_bytes());
+    to.extend([kind, number as u8]);
+}
+
 /// With Linux's numbers.
 fn axes(pad: &Gamepad) -> [(u16, i32); 8] {
     let is_down = |place: u16| (pad.buttons >> place & 1) as i32;
@@ -348,6 +403,11 @@ mod tests {
             (0, 0, 0),
         ];
         assert_eq!(told, expected);
+        // The older kind, with a number for each button and axis.
+        let kinds: Vec<_> = (old_events(&all).as_chunks::<8>().0.iter())
+            .map(|bytes| (i16::from_ne_bytes([bytes[4], bytes[5]]), bytes[6], bytes[7]))
+            .collect();
+        assert_eq!(kinds, [(0, 1, 0), (1, 1, 1), (9, 2, 1), (i16::MAX, 2, 5)]);
         // The cross.
         assert_eq!(axes(&old)[6..], [(0x10, -1), (0x11, 0)]);
     }

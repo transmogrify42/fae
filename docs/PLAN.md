@@ -1300,9 +1300,8 @@ The native clients and the browser get their own screens:
 - Not tested: a real camera, unplugging it, macOS and Windows, where the packages also have to say why
   they need it, Firefox and Safari as the client, phones held upright, and Zoom, Teams and Firefox
   in the desktop.
-- Limits: programs that look for cameras in `/sys` or through udev, such as OBS Studio and Cheese,
-  don't find it. Neither do 32-bit programs, Flatpak and programs that use PipeWire's cameras. A
-  server where root installs `v4l2loopback` could do that later, as an option.
+- Limits: 32-bit programs, Flatpak and programs that use PipeWire's cameras don't find it. A server
+  where root installs `v4l2loopback` could do that later, as an option.
 - Tested with a film, the first 30 seconds of Big Buck Bunny in 1080p60, on 4 CPUs without a GPU that
   also ran the client: 59.8 pictures a second at 1280 x 720, and 40 at 1920 x 1080, where the player
   itself only shows about 43 without Fae. In Chrome, its sound came 27 to 49 ms before the
@@ -1332,9 +1331,16 @@ The native clients and the browser get their own screens:
   sticks and triggers, vibration, two gamepads, and unplugging one. The browser had made-up gamepads,
   and the native client ran in another desktop with Fae's own.
 - Not tested: a real gamepad, a real game, Wine, macOS and Windows.
-- Limits: programs that find gamepads through udev, such as Chrome, Firefox and Steam, don't see them.
-  Neither do 32-bit programs, Flatpak and programs that only know `/dev/input/js0`. Where an
-  administrator lets people use `/dev/uinput`, Fae could make real ones later, as an option.
+- Limits: 32-bit programs and Flatpak don't see them. Steam has 32-bit parts and wasn't tried. Where
+  an administrator lets people use `/dev/uinput`, Fae could make real ones later, as an option.
+- Done: programs also find the camera and gamepads through `libudev` and in `/sys`, as browsers, OBS
+  Studio and Cheese do. `fae-devices` adds them to what the real `libudev` finds, and says when one
+  comes or goes. It also offers the older kind of gamepad, `/dev/input/js0`, which Chrome reads. SDL
+  now sees a new gamepad right away, and not after up to 3 seconds.
+- Tested live: Chromium in the desktop with two gamepads, all buttons, vibration and unplugging one, a
+  program with SDL, Cheese and OBS Studio with the camera, and a small program with the `libudev` of
+  Ubuntu 24.04 and Rocky Linux 8. OBS Studio crashed before, whenever it used a camera, because
+  `fae-devices` didn't find `libv4l2` for its plugins.
 - Done: smart cards, in the native client. Programs look for `pcscd`, which needs root, at a socket
   whose place they take from `PCSCLITE_CSOCK_NAME`. Fae answers there, and the native client asks the
   PC/SC of the person's computer: a part of Windows and macOS, and pcsc-lite on Linux, which is

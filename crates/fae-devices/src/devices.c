@@ -4,8 +4,6 @@
 #include "devices.h"
 #include <sys/inotify.h>
 
-#define PUBLIC __attribute__((visibility("default")))
-
 // The kernel's numbers for cameras and for keyboards, mice and the like.
 enum { VIDEO = 81, INPUT = 13 };
 
@@ -28,6 +26,11 @@ int connect_to(const struct sockaddr_un *address, int flags) {
     return fd;
 }
 
+void *function_in(const char *library, const char *name) {
+    void *loaded = NEXT(dlopen, library, RTLD_LAZY);
+    return loaded ? dlsym(loaded, name) : NULL;
+}
+
 // The headers promise that paths are never null, but Rust programs try the C library with that.
 // This makes the compiler forget the promise.
 static bool is_device_path(const char *path) {
@@ -35,14 +38,17 @@ static bool is_device_path(const char *path) {
     return path && strncmp(path, "/dev/", 5) == 0;
 }
 
-// The numbers that the kernel would give it, or zero if it is none of Fae's.
-static dev_t device_of(const char *path) {
+dev_t device_of(const char *path) {
     if (!is_device_path(path))
         return 0;
     if (is_camera(path))
         return makedev(VIDEO, camera_number());
     int number = gamepad_number(path);
-    return number < 0 ? 0 : makedev(INPUT, 64 + number);
+    if (number < 0)
+        return 0;
+    // The older kind has numbers of its own.
+    bool is_old = strncmp(path, "/dev/input/js", 13) == 0;
+    return makedev(INPUT, is_old ? js_number(number) : 64 + number);
 }
 
 static bool open_own(const char *path, int flags, int *fd) {
@@ -51,7 +57,8 @@ static bool open_own(const char *path, int flags, int *fd) {
     int number = -1;
     if (!is_camera(path) && (number = gamepad_number(path)) < 0)
         return false;
-    *fd = number < 0 ? open_camera(flags) : open_gamepad(number, flags);
+    bool is_old = strncmp(path, "/dev/input/js", 13) == 0;
+    *fd = number < 0 ? open_camera(flags) : open_gamepad(number, is_old, flags);
     return true;
 }
 
@@ -70,6 +77,23 @@ PUBLIC int ioctl(int fd, unsigned long request, ...) {
     return control(fd, request, about, &result) ? result : NEXT(ioctl, fd, request, about);
 }
 
+// Programs that load libudev themselves get this library instead, which passes on what isn't about
+// Fae's devices.
+__attribute__((noinline)) static void *open_udev(const char *name, int how) {
+    Dl_info about;
+    // Only if the real one is there.
+    if (!NEXT(dlopen, name, how) || !dladdr(open_udev, &about))
+        return NULL;
+    return NEXT(dlopen, about.dli_fname, how);
+}
+
+// The C library looks at who has called this, so the compiler has to make the last call a jump.
+PUBLIC void *dlopen(const char *name, int how) {
+    if (name && strncmp(name, "libudev.so", 10) == 0)
+        return open_udev(name, how);
+    return NEXT(dlopen, name, how);
+}
+
 // Memory allocators call this before anything else works, so it can't look for the next one.
 static void *map(void *place, size_t length, int access, int flags, int fd, off64_t offset) {
     if (!(flags & MAP_ANONYMOUS))
@@ -85,7 +109,7 @@ PUBLIC void *mmap64(void *place, size_t length, int access, int flags, int fd, o
     return map(place, length, access, flags, fd, offset);
 }
 
-#define OPEN(name, ...)                                                                         \
+#define OPEN(CALL, name, ...)                                                                   \
     mode_t mode = 0;                                                                            \
     if (flags & O_CREAT || (flags & O_TMPFILE) == O_TMPFILE) {                                  \
         va_list rest;                                                                           \
@@ -94,22 +118,22 @@ PUBLIC void *mmap64(void *place, size_t length, int access, int flags, int fd, o
         va_end(rest);                                                                           \
     }                                                                                           \
     int fd;                                                                                     \
-    return open_own(path, flags, &fd) ? fd : NEXT(name, __VA_ARGS__, mode)
+    return open_own(path, flags, &fd) ? fd : CALL(name, __VA_ARGS__, mode)
 
 PUBLIC int open(const char *path, int flags, ...) {
-    OPEN(open, path, flags);
+    OPEN(NEXT, open, path, flags);
 }
 
 PUBLIC int open64(const char *path, int flags, ...) {
-    OPEN(open64, path, flags);
+    OPEN(NEXT, open64, path, flags);
 }
 
 PUBLIC int openat(int folder, const char *path, int flags, ...) {
-    OPEN(openat, folder, path, flags);
+    OPEN(NEXT, openat, folder, path, flags);
 }
 
 PUBLIC int openat64(int folder, const char *path, int flags, ...) {
-    OPEN(openat64, folder, path, flags);
+    OPEN(NEXT, openat64, folder, path, flags);
 }
 
 // Programs call these when they were built with extra checks.
@@ -213,16 +237,26 @@ PUBLIC int __fxstatat64(int version, int folder, const char *path, struct stat64
     STAT(__fxstatat64, version, folder, stand_in(path), about, flags);
 }
 
-// Lists the camera at the end of /dev, for one reader at a time.
+// Lists the camera at the end of its folders, for one reader at a time.
 static _Atomic(DIR *) listed;
+static const char *_Atomic listed_name;
 static atomic_bool is_listed;
+// The computer has no cameras itself, so another folder is open, and nothing in it counts.
+static atomic_bool is_alone;
 
 PUBLIC DIR *opendir(const char *path) {
     DIR *folder = NEXT(opendir, gamepad_folder(path));
-    if (folder && camera_number() >= 0 &&
-        (strcmp(path, "/dev") == 0 || strcmp(path, "/dev/") == 0)) {
-        atomic_store(&listed, folder);
+    const char *name = camera_name_in(path);
+    if (!name)
+        return folder;
+    bool has_none = !folder && errno == ENOENT;
+    if (has_none)
+        folder = NEXT(opendir, "/");
+    if (folder) {
+        atomic_store(&listed_name, name);
         atomic_store(&is_listed, false);
+        atomic_store(&is_alone, has_none);
+        atomic_store(&listed, folder);
     }
     return folder;
 }
@@ -241,11 +275,13 @@ PUBLIC void rewinddir(DIR *folder) {
 #define READ(name, type)                                                                        \
     int before = errno;                                                                         \
     struct type *entry = NEXT(name, folder);                                                    \
+    while (entry && folder == atomic_load(&listed) && atomic_load(&is_alone))                   \
+        entry = NEXT(name, folder);                                                             \
     if (entry || errno != before || folder != atomic_load(&listed) ||                           \
         atomic_exchange(&is_listed, true))                                                      \
         return entry;                                                                           \
     static struct type own = {.d_ino = 1, .d_reclen = sizeof own, .d_type = DT_CHR};            \
-    snprintf(own.d_name, sizeof own.d_name, "video%d", camera_number());                             \
+    snprintf(own.d_name, sizeof own.d_name, "%s", atomic_load(&listed_name));                   \
     return &own
 
 PUBLIC struct dirent *readdir(DIR *folder) {
@@ -257,19 +293,37 @@ PUBLIC struct dirent64 *readdir64(DIR *folder) {
 }
 
 // The C library doesn't call `opendir` for these.
-#define SCAN(name)                                                                              \
-    return NEXT(name, gamepad_folder(path), entries, is_wanted, compare)
+#define SCAN(name, type, read)                                                                  \
+    if (!camera_name_in(path))                                                                  \
+        return NEXT(name, gamepad_folder(path), entries, is_wanted, compare);                   \
+    DIR *folder = opendir(path);                                                                \
+    if (!folder)                                                                                \
+        return -1;                                                                              \
+    struct type **list = NULL, *entry;                                                          \
+    int count = 0;                                                                              \
+    while ((entry = read(folder))) {                                                            \
+        if (is_wanted && !is_wanted(entry))                                                     \
+            continue;                                                                           \
+        list = realloc(list, (count + 1) * sizeof *list);                                       \
+        list[count] = malloc(entry->d_reclen);                                                  \
+        memcpy(list[count++], entry, entry->d_reclen);                                          \
+    }                                                                                           \
+    closedir(folder);                                                                           \
+    if (compare && count)                                                                       \
+        qsort(list, count, sizeof *list, (int (*)(const void *, const void *))compare);         \
+    *entries = list;                                                                            \
+    return count
 
 PUBLIC int scandir(const char *path, struct dirent ***entries,
                    int (*is_wanted)(const struct dirent *),
                    int (*compare)(const struct dirent **, const struct dirent **)) {
-    SCAN(scandir);
+    SCAN(scandir, dirent, readdir);
 }
 
 PUBLIC int scandir64(const char *path, struct dirent64 ***entries,
                      int (*is_wanted)(const struct dirent64 *),
                      int (*compare)(const struct dirent64 **, const struct dirent64 **)) {
-    SCAN(scandir64);
+    SCAN(scandir64, dirent64, readdir64);
 }
 
 // Programs wait there for new gamepads.
@@ -278,17 +332,19 @@ PUBLIC int inotify_add_watch(int fd, const char *path, uint32_t what) {
 }
 
 // Many programs use cameras through libv4l2, which asks the kernel without the C library.
+#define REAL(name, ...) FROM("libv4l2.so.0", name, __VA_ARGS__)
+
 int v4l2_open(const char *path, int flags, ...);
 int v4l2_fd_open(int fd, int flags);
 int v4l2_ioctl(int fd, unsigned long request, ...);
 void *v4l2_mmap(void *place, size_t length, int access, int flags, int fd, int64_t offset);
 
 PUBLIC int v4l2_open(const char *path, int flags, ...) {
-    OPEN(v4l2_open, path, flags);
+    OPEN(REAL, v4l2_open, path, flags);
 }
 
 PUBLIC int v4l2_fd_open(int fd, int flags) {
-    return is_open_camera(fd) ? fd : NEXT(v4l2_fd_open, fd, flags);
+    return is_open_camera(fd) ? fd : REAL(v4l2_fd_open, fd, flags);
 }
 
 PUBLIC int v4l2_ioctl(int fd, unsigned long request, ...) {
@@ -297,10 +353,10 @@ PUBLIC int v4l2_ioctl(int fd, unsigned long request, ...) {
     void *about = va_arg(rest, void *);
     va_end(rest);
     int result;
-    return control(fd, request, about, &result) ? result : NEXT(v4l2_ioctl, fd, request, about);
+    return control(fd, request, about, &result) ? result : REAL(v4l2_ioctl, fd, request, about);
 }
 
 PUBLIC void *v4l2_mmap(void *place, size_t length, int access, int flags, int fd, int64_t offset) {
     return is_open_camera(fd) ? map(place, length, access, flags, fd, offset)
-                              : NEXT(v4l2_mmap, place, length, access, flags, fd, offset);
+                              : REAL(v4l2_mmap, place, length, access, flags, fd, offset);
 }

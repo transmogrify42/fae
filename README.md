@@ -152,13 +152,11 @@ headphones in calls there. Programs can also record what the desktop plays.
 Your camera works the same way: Fae asks when a program in the desktop starts to film, and a button
 at the top shows whether it sees you. Nothing has to be installed on the server for this. Programs
 load a small library of Fae's, which gives them **Your camera**. It doesn't work for programs that
-list cameras through the kernel or PipeWire, such as OBS Studio and Cheese, for 32-bit programs, and
-in Flatpak. By default only the desktop's owner can film.
+use PipeWire's cameras, for 32-bit programs, and in Flatpak. By default only the desktop's owner can film.
 
-Gamepads work in games that use SDL, which most do, and in Wine through it, with vibration. Plug one
+Gamepads work in games that use SDL, which most do, in Wine through it, and in browsers, with vibration. Plug one
 in, press a button, and it is there, also in the middle of a game. Everyone who may control the desktop
-can bring one, up to 16 in all. Nothing has to be installed on the server for this either. Browsers and
-Steam in the desktop don't see them yet.
+can bring one, up to 16 in all. Nothing has to be installed on the server for this either.
 
 Smart cards work with Fae's own client: programs in the desktop use the reader on your computer, for
 signing in to websites, signing documents or SSH. Fae asks when a program wants to use your card, and

@@ -6,6 +6,8 @@
 #include <linux/videodev2.h>
 #include <poll.h>
 
+#define NAME "Your camera"
+
 enum { DEVICES = 16, BUFFERS = 32, RATE = 30 };
 
 static const struct {
@@ -58,10 +60,24 @@ static void leave(void) {
     atomic_flag_clear_explicit(&lock, memory_order_release);
 }
 
-// The device's path and the socket's, or empty if there is no camera.
-static char own_path[32];
+// The folders with cameras, and how each calls this one.
+static struct {
+    const char *folder;
+    char name[48];
+} places[] = {
+    {"/dev", ""},
+    {"/sys/class/video4linux", ""},
+    {"/dev/v4l/by-id", "usb-Fae_Your_camera-video-index0"},
+    {"/dev/v4l/by-path", "platform-fae-video-index0"},
+};
+
+// Minus one if there is no camera.
 static int own_number = -1;
 static struct sockaddr_un address = {.sun_family = AF_UNIX};
+
+struct about about_camera(void) {
+    return (struct about){.name = NAME};
+}
 
 void prepare_camera(void) {
     const char *text = getenv("FAE_CAMERA");
@@ -71,11 +87,34 @@ void prepare_camera(void) {
         return;
     strcpy(address.sun_path, end + 1);
     own_number = number;
-    snprintf(own_path, sizeof own_path, "/dev/video%ld", number);
+    for (size_t i = 0; i < COUNT(places); i++)
+        if (!places[i].name[0])
+            snprintf(places[i].name, sizeof places[i].name, "video%d", own_number);
 }
 
 bool is_camera(const char *path) {
-    return own_path[0] && strcmp(path, own_path) == 0;
+    const char *name = strrchr(path, '/');
+    if (own_number < 0 || !name)
+        return false;
+    for (size_t i = 0; i < COUNT(places); i++)
+        if (strlen(places[i].folder) == (size_t)(name - path) &&
+            strncmp(path, places[i].folder, name - path) == 0 &&
+            strcmp(name + 1, places[i].name) == 0)
+            return true;
+    return false;
+}
+
+const char *camera_name_in(const char *folder) {
+    __asm__("" : "+r"(folder));
+    if (own_number < 0 || !folder)
+        return NULL;
+    size_t length = strlen(folder);
+    if (length > 1 && folder[length - 1] == '/')
+        length--;
+    for (size_t i = 0; i < COUNT(places); i++)
+        if (strlen(places[i].folder) == length && strncmp(folder, places[i].folder, length) == 0)
+            return places[i].name;
+    return NULL;
 }
 
 int camera_number(void) {
@@ -435,7 +474,7 @@ static int control(int fd, struct device *device, uint32_t request, void *about)
         struct v4l2_capability *can = about;
         *can = (struct v4l2_capability){
             .driver = "fae",
-            .card = "Your camera",
+            .card = NAME,
             .bus_info = "platform:fae",
             .version = 5 << 16,
             .device_caps = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING | V4L2_CAP_EXT_PIX_FORMAT,

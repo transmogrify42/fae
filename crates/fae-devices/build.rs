@@ -13,7 +13,12 @@ fn main() {
     compiler
         .args(["-shared", "-fPIC", "-std=gnu11", "-Wall", "-s"])
         .args(["-fvisibility=hidden", "-U_FORTIFY_SOURCE"])
-        .args(["src/devices.c", "src/camera.c", "src/gamepad.c"])
+        .args([
+            "src/devices.c",
+            "src/camera.c",
+            "src/gamepad.c",
+            "src/udev.c",
+        ])
         .args(["-ldl", "-o"])
         .arg(out);
     let status = compiler.status().expect("could not run the C compiler");
