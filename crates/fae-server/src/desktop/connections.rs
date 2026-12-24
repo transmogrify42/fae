@@ -22,8 +22,7 @@ use fae_protocol::{
     Access, Character, Clipboard, Code, Direct, Gamepad, Mouse3d, Person, Point, Received,
     STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, receive_from_client, send,
 };
-use fae_web::DESKTOP;
-use std::borrow::Cow;
+use fae_web::{DESKTOP, Pages};
 use std::collections::HashSet;
 use std::io;
 use std::mem::discriminant;
@@ -204,8 +203,11 @@ async fn accept_local(mut door: Door, shared: Shared, running: TaskTracker) {
 }
 
 impl Host for Shared {
-    fn page(&self, _: &Stranger) -> Cow<'static, str> {
-        DESKTOP.into()
+    fn pages(&self, _: &Stranger) -> Pages<'static> {
+        Pages {
+            main: DESKTOP.into(),
+            console: None,
+        }
     }
 
     async fn serve(
@@ -405,6 +407,11 @@ async fn admit(
             ),
             Ok(Some(message)) if is_local && let Some(order) = order(&message) => {
                 shared.obey(order);
+                let _ = send(to, &shared.viewers.people()).await;
+                return Ok(None);
+            }
+            Ok(Some(ToServer::Announce(text))) if is_local => {
+                shared.viewers.tell_everyone(&ToClient::Announcement(text));
                 let _ = send(to, &shared.viewers.people()).await;
                 return Ok(None);
             }
@@ -717,6 +724,10 @@ async fn listen(
             | ToServer::SetAccess { .. }
             | ToServer::Remove(_)
             | ToServer::AskForPeople
+            | ToServer::Ask(_)
+            | ToServer::Announce(_)
+            | ToServer::JoinRooms(_)
+            | ToServer::InRoom(_)
             | ToServer::SignIn { .. }
             | ToServer::Answer(_)
             | ToServer::OpenDesktop(_)

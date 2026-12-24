@@ -116,6 +116,16 @@ struct ToServer {
     makeCode @65 :Text;
     # The owner wants to go on with another device. This is where this one has reached the desktop,
     # such as `fae://server:8032`, or empty if that was in another way than over the network.
+    openDesktopOn @66 :Spot;   # Like `openDesktop`, to a gateway.
+    ask @67 :Text;
+    # Between the two parts of the managed service, instead of `signIn`: what an administrator wants
+    # to know or do, as JSON.
+    announce @68 :Text;
+    # Instead of hello, from the owner's own programs: a message for everyone who is connected.
+    joinRooms @69 :Data;
+    # Instead of `signIn`: the token of someone who has signed in, to chat in the rooms of their teams.
+    # The answer is `rooms`.
+    inRoom @70 :InRoom;        # `say`, `react`, `unsay` or `typing`.
   }
 }
 
@@ -176,7 +186,30 @@ struct ToClient {
     app @41 :App;
     # Only from a desktop that shows one app and nothing else, at the start and whenever this changes.
     code @42 :Code;            # The answer to `makeCode`.
+    openedDesktopOn @43 :Spot; # Like `openedDesktop`, from a gateway.
+    notes @44 :List(Note);
+    # Between the two parts of a gateway, before `signedIn`: what lets the person in on each server.
+    report @45 :Text;          # The answer to `ask`, as JSON, and to a note with an administrator's order.
+    announcement @46 :Text;    # From the administrator. It stays until the person has read it.
+    waiting @47 :Text;         # Why a new desktop takes longer than usual.
+    rooms @48 :List(Text);     # What the rooms are called. What was written there follows.
+    inRoom @49 :InRoom;        # `said`, `typing`, `people` or `blocked`.
   }
+}
+
+struct InRoom {
+  room @0 :Text;
+  message @1 :Data;            # Another message, as it would be on its own.
+}
+
+struct Spot {
+  server @0 :Text;             # What the gateway calls it.
+  display @1 :UInt32;
+}
+
+struct Note {
+  server @0 :Text;             # What the gateway calls it.
+  note @1 :Data;               # For `signIn`.
 }
 
 struct Code {
@@ -241,6 +274,7 @@ struct SignIn {
   clientPort @7 :UInt16;
   # Where Fae's own client waits for the browser, on the person's computer. The page there sends it
   # on after asking them. Zero for browsers.
+  note @8 :Data;               # From a gateway that the server trusts, which has signed them in.
 }
 
 struct Question {
@@ -251,17 +285,32 @@ struct Question {
 struct SignedIn {
   token @0 :Data;              # For coming back without signing in, for a while.
   desktops @1 :List(Desktop);  # This person's own.
+  missing @2 :List(Text);
+  # The servers that a gateway can't reach now. The person could have desktops there too.
+  load @3 :Load;               # Only for gateways.
+  pools @4 :List(Text);        # The kinds of desktops that they can start. Empty if there is only one.
+}
+
+struct Load {
+  used @0 :Float32;
+  # How much of its processors, memory or GPU a server uses, whichever is most. One is all.
+  desktops @1 :UInt16;         # How many are open, also of others.
+  processors @2 :UInt16;
+  isResting @3 :Bool;          # An administrator wants no new desktops there.
 }
 
 struct Desktop {
   display @0 :UInt32;
   name @1 :Text;               # Empty if it has none.
   program @2 :Text;            # What it runs, such as `Xfce Session`.
+  server @3 :Text;             # Where it is, if a gateway says it.
 }
 
 struct NewDesktop {
   size @0 :Extent;
   name @1 :Text;               # Empty for none.
+  elsewhere @2 :UInt16;        # How many desktops this person has on other servers. From a gateway.
+  pool @3 :Text;               # One of `SignedIn.pools`. Empty if there are none.
 }
 
 enum Access {

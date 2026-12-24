@@ -2,7 +2,8 @@
 
 use clap::{Subcommand, ValueEnum};
 use fae_server::desktop::{
-    Access, Action, Client, Counts, DEFAULT, Grant, Kind, Policies, SCHEMA, Subject, What, account,
+    Access, Action, Client, Counts, DEFAULT, Duty, Grant, Kind, Policies, SCHEMA, Subject, What,
+    account,
 };
 use std::fmt::Write;
 use std::net::IpAddr;
@@ -46,6 +47,9 @@ pub enum Command {
         /// How many of them are theirs
         #[arg(long, value_name = "COUNT", default_value_t = 0)]
         own_desktops: usize,
+        /// The kind of desktop that they start
+        #[arg(long)]
+        pool: Option<String>,
         /// Test this file instead of the ones that Fae uses
         #[arg(long)]
         file: Option<PathBuf>,
@@ -77,17 +81,21 @@ pub enum Wanted {
     WithDesktop(Action),
     /// A new desktop from the managed service.
     Start,
+    /// In the console, for all desktops of the managed service.
+    Administer(Duty),
 }
 
 impl ValueEnum for Wanted {
     fn value_variants<'a>() -> &'a [Self] {
-        static ALL: [Wanted; Action::ALL.len() + 1] = {
-            let mut all = [Wanted::Start; Action::ALL.len() + 1];
+        static ALL: [Wanted; Action::ALL.len() + 3] = {
+            let mut all = [Wanted::Start; Action::ALL.len() + 3];
             let mut i = 0;
             while i < Action::ALL.len() {
                 all[i] = Wanted::WithDesktop(Action::ALL[i]);
                 i += 1;
             }
+            all[i] = Wanted::Administer(Duty::Observe);
+            all[i + 1] = Wanted::Administer(Duty::Manage);
             all
         };
         &ALL
@@ -97,6 +105,7 @@ impl ValueEnum for Wanted {
         Some(match self {
             Self::WithDesktop(action) => action.name().into(),
             Self::Start => "start".into(),
+            Self::Administer(duty) => duty.name().into(),
         })
     }
 }
@@ -130,6 +139,7 @@ impl Command {
                 path,
                 desktops,
                 own_desktops,
+                pool,
                 file,
             } => {
                 let policies = match file {
@@ -175,12 +185,16 @@ impl Command {
                     Wanted::Start if access != Access::Owner => {
                         return Err("Guests can't start desktops".into());
                     }
+                    Wanted::Administer(_) if access != Access::Owner => {
+                        return Err("Guests can't be administrators".into());
+                    }
+                    Wanted::Administer(duty) => policies.may_do(&subject, duty),
                     Wanted::Start => {
                         let counts = Counts {
                             on_computer: desktops,
                             own: own_desktops,
                         };
-                        policies.may_start(&subject, counts)
+                        policies.may_start(&subject, counts, pool.as_deref())
                     }
                 };
                 let word = if verdict.is_allowed {

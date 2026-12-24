@@ -63,6 +63,22 @@ namespace Fae {
       // How many there are already. Only those that the managed service has started count.
       desktopsOnComputer: Long,
       ownDesktops: Long,
+      // The kind of desktop, as pools.toml calls it. None if there are no kinds.
+      pool?: String,
+    },
+  };
+
+  // For administrators, in the console and over its API. "observe" shows all desktops, who uses them
+  // and how busy the servers are, but nothing of what is on the desktops. "manage" is for ending
+  // desktops, sending messages to people, signing them out, and keeping new desktops away from a
+  // server. Behind a gateway, only the gateway's policies decide this. Nobody may do it unless a
+  // policy permits it.
+  action "observe", "manage" appliesTo {
+    principal: Person,
+    resource: Computer,
+    context: {
+      address?: ipaddr,
+      managedDevice: Bool,
     },
   };
 

@@ -7,6 +7,7 @@ use super::cards::Cards;
 use super::clipboard::Clipboard;
 use super::compositor::{ClientState, Compositor};
 use super::connections::Controllers;
+use super::container::Running;
 use super::devices;
 use super::gamepads::{Gamepads, Offered};
 use super::gpu::Gpu;
@@ -51,6 +52,7 @@ const APP_START: Duration = Duration::from_secs(20);
 /// The fields stop in this order.
 pub struct VirtualScreen {
     desktop: Program,
+    _container: Option<Running>,
     app: Option<App>,
     xwayland: Program,
     _sound: Option<Sound>,
@@ -82,6 +84,8 @@ impl VirtualScreen {
         let size = (options.size.width.into(), options.size.height.into()).into();
         let gpu = Gpu::open(options.gpu.as_deref(), size)?;
         let nvidia = gpu.render_node.clone().filter(|_| gpu.is_nvidia);
+        // The rest of the driver's programs are in the container, if there is one.
+        let nvidia = nvidia.filter(|_| options.container.is_none());
         let apps: Display<Compositor> = Display::new()?;
         let mut clients = apps.handle();
         let streams = Streams::start(gpu, viewers.clone())?;
@@ -110,7 +114,10 @@ impl VirtualScreen {
         let key = Key::create(display, record)?;
         let mut xwayland = start_xwayland(display, &key.file, theirs)?;
         let ready = when_ready(&mut xwayland);
-        let (program, mut command) = choose_program(&options.command, options.is_app)?;
+        let (program, mut command) = match &options.container {
+            Some(container) => container.choose_program(&options.command),
+            None => choose_program(&options.command, options.is_app)?,
+        };
         prepare_program(&mut command, display, &key.file);
         if let Err(reason) = monitors::prepare(&mut command, &record.folder) {
             log!("The desktop can ask about new monitors: {reason}");
@@ -168,6 +175,13 @@ impl VirtualScreen {
         if let Some(node) = nvidia {
             nvidia_apps::prepare(&mut command, &record.folder, &node)?;
         }
+        let gpu = &compositor.streams.gpu;
+        let container = options.container.as_ref().map(|container| {
+            let (outer, running) = container.wrap(&command, display, &record.folder, gpu);
+            command = outer;
+            prepare_program(&mut command, display, &key.file);
+            running
+        });
 
         let started = Instant::now();
         while ready.try_recv().is_err() {
@@ -209,6 +223,7 @@ impl VirtualScreen {
             .ok();
         let mut screen = Self {
             desktop,
+            _container: container,
             app,
             xwayland,
             _sound: sound.ok(),

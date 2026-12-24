@@ -17,6 +17,7 @@ is done, tested and left. Read the current phase there first.
 
 ## Layout
 - `crates/fae-protocol`: messages, links and passwords. Anything may depend on it.
+- `crates/fae-network`: reaching a computer that runs Fae, for clients and gateways.
 - `crates/fae-server`: the desktop: compositor, encoding and connections.
 - `crates/fae-client`: the native client for Linux, macOS and Windows.
 - `crates/fae-web`: the page for browsers, in TypeScript, and what serves it.
@@ -37,6 +38,7 @@ is done, tested and left. Read the current phase there first.
   run `UPDATE=1 cargo test -p fae-protocol --test generated`, and `npm run schema` and
   `npm run build` in the page's folder.
 - `scripts/test-rocky8.sh` checks Rocky Linux 8, the oldest supported system.
+- `scripts/test-cluster.sh` runs a gateway and ten servers on this computer, and breaks them.
 - `scripts/benchmark.sh` measures. Benchmark and profile new work, and write the numbers down.
 - Tests that need a GPU wait in `docs/GPU-TESTS.md`, and `scripts/test-gpu.sh` runs them together.
 - Test what matters, without going overboard.

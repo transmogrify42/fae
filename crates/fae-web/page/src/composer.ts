@@ -17,11 +17,16 @@ export function started(before: string): string | undefined {
   return /(?:^|[\s(])@([^@\n]{0,40})$/u.exec(before)?.[1];
 }
 
+/** What it sends. The chat knows where to. */
+type Written =
+  | Omit<Extract<Input, { does: "say" }>, "room">
+  | Omit<Extract<Input, { does: "type in the chat" }>, "room">;
+
 export class Composer {
   #field: HTMLTextAreaElement;
   #about: HTMLElement;
   #names: HTMLElement;
-  #tell: (input: Input) => void;
+  #tell: (input: Written) => void;
   #image: Blob | undefined;
   #address: string | undefined;
   #replyTo: Said | undefined;
@@ -33,7 +38,7 @@ export class Composer {
   last = (): Said | undefined => undefined;
   onProblem = (_text: string): void => {};
 
-  constructor(footer: HTMLElement, tell: (input: Input) => void) {
+  constructor(footer: HTMLElement, tell: (input: Written) => void) {
     this.#field = footer.querySelector("textarea")!;
     this.#about = footer.querySelector("#about")!;
     this.#names = footer.querySelector("#names")!;
@@ -65,6 +70,14 @@ export class Composer {
 
   focus(): void {
     this.#field.focus();
+  }
+
+  get draft(): string {
+    return this.#changes ? "" : this.#field.value;
+  }
+
+  set draft(text: string) {
+    this.#field.value = text;
   }
 
   /** From the chat, where someone has dropped it. */

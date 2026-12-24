@@ -1604,9 +1604,72 @@ The native clients and the browser get their own screens:
   one desktop.
 - Build: gateway, session management API, web admin console, desktop pools,
   templates, roaming profiles, containers and Kubernetes, per-user limits.
+- Design: rooms belong to the service that people sign in to, and are in `/etc/fae/rooms.toml`. Clients open a second
+  connection there with the person's token, because whoever owns a desktop, or runs a server behind a gateway, could read
+  or change what goes through it. The root part says who someone is and in which groups, and the part that the network
+  can reach keeps the rooms: a file for each, with a line for every change. The chat panel shows a list of rooms once
+  there are any. What people write while the connection is lost waits for it. Done. Tested in Chromium and the native client
+  on Linux with a gateway: two people, news from another room, and a restart of the gateway. Not tested: images in rooms
+  live, and the native client on Windows and macOS.
+- Design: a gateway is the same `fae service` as on every server, with a list of the servers in
+  `/etc/fae/servers.toml`. It signs people in. For each server it signs a note that says who they are.
+  The note works once, for a minute, and only at that server. Servers know the gateway's public key from
+  `/etc/fae/gateways.toml`, and still ask PAM and their own policies. Only root has the
+  gateway's key, so the part that the network can reach can't make up people. Servers don't need the
+  gateway to keep their desktops running, and what desktops there are is always asked from the servers.
+  Done, in the browser and the native client. Tested with a gateway and two servers in namespaces on one
+  machine: desktops with the same number on both, one server that doesn't answer, and restarting the
+  gateway and a server's service under a connected client. The GPU's part of the load is untested.
 - Build: history in the admin console: how much desktops are used, connection quality, and CPU,
   GPU and encoder load, for each server and person. It stays on the organization's own
   servers. Fae sends nothing to anyone else.
+- Design: the console at `/console` only uses the management API that other programs get too: JSON over
+  HTTPS, with the token of the person's session or one for a program. The root part asks the policies
+  (`observe` and `manage`, which nobody may do by default) and does it, or signs a note with the order for each
+  server. Desktops tell the service every 10 seconds who is connected and how pictures arrive. The part that the
+  network can reach asks all servers once a minute and writes a line for every 15 minutes into a file for each
+  day, so there is no database that can be lost. Done. Tested in Chromium with a gateway and two servers in
+  namespaces: messages in the browser and the native client, ending a desktop, resting a server, signing out,
+  roles and tokens. The charts were looked at with made-up numbers for ten servers. The GPU's and the encoder's
+  numbers are untested.
+- Design: `/etc/fae/pools.toml` on the gateway lists the kinds of desktops: a name, the servers that can have
+  them and what runs in them. The policies for `start` know the kind as `context.pool`, and people only see
+  what they may start. The kind goes to the server inside the signed note. Machines go on and off with the
+  administrator's own command, so Fae knows no cloud. Once a minute the gateway turns on a server if a kind has too few with
+  room, and turns off those without desktops. It remembers which are off in a file. If all are off or full,
+  the person waits, and gets their desktop when a server is there. Done. Tested in the browser, the
+  native client and the console with two servers in namespaces, whose service a script stops and starts: servers
+  that go off when idle, waiting for one, and one that is wanted while it goes off. Not tested with
+  a real cloud.
+- Design: a template is a container image, because then images, tags and registries already do what templates need:
+  every server gets the same one, each desktop starts fresh from it, and an older tag brings the old one back. Podman
+  runs it as the person, so nobody needs root. Fae's compositor stays outside, and the container gets the X11 socket, the
+  desktop's own folder with its sound and devices, the person's home and the GPU. Done. Tested without a GPU:
+  two versions of an image and back, nothing left over, sound, and an image that isn't there.
+- Design: roaming profiles are a small tool of our own. We looked at rustic, but its merge brings removed files back,
+  and each person would need a key. Fae copies files when the first desktop starts and after the last one ends,
+  so it can merge three sides: how the home was, how it is, and the newest version. A version is a list of files that
+  are named after their contents, and is only there once all of them are. Everything comes to one place first, so a full
+  disk changes nothing. With 20,000 files and 1.2 GB on a local disk, the first save takes 2.3 s, a new server gets them in
+  1.8 s, and 0.3 s are enough if nothing has changed. Untested over NFS.
+- Design: Kubernetes needs no code of its own. A pod is a server that the gateway turns on and off with `kubectl`, and
+  all pods have one certificate. Pods have no accounts, so servers can make them, with user IDs that come from
+  the names. Tested on one node with Kubernetes 1.34: two people get a pod each, a deleted pod saves the files first,
+  and an idle one goes away. Untested: several nodes, a GPU, and shared storage from a cloud.
+- Measured with `scripts/test-cluster.sh`: a gateway and ten servers in namespaces on one machine with four processors
+  and 16 GB, without a GPU. 200 people who come half a second apart and type for 15 s all have a desktop after 119 s, and
+  each waits 1.4 s besides typing. The gateway needs 54 MB for them. If a server is lost, its 30 people have another
+  desktop after 20 s, and nobody else notices. After the gateway has started again, everyone has signed in again after
+  60 s and has the same desktop. The whole test passes with 120 people. With 200, this machine runs out of memory
+  when all services start again, because each desktop takes about 80 MB without a GPU. Fae has no database, so the test
+  fills the gateway's disk instead. Processor and memory load are made up, and the GPU's and the encoder's are untested.
+- The test found and fixed: people waited for one server even if it had too few places or never came, only eight people
+  behind one address could type their password at a time, two desktops that started together could get the same
+  number, and one gateway key in 64 didn't work in the command that Fae shows.
+- Measured through the gateway, with everything on that machine: a key press takes 13.1 ms to the decoded picture, and
+  12.5 ms without the gateway. 3D over a 1920x1080 screen has 46 to 48 frames per second, and 51 without it.
+- Not tested in this phase: a GPU, real history over days, single sign-on through a gateway, several Kubernetes nodes,
+  NFS and a real cloud. The console was tried with only the keyboard in Chromium.
 - Test: 200 simulated users sign in within five minutes. Pools place them by
   CPU, memory, GPU and encoder load, and start and stop machines as set.
 - Test: lose a server, the gateway and the database in turn. Desktops on healthy

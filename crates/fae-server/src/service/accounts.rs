@@ -6,7 +6,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 /// Who someone is, according to those that the administrator trusts, and what that means here.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Identity {
     pub person: String,
     pub groups: Vec<String>,
@@ -15,6 +15,21 @@ pub struct Identity {
     pub picture: Option<String>,
     /// Whether they also say that the person's computer is managed.
     pub is_managed: bool,
+}
+
+const FILE: &str = "/etc/fae/accounts.toml";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+    /// Whether people get an account here when they first sign in.
+    create: bool,
+}
+
+/// Whether to make accounts for people that others vouch for.
+pub fn are_made() -> Result<bool, String> {
+    let settings = load(Path::new(FILE), |_: &Settings| Ok(()))?;
+    Ok(settings.is_some_and(|settings| settings.create))
 }
 
 /// The person, the group, or both have to be right.

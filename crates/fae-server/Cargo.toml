@@ -29,8 +29,8 @@ rusty_h264.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 socket2 = "0.6"
-time = { version = "0.3", features = ["formatting", "parsing"] }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-rustls.workspace = true
 tokio-util.workspace = true
 toml = { version = "1", default-features = false, features = ["display", "parse", "serde"] }
@@ -46,10 +46,13 @@ signal-hook.workspace = true
 ab_glyph = "0.2"
 calloop.workspace = true
 fae-kerberos.workspace = true
+fae-network.workspace = true
 fae-nvenc.workspace = true
 fae-vaapi.workspace = true
 flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 libloading.workspace = true
+nvml-wrapper = "0.13"
 object.workspace = true
 openidconnect = { version = "4.1", default-features = false }
 pollster = "0.4"

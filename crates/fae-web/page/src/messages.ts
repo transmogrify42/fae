@@ -288,10 +288,37 @@ export const ToServer_Which = {
   CLOSE_APP: 64,
   /**
 * The owner wants to go on with another device. This is where this one has reached the desktop,
-* such as `server:8032`, or empty if that was in another way than over the network.
+* such as `fae://server:8032`, or empty if that was in another way than over the network.
 *
 */
-  MAKE_CODE: 65
+  MAKE_CODE: 65,
+  /**
+* Like `openDesktop`, to a gateway.
+*
+*/
+  OPEN_DESKTOP_ON: 66,
+  /**
+* Between the two parts of the managed service, instead of `signIn`: what an administrator wants
+* to know or do, as JSON.
+*
+*/
+  ASK: 67,
+  /**
+* Instead of hello, from the owner's own programs: a message for everyone who is connected.
+*
+*/
+  ANNOUNCE: 68,
+  /**
+* Instead of `signIn`: the token of someone who has signed in, to chat in the rooms of their teams.
+* The answer is `rooms`.
+*
+*/
+  JOIN_ROOMS: 69,
+  /**
+* `say`, `react`, `unsay` or `typing`.
+*
+*/
+  IN_ROOM: 70
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -361,6 +388,11 @@ export class ToServer extends $.Struct {
   static readonly ARRANGE = ToServer_Which.ARRANGE;
   static readonly CLOSE_APP = ToServer_Which.CLOSE_APP;
   static readonly MAKE_CODE = ToServer_Which.MAKE_CODE;
+  static readonly OPEN_DESKTOP_ON = ToServer_Which.OPEN_DESKTOP_ON;
+  static readonly ASK = ToServer_Which.ASK;
+  static readonly ANNOUNCE = ToServer_Which.ANNOUNCE;
+  static readonly JOIN_ROOMS = ToServer_Which.JOIN_ROOMS;
+  static readonly IN_ROOM = ToServer_Which.IN_ROOM;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1714,7 +1746,7 @@ export class ToServer extends $.Struct {
   }
   /**
 * The owner wants to go on with another device. This is where this one has reached the desktop,
-* such as `server:8032`, or empty if that was in another way than over the network.
+* such as `fae://server:8032`, or empty if that was in another way than over the network.
 *
 */
   get makeCode(): string {
@@ -1727,6 +1759,125 @@ export class ToServer extends $.Struct {
   set makeCode(value: string) {
     $.utils.setUint16(0, 65, this);
     $.utils.setText(0, value, this);
+  }
+  _adoptOpenDesktopOn(value: $.Orphan<Spot>): void {
+    $.utils.setUint16(0, 66, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownOpenDesktopOn(): $.Orphan<Spot> {
+    return $.utils.disown(this.openDesktopOn);
+  }
+  /**
+* Like `openDesktop`, to a gateway.
+*
+*/
+  get openDesktopOn(): Spot {
+    $.utils.testWhich("openDesktopOn", $.utils.getUint16(0, this), 66, this);
+    return $.utils.getStruct(0, Spot, this);
+  }
+  _hasOpenDesktopOn(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initOpenDesktopOn(): Spot {
+    $.utils.setUint16(0, 66, this);
+    return $.utils.initStructAt(0, Spot, this);
+  }
+  get _isOpenDesktopOn(): boolean {
+    return $.utils.getUint16(0, this) === 66;
+  }
+  set openDesktopOn(value: Spot) {
+    $.utils.setUint16(0, 66, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Between the two parts of the managed service, instead of `signIn`: what an administrator wants
+* to know or do, as JSON.
+*
+*/
+  get ask(): string {
+    $.utils.testWhich("ask", $.utils.getUint16(0, this), 67, this);
+    return $.utils.getText(0, this);
+  }
+  get _isAsk(): boolean {
+    return $.utils.getUint16(0, this) === 67;
+  }
+  set ask(value: string) {
+    $.utils.setUint16(0, 67, this);
+    $.utils.setText(0, value, this);
+  }
+  /**
+* Instead of hello, from the owner's own programs: a message for everyone who is connected.
+*
+*/
+  get announce(): string {
+    $.utils.testWhich("announce", $.utils.getUint16(0, this), 68, this);
+    return $.utils.getText(0, this);
+  }
+  get _isAnnounce(): boolean {
+    return $.utils.getUint16(0, this) === 68;
+  }
+  set announce(value: string) {
+    $.utils.setUint16(0, 68, this);
+    $.utils.setText(0, value, this);
+  }
+  _adoptJoinRooms(value: $.Orphan<$.Data>): void {
+    $.utils.setUint16(0, 69, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownJoinRooms(): $.Orphan<$.Data> {
+    return $.utils.disown(this.joinRooms);
+  }
+  /**
+* Instead of `signIn`: the token of someone who has signed in, to chat in the rooms of their teams.
+* The answer is `rooms`.
+*
+*/
+  get joinRooms(): $.Data {
+    $.utils.testWhich("joinRooms", $.utils.getUint16(0, this), 69, this);
+    return $.utils.getData(0, this);
+  }
+  _hasJoinRooms(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initJoinRooms(length: number): $.Data {
+    $.utils.setUint16(0, 69, this);
+    return $.utils.initData(0, length, this);
+  }
+  get _isJoinRooms(): boolean {
+    return $.utils.getUint16(0, this) === 69;
+  }
+  set joinRooms(value: $.Data) {
+    $.utils.setUint16(0, 69, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptInRoom(value: $.Orphan<InRoom>): void {
+    $.utils.setUint16(0, 70, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownInRoom(): $.Orphan<InRoom> {
+    return $.utils.disown(this.inRoom);
+  }
+  /**
+* `say`, `react`, `unsay` or `typing`.
+*
+*/
+  get inRoom(): InRoom {
+    $.utils.testWhich("inRoom", $.utils.getUint16(0, this), 70, this);
+    return $.utils.getStruct(0, InRoom, this);
+  }
+  _hasInRoom(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initInRoom(): InRoom {
+    $.utils.setUint16(0, 70, this);
+    return $.utils.initStructAt(0, InRoom, this);
+  }
+  get _isInRoom(): boolean {
+    return $.utils.getUint16(0, this) === 70;
+  }
+  set inRoom(value: InRoom) {
+    $.utils.setUint16(0, 70, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
@@ -1901,7 +2052,42 @@ export const ToClient_Which = {
 * The answer to `makeCode`.
 *
 */
-  CODE: 42
+  CODE: 42,
+  /**
+* Like `openedDesktop`, from a gateway.
+*
+*/
+  OPENED_DESKTOP_ON: 43,
+  /**
+* Between the two parts of a gateway, before `signedIn`: what lets the person in on each server.
+*
+*/
+  NOTES: 44,
+  /**
+* The answer to `ask`, as JSON, and to a note with an administrator's order.
+*
+*/
+  REPORT: 45,
+  /**
+* From the administrator. It stays until the person has read it.
+*
+*/
+  ANNOUNCEMENT: 46,
+  /**
+* Why a new desktop takes longer than usual.
+*
+*/
+  WAITING: 47,
+  /**
+* What the rooms are called. What was written there follows.
+*
+*/
+  ROOMS: 48,
+  /**
+* `said`, `typing`, `people` or `blocked`.
+*
+*/
+  IN_ROOM: 49
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1948,6 +2134,13 @@ export class ToClient extends $.Struct {
   static readonly MONITORS = ToClient_Which.MONITORS;
   static readonly APP = ToClient_Which.APP;
   static readonly CODE = ToClient_Which.CODE;
+  static readonly OPENED_DESKTOP_ON = ToClient_Which.OPENED_DESKTOP_ON;
+  static readonly NOTES = ToClient_Which.NOTES;
+  static readonly REPORT = ToClient_Which.REPORT;
+  static readonly ANNOUNCEMENT = ToClient_Which.ANNOUNCEMENT;
+  static readonly WAITING = ToClient_Which.WAITING;
+  static readonly ROOMS = ToClient_Which.ROOMS;
+  static readonly IN_ROOM = ToClient_Which.IN_ROOM;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1956,6 +2149,7 @@ export class ToClient extends $.Struct {
   static _People: $.ListCtor<Person>;
   static _Said: $.ListCtor<Said>;
   static _Monitors: $.ListCtor<Monitor>;
+  static _Notes: $.ListCtor<Note>;
   _adoptWelcome(value: $.Orphan<Welcome>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -2890,10 +3084,271 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 42, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptOpenedDesktopOn(value: $.Orphan<Spot>): void {
+    $.utils.setUint16(0, 43, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownOpenedDesktopOn(): $.Orphan<Spot> {
+    return $.utils.disown(this.openedDesktopOn);
+  }
+  /**
+* Like `openedDesktop`, from a gateway.
+*
+*/
+  get openedDesktopOn(): Spot {
+    $.utils.testWhich("openedDesktopOn", $.utils.getUint16(0, this), 43, this);
+    return $.utils.getStruct(0, Spot, this);
+  }
+  _hasOpenedDesktopOn(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initOpenedDesktopOn(): Spot {
+    $.utils.setUint16(0, 43, this);
+    return $.utils.initStructAt(0, Spot, this);
+  }
+  get _isOpenedDesktopOn(): boolean {
+    return $.utils.getUint16(0, this) === 43;
+  }
+  set openedDesktopOn(value: Spot) {
+    $.utils.setUint16(0, 43, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptNotes(value: $.Orphan<$.List<Note>>): void {
+    $.utils.setUint16(0, 44, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownNotes(): $.Orphan<$.List<Note>> {
+    return $.utils.disown(this.notes);
+  }
+  /**
+* Between the two parts of a gateway, before `signedIn`: what lets the person in on each server.
+*
+*/
+  get notes(): $.List<Note> {
+    $.utils.testWhich("notes", $.utils.getUint16(0, this), 44, this);
+    return $.utils.getList(0, ToClient._Notes, this);
+  }
+  _hasNotes(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initNotes(length: number): $.List<Note> {
+    $.utils.setUint16(0, 44, this);
+    return $.utils.initList(0, ToClient._Notes, length, this);
+  }
+  get _isNotes(): boolean {
+    return $.utils.getUint16(0, this) === 44;
+  }
+  set notes(value: $.List<Note>) {
+    $.utils.setUint16(0, 44, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* The answer to `ask`, as JSON, and to a note with an administrator's order.
+*
+*/
+  get report(): string {
+    $.utils.testWhich("report", $.utils.getUint16(0, this), 45, this);
+    return $.utils.getText(0, this);
+  }
+  get _isReport(): boolean {
+    return $.utils.getUint16(0, this) === 45;
+  }
+  set report(value: string) {
+    $.utils.setUint16(0, 45, this);
+    $.utils.setText(0, value, this);
+  }
+  /**
+* From the administrator. It stays until the person has read it.
+*
+*/
+  get announcement(): string {
+    $.utils.testWhich("announcement", $.utils.getUint16(0, this), 46, this);
+    return $.utils.getText(0, this);
+  }
+  get _isAnnouncement(): boolean {
+    return $.utils.getUint16(0, this) === 46;
+  }
+  set announcement(value: string) {
+    $.utils.setUint16(0, 46, this);
+    $.utils.setText(0, value, this);
+  }
+  /**
+* Why a new desktop takes longer than usual.
+*
+*/
+  get waiting(): string {
+    $.utils.testWhich("waiting", $.utils.getUint16(0, this), 47, this);
+    return $.utils.getText(0, this);
+  }
+  get _isWaiting(): boolean {
+    return $.utils.getUint16(0, this) === 47;
+  }
+  set waiting(value: string) {
+    $.utils.setUint16(0, 47, this);
+    $.utils.setText(0, value, this);
+  }
+  _adoptRooms(value: $.Orphan<$.List<string>>): void {
+    $.utils.setUint16(0, 48, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownRooms(): $.Orphan<$.List<string>> {
+    return $.utils.disown(this.rooms);
+  }
+  /**
+* What the rooms are called. What was written there follows.
+*
+*/
+  get rooms(): $.List<string> {
+    $.utils.testWhich("rooms", $.utils.getUint16(0, this), 48, this);
+    return $.utils.getList(0, $.TextList, this);
+  }
+  _hasRooms(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initRooms(length: number): $.List<string> {
+    $.utils.setUint16(0, 48, this);
+    return $.utils.initList(0, $.TextList, length, this);
+  }
+  get _isRooms(): boolean {
+    return $.utils.getUint16(0, this) === 48;
+  }
+  set rooms(value: $.List<string>) {
+    $.utils.setUint16(0, 48, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptInRoom(value: $.Orphan<InRoom>): void {
+    $.utils.setUint16(0, 49, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownInRoom(): $.Orphan<InRoom> {
+    return $.utils.disown(this.inRoom);
+  }
+  /**
+* `said`, `typing`, `people` or `blocked`.
+*
+*/
+  get inRoom(): InRoom {
+    $.utils.testWhich("inRoom", $.utils.getUint16(0, this), 49, this);
+    return $.utils.getStruct(0, InRoom, this);
+  }
+  _hasInRoom(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initInRoom(): InRoom {
+    $.utils.setUint16(0, 49, this);
+    return $.utils.initStructAt(0, InRoom, this);
+  }
+  get _isInRoom(): boolean {
+    return $.utils.getUint16(0, this) === 49;
+  }
+  set inRoom(value: InRoom) {
+    $.utils.setUint16(0, 49, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
   }
+}
+export class InRoom extends $.Struct {
+  static readonly _capnp = {
+    displayName: "InRoom",
+    id: "a786782ba40c0b50",
+    size: new $.ObjectSize(0, 2),
+  };
+  get room(): string {
+    return $.utils.getText(0, this);
+  }
+  set room(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  _adoptMessage(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownMessage(): $.Orphan<$.Data> {
+    return $.utils.disown(this.message);
+  }
+  /**
+* Another message, as it would be on its own.
+*
+*/
+  get message(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasMessage(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initMessage(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set message(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "InRoom_" + super.toString(); }
+}
+export class Spot extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Spot",
+    id: "b6d74ae6bdd02b66",
+    size: new $.ObjectSize(8, 1),
+  };
+  /**
+* What the gateway calls it.
+*
+*/
+  get server(): string {
+    return $.utils.getText(0, this);
+  }
+  set server(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get display(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set display(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  toString(): string { return "Spot_" + super.toString(); }
+}
+export class Note extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Note",
+    id: "97148b67e4a314b3",
+    size: new $.ObjectSize(0, 2),
+  };
+  /**
+* What the gateway calls it.
+*
+*/
+  get server(): string {
+    return $.utils.getText(0, this);
+  }
+  set server(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  _adoptNote(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownNote(): $.Orphan<$.Data> {
+    return $.utils.disown(this.note);
+  }
+  /**
+* For `signIn`.
+*
+*/
+  get note(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasNote(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initNote(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set note(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "Note_" + super.toString(); }
 }
 export class Code extends $.Struct {
   static readonly _capnp = {
@@ -3246,7 +3701,7 @@ export class SignIn extends $.Struct {
   static readonly _capnp = {
     displayName: "SignIn",
     id: "fcae479d90f90597",
-    size: new $.ObjectSize(8, 5),
+    size: new $.ObjectSize(8, 6),
   };
   get version(): number {
     return $.utils.getUint16(0, this);
@@ -3350,6 +3805,28 @@ export class SignIn extends $.Struct {
   set clientPort(value: number) {
     $.utils.setUint16(4, value, this);
   }
+  _adoptNote(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(5, this));
+  }
+  _disownNote(): $.Orphan<$.Data> {
+    return $.utils.disown(this.note);
+  }
+  /**
+* From a gateway that the server trusts, which has signed them in.
+*
+*/
+  get note(): $.Data {
+    return $.utils.getData(5, this);
+  }
+  _hasNote(): boolean {
+    return !$.utils.isNull($.utils.getPointer(5, this));
+  }
+  _initNote(length: number): $.Data {
+    return $.utils.initData(5, length, this);
+  }
+  set note(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(5, this));
+  }
   toString(): string { return "SignIn_" + super.toString(); }
 }
 export class Question extends $.Struct {
@@ -3384,7 +3861,7 @@ export class SignedIn extends $.Struct {
   static readonly _capnp = {
     displayName: "SignedIn",
     id: "c163ee9be92b6924",
-    size: new $.ObjectSize(0, 2),
+    size: new $.ObjectSize(0, 5),
   };
   static _Desktops: $.ListCtor<Desktop>;
   _adoptToken(value: $.Orphan<$.Data>): void {
@@ -3431,13 +3908,123 @@ export class SignedIn extends $.Struct {
   set desktops(value: $.List<Desktop>) {
     $.utils.copyFrom(value, $.utils.getPointer(1, this));
   }
+  _adoptMissing(value: $.Orphan<$.List<string>>): void {
+    $.utils.adopt(value, $.utils.getPointer(2, this));
+  }
+  _disownMissing(): $.Orphan<$.List<string>> {
+    return $.utils.disown(this.missing);
+  }
+  /**
+* The servers that a gateway can't reach now. The person could have desktops there too.
+*
+*/
+  get missing(): $.List<string> {
+    return $.utils.getList(2, $.TextList, this);
+  }
+  _hasMissing(): boolean {
+    return !$.utils.isNull($.utils.getPointer(2, this));
+  }
+  _initMissing(length: number): $.List<string> {
+    return $.utils.initList(2, $.TextList, length, this);
+  }
+  set missing(value: $.List<string>) {
+    $.utils.copyFrom(value, $.utils.getPointer(2, this));
+  }
+  _adoptLoad(value: $.Orphan<Load>): void {
+    $.utils.adopt(value, $.utils.getPointer(3, this));
+  }
+  _disownLoad(): $.Orphan<Load> {
+    return $.utils.disown(this.load);
+  }
+  /**
+* Only for gateways.
+*
+*/
+  get load(): Load {
+    return $.utils.getStruct(3, Load, this);
+  }
+  _hasLoad(): boolean {
+    return !$.utils.isNull($.utils.getPointer(3, this));
+  }
+  _initLoad(): Load {
+    return $.utils.initStructAt(3, Load, this);
+  }
+  set load(value: Load) {
+    $.utils.copyFrom(value, $.utils.getPointer(3, this));
+  }
+  _adoptPools(value: $.Orphan<$.List<string>>): void {
+    $.utils.adopt(value, $.utils.getPointer(4, this));
+  }
+  _disownPools(): $.Orphan<$.List<string>> {
+    return $.utils.disown(this.pools);
+  }
+  /**
+* The kinds of desktops that they can start. Empty if there is only one.
+*
+*/
+  get pools(): $.List<string> {
+    return $.utils.getList(4, $.TextList, this);
+  }
+  _hasPools(): boolean {
+    return !$.utils.isNull($.utils.getPointer(4, this));
+  }
+  _initPools(length: number): $.List<string> {
+    return $.utils.initList(4, $.TextList, length, this);
+  }
+  set pools(value: $.List<string>) {
+    $.utils.copyFrom(value, $.utils.getPointer(4, this));
+  }
   toString(): string { return "SignedIn_" + super.toString(); }
+}
+export class Load extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Load",
+    id: "d6b0eca5522942f9",
+    size: new $.ObjectSize(16, 0),
+  };
+  /**
+* How much of its processors, memory or GPU a server uses, whichever is most. One is all.
+*
+*/
+  get used(): number {
+    return $.utils.getFloat32(0, this);
+  }
+  set used(value: number) {
+    $.utils.setFloat32(0, value, this);
+  }
+  /**
+* How many are open, also of others.
+*
+*/
+  get desktops(): number {
+    return $.utils.getUint16(4, this);
+  }
+  set desktops(value: number) {
+    $.utils.setUint16(4, value, this);
+  }
+  get processors(): number {
+    return $.utils.getUint16(6, this);
+  }
+  set processors(value: number) {
+    $.utils.setUint16(6, value, this);
+  }
+  /**
+* An administrator wants no new desktops there.
+*
+*/
+  get isResting(): boolean {
+    return $.utils.getBit(64, this);
+  }
+  set isResting(value: boolean) {
+    $.utils.setBit(64, value, this);
+  }
+  toString(): string { return "Load_" + super.toString(); }
 }
 export class Desktop extends $.Struct {
   static readonly _capnp = {
     displayName: "Desktop",
     id: "c758540562af97d5",
-    size: new $.ObjectSize(8, 2),
+    size: new $.ObjectSize(8, 3),
   };
   get display(): number {
     return $.utils.getUint32(0, this);
@@ -3465,13 +4052,23 @@ export class Desktop extends $.Struct {
   set program(value: string) {
     $.utils.setText(1, value, this);
   }
+  /**
+* Where it is, if a gateway says it.
+*
+*/
+  get server(): string {
+    return $.utils.getText(2, this);
+  }
+  set server(value: string) {
+    $.utils.setText(2, value, this);
+  }
   toString(): string { return "Desktop_" + super.toString(); }
 }
 export class NewDesktop extends $.Struct {
   static readonly _capnp = {
     displayName: "NewDesktop",
     id: "ca4d4a0d10edae57",
-    size: new $.ObjectSize(0, 2),
+    size: new $.ObjectSize(8, 3),
   };
   _adoptSize(value: $.Orphan<Extent>): void {
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -3500,6 +4097,26 @@ export class NewDesktop extends $.Struct {
   }
   set name(value: string) {
     $.utils.setText(1, value, this);
+  }
+  /**
+* How many desktops this person has on other servers. From a gateway.
+*
+*/
+  get elsewhere(): number {
+    return $.utils.getUint16(0, this);
+  }
+  set elsewhere(value: number) {
+    $.utils.setUint16(0, value, this);
+  }
+  /**
+* One of `SignedIn.pools`. Empty if there are none.
+*
+*/
+  get pool(): string {
+    return $.utils.getText(2, this);
+  }
+  set pool(value: string) {
+    $.utils.setText(2, value, this);
   }
   toString(): string { return "NewDesktop_" + super.toString(); }
 }
@@ -7960,6 +8577,7 @@ ToServer._Arrange = $.CompositeList(Monitor);
 ToClient._People = $.CompositeList(Person);
 ToClient._Said = $.CompositeList(Said);
 ToClient._Monitors = $.CompositeList(Monitor);
+ToClient._Notes = $.CompositeList(Note);
 SignedIn._Desktops = $.CompositeList(Desktop);
 Picture._Strips = $.CompositeList(Strip);
 Shown._Lines = $.CompositeList(Line);

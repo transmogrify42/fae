@@ -4,6 +4,8 @@ mod agent;
 mod desktops;
 mod policy;
 #[cfg(target_os = "linux")]
+mod profile;
+#[cfg(target_os = "linux")]
 mod service;
 
 use clap::{CommandFactory, Parser, Subcommand};
@@ -84,6 +86,10 @@ enum Command {
     #[cfg(target_os = "linux")]
     #[command(subcommand)]
     Service(service::Command),
+    /// Look at the files that follow you between servers, and go back to how they were
+    #[cfg(target_os = "linux")]
+    #[command(subcommand)]
+    Profile(profile::Command),
     #[command(flatten)]
     Desktops(desktops::Command),
 }
@@ -131,6 +137,8 @@ fn main() -> ExitCode {
         Command::Agent(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
         Command::Service(command) => finish(command.run()),
+        #[cfg(target_os = "linux")]
+        Command::Profile(command) => finish(command.run()),
         Command::Desktops(command) => finish(command.run()),
     }
 }
@@ -371,5 +379,12 @@ mod tests {
         assert_eq!(read("fae fae://a:1/#x"), "fae connect fae://a:1/#x");
         assert_eq!(read("fae start :32"), "fae start :32");
         assert_eq!(read("fae --x=a:b"), "fae --x=a:b");
+    }
+
+    #[test]
+    fn a_key_can_start_with_a_hyphen() {
+        let read = |text: &str| Cli::try_parse_from(text.split(' ')).map(drop);
+        assert!(read("fae service trust -7x_y").is_ok());
+        assert!(read("fae service trust -7x_y --port 8443").is_ok());
     }
 }

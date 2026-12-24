@@ -22,7 +22,7 @@ mod files;
 mod input;
 mod keys;
 #[cfg(target_os = "linux")]
-mod linux;
+pub(crate) mod linux;
 mod listening;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -31,7 +31,7 @@ mod packets;
 pub(crate) mod policies;
 mod portrait;
 mod rate;
-mod records;
+pub(crate) mod records;
 pub(crate) mod remote;
 mod screen;
 mod serve;
@@ -53,7 +53,7 @@ pub use client::Client;
 pub use fae_protocol::names::{Name, Which};
 pub use fae_protocol::{Access, Kind, Person};
 pub use keys::Grant;
-pub use policies::{Action, Counts, DEFAULT, Policies, SCHEMA, Subject, Verdict, What};
+pub use policies::{Action, Counts, DEFAULT, Duty, Policies, SCHEMA, Subject, Verdict, What};
 pub use serve::serve;
 pub use strangers::Origin;
 pub use system::Local;
@@ -97,6 +97,9 @@ pub struct Options {
     pub certificate: Option<Files>,
     /// What to run in it. Empty means a desktop that is installed here.
     pub command: Vec<OsString>,
+    /// Where to run that. None for here.
+    #[serde(default)]
+    pub container: Option<Container>,
     /// It is one app, which needs no desktop around it.
     #[serde(default)]
     pub is_app: bool,
@@ -112,6 +115,14 @@ pub struct Options {
     /// Who owns it, if they signed in with a provider. Others can use the same account.
     #[serde(default)]
     pub owner: Option<Account>,
+}
+
+/// A container for the programs in a desktop.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Container {
+    pub image: String,
+    /// More for Podman, such as `--volume=/projects:/projects`.
+    pub options: Vec<String>,
 }
 
 /// A desktop's width and height in pixels.
@@ -356,6 +367,11 @@ pub fn set_access(
 /// Ends someone's connection to a desktop. Returns who is connected then.
 pub fn remove(which: Option<&Which>, person: u64) -> Result<Vec<Person<'static>>, String> {
     ask(which, ToServer::Remove(person))
+}
+
+/// Shows everyone in a desktop a message from the administrator.
+pub fn announce(which: Option<&Which>, text: &str) -> Result<(), String> {
+    ask(which, ToServer::Announce(text)).map(drop)
 }
 
 fn ask(which: Option<&Which>, message: ToServer) -> Result<Vec<Person<'static>>, String> {

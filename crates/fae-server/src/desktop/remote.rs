@@ -2,15 +2,14 @@
 
 use super::certificates::{Certificates, hash};
 use super::network::{self, OfPeople, Port};
-use super::strangers::{Origin, Place, Places};
+use super::strangers::{Origin, Place, Places, Room};
 use super::system;
 use super::web_transport::{self, HTTP3};
 use fae_protocol::link::Fingerprint;
-use fae_web::Asked;
+use fae_web::{Asked, Call, Pages, Status};
 use quinn::crypto::rustls::HandshakeData;
 use quinn::{Endpoint, Incoming};
 use rustls::pki_types::CertificateDer;
-use std::borrow::Cow;
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,8 +35,11 @@ pub struct Stranger {
 
 /// What people connect to.
 pub trait Host: Clone + Send + Sync + 'static {
-    /// The page that browsers get.
-    fn page(&self, person: &Stranger) -> Cow<'static, str>;
+    /// For people who have to prove that they may connect.
+    const ROOM: Room = Room { all: 128, each: 8 };
+
+    /// The pages that browsers get.
+    fn pages(&self, person: &Stranger) -> Pages<'static>;
 
     /// Serves someone who has to prove that they may connect. Until then they take one of the
     /// places for strangers. If they never do, this returns it, to keep until the connection has
@@ -58,6 +60,15 @@ pub trait Host: Clone + Send + Sync + 'static {
         _person: &Stranger,
     ) -> impl Future<Output = Option<String>> + Send {
         std::future::ready(None)
+    }
+
+    /// What the console or a program gets that wants to know or do something.
+    fn answer_call(
+        &self,
+        _call: &Call,
+        _person: &Stranger,
+    ) -> impl Future<Output = (Status, String)> + Send {
+        std::future::ready((Status::NotFound, "{}".into()))
     }
 }
 
@@ -87,6 +98,15 @@ impl<H: Host> Remote<H> {
         })
     }
 
+    /// What ends all connections over QUIC. Without a word from here, clients would only notice after a while.
+    pub fn farewell(&self) -> impl Future<Output = ()> + use<H> {
+        let quic = self.quic.clone();
+        async move {
+            quic.close(0u32.into(), b"");
+            let _ = timeout(FAREWELL, quic.wait_idle()).await;
+        }
+    }
+
     /// Lets people in from now on. The result waits until all connections have ended.
     pub fn accept(self) -> impl Future<Output = ()> {
         let Self {
@@ -97,7 +117,7 @@ impl<H: Host> Remote<H> {
             host,
         } = self;
         tokio::spawn(certificates.clone().renew());
-        let places = Places::default();
+        let places = Places::new(H::ROOM);
         let over_tcp = TaskTracker::new();
         tokio::spawn(accept_quic(quic.clone(), host.clone(), places.clone()));
         tokio::spawn(accept_https(
@@ -209,18 +229,27 @@ async fn serve_https<H: Host>(
             origin,
             certificates: chain.map_or(Vec::new(), <[_]>::to_vec),
         };
-        let asked = fae_web::answer(stream, &host.page(&person), certificate.as_ref()).await;
-        match asked.ok()?? {
-            Asked::Socket(socket) => Some((socket, person)),
-            Asked::Form(form) => {
-                let address = host.receive_form(&form.text, &person).await;
-                let _ = form.answer(address.as_deref()).await;
-                None
-            }
-        }
+        let asked = fae_web::answer(stream, &host.pages(&person), certificate.as_ref()).await;
+        Some((asked.ok()??, person))
     };
-    let Ok(Some((socket, person))) = timeout(PATIENCE, connect).await else {
+    let Ok(Some((asked, person))) = timeout(PATIENCE, connect).await else {
         return;
+    };
+    let socket = match asked {
+        Asked::Socket(socket) => socket,
+        Asked::Form(form) => {
+            let answer = async {
+                let address = host.receive_form(&form.text, &person).await;
+                form.answer(address.as_deref()).await
+            };
+            let _ = timeout(PATIENCE, answer).await;
+            return;
+        }
+        Asked::Call(call, stream) => {
+            let (status, text) = host.answer_call(&call, &person).await;
+            let _ = timeout(PATIENCE, fae_web::answer_call(stream, status, &text)).await;
+            return;
+        }
     };
     let (stream, passing) = socket.open();
     let serving = async {

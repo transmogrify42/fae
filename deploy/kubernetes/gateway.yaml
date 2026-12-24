@@ -1,0 +1,92 @@
+# The gateway. People sign in here, and it makes a pod for each desktop.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fae-gateway
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: fae-gateway
+  template:
+    metadata:
+      labels:
+        app: fae-gateway
+    spec:
+      serviceAccountName: fae-gateway
+      containers:
+        - name: fae
+          image: registry.example.com/fae-gateway:1
+          readinessProbe:
+            tcpSocket:
+              port: 443
+          volumeMounts:
+            - name: settings
+              mountPath: /settings
+            - name: certificate
+              mountPath: /certificate
+      volumes:
+        - name: settings
+          secret:
+            secretName: fae-gateway
+        - name: certificate
+          secret:
+            secretName: fae-gateway-certificate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fae-gateway
+spec:
+  type: LoadBalancer
+  selector:
+    app: fae-gateway
+  ports:
+    - name: tcp
+      port: 443
+      protocol: TCP
+    - name: udp
+      port: 443
+      protocol: UDP
+---
+# Gives the desktops' pods names that the gateway can find.
+apiVersion: v1
+kind: Service
+metadata:
+  name: desktops
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: fae-desktop
+  ports:
+    - port: 443
+---
+# What power.sh does.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fae-gateway
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: fae-gateway
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: fae-gateway
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: fae-gateway
+subjects:
+  - kind: ServiceAccount
+    name: fae-gateway

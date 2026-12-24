@@ -1,0 +1,16 @@
+[package]
+name = "fae-network"
+description = "Connections of the Fae virtual desktop system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+
+[dependencies]
+aws-lc-rs.workspace = true
+fae-protocol.workspace = true
+quinn.workspace = true
+rustls.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "time"] }
+tokio-rustls.workspace = true

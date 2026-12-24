@@ -351,8 +351,14 @@ fae connect fae://zoe@server/work   # opens one of several
 | `/etc/fae/saml.toml` | The same with a SAML provider. See below |
 | `/etc/fae/certificates.toml` | Signing in with a certificate or a smart card. See below |
 | `/etc/fae/kerberos.toml` | Signing in with a Kerberos ticket. See below |
+| `/etc/fae/servers.toml` | The servers behind a gateway. See below |
+| `/etc/fae/pools.toml` | The kinds of desktops that people can start. See below |
+| `/etc/fae/gateways.toml` | The gateways that this server trusts. See below |
+| `/etc/fae/history.toml` | How long to keep the history: `days = 90`. See below |
 | `/etc/fae/devices.toml` | How Fae knows which computers your organization manages. See below |
 | `/etc/pam.d/fae` | How people sign in with their password, and who may at all |
+| `/etc/fae/tokens/` | The hashes of tokens for programs. See below |
+| `/var/lib/fae/history/` | How desktops were used and how busy servers were, for the console |
 | `/var/log/fae/audit.jsonl` | The audit log, which only root can read and change |
 
 This policy allows ten desktops on the computer. People read the message:
@@ -362,6 +368,302 @@ This policy allows ten desktops on the computer. People read the message:
 forbid (principal, action == Fae::Action::"start", resource)
 when { context.desktopsOnComputer >= 10 };
 ```
+
+### Several servers
+
+People can have one address for the desktops on all your servers. The computer behind that address is the
+gateway. Every computer runs the same service.
+
+On the gateway:
+
+```sh
+sudo fae service setup
+sudo fae service key                # prints a command for the servers
+```
+
+On each server, run `sudo fae service setup` and then that command. It prints what the gateway needs in
+`/etc/fae/servers.toml`:
+
+```toml
+[[servers]]
+name = "render-1"                   # what people see
+address = "fae://render-1:443"
+fingerprint = "78a387cf115fdae40e72de06e75b97fa31574529d052d53a9be9ea41fdab275f"
+```
+
+People sign in at the gateway, see their desktops on all servers, and start new ones where there is most
+room: Fae compares processors, memory, NVIDIA GPUs and how many desktops there are. Their connection goes
+through the gateway, so only the gateway has to be open to them. Servers need port 443 open to the gateway,
+over UDP or TCP.
+
+- Set up single sign-on, the banner, the page and the kinds of desktops on the gateway only. The policies
+  about what people do in a desktop are on the servers, which also need the accounts. `context.ownDesktops` counts someone's desktops on all servers that answer.
+- A server trusts its gateway to say who people are, except root. Only root can read the gateway's key,
+  `/etc/fae/gateway.key`. To stop trusting it, remove its key from `/etc/fae/gateways.toml` on the server.
+- Desktops keep running when the gateway or the service on a server restarts, and clients come back by
+  themselves. If a server is away, people read which one, and can use the others.
+- The clocks of the computers can't differ by more than a minute.
+- A gateway can have desktops itself. Add it to its own list like any other server.
+- `sudo fae service sign-out` belongs on the gateway.
+
+### Kinds of desktops
+
+By default, people get the desktop that is installed. To give them a choice, list what they can start in
+`/etc/fae/pools.toml`, on the gateway if there is one:
+
+```toml
+[[pools]]
+name = "Office"                     # what people choose
+
+[[pools]]
+name = "CAD"
+servers = ["render-1", "render-2"]  # only there. Without this, on all servers
+command = ["startxfce4"]            # what runs in it. Without this, what is installed
+```
+
+Policies decide who can start which. People only see those that they can start, and nobody is asked if there is
+only one. This keeps CAD desktops for one group, and lets everyone have two desktops:
+
+```cedar
+forbid (principal, action == Fae::Action::"start", resource)
+when { context has pool && context.pool == "CAD" }
+unless { principal in Fae::Group::"engineers" };
+
+forbid (principal, action == Fae::Action::"start", resource)
+when { context.ownDesktops >= 2 };
+```
+
+The first belongs on the gateway, and the second on the servers. To limit the processors and memory that each
+person's programs can use, set `CPUQuota=` and `MemoryMax=` for `user-.slice` in systemd.
+
+### Containers as templates
+
+A kind of desktop can run in a container. Then it is the same on every server, whatever is installed there:
+
+```toml
+[[pools]]
+name = "CAD"
+image = "registry.example.com/cad:2026.1"
+options = ["--volume=/projects:/projects"]  # more for Podman, if you need it
+```
+
+```dockerfile
+FROM rockylinux/rockylinux:10
+RUN dnf install -y dbus-daemon epel-release && dnf install -y xfce4-session xfdesktop xfwm4 xfce4-panel
+CMD ["dbus-run-session", "startxfce4"]
+```
+
+- Each desktop starts fresh from the image. People's own files are there, and stay when the desktop ends.
+  Everything else that a desktop has written is gone.
+- To change the desktops, build an image with a new tag and write that in `pools.toml`. To go back, write the old
+  tag. Desktops that are open keep theirs.
+- Podman runs the container as the person, without root and without `--privileged`. Accounts need a range of
+  other user IDs in `/etc/subuid` and `/etc/subgid`, which `useradd` gives them.
+- For NVIDIA GPUs, install the NVIDIA Container Toolkit and run
+  `sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml` on each server.
+- The image needs a glibc that is at least as new as on the computer that built Fae.
+- Podman gets the image when someone first needs it on a server, and keeps it for them. People read that it takes a
+  while. It can't keep images on network storage. If homes are there, write
+  `rootless_storage_path = "/var/tmp/containers-$UID"` below `[storage]` in `/etc/containers/storage.conf`.
+
+`fae start --image IMAGE` does the same without the service.
+
+### Files that follow people
+
+If homes are on shared storage, people have their files on every server already. Otherwise Fae can copy them. Write
+`/etc/fae/profiles.toml` on each server:
+
+```toml
+folder = "/srv/profiles"  # shared storage that all servers mount, such as NFS
+# leave-out = [".cache", ".local/share/Trash", ".local/share/containers", ".Xauthority"]
+# versions = 30
+```
+
+- Before someone's first desktop on a server, their home gets what is new. After their last one ends, the shared
+  folder gets what they have changed. In between, nothing goes over the network.
+- `leave-out` has the paths in the home that stay on their server. Your list replaces the usual one above.
+- If someone has changed the same file on two servers, the newer one stays, and the older one is next to it, such as
+  `plan (from server-1).odt`. In folders that start with a dot, where programs keep their settings, only the newer
+  folder stays.
+- `fae profile versions` lists how someone's files were before, and `fae profile back 12` brings version 12 back.
+- If the shared folder can't be reached, people work with the files that their server has, and read that the others
+  aren't there.
+- People need the same user ID on all servers. Root makes a folder for each person in the shared one. If your NFS server
+  doesn't let root do that, make them yourself. Each belongs to its person, with mode 700.
+
+### Turning servers on and off
+
+A gateway can turn servers off while nobody needs them, and on again. It runs your own command for that, so it
+works with every cloud, hypervisor and machine. Write this at the top of `/etc/fae/servers.toml`:
+
+```toml
+[power]
+command = ["/usr/local/sbin/power"] # gets "on" or "off", and the server's name
+ready = 1                           # how many servers of each kind stay on with room for a desktop
+idle-minutes = 30                   # how long a server has no desktops before it goes off
+desktops = 20                       # how many a server takes. Without this, there is no limit
+```
+
+For Amazon EC2, the command could be this script:
+
+```sh
+#!/bin/sh
+case "$2" in
+    render-1) id=i-0123456789abcdef0 ;;
+    render-2) id=i-0fedcba9876543210 ;;
+esac
+case "$1" in
+    on) aws ec2 start-instances --instance-ids "$id" ;;
+    off) aws ec2 stop-instances --instance-ids "$id" ;;
+esac
+```
+
+The command runs as root. It only has to begin the change, and should fail if it can't. A server that uses more
+than 80% of its processors, memory or GPU counts as full. If no server has room for someone, Fae turns one on
+and tells them that it takes a few minutes. Administrators can also turn servers on and off in the console.
+
+A server that has never answered, or not for ten minutes, counts as off too. So the list can have machines that your
+command makes when they are needed.
+
+### Chat rooms for teams
+
+People in a desktop can always chat with each other, and that chat ends with the desktop. A room for a team stays. Write
+`/etc/fae/rooms.toml` where people sign in, which is the gateway if you have one:
+
+```toml
+[[rooms]]
+name = "Everyone"
+
+[[rooms]]
+name = "Animation"
+groups = ["animators"]
+people = ["ana"]
+```
+
+- A room without `groups` and `people` is for everyone who can sign in. Groups come from the system and from your
+  sign-in provider.
+- Everyone finds their rooms in the chat of any desktop, also when they are alone there.
+- A room keeps its last 500 messages in `/var/lib/fae/rooms`. The desktops and the servers behind a gateway never see
+  them. They aren't encrypted there, so an administrator can read them.
+- A change to this file counts within five minutes, or when someone opens a desktop.
+
+### Accounts that Fae makes
+
+With single sign-on, servers don't need accounts in advance. Write `/etc/fae/accounts.toml` on them:
+
+```toml
+create = true
+```
+
+Then people get an account when they first come from your provider or your gateway. It has no password. Its user ID
+comes from the person's name, so it is the same on all servers and fits
+[files that follow people](#files-that-follow-people). Names that Linux doesn't take, such as addresses, need a
+`domain` or `accounts` in the provider's settings.
+
+### In Kubernetes
+
+[`deploy/kubernetes`](deploy/kubernetes) has a gateway that makes a pod for each desktop and removes it when nobody
+uses it. The pods aren't privileged.
+
+1. Copy `fae` into that folder. Put the programs that people need into `Containerfile`, build both images and push them.
+   Write their names in `gateway.yaml` and `pod.yaml`.
+
+2. Make keys and certificates. This prints the key first, and then the fingerprint of your pods:
+
+   ```sh
+   mkdir -p gateway gateway-certificate servers certificate
+   fae() { settings=$1 state=$2; shift 2; podman run --rm --volume "$PWD/$settings:/etc/fae:Z" \
+       --volume "$PWD/$state:/var/lib/fae:Z" registry.example.com/fae-gateway:1 fae service "$@"; }
+   fae gateway gateway-certificate key
+   fae gateway gateway-certificate trust KEY
+   fae servers certificate trust KEY
+   ```
+
+3. Write `gateway/servers.toml`, with as many pods as there can be. They all have the same fingerprint:
+
+   ```toml
+   [power]
+   command = ["sh", "/etc/fae/power.sh"]
+   desktops = 1
+   ready = 2
+
+   [[servers]]
+   name = "desktop-1"
+   address = "fae://desktop-1.desktops:443"
+   fingerprint = "78a387cf115fdae40e72de06e75b97fa31574529d052d53a9be9ea41fdab275f"
+   ```
+
+   The folder `gateway` also needs `pod.yaml`, `power.sh` and the settings of your provider, such as `openid.toml`. The
+   folder `servers` needs `accounts.toml` as above, and `profiles.toml` with `folder = "/srv/profiles"`.
+
+4. Make a volume claim named `fae-profiles` for people's files. Many pods write there, so it needs `ReadWriteMany`.
+   Then start the gateway:
+
+   ```sh
+   kubectl create secret generic fae-gateway --from-file=gateway
+   kubectl create secret generic fae-gateway-certificate --from-file=gateway-certificate
+   kubectl create secret generic fae-certificate --from-file=certificate
+   kubectl create configmap fae-settings --from-file=servers
+   kubectl apply --filename=gateway.yaml
+   ```
+
+When a pod is deleted, its desktops end, and people's files go to the volume first. For NVIDIA GPUs, add
+`nvidia.com/gpu: 1` to the limits in `pod.yaml`.
+
+### The console
+
+Administrators see all servers and desktops at `https://server/console`, or at the gateway's address if there
+is one. They can end desktops, show people a message, sign them out, and keep new desktops away from a server,
+for example before an update. The console also shows how much desktops were used, how well connections worked
+and how busy the servers were. It never shows what is on a desktop.
+
+Nobody is an administrator until `/etc/fae/policy.cedar` says so. The file takes the place of the policies
+that Fae comes with, so start with `fae policy default` if you don't have it yet, and add for example:
+
+```cedar
+// Members of this group can do everything in the console.
+permit (
+  principal in Fae::Group::"fae-admins",
+  action in [Fae::Action::"observe", Fae::Action::"manage"],
+  resource
+);
+
+// Others can only look.
+permit (principal in Fae::Group::"support", action == Fae::Action::"observe", resource);
+```
+
+Behind a gateway, only the gateway's policies decide this. What administrators do is in the audit log of the
+computer that did it, as `managed`.
+
+Fae keeps the history for 90 days in `/var/lib/fae/history`. To change that, write `days = 30` to
+`/etc/fae/history.toml`, or `days = 0` for no history. Everything stays on your own computers. You can delete
+the files at any time.
+
+### The management API
+
+Programs can do what the console does. Make a token, and permit in the policies what it may do, by its name:
+
+```sh
+sudo fae service token monitoring
+```
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" https://server/api/status
+curl -H "Authorization: Bearer $TOKEN" "https://server/api/history?days=30"
+curl -H "Authorization: Bearer $TOKEN" https://server/api/orders \
+  -d '{"does": "announce", "text": "The servers restart at 18:00."}'
+```
+
+| Order | What it does |
+| --- | --- |
+| `{"does": "end", "server": "render-1", "display": 3}` | Ends a desktop and its apps |
+| `{"does": "announce", "text": "…"}` | Shows a message on all desktops. With `server`, only there, and with `display`, only on that desktop |
+| `{"does": "rest", "server": "render-1", "rests": true}` | Keeps new desktops away from a server, until `false` |
+| `{"does": "turn", "server": "render-1", "on": false}` | Turns a server off or on, with the command in `servers.toml` |
+| `{"does": "sign-out", "person": "zoe"}` | Makes someone sign in again everywhere |
+
+`server` is only needed behind a gateway. If something fails, the answer isn't 200 and has the reason in
+`problem`. `sudo fae service token monitoring --remove` makes the token worthless.
 
 ### Single sign-on
 

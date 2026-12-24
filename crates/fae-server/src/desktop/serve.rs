@@ -20,6 +20,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+/// How often the managed service hears how its desktops are.
+const REPORTS: Duration = Duration::from_secs(10);
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// Runs the desktop that [`super::start`] describes on standard input. Answers once on
@@ -58,13 +61,13 @@ fn prepare() -> Result<(Running, Record, Desktop, Option<PathBuf>)> {
         let claim = Record::new(name)?.claim()?;
         claims.push(claim.ok_or_else(|| format!("You already have a desktop called {name}"))?);
     }
-    let (display, record, claim) = system::choose_display(options.display)?;
+    let (display, record, of_display) = system::choose_display(options.display)?;
     // Before anything runs, so that a port that is taken is no surprise later.
     let network = options
         .port
         .map(|port| open_network(port, display, options.certificate.clone()));
     let network = network.transpose()?;
-    claims.push(claim);
+    claims.extend(of_display);
     let audit = if options.is_managed {
         Audit::to_service(system::errors()?, display)
     } else {
@@ -150,7 +153,7 @@ impl Running {
         // Until here, Ctrl+C ends it. From now on it keeps running when the terminal closes.
         let stopping = Arc::new(AtomicBool::new(false));
         system::run_in_background(&stopping, record)?;
-        if open.is_some() && !options.command.is_empty() {
+        if open.is_some() && (!options.command.is_empty() || options.container.is_some()) {
             return Err(
                 format!("Display :{display} is open already, so nothing can start in it").into(),
             );
@@ -161,6 +164,15 @@ impl Running {
         let policies = Policies::load(display, name.as_deref())?;
         let viewers = Viewers::new(size, wake, policies, audit);
         portrait::find(viewers.clone());
+        if options.is_managed {
+            let viewers = viewers.clone();
+            std::thread::spawn(move || {
+                loop {
+                    std::thread::sleep(REPORTS);
+                    viewers.report(REPORTS);
+                }
+            });
+        }
         let is_open = open.is_some();
         let mut started = system::start(open, options, display, record, &viewers, events)?;
         let description = Desktop {

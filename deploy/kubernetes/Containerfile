@@ -1,0 +1,26 @@
+# Fae in pods. The folder needs the `fae` command and serve.sh.
+#
+#   podman build --target gateway --tag registry.example.com/fae-gateway:1 .
+#   podman build --target desktop --tag registry.example.com/fae-desktop:1 .
+
+FROM ubuntu:24.04 AS fae
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends ca-certificates curl libxkbcommon0 \
+    && rm -rf /var/lib/apt/lists/*
+COPY fae serve.sh /usr/local/bin/
+RUN fae service setup
+EXPOSE 443/tcp 443/udp
+CMD ["serve.sh"]
+
+FROM fae AS gateway
+RUN curl --fail --location --output /usr/local/bin/kubectl \
+        https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kubectl \
+    && chmod +x /usr/local/bin/kubectl
+
+# Put the programs that people use in here.
+FROM fae AS desktop
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends \
+        dbus-x11 fonts-dejavu libegl1 libgbm1 libgl1-mesa-dri thunar xfce4-panel xfce4-session \
+        xfce4-terminal xfdesktop4 xfwm4 xwayland \
+    && rm -rf /var/lib/apt/lists/*

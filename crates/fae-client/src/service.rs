@@ -3,19 +3,15 @@
 use crate::browser::{self, Browser};
 use crate::identity::{Identity, Proof};
 use crate::kept;
-use crate::network::{Connected, From, To, connect};
-use crate::session::Route;
+use crate::rooms::Rooms;
+use crate::session::{Problem, Route};
+use fae_network::{Connected, Endpoint, From, To, close, connect};
 use fae_protocol::link::{Fingerprint, Place};
 use fae_protocol::names::Which;
-use fae_protocol::{Direct, OwnDesktop, Received, ToClient, ToServer, VERSION, receive, send};
-use quinn::Endpoint;
+use fae_protocol::{Direct, OwnDesktop, Received, SignIn, Spot, ToClient, ToServer, receive, send};
+use rustls::client::ResolvesClientCert;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
-use tokio::time::timeout;
-
-/// How long saying goodbye may take.
-const FAREWELL: Duration = Duration::from_millis(300);
 
 /// A new desktop's size, until the window tells it another one.
 const SIZE: (u16, u16) = (1920, 1080);
@@ -52,14 +48,67 @@ pub trait Terminal {
         ));
     }
 
-    /// Which of several desktops to open. None for a new one.
-    fn pick(&mut self, desktops: &[OwnDesktop]) -> Result<Option<u32>, String> {
-        Err(format!(
-            "You have several desktops there: {}. Add the one to open to the address, such as \
-             fae://server/{}",
-            titles(desktops),
-            title(&desktops[0])
-        ))
+    /// Something takes longer than usual.
+    fn wait(&mut self, text: &str) {
+        self.tell(text);
+    }
+
+    /// Which desktop to open, by its place in the list. After them come new ones, one of each kind.
+    /// There could be more on the servers that are missing.
+    fn pick(
+        &mut self,
+        desktops: &[OwnDesktop],
+        kinds: &[String],
+        missing: &[String],
+    ) -> Result<usize, String> {
+        if let Some(text) = about_missing(missing) {
+            self.tell(&format!("{text}\n"));
+        }
+        let mut list = String::from("Choose a desktop:\n\n");
+        for (number, desktop) in (1..).zip(desktops) {
+            let kind = if desktop.name.is_empty() {
+                "Desktop "
+            } else {
+                ""
+            };
+            let title = title(desktop);
+            list += &format!("  {number}. {kind}{title}: {}\n", details(desktop));
+        }
+        for (number, kind) in (desktops.len() + 1..).zip(kinds) {
+            list += &format!("  {number}. {}\n", new_title(kind));
+        }
+        self.tell(&list);
+        let answer = self.ask("Which one? Type its number in this list: ", false)?;
+        match answer.trim().parse() {
+            Ok(number @ 1..) if number <= desktops.len() + kinds.len() => Ok(number - 1),
+            _ => Err("There is nothing with that number in the list".into()),
+        }
+    }
+}
+
+/// What people call a new desktop of this kind. The kind is empty if there is only one.
+pub fn new_title(kind: &str) -> String {
+    match kind {
+        "" => "New desktop".into(),
+        kind => format!("New desktop: {kind}"),
+    }
+}
+
+/// What people should know if some servers don't answer.
+pub fn about_missing(missing: &[String]) -> Option<String> {
+    (!missing.is_empty()).then(|| {
+        format!(
+            "Can't reach {} right now. Your desktops there aren't in the list.",
+            missing.join(", ")
+        )
+    })
+}
+
+/// What a desktop runs, and where.
+pub fn details(desktop: &OwnDesktop) -> String {
+    match &*desktop.server {
+        "" => desktop.program.clone().into_owned(),
+        server => format!("{} on {server}", desktop.program),
     }
 }
 
@@ -81,6 +130,8 @@ pub struct Service {
     certificate: Fingerprint,
     /// For coming back.
     token: Vec<u8>,
+    /// Empty without a gateway.
+    server: String,
     display: u32,
     /// The first connection, until it is used.
     ready: Option<(From, To)>,
@@ -109,18 +160,22 @@ pub async fn sign_in(
     };
     let known = Known::new(&place)?;
     let expected = known.certificate()?;
-    let connected = connect(&place, expected, identity.as_ref().or(device.as_ref()))
-        .await
-        .map_err(|reason| {
-            if expected.is_some() {
-                format!(
-                    "{reason}. If its certificate was replaced, remove {}",
-                    known.file.display()
-                )
-            } else {
-                reason
-            }
-        })?;
+    let connected = connect(
+        &place,
+        expected,
+        shown(identity.as_ref().or(device.as_ref())),
+    )
+    .await
+    .map_err(|reason| {
+        if expected.is_some() {
+            format!(
+                "{reason}. If its certificate was replaced, remove {}",
+                known.file.display()
+            )
+        } else {
+            reason
+        }
+    })?;
     let Connected {
         certificate,
         endpoint,
@@ -159,18 +214,16 @@ pub async fn sign_in(
         443 => format!("https://{}/", place.computer),
         port => format!("https://{}:{port}/", place.computer),
     };
-    line.send(&ToServer::SignIn {
-        version: VERSION,
+    line.send(&ToServer::SignIn(SignIn {
         account: account.unwrap_or(""),
-        token: &[],
         return_to: &return_to,
-        response: "",
         uses_certificate: identity.is_some(),
         ticket: &ticket,
         client_port: browser.port,
-    })
+        ..SignIn::default()
+    }))
     .await?;
-    let (token, desktops) = loop {
+    let (token, desktops, missing, mut kinds) = loop {
         let message = line.receive().await?;
         match message.to_client().map_err(|reason| reason.to_string())? {
             Some(ToClient::Banner(text)) => terminal.tell(&format!("{}\n", text.trim())),
@@ -183,46 +236,55 @@ pub async fn sign_in(
                 terminal.sign_in_at(page, &number);
                 browser::open(page);
                 let response = browser.wait(page).await?;
-                let connected = connect(&place, Some(certificate), device.as_ref()).await?;
+                let connected = connect(&place, Some(certificate), shown(device.as_ref())).await?;
                 endpoint = connected.endpoint;
                 line = Line {
                     from: connected.from,
                     to: connected.to,
                 };
-                line.send(&ToServer::SignIn {
-                    version: VERSION,
-                    account: "",
-                    token: &[],
-                    return_to: "",
+                line.send(&ToServer::SignIn(SignIn {
                     response: &response,
-                    uses_certificate: false,
-                    ticket: &[],
-                    client_port: 0,
-                })
+                    ..SignIn::default()
+                }))
                 .await?;
             }
-            Some(ToClient::SignedIn { token, desktops }) => {
+            Some(ToClient::SignedIn {
+                token,
+                desktops,
+                missing,
+                pools,
+                ..
+            }) => {
                 let desktops: Vec<_> = desktops.into_iter().map(OwnDesktop::into_owned).collect();
-                break (token.to_vec(), desktops);
+                let missing: Vec<_> = missing.into_iter().map(String::from).collect();
+                let kinds: Vec<_> = pools.into_iter().map(String::from).collect();
+                break (token.to_vec(), desktops, missing, kinds);
             }
             Some(ToClient::Refused(reason)) => return Err(reason.to_owned()),
             _ => {}
         }
     };
-    let choice = choose(&desktops, desktop, terminal)?;
-    let choice = choice.map_or(
-        ToServer::StartDesktop {
+    if kinds.is_empty() {
+        kinds.push(String::new());
+    }
+    let index = choose(&desktops, &kinds, &missing, desktop, terminal)?;
+    let choice = match desktops.get(index) {
+        Some(desktop) => ToServer::OpenDesktop(desktop.spot()),
+        None => ToServer::StartDesktop {
             width: SIZE.0,
             height: SIZE.1,
             name: "",
+            elsewhere: 0,
+            pool: &kinds[index - desktops.len()],
         },
-        ToServer::OpenDesktop,
-    );
-    let display = line.open(&choice).await?;
+    };
+    let opened = line.open(&choice, |text| terminal.wait(text)).await;
+    let (server, display) = opened?;
     Ok(Service {
         place,
         certificate,
         token,
+        server,
         display,
         ready: Some((line.from, line.to)),
         endpoint,
@@ -230,20 +292,36 @@ pub async fn sign_in(
     })
 }
 
-/// The number of the desktop that someone means. None for a new one.
+pub fn shown(identity: Option<&Arc<Identity>>) -> Option<Arc<dyn ResolvesClientCert>> {
+    identity.map(|identity| Arc::clone(identity) as _)
+}
+
+/// The place of the desktop that someone means in the list that `Terminal::pick` describes.
 fn choose(
     desktops: &[OwnDesktop],
+    kinds: &[String],
+    missing: &[String],
     wanted: Option<&Which>,
     terminal: &mut impl Terminal,
-) -> Result<Option<u32>, String> {
+) -> Result<usize, String> {
     match (wanted, desktops) {
         (Some(wanted), _) => {
-            let found = desktops.iter().find(|desktop| match wanted {
-                Which::Display(display) => desktop.display == *display,
-                Which::Name(name) => *desktop.name == name.to_string(),
-            });
-            found.map(|desktop| Some(desktop.display)).ok_or_else(|| {
-                if desktops.is_empty() {
+            let is_right = |&index: &usize| match wanted {
+                Which::Display(display) => desktops[index].display == *display,
+                Which::Name(name) => *desktops[index].name == name.to_string(),
+            };
+            let found: Vec<_> = (0..desktops.len()).filter(is_right).collect();
+            // Two servers can have the same number, and the right one may be missing.
+            if found.len() > 1 || (found.len() == 1 && !missing.is_empty()) {
+                let those: Vec<_> = found.iter().map(|&index| desktops[index].clone()).collect();
+                let picked = terminal.pick(&those, kinds, missing)?;
+                let new = desktops.len() + picked.saturating_sub(found.len());
+                return Ok(found.get(picked).copied().unwrap_or(new));
+            }
+            found.first().copied().ok_or_else(|| {
+                if let Some(text) = about_missing(missing) {
+                    text
+                } else if desktops.is_empty() {
                     format!("You have no desktop {wanted} there")
                 } else {
                     format!(
@@ -253,9 +331,9 @@ fn choose(
                 }
             })
         }
-        (None, []) => Ok(None),
-        (None, [only]) => Ok(Some(only.display)),
-        (None, _) => terminal.pick(desktops),
+        // The only desktop, or the first new one.
+        (None, [] | [_]) if missing.is_empty() && kinds.len() == 1 => Ok(0),
+        (None, _) => terminal.pick(desktops, kinds, missing),
     }
 }
 
@@ -276,15 +354,24 @@ impl Line {
         received.ok_or_else(|| "The server closed the connection".into())
     }
 
-    /// Returns the number of the desktop that this leads to from now on.
-    async fn open(&mut self, choice: &ToServer<'_>) -> Result<u32, String> {
+    /// Returns the server and the number of the desktop that this leads to from now on.
+    async fn open(
+        &mut self,
+        choice: &ToServer<'_>,
+        mut wait: impl FnMut(&str),
+    ) -> Result<(String, u32), Problem> {
         self.send(choice).await?;
         loop {
             match self.receive().await?.to_client() {
-                Ok(Some(ToClient::OpenedDesktop(display))) => return Ok(display),
-                Ok(Some(ToClient::Refused(reason))) => return Err(reason.to_owned()),
+                Ok(Some(ToClient::OpenedDesktop(spot))) => {
+                    return Ok((spot.server.to_owned(), spot.display));
+                }
+                Ok(Some(ToClient::Refused(reason))) => {
+                    return Err(Problem::Refused(reason.to_owned()));
+                }
+                Ok(Some(ToClient::Waiting(text))) => wait(text),
                 Ok(_) => {}
-                Err(reason) => return Err(reason.to_string()),
+                Err(reason) => return Err(reason.to_string().into()),
             }
         }
     }
@@ -294,29 +381,37 @@ impl Route for Service {
     type From = From;
     type To = To;
 
-    async fn open(&mut self) -> Result<(From, To), String> {
+    async fn open(&mut self) -> Result<(From, To), Problem> {
         if let Some(ready) = self.ready.take() {
             return Ok(ready);
         }
-        let connected = connect(&self.place, Some(self.certificate), self.device.as_ref()).await?;
+        let device = shown(self.device.as_ref());
+        let connected = connect(&self.place, Some(self.certificate), device).await?;
         self.endpoint = connected.endpoint;
         let mut line = Line {
             from: connected.from,
             to: connected.to,
         };
-        line.send(&ToServer::SignIn {
-            version: VERSION,
-            account: "",
+        line.send(&ToServer::SignIn(SignIn {
             token: &self.token,
-            return_to: "",
-            response: "",
-            uses_certificate: false,
-            ticket: &[],
-            client_port: 0,
-        })
+            ..SignIn::default()
+        }))
         .await?;
-        line.open(&ToServer::OpenDesktop(self.display)).await?;
+        let spot = Spot {
+            server: &self.server,
+            display: self.display,
+        };
+        line.open(&ToServer::OpenDesktop(spot), |_| {}).await?;
         Ok((line.from, line.to))
+    }
+
+    fn rooms(&self) -> Option<Rooms> {
+        Some(Rooms {
+            place: self.place.clone(),
+            certificate: self.certificate,
+            token: self.token.clone(),
+            device: self.device.clone(),
+        })
     }
 
     /// The token is the service's, so the desktop needs none.
@@ -326,8 +421,7 @@ impl Route for Service {
 
     async fn close(&mut self) {
         if let Some(endpoint) = self.endpoint.take() {
-            endpoint.close(0_u32.into(), &[]);
-            let _ = timeout(FAREWELL, endpoint.wait_idle()).await;
+            close(endpoint).await;
         }
     }
 }
@@ -393,17 +487,33 @@ mod tests {
             display,
             name: name.to_owned().into(),
             program: "xterm".into(),
+            server: if display == 4 { "b" } else { "a" }.into(),
         };
         let two = [desktop(3, ""), desktop(32, "work")];
         let choose = |desktops, wanted: &str| {
             let wanted: Option<Which> = (!wanted.is_empty()).then(|| wanted.parse().unwrap());
-            choose(desktops, wanted.as_ref(), &mut Nobody)
+            choose(
+                desktops,
+                &[String::new()],
+                &[],
+                wanted.as_ref(),
+                &mut Nobody,
+            )
         };
-        assert_eq!(choose(&[], ""), Ok(None));
-        assert_eq!(choose(&two[..1], ""), Ok(Some(3)));
-        assert_eq!(choose(&two, "work"), Ok(Some(32)));
-        assert_eq!(choose(&two, "3"), Ok(Some(3)));
-        assert!(choose(&two, "").unwrap_err().contains("3, work"));
+        assert_eq!(choose(&[], ""), Ok(0));
+        assert_eq!(choose(&two[..1], ""), Ok(0));
+        assert_eq!(choose(&two, "work"), Ok(1));
+        assert_eq!(choose(&two, "3"), Ok(0));
+        assert!(choose(&two, "").is_err());
+        let same = [desktop(3, "work"), desktop(4, "work")];
+        assert!(choose(&same, "work").is_err());
+        assert_eq!(choose(&same, "4"), Ok(1));
+        // Nobody should get a new one because the server with their old one is away.
+        let away = ["render-2".to_owned()];
+        let found = super::choose(&[], &[], &away, Some(&"work".parse().unwrap()), &mut Nobody);
+        let kinds = ["CAD".to_owned(), "Office".to_owned()];
+        assert!(super::choose(&[], &kinds, &[], None, &mut Nobody).is_err());
+        assert!(found.unwrap_err().contains("render-2"));
         assert!(choose(&two, "home").is_err() && choose(&[], "work").is_err());
     }
 }

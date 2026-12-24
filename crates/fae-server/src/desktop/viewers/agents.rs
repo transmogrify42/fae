@@ -1,7 +1,8 @@
 //! What the people in a desktop see of the agents in the chat, and what they want from them.
 
-use super::chat::{Author, Entry};
+use super::chat::{Entry, author_of};
 use super::{List, Viewer, Viewers};
+use crate::chat::Author;
 use crate::desktop::agents::{Asked, Setup};
 use crate::desktop::policies::Action;
 use fae_protocol::{Access, Answer, AnswerState, Choice, Permission, ToClient};
@@ -83,7 +84,7 @@ impl Given {
     /// Whoever asked decides, or the owner. Both also have to be allowed to ask now.
     fn may_decide(&self, viewer: &Viewer) -> bool {
         let is_owner = viewer.member.who.access == Access::Owner;
-        viewer.member.may_ask && (is_owner || self.asker.is(viewer))
+        viewer.member.may_ask && (is_owner || self.asker.is(&author_of(viewer)))
     }
 
     pub fn for_viewer(&self, viewer: &Viewer) -> Answer<'_> {
@@ -295,10 +296,10 @@ impl Viewers {
             .map(|one| one.image.clone());
         let images = images.filter(|image| !image.is_empty()).collect();
         let given = Given {
-            asker: Author::of(viewer),
+            asker: author_of(viewer),
             answered: Answered::default(),
         };
-        let author = Author::agent(agent.id, &agent.name);
+        let author = Author::new(agent.id, &agent.name);
         let answer = written.add(Entry::new(author, message, Some(given)));
         let _ = agent.wishes.send(Wish::Ask(Asked {
             answer,

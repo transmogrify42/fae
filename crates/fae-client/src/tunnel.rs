@@ -5,7 +5,7 @@ use crate::ssh;
 use fae_protocol::link::Secret;
 use fae_protocol::names::Which;
 use fae_protocol::{ToClient, ToServer, receive, receive_first, send};
-use fae_web::{Asked, DESKTOP};
+use fae_web::{Asked, DESKTOP, Pages};
 use std::error::Error;
 use std::io;
 use std::net::Ipv4Addr;
@@ -52,8 +52,12 @@ async fn serve(
     command: Command,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     stream.set_nodelay(true)?;
+    let page = Pages {
+        main: DESKTOP.into(),
+        console: None,
+    };
     let Some(Asked::Socket(socket)) =
-        timeout(PATIENCE, fae_web::answer(stream, DESKTOP, None)).await??
+        timeout(PATIENCE, fae_web::answer(stream, &page, None)).await??
     else {
         return Ok(());
     };

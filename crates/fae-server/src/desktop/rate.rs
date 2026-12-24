@@ -49,6 +49,11 @@ impl Rate {
         }
     }
 
+    /// How long a picture takes there and back at best.
+    pub fn fastest(&self) -> Duration {
+        self.fastest
+    }
+
     /// Whether something that is still on the way, or took this long, is late. Something
     /// that was lost once and sent again is not: that takes one more round trip.
     pub fn is_late(&self, took: Duration) -> bool {

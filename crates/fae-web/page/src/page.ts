@@ -79,6 +79,11 @@ const writing = document.querySelector("textarea")!;
 const cover = document.querySelector("main")!;
 const status = document.querySelector("main [role=status]")!;
 const notice = document.querySelector("aside")!;
+const announcement = document.querySelector<HTMLElement>("#announcement")!;
+announcement.querySelector("button")!.addEventListener("click", () => {
+  announcement.hidden = true;
+  writing.focus();
+});
 /** What the administrator wants people to read before they sign in. */
 const banner = document.querySelector("article");
 const form = new Form(document.querySelector("form")!);
@@ -130,10 +135,12 @@ function shape(change = (): void => {}): void {
     // Someone alone only sees it when they look for it.
     const isLookedFor = isActive() && island.isWanted();
     const asking = devices.find((device) => device.asks);
-    hanging.hidden = !people.hasOthers && !pen.isUp && !asking && !isLookedFor;
-    if (!people.hasOthers || pen.isUp || (open === "chat" && !chat.isAllowed)) {
+    chat.hasOthers = people.hasOthers;
+    const isNeeded = open === "chat" ? chat.isUseful : people.hasOthers;
+    if (!isNeeded || pen.isUp) {
       open = undefined;
     }
+    hanging.hidden = !people.hasOthers && !open && !news && !pen.isUp && !asking && !isLookedFor;
     faces.ariaExpanded = String(open === "list");
     if (pen.isUp) {
       island.setShape("pen");
@@ -141,12 +148,12 @@ function shape(change = (): void => {}): void {
       island.setShape(open);
     } else if (asking) {
       island.setShape(asking.kind);
-    } else if (!people.hasOthers) {
-      island.setShape("alone");
     } else if (people.hasQuestion) {
       island.setShape("question");
     } else if (news) {
       island.setShape("said");
+    } else if (!people.hasOthers) {
+      island.setShape("alone");
     } else {
       island.setShape(island.isAway() ? "line" : "faces");
     }
@@ -154,11 +161,13 @@ function shape(change = (): void => {}): void {
   open === "chat" ? chat.open() : chat.close();
   // Its style shows the number.
   chat.unread > 0 ? (faces.dataset.unread = String(chat.unread)) : delete faces.dataset.unread;
-  toChat.hidden = !chat.isAllowed;
+  for (const button of toChat) {
+    button.hidden = !chat.isUseful;
+    button.querySelector("span")!.textContent = chat.unread > 0 ? `Chat (${chat.unread})` : "Chat";
+  }
   if (isActive()) {
     showTitle();
   }
-  toChat.querySelector("span")!.textContent = chat.unread > 0 ? `Chat (${chat.unread})` : "Chat";
   offerKeys();
   const now = people.hasOthers ? island.strip() : 0;
   if (strip !== now) {
@@ -212,12 +221,13 @@ function undoes(event: KeyboardEvent): boolean {
 }
 
 const people = new People(island.find, tell);
-const toChat = island.find("#to-chat");
+const toChat = document.querySelectorAll<HTMLButtonElement>(".to-chat");
 const chat = new Chat(
   island.find,
   {
     face: (person, name, isAgent) => people.faceOf(person, name, isAgent),
     names: () => people.names,
+    nameOf: (person) => people.nameOf(person),
     you: () => people.yourName,
     isOwner: () => people.isOwner,
   },
@@ -226,7 +236,7 @@ const chat = new Chat(
   () => show(undefined),
 );
 const said = island.find("#said");
-for (const button of [toChat, said]) {
+for (const button of [...toChat, said]) {
   button.addEventListener("click", () => {
     // The desktop doesn't hear when these go up.
     letGo();
@@ -648,11 +658,17 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "printed":
       print(data.file);
       break;
+    case "rooms":
+      shape(() => chat.setRooms(data.names));
+      break;
+    case "people in a room":
+      chat.setPeople(data.room, data.people);
+      break;
     case "typing":
-      chat.showTyping(data.people.map((one) => people.nameOf(one)).filter((name) => name !== undefined));
+      chat.showTyping(data.room, data.people);
       break;
     case "said":
-      chat.add(data.said) ? showNews("chat") : shape();
+      chat.add(data.room, data.said) ? showNews("chat") : shape();
       break;
     case "shown":
       showDrawings(data.on, data.shown);
@@ -663,21 +679,31 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "blocked":
       say(data.reason);
       break;
+    case "announcement":
+      announcement.querySelector("p")!.textContent = data.text;
+      announcement.hidden = false;
+      break;
     case "question":
       showCover();
       showBanner(true);
       account.answer(data.text, data.isSecret);
       break;
     case "signed in":
+      if (Account.returnsToConsole(data.token)) {
+        break;
+      }
       showCover();
       showBanner(false);
-      account.choose(data.token, data.desktops, data.hasEnded);
+      account.choose(data.desktops, data.missing, data.pools, data.hasEnded);
+      break;
+    case "waiting":
+      account.wait(data.text);
       break;
     case "sign in at":
       Account.leaveFor(data.address);
       break;
     case "opened":
-      account.opened(data.display);
+      account.opened(data.token, data.spot);
       break;
     case "cursor":
       showCursor(data.image, data.x, data.y);

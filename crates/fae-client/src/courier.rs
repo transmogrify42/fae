@@ -416,7 +416,7 @@ mod tests {
     fn a_file_starts_over_on_a_new_connection() {
         let file = std::env::temp_dir().join(format!("fae-courier-{}", std::process::id()));
         fs::write(&file, vec![7; PART + 1]).unwrap();
-        let (remote, mut sent) = Remote::for_tests();
+        let (remote, mut sent) = Remote::new();
         let (wish, wishes) = std::sync::mpsc::channel();
         let (tell, told) = std::sync::mpsc::channel();
         start(remote, wishes, move |news| drop(tell.send(news)));

@@ -8,10 +8,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How many can be connecting at the same time. This keeps them from using up memory.
-const PLACES: usize = 128;
-
-/// How many of those can come from the same place, so that one computer can't take them all.
-const PLACES_EACH: usize = 8;
+#[derive(Clone, Copy)]
+pub struct Room {
+    pub all: usize,
+    /// How many of those can come from the same place, so that one computer can't take them all.
+    pub each: usize,
+}
 
 /// Where someone connects from. Whoever has one IPv6 address usually has all those with the
 /// same first half too.
@@ -59,8 +61,11 @@ impl fmt::Display for Origin {
 }
 
 /// The places of those who are connecting.
-#[derive(Clone, Default)]
-pub struct Places(Arc<Mutex<HashMap<IpAddr, usize>>>);
+#[derive(Clone)]
+pub struct Places {
+    room: Room,
+    taken: Arc<Mutex<HashMap<IpAddr, usize>>>,
+}
 
 /// Is given back when dropped.
 pub struct Place {
@@ -69,12 +74,17 @@ pub struct Place {
 }
 
 impl Places {
+    pub fn new(room: Room) -> Self {
+        let taken = Arc::default();
+        Self { room, taken }
+    }
+
     /// None if there are too many already.
     pub fn take(&self, origin: Origin) -> Option<Place> {
         let network = origin.network();
         let mut taken = self.list();
         let from_there = taken.get(&network).copied().unwrap_or(0);
-        if taken.values().sum::<usize>() >= PLACES || from_there >= PLACES_EACH {
+        if taken.values().sum::<usize>() >= self.room.all || from_there >= self.room.each {
             return None;
         }
         taken.insert(network, from_there + 1);
@@ -88,11 +98,11 @@ impl Places {
     pub fn are_scarce(&self, origin: Origin) -> bool {
         let taken = self.list();
         // Otherwise a stranger could use up someone else's.
-        taken.contains_key(&origin.network()) || taken.values().sum::<usize>() >= PLACES / 4
+        taken.contains_key(&origin.network()) || taken.values().sum::<usize>() >= self.room.all / 4
     }
 
     fn list(&self) -> MutexGuard<'_, HashMap<IpAddr, usize>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.taken.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -218,15 +228,15 @@ mod tests {
 
     #[test]
     fn one_computer_can_not_take_all_places() {
-        let places = Places::default();
+        let places = Places::new(Room { all: 128, each: 8 });
         let mut one: Vec<_> = (0..20)
             .filter_map(|number| places.take(origin(&format!("2001:db8::{number}"))))
             .collect();
-        assert_eq!(one.len(), PLACES_EACH);
+        assert_eq!(one.len(), 8);
         let many: Vec<_> = (0..200)
             .filter_map(|number| places.take(origin(&format!("10.0.0.{number}"))))
             .collect();
-        assert_eq!(one.len() + many.len(), PLACES);
+        assert_eq!(one.len() + many.len(), 128);
         assert!(places.take(origin("192.0.2.1")).is_none());
         one.pop();
         assert!(places.take(origin("192.0.2.1")).is_some());

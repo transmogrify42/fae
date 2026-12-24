@@ -1,0 +1,49 @@
+# One server for desktops. power.sh puts its name in.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: NAME
+  labels:
+    app: fae-desktop
+spec:
+  hostname: NAME
+  subdomain: desktops
+  # Until then, people's files have to be in the shared folder.
+  terminationGracePeriodSeconds: 120
+  automountServiceAccountToken: false
+  containers:
+    - name: fae
+      image: registry.example.com/fae-desktop:1
+      readinessProbe:
+        tcpSocket:
+          port: 443
+      resources:
+        requests:
+          cpu: "2"
+          memory: 4Gi
+        limits:
+          memory: 8Gi
+          # nvidia.com/gpu: 1
+      volumeMounts:
+        - name: settings
+          mountPath: /settings
+        - name: certificate
+          mountPath: /certificate
+        - name: profiles
+          mountPath: /srv/profiles
+        - name: memory
+          mountPath: /dev/shm
+  volumes:
+    - name: settings
+      configMap:
+        name: fae-settings
+    - name: certificate
+      secret:
+        secretName: fae-certificate
+    - name: profiles
+      persistentVolumeClaim:
+        claimName: fae-profiles
+    # The usual 64 MB are too little for browsers.
+    - name: memory
+      emptyDir:
+        medium: Memory

@@ -1,11 +1,14 @@
 //! Installs the managed service on a computer with systemd.
 
 use super::ACCOUNT;
+use super::gateway::text_of;
+use super::notes::{Key, Trusted, own_fingerprint};
 use super::person::Person;
+use crate::desktop::certificates::Certificates;
 use std::fmt::Write;
 use std::fs;
 use std::io::ErrorKind;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -131,6 +134,50 @@ pub fn remove() -> Result<String, String> {
     done += "Desktops that are open keep running. These stay too: the account fae, /etc/pam.d/fae, \
              /etc/fae, /var/lib/fae and /var/log/fae\n";
     Ok(done)
+}
+
+/// Says what servers know this computer by, if it is a gateway. Makes a key the first time.
+pub fn key() -> Result<String, String> {
+    only_root()?;
+    let key = Key::load()?.public();
+    Ok(format!(
+        "To let this gateway sign people in on a server, run this there:\n\n  \
+         sudo fae service trust {key}\n"
+    ))
+}
+
+/// Lets a gateway sign people in here. Returns what the gateway has to know.
+pub fn trust(key: &str, port: u16, folder: &Path) -> Result<String, String> {
+    only_root()?;
+    make_certificate(folder)?;
+    let fingerprint = text_of(&own_fingerprint(folder)?);
+    Trusted::add(key)?;
+    let computer = rustix::system::uname();
+    let computer = computer.nodename().to_string_lossy();
+    Ok(format!(
+        "That gateway can sign people in here now. Add this to /etc/fae/servers.toml on it:\n\n\
+         [[servers]]\nname = \"{computer}\"\naddress = \"fae://{computer}:{port}\"\n\
+         fingerprint = \"{fingerprint}\"\n"
+    ))
+}
+
+/// Makes the certificate for the service, if that hasn't started yet.
+fn make_certificate(folder: &Path) -> Result<(), String> {
+    if folder.join("certificate.der").exists() {
+        return Ok(());
+    }
+    let front = Person::find(ACCOUNT).ok_or("Run `fae service setup` first")?;
+    let problem = |reason| format!("Can't use {}: {reason}", folder.display());
+    fs::create_dir_all(folder).map_err(problem)?;
+    Certificates::kept_in(folder, None)?;
+    for path in [
+        folder.into(),
+        folder.join("certificate.der"),
+        folder.join("key.der"),
+    ] {
+        chown(path, Some(front.uid), Some(front.gid)).map_err(problem)?;
+    }
+    Ok(())
 }
 
 fn only_root() -> Result<(), String> {

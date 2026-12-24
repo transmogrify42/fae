@@ -67,19 +67,20 @@ export type Input =
   | { does: "listen"; isOn: boolean }
   | { does: "ask for quality" }
   | { does: "make a code"; reached: string }
-  /** In the chat. */
+  /** In the chat of the desktop if `room` is empty, or else in that room. */
   | {
       does: "say";
+      room: string;
       text: string;
       /** Zero for none, like the next one. */
       replyTo: bigint;
       changes: bigint;
       image: Uint8Array;
     }
-  | { does: "react"; message: bigint; emoji: string; isOn: boolean }
+  | { does: "react"; room: string; message: bigint; emoji: string; isOn: boolean }
   /** Deletes it. */
-  | { does: "unsay"; message: bigint }
-  | { does: "type in the chat" }
+  | { does: "unsay"; room: string; message: bigint }
+  | { does: "type in the chat"; room: string }
   /** Of an agent. */
   | { does: "stop answer"; message: bigint }
   | { does: "decide"; message: bigint; choice: string }
@@ -243,7 +244,10 @@ export type Quality = {
 export type Proof = Uint8Array | string;
 
 /** One that the managed service has. */
-export type OwnDesktop = { display: number; name: string; program: string };
+export type OwnDesktop = Spot & { name: string; program: string };
+
+/** Where a desktop is. The server is empty without a gateway. */
+export type Spot = { server: string; display: number };
 
 /** How someone signs in to the managed service. */
 export type SignIn = {
@@ -260,14 +264,14 @@ export type SignIn = {
   /** From Kerberos. */
   ticket?: Uint8Array;
   /** The desktop to open without asking, if it is still there. */
-  display?: number;
+  spot?: Spot;
 };
 
 /** For the managed service: an answer to its question, and the desktop to open or start. */
 export type Choice =
   | { does: "answer"; text: string }
-  | { does: "open"; display: number }
-  | { does: "begin"; width: number; height: number };
+  | { does: "open"; spot: Spot }
+  | { does: "begin"; width: number; height: number; pool: string };
 
 export type ToWorker =
   | {
@@ -316,8 +320,12 @@ export type ToPage =
   | ({ tells: "shake" } & Shake)
   /** Whether the desktop makes any sound now. */
   | { tells: "sound"; isPlaying: boolean }
-  | { tells: "typing"; people: bigint[] }
-  | { tells: "said"; said: Said[] }
+  /** Where this person can chat besides the desktop. What was written there follows. */
+  | { tells: "rooms"; names: string[] }
+  | { tells: "people in a room"; room: string; people: Person[] }
+  /** In the desktop if `room` is empty. */
+  | { tells: "typing"; room: string; people: bigint[] }
+  | { tells: "said"; room: string; said: Said[] }
   /** In the desktop. */
   | { tells: "copied"; things: Blob[] }
   | { tells: "may copy files"; canSend: boolean; canGet: boolean }
@@ -333,10 +341,18 @@ export type ToPage =
       tells: "signed in";
       token: Uint8Array;
       desktops: OwnDesktop[];
+      /** The servers that can't be reached. The person could have desktops there too. */
+      missing: string[];
+      /** The kinds of desktops that the person can start. Empty if there is only one. */
+      pools: string[];
       /** The one that the person had isn't there anymore. */
       hasEnded: boolean;
     }
-  | { tells: "opened"; display: number }
+  /** A new desktop takes longer than usual. */
+  | { tells: "waiting"; text: string }
+  /** From the administrator. */
+  | { tells: "announcement"; text: string }
+  | { tells: "opened"; token: Uint8Array; spot: Spot }
   | { tells: "sign in at"; address: string }
   /** None hides it. */
   | { tells: "cursor"; image: Blob | undefined; x: number; y: number }

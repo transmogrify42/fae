@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 fae-clipboard.workspace = true
 fae-kerberos.workspace = true
+fae-network.workspace = true
 fae-protocol.workspace = true
 fae-sound.workspace = true
 fae-web.workspace = true

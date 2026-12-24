@@ -14,10 +14,10 @@ pub mod showing;
 
 use super::Size;
 use super::agents::Setup;
-use super::audit::Audit;
+use super::audit::{self, Audit};
 use super::client::Client;
 use super::keys::Grant;
-use super::policies::Policies;
+use super::policies::{self, Policies};
 use super::rate::Rate;
 use super::system::Wake;
 use super::timing::Timing;
@@ -38,6 +38,7 @@ use people::Member;
 use printing::Printed;
 use security_keys::Keys;
 pub use security_keys::Reply;
+use serde_json::json;
 use showing::Drawings;
 use std::cell::LazyCell;
 use std::collections::VecDeque;
@@ -138,6 +139,8 @@ struct Viewer {
     on_the_way: VecDeque<Sent>,
     rate: Rate,
     arriving: Timing,
+    /// What has arrived since the managed service was told last.
+    lately: Lately,
     /// Gets the picture that is being encoded.
     is_next: bool,
     /// Has missed a picture, so the next one must be whole.
@@ -157,6 +160,12 @@ struct Viewer {
     room: Option<Room>,
     /// What this owner was told last.
     knows_fit: Fit,
+}
+
+#[derive(Default)]
+struct Lately {
+    pictures: u32,
+    bytes: usize,
 }
 
 struct Sent {
@@ -425,6 +434,7 @@ impl Viewers {
             on_the_way: VecDeque::new(),
             rate: Rate::new(Instant::now()),
             arriving: Timing::default(),
+            lately: Lately::default(),
             is_next: false,
             needs_whole: true,
             asked_whole: None,
@@ -445,7 +455,7 @@ impl Viewers {
         }
         let list = self.list();
         if let Some(viewer) = list.find(id) {
-            list.written.catch_up(viewer);
+            chat::catch_up(&list.written, viewer);
         }
         drop(list);
         self.wake();
@@ -577,6 +587,8 @@ impl Viewers {
             let took = now.duration_since(sent.at);
             viewer.rate.arrived(sent.bytes, took, now);
             viewer.arriving.add(took);
+            viewer.lately.pictures += 1;
+            viewer.lately.bytes += sent.bytes;
         }
         drop(list);
         self.wake();
@@ -666,6 +678,33 @@ impl Viewers {
         if let Some(viewer) = list.find_mut(id) {
             viewer.limit = kilobits_per_second;
         }
+    }
+
+    pub fn tell_everyone(&self, message: &ToClient) {
+        let message: Arc<[u8]> = message.to_bytes().into();
+        for viewer in &self.list().viewers {
+            let _ = viewer.messages.try_send(Arc::clone(&message));
+        }
+    }
+
+    /// Tells the managed service who is connected, and how well that has worked since the last time.
+    pub fn report(&self, since: Duration) {
+        let seconds = since.as_secs_f64();
+        let mut list = self.list();
+        let people = list.viewers.iter_mut().map(|viewer| {
+            let Lately { pictures, bytes } = std::mem::take(&mut viewer.lately);
+            json!({
+                "name": viewer.member.who.name,
+                "role": policies::role(viewer.member.who.access),
+                "address": viewer.member.client.origin.map(|origin| origin.to_string()),
+                "kilobits": (bytes as f64 / 125.0 / seconds) as u64,
+                "pictures": (f64::from(pictures) / seconds * 10.0).round() / 10.0,
+                "milliseconds": viewer.rate.fastest().as_millis() as u64,
+            })
+        });
+        let people: Vec<_> = people.collect();
+        drop(list);
+        self.audit.write(audit::STATUS, json!({ "people": people }));
     }
 
     /// Tells everyone that the desktop has ended, and removes them.

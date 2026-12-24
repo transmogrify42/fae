@@ -1,10 +1,10 @@
 //! Who everyone is to the others, and what each of them may do.
 
-use super::chat::Pace;
 use super::connecting::OwnDevices;
 use super::identifying::OwnCards;
 use super::security_keys::OwnKeys;
 use super::{List, Viewer, Viewers, Voice};
+use crate::chat::Pace;
 use crate::desktop::client::Client;
 use crate::desktop::keys::Grant;
 use crate::desktop::policies::{Action, Subject, What, role};

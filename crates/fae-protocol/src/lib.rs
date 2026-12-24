@@ -38,7 +38,7 @@ pub use usb::{Outbox, Usb, UsbEvent, UsbStatus, UsbTransfer};
 use crate::link::Fingerprint;
 use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
 use capnp::{Error, Word};
-use messages_capnp::{to_client, to_server};
+use messages_capnp::{sign_in, spot, to_client, to_server};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fmt;
@@ -259,36 +259,34 @@ pub enum ToServer<'a> {
     AskForPeople,
     Copied(Clipboard<'a>),
     /// Instead of hello, to the managed service. Someone who has a token needs no account.
-    SignIn {
-        version: u16,
-        account: &'a str,
-        token: &'a [u8],
-        /// Where the organization's provider can send the person's browser. Empty if they want
-        /// to use their account's password.
-        return_to: &'a str,
-        /// What came back from the provider.
-        response: &'a str,
-        uses_certificate: bool,
-        /// From Kerberos.
-        ticket: &'a [u8],
-        /// Where Fae's own client waits for the browser, on the person's computer. Zero for
-        /// browsers.
-        client_port: u16,
-    },
+    SignIn(SignIn<'a>),
     /// To `ToClient::Question`.
     Answer(&'a str),
-    /// The display number of one of this person's desktops. The next message is for that
-    /// desktop.
-    OpenDesktop(u32),
+    /// One of this person's desktops. The next message is for that desktop.
+    OpenDesktop(Spot<'a>),
     /// The same with a new one. An empty name is for none.
     StartDesktop {
         width: u16,
         height: u16,
         name: &'a str,
+        /// How many desktops this person has on other servers. Only a gateway knows.
+        elsewhere: u16,
+        /// One of those in `ToClient::SignedIn`. Empty if there are none.
+        pool: &'a str,
     },
     /// Before hello, from a program on the same computer: the address of the person whose
     /// connection it passes on.
     ComesFrom(&'a str),
+    /// What an administrator wants, as JSON. Only between the two parts of the managed service.
+    Ask(&'a str),
+    /// For everyone who is connected. Instead of hello, from the owner's own programs on the same
+    /// computer.
+    Announce(&'a str),
+    /// Instead of `SignIn`: the token of someone who has signed in, to chat in the rooms of their
+    /// teams.
+    JoinRooms(&'a [u8]),
+    /// `Say`, `React`, `Unsay` or `Typing`.
+    InRoom(InRoom<'a>),
     /// The certificate whose key the person has, and those that vouch for it. Only between the two
     /// parts of the managed service.
     Certificates(Vec<&'a [u8]>),
@@ -1069,8 +1067,8 @@ pub enum ToClient<'a> {
     },
     /// What the administrator wants people to read before they sign in, in Markdown.
     Banner(&'a str),
-    /// The display number of the desktop that this connection leads to from now on.
-    OpenedDesktop(u32),
+    /// The desktop that this connection leads to from now on.
+    OpenedDesktop(Spot<'a>),
     /// Where the person signs in with their browser. What comes back from there goes into a new
     /// `SignIn`, over another connection.
     SignInAt(&'a str),
@@ -1089,7 +1087,100 @@ pub enum ToClient<'a> {
         /// For coming back without signing in.
         token: &'a [u8],
         desktops: Vec<OwnDesktop<'a>>,
+        /// The servers that a gateway can't reach now.
+        missing: Vec<&'a str>,
+        /// Only for gateways.
+        load: Load,
+        /// The kinds of desktops that they can start. Empty if there is only one.
+        pools: Vec<&'a str>,
     },
+    /// What lets the person in on each server. Only between the two parts of a gateway.
+    Notes(Vec<Note<'a>>),
+    /// To `ToServer::Ask`, as JSON.
+    Report(&'a str),
+    /// From the administrator.
+    Announcement(&'a str),
+    /// Why a new desktop takes longer than usual.
+    Waiting(&'a str),
+    /// What the rooms are called. What was written there follows.
+    Rooms(Vec<&'a str>),
+    /// `Said`, `Typing`, `People` or `Blocked`.
+    InRoom(InRoom<'a>),
+}
+
+/// A message in one room. [`Received::read`] reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InRoom<'a> {
+    pub room: &'a str,
+    pub message: &'a [u8],
+}
+
+impl<'a> InRoom<'a> {
+    fn new(from: messages_capnp::in_room::Reader<'a>) -> Result<Self, Error> {
+        Ok(Self {
+            room: from.get_room()?.to_str()?,
+            message: from.get_message()?,
+        })
+    }
+
+    fn write(self, mut to: messages_capnp::in_room::Builder) {
+        to.set_room(self.room);
+        to.set_message(self.message);
+    }
+
+    fn bytes(self) -> usize {
+        self.room.len() + self.message.len()
+    }
+}
+
+/// Where a desktop is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Spot<'a> {
+    /// What the gateway calls it. Empty without a gateway.
+    pub server: &'a str,
+    pub display: u32,
+}
+
+impl From<u32> for Spot<'_> {
+    fn from(display: u32) -> Self {
+        Self {
+            server: "",
+            display,
+        }
+    }
+}
+
+impl<'a> Spot<'a> {
+    fn read(spot: spot::Reader<'a>) -> Result<Self, Error> {
+        Ok(Self {
+            server: spot.get_server()?.to_str()?,
+            display: spot.get_display(),
+        })
+    }
+
+    fn write(self, mut to: spot::Builder) {
+        to.set_server(self.server);
+        to.set_display(self.display);
+    }
+}
+
+/// Lets a person in on one server, once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Note<'a> {
+    pub server: &'a str,
+    pub note: &'a [u8],
+}
+
+/// How busy a server is.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Load {
+    /// The share of its processors, memory or GPU that is in use, whichever is most.
+    pub used: f32,
+    /// Everyone's.
+    pub desktops: u16,
+    pub processors: u16,
+    /// An administrator wants no new desktops there.
+    pub is_resting: bool,
 }
 
 /// Leads another device to the desktop, once.
@@ -1132,6 +1223,65 @@ impl App<'_> {
     }
 }
 
+/// How someone gets in to the managed service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SignIn<'a> {
+    pub version: u16,
+    pub account: &'a str,
+    pub token: &'a [u8],
+    /// Where the organization's provider can send the person's browser. Empty if they want to use
+    /// their account's password.
+    pub return_to: &'a str,
+    /// What came back from the provider.
+    pub response: &'a str,
+    pub uses_certificate: bool,
+    /// From Kerberos.
+    pub ticket: &'a [u8],
+    /// Where Fae's own client waits for the browser, on the person's computer. Zero for browsers.
+    pub client_port: u16,
+    /// From a gateway that has signed them in.
+    pub note: &'a [u8],
+}
+
+impl Default for SignIn<'_> {
+    fn default() -> Self {
+        Self {
+            version: VERSION,
+            account: "",
+            token: &[],
+            return_to: "",
+            response: "",
+            uses_certificate: false,
+            ticket: &[],
+            client_port: 0,
+            note: &[],
+        }
+    }
+}
+
+impl SignIn<'_> {
+    fn bytes(&self) -> usize {
+        self.account.len()
+            + self.token.len()
+            + self.return_to.len()
+            + self.response.len()
+            + self.ticket.len()
+            + self.note.len()
+    }
+
+    fn write(self, mut to: sign_in::Builder) {
+        to.set_version(self.version);
+        to.set_account(self.account);
+        to.set_token(self.token);
+        to.set_return_to(self.return_to);
+        to.set_response(self.response);
+        to.set_uses_certificate(self.uses_certificate);
+        to.set_ticket(self.ticket);
+        to.set_client_port(self.client_port);
+        to.set_note(self.note);
+    }
+}
+
 /// One of the desktops of someone who has signed in.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OwnDesktop<'a> {
@@ -1140,14 +1290,24 @@ pub struct OwnDesktop<'a> {
     pub name: Cow<'a, str>,
     /// What it runs, such as `Xfce Session`.
     pub program: Cow<'a, str>,
+    /// Empty without a gateway.
+    pub server: Cow<'a, str>,
 }
 
 impl OwnDesktop<'_> {
+    pub fn spot(&self) -> Spot<'_> {
+        Spot {
+            server: &self.server,
+            display: self.display,
+        }
+    }
+
     pub fn into_owned(self) -> OwnDesktop<'static> {
         OwnDesktop {
             display: self.display,
             name: self.name.into_owned().into(),
             program: self.program.into_owned().into(),
+            server: self.server.into_owned().into(),
         }
     }
 }
@@ -1240,10 +1400,7 @@ async fn receive_up_to(
     let mut words = Word::allocate_zeroed_vec(size);
     from.read_exact(Word::words_to_bytes_mut(&mut words))
         .await?;
-    let mut limits = ReaderOptions::new();
-    limits.traversal_limit_in_words(Some(LARGEST / size_of::<Word>()));
-    let reader = capnp::message::Reader::new(OnePiece(words), limits);
-    Ok(Some(Received(reader)))
+    Ok(Some(Received::new(words)))
 }
 
 /// Sends bytes from `to_bytes`.
@@ -1253,6 +1410,25 @@ pub async fn send(to: &mut (impl AsyncWrite + Unpin), message: &[u8]) -> io::Res
 }
 
 impl Received {
+    fn new(words: Vec<Word>) -> Self {
+        let mut limits = ReaderOptions::new();
+        limits.traversal_limit_in_words(Some(LARGEST / size_of::<Word>()));
+        Self(capnp::message::Reader::new(OnePiece(words), limits))
+    }
+
+    /// Reads one that came inside another. None if it isn't one.
+    pub fn read(bytes: &[u8]) -> Option<Self> {
+        let (start, rest) = bytes.split_first_chunk::<8>()?;
+        let size = u32::try_from(rest.len() / size_of::<Word>()).ok()?;
+        let is_whole = start[..4] == [0; 4] && start[4..] == size.to_le_bytes();
+        if size == 0 || !is_whole || rest.len() % size_of::<Word>() != 0 {
+            return None;
+        }
+        let mut words = Word::allocate_zeroed_vec(size as usize);
+        Word::words_to_bytes_mut(&mut words).copy_from_slice(rest);
+        Some(Self::new(words))
+    }
+
     /// The message as it arrived, for passing it on.
     pub fn into_bytes(self) -> Vec<u8> {
         let OnePiece(words) = self.0.into_segments();
@@ -1338,7 +1514,7 @@ impl Received {
             Which::Copied(what) => return Ok(Clipboard::read(what?)?.map(ToServer::Copied)),
             Which::SignIn(sign_in) => {
                 let sign_in = sign_in?;
-                ToServer::SignIn {
+                ToServer::SignIn(SignIn {
                     version: sign_in.get_version(),
                     account: sign_in.get_account()?.to_str()?,
                     token: sign_in.get_token()?,
@@ -1347,10 +1523,12 @@ impl Received {
                     uses_certificate: sign_in.get_uses_certificate(),
                     ticket: sign_in.get_ticket()?,
                     client_port: sign_in.get_client_port(),
-                }
+                    note: sign_in.get_note()?,
+                })
             }
             Which::Answer(text) => ToServer::Answer(text?.to_str()?),
-            Which::OpenDesktop(display) => ToServer::OpenDesktop(display),
+            Which::OpenDesktop(display) => ToServer::OpenDesktop(display.into()),
+            Which::OpenDesktopOn(spot) => ToServer::OpenDesktop(Spot::read(spot?)?),
             Which::StartDesktop(desktop) => {
                 let desktop = desktop?;
                 let size = desktop.get_size()?;
@@ -1358,9 +1536,15 @@ impl Received {
                     width: size.get_width(),
                     height: size.get_height(),
                     name: desktop.get_name()?.to_str()?,
+                    elsewhere: desktop.get_elsewhere(),
+                    pool: desktop.get_pool()?.to_str()?,
                 }
             }
             Which::ComesFrom(address) => ToServer::ComesFrom(address?.to_str()?),
+            Which::Ask(what) => ToServer::Ask(what?.to_str()?),
+            Which::Announce(text) => ToServer::Announce(text?.to_str()?),
+            Which::JoinRooms(token) => ToServer::JoinRooms(token?),
+            Which::InRoom(what) => ToServer::InRoom(InRoom::new(what?)?),
             Which::Certificates(chain) => {
                 ToServer::Certificates(chain?.iter().collect::<Result<_, Error>>()?)
             }
@@ -1594,7 +1778,27 @@ impl Received {
             }
             Which::PasswordAnswer(answer) => ToClient::PasswordAnswer(answer?),
             Which::Banner(text) => ToClient::Banner(text?.to_str()?),
-            Which::OpenedDesktop(display) => ToClient::OpenedDesktop(display),
+            Which::OpenedDesktop(display) => ToClient::OpenedDesktop(display.into()),
+            Which::Report(text) => ToClient::Report(text?.to_str()?),
+            Which::Announcement(text) => ToClient::Announcement(text?.to_str()?),
+            Which::Waiting(text) => ToClient::Waiting(text?.to_str()?),
+            Which::Rooms(rooms) => ToClient::Rooms(
+                rooms?
+                    .iter()
+                    .map(|name| Ok(name?.to_str()?))
+                    .collect::<Result<_, Error>>()?,
+            ),
+            Which::InRoom(what) => ToClient::InRoom(InRoom::new(what?)?),
+            Which::OpenedDesktopOn(spot) => ToClient::OpenedDesktop(Spot::read(spot?)?),
+            Which::Notes(notes) => {
+                let notes = notes?.iter().map(|note| {
+                    Ok(Note {
+                        server: note.get_server()?.to_str()?,
+                        note: note.get_note()?,
+                    })
+                });
+                ToClient::Notes(notes.collect::<Result<_, Error>>()?)
+            }
             Which::SignInAt(address) => ToClient::SignInAt(address?.to_str()?),
             Which::Shown(shown) => ToClient::Shown(Shown::read(shown?)?),
             Which::Quality(quality) => {
@@ -1718,11 +1922,27 @@ impl Received {
                         display: desktop.get_display(),
                         name: desktop.get_name()?.to_str()?.into(),
                         program: desktop.get_program()?.to_str()?.into(),
+                        server: desktop.get_server()?.to_str()?.into(),
                     })
                 });
+                let missing = signed_in.get_missing()?.iter();
+                let pools = signed_in.get_pools()?.iter();
+                let load = signed_in.get_load()?;
                 ToClient::SignedIn {
                     token: signed_in.get_token()?,
                     desktops: desktops.collect::<Result<_, Error>>()?,
+                    missing: missing
+                        .map(|name| Ok(name?.to_str()?))
+                        .collect::<Result<_, Error>>()?,
+                    load: Load {
+                        used: load.get_used(),
+                        desktops: load.get_desktops(),
+                        processors: load.get_processors(),
+                        is_resting: load.get_is_resting(),
+                    },
+                    pools: pools
+                        .map(|name| Ok(name?.to_str()?))
+                        .collect::<Result<_, Error>>()?,
                 }
             }
         }))
@@ -1756,8 +1976,11 @@ impl ToServer<'_> {
             | Self::Keymap(text)
             | Self::Text(text)
             | Self::Answer(text)
+            | Self::Ask(text)
+            | Self::Announce(text)
             | Self::ComesFrom(text) => text.len(),
-            Self::SamlForm(form) => form.len(),
+            Self::SamlForm(bytes) | Self::JoinRooms(bytes) => bytes.len(),
+            Self::InRoom(what) => what.bytes(),
             Self::Say(message) => message.text.len() + message.image.len(),
             Self::React { emoji, .. } => emoji.len(),
             Self::Decide { choice, .. } => choice.len(),
@@ -1774,15 +1997,9 @@ impl ToServer<'_> {
             Self::Usb(usb) => usb.bytes(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
-            Self::SignIn {
-                account,
-                token,
-                return_to,
-                response,
-                ticket,
-                ..
-            } => account.len() + token.len() + return_to.len() + response.len() + ticket.len(),
-            Self::StartDesktop { name, .. } => name.len(),
+            Self::SignIn(sign_in) => sign_in.bytes(),
+            Self::OpenDesktop(spot) => spot.server.len(),
+            Self::StartDesktop { name, pool, .. } => name.len() + pool.len(),
             Self::Characters(characters) => characters.len() * size_of::<Character>() + 8,
             _ => 0,
         });
@@ -1850,40 +2067,33 @@ impl ToServer<'_> {
             }
             Self::Remove(person) => message.set_remove(person),
             Self::AskForPeople => message.set_ask_for_people(()),
-            Self::SignIn {
-                version,
-                account,
-                token,
-                return_to,
-                response,
-                uses_certificate,
-                ticket,
-                client_port,
-            } => {
-                let mut sign_in = message.init_sign_in();
-                sign_in.set_version(version);
-                sign_in.set_account(account);
-                sign_in.set_token(token);
-                sign_in.set_return_to(return_to);
-                sign_in.set_response(response);
-                sign_in.set_uses_certificate(uses_certificate);
-                sign_in.set_ticket(ticket);
-                sign_in.set_client_port(client_port);
-            }
+            Self::SignIn(sign_in) => sign_in.write(message.init_sign_in()),
             Self::Answer(text) => message.set_answer(text),
-            Self::OpenDesktop(display) => message.set_open_desktop(display),
+            Self::OpenDesktop(Spot {
+                server: "",
+                display,
+            }) => message.set_open_desktop(display),
+            Self::OpenDesktop(spot) => spot.write(message.init_open_desktop_on()),
             Self::StartDesktop {
                 width,
                 height,
                 name,
+                elsewhere,
+                pool,
             } => {
                 let mut desktop = message.init_start_desktop();
+                desktop.set_pool(pool);
+                desktop.set_elsewhere(elsewhere);
                 desktop.set_name(name);
                 let mut size = desktop.init_size();
                 size.set_width(width);
                 size.set_height(height);
             }
             Self::ComesFrom(address) => message.set_comes_from(address),
+            Self::Ask(what) => message.set_ask(what),
+            Self::Announce(text) => message.set_announce(text),
+            Self::JoinRooms(token) => message.set_join_rooms(token),
+            Self::InRoom(what) => what.write(message.init_in_room()),
             Self::Certificates(ref chain) => {
                 let mut list = message.init_certificates(chain.len() as u32);
                 for (index, one) in (0..).zip(chain) {
@@ -2057,7 +2267,6 @@ impl ToClient<'_> {
                 ..
             } => title.len() + token.len() + cards.len(),
             Self::Here
-            | Self::OpenedDesktop(_)
             | Self::Filmed(_)
             | Self::Shake(_)
             | Self::WantCards(_)
@@ -2082,6 +2291,9 @@ impl ToClient<'_> {
             | Self::Ended(text)
             | Self::Blocked(text)
             | Self::SignInAt(text)
+            | Self::Report(text)
+            | Self::Announcement(text)
+            | Self::Waiting(text)
             | Self::Banner(text) => text.len(),
             Self::Picture(picture) => {
                 let strips = picture.strips.iter();
@@ -2099,12 +2311,28 @@ impl ToClient<'_> {
                 .sum(),
             Self::Said(said) => said.iter().map(Said::bytes).sum(),
             Self::Typing(people) => people.len() * 8,
+            Self::Rooms(rooms) => rooms.iter().map(|name| name.len() + 16).sum(),
+            Self::InRoom(what) => what.bytes(),
             Self::Shown(shown) | Self::Board(shown) => shown.bytes(),
             Self::Question { text, .. } => text.len(),
-            Self::SignedIn { token, desktops } => {
+            Self::OpenedDesktop(spot) => spot.server.len(),
+            Self::Notes(notes) => notes
+                .iter()
+                .map(|one| one.server.len() + one.note.len() + 32)
+                .sum(),
+            Self::SignedIn {
+                token,
+                desktops,
+                missing,
+                pools,
+                ..
+            } => {
                 let desktops = desktops.iter();
-                let desktops = desktops.map(|one| one.name.len() + one.program.len() + 56);
-                token.len() + desktops.sum::<usize>()
+                let desktops = desktops
+                    .map(|one| one.name.len() + one.program.len() + one.server.len() + 72)
+                    .sum::<usize>();
+                let names = missing.iter().chain(pools).map(|name| name.len() + 16);
+                token.len() + desktops + names.sum::<usize>()
             }
         });
         let mut message = builder.init_root::<to_client::Builder>();
@@ -2177,7 +2405,29 @@ impl ToClient<'_> {
             }
             Self::PasswordAnswer(answer) => message.set_password_answer(answer),
             Self::Banner(text) => message.set_banner(text),
-            Self::OpenedDesktop(display) => message.set_opened_desktop(display),
+            Self::Report(text) => message.set_report(text),
+            Self::Announcement(text) => message.set_announcement(text),
+            Self::Waiting(text) => message.set_waiting(text),
+            Self::Rooms(ref rooms) => {
+                let mut names = message.init_rooms(rooms.len() as u32);
+                for (index, name) in (0..).zip(rooms) {
+                    names.set(index, name);
+                }
+            }
+            Self::InRoom(what) => what.write(message.init_in_room()),
+            Self::OpenedDesktop(Spot {
+                server: "",
+                display,
+            }) => message.set_opened_desktop(display),
+            Self::OpenedDesktop(spot) => spot.write(message.init_opened_desktop_on()),
+            Self::Notes(ref notes) => {
+                let mut list = message.init_notes(notes.len() as u32);
+                for (index, note) in (0..).zip(notes) {
+                    let mut to = list.reborrow().get(index);
+                    to.set_server(note.server);
+                    to.set_note(note.note);
+                }
+            }
             Self::SignInAt(address) => message.set_sign_in_at(address),
             Self::Shown(ref shown) => shown.write(message.init_shown()),
             Self::Quality(quality) => {
@@ -2288,15 +2538,32 @@ impl ToClient<'_> {
             Self::SignedIn {
                 token,
                 ref desktops,
+                ref missing,
+                load,
+                ref pools,
             } => {
                 let mut signed_in = message.init_signed_in();
                 signed_in.set_token(token);
+                let mut to = signed_in.reborrow().init_load();
+                to.set_used(load.used);
+                to.set_desktops(load.desktops);
+                to.set_processors(load.processors);
+                to.set_is_resting(load.is_resting);
+                let mut names = signed_in.reborrow().init_missing(missing.len() as u32);
+                for (index, name) in (0..).zip(missing) {
+                    names.set(index, name);
+                }
+                let mut names = signed_in.reborrow().init_pools(pools.len() as u32);
+                for (index, name) in (0..).zip(pools) {
+                    names.set(index, name);
+                }
                 let mut list = signed_in.init_desktops(desktops.len() as u32);
                 for (index, desktop) in (0..).zip(desktops) {
                     let mut to = list.reborrow().get(index);
                     to.set_display(desktop.display);
                     to.set_name(&*desktop.name);
                     to.set_program(&*desktop.program);
+                    to.set_server(&*desktop.server);
                 }
             }
         }
@@ -2415,7 +2682,7 @@ mod tests {
                 Kind::RichText,
                 5,
             ))),
-            ToServer::SignIn {
+            ToServer::SignIn(SignIn {
                 version: VERSION,
                 account: "jdf",
                 token: &[4; 32],
@@ -2424,7 +2691,8 @@ mod tests {
                 uses_certificate: true,
                 ticket: &[5; 9000],
                 client_port: 4321,
-            },
+                note: &[6; 700],
+            }),
             ToServer::Answer("a password"),
             ToServer::AskForControl,
             ToServer::Draw(line()),
@@ -2561,13 +2829,26 @@ mod tests {
             },
             ToServer::ManagedDevice,
             ToServer::SamlForm(b"RelayState=a&SAMLResponse=b"),
-            ToServer::OpenDesktop(32),
+            ToServer::OpenDesktop(32.into()),
+            ToServer::OpenDesktop(Spot {
+                server: "render-1",
+                display: 32,
+            }),
             ToServer::StartDesktop {
                 width: 1280,
                 height: 720,
                 name: "work",
+                pool: "CAD",
+                elsewhere: 3,
             },
             ToServer::ComesFrom("10.0.0.7"),
+            ToServer::Ask("{}"),
+            ToServer::Announce("The server restarts at 18:00."),
+            ToServer::JoinRooms(b"token"),
+            ToServer::InRoom(InRoom {
+                room: "Animation",
+                message: &[1; 1000],
+            }),
             ToServer::Certificates(vec![&[5; 9], &[6; 700]]),
             ToServer::Characters(vec![
                 Character {
@@ -2650,7 +2931,26 @@ mod tests {
                 5,
             ))),
             ToClient::Blocked("not here"),
-            ToClient::OpenedDesktop(32),
+            ToClient::OpenedDesktop(32.into()),
+            ToClient::OpenedDesktop(Spot {
+                server: "render-1",
+                display: 32,
+            }),
+            ToClient::Report("{}"),
+            ToClient::Announcement("The server restarts at 18:00."),
+            ToClient::Waiting("Another server is starting."),
+            ToClient::Rooms(vec!["Animation"; 30]),
+            ToClient::InRoom(InRoom {
+                room: "Animation",
+                message: &[1; 1000],
+            }),
+            ToClient::Notes(vec![
+                Note {
+                    server: "render-1",
+                    note: &[7; 700],
+                };
+                100
+            ]),
             ToClient::SignInAt("https://id.example.com/"),
             ToClient::BlockCapture(true),
             ToClient::Monitors(monitors()),
@@ -2793,9 +3093,18 @@ mod tests {
                         display: 32,
                         name: "work".into(),
                         program: "Xfce Session".into(),
+                        server: "render-1".into(),
                     };
                     50
                 ],
+                pools: vec!["CAD", "Office"],
+                missing: vec!["render-2"; 30],
+                load: Load {
+                    used: 0.5,
+                    desktops: 12,
+                    processors: 64,
+                    is_resting: true,
+                },
             },
             ToClient::People(vec![
                 Person {

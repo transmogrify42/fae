@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Fae console</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -10 100 160'%3E%3Cpath fill='%23b3246b' d='M-13 6C-22 40-30 78-44 116C-46 128-34 136-22 133C-12 145 14 145 23 133C36 136 47 128 44 116C31 78 22 40 13 6Z'/%3E%3Cpath fill='%23478a5c' d='M-17 16C-15 0-7-8 0-8C7-8 15 0 17 16C9 11 4 13 0 20C-4 13-9 11-17 16Z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/console.css">
+  <script type="module" src="/console.js"></script>
+  <header>
+    <nav aria-label="Console">
+      <svg viewBox="-50 -10 100 160" aria-hidden="true"><path class="flower" d="M-13 6C-22 40-30 78-44 116C-46 128-34 136-22 133C-12 145 14 145 23 133C36 136 47 128 44 116C31 78 22 40 13 6Z"/><path class="leaf" d="M-17 16C-15 0-7-8 0-8C7-8 15 0 17 16C9 11 4 13 0 20C-4 13-9 11-17 16Z"/></svg>
+      <a href="#servers">Servers</a>
+      <a href="#desktops">Desktops</a>
+      <a href="#usage">Usage</a>
+      <span id="you"></span>
+    </nav>
+    <h1>Loading</h1>
+    <p id="about" role="status"></p>
+  </header>
+  <main hidden>
+    <section id="servers" aria-label="Servers">
+      <div class="tools">
+        <button type="button" id="message-all" hidden>Message everyone</button>
+      </div>
+      <div class="wide"><table></table></div>
+    </section>
+    <section id="desktops" aria-label="Desktops" hidden>
+      <div class="tools">
+        <input type="search" placeholder="Find a person, app or server" aria-label="Find a person, app or server">
+      </div>
+      <div class="wide"><table></table></div>
+      <p class="empty" hidden></p>
+    </section>
+    <section id="usage" aria-label="Usage" hidden>
+      <div class="tools">
+        <fieldset id="period" aria-label="Period">
+          <label><input type="radio" name="days" value="1">Day</label>
+          <label><input type="radio" name="days" value="7" checked>Week</label>
+          <label><input type="radio" name="days" value="30">Month</label>
+          <label><input type="radio" name="days" value="90">3 months</label>
+        </fieldset>
+      </div>
+      <p class="empty" hidden></p>
+      <div id="charts">
+        <h2>Desktops and people</h2>
+        <figure id="count"></figure>
+        <div class="heading">
+          <h2>How busy servers were</h2>
+          <fieldset id="measure" aria-label="Part of the server">
+            <label><input type="radio" name="measure" value="processor" checked>CPU</label>
+            <label><input type="radio" name="measure" value="memory">Memory</label>
+            <label><input type="radio" name="measure" value="graphics">GPU</label>
+            <label><input type="radio" name="measure" value="encoder">Encoder</label>
+          </fieldset>
+        </div>
+        <figure id="load"></figure>
+        <div class="heading">
+          <h2>People</h2>
+          <button type="button" id="download">Download CSV</button>
+        </div>
+        <div class="wide"><table></table></div>
+      </div>
+    </section>
+  </main>
+  <dialog id="ask" aria-labelledby="ask-title">
+    <form method="dialog">
+      <h2 id="ask-title"></h2>
+      <p></p>
+      <label class="text"><textarea rows="4" maxlength="2000" aria-label="Message"></textarea></label>
+      <label class="also"><input type="checkbox"><span></span></label>
+      <p class="problem" role="alert"></p>
+      <footer>
+        <button type="button" class="cancel">Cancel</button>
+        <button type="submit" class="main"></button>
+      </footer>
+    </form>
+  </dialog>
+</html>

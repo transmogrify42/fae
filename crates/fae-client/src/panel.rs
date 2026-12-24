@@ -4,7 +4,8 @@
 use crate::another_device::AnotherDevice;
 use crate::camera;
 use crate::cards::Cards;
-use crate::chat::{Chat, News};
+use crate::chat::News;
+use crate::chats::Chats;
 use crate::connecting::Connecting;
 use crate::courier;
 use crate::device::{self, Device, Kind};
@@ -12,11 +13,11 @@ use crate::files::{Done, Files};
 use crate::pen::{Pen, Surface};
 use crate::people::{self, Offer, People, Wish};
 use crate::security_keys::SecurityKeys;
-use crate::session::Remote;
+use crate::session::{Event, Remote};
 use crate::settings::{Choices, Parts, Place, Settings};
 use crate::sound;
 use crate::start::Helpers;
-use crate::ui::{Colors, Icon, Layer, Screen, bold, card, ring};
+use crate::ui::{Colors, Icon, Layer, Screen, bold, button, card, ring};
 use crate::window::{Happened, Loaded, Loader};
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
@@ -95,7 +96,7 @@ pub struct Panel {
     settings: Settings,
     pub files: Files,
     pub people: People,
-    pub chat: Chat,
+    pub chats: Chats,
     pub pen: Pen,
     microphone: Device,
     camera: Device,
@@ -124,6 +125,8 @@ pub struct Panel {
     was_clicked: bool,
     /// What to say, and until when.
     notice: Option<(String, Instant)>,
+    /// From the administrator. It stays until the person has read it.
+    announcement: Option<String>,
     /// Where it was, for the next frame and the mouse.
     area: Rect,
 }
@@ -184,7 +187,7 @@ impl Panel {
             loader,
             settings: Settings::default(),
             people: People::default(),
-            chat: Chat::default(),
+            chats: Chats::default(),
             choices,
             open: None,
             is_one_app: false,
@@ -196,6 +199,7 @@ impl Panel {
             pointer: Pos2::ZERO,
             was_clicked: false,
             notice: None,
+            announcement: None,
             area: Rect::NOTHING,
         }
     }
@@ -212,7 +216,8 @@ impl Panel {
         if let Some(news) = news {
             self.tell(news.into());
         }
-        self.chat.set_people(&self.people);
+        self.chats.has_others = self.has_others();
+        self.chats.desktop.set_people(&self.people);
         self.is_stale = true;
     }
 
@@ -234,18 +239,33 @@ impl Panel {
     }
 
     pub fn set_may_chat(&mut self, may: bool) {
-        self.chat.is_allowed = may;
+        self.chats.is_allowed = may;
         self.is_stale = true;
     }
 
     /// Returns whether someone has written something new.
     pub fn add_said(&mut self, said: Vec<Said<'static>>) -> bool {
         self.is_stale = true;
-        self.chat.add(said, &self.people)
+        self.chats.add_said(said, &self.people)
+    }
+
+    pub fn set_rooms(&mut self, service: String, names: Vec<String>, remote: &Remote) {
+        self.chats.set_rooms(service, names, remote);
+        self.is_stale = true;
+    }
+
+    /// Returns whether someone has written something new.
+    pub fn hear_in_room(&mut self, room: &str, event: Event) -> bool {
+        if let Event::Blocked(reason) = event {
+            self.tell(reason);
+            return false;
+        }
+        self.is_stale = true;
+        self.chats.hear(&self.screen.context, room, event)
     }
 
     pub fn set_writing(&mut self, writing: Vec<u64>) {
-        self.chat.set_writing(writing);
+        self.chats.desktop.set_writing(writing);
         self.is_stale = true;
     }
 
@@ -371,13 +391,13 @@ impl Panel {
         if let Some(person) = self.pen.show_on_board(shown)
             && let Some(name) = self.people.name_of(person)
         {
-            self.chat.news = Some(News::board(person, name));
+            self.chats.news = Some(News::board(person, name));
         }
         self.is_stale = true;
     }
 
     pub fn has_loaded(&mut self, loaded: Loaded) {
-        self.chat.has_loaded(&self.screen.context, loaded);
+        self.chats.has_loaded(&self.screen.context, loaded);
         self.is_stale = true;
     }
 
@@ -404,6 +424,11 @@ impl Panel {
     }
 
     /// Says something for a moment.
+    pub fn announce(&mut self, text: String) {
+        self.announcement = Some(text);
+        self.is_stale = true;
+    }
+
     pub fn tell(&mut self, notice: String) {
         self.notice = Some((notice, Instant::now() + NOTICE));
         self.is_stale = true;
@@ -421,7 +446,7 @@ impl Panel {
             return;
         }
         if self.open == Some(Open::Chat) {
-            self.chat.close();
+            self.chats.close();
         }
         self.open = what;
         self.files.is_open = what == Some(Open::Files);
@@ -436,7 +461,7 @@ impl Panel {
                 self.connecting.look();
             }
             Some(Open::Files) => self.files.open(),
-            Some(Open::Chat) => self.chat.open(),
+            Some(Open::Chat) => self.chats.open(),
             Some(Open::List) => {}
             None => self.give_up_keyboard(),
         }
@@ -452,7 +477,7 @@ impl Panel {
 
     fn draw_on(&mut self, window: &Window, surface: Surface) {
         self.show(window, None);
-        self.chat.news = None;
+        self.chats.news = None;
         self.pen.take(surface);
         self.is_stale = true;
     }
@@ -493,14 +518,15 @@ impl Panel {
         if asks && !matches!(self.open, Some(Open::List | Open::Chat)) {
             return Some(Shape::Device);
         }
-        if !self.has_others() {
+        let is_alone = !self.has_others();
+        if is_alone && self.open != Some(Open::Chat) && self.chats.news.is_none() {
             return self.is_wanted().then_some(Shape::Alone);
         }
         Some(match self.open {
             Some(Open::List) => Shape::List,
             Some(Open::Chat) => Shape::Chat,
             _ if self.people.has_question() => Shape::Question,
-            _ if self.chat.news.is_some() => Shape::News,
+            _ if self.chats.news.is_some() => Shape::News,
             _ if self.choices.place == Place::Hide && !self.is_wanted() => Shape::Line,
             _ => Shape::Faces,
         })
@@ -512,6 +538,7 @@ impl Panel {
             || self.pen.has_letters()
             || self.files.is_visible()
             || self.notice.is_some()
+            || self.announcement.is_some()
             || self.buttons() > 0
             || self.shape().is_some()
     }
@@ -636,7 +663,7 @@ impl Panel {
         let is_over = self.notice.take_if(|(_, until)| *until <= now).is_some();
         self.is_stale |= is_near | is_over | is_due(&mut self.until);
         self.is_stale |=
-            self.chat.fade() | self.screen.is_due() | self.pen.wait() | self.files.wait();
+            self.chats.fade() | self.screen.is_due() | self.pen.wait() | self.files.wait();
         let asks = self.open == Some(Open::Settings) && self.settings.asks();
         // Someone may plug in a device while they look there.
         if asks && self.connecting.look() {
@@ -667,7 +694,7 @@ impl Panel {
         times
             .into_iter()
             .flatten()
-            .chain(self.chat.next_fade())
+            .chain(self.chats.next_fade())
             .min()
     }
 
@@ -731,15 +758,23 @@ impl Panel {
             if let Some(notice) = self.connecting.take_notice() {
                 self.tell(notice);
             }
-            if let Some((notice, _)) = &self.notice {
-                let below = if self.shape().is_some() {
+            if self.notice.is_some() || self.announcement.is_some() {
+                let mut below = if self.shape().is_some() {
                     self.area.bottom()
                 } else if self.buttons() > 0 {
                     EDGE + device::SIZE
                 } else {
                     0.0
                 };
-                draw_notice(&context, notice, below + EDGE);
+                below += EDGE;
+                if let Some((notice, _)) = &self.notice {
+                    below += draw_notice(&context, notice, below) + GAP;
+                }
+                if let Some(text) = &self.announcement
+                    && draw_announcement(&context, text, below)
+                {
+                    self.announcement = None;
+                }
             }
         });
         self.pen.follow_keys(&context);
@@ -753,12 +788,12 @@ impl Panel {
         if escapes && next == Some(Open::List) {
             next = None;
         }
-        if next == Some(Open::Chat) && !self.chat.is_allowed || !self.has_others() {
-            next = next.filter(|open| matches!(open, Open::Settings | Open::Files));
-        }
-        if !self.files.is_allowed() {
-            next = next.filter(|open| *open != Open::Files);
-        }
+        next = next.filter(|open| match open {
+            Open::List => self.has_others(),
+            Open::Chat => self.chats.is_useful(),
+            Open::Files => self.files.is_allowed(),
+            Open::Settings => true,
+        });
         self.show(window, next);
         self.is_stale |= next != self.open;
         self.screen.finish(window, output)
@@ -848,6 +883,15 @@ impl Panel {
                     {
                         *surface = Some(Surface::Board);
                     }
+                    if self.chats.is_useful() {
+                        let label = match self.chats.unread() {
+                            0 => "Chat".to_owned(),
+                            unread => format!("Chat ({unread})"),
+                        };
+                        if labeled_button(ui, Icon::Chat, &label).clicked() {
+                            *next = Some(Open::Chat);
+                        }
+                    }
                     if self.files.is_allowed()
                         && labeled_button(ui, Icon::Folder, "Files").clicked()
                     {
@@ -861,13 +905,13 @@ impl Panel {
             Shape::Line => {
                 let (area, response) = ui.allocate_exact_size(LINE, Sense::click());
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "People"));
-                draw_line(ui, area, self.chat.unread > 0);
+                draw_line(ui, area, self.chats.unread() > 0);
                 if response.clicked() {
                     *next = Some(Open::List);
                 }
             }
             Shape::Faces => {
-                let response = self.people.faces(ui, self.chat.unread);
+                let response = self.people.faces(ui, self.chats.unread());
                 self.follow_drag(ui, &response);
                 if response.clicked() {
                     *next = Some(Open::List);
@@ -883,7 +927,7 @@ impl Panel {
                 }
             }
             Shape::News => {
-                let is_board = self.chat.news.as_ref().is_some_and(|news| news.is_board);
+                let is_board = self.chats.news.as_ref().is_some_and(|news| news.is_board);
                 if self.draw_news(ui).clicked() {
                     if is_board {
                         *surface = Some(Surface::Board);
@@ -903,8 +947,8 @@ impl Panel {
                     ui.set_width(WIDTH - 36.0);
                     let had = self.choices.place;
                     let offer = Offer {
-                        chat: self.chat.is_allowed,
-                        unread: self.chat.unread,
+                        chat: self.chats.is_useful(),
+                        unread: self.chats.unread(),
                         board: self.pen.may_use_board,
                         files: self.files.is_allowed(),
                         clear: self.pen.can_clear_desktop(),
@@ -928,9 +972,9 @@ impl Panel {
             }
             Shape::Chat => {
                 let is_read = self.screen.is_read;
-                let chat = &mut self.chat;
+                let chats = &mut self.chats;
                 let most = most.min(544.0);
-                if chat.draw(ui, most, &self.people, &self.remote, &self.loader, is_read) {
+                if chats.draw(ui, most, &self.people, &self.remote, &self.loader, is_read) {
                     *next = None;
                 }
             }
@@ -948,7 +992,7 @@ impl Panel {
 
     /// What someone has just written.
     fn draw_news(&self, ui: &mut Ui) -> Response {
-        let Some(news) = &self.chat.news else {
+        let Some(news) = &self.chats.news else {
             return ui.allocate_response(Vec2::ZERO, Sense::click());
         };
         let colors = Colors::of(ui.ctx());
@@ -1015,7 +1059,33 @@ fn draw_line(ui: &Ui, area: Rect, has_news: bool) {
     ui.painter().rect_filled(line, round, color);
 }
 
-fn draw_notice(context: &egui::Context, notice: &str, top: f32) {
+/// Returns whether the person has read it.
+fn draw_announcement(context: &egui::Context, text: &str, top: f32) -> bool {
+    const TITLE: &str = "Message from your administrator";
+    let colors = Colors::of(context);
+    let area = Area::new(Id::unique("announcement")).anchor(Align2::CENTER_TOP, vec2(0.0, top));
+    let shown = area.show(context, |ui| {
+        let frame = card(colors, 18).inner_margin(Margin::same(16));
+        frame
+            .show(ui, |ui| {
+                ui.set_max_width(400.0);
+                ui.label(egui::RichText::new(TITLE).font(bold(15.0)));
+                let response = ui.label(text);
+                let label = format!("{TITLE}: {text}");
+                response.widget_info(|| WidgetInfo::labeled(Role::Alert, true, &label));
+                ui.add_space(8.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                    button(ui, "OK", true, vec2(72.0, 32.0)).clicked()
+                })
+                .inner
+            })
+            .inner
+    });
+    shown.inner
+}
+
+/// Returns how high it is.
+fn draw_notice(context: &egui::Context, notice: &str, top: f32) -> f32 {
     let colors = Colors::of(context);
     Area::new(Id::unique("notice"))
         .anchor(Align2::CENTER_TOP, vec2(0.0, top))
@@ -1027,7 +1097,10 @@ fn draw_notice(context: &egui::Context, notice: &str, top: f32) {
                 let response = ui.label(notice);
                 response.widget_info(|| WidgetInfo::labeled(Role::Alert, true, notice));
             });
-        });
+        })
+        .response
+        .rect
+        .height()
 }
 
 fn labeled_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {

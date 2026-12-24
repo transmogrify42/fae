@@ -1,6 +1,6 @@
 //! Reaches a desktop on this computer.
 
-use crate::session::Route;
+use crate::session::{Problem, Route};
 #[cfg(windows)]
 use tokio::net::{
     TcpStream as Stream,
@@ -20,12 +20,12 @@ impl Route for Local {
     type From = OwnedReadHalf;
     type To = OwnedWriteHalf;
 
-    async fn open(&mut self) -> Result<(OwnedReadHalf, OwnedWriteHalf), String> {
+    async fn open(&mut self) -> Result<(OwnedReadHalf, OwnedWriteHalf), Problem> {
         let desktop = self.0.take().ok_or("The connection was closed")?;
         let ready = desktop.set_nonblocking(true);
         let stream = ready.and_then(|()| Stream::from_std(desktop));
         stream
             .map(Stream::into_split)
-            .map_err(|reason| format!("Can't use the connection: {reason}"))
+            .map_err(|reason| format!("Can't use the connection: {reason}").into())
     }
 }

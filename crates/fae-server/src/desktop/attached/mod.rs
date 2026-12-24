@@ -209,7 +209,7 @@ pub fn can(action: Action) -> bool {
 }
 
 /// There is only the computer's own screen, which is 0.
-pub fn choose_display(wanted: Option<u32>) -> Result<(u32, Record, Claim)> {
+pub fn choose_display(wanted: Option<u32>) -> Result<(u32, Record, Vec<Claim>)> {
     if wanted.is_some_and(|display| display != 0) {
         return Err(format!(
             "On {}, Fae shares the desktop that is open, which is :0. It can't start others",
@@ -218,7 +218,7 @@ pub fn choose_display(wanted: Option<u32>) -> Result<(u32, Record, Claim)> {
         .into());
     }
     let (record, claim) = records::take(0)?;
-    Ok((0, record, claim))
+    Ok((0, record, vec![claim]))
 }
 
 pub struct Open {

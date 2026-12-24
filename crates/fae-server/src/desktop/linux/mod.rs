@@ -6,6 +6,7 @@ mod camera;
 mod cards;
 mod clipboard;
 mod compositor;
+mod container;
 mod devices;
 mod drm;
 mod gamepads;
@@ -67,6 +68,9 @@ use policies::Action;
 use records::{Claim, Record};
 use screen::Started;
 use std::error::Error;
+use std::os::fd::OwnedFd;
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::{SocketAddr, UnixListener};
 use std::path::PathBuf;
 use tokio::net::TcpStream;
 use viewers::Viewers;
@@ -100,23 +104,35 @@ pub fn events() -> Result<(Wake, Inputs, Events)> {
 
 /// Takes the display number asked for, or the first free one from 1. Zero is left for the
 /// computer's own screen.
-pub fn choose_display(wanted: Option<u32>) -> Result<(u32, Record, Claim)> {
+pub fn choose_display(wanted: Option<u32>) -> Result<(u32, Record, Vec<Claim>)> {
     let socket = |display| PathBuf::from(format!("/tmp/.X11-unix/X{display}"));
     if let Some(display) = wanted {
         let (record, claim) = records::take(display)?;
-        return Ok((display, record, claim));
+        let claims = claim_from_everyone(display).into_iter().chain([claim]);
+        return Ok((display, record, claims.collect()));
     }
     for display in 1..1000 {
         let lock = PathBuf::from(format!("/tmp/.X{display}-lock"));
         if socket(display).exists() || lock.exists() {
             continue;
         }
+        let Some(of_everyone) = claim_from_everyone(display) else {
+            continue;
+        };
         let record = Record::new(display)?;
         if let Some(claim) = record.claim()? {
-            return Ok((display, record, claim));
+            return Ok((display, record, vec![of_everyone, claim]));
         }
     }
     Err("Every display number up to 999 is taken".into())
+}
+
+/// Takes a number that nobody else's desktop has. X11's own lock comes later, and two people who start
+/// at the same moment would get the same number. A name without a file leaves nothing behind.
+fn claim_from_everyone(display: u32) -> Option<Claim> {
+    let name = SocketAddr::from_abstract_name(format!("fae-display-{display}")).ok()?;
+    let socket = UnixListener::bind_addr(&name).ok()?;
+    Some(Claim(OwnedFd::from(socket).into()))
 }
 
 /// The way into a desktop that is open already.
@@ -169,4 +185,17 @@ pub fn start(
 /// the system has something better and lets everyone use it.
 pub fn speed_up(stream: &TcpStream) {
     let _ = rustix::net::sockopt::set_tcp_congestion(stream, "bbr");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_number_belongs_to_one_desktop_of_everyone() {
+        let claim = claim_from_everyone(4321).unwrap();
+        assert!(claim_from_everyone(4321).is_none());
+        drop(claim);
+        assert!(claim_from_everyone(4321).is_some());
+    }
 }

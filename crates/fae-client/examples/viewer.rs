@@ -130,6 +130,7 @@ impl Seen {
                 }
                 Event::Shown(shown) => println!("shown: {shown:?}"),
                 Event::Blocked(reason) => println!("blocked: {reason}"),
+                Event::Announcement(text) => println!("message: {text}"),
                 Event::Quality(quality) => println!("{quality:?}"),
                 Event::BlockCapture(is_on) => println!("blocks capture: {is_on}"),
                 Event::Monitors(monitors) => println!("monitors: {monitors:?}"),
@@ -164,6 +165,8 @@ impl Seen {
                 | Event::MayConnect(_)
                 | Event::AtDevice(_)
                 | Event::Board(_)
+                | Event::Rooms(..)
+                | Event::InRoom(..)
                 | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),
                 Event::Ended(reason) => {

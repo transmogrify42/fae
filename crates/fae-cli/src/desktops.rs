@@ -3,7 +3,7 @@
 use crate::ask_password;
 use clap::Subcommand;
 use fae_server::desktop::{
-    self, Access, Desktop, Drawing, Files, Grant, Name, Options, Person, Size, Which,
+    self, Access, Container, Desktop, Drawing, Files, Grant, Name, Options, Person, Size, Which,
 };
 use std::ffi::OsString;
 use std::fmt::Write;
@@ -65,6 +65,10 @@ pub enum Command {
         /// the app does
         #[arg(long, requires = "command", hide = ONLY_SHARES)]
         app: bool,
+        /// Run it in a container from this image, with Podman. The image has the programs, and your
+        /// files are there too
+        #[arg(long, value_name = "IMAGE", conflicts_with = "app", hide = ONLY_SHARES)]
+        image: Option<String>,
         /// What to run [default: a desktop that is installed here]
         #[arg(last = true, hide = ONLY_SHARES)]
         command: Vec<OsString>,
@@ -142,6 +146,14 @@ pub enum Command {
     },
     #[command(name = SERVE, hide = true)]
     Serve,
+    /// Show everyone in a desktop a message from the administrator. The managed service runs this
+    #[cfg(target_os = "linux")]
+    #[command(name = fae_server::service::ANNOUNCE, hide = true)]
+    Announce {
+        desktop: Which,
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+    },
     #[cfg(target_os = "linux")]
     #[command(name = desktop::GUARD, hide = true)]
     GuardMonitor { display: u32 },
@@ -195,6 +207,7 @@ impl Command {
                 keep_monitor,
                 screenshot,
                 app,
+                image,
                 command,
             } => {
                 let screenshot = screenshot
@@ -218,6 +231,10 @@ impl Command {
                     gpu,
                     port: (!local).then_some(port.map_or(0, NonZeroU16::get)),
                     command,
+                    container: image.map(|image| Container {
+                        image,
+                        options: Vec::new(),
+                    }),
                     is_app: app,
                     keeps_monitor: keep_monitor,
                     screenshot,
@@ -250,6 +267,10 @@ impl Command {
                 } else {
                     Ok(table(&desktops))
                 }
+            }
+            #[cfg(target_os = "linux")]
+            Self::Announce { desktop, text } => {
+                desktop::announce(Some(&desktop), &text).map(|()| String::new())
             }
             Self::Stop { desktop } => desktop::stop(desktop.as_ref()).map(|desktop| {
                 let title = desktop.title();
@@ -305,6 +326,7 @@ fn run(app: Vec<OsString>) -> Result<Which, String> {
         port: Some(0),
         certificate: None,
         command: app,
+        container: None,
         is_app: true,
         keeps_monitor: false,
         screenshot: None,
