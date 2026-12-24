@@ -34,6 +34,8 @@ mod pcsc;
 mod pen;
 mod people;
 mod picture;
+mod player;
+mod recordings;
 mod rooms;
 mod security_keys;
 mod serial_port;

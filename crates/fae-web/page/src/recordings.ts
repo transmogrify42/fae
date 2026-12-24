@@ -143,7 +143,7 @@ export class Recordings {
       this.#player.open(recording);
       this.#list.close();
     });
-    remove.hidden = isOn;
+    remove.hidden = isOn || !this.#now?.mayRecord;
     remove.ariaLabel = `Delete the recording from ${when(started)}`;
     remove.addEventListener("click", () => {
       // Nothing brings it back.

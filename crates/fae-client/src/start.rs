@@ -9,7 +9,7 @@ use crate::network::Network;
 use crate::picture::Painter;
 use crate::service::{self, Terminal, about_missing, details, title};
 use crate::session::{self, Event, Route, Running};
-use crate::sound;
+use crate::sound::Speakers;
 use crate::ssh::Ssh;
 use crate::ssh_questions::Questions;
 use crate::ui::{Colors, Screen, bold, cross, ring};
@@ -59,13 +59,15 @@ pub struct Begun {
 pub struct Helpers {
     pub files: Sender<courier::Wish>,
     pub devices: Threads,
+    pub sound: Speakers,
 }
 
 pub fn begin(route: impl Route + Send + 'static) -> Begin {
     Box::new(|proxy, number| {
         let (files, wishes) = channel();
         let (events, for_files) = (proxy.clone(), files.clone());
-        let sound = sound::start()?;
+        let sound = Speakers::new()?;
+        let live = sound.clone();
         let devices = Threads::default();
         let for_devices = devices.clone();
         let running = session::start(route, move |event| {
@@ -76,7 +78,7 @@ pub fn begin(route: impl Route + Send + 'static) -> Begin {
                     return;
                 }
                 Event::Sound(number, packet) => {
-                    let _ = sound.send((number, packet));
+                    live.play_live(number, packet);
                     return;
                 }
                 Event::AtDevice(message) => return for_devices.tell(&message),
@@ -93,7 +95,11 @@ pub fn begin(route: impl Route + Send + 'static) -> Begin {
         });
         Ok(Begun {
             running,
-            helpers: Helpers { files, devices },
+            helpers: Helpers {
+                files,
+                devices,
+                sound,
+            },
         })
     })
 }

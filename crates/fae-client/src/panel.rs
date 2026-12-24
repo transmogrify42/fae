@@ -8,12 +8,14 @@ use crate::chat::News;
 use crate::chats::Chats;
 use crate::connecting::Connecting;
 use crate::courier;
-use crate::device::{self, Device, Kind};
+use crate::device::{self, Device, GAP, Kind};
 use crate::files::{Done, Files};
 use crate::pen::{Pen, Surface};
 use crate::people::{self, Offer, People, Wish};
+use crate::player;
+use crate::recordings::Recordings;
 use crate::security_keys::SecurityKeys;
-use crate::session::{Event, Remote};
+use crate::session::{Event, Frame as Picture, Remote};
 use crate::settings::{Choices, Parts, Place, Settings};
 use crate::sound;
 use crate::start::Helpers;
@@ -25,7 +27,7 @@ use egui::{
     Vec2, WidgetInfo, pos2, vec2,
 };
 use egui_winit::accesskit_winit;
-use fae_protocol::{Code, Fit, Person, Quality, Received, Said, Shown};
+use fae_protocol::{Code, Fit, Person, Quality, Received, Recording, Said, Shown};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -59,9 +61,6 @@ const NOTICE: Duration = Duration::from_secs(6);
 const STRIP: f32 = 48.0;
 const EDGE: f32 = 8.0;
 
-/// Between it and the buttons next to it.
-const GAP: f32 = 6.0;
-
 const LINE: Vec2 = vec2(36.0, 12.0);
 const WIDTH: f32 = 352.0;
 
@@ -72,6 +71,8 @@ enum Open {
     Chat,
     Settings,
     Files,
+    /// A recording, instead of the desktop.
+    Player,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +109,7 @@ pub struct Panel {
     keys: SecurityKeys,
     connecting: Connecting,
     pub another_device: AnotherDevice,
+    pub recordings: Recordings,
     pub choices: Choices,
     /// The desktop shows only one app, which stays on one monitor.
     pub is_one_app: bool,
@@ -183,6 +185,7 @@ impl Panel {
                 move |number| loader.is_unplugged(number)
             }),
             another_device: AnotherDevice::new(remote.clone()),
+            recordings: Recordings::new(remote.clone(), helpers.sound, loader.clone()),
             remote,
             loader,
             settings: Settings::default(),
@@ -368,7 +371,35 @@ impl Panel {
     /// How many buttons there are next to the panel.
     fn buttons(&self) -> usize {
         let devices = self.devices();
-        devices.iter().filter(|device| device.has_button()).count()
+        devices.iter().filter(|device| device.has_button()).count() + self.recordings.buttons()
+    }
+
+    pub fn set_recording(&mut self, now: Recording<'static>) {
+        self.recordings.set_now(now);
+        self.is_stale = true;
+    }
+
+    pub fn hear_recordings(&mut self, window: &Window, message: Received) {
+        match self.recordings.hear(message) {
+            Ok(true) => self.show(window, Some(Open::Player)),
+            Ok(false) => {}
+            Err(reason) => self.tell(reason),
+        }
+        self.is_stale = true;
+    }
+
+    /// Returns the picture, if that is what has come.
+    pub fn watched(&mut self, number: u64, news: player::News) -> Option<Picture> {
+        self.is_stale = true;
+        let context = &self.screen.context;
+        self.recordings.watched(context, number, news)
+    }
+
+    /// The desktop is gone, and what someone watched there too.
+    pub fn stop_watching(&mut self, window: &Window) {
+        if self.open == Some(Open::Player) {
+            self.show(window, None);
+        }
     }
 
     pub fn set_may_use_board(&mut self, may: bool) {
@@ -438,7 +469,7 @@ impl Panel {
 
     /// Whether the desktop waits for it to close.
     pub fn has_window(&self) -> bool {
-        matches!(self.open, Some(Open::Settings | Open::Files))
+        matches!(self.open, Some(Open::Settings | Open::Files | Open::Player))
     }
 
     fn show(&mut self, window: &Window, what: Option<Open>) {
@@ -447,6 +478,10 @@ impl Panel {
         }
         if self.open == Some(Open::Chat) {
             self.chats.close();
+        }
+        self.recordings.forget_list();
+        if what != Some(Open::Player) {
+            self.recordings.close();
         }
         self.open = what;
         self.files.is_open = what == Some(Open::Files);
@@ -462,7 +497,7 @@ impl Panel {
             }
             Some(Open::Files) => self.files.open(),
             Some(Open::Chat) => self.chats.open(),
-            Some(Open::List) => {}
+            Some(Open::List | Open::Player) => {}
             None => self.give_up_keyboard(),
         }
         if what.is_some() {
@@ -719,6 +754,12 @@ impl Panel {
         self.pen.flush(&context);
         let output = context.run_ui(input, |ui| {
             let context = ui.ctx().clone();
+            if self.open == Some(Open::Player) {
+                if !self.recordings.draw(&context, self.choices.is_muted) {
+                    next = None;
+                }
+                return;
+            }
             self.pen.paint(&context, &self.people, scale);
             if self.strip() > 0.0 && !self.pen.is_on_board() {
                 draw_strip(ui);
@@ -732,6 +773,14 @@ impl Panel {
                     device.draw(&context, place);
                     place.x += device::SIZE + GAP;
                 }
+            }
+            match self.recordings.draw_buttons(&context, place) {
+                Ok(false) => {}
+                Ok(true) => {
+                    self.settings.open_recording();
+                    next = Some(Open::Settings);
+                }
+                Err(reason) => self.tell(reason),
             }
             self.pen.draw_note(&context, scale);
             self.files.draw_over(&context);
@@ -750,9 +799,13 @@ impl Panel {
                     is_owner: self.people.is_owner(),
                     connecting: &mut self.connecting,
                     another_device: &mut self.another_device,
+                    recordings: &mut self.recordings,
                 };
                 if !self.settings.draw(&context, parts) {
                     next = None;
+                }
+                if self.settings.watches() {
+                    next = Some(Open::Player);
                 }
             }
             if let Some(notice) = self.connecting.take_notice() {
@@ -793,6 +846,7 @@ impl Panel {
             Open::Chat => self.chats.is_useful(),
             Open::Files => self.files.is_allowed(),
             Open::Settings => true,
+            Open::Player => self.recordings.is_watching(),
         });
         self.show(window, next);
         self.is_stale |= next != self.open;

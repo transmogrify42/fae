@@ -169,6 +169,7 @@ impl List {
 
 const MAY_NOT_RECORD: &str = "You don't have permission to record this desktop";
 const MAY_NOT_WATCH: &str = "You don't have permission to watch recordings of this desktop";
+const MAY_NOT_DELETE: &str = "You don't have permission to delete recordings of this desktop";
 const NO_STORE: &str = "Fae can't keep recordings here. The desktop's log says why";
 
 impl Viewers {
@@ -387,8 +388,17 @@ impl Viewers {
         }
     }
 
+    /// Whoever can only watch can't destroy what someone else has recorded.
     pub fn delete_recording(&self, id: u64, recording: &str) -> Result<(), String> {
         let found = self.recording(id, recording)?;
+        {
+            let mut list = self.list();
+            let viewer = list.find_mut(id).ok_or("")?;
+            if !viewer.member.may_record {
+                self.deny_action(viewer, Action::Record);
+                return Err(MAY_NOT_DELETE.into());
+            }
+        }
         if self.is_taping(&found.id) {
             return Err("End the recording before you delete it".into());
         }
@@ -477,6 +487,14 @@ mod tests {
         assert!(viewers.is_taping(&recording));
         assert!(viewers.delete_recording(owner.id, &recording).is_err());
         viewers.end_tapes();
+        let mut list = viewers.list();
+        list.find_mut(watching.id)
+            .unwrap()
+            .member
+            .may_watch_recordings = true;
+        drop(list);
+        assert_eq!(viewers.recordings(watching.id).unwrap().len(), 1);
+        assert!(viewers.delete_recording(watching.id, &recording).is_err());
         viewers.delete_recording(owner.id, &recording).unwrap();
         assert!(viewers.recordings(owner.id).unwrap().is_empty());
     }

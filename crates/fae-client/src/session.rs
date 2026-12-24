@@ -9,8 +9,8 @@ use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::{Fingerprint, Place};
 use fae_protocol::password::Login;
 use fae_protocol::{
-    App, Code, Cursor, Direct, Fit, InRoom, Monitor, Person, Picture, Quality, Received, Said,
-    Shake, Shown, ToClient, ToServer, VERSION, receive, send,
+    App, Code, Cursor, Direct, Fit, InRoom, Monitor, Person, Picture, Quality, Received, Recording,
+    Said, Shake, Shown, ToClient, ToServer, VERSION, receive, send,
 };
 use rusty_h264::{DecodeError, Decoder};
 use std::cell::RefCell;
@@ -92,6 +92,10 @@ pub enum Event {
     Blocked(String),
     /// From the administrator.
     Announcement(String),
+    /// Whether the desktop is recorded now.
+    Recording(Recording<'static>),
+    /// Something about recordings, as `ToClient::Recordings` says it.
+    Recordings(Received),
     /// How this person gets the picture, after `ToServer::AskForQuality`.
     Quality(Quality),
     /// Whether other programs may not capture the window. This comes before the first picture.
@@ -563,6 +567,10 @@ impl Session {
                 Ok(Some(ToClient::Serial(_) | ToClient::Usb(_))) => {
                     passes_on = Some(Event::AtDevice);
                 }
+                Ok(Some(ToClient::Recording(recording))) => {
+                    on_event(Event::Recording(recording.into_owned()));
+                }
+                Ok(Some(ToClient::Recordings(_))) => passes_on = Some(Event::Recordings),
                 Ok(Some(ToClient::Copied(_))) => passes_on = Some(Event::Clipboard),
                 Ok(Some(ToClient::Monitors(monitors))) => on_event(Event::Monitors(monitors)),
                 Ok(Some(ToClient::App(app))) => on_event(Event::App(app.into_owned())),
@@ -586,8 +594,6 @@ impl Session {
                         | ToClient::Notes(_)
                         | ToClient::Report(_)
                         | ToClient::Waiting(_)
-                        | ToClient::Recording(_)
-                        | ToClient::Recordings(_)
                         | ToClient::Rooms(_)
                         | ToClient::InRoom(_),
                     )
@@ -652,7 +658,7 @@ async fn say_hello<R: Route>(
 }
 
 /// Puts the two videos of the desktop back together.
-struct Decoders {
+pub(crate) struct Decoders {
     data: Decoder,
     color: Decoder,
     /// The last picture of each. The second one is None if there is only one video.
@@ -683,7 +689,7 @@ impl Decoded {
 }
 
 impl Decoders {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             data: Decoder::new(),
             color: Decoder::new(),
@@ -697,7 +703,7 @@ impl Decoders {
     }
 
     /// Fails if something is damaged. None until a whole picture has come after that.
-    fn decode(&mut self, picture: &Picture) -> Result<Option<Frame>, ()> {
+    pub(crate) fn decode(&mut self, picture: &Picture) -> Result<Option<Frame>, ()> {
         if self.is_lost && !picture.whole {
             return Ok(None);
         }

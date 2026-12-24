@@ -54,8 +54,49 @@ impl Source {
     }
 }
 
+/// Where sound goes: that of the desktop, or that of a recording while someone watches one.
+#[derive(Clone)]
+pub struct Speakers {
+    packets: Sender<Packet>,
+    is_taken: Arc<AtomicBool>,
+}
+
+impl Speakers {
+    pub fn new() -> std::io::Result<Self> {
+        Ok(Self {
+            packets: start()?,
+            is_taken: Arc::default(),
+        })
+    }
+
+    /// Doesn't play anything.
+    #[cfg(test)]
+    pub fn nothing() -> Self {
+        Self {
+            packets: channel().0,
+            is_taken: Arc::default(),
+        }
+    }
+
+    /// For a recording. Meanwhile the desktop is silent.
+    pub fn take_over(&self, is_taken: bool) {
+        self.is_taken.store(is_taken, Ordering::Relaxed);
+    }
+
+    pub fn play(&self, number: u64, packet: Vec<u8>) {
+        // The thread only ends together with this.
+        let _ = self.packets.send((number, packet));
+    }
+
+    pub fn play_live(&self, number: u64, packet: Vec<u8>) {
+        if !self.is_taken.load(Ordering::Relaxed) {
+            self.play(number, packet);
+        }
+    }
+}
+
 /// Starts to play what arrives. It ends when nothing more can arrive.
-pub fn start() -> std::io::Result<Sender<Packet>> {
+fn start() -> std::io::Result<Sender<Packet>> {
     let (to, packets) = channel();
     std::thread::Builder::new()
         .name("sound".into())

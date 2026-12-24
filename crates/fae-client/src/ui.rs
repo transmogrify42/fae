@@ -478,6 +478,10 @@ pub enum Icon {
     CardOff,
     Key,
     KeyOff,
+    Record,
+    Past,
+    Play,
+    Pause,
 }
 
 impl Icon {
@@ -559,6 +563,28 @@ impl Icon {
                 line(&[(10.0, 15.0), (10.0, 17.5)]);
                 if matches!(self, Self::MicrophoneOff) {
                     line(&[(3.5, 3.5), (16.5, 16.5)]);
+                }
+            }
+            Self::Record => {
+                painter.circle_filled(middle, 4.5 * scale, stroke.color);
+            }
+            Self::Past => {
+                arc(10.0, 10.0, 7.0, 0.55, 1.4);
+                line(&[(3.5, 3.5), (3.5, 7.5), (7.5, 7.5)]);
+                line(&[(10.0, 6.5), (10.0, 10.0), (12.5, 12.0)]);
+            }
+            Self::Play => {
+                let points = [(6.5, 4.0), (16.0, 10.0), (6.5, 16.0)].map(|(x, y)| at(x, y));
+                painter.add(egui::Shape::convex_polygon(
+                    points.to_vec(),
+                    stroke.color,
+                    stroke,
+                ));
+            }
+            Self::Pause => {
+                let stroke = Stroke::new(2.5 * scale, stroke.color);
+                for x in [6.5, 13.5] {
+                    painter.line_segment([at(x, 4.5), at(x, 15.5)], stroke);
                 }
             }
             Self::Reply => {

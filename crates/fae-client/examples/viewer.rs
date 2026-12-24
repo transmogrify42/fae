@@ -164,6 +164,8 @@ impl Seen {
                 | Event::KeyCall(_)
                 | Event::MayConnect(_)
                 | Event::AtDevice(_)
+                | Event::Recording(_)
+                | Event::Recordings(_)
                 | Event::Board(_)
                 | Event::Rooms(..)
                 | Event::InRoom(..)

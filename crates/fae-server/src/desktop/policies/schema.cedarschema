@@ -45,7 +45,7 @@ namespace Fae {
   // someone with a changed client or a camera.
   //
   // "record" is for recording the desktop and for letting it remember its past. Everyone who is
-  // connected sees that. "watchRecordings" is for watching, searching and deleting recordings. The
+  // connected sees that. "watchRecordings" is for watching and searching recordings. Deleting one needs both. The
   // owner has all of theirs then, and others have those of the desktop as it runs now.
   //
   // An agent answers in the chat and works with the owner's account. "askAgent" lets someone ask it,

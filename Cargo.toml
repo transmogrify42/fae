@@ -59,3 +59,7 @@ zune-jpeg = "0.5"
 
 [patch.crates-io]
 libudev-sys = { path = "crates/fae-udev" }
+
+# Without this, a debug client is so slow that desktops take its connection for a bad one.
+[profile.dev.package.rusty_h264]
+opt-level = 3
