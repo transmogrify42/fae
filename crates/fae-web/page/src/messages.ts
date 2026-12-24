@@ -238,7 +238,13 @@ export const ToServer_Which = {
 * What this person's camera sees, while `wantCamera` names an app.
 *
 */
-  FILM: 51
+  FILM: 51,
+  FINGER: 52,
+  /**
+* Both come again several times a second while they touch or are near, like keys.
+*
+*/
+  STYLUS: 53
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -294,6 +300,8 @@ export class ToServer extends $.Struct {
   static readonly SPEAK = ToServer_Which.SPEAK;
   static readonly COPIED = ToServer_Which.COPIED;
   static readonly FILM = ToServer_Which.FILM;
+  static readonly FINGER = ToServer_Which.FINGER;
+  static readonly STYLUS = ToServer_Which.STYLUS;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1303,6 +1311,60 @@ export class ToServer extends $.Struct {
   }
   set film(value: Filmed) {
     $.utils.setUint16(0, 51, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptFinger(value: $.Orphan<Finger>): void {
+    $.utils.setUint16(0, 52, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFinger(): $.Orphan<Finger> {
+    return $.utils.disown(this.finger);
+  }
+  get finger(): Finger {
+    $.utils.testWhich("finger", $.utils.getUint16(0, this), 52, this);
+    return $.utils.getStruct(0, Finger, this);
+  }
+  _hasFinger(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFinger(): Finger {
+    $.utils.setUint16(0, 52, this);
+    return $.utils.initStructAt(0, Finger, this);
+  }
+  get _isFinger(): boolean {
+    return $.utils.getUint16(0, this) === 52;
+  }
+  set finger(value: Finger) {
+    $.utils.setUint16(0, 52, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptStylus(value: $.Orphan<Stylus>): void {
+    $.utils.setUint16(0, 53, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownStylus(): $.Orphan<Stylus> {
+    return $.utils.disown(this.stylus);
+  }
+  /**
+* Both come again several times a second while they touch or are near, like keys.
+*
+*/
+  get stylus(): Stylus {
+    $.utils.testWhich("stylus", $.utils.getUint16(0, this), 53, this);
+    return $.utils.getStruct(0, Stylus, this);
+  }
+  _hasStylus(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initStylus(): Stylus {
+    $.utils.setUint16(0, 53, this);
+    return $.utils.initStructAt(0, Stylus, this);
+  }
+  get _isStylus(): boolean {
+    return $.utils.getUint16(0, this) === 53;
+  }
+  set stylus(value: Stylus) {
+    $.utils.setUint16(0, 53, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToServer_" + super.toString(); }
@@ -4953,6 +5015,150 @@ export class WantedCamera extends $.Struct {
     $.utils.setUint16(2, value, this);
   }
   toString(): string { return "WantedCamera_" + super.toString(); }
+}
+export class Finger extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Finger",
+    id: "dbfb8d8a4f6b4e66",
+    size: new $.ObjectSize(16, 0),
+  };
+  /**
+* From 0 to 31. It stays the same until the finger is up.
+*
+*/
+  get number(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  /**
+* In 256ths of a pixel in the desktop.
+*
+*/
+  get x(): number {
+    return $.utils.getInt32(4, this);
+  }
+  set x(value: number) {
+    $.utils.setInt32(4, value, this);
+  }
+  get y(): number {
+    return $.utils.getInt32(8, this);
+  }
+  set y(value: number) {
+    $.utils.setInt32(8, value, this);
+  }
+  get isDown(): boolean {
+    return $.utils.getBit(8, this);
+  }
+  set isDown(value: boolean) {
+    $.utils.setBit(8, value, this);
+  }
+  toString(): string { return "Finger_" + super.toString(); }
+}
+/**
+* A pen, all of it each time.
+*
+*/
+export class Stylus extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Stylus",
+    id: "b2d67002514be66d",
+    size: new $.ObjectSize(16, 0),
+  };
+  /**
+* In 256ths of a pixel in the desktop.
+*
+*/
+  get x(): number {
+    return $.utils.getInt32(0, this);
+  }
+  set x(value: number) {
+    $.utils.setInt32(0, value, this);
+  }
+  get y(): number {
+    return $.utils.getInt32(4, this);
+  }
+  set y(value: number) {
+    $.utils.setInt32(4, value, this);
+  }
+  /**
+* All bits are the most.
+*
+*/
+  get pressure(): number {
+    return $.utils.getUint16(8, this);
+  }
+  set pressure(value: number) {
+    $.utils.setUint16(8, value, this);
+  }
+  /**
+* In degrees from upright, to the right.
+*
+*/
+  get tiltX(): number {
+    return $.utils.getInt8(10, this);
+  }
+  set tiltX(value: number) {
+    $.utils.setInt8(10, value, this);
+  }
+  /**
+* And towards the person.
+*
+*/
+  get tiltY(): number {
+    return $.utils.getInt8(11, this);
+  }
+  set tiltY(value: number) {
+    $.utils.setInt8(11, value, this);
+  }
+  /**
+* Around itself, in degrees clockwise.
+*
+*/
+  get rotation(): number {
+    return $.utils.getUint16(12, this);
+  }
+  set rotation(value: number) {
+    $.utils.setUint16(12, value, this);
+  }
+  /**
+* If not, it is gone, and the rest means nothing.
+*
+*/
+  get isNear(): boolean {
+    return $.utils.getBit(112, this);
+  }
+  set isNear(value: boolean) {
+    $.utils.setBit(112, value, this);
+  }
+  get isDown(): boolean {
+    return $.utils.getBit(113, this);
+  }
+  set isDown(value: boolean) {
+    $.utils.setBit(113, value, this);
+  }
+  /**
+* This is the other end.
+*
+*/
+  get isEraser(): boolean {
+    return $.utils.getBit(114, this);
+  }
+  set isEraser(value: boolean) {
+    $.utils.setBit(114, value, this);
+  }
+  /**
+* The lowest bit is the one nearest to the tip, then the next.
+*
+*/
+  get buttons(): number {
+    return $.utils.getUint8(15, this);
+  }
+  set buttons(value: number) {
+    $.utils.setUint8(15, value, this);
+  }
+  toString(): string { return "Stylus_" + super.toString(); }
 }
 export class Filmed extends $.Struct {
   static readonly _capnp = {

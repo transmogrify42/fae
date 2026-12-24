@@ -155,6 +155,10 @@ load a small library of Fae's, which gives them **Your camera**. It doesn't work
 list cameras through the kernel or PipeWire, such as OBS Studio and Cheese, for 32-bit programs, and
 in Flatpak. By default only the desktop's owner can film.
 
+Touch screens and pens work as what they are, with several fingers and with a pen's pressure and
+tilt. In the native client, a pen is only a mouse so far. Pull down from the middle of the top edge to
+get Fae's panel with a finger.
+
 Programs in the desktop can print on your own computer. Choose **Your-printer** when you print. A
 browser then shows its own dialog for printing, and the native client opens the document as a PDF, to print from
 there. Nothing has to be installed on the server, and its own printers are still in the list. By

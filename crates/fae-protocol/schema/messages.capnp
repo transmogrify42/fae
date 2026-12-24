@@ -90,6 +90,9 @@ struct ToServer {
     speak @49 :Sound;          # What this person's microphone hears, while `wantMicrophone` names an app.
     copied @50 :Clipboard;     # On this person's computer.
     film @51 :Filmed;          # What this person's camera sees, while `wantCamera` names an app.
+    finger @52 :Finger;
+    stylus @53 :Stylus;
+    # Both come again several times a second while they touch or are near, like keys.
   }
 }
 
@@ -539,6 +542,29 @@ struct WantedCamera {
   app @0 :Text;                # The one that films now. Empty if none does, or this person may not.
   width @1 :UInt16;            # The size that suits the app. Others work too.
   height @2 :UInt16;
+}
+
+struct Finger {
+  number @0 :UInt8;            # From 0 to 31. It stays the same until the finger is up.
+  x @1 :Int32;                 # In 256ths of a pixel in the desktop.
+  y @2 :Int32;
+  isDown @3 :Bool;
+}
+
+struct Stylus {
+  # A pen, all of it each time.
+  x @0 :Int32;                 # In 256ths of a pixel in the desktop.
+  y @1 :Int32;
+  pressure @2 :UInt16;         # All bits are the most.
+  tiltX @3 :Int8;              # In degrees from upright, to the right.
+  tiltY @4 :Int8;              # And towards the person.
+  rotation @5 :UInt16;         # Around itself, in degrees clockwise.
+  isNear @6 :Bool;             # If not, it is gone, and the rest means nothing.
+  isDown @7 :Bool;
+  isEraser @8 :Bool;           # This is the other end.
+  buttons @9 :UInt8;
+  # The lowest bit is the one that opens menus, like the right mouse button. The next is like the
+  # middle one.
 }
 
 struct Filmed {

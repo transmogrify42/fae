@@ -1310,6 +1310,18 @@ The native clients and the browser get their own screens:
 - Tested with a map in 3D from MapLibre with a video on it (`scripts/test-map.html`), in Chrome in
   the desktop: Fae shows all 22 pictures a second that Chrome draws without a GPU at 1280 x 720. At
   1920 x 1080 there are 11.
+- Done: touch and pens. Programs in the desktop get up to 32 fingers of each person, and a pen with
+  its pressure, tilt, rotation, buttons and eraser. X11 makes a mouse out of them for programs that
+  only know that. They need the same permission as the mouse. The desktop only has a touch screen once
+  someone touches it, because websites change with one. Fae's own panel comes out when a finger pulls
+  it from the top edge, and drawing works with fingers.
+- Tested live: two fingers, a pen and a mouse from Chromium's test tools, a program that lists what X11
+  gives it, one that only knows a mouse, drawing on the whiteboard, and the native client inside
+  another desktop, with its panel.
+- Not tested: a real touch screen, a real pen, Safari on an iPad, Windows and GIMP or Krita.
+- Left: the native client treats a pen as a mouse, or on Windows as a finger. winit, which makes its
+  window, tells pens apart from version 0.31, which is a beta now. Until then, pressure needs the
+  browser.
 
 ### Phase 8: All hosts and clients
 

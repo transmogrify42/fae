@@ -6,6 +6,7 @@ use crate::capture;
 use crate::clipboard::{self, Change};
 use crate::courier::{News, Wish as FilesWish, safe_name};
 use crate::device;
+use crate::fingers::Fingers;
 use crate::images;
 use crate::kept;
 use crate::keys;
@@ -32,7 +33,9 @@ use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{
+    ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent,
+};
 use winit::event_loop::{
     ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle,
 };
@@ -457,6 +460,9 @@ struct App {
     desktop: (u32, u32),
     /// The keys and mouse buttons that are down.
     held: HashSet<Held>,
+    fingers: Fingers,
+    /// One that does what the mouse does, because it isn't for programs in the desktop.
+    as_mouse: Option<u64>,
     /// The keys that are down, also those that the desktop doesn't get.
     down: HashSet<u16>,
     /// When to tell the desktop again that they are.
@@ -531,6 +537,8 @@ impl App {
             fit_at: None,
             desktop: (0, 0),
             held: HashSet::new(),
+            fingers: Fingers::default(),
+            as_mouse: None,
             down: HashSet::new(),
             confirm_at: Instant::now(),
             scrolled: (0.0, 0.0),
@@ -923,6 +931,68 @@ impl App {
         for what in std::mem::take(&mut self.held) {
             self.remote.send(what.message(false));
         }
+        for finger in self.fingers.all(false) {
+            self.remote.send(finger);
+        }
+        self.fingers.clear();
+    }
+
+    fn touch(&mut self, touch: Touch) {
+        let Touch { id, location, .. } = touch;
+        let is_new = touch.phase == TouchPhase::Started;
+        if let Some(shown) = &mut self.shown {
+            shown.panel.touched(&shown.window, location, is_new);
+            if shown.panel.is_stale() {
+                shown.window.request_redraw();
+            }
+        }
+        let is_only = self.as_mouse.is_none() && self.fingers.is_empty();
+        if is_new && is_only && !self.is_for_desktop(location) {
+            self.as_mouse = Some(id);
+        }
+        if self.as_mouse == Some(id) {
+            let device_id = touch.device_id;
+            self.hear(WindowEvent::CursorMoved {
+                device_id,
+                position: location,
+            });
+            let state = match touch.phase {
+                TouchPhase::Moved => return,
+                TouchPhase::Started => ElementState::Pressed,
+                TouchPhase::Ended | TouchPhase::Cancelled => {
+                    self.as_mouse = None;
+                    ElementState::Released
+                }
+            };
+            return self.hear(WindowEvent::MouseInput {
+                device_id,
+                state,
+                button: MouseButton::Left,
+            });
+        }
+        let place = self.place(location).filter(|_| self.can_control);
+        let Some(place) = place.map(|(x, y)| ((x * 256.0) as i32, (y * 256.0) as i32)) else {
+            return;
+        };
+        let message = match touch.phase {
+            TouchPhase::Started => self.fingers.start(id, place),
+            TouchPhase::Moved => self.fingers.go(id, place),
+            TouchPhase::Ended | TouchPhase::Cancelled => self.fingers.end(id),
+        };
+        if let Some(message) = message {
+            self.remote.send(message);
+        }
+    }
+
+    /// Whether a finger there touches programs in the desktop.
+    fn is_for_desktop(&self, place: PhysicalPosition<f64>) -> bool {
+        let is_free = |shown: &Shown| {
+            !shown.panel.pen.is_up()
+                && !shown
+                    .panel
+                    .is_at(place.to_logical(shown.window.scale_factor()))
+        };
+        self.can_control && self.shown.as_ref().is_some_and(is_free)
     }
 
     fn compose(&mut self, event: Ime) {
@@ -956,19 +1026,25 @@ impl App {
     }
 
     fn point(&self, position: PhysicalPosition<f64>) {
-        let area = self.shown.as_ref().and_then(|shown| shown.painter.area());
-        let Some(area) = area.filter(|_| self.can_control || !self.others.is_empty()) else {
+        let Some((x, y)) = self.place(position) else {
             return;
         };
+        if self.can_control || !self.others.is_empty() {
+            self.remote.send(ToServer::Pointer {
+                x: x.floor() as i32,
+                y: y.floor() as i32,
+            });
+        }
+    }
+
+    /// Where that is in the desktop, which keeps it inside.
+    fn place(&self, position: PhysicalPosition<f64>) -> Option<(f64, f64)> {
+        let area = self.shown.as_ref()?.painter.area()?;
         let (x, y) = (
             (position.x - f64::from(area.x)) / f64::from(area.width),
             (position.y - f64::from(area.y)) / f64::from(area.height),
         );
-        // The desktop keeps the pointer inside.
-        self.remote.send(ToServer::Pointer {
-            x: (x * f64::from(self.desktop.0)).floor() as i32,
-            y: (y * f64::from(self.desktop.1)).floor() as i32,
-        });
+        Some((x * f64::from(self.desktop.0), y * f64::from(self.desktop.1)))
     }
 
     fn scroll(&mut self, delta: MouseScrollDelta) {
@@ -1151,13 +1227,17 @@ impl App {
             self.fit_at = None;
             self.fit_desktop();
         }
-        if !self.held.is_empty() && self.confirm_at <= Instant::now() {
+        let is_held = !self.held.is_empty() || !self.fingers.is_empty();
+        if is_held && self.confirm_at <= Instant::now() {
             self.confirm_at = Instant::now() + STILL_DOWN;
             for what in &self.held {
                 self.remote.send(what.message(true));
             }
+            for finger in self.fingers.all(true) {
+                self.remote.send(finger);
+            }
         }
-        let confirm_at = (!self.held.is_empty()).then_some(self.confirm_at);
+        let confirm_at = is_held.then_some(self.confirm_at);
         let (mut draws, mut asks, mut panel_next) = (false, false, None);
         if let Some(shown) = &mut self.shown {
             asks = shown.panel.wait();
@@ -1286,6 +1366,9 @@ impl App {
                 ..
             } if self.is_shortcut(event) => return,
             WindowEvent::Focused(_) => self.down.clear(),
+            WindowEvent::Touch(touch) => return self.touch(*touch),
+            // Some systems also move the mouse to where a finger is.
+            WindowEvent::CursorMoved { .. } if !self.fingers.is_empty() => return,
             _ => {}
         }
         if let Some(shown) = &mut self.shown {

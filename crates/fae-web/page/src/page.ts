@@ -1,6 +1,19 @@
 // The page with the desktop. A worker does everything but this.
 
-import { BOARD, type Look, type Person, type Place, type Press, type Proof, type Shown, type SignIn, type ToPage, type ToWorker } from "./between.ts";
+import {
+  BOARD,
+  type Finger,
+  type Look,
+  type Person,
+  type Place,
+  type Press,
+  type Proof,
+  type Shown,
+  type SignIn,
+  type Stylus,
+  type ToPage,
+  type ToWorker,
+} from "./between.ts";
 import { Account } from "./account.ts";
 import { Board } from "./board.ts";
 import { Camera } from "./camera.ts";
@@ -19,6 +32,7 @@ import { Settings } from "./settings.ts";
 import { Microphone } from "./microphone.ts";
 import { Sound } from "./sound.ts";
 import * as theme from "./theme.ts";
+import { Fingers, stylus } from "./touch.ts";
 import { Writer } from "./writer.ts";
 
 /** What the page's address ends with: what lets someone in, and then the hash of the desktop's
@@ -784,27 +798,34 @@ function askAccount(): void {
 
 // The keyboard and the mouse.
 
-const held = new Map<string, Press>();
+const held = new Map<string, Press | Finger | Stylus>();
 
-function press(does: "key" | "button", code: number, down: boolean): void {
-  const name = `${does} ${code}`;
+function hold(name: string, input: Press | Finger | Stylus, isHeld: boolean): void {
   if (!people.canControl) {
     return;
   }
-  // The desktop repeats keys that are held by itself.
-  if (held.has(name) === down) {
-    return;
-  }
-  const input = { does, code, down };
-  down ? held.set(name, input) : held.delete(name);
+  isHeld ? held.set(name, input) : held.delete(name);
   tell(input);
+}
+
+function press(does: "key" | "button", code: number, down: boolean): void {
+  const name = `${does} ${code}`;
+  // The desktop repeats keys that are held by itself.
+  if (held.has(name) !== down) {
+    hold(name, { does, code, down }, down);
+  }
+}
+
+/** The same thing once the person has let go of it. */
+function released(input: Press | Finger | Stylus): Press | Finger | Stylus {
+  return input.does === "stylus" ? { ...input, near: false } : { ...input, down: false };
 }
 
 /** Without the window's attention, the end of a key press would be missed. */
 function letGo(): void {
   pasting = undefined;
   for (const input of held.values()) {
-    tell({ ...input, down: false });
+    tell(released(input));
   }
   held.clear();
 }
@@ -990,12 +1011,17 @@ addEventListener("keyup", (event) => {
 
 /** Where that is in the desktop, which keeps it inside, or on the whiteboard. */
 function find(event: MouseEvent): Place {
+  const { x, y } = findExactly(event);
+  return { x: Math.floor(x), y: Math.floor(y) };
+}
+
+function findExactly(event: MouseEvent): Place {
   const [size, area] = board.isOpen
     ? [BOARD, board.area]
     : [desktop, canvas.getBoundingClientRect()];
   return {
-    x: Math.floor(((event.clientX - area.left) / area.width) * size.width),
-    y: Math.floor(((event.clientY - area.top) / area.height) * size.height),
+    x: ((event.clientX - area.left) / area.width) * size.width,
+    y: ((event.clientY - area.top) / area.height) * size.height,
   };
 }
 
@@ -1014,9 +1040,24 @@ function point(event: MouseEvent): void {
   }
 }
 
-// The usual event waits for the next picture on the screen.
-const moved = "onpointerrawupdate" in window ? "pointerrawupdate" : "pointermove";
-addEventListener(moved, (event) => point(event as PointerEvent));
+/** Something goes down or up over the desktop. Returns whether it is for the desktop, and not
+ * for the pen that draws over it. */
+function touch(event: MouseEvent, down: boolean): boolean {
+  event.preventDefault();
+  void clipboard.write();
+  // The chat stays, because people talk about what they do.
+  if (open === "list") {
+    show(undefined);
+  }
+  if (pen.isUp) {
+    const place = find(event);
+    if (event.button === 0 && (!down || !board.isOpen || board.has(place))) {
+      down ? pen.start(place) : pen.stop();
+    }
+    return false;
+  }
+  return true;
+}
 
 for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
   addEventListener(name, (event) => {
@@ -1028,26 +1069,91 @@ for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
       }
       return;
     }
-    event.preventDefault();
-    void clipboard.write();
-    // The chat stays, because people talk about what they do.
-    if (open === "list") {
-      show(undefined);
-    }
-    if (pen.isUp) {
-      const place = find(event);
-      if (event.button === 0 && (!down || !board.isOpen || board.has(place))) {
-        down ? pen.start(place) : pen.stop();
-      }
-      return;
-    }
-    if (code !== undefined) {
+    if (touch(event, down) && code !== undefined) {
       point(event);
       press("button", code, down);
       // Most people click where they want to write.
       writing.style.left = `${event.clientX}px`;
       writing.style.top = `${event.clientY}px`;
       writing.focus();
+    }
+  });
+}
+
+const fingers = new Fingers();
+
+/** What fingers and pens do. Someone who only watches can point with them. */
+function reach(event: PointerEvent, starts: boolean): void {
+  if (desktop.width === 0) {
+    return;
+  }
+  if (!people.canControl) {
+    point(event);
+  } else if (event.pointerType === "touch") {
+    const finger = fingers.get(event, findExactly(event), starts);
+    if (finger) {
+      hold(`finger ${finger.number}`, finger, true);
+    }
+  } else {
+    hold("stylus", stylus(event, findExactly(event)), true);
+  }
+}
+
+/** Without the part of a pen that is still near. */
+function lift(event: PointerEvent): void {
+  if (event.pointerType === "touch") {
+    const finger = fingers.get(event, { x: 0, y: 0 }, false);
+    fingers.forget(event);
+    if (finger) {
+      hold(`finger ${finger.number}`, { ...finger, down: false }, false);
+    }
+  } else {
+    const near = held.get("stylus");
+    if (near) {
+      hold("stylus", released(near), false);
+    }
+  }
+}
+
+// The usual event waits for the next picture on the screen.
+const moved = "onpointerrawupdate" in window ? "pointerrawupdate" : "pointermove";
+addEventListener(moved, (event) => {
+  const { pointerType } = event as PointerEvent;
+  if (pointerType === "mouse" || pen.isUp) {
+    point(event as PointerEvent);
+  } else if (pointerType === "pen" && !isActive(event)) {
+    // It is over a button or a list of Fae's.
+    lift(event as PointerEvent);
+  } else {
+    // Lines get smoother with all the places in between.
+    const all = (event as PointerEvent).getCoalescedEvents?.() ?? [];
+    (all.length > 0 ? all : [event as PointerEvent]).forEach((one) => reach(one, false));
+  }
+});
+addEventListener("pointerdown", (event) => {
+  // This also keeps the browser from making a mouse out of it.
+  if (event.pointerType !== "mouse" && isActive(event) && touch(event, true)) {
+    reach(event, true);
+  }
+});
+addEventListener("pointerup", (event) => {
+  if (event.pointerType === "mouse") {
+    return;
+  }
+  if (pen.isUp) {
+    pen.stop();
+  } else if (event.pointerType === "pen" && isActive(event)) {
+    // It is still near.
+    reach(event, false);
+  } else {
+    lift(event);
+  }
+});
+for (const name of ["pointercancel", "pointerout"] as const) {
+  addEventListener(name, (event) => {
+    const isGone = name === "pointercancel" || event.relatedTarget === null;
+    if (event.pointerType !== "mouse" && isGone) {
+      lift(event);
     }
   });
 }

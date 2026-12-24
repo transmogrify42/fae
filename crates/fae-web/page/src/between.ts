@@ -3,11 +3,34 @@
 /** What the person does. */
 export type Press = { does: "key" | "button"; code: number; down: boolean };
 
+/** Places are in pixels, and can be between two. */
+export type Finger = { does: "finger"; number: number; x: number; y: number; down: boolean };
+
+/** `near` is false once it has gone away. */
+export type Stylus = {
+  does: "stylus";
+  x: number;
+  y: number;
+  /** From 0 to 1. */
+  pressure: number;
+  /** In degrees. */
+  tiltX: number;
+  tiltY: number;
+  rotation: number;
+  near: boolean;
+  down: boolean;
+  eraser: boolean;
+  /** The lowest bit is the one that opens menus. */
+  buttons: number;
+};
+
 /** The schema says what these mean. */
 export type Character = { code: number; level: number; character: number };
 
 export type Input =
   | Press
+  | Finger
+  | Stylus
   | { does: "learn"; characters: Character[] }
   | { does: "write"; text: string }
   | { does: "point" | "scroll"; x: number; y: number }

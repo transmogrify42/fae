@@ -41,6 +41,7 @@ mod sockets;
 mod sound;
 pub(crate) mod strangers;
 mod timing;
+mod touching;
 mod typing;
 mod viewers;
 mod web_transport;

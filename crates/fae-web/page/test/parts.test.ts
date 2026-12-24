@@ -16,6 +16,7 @@ import { FRAME, Playing, RATE } from "../src/playing.ts";
 import { describe } from "../src/quality.ts";
 import { ON_THE_WAY, Rate } from "../src/rate.ts";
 import { fold, hits, outline } from "../src/shapes.ts";
+import { Fingers, stylus } from "../src/touch.ts";
 import { type Planes, codec } from "../src/video.ts";
 
 test("messages come back from parts of any size", () => {
@@ -361,4 +362,26 @@ test("a slow connection gets less of the camera", () => {
     rate.follow(ON_THE_WAY, now);
   }
   assert.equal(rate.bits(1000), 220);
+});
+
+const PEN = { pointerId: 1, buttons: 0, pressure: 0, tiltX: 0, tiltY: 0, twist: 0 };
+
+test("a finger keeps its number until it is up", () => {
+  const fingers = new Fingers();
+  const place = { x: 1, y: 2 };
+  const number = (pointerId: number, starts: boolean): number | undefined =>
+    fingers.get({ ...PEN, pointerId }, place, starts)?.number;
+  assert.deepEqual([number(70, true), number(90, true), number(70, false)], [0, 1, 0]);
+  fingers.forget({ ...PEN, pointerId: 70 });
+  assert.deepEqual([number(70, false), number(50, true), number(90, false)], [undefined, 0, 1]);
+});
+
+test("a pen has two ends and two buttons", () => {
+  const about = (buttons: number): unknown[] => {
+    const { near, down, eraser, buttons: pressed } = stylus({ ...PEN, buttons }, { x: 0, y: 0 });
+    return [near, down, eraser, pressed];
+  };
+  assert.deepEqual(about(0), [true, false, false, 0]);
+  assert.deepEqual(about(1 | 2), [true, true, false, 1]);
+  assert.deepEqual(about(32 | 4), [true, true, true, 2]);
 });

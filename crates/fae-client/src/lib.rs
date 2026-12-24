@@ -10,6 +10,7 @@ mod courier;
 mod device;
 mod exact;
 mod files;
+mod fingers;
 pub mod identity;
 mod images;
 mod kept;

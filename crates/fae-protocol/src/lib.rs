@@ -52,6 +52,27 @@ const LARGEST_FROM_CLIENT: usize = 2 << 20;
 /// The same from strangers. Some providers answer a sign-in with a few kilobytes.
 const LARGEST_FIRST: usize = 64 << 10;
 
+/// A pen.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Stylus {
+    /// In 256ths of a pixel in the desktop.
+    pub x: i32,
+    pub y: i32,
+    /// All bits are the most.
+    pub pressure: u16,
+    /// In degrees from upright, to the right and towards the person.
+    pub tilt_x: i8,
+    pub tilt_y: i8,
+    /// Around itself, in degrees clockwise.
+    pub rotation: u16,
+    pub is_down: bool,
+    /// This is the other end.
+    pub is_eraser: bool,
+    /// The lowest bit is the one that opens menus, like the right mouse button. The next is like
+    /// the middle one.
+    pub buttons: u8,
+}
+
 /// A message from a client.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToServer<'a> {
@@ -172,6 +193,19 @@ pub enum ToServer<'a> {
         /// It doesn't need the one before.
         is_whole: bool,
         data: &'a [u8],
+    },
+    Finger {
+        /// From 0 to 31. It stays the same until the finger is up.
+        number: u8,
+        /// In 256ths of a pixel in the desktop.
+        x: i32,
+        y: i32,
+        is_down: bool,
+    },
+    Stylus {
+        stylus: Stylus,
+        /// If not, it is gone, and the rest means nothing.
+        is_near: bool,
     },
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
@@ -1147,6 +1181,32 @@ impl Received {
                     data: filmed.get_data()?,
                 }
             }
+            Which::Finger(finger) => {
+                let finger = finger?;
+                ToServer::Finger {
+                    number: finger.get_number(),
+                    x: finger.get_x(),
+                    y: finger.get_y(),
+                    is_down: finger.get_is_down(),
+                }
+            }
+            Which::Stylus(stylus) => {
+                let stylus = stylus?;
+                ToServer::Stylus {
+                    is_near: stylus.get_is_near(),
+                    stylus: Stylus {
+                        x: stylus.get_x(),
+                        y: stylus.get_y(),
+                        pressure: stylus.get_pressure(),
+                        tilt_x: stylus.get_tilt_x(),
+                        tilt_y: stylus.get_tilt_y(),
+                        rotation: stylus.get_rotation(),
+                        is_down: stylus.get_is_down(),
+                        is_eraser: stylus.get_is_eraser(),
+                        buttons: stylus.get_buttons(),
+                    },
+                }
+            }
             Which::Speak(sound) => {
                 let sound = sound?;
                 ToServer::Speak {
@@ -1558,6 +1618,34 @@ impl ToServer<'_> {
                 filmed.set_is_whole(is_whole);
                 filmed.set_data(data);
             }
+            Self::Finger {
+                number,
+                x,
+                y,
+                is_down,
+            } => {
+                let mut finger = message.init_finger();
+                finger.set_number(number);
+                finger.set_x(x);
+                finger.set_y(y);
+                finger.set_is_down(is_down);
+            }
+            Self::Stylus {
+                ref stylus,
+                is_near,
+            } => {
+                let mut to = message.init_stylus();
+                to.set_is_near(is_near);
+                to.set_x(stylus.x);
+                to.set_y(stylus.y);
+                to.set_pressure(stylus.pressure);
+                to.set_tilt_x(stylus.tilt_x);
+                to.set_tilt_y(stylus.tilt_y);
+                to.set_rotation(stylus.rotation);
+                to.set_is_down(stylus.is_down);
+                to.set_is_eraser(stylus.is_eraser);
+                to.set_buttons(stylus.buttons);
+            }
             Self::Speak { number, packet } => {
                 let mut sound = message.init_speak();
                 sound.set_number(number);
@@ -1930,6 +2018,26 @@ mod tests {
             ToServer::OnBoard(OnBoard::Erase(line().mark())),
             ToServer::OnBoard(OnBoard::Undo),
             ToServer::Listen(true),
+            ToServer::Finger {
+                number: 3,
+                x: 700,
+                y: -5,
+                is_down: true,
+            },
+            ToServer::Stylus {
+                stylus: Stylus {
+                    x: 9,
+                    y: 70_000,
+                    pressure: 65_535,
+                    tilt_x: -60,
+                    tilt_y: 30,
+                    rotation: 359,
+                    is_down: true,
+                    is_eraser: true,
+                    buttons: 2,
+                },
+                is_near: true,
+            },
             ToServer::Film {
                 number: 7,
                 is_whole: true,

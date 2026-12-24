@@ -35,6 +35,10 @@ const REST = 400;
 const REACH = 100;
 const GONE = 90;
 
+/** A finger can't rest there without touching something. It pulls the panel out of the top edge:
+ * from at most this far below it, to at least that far. */
+const PULL = { from: 16, to: 40 };
+
 let isNear = false;
 let resting: number | undefined;
 let news: number | undefined;
@@ -53,16 +57,20 @@ export function setUp(onChange: (hasChosen: boolean) => void): void {
     });
   }
   for (const [name, near] of [["pointerenter", true], ["pointerleave", false]] as const) {
-    island.addEventListener(name, () => {
-      isNear = near;
-      onChange(false);
+    island.addEventListener(name, ({ pointerType }) => {
+      // A finger also leaves when it is lifted.
+      if (pointerType !== "touch") {
+        isNear = near;
+        onChange(false);
+      }
     });
   }
-  addEventListener("pointermove", ({ clientX, clientY }) => {
-    // While it is hidden, it has no width and no place of its own.
-    const half = row.offsetWidth / 2;
-    const middle = half + side() * (over.clientWidth - 2 * half);
-    const isThere = Math.abs(clientX - middle) < half + REACH;
+  followPulls(onChange);
+  addEventListener("pointermove", ({ clientX, clientY, pointerType }) => {
+    if (pointerType === "touch") {
+      return;
+    }
+    const isThere = isBeside(clientX);
     if (clientY > 1 || !isThere) {
       clearTimeout(resting);
       resting = undefined;
@@ -81,6 +89,36 @@ export function setUp(onChange: (hasChosen: boolean) => void): void {
   faces.addEventListener("blur", () => onChange(false));
   move(Number(localStorage.getItem(SIDE) ?? 0.5));
   followDrags();
+}
+
+/** Whether someone there means the panel. */
+function isBeside(x: number): boolean {
+  // While it is hidden, it has no width and no place of its own.
+  const half = row.offsetWidth / 2;
+  const middle = half + side() * (over.clientWidth - 2 * half);
+  return Math.abs(x - middle) < half + REACH;
+}
+
+function followPulls(onChange: (hasChosen: boolean) => void): void {
+  let puller: number | undefined;
+  const set = (near: boolean): void => {
+    if (isNear !== near) {
+      isNear = near;
+      onChange(false);
+    }
+  };
+  addEventListener("pointerdown", ({ pointerType, pointerId, clientX, clientY, target }) => {
+    if (pointerType === "touch" && !has(target)) {
+      puller = clientY <= PULL.from && isBeside(clientX) ? pointerId : undefined;
+      set(false);
+    }
+  });
+  addEventListener("pointermove", ({ pointerId, clientY }) => {
+    if (pointerId === puller && clientY >= PULL.to) {
+      puller = undefined;
+      set(true);
+    }
+  });
 }
 
 /** From zero at the left to one at the right. */

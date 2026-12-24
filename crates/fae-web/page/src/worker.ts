@@ -67,6 +67,11 @@ let asked = 0;
 /** None if this is a single desktop. */
 let service: Service | undefined;
 
+/** The desktop counts in 256ths of a pixel. */
+function part(place: number): number {
+  return Math.round(place * 256);
+}
+
 function tell(message: ToPage): void {
   self.postMessage(message);
 }
@@ -136,6 +141,28 @@ function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServe
       const pressed = input.does === "key" ? message._initKey() : message._initButton();
       pressed.code = input.code;
       pressed.down = input.down;
+      break;
+    }
+    case "finger": {
+      const finger = message._initFinger();
+      finger.number = input.number;
+      finger.x = part(input.x);
+      finger.y = part(input.y);
+      finger.isDown = input.down;
+      break;
+    }
+    case "stylus": {
+      const stylus = message._initStylus();
+      stylus.x = part(input.x);
+      stylus.y = part(input.y);
+      stylus.pressure = Math.round(input.pressure * 0xffff);
+      stylus.tiltX = input.tiltX;
+      stylus.tiltY = input.tiltY;
+      stylus.rotation = input.rotation;
+      stylus.isNear = input.near;
+      stylus.isDown = input.down;
+      stylus.isEraser = input.eraser;
+      stylus.buttons = input.buttons;
       break;
     }
     case "point":

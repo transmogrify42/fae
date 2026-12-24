@@ -11,6 +11,7 @@ use super::policies::Action;
 use super::records::Record;
 use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
 use super::strangers::{Origin, Place};
+use super::touching::Touch;
 use super::viewers::Viewers;
 use super::viewers::showing::Surface;
 use super::{Desktop, input::Input};
@@ -588,11 +589,17 @@ async fn listen(
             ToServer::LessData(less) => viewers.want_less_data(id, less),
             ToServer::Limit(limit) => viewers.limit(id, limit),
             ToServer::Key { code, down } => {
-                held.press(Pressed::Key(code), down);
+                held.press(
+                    Pressed::Key(code),
+                    down.then_some(Input::Key { code, down }),
+                );
                 confirmed = Instant::now();
             }
             ToServer::Button { code, down } => {
-                held.press(Pressed::Button(code), down);
+                held.press(
+                    Pressed::Button(code),
+                    down.then_some(Input::Button { code, down }),
+                );
                 confirmed = Instant::now();
             }
             ToServer::Pointer { x, y } => {
@@ -601,6 +608,32 @@ async fn listen(
                 if held.may_control() {
                     held.pass_on(Input::Pointer { x, y });
                 }
+            }
+            ToServer::Finger {
+                number,
+                x,
+                y,
+                is_down,
+            } => {
+                if is_down {
+                    viewers.point(id, whole_pixel(x, y));
+                }
+                if number < FINGERS {
+                    let touch = Touch::Finger(finger(id, number), Some((x, y)));
+                    held.press(
+                        Pressed::Finger(number),
+                        is_down.then_some(Input::Touch(touch)),
+                    );
+                }
+                confirmed = Instant::now();
+            }
+            ToServer::Stylus { stylus, is_near } => {
+                if is_near {
+                    viewers.point(id, whole_pixel(stylus.x, stylus.y));
+                }
+                let touch = Input::Touch(Touch::Stylus(Some(stylus)));
+                held.press(Pressed::Stylus, is_near.then_some(touch));
+                confirmed = Instant::now();
             }
             ToServer::Draw(line) => viewers.draw(id, Surface::Desktop, line),
             ToServer::Erase(mark) => viewers.erase(id, Surface::Desktop, mark),
@@ -686,15 +719,36 @@ async fn listen(
 enum Pressed {
     Key(u16),
     Button(u16),
+    Finger(u8),
+    Stylus,
+}
+
+/// The most fingers of one person.
+const FINGERS: u8 = 32;
+
+/// What the desktop calls it, because several people can touch it at once.
+fn finger(person: u64, number: u8) -> u32 {
+    (person as u32)
+        .wrapping_mul(FINGERS.into())
+        .wrapping_add(number.into())
 }
 
 impl Pressed {
-    fn input(self, down: bool) -> Input {
+    /// What happens when this person lets go of it.
+    fn end(self, person: u64) -> Input {
+        let down = false;
         match self {
             Self::Key(code) => Input::Key { code, down },
             Self::Button(code) => Input::Button { code, down },
+            Self::Finger(number) => Input::Touch(Touch::Finger(finger(person, number), None)),
+            Self::Stylus => Input::Touch(Touch::Stylus(None)),
         }
     }
+}
+
+fn whole_pixel(x: i32, y: i32) -> Point {
+    let (x, y) = (x.div_euclid(256), y.div_euclid(256));
+    Point { x, y }
 }
 
 /// More than all keys can type, each with and without Shift and AltGr.
@@ -738,23 +792,30 @@ impl Held {
         is_allowed
     }
 
-    fn press(&mut self, what: Pressed, down: bool) {
+    /// `now` is what this does to the desktop, or none if they let go of it.
+    fn press(&mut self, what: Pressed, now: Option<Input>) {
         if !self.is_allowed() {
             return;
         }
-        let changed = if down {
-            self.pressed.insert(what)
-        } else {
-            self.pressed.remove(&what)
-        };
-        if changed {
-            self.pass_on(what.input(down));
+        match now {
+            Some(input) => {
+                let is_new = self.pressed.insert(what);
+                // Fingers and pens move while they are down.
+                if is_new || matches!(input, Input::Touch(_)) {
+                    self.pass_on(input);
+                }
+            }
+            None => {
+                if self.pressed.remove(&what) {
+                    self.pass_on(what.end(self.id));
+                }
+            }
         }
     }
 
     fn let_go(&mut self) {
         for what in std::mem::take(&mut self.pressed) {
-            let _ = self.input.send(what.input(false));
+            let _ = self.input.send(what.end(self.id));
         }
     }
 

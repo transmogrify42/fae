@@ -122,6 +122,7 @@ figure text {
 #board {
   position: absolute;
   inset: 0;
+  touch-action: none;
   background: light-dark(#e4e4ea, #131316);
   outline: 0;
 

@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
-use winit::dpi::PhysicalPosition;
+use winit::dpi::{LogicalPosition, PhysicalPosition};
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy, OwnedDisplayHandle};
 use winit::window::{CursorIcon, Window};
@@ -42,6 +42,10 @@ const REST: Duration = Duration::from_millis(400);
 /// How far from it that can be, and how far down the mouse is gone again.
 const REACH: f32 = 100.0;
 const GONE: f32 = 90.0;
+
+/// A finger can't rest there without touching something. It pulls the panel out of the top edge:
+/// from at most this far below it, to at least that far.
+const PULL: (f32, f32) = (16.0, 40.0);
 
 /// How long it says something.
 const NOTICE: Duration = Duration::from_secs(6);
@@ -103,6 +107,8 @@ pub struct Panel {
     until: Option<Instant>,
     is_near: bool,
     resting: Option<Instant>,
+    /// Whether a finger has started at the top edge there.
+    is_pulled: bool,
     pointer: Pos2,
     /// Whether the last click was here. Then the keyboard is too.
     was_clicked: bool,
@@ -165,6 +171,7 @@ impl Panel {
             until: Some(Instant::now() + HELLO),
             is_near: false,
             resting: None,
+            is_pulled: false,
             pointer: Pos2::ZERO,
             was_clicked: false,
             notice: None,
@@ -425,10 +432,15 @@ impl Panel {
 
     /// Whether the mouse is on it, and not on the desktop.
     pub fn has_pointer(&self) -> bool {
+        self.is_at(LogicalPosition::new(self.pointer.x, self.pointer.y))
+    }
+
+    /// Whether it covers the desktop there.
+    pub fn is_at(&self, place: LogicalPosition<f32>) -> bool {
         self.has_window()
             || self.is_visible()
-                && (self.pointer.y < self.strip()
-                    || (self.screen.context.layer_id_at(self.pointer))
+                && (place.y < self.strip()
+                    || (self.screen.context.layer_id_at(pos2(place.x, place.y)))
                         .is_some_and(|layer| layer.order != Order::Background))
     }
 
@@ -489,11 +501,31 @@ impl Panel {
         }
     }
 
+    /// A finger is there. It can pull the panel out of the top edge.
+    pub fn touched(&mut self, window: &Window, position: PhysicalPosition<f64>, starts: bool) {
+        let place = position.to_logical::<f32>(window.scale_factor());
+        let was_near = self.is_near;
+        if starts && self.is_at(place) {
+            self.is_pulled = false;
+        } else if starts {
+            self.is_pulled = place.y <= PULL.0 && self.is_beside(window, place.x);
+            self.is_near = false;
+        } else if self.is_pulled && place.y >= PULL.1 {
+            self.is_pulled = false;
+            self.is_near = true;
+        }
+        self.is_stale |= was_near != self.is_near;
+    }
+
+    /// Whether someone there means the panel.
+    fn is_beside(&self, window: &Window, x: f32) -> bool {
+        (x - self.middle(window)).abs() - self.area.width().max(LINE.x) / 2.0 < REACH
+    }
+
     fn moved(&mut self, window: &Window, position: PhysicalPosition<f64>) {
         let place = position.to_logical::<f32>(window.scale_factor());
         self.pointer = pos2(place.x, place.y);
-        let far = (place.x - self.middle(window)).abs() - self.area.width().max(LINE.x) / 2.0;
-        let is_there = far < REACH;
+        let is_there = self.is_beside(window, place.x);
         if place.y > 1.0 || !is_there {
             self.resting = None;
         } else if !self.is_near {
