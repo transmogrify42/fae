@@ -16,6 +16,12 @@ const LEFT = FRAME;
 /** Much more than that is thrown away, because catching up would take too long. */
 const MUCH = 12 * FRAME;
 
+/** How long it looks for the lowest. */
+const LOOK = 2 * RATE;
+
+/** Nobody hears it if some of this is missing. */
+const QUIET = 0.001;
+
 /** How much faster or slower it plays to get there. Nobody hears that. */
 const CHANGE = 0.004;
 
@@ -37,21 +43,34 @@ export class Playing {
   /** It stopped because nothing came. That is nothing special if the other side was silent. */
   #hasStopped = false;
   #start = START;
-  /** The least that was left lately, and for how long this looks already. */
+  /** The least that was left since the last packet. It only counts once the next one is there,
+   * because before silence everything gets played. */
+  #leftNow = Infinity;
+  /** The least of that lately, and for how long this looks already. */
   #lowest = Infinity;
   #looked = 0;
+  /** How much more was left than necessary. */
+  #extra = 0;
 
   /** Packets count on while there is silence, which isn't sent. */
   put(number: number, sound: Float32Array): void {
     if (number === this.#next && this.#hasStopped) {
       this.#start = Math.min((this.#start * 3) / 2, MOST_START);
+      this.#lookAgain();
+    } else if (number === this.#next) {
+      this.#lowest = Math.min(this.#lowest, this.#leftNow);
     }
+    this.#leftNow = Infinity;
     this.#next = number + 1;
     this.#hasStopped = false;
     // Nobody listened for a while, or a lot has come at once.
     if (this.#left > this.#start + MUCH) {
       this.#skip(this.#left - this.#start);
       this.#lookAgain();
+    }
+    if (this.#isPlaying && this.#extra >= FRAME && sound.every((one) => Math.abs(one) < QUIET)) {
+      this.#extra -= FRAME;
+      return;
     }
     this.#waiting.set(sound, 2 * this.#count);
     this.#count += sound.length / 2;
@@ -80,12 +99,11 @@ export class Playing {
     if (hasRunDry) {
       this.#isPlaying = false;
       this.#hasStopped = true;
-      this.#lookAgain();
       return;
     }
-    this.#lowest = Math.min(this.#lowest, this.#left);
+    this.#leftNow = Math.min(this.#leftNow, this.#left);
     this.#looked += left.length;
-    if (this.#looked >= RATE) {
+    if (this.#looked >= LOOK && this.#lowest < Infinity) {
       this.#keepUp();
       this.#lookAgain();
     }
@@ -125,6 +143,9 @@ export class Playing {
     if (this.#lowest > LEFT + MUCH) {
       this.#skip(this.#lowest - LEFT);
     }
+    this.#extra = Math.max(0, this.#lowest - LEFT);
+    // It would have been enough to begin with less.
+    this.#start = Math.max(START, this.#start - this.#extra);
     if (this.#lowest > LEFT + FRAME / 2) {
       this.#speed = 1 + CHANGE;
     } else if (this.#lowest < LEFT / 2) {

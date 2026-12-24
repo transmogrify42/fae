@@ -1,17 +1,16 @@
 // Decodes the desktop's sound, and gives it to what plays it.
 
-import { FRAME, RATE } from "./playing.ts";
+import { RATE } from "./playing.ts";
 import type { Packet } from "./speaker.ts";
 
 /** After this long without sound, the speakers aren't needed. */
 const PAUSE = 5000;
 
-/** How long a packet is, in microseconds. */
-const LONG = (FRAME / RATE) * 1e6;
-
 export class Hearing {
   #speaker: MessagePort | undefined;
   #decoder: AudioDecoder | undefined;
+  /** The numbers of the packets that it has. It gives them other times, as if none were missing. */
+  #numbers: number[] = [];
   #tell: (isPlaying: boolean) => void;
   #pausing: number | undefined;
 
@@ -37,13 +36,15 @@ export class Hearing {
     }, PAUSE);
     // Something damaged closes it.
     if (this.#decoder?.state !== "configured") {
+      this.#numbers = [];
       this.#decoder = new AudioDecoder({
         output: (sound) => this.#play(sound),
         error: (reason) => console.warn("Can't decode sound:", reason),
       });
       this.#decoder.configure({ codec: "opus", sampleRate: RATE, numberOfChannels: 2 });
     }
-    this.#decoder.decode(new EncodedAudioChunk({ type: "key", timestamp: number * LONG, data: packet }));
+    this.#numbers.push(number);
+    this.#decoder.decode(new EncodedAudioChunk({ type: "key", timestamp: 0, data: packet }));
   }
 
   #play(decoded: AudioData): void {
@@ -53,7 +54,7 @@ export class Hearing {
       decoded.copyTo(side, { planeIndex, format: "f32-planar" });
       side.forEach((sample, i) => (sound[2 * i + planeIndex] = sample));
     }
-    const packet: Packet = { number: Math.round(decoded.timestamp / LONG), sound };
+    const packet: Packet = { number: this.#numbers.shift()!, sound };
     decoded.close();
     this.#speaker?.postMessage(packet, [sound.buffer]);
   }

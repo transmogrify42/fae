@@ -1213,6 +1213,31 @@ The native clients and the browser get their own screens:
   works), macOS and Windows, WebTransport and QUIC with a slow link, and Firefox and
   Safari. Dropping files on the native client can't work on Wayland yet, because winit has no
   support for it.
+- Done: the desktop's sound, in the browser and in the native client. Fae itself is the PulseAudio
+  server for its desktop, so it needs no root and no packages, and each desktop has its own sound.
+  It mixes what apps play and sends it as Opus with 128 kbit/s, but only while someone listens and
+  something can be heard. The policy `listen` says who may, by default everyone who may join.
+- Opus comes from `rusty-opus`. Against libopus, on synthetic sound: the same delay, bitrate and
+  closeness to the original, encoding in 6.2 instead of 7.4 ms for each second, and decoding in 3.1
+  instead of 2.3 ms. Nobody has compared them by ear.
+- Measured with a video that flashes and beeps at once, on one computer without a GPU: when the beep
+  came, compared with the flash. Chrome alone, without a remote desktop, is 25 ms late.
+
+  | Client | Average | Earliest and latest |
+  | --- | --- | --- |
+  | Fae, native client on Linux | 19 ms early | 35 and 13 ms early |
+  | Fae, Chromium | 23 ms late | 0 and 52 ms late |
+  | Selkies 2.3.1, Chromium | 102 ms late | 83 and 113 ms late |
+
+  Three of 24 beeps in Chromium were 1 or 2 ms over the goal of 50 ms.
+- CPU use of the threads for sound: nothing while the desktop is silent, 1.2% of a core with nobody
+  listening, and 5% for the desktop and one native client together.
+- Tested live: a 12 s tone without a gap in Chromium and in the native client, Chrome's Web Audio
+  and PulseAudio's own tools in the desktop, volume and mute, a sound server that goes away and
+  comes back on the person's side, and a policy that forbids listening while something plays.
+- Not tested: how it sounds to people, real speakers and headphones, macOS and Windows (they only
+  compile), Firefox and Safari, slow or lossy connections with sound, games and other apps that
+  need little delay, and more than two channels from a real app.
 
 ### Phase 8: All hosts and clients
 

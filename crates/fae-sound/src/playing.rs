@@ -14,7 +14,10 @@ const LEFT: usize = FRAME;
 const MUCH: usize = 12 * FRAME;
 
 /// How long it looks for the lowest.
-const LOOK: usize = RATE as usize;
+const LOOK: usize = 2 * RATE as usize;
+
+/// Nobody hears it if some of this is missing.
+const QUIET: f32 = 0.001;
 
 /// How much faster or slower it plays to get there. Nobody hears that.
 const CHANGE: f64 = 0.004;
@@ -30,9 +33,14 @@ pub struct Playing {
     /// It stopped because nothing came. That is nothing special if the other side was silent.
     has_stopped: bool,
     start: usize,
-    /// The least that was left lately, and for how long this looks already.
+    /// The least that was left since the last packet. It only counts once the next one is there,
+    /// because before silence everything gets played.
+    left: usize,
+    /// The least of that lately, and for how long this looks already.
     lowest: usize,
     looked: usize,
+    /// How much more was left than necessary.
+    extra: usize,
 }
 
 impl Playing {
@@ -47,8 +55,10 @@ impl Playing {
             is_playing: false,
             has_stopped: false,
             start: START,
+            left: usize::MAX,
             lowest: usize::MAX,
             looked: 0,
+            extra: 0,
         }
     }
 
@@ -56,10 +66,19 @@ impl Playing {
     pub fn put(&mut self, number: u64, sound: &[Sample; FRAME]) {
         let follows = self.next == Some(number);
         self.next = Some(number.wrapping_add(1));
-        if follows && std::mem::take(&mut self.has_stopped) {
+        let left = std::mem::replace(&mut self.left, usize::MAX);
+        if follows && self.has_stopped {
             self.start = (self.start * 3 / 2).min(MOST_START);
+            self.look_again();
+        } else if follows {
+            self.lowest = self.lowest.min(left);
         }
         self.has_stopped = false;
+        let is_quiet = || sound.as_flattened().iter().all(|one| one.abs() < QUIET);
+        if self.is_playing && self.extra >= FRAME && is_quiet() {
+            self.extra -= FRAME;
+            return;
+        }
         self.waiting.extend(sound);
         // Nobody listened for a while, or a lot has come at once.
         if self.waiting.len() > self.start + MUCH + FRAME {
@@ -87,12 +106,11 @@ impl Playing {
         if has < needs {
             self.is_playing = false;
             self.has_stopped = true;
-            self.look_again();
             return;
         }
-        self.lowest = self.lowest.min(self.waiting.len());
+        self.left = self.left.min(self.waiting.len());
         self.looked += needs;
-        if self.looked >= LOOK {
+        if self.looked >= LOOK && self.lowest < usize::MAX {
             self.keep_up();
             self.look_again();
         }
@@ -103,6 +121,9 @@ impl Playing {
         if self.lowest > LEFT + MUCH {
             self.waiting.drain(..self.lowest - LEFT);
         }
+        self.extra = self.lowest.saturating_sub(LEFT);
+        // It would have been enough to begin with less.
+        self.start = self.start.saturating_sub(self.extra).max(START);
         let change = if self.lowest > LEFT + FRAME / 2 {
             CHANGE
         } else if self.lowest < LEFT / 2 {
