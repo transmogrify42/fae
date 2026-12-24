@@ -11,6 +11,7 @@ mod people;
 mod printing;
 mod security_keys;
 pub mod showing;
+mod taping;
 
 use super::Size;
 use super::agents::Setup;
@@ -44,6 +45,7 @@ use std::cell::LazyCell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+use taping::Tapes;
 use tokio::sync::{Notify, mpsc};
 
 /// How many messages may wait for a connection. One that falls further behind is stuck.
@@ -124,6 +126,7 @@ struct List {
     monitors: Vec<Monitor>,
     /// If it shows only one.
     app: Option<App<'static>>,
+    tapes: Tapes,
 }
 
 /// Someone gets a whole picture at most this often because they ask. Whole ones are large, and the
@@ -305,6 +308,7 @@ impl Viewers {
             portrait: Vec::new(),
             monitors: Vec::new(),
             app: None,
+            tapes: Tapes::default(),
         }));
         Self {
             list,
@@ -455,6 +459,9 @@ impl Viewers {
         }
         let list = self.list();
         if let Some(viewer) = list.find(id) {
+            if list.tapes.are_on() {
+                viewer.tell(&ToClient::Recording(list.tapes.told(viewer)));
+            }
             chat::catch_up(&list.written, viewer);
         }
         drop(list);
@@ -478,8 +485,12 @@ impl Viewers {
         let list = self.list();
         let ready = |v: &&Viewer| v.group == group && v.is_ready(now);
         let mut ready = list.viewers.iter().filter(ready).peekable();
-        ready.peek()?;
-        Some(ready.any(|viewer| viewer.needs_whole))
+        let has_tapes = group == Group::Main && list.rate_for_tapes().is_some();
+        if ready.peek().is_none() && !has_tapes {
+            return None;
+        }
+        let tapes_need = group == Group::Main && list.tapes.need_whole();
+        Some(tapes_need || ready.any(|viewer| viewer.needs_whole))
     }
 
     /// Decides who in the group gets the next picture. None if nobody can take one now.
@@ -491,14 +502,16 @@ impl Viewers {
         }
         let next = |viewer: &&Viewer| viewer.group == group && viewer.is_next;
         let next = || list.viewers.iter().filter(next);
-        let rate = next().map(Viewer::kilobits_per_second).max()?;
+        let is_main = group == Group::Main;
+        let alone = list.rate_for_tapes().filter(|_| is_main);
+        let rate = next().map(Viewer::kilobits_per_second).max().or(alone)?;
         // In the main group nobody has a limit below that.
         let limits = next().map(|viewer| viewer.limit).filter(|&limit| limit > 0);
         let rate = limits.fold(rate, u32::min);
         let next = Next {
-            whole: next().any(|viewer| viewer.needs_whole),
+            whole: is_main && list.tapes.like_whole() || next().any(|viewer| viewer.needs_whole),
             kilobits_per_second: rate,
-            only_data: next().all(|viewer| viewer.wants_less),
+            only_data: !(is_main && list.tapes.are_on()) && next().all(|viewer| viewer.wants_less),
         };
         Some(next)
     }
@@ -538,6 +551,9 @@ impl Viewers {
         });
         let now = Instant::now();
         let mut list = self.list();
+        if group == Group::Main && list.tapes.are_on() {
+            list.tape_picture(whole, &complete);
+        }
         let too_slow = list.best().map_or(0.0, |best| best * SLOW);
         list.keep(|viewer| {
             if viewer.group != group {
@@ -573,6 +589,7 @@ impl Viewers {
     pub fn send_cursor(&self, message: Arc<[u8]>) {
         let mut list = self.list();
         list.keep(|viewer| viewer.messages.try_send(Arc::clone(&message)).is_ok());
+        list.tape(&message);
         list.cursor = Some(message);
     }
 
@@ -709,6 +726,7 @@ impl Viewers {
 
     /// Tells everyone that the desktop has ended, and removes them.
     pub fn end(&self, message: Arc<[u8]>) {
+        self.end_tapes();
         for viewer in self.list().viewers.drain(..) {
             let _ = viewer.messages.try_send(Arc::clone(&message));
         }

@@ -75,10 +75,14 @@ pub enum Action {
     ConnectDevice,
     AskAgent,
     CaptureScreen,
+    /// Record the desktop, or let it remember its past.
+    Record,
+    /// And search and delete them.
+    WatchRecordings,
 }
 
 impl Action {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::Join,
         Self::Control,
         Self::CopyOut,
@@ -96,6 +100,8 @@ impl Action {
         Self::ConnectDevice,
         Self::AskAgent,
         Self::CaptureScreen,
+        Self::Record,
+        Self::WatchRecordings,
     ];
 
     /// As policies call it.
@@ -118,6 +124,8 @@ impl Action {
             Self::ConnectDevice => "connectDevice",
             Self::AskAgent => "askAgent",
             Self::CaptureScreen => "captureScreen",
+            Self::Record => "record",
+            Self::WatchRecordings => "watchRecordings",
         }
     }
 }
@@ -612,19 +620,19 @@ mod tests {
     fn without_a_policy_only_owners_copy_text_and_files() {
         let policies = Policies::standard();
         for (access, allowed) in [
-            (Access::Owner, [true; 17]),
+            (Access::Owner, [true; 19]),
             (
                 Access::Control,
                 [
                     true, true, false, false, false, false, true, true, true, true, false, false,
-                    false, false, false, true, true,
+                    false, false, false, true, true, false, false,
                 ],
             ),
             (
                 Access::Watching,
                 [
                     true, false, false, false, false, false, true, true, true, true, false, false,
-                    false, false, false, false, true,
+                    false, false, false, false, true, false, false,
                 ],
             ),
         ] {

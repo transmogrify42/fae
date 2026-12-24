@@ -318,7 +318,18 @@ export const ToServer_Which = {
 * `say`, `react`, `unsay` or `typing`.
 *
 */
-  IN_ROOM: 70
+  IN_ROOM: 70,
+  /**
+* Starts or ends the recording of the desktop.
+*
+*/
+  RECORD: 71,
+  /**
+* How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
+*
+*/
+  REMEMBER: 72,
+  RECORDINGS: 73
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -393,6 +404,9 @@ export class ToServer extends $.Struct {
   static readonly ANNOUNCE = ToServer_Which.ANNOUNCE;
   static readonly JOIN_ROOMS = ToServer_Which.JOIN_ROOMS;
   static readonly IN_ROOM = ToServer_Which.IN_ROOM;
+  static readonly RECORD = ToServer_Which.RECORD;
+  static readonly REMEMBER = ToServer_Which.REMEMBER;
+  static readonly RECORDINGS = ToServer_Which.RECORDINGS;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1879,6 +1893,61 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 70, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  /**
+* Starts or ends the recording of the desktop.
+*
+*/
+  get record(): boolean {
+    $.utils.testWhich("record", $.utils.getUint16(0, this), 71, this);
+    return $.utils.getBit(64, this);
+  }
+  get _isRecord(): boolean {
+    return $.utils.getUint16(0, this) === 71;
+  }
+  set record(value: boolean) {
+    $.utils.setUint16(0, 71, this);
+    $.utils.setBit(64, value, this);
+  }
+  /**
+* How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
+*
+*/
+  get remember(): number {
+    $.utils.testWhich("remember", $.utils.getUint16(0, this), 72, this);
+    return $.utils.getUint32(8, this);
+  }
+  get _isRemember(): boolean {
+    return $.utils.getUint16(0, this) === 72;
+  }
+  set remember(value: number) {
+    $.utils.setUint16(0, 72, this);
+    $.utils.setUint32(8, value, this);
+  }
+  _adoptRecordings(value: $.Orphan<RecordingsWanted>): void {
+    $.utils.setUint16(0, 73, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownRecordings(): $.Orphan<RecordingsWanted> {
+    return $.utils.disown(this.recordings);
+  }
+  get recordings(): RecordingsWanted {
+    $.utils.testWhich("recordings", $.utils.getUint16(0, this), 73, this);
+    return $.utils.getStruct(0, RecordingsWanted, this);
+  }
+  _hasRecordings(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initRecordings(): RecordingsWanted {
+    $.utils.setUint16(0, 73, this);
+    return $.utils.initStructAt(0, RecordingsWanted, this);
+  }
+  get _isRecordings(): boolean {
+    return $.utils.getUint16(0, this) === 73;
+  }
+  set recordings(value: RecordingsWanted) {
+    $.utils.setUint16(0, 73, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -2087,7 +2156,13 @@ export const ToClient_Which = {
 * `said`, `typing`, `people` or `blocked`.
 *
 */
-  IN_ROOM: 49
+  IN_ROOM: 49,
+  /**
+* At the start, and whenever it changes.
+*
+*/
+  RECORDING: 50,
+  RECORDINGS: 51
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -2141,6 +2216,8 @@ export class ToClient extends $.Struct {
   static readonly WAITING = ToClient_Which.WAITING;
   static readonly ROOMS = ToClient_Which.ROOMS;
   static readonly IN_ROOM = ToClient_Which.IN_ROOM;
+  static readonly RECORDING = ToClient_Which.RECORDING;
+  static readonly RECORDINGS = ToClient_Which.RECORDINGS;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -3243,6 +3320,60 @@ export class ToClient extends $.Struct {
   }
   set inRoom(value: InRoom) {
     $.utils.setUint16(0, 49, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptRecording(value: $.Orphan<Recording>): void {
+    $.utils.setUint16(0, 50, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownRecording(): $.Orphan<Recording> {
+    return $.utils.disown(this.recording);
+  }
+  /**
+* At the start, and whenever it changes.
+*
+*/
+  get recording(): Recording {
+    $.utils.testWhich("recording", $.utils.getUint16(0, this), 50, this);
+    return $.utils.getStruct(0, Recording, this);
+  }
+  _hasRecording(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initRecording(): Recording {
+    $.utils.setUint16(0, 50, this);
+    return $.utils.initStructAt(0, Recording, this);
+  }
+  get _isRecording(): boolean {
+    return $.utils.getUint16(0, this) === 50;
+  }
+  set recording(value: Recording) {
+    $.utils.setUint16(0, 50, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptRecordings(value: $.Orphan<RecordingsTold>): void {
+    $.utils.setUint16(0, 51, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownRecordings(): $.Orphan<RecordingsTold> {
+    return $.utils.disown(this.recordings);
+  }
+  get recordings(): RecordingsTold {
+    $.utils.testWhich("recordings", $.utils.getUint16(0, this), 51, this);
+    return $.utils.getStruct(0, RecordingsTold, this);
+  }
+  _hasRecordings(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initRecordings(): RecordingsTold {
+    $.utils.setUint16(0, 51, this);
+    return $.utils.initStructAt(0, RecordingsTold, this);
+  }
+  get _isRecordings(): boolean {
+    return $.utils.getUint16(0, this) === 51;
+  }
+  set recordings(value: RecordingsTold) {
+    $.utils.setUint16(0, 51, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
@@ -8569,6 +8700,548 @@ export const CopiedKind = {
   IMAGE: 2
 } as const;
 export type CopiedKind = (typeof CopiedKind)[keyof typeof CopiedKind];
+/**
+* Whether the desktop is recorded now. Everyone sees that.
+*
+*/
+export class Recording extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Recording",
+    id: "db56fa1ebc6559e8",
+    size: new $.ObjectSize(24, 1),
+  };
+  /**
+* Who started it. Empty if nobody has.
+*
+*/
+  get by(): string {
+    return $.utils.getText(0, this);
+  }
+  set by(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* In seconds since 1970.
+*
+*/
+  get started(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set started(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* How many minutes of its past the desktop keeps. Zero for none.
+*
+*/
+  get remembers(): number {
+    return $.utils.getUint32(8, this);
+  }
+  set remembers(value: number) {
+    $.utils.setUint32(8, value, this);
+  }
+  /**
+* What this person may do.
+*
+*/
+  get mayRecord(): boolean {
+    return $.utils.getBit(96, this);
+  }
+  set mayRecord(value: boolean) {
+    $.utils.setBit(96, value, this);
+  }
+  get mayWatch(): boolean {
+    return $.utils.getBit(97, this);
+  }
+  set mayWatch(value: boolean) {
+    $.utils.setBit(97, value, this);
+  }
+  /**
+* What `remember` can ask for, in minutes.
+*
+*/
+  get mostRemembered(): number {
+    return $.utils.getUint32(16, this);
+  }
+  set mostRemembered(value: number) {
+    $.utils.setUint32(16, value, this);
+  }
+  toString(): string { return "Recording_" + super.toString(); }
+}
+export const RecordingsWanted_Which = {
+  LIST: 0,
+  /**
+* The recording with this id. Again to see how far it is now.
+*
+*/
+  OPEN: 1,
+  PIECE: 2,
+  /**
+* The answer is `list`.
+*
+*/
+  DELETE: 3
+} as const;
+export type RecordingsWanted_Which = (typeof RecordingsWanted_Which)[keyof typeof RecordingsWanted_Which];
+export class RecordingsWanted extends $.Struct {
+  static readonly LIST = RecordingsWanted_Which.LIST;
+  static readonly OPEN = RecordingsWanted_Which.OPEN;
+  static readonly PIECE = RecordingsWanted_Which.PIECE;
+  static readonly DELETE = RecordingsWanted_Which.DELETE;
+  static readonly _capnp = {
+    displayName: "RecordingsWanted",
+    id: "b8112aa2acd68566",
+    size: new $.ObjectSize(8, 1),
+  };
+  get _isList(): boolean {
+    return $.utils.getUint16(0, this) === 0;
+  }
+  set list(_: true) {
+    $.utils.setUint16(0, 0, this);
+  }
+  /**
+* The recording with this id. Again to see how far it is now.
+*
+*/
+  get open(): string {
+    $.utils.testWhich("open", $.utils.getUint16(0, this), 1, this);
+    return $.utils.getText(0, this);
+  }
+  get _isOpen(): boolean {
+    return $.utils.getUint16(0, this) === 1;
+  }
+  set open(value: string) {
+    $.utils.setUint16(0, 1, this);
+    $.utils.setText(0, value, this);
+  }
+  _adoptPiece(value: $.Orphan<WantedPiece>): void {
+    $.utils.setUint16(0, 2, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPiece(): $.Orphan<WantedPiece> {
+    return $.utils.disown(this.piece);
+  }
+  get piece(): WantedPiece {
+    $.utils.testWhich("piece", $.utils.getUint16(0, this), 2, this);
+    return $.utils.getStruct(0, WantedPiece, this);
+  }
+  _hasPiece(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPiece(): WantedPiece {
+    $.utils.setUint16(0, 2, this);
+    return $.utils.initStructAt(0, WantedPiece, this);
+  }
+  get _isPiece(): boolean {
+    return $.utils.getUint16(0, this) === 2;
+  }
+  set piece(value: WantedPiece) {
+    $.utils.setUint16(0, 2, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* The answer is `list`.
+*
+*/
+  get delete(): string {
+    $.utils.testWhich("delete", $.utils.getUint16(0, this), 3, this);
+    return $.utils.getText(0, this);
+  }
+  get _isDelete(): boolean {
+    return $.utils.getUint16(0, this) === 3;
+  }
+  set delete(value: string) {
+    $.utils.setUint16(0, 3, this);
+    $.utils.setText(0, value, this);
+  }
+  toString(): string { return "RecordingsWanted_" + super.toString(); }
+  which(): RecordingsWanted_Which {
+    return $.utils.getUint16(0, this) as RecordingsWanted_Which;
+  }
+}
+export class WantedPiece extends $.Struct {
+  static readonly _capnp = {
+    displayName: "WantedPiece",
+    id: "fd7720db1d8fb096",
+    size: new $.ObjectSize(8, 1),
+  };
+  get recording(): string {
+    return $.utils.getText(0, this);
+  }
+  set recording(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get number(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  toString(): string { return "WantedPiece_" + super.toString(); }
+}
+export class RecordingsTold_Opened extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Opened",
+    id: "9afa485f3d8bf10c",
+    size: new $.ObjectSize(0, 2),
+  };
+  static _Pieces: $.ListCtor<RecordingsTold_Start>;
+  _adoptRecording(value: $.Orphan<Recorded>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownRecording(): $.Orphan<Recorded> {
+    return $.utils.disown(this.recording);
+  }
+  get recording(): Recorded {
+    return $.utils.getStruct(0, Recorded, this);
+  }
+  _hasRecording(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initRecording(): Recorded {
+    return $.utils.initStructAt(0, Recorded, this);
+  }
+  set recording(value: Recorded) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptPieces(value: $.Orphan<$.List<RecordingsTold_Start>>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownPieces(): $.Orphan<$.List<RecordingsTold_Start>> {
+    return $.utils.disown(this.pieces);
+  }
+  /**
+* In order.
+*
+*/
+  get pieces(): $.List<RecordingsTold_Start> {
+    return $.utils.getList(1, RecordingsTold_Opened._Pieces, this);
+  }
+  _hasPieces(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initPieces(length: number): $.List<RecordingsTold_Start> {
+    return $.utils.initList(1, RecordingsTold_Opened._Pieces, length, this);
+  }
+  set pieces(value: $.List<RecordingsTold_Start>) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "RecordingsTold_Opened_" + super.toString(); }
+}
+export class RecordingsTold_Start extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Start",
+    id: "a8d0a86df20e81d2",
+    size: new $.ObjectSize(8, 0),
+  };
+  get number(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* In milliseconds since the recording started.
+*
+*/
+  get at(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set at(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  toString(): string { return "RecordingsTold_Start_" + super.toString(); }
+}
+/**
+* Each can be played without the others. A large one comes in several parts.
+*
+*/
+export class RecordingsTold_Piece extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Piece",
+    id: "97254d5b90c2f6e1",
+    size: new $.ObjectSize(8, 2),
+  };
+  get recording(): string {
+    return $.utils.getText(0, this);
+  }
+  set recording(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get number(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* The last part of this piece.
+*
+*/
+  get isLast(): boolean {
+    return $.utils.getBit(32, this);
+  }
+  set isLast(value: boolean) {
+    $.utils.setBit(32, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  /**
+* Messages as they were on the way to the clients: `picture`, `cursor`, `sound`, `shown` and
+* `people`. Before each are two numbers with four bytes, the lowest first: when it came in
+* milliseconds since the recording started, and how many bytes it has. The first message is a
+* whole picture.
+*
+*/
+  get data(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "RecordingsTold_Piece_" + super.toString(); }
+}
+export class RecordingsTold_Problem extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Problem",
+    id: "c0f9d07d4df61458",
+    size: new $.ObjectSize(0, 2),
+  };
+  get recording(): string {
+    return $.utils.getText(0, this);
+  }
+  set recording(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get reason(): string {
+    return $.utils.getText(1, this);
+  }
+  set reason(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  toString(): string { return "RecordingsTold_Problem_" + super.toString(); }
+}
+export const RecordingsTold_Which = {
+  /**
+* Oldest first.
+*
+*/
+  LIST: 0,
+  OPENED: 1,
+  PIECE: 2,
+  PROBLEM: 3
+} as const;
+export type RecordingsTold_Which = (typeof RecordingsTold_Which)[keyof typeof RecordingsTold_Which];
+export class RecordingsTold extends $.Struct {
+  static readonly LIST = RecordingsTold_Which.LIST;
+  static readonly OPENED = RecordingsTold_Which.OPENED;
+  static readonly PIECE = RecordingsTold_Which.PIECE;
+  static readonly PROBLEM = RecordingsTold_Which.PROBLEM;
+  static readonly Opened = RecordingsTold_Opened;
+  static readonly Start = RecordingsTold_Start;
+  static readonly Piece = RecordingsTold_Piece;
+  static readonly Problem = RecordingsTold_Problem;
+  static readonly _capnp = {
+    displayName: "RecordingsTold",
+    id: "91cdfed79f041c3a",
+    size: new $.ObjectSize(8, 1),
+  };
+  static _List: $.ListCtor<Recorded>;
+  _adoptList(value: $.Orphan<$.List<Recorded>>): void {
+    $.utils.setUint16(0, 0, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownList(): $.Orphan<$.List<Recorded>> {
+    return $.utils.disown(this.list);
+  }
+  /**
+* Oldest first.
+*
+*/
+  get list(): $.List<Recorded> {
+    $.utils.testWhich("list", $.utils.getUint16(0, this), 0, this);
+    return $.utils.getList(0, RecordingsTold._List, this);
+  }
+  _hasList(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initList(length: number): $.List<Recorded> {
+    $.utils.setUint16(0, 0, this);
+    return $.utils.initList(0, RecordingsTold._List, length, this);
+  }
+  get _isList(): boolean {
+    return $.utils.getUint16(0, this) === 0;
+  }
+  set list(value: $.List<Recorded>) {
+    $.utils.setUint16(0, 0, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptOpened(value: $.Orphan<RecordingsTold_Opened>): void {
+    $.utils.setUint16(0, 1, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownOpened(): $.Orphan<RecordingsTold_Opened> {
+    return $.utils.disown(this.opened);
+  }
+  get opened(): RecordingsTold_Opened {
+    $.utils.testWhich("opened", $.utils.getUint16(0, this), 1, this);
+    return $.utils.getStruct(0, RecordingsTold_Opened, this);
+  }
+  _hasOpened(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initOpened(): RecordingsTold_Opened {
+    $.utils.setUint16(0, 1, this);
+    return $.utils.initStructAt(0, RecordingsTold_Opened, this);
+  }
+  get _isOpened(): boolean {
+    return $.utils.getUint16(0, this) === 1;
+  }
+  set opened(value: RecordingsTold_Opened) {
+    $.utils.setUint16(0, 1, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptPiece(value: $.Orphan<RecordingsTold_Piece>): void {
+    $.utils.setUint16(0, 2, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPiece(): $.Orphan<RecordingsTold_Piece> {
+    return $.utils.disown(this.piece);
+  }
+  get piece(): RecordingsTold_Piece {
+    $.utils.testWhich("piece", $.utils.getUint16(0, this), 2, this);
+    return $.utils.getStruct(0, RecordingsTold_Piece, this);
+  }
+  _hasPiece(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPiece(): RecordingsTold_Piece {
+    $.utils.setUint16(0, 2, this);
+    return $.utils.initStructAt(0, RecordingsTold_Piece, this);
+  }
+  get _isPiece(): boolean {
+    return $.utils.getUint16(0, this) === 2;
+  }
+  set piece(value: RecordingsTold_Piece) {
+    $.utils.setUint16(0, 2, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptProblem(value: $.Orphan<RecordingsTold_Problem>): void {
+    $.utils.setUint16(0, 3, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownProblem(): $.Orphan<RecordingsTold_Problem> {
+    return $.utils.disown(this.problem);
+  }
+  get problem(): RecordingsTold_Problem {
+    $.utils.testWhich("problem", $.utils.getUint16(0, this), 3, this);
+    return $.utils.getStruct(0, RecordingsTold_Problem, this);
+  }
+  _hasProblem(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initProblem(): RecordingsTold_Problem {
+    $.utils.setUint16(0, 3, this);
+    return $.utils.initStructAt(0, RecordingsTold_Problem, this);
+  }
+  get _isProblem(): boolean {
+    return $.utils.getUint16(0, this) === 3;
+  }
+  set problem(value: RecordingsTold_Problem) {
+    $.utils.setUint16(0, 3, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "RecordingsTold_" + super.toString(); }
+  which(): RecordingsTold_Which {
+    return $.utils.getUint16(0, this) as RecordingsTold_Which;
+  }
+}
+export class Recorded extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Recorded",
+    id: "ac58aebc058b05d3",
+    size: new $.ObjectSize(24, 3),
+  };
+  get id(): string {
+    return $.utils.getText(0, this);
+  }
+  set id(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* Of the desktop.
+*
+*/
+  get title(): string {
+    return $.utils.getText(1, this);
+  }
+  set title(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  get by(): string {
+    return $.utils.getText(2, this);
+  }
+  set by(value: string) {
+    $.utils.setText(2, value, this);
+  }
+  /**
+* In seconds since 1970.
+*
+*/
+  get started(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set started(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* How long it is.
+*
+*/
+  get milliseconds(): number {
+    return $.utils.getUint32(8, this);
+  }
+  set milliseconds(value: number) {
+    $.utils.setUint32(8, value, this);
+  }
+  get bytes(): bigint {
+    return $.utils.getUint64(16, this);
+  }
+  set bytes(value: bigint) {
+    $.utils.setUint64(16, value, this);
+  }
+  /**
+* It still goes on.
+*
+*/
+  get isOn(): boolean {
+    return $.utils.getBit(96, this);
+  }
+  set isOn(value: boolean) {
+    $.utils.setBit(96, value, this);
+  }
+  /**
+* It is what a desktop remembers of its past.
+*
+*/
+  get isMemory(): boolean {
+    return $.utils.getBit(97, this);
+  }
+  set isMemory(value: boolean) {
+    $.utils.setBit(97, value, this);
+  }
+  toString(): string { return "Recorded_" + super.toString(); }
+}
 ToServer._Characters = $.CompositeList(Character);
 ToServer._CardReaders = $.CompositeList(CardReader);
 ToServer._SecurityKeys = $.CompositeList(SecurityKey);
@@ -8588,3 +9261,5 @@ Answer._Steps = $.CompositeList(Step);
 Permission._Choices = $.CompositeList(Choice);
 Line._Points = $.CompositeList(Point);
 Folder._Entries = $.CompositeList(Folder_Entry);
+RecordingsTold_Opened._Pieces = $.CompositeList(RecordingsTold_Start);
+RecordingsTold._List = $.CompositeList(Recorded);

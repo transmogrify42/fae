@@ -43,10 +43,16 @@ namespace Fae {
   // Without "captureScreen", their client keeps other programs from capturing its window. Clients
   // that can't, such as browsers, can't connect then. This stops what people do by mistake, but not
   // someone with a changed client or a camera.
+  //
+  // "record" is for recording the desktop and for letting it remember its past. Everyone who is
+  // connected sees that. "watchRecordings" is for watching, searching and deleting recordings. The
+  // owner has all of theirs then, and others have those of the desktop as it runs now.
+  //
   // An agent answers in the chat and works with the owner's account. "askAgent" lets someone ask it,
   // allow what it wants to do, and stop it, but only if they also may "control" and "chat".
   action "join", "control", "draw", "chat", "whiteboard", "askAgent", "captureScreen",
-    "listen", "speak", "film", "identify", "connectDevice", "print"
+    "listen", "speak", "film", "identify", "connectDevice", "print",
+    "record", "watchRecordings"
   appliesTo {
     principal: [Person, Guest],
     resource: Desktop,

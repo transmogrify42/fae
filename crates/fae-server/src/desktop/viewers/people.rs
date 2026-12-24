@@ -60,6 +60,8 @@ pub(super) struct Member {
     /// How much they have written in the chat lately.
     pub pace: Pace,
     pub may_capture: bool,
+    pub may_record: bool,
+    pub may_watch_recordings: bool,
     /// Whether they ask the owner for control.
     pub asks: bool,
     /// What they tried and may not do. Each is only written down once, until that changes.
@@ -99,6 +101,8 @@ impl Member {
             may_ask: false,
             pace: Pace::default(),
             may_capture: false,
+            may_record: false,
+            may_watch_recordings: false,
             asks: false,
             denied: HashSet::new(),
         }
@@ -152,7 +156,7 @@ impl Viewer {
 }
 
 impl List {
-    fn people(&self, you: Option<u64>) -> Vec<Person<'_>> {
+    pub(super) fn people(&self, you: Option<u64>) -> Vec<Person<'_>> {
         let agents = self.agents.iter().map(|agent| Person {
             number: agent.id,
             name: agent.name.as_str().into(),
@@ -297,6 +301,7 @@ impl Viewers {
             cards,
             keys,
             devices,
+            tapes,
             ..
         } = &mut *list;
         for viewer in viewers {
@@ -317,6 +322,9 @@ impl Viewers {
             let may_control = may(Action::Control);
             let may_chat = may(Action::Chat);
             member.may_draw = may(Action::Draw);
+            let recordings = (may(Action::Record), may(Action::WatchRecordings));
+            let before = (member.may_record, member.may_watch_recordings);
+            (member.may_record, member.may_watch_recordings) = recordings;
             member.may_ask = may_control && may_chat && may(Action::AskAgent);
             member.denied.clear();
             has_changed |= std::mem::replace(&mut member.may_control, may_control) != may_control;
@@ -350,6 +358,9 @@ impl Viewers {
                     viewer.tell(&ToClient::WantCards(may_identify));
                     cards.changed.send_replace(());
                 }
+            }
+            if before != recordings {
+                viewer.tell(&ToClient::Recording(tapes.told(viewer)));
             }
             if could_connect != may_connect {
                 viewer.tell(&ToClient::MayConnect(may_connect));
@@ -568,13 +579,16 @@ impl Viewers {
     }
 
     pub fn has_listeners(&self) -> bool {
-        self.list().viewers.iter().any(Viewer::hears)
+        let list = self.list();
+        list.tapes.are_on() || list.viewers.iter().any(Viewer::hears)
     }
 
     /// Lets everyone who listens hear the next 10 ms of the desktop.
     pub fn play(&self, number: u64, packet: &[u8]) {
         let sound = Arc::from(ToClient::Sound { number, packet }.to_bytes());
-        for viewer in self.list().viewers.iter().filter(|viewer| viewer.hears()) {
+        let mut list = self.list();
+        list.tape(&sound);
+        for viewer in list.viewers.iter().filter(|viewer| viewer.hears()) {
             // Nobody needs old sound, and it must not take the place of anything else.
             if viewer.messages.max_capacity() - viewer.messages.capacity() < SOUNDS_WAITING {
                 let _ = viewer.messages.try_send(Arc::clone(&sound));

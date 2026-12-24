@@ -16,6 +16,7 @@ use super::system::{
 };
 use super::viewers::showing::Surface;
 use super::viewers::{Room, Viewers};
+use super::watching::Watching;
 use super::{Desktop, Network, code};
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{
@@ -172,6 +173,7 @@ async fn watch_settings(viewers: Viewers) {
     loop {
         tokio::time::sleep(LOOK).await;
         viewers.update_typing();
+        viewers.look_after_tapes();
         agents.update(&viewers);
         let looking = viewers.clone();
         // The files can be on another computer that is slow or gone.
@@ -295,6 +297,7 @@ async fn talk(
     // Few, because what waits here holds up the rest as well.
     let (to_files, mut from_files) = mpsc::channel(2);
     let (to_copies, mut from_copies) = mpsc::channel::<Vec<u8>>(PARTS);
+    let mut watching = Watching::new(joined.id, shared.viewers.clone(), to_files.clone());
     let mut files = Files::new(joined.id, shared.viewers.clone(), to_files);
     let sending = async {
         loop {
@@ -317,7 +320,7 @@ async fn talk(
     let mut held = Held::new(joined.id, shared);
     tokio::select! {
         () = sending => {}
-        result = listen(from, shared, &mut held, &mut files, &to_copies) => {
+        result = listen(from, shared, &mut held, &mut files, &mut watching, &to_copies) => {
             if let Err(reason) = result {
                 log!("A connection ended: {reason}");
             }
@@ -547,6 +550,7 @@ async fn listen(
     shared: &Shared,
     held: &mut Held,
     files: &mut Files,
+    watching: &mut Watching,
     copies: &mpsc::Sender<Vec<u8>>,
 ) -> io::Result<()> {
     let (viewers, id) = (&shared.viewers, held.id);
@@ -650,6 +654,9 @@ async fn listen(
             ToServer::UndoDrawing => viewers.undo_drawing(id, Surface::Desktop),
             ToServer::OnBoard(what) => viewers.on_board(id, what),
             ToServer::Files(what) => files.wanted(what),
+            ToServer::Record(starts) => viewers.record(id, starts),
+            ToServer::Remember(minutes) => viewers.remember(id, minutes),
+            ToServer::Recordings(what) => watching.wanted(what),
             ToServer::Listen(wants) => viewers.listen(id, wants),
             ToServer::Film {
                 number,

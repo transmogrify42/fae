@@ -4,6 +4,7 @@
 //! It goes out together a few times a second, however much someone sends. So nobody can fill the
 //! connections of others with it.
 
+use super::taping::NOBODY;
 use super::{List, Viewer, Viewers};
 use crate::desktop::policies::Action;
 use fae_protocol::{Access, Light, Line, Look, Mark, OnBoard, Point, Pointer, Shown, ToClient};
@@ -250,6 +251,7 @@ impl List {
         };
         let over_desktop = self.drawings.news(looks);
         let on_board = self.board.news(looks);
+        let shown = over_desktop.without(NOBODY);
         for viewer in viewers {
             let shown = over_desktop.without(viewer.id);
             if shown != Shown::default() {
@@ -259,6 +261,9 @@ impl List {
             if viewer.member.may_use_board && shown != Shown::default() {
                 viewer.tell(&ToClient::Board(shown));
             }
+        }
+        if shown != Shown::default() {
+            self.tape_shown(&ToClient::Shown(shown));
         }
     }
 

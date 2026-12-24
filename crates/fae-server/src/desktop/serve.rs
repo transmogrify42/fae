@@ -7,6 +7,7 @@ use super::connections::Connections;
 use super::network::{self, Port};
 use super::policies::Policies;
 use super::portrait;
+use super::recordings::Store;
 use super::records::{Claim, Record};
 use super::screen::Screen;
 use super::system::{self, Open};
@@ -190,6 +191,10 @@ impl Running {
             owner: options.owner.as_ref().map(|owner| owner.name.clone()),
             pid: std::process::id(),
         };
+        match Store::open() {
+            Ok(store) => viewers.record_into(store, &description.title()),
+            Err(reason) => log!("Recording is off: {reason}"),
+        }
         let connections = Connections::start(
             record,
             &description,

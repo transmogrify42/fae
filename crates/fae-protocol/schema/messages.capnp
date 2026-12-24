@@ -126,6 +126,10 @@ struct ToServer {
     # Instead of `signIn`: the token of someone who has signed in, to chat in the rooms of their teams.
     # The answer is `rooms`.
     inRoom @70 :InRoom;        # `say`, `react`, `unsay` or `typing`.
+    record @71 :Bool;          # Starts or ends the recording of the desktop.
+    remember @72 :UInt32;
+    # How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
+    recordings @73 :RecordingsWanted;
   }
 }
 
@@ -194,6 +198,8 @@ struct ToClient {
     waiting @47 :Text;         # Why a new desktop takes longer than usual.
     rooms @48 :List(Text);     # What the rooms are called. What was written there follows.
     inRoom @49 :InRoom;        # `said`, `typing`, `people` or `blocked`.
+    recording @50 :Recording;  # At the start, and whenever it changes.
+    recordings @51 :RecordingsTold;
   }
 }
 
@@ -941,4 +947,75 @@ enum CopiedKind {
   text @0;
   richText @1;                 # HTML.
   image @2;                    # PNG.
+}
+
+struct Recording {
+  # Whether the desktop is recorded now. Everyone sees that.
+  by @0 :Text;                 # Who started it. Empty if nobody has.
+  started @1 :UInt64;          # In seconds since 1970.
+  remembers @2 :UInt32;        # How many minutes of its past the desktop keeps. Zero for none.
+  mayRecord @3 :Bool;          # What this person may do.
+  mayWatch @4 :Bool;
+  mostRemembered @5 :UInt32;   # What `remember` can ask for, in minutes.
+}
+
+struct RecordingsWanted {
+  union {
+    list @0 :Void;
+    open @1 :Text;             # The recording with this id. Again to see how far it is now.
+    piece @2 :WantedPiece;
+    delete @3 :Text;           # The answer is `list`.
+  }
+}
+
+struct WantedPiece {
+  recording @0 :Text;
+  number @1 :UInt32;
+}
+
+struct RecordingsTold {
+  union {
+    list @0 :List(Recorded);   # Oldest first.
+    opened @1 :Opened;
+    piece @2 :Piece;
+    problem @3 :Problem;
+  }
+
+  struct Opened {
+    recording @0 :Recorded;
+    pieces @1 :List(Start);    # In order.
+  }
+
+  struct Start {
+    number @0 :UInt32;
+    at @1 :UInt32;             # In milliseconds since the recording started.
+  }
+
+  struct Piece {
+    # Each can be played without the others. A large one comes in several parts.
+    recording @0 :Text;
+    number @1 :UInt32;
+    isLast @2 :Bool;           # The last part of this piece.
+    data @3 :Data;
+    # Messages as they were on the way to the clients: `picture`, `cursor`, `sound`, `shown` and
+    # `people`. Before each are two numbers with four bytes, the lowest first: when it came in
+    # milliseconds since the recording started, and how many bytes it has. The first message is a
+    # whole picture.
+  }
+
+  struct Problem {
+    recording @0 :Text;
+    reason @1 :Text;
+  }
+}
+
+struct Recorded {
+  id @0 :Text;
+  title @1 :Text;              # Of the desktop.
+  by @2 :Text;
+  started @3 :UInt64;          # In seconds since 1970.
+  milliseconds @4 :UInt32;     # How long it is.
+  bytes @5 :UInt64;
+  isOn @6 :Bool;               # It still goes on.
+  isMemory @7 :Bool;           # It is what a desktop remembers of its past.
 }

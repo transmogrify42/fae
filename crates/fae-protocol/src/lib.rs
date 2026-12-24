@@ -17,6 +17,7 @@ mod messages_capnp;
 mod devices;
 pub mod names;
 pub mod password;
+mod recordings;
 pub mod saving;
 mod security_keys;
 mod usb;
@@ -32,6 +33,7 @@ pub use files::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, MayUseFiles, PART,
     Pace,
 };
+pub use recordings::{Recorded, Recording, RecordingsTold, RecordingsWanted};
 pub use security_keys::{KeyAction, KeyAnswer, KeyCall, SecurityKey};
 pub use usb::{Outbox, Usb, UsbEvent, UsbStatus, UsbTransfer};
 
@@ -285,6 +287,11 @@ pub enum ToServer<'a> {
     /// Instead of `SignIn`: the token of someone who has signed in, to chat in the rooms of their
     /// teams.
     JoinRooms(&'a [u8]),
+    /// Starts or ends the recording of the desktop.
+    Record(bool),
+    /// How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
+    Remember(u32),
+    Recordings(RecordingsWanted<'a>),
     /// `Say`, `React`, `Unsay` or `Typing`.
     InRoom(InRoom<'a>),
     /// The certificate whose key the person has, and those that vouch for it. Only between the two
@@ -1104,6 +1111,9 @@ pub enum ToClient<'a> {
     Waiting(&'a str),
     /// What the rooms are called. What was written there follows.
     Rooms(Vec<&'a str>),
+    /// Whether the desktop is recorded now.
+    Recording(Recording<'a>),
+    Recordings(RecordingsTold<'a>),
     /// `Said`, `Typing`, `People` or `Blocked`.
     InRoom(InRoom<'a>),
 }
@@ -1544,6 +1554,11 @@ impl Received {
             Which::Ask(what) => ToServer::Ask(what?.to_str()?),
             Which::Announce(text) => ToServer::Announce(text?.to_str()?),
             Which::JoinRooms(token) => ToServer::JoinRooms(token?),
+            Which::Record(starts) => ToServer::Record(starts),
+            Which::Remember(minutes) => ToServer::Remember(minutes),
+            Which::Recordings(what) => {
+                return Ok(RecordingsWanted::read(what?)?.map(ToServer::Recordings));
+            }
             Which::InRoom(what) => ToServer::InRoom(InRoom::new(what?)?),
             Which::Certificates(chain) => {
                 ToServer::Certificates(chain?.iter().collect::<Result<_, Error>>()?)
@@ -1782,6 +1797,10 @@ impl Received {
             Which::Report(text) => ToClient::Report(text?.to_str()?),
             Which::Announcement(text) => ToClient::Announcement(text?.to_str()?),
             Which::Waiting(text) => ToClient::Waiting(text?.to_str()?),
+            Which::Recording(now) => ToClient::Recording(Recording::read(now?)?),
+            Which::Recordings(what) => {
+                return Ok(RecordingsTold::read(what?)?.map(ToClient::Recordings));
+            }
             Which::Rooms(rooms) => ToClient::Rooms(
                 rooms?
                     .iter()
@@ -1981,6 +2000,7 @@ impl ToServer<'_> {
             | Self::ComesFrom(text) => text.len(),
             Self::SamlForm(bytes) | Self::JoinRooms(bytes) => bytes.len(),
             Self::InRoom(what) => what.bytes(),
+            Self::Recordings(what) => what.bytes(),
             Self::Say(message) => message.text.len() + message.image.len(),
             Self::React { emoji, .. } => emoji.len(),
             Self::Decide { choice, .. } => choice.len(),
@@ -2093,6 +2113,9 @@ impl ToServer<'_> {
             Self::Ask(what) => message.set_ask(what),
             Self::Announce(text) => message.set_announce(text),
             Self::JoinRooms(token) => message.set_join_rooms(token),
+            Self::Record(starts) => message.set_record(starts),
+            Self::Remember(minutes) => message.set_remember(minutes),
+            Self::Recordings(ref what) => what.write(message.init_recordings()),
             Self::InRoom(what) => what.write(message.init_in_room()),
             Self::Certificates(ref chain) => {
                 let mut list = message.init_certificates(chain.len() as u32);
@@ -2312,6 +2335,8 @@ impl ToClient<'_> {
             Self::Said(said) => said.iter().map(Said::bytes).sum(),
             Self::Typing(people) => people.len() * 8,
             Self::Rooms(rooms) => rooms.iter().map(|name| name.len() + 16).sum(),
+            Self::Recording(now) => now.by.len(),
+            Self::Recordings(what) => what.bytes(),
             Self::InRoom(what) => what.bytes(),
             Self::Shown(shown) | Self::Board(shown) => shown.bytes(),
             Self::Question { text, .. } => text.len(),
@@ -2408,6 +2433,8 @@ impl ToClient<'_> {
             Self::Report(text) => message.set_report(text),
             Self::Announcement(text) => message.set_announcement(text),
             Self::Waiting(text) => message.set_waiting(text),
+            Self::Recording(ref now) => now.write(message.init_recording()),
+            Self::Recordings(ref what) => what.write(message.init_recordings()),
             Self::Rooms(ref rooms) => {
                 let mut names = message.init_rooms(rooms.len() as u32);
                 for (index, name) in (0..).zip(rooms) {
@@ -2612,6 +2639,19 @@ mod tests {
 
     async fn read(bytes: &[u8]) -> io::Result<Option<Received>> {
         receive(&mut &bytes[..]).await
+    }
+
+    fn recorded() -> Recorded<'static> {
+        Recorded {
+            id: "1766600000-0badcafe".into(),
+            title: "work (:32)".into(),
+            by: "Zoe".into(),
+            started: 1_766_600_000,
+            milliseconds: 90_000,
+            bytes: 1 << 33,
+            is_on: true,
+            is_memory: false,
+        }
     }
 
     fn file() -> FileInfo<'static> {
@@ -2845,6 +2885,15 @@ mod tests {
             ToServer::Ask("{}"),
             ToServer::Announce("The server restarts at 18:00."),
             ToServer::JoinRooms(b"token"),
+            ToServer::Record(true),
+            ToServer::Remember(60),
+            ToServer::Recordings(RecordingsWanted::List),
+            ToServer::Recordings(RecordingsWanted::Open("1-a")),
+            ToServer::Recordings(RecordingsWanted::Piece {
+                recording: "1-a",
+                number: 7,
+            }),
+            ToServer::Recordings(RecordingsWanted::Delete("1-a")),
             ToServer::InRoom(InRoom {
                 room: "Animation",
                 message: &[1; 1000],
@@ -2940,6 +2989,29 @@ mod tests {
             ToClient::Announcement("The server restarts at 18:00."),
             ToClient::Waiting("Another server is starting."),
             ToClient::Rooms(vec!["Animation"; 30]),
+            ToClient::Recording(Recording {
+                by: "Zoe".into(),
+                started: 1_766_600_000,
+                remembers: 60,
+                may_record: true,
+                may_watch: true,
+                most_remembered: 480,
+            }),
+            ToClient::Recordings(RecordingsTold::List(vec![recorded(); 100])),
+            ToClient::Recordings(RecordingsTold::Opened {
+                recording: recorded(),
+                pieces: vec![(3, 30_000); 5000],
+            }),
+            ToClient::Recordings(RecordingsTold::Piece {
+                recording: "1-a",
+                number: 7,
+                is_last: true,
+                data: &[4; 5000],
+            }),
+            ToClient::Recordings(RecordingsTold::Problem {
+                recording: "1-a",
+                reason: "This recording is gone",
+            }),
             ToClient::InRoom(InRoom {
                 room: "Animation",
                 message: &[1; 1000],

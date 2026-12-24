@@ -45,6 +45,9 @@ use windows::core::{Free, PCWSTR};
 /// Where an administrator says who may do what. Only administrators can write there.
 pub const POLICY: &str = r"C:\Program Files\Fae\policy.cedar";
 
+/// What the administrator decides about recordings.
+pub const RECORDINGS: &str = r"C:\Program Files\Fae\recordings.toml";
+
 /// Someone who wants a desktop to end leaves a file with this name in its folder. Windows has no
 /// signals, and its named events aren't the same over SSH.
 const END: &str = "end";
@@ -64,6 +67,15 @@ pub fn private_file() -> OpenOptions {
 
 pub fn make_private_folder(folder: &Path) -> io::Result<()> {
     std::fs::create_dir_all(folder)
+}
+
+/// How many bytes this account can still write there. None if nobody knows.
+pub fn free_space(folder: &Path) -> Option<u64> {
+    let name: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0;
+    // SAFETY: the name ends with a zero, and `free` outlives the call.
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(name.as_ptr()), Some(&raw mut free), None, None) }.ok()?;
+    Some(free)
 }
 
 /// Where Fae keeps track of desktops.

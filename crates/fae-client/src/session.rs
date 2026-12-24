@@ -586,6 +586,8 @@ impl Session {
                         | ToClient::Notes(_)
                         | ToClient::Report(_)
                         | ToClient::Waiting(_)
+                        | ToClient::Recording(_)
+                        | ToClient::Recordings(_)
                         | ToClient::Rooms(_)
                         | ToClient::InRoom(_),
                     )

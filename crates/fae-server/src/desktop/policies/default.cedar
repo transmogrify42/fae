@@ -78,3 +78,12 @@ when { context.role != "watching" };
 // that can, and browsers can't.
 @id("capture-screen")
 permit (principal, action == Fae::Action::"captureScreen", resource);
+
+// Everyone sees when a desktop is recorded.
+@id("recordings-for-owners")
+permit (
+  principal,
+  action in [Fae::Action::"record", Fae::Action::"watchRecordings"],
+  resource
+)
+when { context.role == "owner" };

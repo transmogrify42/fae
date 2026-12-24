@@ -1690,6 +1690,37 @@ The native clients and the browser get their own screens:
 - Build: recording; time travel (off by default) to scroll back and search
   on-screen text; watermarks; agents that see the screen and use the desktop, beyond the chat of
   Phase 6.5; extension SDK.
+- Audit of the protocol, after recordings and before the rest of this phase, because it is harder to change
+  once people use different versions. Each question gets numbers from the same links: none, 1% and 3%
+  loss, 20 to 200 ms, and 5 to 50 Mbit/s. What wins is built, and what doesn't is written down with its numbers.
+  - Streams: today video, sound, the pointer and everything else share one stream, so one lost packet
+    holds up all of them. Compare that with a stream for each kind, a stream for each picture,
+    and datagrams with error correction.
+  - Congestion control: BBR, CUBIC and what `quinn` offers besides, also with several people on one link.
+  - Messages: Cap'n Proto against Protobuf, FlatBuffers and a format written by hand, in time, bytes and
+    size of the page.
+  - Alternatives as a whole: WebRTC and Media over QUIC, measured where there is something to
+    run, and compared on paper with RDP, Citrix HDX, DCV and Selkies.
+  - Time and memory for each step between a change on the screen and the picture, and between a key and the app.
+- Design of recordings: a recording holds the messages that clients get anyway: the video, sound,
+  cursor, pointers and drawings, each with its time. So nothing is encoded a second time, and clients
+  play it with what they have. It isn't a video file that other programs can open.
+  - The recorder takes the pictures that people get. If nobody watches, it takes its own. It never
+    holds anyone up, and a full disk ends the recording and not the desktop.
+  - A recording is a folder with pieces. Each piece starts with a whole picture, at most every 10
+    seconds and only if something moves. So a client can start anywhere, and a still desktop takes no
+    space.
+  - Each piece has its own key, made from the one before it. Whoever deletes old pieces keeps only
+    a later key, and nobody can go back from that. The keys are in another folder than the
+    recordings, `~/.local/state/fae/recording-keys`, so that recordings can be on shared storage. This
+    can't help against backups of the keys, or against someone who gets into the account.
+  - Time travel is a recording that forgets all but its last hours.
+  - Two new policy actions: `record`, and `watchRecordings`, which also covers searching. Both are only
+    for owners by default. Others who may watch only see recordings of the desktop as it runs now.
+  - `/etc/fae/recordings.toml` can set the folder, how many days to keep recordings, and how many
+    hours desktops may remember at most.
+  - The files belong to the desktop's owner, who can also delete them. So this is no proof
+    for auditors. The audit log says who recorded, watched and deleted what.
 - Test: nothing is recorded until it is turned on, and everyone connected sees
   that it is on. Policy decides who can record, watch and search.
 - Test: recordings are encrypted, expire on time, and deleted ones can't be

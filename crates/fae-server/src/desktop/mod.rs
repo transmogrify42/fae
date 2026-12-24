@@ -31,6 +31,7 @@ mod packets;
 pub(crate) mod policies;
 mod portrait;
 mod rate;
+mod recordings;
 pub(crate) mod records;
 pub(crate) mod remote;
 mod screen;
@@ -41,6 +42,7 @@ mod timing;
 #[cfg(unix)]
 mod unix;
 mod viewers;
+mod watching;
 mod web_transport;
 #[cfg(windows)]
 mod windows;
