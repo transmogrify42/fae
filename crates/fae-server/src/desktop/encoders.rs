@@ -17,6 +17,16 @@ pub enum Pixels {
     OnGpu(OnGpu),
 }
 
+impl Pixels {
+    /// Nothing if they are on the GPU.
+    pub fn in_memory(&self) -> &[u8] {
+        match self {
+            Self::InMemory(pixels) => pixels,
+            Self::OnGpu(_) => &[],
+        }
+    }
+}
+
 /// A frame, as `fae_protocol::Picture` has it.
 #[derive(Default)]
 pub struct Video<'a> {

@@ -124,6 +124,8 @@ struct List {
     agents: Vec<Agent>,
     /// Those that the owner doesn't want in this desktop, with how they start.
     removed_agents: Vec<(String, Setup)>,
+    /// Those that want to see the desktop now.
+    looks: Vec<agents::Look>,
     /// The desktop's size.
     size: Size,
     next: u64,
@@ -362,6 +364,7 @@ impl Viewers {
         let list = Arc::new(Mutex::new(List {
             agents: Vec::new(),
             removed_agents: Vec::new(),
+            looks: Vec::new(),
             size,
             // Zero is nobody.
             next: 1,

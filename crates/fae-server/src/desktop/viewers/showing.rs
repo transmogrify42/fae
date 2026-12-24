@@ -46,7 +46,7 @@ pub(super) struct Drawings {
     /// Who removed one, and which, if the others had it.
     erased: Vec<(u64, Mark)>,
     /// Where people point now.
-    moved: BTreeMap<u64, Point>,
+    pub(super) moved: BTreeMap<u64, Point>,
     light: Option<Light>,
     /// Who changed it.
     lit_by: Option<u64>,

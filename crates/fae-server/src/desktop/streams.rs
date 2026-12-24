@@ -1,6 +1,7 @@
 //! The desktop's picture, on its way to everyone who watches.
 
 use super::Size;
+use super::encoders::Pixels;
 use super::encoding::Encoding;
 use super::system::{Gpu, Source};
 use super::timing::Timing;
@@ -52,11 +53,13 @@ impl Streams {
     /// Whether someone can take a picture now. They wake the desktop when that changes.
     pub fn are_wanted(&self) -> bool {
         let mut groups = self.viewers.groups().into_iter();
-        groups.any(|(group, _)| self.viewers.whole_needed(group).is_some())
+        self.viewers.is_looked_at()
+            || groups.any(|(group, _)| self.viewers.whole_needed(group).is_some())
     }
 
     /// Sends the desktop's picture to the encoders if it changed and someone can take it.
     pub fn send(&mut self, picture: &Source) -> Result<(), Box<dyn Error>> {
+        self.show(picture)?;
         let groups = self.viewers.groups();
         self.streams
             .retain(|stream| groups.iter().any(|(group, _)| *group == stream.group));
@@ -80,6 +83,25 @@ impl Streams {
                 let taken = stream.encoding.offer(size, gpu, picture, mark, timing)?;
                 stream.changed &= !taken;
             }
+        }
+        Ok(())
+    }
+}
+
+impl Streams {
+    /// Gives the picture to agents that want to see it.
+    fn show(&mut self, picture: &Source) -> Result<(), Box<dyn Error>> {
+        let looks = self.viewers.looks();
+        if looks.is_empty() {
+            return Ok(());
+        }
+        let size = self.viewers.size();
+        let bytes = usize::from(size.width) * usize::from(size.height) * 4;
+        let mut pixels = Pixels::InMemory(vec![0; bytes]);
+        self.gpu.picture(picture, None, &mut pixels)?;
+        for look in looks {
+            // It may have stopped waiting.
+            let _ = look.send((size, pixels.in_memory().into()));
         }
         Ok(())
     }

@@ -141,9 +141,21 @@ fae agent add Claude --mode default -- npx -y @agentclientprotocol/claude-agent-
 ```
 
 Write `@Claude` to ask it something. It starts then, and gets what was written in the chat, but doesn't
-see the desktop. It works with your account and your files, and with its own sign-in or key. In this mode
+see the desktop unless you let it. It works with your account and your files, and with its own sign-in or key. In this mode
 it asks before it changes something, and whoever asked it answers, or you. Guests can only ask it if they
 have control of the desktop.
+
+Add `--desktop see` to let an agent look at the desktop, or `--desktop use` to let it click and type too:
+
+```sh
+fae agent add Claude --desktop use --mode default -- npx -y @agentclientprotocol/claude-agent-acp
+```
+
+It can only do that while it answers someone. The first time in each answer, Fae asks whether it may use the mouse
+and keyboard. Everyone sees its pointer, **Stop** ends it at once, and the audit log has everything that it does.
+Pictures of your desktop go to whoever runs the agent's model. A page or an email can contain text that tries
+to give the agent a task, so watch what it does. All this is about the desktop's screen, mouse and keyboard. What an
+agent does with your files and commands is up to its own settings.
 
 Your picture there is the one from your sign-in provider, or else the one that your account has on
 the login screen, such as `~/.face`. Guests have their initials.
@@ -276,6 +288,13 @@ when { context.role != "owner" };
 
 It is part of the video, so it can't be turned off in a client. People who have one can't watch recordings, because
 recordings have none. Each of them needs a video of their own, which takes about one CPU core while much moves.
+
+AI agents have a role of their own. They join to see the desktop, and need control to use it. This policy
+keeps all agents away from the mouse and keyboard, and `principal == Fae::Agent::"Claude"` would be about one:
+
+```cedar
+forbid (principal is Fae::Agent, action == Fae::Action::"control", resource);
+```
 
 Policies for files can depend on the path, the type and the size. This one keeps large files and
 everything in one folder where they are:

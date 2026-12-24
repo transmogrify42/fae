@@ -44,6 +44,7 @@ mod streams;
 mod timing;
 #[cfg(unix)]
 mod unix;
+mod using;
 mod viewers;
 mod watching;
 mod web_transport;
@@ -64,6 +65,7 @@ pub use strangers::Origin;
 pub use system::Local;
 #[cfg(target_os = "linux")]
 pub use system::{CHECK, GUARD, check_windows, guard};
+pub use using::{Reach, pass_on as pass_on_tools};
 
 use audit::Audit;
 use fae_protocol::ToServer;

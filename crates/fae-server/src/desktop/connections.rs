@@ -133,7 +133,7 @@ impl Connections {
             .name("connections".into())
             .spawn(move || {
                 runtime.block_on(async {
-                    tokio::spawn(watch_settings(shared.viewers.clone()));
+                    tokio::spawn(watch_settings(shared.viewers.clone(), shared.input.clone()));
                     tokio::spawn(shared.viewers.clone().keep_showing());
                     let local = TaskTracker::new();
                     tokio::spawn(accept_local(door, shared, local.clone()));
@@ -168,13 +168,13 @@ impl Drop for Connections {
 }
 
 /// Applies changes to the policies and the agents while people are connected.
-async fn watch_settings(viewers: Viewers) {
+async fn watch_settings(viewers: Viewers, inputs: Inputs) {
     let mut agents = Watched::new(agents::file());
     loop {
         tokio::time::sleep(LOOK).await;
         viewers.update_typing();
         viewers.look_after_tapes();
-        agents.update(&viewers);
+        agents.update(&viewers, &inputs);
         let looking = viewers.clone();
         // The files can be on another computer that is slow or gone.
         let changed = tokio::task::spawn_blocking(move || looking.update_policies()).await;

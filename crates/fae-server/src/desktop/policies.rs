@@ -149,6 +149,7 @@ pub struct Subject<'a> {
     pub client: Client,
     /// Of the account. Guests have none.
     pub groups: &'a [String],
+    pub is_agent: bool,
 }
 
 impl<'a> Subject<'a> {
@@ -162,6 +163,25 @@ impl<'a> Subject<'a> {
             } else {
                 &[]
             },
+            is_agent: false,
+        }
+    }
+
+    /// An agent, with this name.
+    pub fn agent(who: &'a Grant) -> Self {
+        Self {
+            who,
+            client: Client::default(),
+            groups: &[],
+            is_agent: true,
+        }
+    }
+
+    fn role(&self) -> &'static str {
+        if self.is_agent {
+            "agent"
+        } else {
+            role(self.who.access)
         }
     }
 }
@@ -361,7 +381,7 @@ impl Policies {
         bytes: u64,
         what: What,
     ) -> Verdict {
-        let mut context = json!({ "role": role(subject.who.access) });
+        let mut context = json!({ "role": subject.role() });
         match action {
             Action::CopyOut | Action::PasteIn => {
                 let kind = match what {
@@ -446,6 +466,7 @@ fn make_request(
         who,
         client,
         groups,
+        is_agent,
     } = subject;
     context["managedDevice"] = client.is_managed.into();
     if let Some(origin) = client.origin {
@@ -455,7 +476,9 @@ fn make_request(
     let schema = &*CHECKED_SCHEMA;
     let context = Context::from_json_value(context, Some((schema, &action)))
         .map_err(|reason| reason.to_string())?;
-    let kind = if who.access == Access::Owner {
+    let kind = if *is_agent {
+        "Agent"
+    } else if who.access == Access::Owner {
         "Person"
     } else {
         "Guest"
@@ -603,6 +626,7 @@ mod tests {
     fn may(policies: &Policies, access: Access, action: Action, bytes: usize) -> bool {
         let groups = ["engineering".to_owned()];
         let subject = Subject {
+            is_agent: false,
             who: &someone(access),
             client: Client {
                 origin: Some(IpAddr::from([10, 1, 2, 3]).into()),
@@ -704,6 +728,7 @@ mod tests {
         let who = someone(Access::Owner);
         let start = |groups: &[String], on_computer, own| {
             let subject = Subject {
+                is_agent: false,
                 who: &who,
                 client: Client::default(),
                 groups,
@@ -725,6 +750,7 @@ mod tests {
             standard
                 .may_start(
                     &Subject {
+                        is_agent: false,
                         who: &who,
                         client: Client::default(),
                         groups: &[]
@@ -744,6 +770,7 @@ mod tests {
         };
         let groups = ["admins".to_owned()];
         let subject = Subject {
+            is_agent: false,
             who: &who,
             client: Client::default(),
             groups: &groups,

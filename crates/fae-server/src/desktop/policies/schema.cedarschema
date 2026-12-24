@@ -9,6 +9,9 @@ namespace Fae {
   // owner chose it, so it doesn't prove who they are.
   entity Guest;
 
+  // An AI agent in the chat, by the name that the desktop's owner gave it.
+  entity Agent;
+
   entity Desktop {
     owner: Person,
     display: Long,
@@ -51,13 +54,17 @@ namespace Fae {
   // Without "skipWatermark", the person sees their name, the computer and the date all over the
   // picture. They can't watch recordings then, because those have no watermark.
   //
+  // For an agent, "join" is for seeing the desktop, and "control" is for using its mouse and keyboard.
+  // It only has these while it answers someone, and if the owner has chosen that for it. No other
+  // action is asked about for agents. Their role is "agent".
+  //
   // An agent answers in the chat and works with the owner's account. "askAgent" lets someone ask it,
   // allow what it wants to do, and stop it, but only if they also may "control" and "chat".
   action "join", "control", "draw", "chat", "whiteboard", "askAgent", "captureScreen",
     "listen", "speak", "film", "identify", "connectDevice", "print",
     "record", "watchRecordings", "skipWatermark"
   appliesTo {
-    principal: [Person, Guest],
+    principal: [Person, Guest, Agent],
     resource: Desktop,
     context: Connection,
   };

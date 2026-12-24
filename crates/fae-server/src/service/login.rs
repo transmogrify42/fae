@@ -511,6 +511,7 @@ fn sign_in(
         };
         let subject = Subject {
             who: &who,
+            is_agent: false,
             client: Client {
                 origin: Some(origin),
                 is_managed,
@@ -560,6 +561,7 @@ fn sign_in(
     };
     let subject = Subject {
         who: &who,
+        is_agent: false,
         client,
         groups: &groups,
     };
@@ -770,6 +772,7 @@ fn administrator(
     };
     let subject = Subject {
         who: &who,
+        is_agent: false,
         client: Client {
             origin: Some(origin),
             is_managed,
@@ -1059,6 +1062,7 @@ impl SignedIn<'_> {
     fn subject(&self) -> Subject<'_> {
         Subject {
             who: &self.who,
+            is_agent: false,
             client: self.client,
             groups: &self.groups,
         }

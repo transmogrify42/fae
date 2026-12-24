@@ -65,6 +65,8 @@ pub enum Role {
     Owner,
     Control,
     Watching,
+    /// An AI agent. It joins to see the desktop and controls to use it
+    Agent,
 }
 
 /// As policies call them.
@@ -149,7 +151,7 @@ impl Command {
                 let access = match role {
                     Role::Owner => Access::Owner,
                     Role::Control => Access::Control,
-                    Role::Watching => Access::Watching,
+                    Role::Watching | Role::Agent => Access::Watching,
                 };
                 if access != Access::Owner && !groups.is_empty() {
                     return Err("Guests are in no groups".into());
@@ -164,6 +166,7 @@ impl Command {
                     access,
                 };
                 let subject = Subject {
+                    is_agent: matches!(role, Role::Agent),
                     who: &who,
                     client: Client {
                         origin: address.map(Into::into),

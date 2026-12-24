@@ -99,9 +99,10 @@ async fn answer(
         // Its usual mode may let it do things without asking. It only has to read here.
         let setup = Setup {
             mode: None,
+            desktop: None,
             ..question.setup.clone()
         };
-        let starting = Talk::start(setup, String::new());
+        let starting = Talk::start(setup, String::new(), None);
         *known = Some(Known {
             agent: question.agent.clone(),
             about: String::new(),
@@ -256,6 +257,7 @@ mod tests {
             number,
             agent: "Robo".into(),
             setup: Setup {
+                desktop: None,
                 command: ["sh", "-c", program].map(Into::into).into(),
                 mode: Some("everything".into()),
             },

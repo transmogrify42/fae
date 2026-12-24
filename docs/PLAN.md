@@ -1893,6 +1893,23 @@ The native clients and the browser get their own screens:
   - Evaluate after that: a second watermark that nobody sees, off by default. It changes the brightness by a step or two, in a
     pattern made from a secret key, the person and the date, and an administrator can read it from a leaked picture.
     Measure first how often that works for a screenshot, a compressed or smaller one, and a photo of the screen.
+- Agents that see and use the desktop are done. An agent only gets this if its owner chose it, with
+  `fae agent add --desktop see` or `use`.
+  - It works with every agent that speaks the Agent Client Protocol and takes tools over the Model Context Protocol.
+    Fae gives it tools to look, wait, click, move, drag, scroll, type and press keys. After each one it gets a new
+    picture, once the desktop has been still for a moment.
+  - Agents are their own kind of principal in the policies, `Fae::Agent`. `join` lets one see and `control` lets one use.
+  - The tools only work while the agent answers someone who may ask it. Fae itself asks for a yes before the first
+    click or key of each answer, whatever the agent's own settings are.
+  - Its pointer has its name. Every look, click and key press is in the audit log, but not what it typed.
+  - Measured on 4 cores at 1280x800: a look takes about 0.2 seconds, and an action with its picture 0.75 seconds. Half a second
+    of that is the wait for the desktop to be still.
+  - Tested in a browser with a small program that stands in for an agent: it clicked and typed, was refused after
+    a no, did nothing more after a stop, and couldn't do what a policy forbids. Not tested: an agent with a
+    real model, and Windows, Mac and GPU desktops.
+  - An agent runs with its owner's account. If its settings let it run commands without a question, it can
+    reach the desktop in other ways than these tools. Another account or a container would prevent that. The
+    security review of this phase looks at it.
 - Test: nothing is recorded until it is turned on, and everyone connected sees
   that it is on. Policy decides who can record, watch and search.
 - Test: recordings are encrypted, expire on time, and deleted ones can't be
