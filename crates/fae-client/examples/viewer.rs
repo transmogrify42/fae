@@ -102,6 +102,7 @@ impl Seen {
                     height,
                     ..
                 } => println!("connected to {title}, {width}x{height}"),
+                Event::Code(code) => println!("code: {}", code.link),
                 Event::Frame(frame) => {
                     self.frames.push(at);
                     self.last = Some(frame);
@@ -287,6 +288,7 @@ fn main() {
                 width: number(1) as u16,
                 height: number(2) as u16,
             }),
+            ["code"] => remote.send(ToServer::MakeCode("")),
             ["close-app"] => remote.send(ToServer::CloseApp),
             // Such as `arrange 0 0 1280 720 1280 0 1024 768`.
             ["arrange", ..] => {

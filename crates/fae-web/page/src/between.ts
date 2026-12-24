@@ -66,6 +66,7 @@ export type Input =
   | { does: "use less data"; isOn: boolean }
   | { does: "listen"; isOn: boolean }
   | { does: "ask for quality" }
+  | { does: "make a code"; reached: string }
   /** In the chat. */
   | {
       does: "say";
@@ -302,6 +303,8 @@ export type ToPage =
   | { tells: "quality"; quality: Quality }
   | { tells: "may chat"; isAllowed: boolean }
   | { tells: "may listen"; isAllowed: boolean }
+  /** For another device. The link is empty if the network can't reach the desktop. */
+  | { tells: "code"; link: string; squares: Uint8Array }
   /** The desktop shows only this app. `icon` is a PNG file, or empty if it is still the same. */
   | { tells: "app"; title: string; icon: Uint8Array<ArrayBuffer> }
   /** The app in the desktop that records. Empty if none does, or this person may not speak. */

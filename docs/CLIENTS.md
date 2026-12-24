@@ -20,6 +20,7 @@ real ones were at hand. `docs/PLAN.md` says how each was tested, and its limits.
 | Printing | Yes | Untested | Untested | Yes | Untested | Untested |
 | Touch | Yes | No | Untested | Yes | Untested | Untested |
 | Single apps with their title, size and closing | Yes | Untested | Untested | Title and icon | Untested | Untested |
+| A code for another device | Yes | Untested | Untested | Yes | Untested | Untested |
 | All monitors in full screen | Yes | Untested | Untested | No | No | No |
 | Keyboard and zoom for phones and tablets | No | No | No | Yes, emulated | Untested | Untested |
 | Pens, with pressure | No | No | No | Yes | Untested | Untested |

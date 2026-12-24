@@ -1563,6 +1563,18 @@ The native clients and the browser get their own screens:
   service and the start window can't start single apps yet.
 - Not tested: the client on macOS and Windows. Once, the first letter typed after GNOME itself had just
   started was lost. It didn't happen again in eight tries.
+- Built: moving between devices. The desktop takes the size of the device where its owner presses, types
+  or taps something. When that device leaves, another one of theirs gives it its size again.
+- Built: **Another device** in the settings of the native client and the page shows a QR code and a link
+  that open the desktop in the browser of a phone or another computer. They work once, for 10 minutes, and
+  only the owner can make them. In the managed service, they lead to where people sign in.
+- Tested in Chromium with a window and as an iPhone 14: both codes can be read, the link works once, and
+  the size changes with each switch. A device that disappears without a word is noticed after 15 seconds,
+  or at once if the other is used. The native client's code was read from a screenshot in GNOME.
+- Not tested: a real phone, and the code in a running managed service.
+- Limits: the code has the address where this device reached the desktop. If that was over SSH or on the
+  same computer, it has the server's own name, which a phone may not find. Without a certificate that
+  browsers know, the phone warns first, as with all links for browsers.
 
 ### Phase 9: Running many desktops
 

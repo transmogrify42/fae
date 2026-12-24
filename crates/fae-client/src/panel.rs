@@ -1,6 +1,7 @@
 //! What floats over the desktop. It takes the shape of what there is to do: the faces of who is
 //! there, an answer to someone, the list of people, the chat, what to draw with, or the settings.
 
+use crate::another_device::AnotherDevice;
 use crate::camera;
 use crate::cards::Cards;
 use crate::chat::{Chat, News};
@@ -12,7 +13,7 @@ use crate::pen::{Pen, Surface};
 use crate::people::{self, Offer, People, Wish};
 use crate::security_keys::SecurityKeys;
 use crate::session::Remote;
-use crate::settings::{Choices, Place, Settings};
+use crate::settings::{Choices, Parts, Place, Settings};
 use crate::sound;
 use crate::start::Helpers;
 use crate::ui::{Colors, Icon, Layer, Screen, bold, card, ring};
@@ -23,7 +24,7 @@ use egui::{
     Vec2, WidgetInfo, pos2, vec2,
 };
 use egui_winit::accesskit_winit;
-use fae_protocol::{Fit, Person, Quality, Received, Said, Shown};
+use fae_protocol::{Code, Fit, Person, Quality, Received, Said, Shown};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -105,6 +106,7 @@ pub struct Panel {
     cards: Cards,
     keys: SecurityKeys,
     connecting: Connecting,
+    pub another_device: AnotherDevice,
     pub choices: Choices,
     /// The desktop shows only one app, which stays on one monitor.
     pub is_one_app: bool,
@@ -177,6 +179,7 @@ impl Panel {
                 let loader = loader.clone();
                 move |number| loader.is_unplugged(number)
             }),
+            another_device: AnotherDevice::new(remote.clone()),
             remote,
             loader,
             settings: Settings::default(),
@@ -243,6 +246,11 @@ impl Panel {
 
     pub fn set_writing(&mut self, writing: Vec<u64>) {
         self.chat.set_writing(writing);
+        self.is_stale = true;
+    }
+
+    pub fn show_code(&mut self, code: Code<'static>) {
+        self.another_device.hear(code);
         self.is_stale = true;
     }
 
@@ -709,9 +717,14 @@ impl Panel {
                 }
             }
             if self.open == Some(Open::Settings) {
-                let can_resize = self.people.can_resize();
-                let devices = &mut self.connecting;
-                if !(self.settings).draw(&context, &mut self.choices, can_resize, devices) {
+                let parts = Parts {
+                    choices: &mut self.choices,
+                    can_resize: self.people.can_resize(),
+                    is_owner: self.people.is_owner(),
+                    connecting: &mut self.connecting,
+                    another_device: &mut self.another_device,
+                };
+                if !self.settings.draw(&context, parts) {
                     next = None;
                 }
             }

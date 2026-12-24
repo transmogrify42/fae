@@ -5,11 +5,11 @@ use crate::exact::{Exact, Row};
 use crate::kept;
 use crate::wake::Sleeper;
 use fae_protocol::color::{Channel, Plane, merge, soften};
-use fae_protocol::link::Fingerprint;
+use fae_protocol::link::{Fingerprint, Place};
 use fae_protocol::password::Login;
 use fae_protocol::{
-    App, Cursor, Direct, Fit, Monitor, Person, Picture, Quality, Received, Said, Shake, Shown,
-    ToClient, ToServer, VERSION, receive, send,
+    App, Code, Cursor, Direct, Fit, Monitor, Person, Picture, Quality, Received, Said, Shake,
+    Shown, ToClient, ToServer, VERSION, receive, send,
 };
 use rusty_h264::{DecodeError, Decoder};
 use std::collections::VecDeque;
@@ -33,7 +33,11 @@ pub enum Event {
         height: u16,
         /// Nobody connected can change that.
         size_stays: bool,
+        /// Where the desktop was reached, if over the network.
+        reached: Option<Place>,
     },
+    /// For another device.
+    Code(Code<'static>),
     Frame(Frame),
     Cursor(CursorImage),
     /// Everyone who is connected, whenever that changes.
@@ -413,6 +417,10 @@ impl Session {
                         width,
                         height,
                         size_stays,
+                        reached: route.port().and_then(|port| {
+                            let computer = route.computer()?.to_owned();
+                            Some(Place { computer, port })
+                        }),
                     });
                 }
                 Ok(Some(ToClient::Picture(picture))) => {
@@ -444,6 +452,7 @@ impl Session {
                 Ok(Some(ToClient::Shown(shown))) => on_event(Event::Shown(shown)),
                 Ok(Some(ToClient::MayUseBoard(may))) => on_event(Event::MayUseBoard(may)),
                 Ok(Some(ToClient::Board(shown))) => on_event(Event::Board(shown)),
+                Ok(Some(ToClient::Code(code))) => on_event(Event::Code(code.into_owned())),
                 Ok(Some(ToClient::MayListen(may))) => on_event(Event::MayListen(may)),
                 Ok(Some(ToClient::WantMicrophone(app))) => {
                     on_event(Event::WantMicrophone(app.to_owned()));

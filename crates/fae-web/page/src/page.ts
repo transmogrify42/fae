@@ -29,6 +29,7 @@ import { colorOf, Overlay } from "./overlay.ts";
 import { type Paper, Pen } from "./pen.ts";
 import { People } from "./people.ts";
 import { print, save } from "./save.ts";
+import { AnotherDevice } from "./another-device.ts";
 import { Settings } from "./settings.ts";
 import { Microphone } from "./microphone.ts";
 import { Sound } from "./sound.ts";
@@ -257,6 +258,13 @@ settings.onResize = () => {
 };
 settings.onFullScreen = () => void switchFullScreen();
 settings.onClose = takeKeyboard;
+const anotherDevice = new AnotherDevice(
+  // Through SSH, the address is only this computer.
+  isTunnel ? "" : `fae://${location.hostname}:${location.port || 443}`,
+  tell,
+);
+anotherDevice.onClose = takeKeyboard;
+settings.onCode = () => anotherDevice.open();
 
 const sound = new Sound(tell);
 settings.onSound = (isWanted) => (sound.isWanted = isWanted);
@@ -596,6 +604,9 @@ function hear({ data }: MessageEvent<ToPage>): void {
       }
       showTitle();
       break;
+    case "code":
+      anotherDevice.show(data.link, data.squares);
+      break;
     case "may listen":
       settings.mayListen = data.isAllowed;
       break;
@@ -689,6 +700,7 @@ function showPeople(all: Person[]): void {
   shape(() => {
     news = people.show(all);
     settings.canResize = people.canResize;
+    settings.isOwner = people.isOwner;
     document.body.style.setProperty("--mine", colorOf(people.you));
     const [name] = all.find(({ isYou }) => isYou)?.name.split(" ") ?? [];
     document.querySelectorAll("#looks span").forEach((tag) => (tag.textContent = name ?? ""));
@@ -733,6 +745,7 @@ function say(text: string): void {
 function showCover(): void {
   held.clear();
   settings.close();
+  anotherDevice.close();
   devices.forEach((device) => (device.app = ""));
   chat.clear();
   files.clear();

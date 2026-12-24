@@ -30,6 +30,7 @@ use fae_protocol::link::Secret;
 use fae_protocol::{App, Fit, Limit, Look, Monitor, Picture, Quality, ToClient};
 use filming::Camera;
 pub use filming::Shot;
+pub use fitting::Room;
 use fitting::Window;
 use identifying::Cards;
 pub use identifying::{Answer, Reader};
@@ -114,6 +115,8 @@ struct List {
     keeps_size: bool,
     /// How large the desktop may be, once the owner wants it to suit everyone.
     most: Option<Window>,
+    /// Who it follows with its size now.
+    follows: u64,
     /// Of the owner. Empty if there is none.
     portrait: Vec<u8>,
     /// Where the desktop's monitors are, if there are several.
@@ -150,8 +153,8 @@ struct Viewer {
     limit: u32,
     /// How the others see their pointer.
     look: Look,
-    /// How large theirs is, for a desktop.
-    window: Option<Window>,
+    /// How large a desktop they can see.
+    room: Option<Room>,
     /// What this owner was told last.
     knows_fit: Fit,
 }
@@ -289,6 +292,7 @@ impl Viewers {
             printed: VecDeque::new(),
             keeps_size: false,
             most: None,
+            follows: 0,
             portrait: Vec::new(),
             monitors: Vec::new(),
             app: None,
@@ -429,7 +433,7 @@ impl Viewers {
             wants_less_next: false,
             limit: 0,
             look: Look::default(),
-            window: None,
+            room: None,
             knows_fit: Fit::default(),
         });
         if let (Some(shown), Some(viewer)) = (list.shown(), list.find(id)) {

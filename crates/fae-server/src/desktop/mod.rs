@@ -14,6 +14,7 @@ mod cards;
 pub(crate) mod certificates;
 mod client;
 mod clipboard;
+mod code;
 mod compositor;
 mod connections;
 mod converting;
@@ -218,7 +219,7 @@ impl Desktop {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Network {
     /// This computer's name for itself, or the one in the certificate for browsers.
     computer: String,

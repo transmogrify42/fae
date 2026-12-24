@@ -14,13 +14,13 @@ use super::records::Record;
 use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
 use super::strangers::{Origin, Place};
 use super::touching::Touch;
-use super::viewers::Viewers;
 use super::viewers::showing::Surface;
-use super::{Desktop, input::Input};
+use super::viewers::{Room, Viewers};
+use super::{Desktop, Network, code, input::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{
-    Access, Character, Clipboard, Direct, Gamepad, Monitor, Mouse3d, Person, Point, Received,
+    Access, Character, Clipboard, Code, Direct, Gamepad, Mouse3d, Person, Point, Received,
     STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, receive_from_client, send,
 };
 use fae_web::DESKTOP;
@@ -65,7 +65,7 @@ struct Shared {
     controllers: Controllers,
     keys: Arc<Keys>,
     /// None if the desktop isn't open to the network.
-    door: Option<Door>,
+    door: Option<Network>,
 }
 
 impl Shared {
@@ -85,14 +85,6 @@ impl Shared {
             log!("{reason}");
         }
     }
-}
-
-/// What strangers have to get through.
-#[derive(Clone, Copy)]
-struct Door {
-    port: u16,
-    /// The desktop's own certificate.
-    certificate: Fingerprint,
 }
 
 /// Everything through which people can connect.
@@ -117,10 +109,6 @@ impl Connections {
         let problem = |reason: io::Error| format!("Can't accept connections: {reason}");
         let keys = Keys::new(record.clone());
         keys.forget_all()?;
-        let door = desktop.network.as_ref().map(|network| Door {
-            port: network.port,
-            certificate: network.fingerprint,
-        });
         let shared = Shared {
             title: desktop.title().into(),
             viewers,
@@ -128,7 +116,7 @@ impl Connections {
             clipboard,
             controllers,
             keys: keys.into(),
-            door,
+            door: desktop.network.clone(),
         };
         let _ = std::fs::remove_file(record.folder.join("socket"));
         let short = ShortPath::new(record)?;
@@ -468,7 +456,7 @@ async fn admit(
     if is_local {
         let who = Grant::owner();
         shared.viewers.may_join(&who, client)?;
-        let door = shared.door.filter(|_| wants_direct);
+        let door = shared.door.as_ref().filter(|_| wants_direct);
         let token = door.and_then(|_| shared.keys.new_token(&who).ok());
         return Ok(Some(Admitted {
             who,
@@ -476,16 +464,16 @@ async fn admit(
             token,
             direct: door.map(|door| Direct {
                 port: door.port,
-                certificate: door.certificate,
+                certificate: door.fingerprint,
             }),
         }));
     }
-    let (Some(door), Some(origin)) = (shared.door, origin) else {
+    let (Some(door), Some(origin)) = (&shared.door, origin) else {
         return Err("The network can't reach this desktop".into());
     };
     let keys = &shared.keys;
     let found = if !password.is_empty() {
-        check_password(password, from, to, keys, &door.certificate, origin).await
+        check_password(password, from, to, keys, &door.fingerprint, origin).await
     } else if !plain_password.is_empty() {
         check_plain_password(plain_password.to_owned(), keys, origin).await
     } else {
@@ -715,23 +703,16 @@ async fn listen(
                 }
             }
             ToServer::AskForControl => viewers.ask_for_control(id),
-            ToServer::Resize { width, height } => {
-                let (width, height) = viewers.has_window(id, (width, height));
-                // Guests don't decide how large the owner's windows are. Clients always say
-                // this, so it isn't an attempt to do something forbidden.
-                if held.may_control() && (viewers.is_owner(id) || !viewers.has_owner()) {
-                    held.pass_on(Input::Resize { width, height });
-                }
-            }
-            ToServer::Arrange(monitors) => {
-                let wanted = Monitor::whole(&monitors);
-                let (width, height) = viewers.has_window(id, wanted);
-                if held.may_control() && (viewers.is_owner(id) || !viewers.has_owner()) {
-                    held.pass_on(if (width, height) == wanted {
-                        Input::Arrange(monitors)
-                    } else {
-                        Input::Resize { width, height }
+            ToServer::Resize { width, height } => held.has_room(Room::window(width, height)),
+            ToServer::Arrange(monitors) => held.has_room(Room::monitors(monitors)),
+            ToServer::MakeCode(reached) => {
+                if viewers.is_owner(id) {
+                    let code = code::make(shared.door.as_ref(), &shared.keys, reached);
+                    let code = code.unwrap_or_else(|reason| {
+                        log!("Can't make a code for another device: {reason}");
+                        Code::default()
                     });
+                    viewers.passes_on(id, &code);
                 }
             }
             ToServer::CloseApp => held.pass_on(Input::CloseApp),
@@ -966,19 +947,34 @@ impl Held {
         if !self.is_allowed() {
             return;
         }
-        let is_new = match input {
-            Input::Key { .. } | Input::Text(_) | Input::Button { .. } => {
-                self.viewers.types(self.id)
-            }
-            _ => false,
-        };
-        if is_new {
+        let types = matches!(
+            input,
+            Input::Key { .. } | Input::Text(_) | Input::Button { .. }
+        );
+        // Just moving the mouse isn't enough. It may have been touched by accident.
+        let uses = types || matches!(input, Input::Touch(_));
+        if types && self.viewers.types(self.id) {
             for layout in &self.layout {
                 let _ = self.input.send(layout.clone());
             }
         }
         // This only fails while the desktop is ending.
         let _ = self.input.send(input);
+        // Only now, because they saw the old size when they did this.
+        if uses {
+            self.adjust(self.viewers.uses(self.id));
+        }
+    }
+
+    fn has_room(&self, room: Room) {
+        self.adjust(self.viewers.has_room(self.id, room));
+    }
+
+    /// Changes the desktop's size.
+    fn adjust(&self, input: Option<Input>) {
+        if let Some(input) = input {
+            let _ = self.input.send(input);
+        }
     }
 }
 
@@ -986,5 +982,6 @@ impl Drop for Held {
     fn drop(&mut self) {
         self.let_go();
         self.controllers.gamepads.remove(self.id, None);
+        self.adjust(self.viewers.follow_another(self.id));
     }
 }

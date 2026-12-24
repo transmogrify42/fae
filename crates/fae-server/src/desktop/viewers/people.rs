@@ -10,7 +10,7 @@ use crate::desktop::keys::Grant;
 use crate::desktop::policies::{Action, Subject, What, role};
 use crate::desktop::strangers::Origin;
 use fae_protocol::link::Secret;
-use fae_protocol::{Access, FilesTold, Kind, MayUseFiles, Person, ToClient, WantedCamera};
+use fae_protocol::{Access, Code, FilesTold, Kind, MayUseFiles, Person, ToClient, WantedCamera};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -412,10 +412,6 @@ impl Viewers {
         })
     }
 
-    pub fn has_owner(&self) -> bool {
-        self.list().has_owner()
-    }
-
     /// Whether an owner uses this from another computer.
     pub fn has_owner_elsewhere(&self) -> bool {
         let list = self.list();
@@ -511,6 +507,14 @@ impl Viewers {
         if let Some(viewer) = self.list().find(id) {
             viewer.tell(message);
         }
+    }
+
+    /// The owner gets a code for another device.
+    pub fn passes_on(&self, id: u64, code: &Code) {
+        if !code.link.is_empty() {
+            self.audit.write("code made", json!({}));
+        }
+        self.tell(id, &ToClient::Code(code.clone()));
     }
 
     /// Whether nobody else has typed since this person did, if anyone ever has.
@@ -685,9 +689,9 @@ mod tests {
         viewers.set_access(other.id, Access::Watching);
         assert_eq!(viewers.remove(same.id), token);
         assert_eq!(access(), [all, None, None, watching]);
-        assert!(viewers.has_owner());
+        assert!(viewers.list().has_owner());
         drop(owner);
-        assert!(!viewers.has_owner());
+        assert!(!viewers.list().has_owner());
     }
 
     #[test]

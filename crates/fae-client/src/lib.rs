@@ -1,5 +1,6 @@
 //! Desktop client for the Fae virtual desktop system.
 
+mod another_device;
 mod browser;
 mod camera;
 mod capture;

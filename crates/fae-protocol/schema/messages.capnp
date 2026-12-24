@@ -113,6 +113,9 @@ struct ToServer {
     # the picture.
     closeApp @64 :Void;
     # Someone has closed the window where they see an app. The app may ask something before it ends.
+    makeCode @65 :Text;
+    # The owner wants to go on with another device. This is where this one has reached the desktop,
+    # such as `fae://server:8032`, or empty if that was in another way than over the network.
   }
 }
 
@@ -172,7 +175,15 @@ struct ToClient {
     # there are several.
     app @41 :App;
     # Only from a desktop that shows one app and nothing else, at the start and whenever this changes.
+    code @42 :Code;            # The answer to `makeCode`.
   }
+}
+
+struct Code {
+  link @0 :Text;               # For a browser. Empty if the network can't reach the desktop.
+  squares @1 :Data;
+  # The same link as a QR code, row by row from the top left, with one byte for each square. Zero is
+  # light. It is as wide as it is high, and has no margin.
 }
 
 struct App {

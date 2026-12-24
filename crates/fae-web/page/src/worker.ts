@@ -250,6 +250,9 @@ function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServe
     case "listen":
       message.listen = input.isOn;
       break;
+    case "make a code":
+      message.makeCode = input.reached;
+      break;
     case "ask for quality":
       message.askForQuality = true;
       break;
@@ -478,6 +481,11 @@ async function connect(
       case ToClient.APP: {
         const { title, icon } = message.app;
         tell({ tells: "app", title, icon: new Uint8Array(icon.toUint8Array()) });
+        break;
+      }
+      case ToClient.CODE: {
+        const { link, squares } = message.code;
+        tell({ tells: "code", link, squares: new Uint8Array(squares.toUint8Array()) });
         break;
       }
       case ToClient.MAY_LISTEN:

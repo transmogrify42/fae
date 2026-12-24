@@ -229,6 +229,9 @@ pub enum ToServer<'a> {
     Arrange(Vec<Monitor>),
     /// Someone has closed the window where they see an app.
     CloseApp,
+    /// The owner wants to go on with another device. This is where this one has reached the desktop,
+    /// such as `fae://server:8032`, or empty if that was in another way than over the network.
+    MakeCode(&'a str),
     PasswordProof(&'a [u8]),
     /// The keyboard's layout, as parts of XKB's symbols: `de(nodeadkeys)+ctrl(nocaps)`.
     Layout(&'a str),
@@ -1081,11 +1084,30 @@ pub enum ToClient<'a> {
     Monitors(Vec<Monitor>),
     /// Only from a desktop that shows one app and nothing else.
     App(App<'a>),
+    Code(Code<'a>),
     SignedIn {
         /// For coming back without signing in.
         token: &'a [u8],
         desktops: Vec<OwnDesktop<'a>>,
     },
+}
+
+/// Leads another device to the desktop, once.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Code<'a> {
+    /// For a browser. Empty if the network can't reach the desktop.
+    pub link: Cow<'a, str>,
+    /// The same as a QR code, row by row, with one byte for each square. Zero is light.
+    pub squares: Cow<'a, [u8]>,
+}
+
+impl Code<'_> {
+    pub fn into_owned(self) -> Code<'static> {
+        Code {
+            link: self.link.into_owned().into(),
+            squares: self.squares.into_owned().into(),
+        }
+    }
 }
 
 /// The app that a desktop shows.
@@ -1472,6 +1494,7 @@ impl Received {
             Which::SamlForm(form) => ToServer::SamlForm(form?),
             Which::Arrange(monitors) => ToServer::Arrange(Monitor::read_all(monitors?)),
             Which::CloseApp(()) => ToServer::CloseApp,
+            Which::MakeCode(place) => ToServer::MakeCode(place?.to_str()?),
             Which::Resize(size) => {
                 let size = size?;
                 ToServer::Resize {
@@ -1655,6 +1678,13 @@ impl Received {
             }
             Which::Typing(people) => ToClient::Typing(people?.iter().collect()),
             Which::Monitors(monitors) => ToClient::Monitors(Monitor::read_all(monitors?)),
+            Which::Code(code) => {
+                let code = code?;
+                ToClient::Code(Code {
+                    link: code.get_link()?.to_str()?.into(),
+                    squares: code.get_squares()?.into(),
+                })
+            }
             Which::App(app) => {
                 let app = app?;
                 let wants = (app.get_width(), app.get_height());
@@ -1999,6 +2029,7 @@ impl ToServer<'_> {
             Self::ManagedDevice => message.set_managed_device(()),
             Self::SamlForm(form) => message.set_saml_form(form),
             Self::CloseApp => message.set_close_app(()),
+            Self::MakeCode(place) => message.set_make_code(place),
             Self::Arrange(ref monitors) => {
                 let count = MOST_MONITORS.min(monitors.len() as u32);
                 Monitor::write_all(monitors, message.init_arrange(count));
@@ -2040,6 +2071,7 @@ impl ToClient<'_> {
             | Self::Monitors(_)
             | Self::BlockCapture(_) => 0,
             Self::App(app) => app.title.len() + app.icon.len(),
+            Self::Code(code) => code.link.len() + code.squares.len(),
             Self::WantCamera(wanted) => wanted.app.len(),
             Self::CardCall(call) => call.bytes(),
             Self::KeyCall(call) => call.bytes(),
@@ -2227,6 +2259,11 @@ impl ToClient<'_> {
                 let count = MOST_MONITORS.min(monitors.len() as u32);
                 Monitor::write_all(monitors, message.init_monitors(count));
             }
+            Self::Code(ref code) => {
+                let mut to = message.init_code();
+                to.set_link(&*code.link);
+                to.set_squares(&code.squares);
+            }
             Self::App(ref app) => {
                 let mut to = message.init_app();
                 to.set_title(&*app.title);
@@ -2346,6 +2383,7 @@ mod tests {
             },
             ToServer::Arrange(monitors()),
             ToServer::CloseApp,
+            ToServer::MakeCode("fae://server:8032"),
             ToServer::Received { picture: u64::MAX },
             ToServer::StartOver,
             ToServer::PasswordProof(&[5; 64]),
@@ -2623,6 +2661,10 @@ mod tests {
                 wants: Some((800, 600)),
             }),
             ToClient::App(App::default()),
+            ToClient::Code(Code {
+                link: "https://server:8032/#secret".into(),
+                squares: (&[1; 45 * 45]).into(),
+            }),
             ToClient::Typing(vec![4, 5]),
             ToClient::MayChat(true),
             ToClient::MayUseBoard(true),

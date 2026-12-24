@@ -103,6 +103,10 @@ fae run server gimp picture.png
 
 It gets a window of its own, like the apps on your computer. When you close it, the app closes too.
 
+To go on with your phone or another computer, open the settings and choose **Show code** next to
+**Another device**. Scan it, or copy the link. Everything stays open, and the desktop always takes the size
+of the device that you are using.
+
 To share a desktop, make a link for each person. They can watch, and with `--control` also use
 the mouse and keyboard. That includes your files and everything you are signed in to:
 

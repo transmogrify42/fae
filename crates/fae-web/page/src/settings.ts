@@ -49,6 +49,8 @@ export class Settings {
   /** The desktop needs another size. */
   onResize = (): void => {};
   onFullScreen = (): void => {};
+  /** The person wants a code for another device. */
+  onCode = (): void => {};
   /** Whether the person hears the desktop. */
   onSound = (_isWanted: boolean): void => {};
   onClose = (): void => {};
@@ -85,6 +87,10 @@ export class Settings {
       keep(KEPT.muted, !this.#sound.checked);
       this.onSound(this.#sound.checked);
     });
+    this.#window.querySelector("#other-devices button")!.addEventListener("click", () => {
+      this.close();
+      this.onCode();
+    });
     this.#full.addEventListener("change", () => this.onFullScreen());
     document.addEventListener("fullscreenchange", () => this.#showFullScreen());
     dialog.setUp(this.#window, () => {
@@ -110,6 +116,11 @@ export class Settings {
   /** Not everyone may change the desktop's size. */
   set canResize(can: boolean) {
     this.#window.querySelector<HTMLElement>("#resolutions")!.hidden = !can;
+  }
+
+  /** Only the owner can go on with another device. */
+  set isOwner(isOwner: boolean) {
+    this.#window.querySelector<HTMLElement>("#other-devices")!.hidden = !isOwner;
   }
 
   /** Policies can say no, and old browsers can't do it. */

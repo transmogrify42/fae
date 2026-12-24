@@ -285,7 +285,13 @@ export const ToServer_Which = {
 * Someone has closed the window where they see an app. The app may ask something before it ends.
 *
 */
-  CLOSE_APP: 64
+  CLOSE_APP: 64,
+  /**
+* The owner wants to go on with another device. This is where this one has reached the desktop,
+* such as `server:8032`, or empty if that was in another way than over the network.
+*
+*/
+  MAKE_CODE: 65
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -354,6 +360,7 @@ export class ToServer extends $.Struct {
   static readonly MOUSE3D = ToServer_Which.MOUSE3D;
   static readonly ARRANGE = ToServer_Which.ARRANGE;
   static readonly CLOSE_APP = ToServer_Which.CLOSE_APP;
+  static readonly MAKE_CODE = ToServer_Which.MAKE_CODE;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1705,6 +1712,22 @@ export class ToServer extends $.Struct {
   set closeApp(_: true) {
     $.utils.setUint16(0, 64, this);
   }
+  /**
+* The owner wants to go on with another device. This is where this one has reached the desktop,
+* such as `server:8032`, or empty if that was in another way than over the network.
+*
+*/
+  get makeCode(): string {
+    $.utils.testWhich("makeCode", $.utils.getUint16(0, this), 65, this);
+    return $.utils.getText(0, this);
+  }
+  get _isMakeCode(): boolean {
+    return $.utils.getUint16(0, this) === 65;
+  }
+  set makeCode(value: string) {
+    $.utils.setUint16(0, 65, this);
+    $.utils.setText(0, value, this);
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1873,7 +1896,12 @@ export const ToClient_Which = {
 * Only from a desktop that shows one app and nothing else, at the start and whenever this changes.
 *
 */
-  APP: 41
+  APP: 41,
+  /**
+* The answer to `makeCode`.
+*
+*/
+  CODE: 42
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1919,6 +1947,7 @@ export class ToClient extends $.Struct {
   static readonly USB = ToClient_Which.USB;
   static readonly MONITORS = ToClient_Which.MONITORS;
   static readonly APP = ToClient_Which.APP;
+  static readonly CODE = ToClient_Which.CODE;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -2832,10 +2861,80 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 41, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptCode(value: $.Orphan<Code>): void {
+    $.utils.setUint16(0, 42, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCode(): $.Orphan<Code> {
+    return $.utils.disown(this.code);
+  }
+  /**
+* The answer to `makeCode`.
+*
+*/
+  get code(): Code {
+    $.utils.testWhich("code", $.utils.getUint16(0, this), 42, this);
+    return $.utils.getStruct(0, Code, this);
+  }
+  _hasCode(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCode(): Code {
+    $.utils.setUint16(0, 42, this);
+    return $.utils.initStructAt(0, Code, this);
+  }
+  get _isCode(): boolean {
+    return $.utils.getUint16(0, this) === 42;
+  }
+  set code(value: Code) {
+    $.utils.setUint16(0, 42, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
   }
+}
+export class Code extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Code",
+    id: "dd229c7fe4b36445",
+    size: new $.ObjectSize(0, 2),
+  };
+  /**
+* For a browser. Empty if the network can't reach the desktop.
+*
+*/
+  get link(): string {
+    return $.utils.getText(0, this);
+  }
+  set link(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  _adoptSquares(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownSquares(): $.Orphan<$.Data> {
+    return $.utils.disown(this.squares);
+  }
+  /**
+* The same link as a QR code, row by row from the top left, with one byte for each square. Zero is
+* light. It is as wide as it is high, and has no margin.
+*
+*/
+  get squares(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasSquares(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initSquares(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set squares(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "Code_" + super.toString(); }
 }
 export class App extends $.Struct {
   static readonly _capnp = {

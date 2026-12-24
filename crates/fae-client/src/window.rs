@@ -1390,6 +1390,7 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::Writing(writing) => panel.set_writing(writing),
         Event::Shown(shown) => panel.show_drawings(shown),
         Event::MayUseBoard(may) => panel.set_may_use_board(may),
+        Event::Code(code) => panel.show_code(code),
         Event::MayListen(may) => panel.set_may_listen(may),
         Event::WantMicrophone(app) => panel.set_recorder(app),
         Event::WantCamera(app, size) => panel.set_filmer(app, size),
@@ -1461,6 +1462,7 @@ impl App {
                 width,
                 height,
                 size_stays,
+                reached,
             } => {
                 self.name = title;
                 self.is_lost = false;
@@ -1493,6 +1495,7 @@ impl App {
                 }
                 if let Some(shown) = &mut self.shown {
                     shown.panel.set_size_stays(size_stays);
+                    shown.panel.another_device.reached = reached;
                 }
             }
             Event::Monitors(parts) => {
@@ -1540,6 +1543,7 @@ impl App {
             | Event::Writing(_)
             | Event::Shown(_)
             | Event::MayUseBoard(_)
+            | Event::Code(_)
             | Event::MayListen(_)
             | Event::WantMicrophone(_)
             | Event::WantCamera(..)

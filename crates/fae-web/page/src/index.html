@@ -143,6 +143,10 @@
         <label id="sound" hidden><span>Sound <small>Hear what the desktop plays</small></span>
           <input type="checkbox" role="switch" name="sound">
         </label>
+        <div id="other-devices" hidden>
+          <span>Another device <small>Continue on your phone or elsewhere</small></span>
+          <button type="button">Show code</button>
+        </div>
       </section>
       <section>
         <label>Speed limit
@@ -168,6 +172,20 @@
           </dl>
         </div>
       </section>
+    </dialog>
+    <dialog id="another-device" autofocus aria-labelledby="another-device-title">
+      <header>
+        <h2 id="another-device-title">Another device</h2>
+        <button type="button" class="close" aria-label="Close" title="Close"></button>
+      </header>
+      <p class="unreachable">The network can’t reach this desktop, because it was started with --local.</p>
+      <img alt="A QR code with the link">
+      <div>
+        <p>Scan this with your phone, or open the link on another computer.</p>
+        <small class="secret">It works once, in the next 10 minutes, and gives full control. Show it to nobody.</small>
+        <small class="open">You sign in there as you did here.</small>
+        <button type="button" class="copy">Copy link</button>
+      </div>
     </dialog>
   </div>
   <div id="keys" role="toolbar" aria-label="More keys" hidden>

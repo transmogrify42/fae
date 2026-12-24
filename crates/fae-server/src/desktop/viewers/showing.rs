@@ -269,7 +269,7 @@ impl List {
         }
     }
 
-    fn is_owner(&self, id: u64) -> bool {
+    pub(super) fn is_owner(&self, id: u64) -> bool {
         let viewer = self.find(id);
         viewer.is_some_and(|viewer| viewer.member.who.access == Access::Owner)
     }
