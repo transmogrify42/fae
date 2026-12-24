@@ -1,8 +1,11 @@
 //! Reads the text in pictures of a screen, on the CPU and without asking anyone else. One network
 //! finds the lines, and another one reads them. `models/README.md` says where they are from.
 
+mod pages;
+
 use image::imageops::{FilterType, crop_imm, resize};
 use image::{Rgb, RgbImage};
+pub use pages::Pages;
 use rten::{Model, RunOptions, ThreadPool, ValueOrView};
 use rten_tensor::NdTensor;
 use rten_tensor::prelude::*;

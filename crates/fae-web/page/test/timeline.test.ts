@@ -12,15 +12,27 @@ const stretches = [
 
 test("an app has one bar, whatever its titles are", () => {
   assert.deepEqual(bars(stretches, 500, { from: 50, to: 500 }, 1), [
-    { from: 50, to: 200, app: "Editor" },
-    { from: 300, to: 302, app: "Terminal" },
-    { from: 302, to: 500, app: "Browser" },
+    { from: 50, to: 200, app: "Editor", isMeant: true },
+    { from: 300, to: 302, app: "Terminal", isMeant: true },
+    { from: 302, to: 500, app: "Browser", isMeant: true },
   ]);
 });
 
 test("a very short stretch goes to its neighbor", () => {
   assert.deepEqual(bars(stretches, 500, { from: 250, to: 500 }, 10), [
-    { from: 300, to: 500, app: "Browser" },
+    { from: 300, to: 500, app: "Browser", isMeant: true },
+  ]);
+});
+
+test("bars differ where only one of an app's kinds is meant", () => {
+  const pages = [
+    { at: 0, app: "Browser", title: "Inbox", kind: "Email" },
+    { at: 100, app: "Browser", title: "News", kind: "News" },
+  ];
+  const only = { app: "", kind: "News" };
+  assert.deepEqual(bars(pages, 200, { from: 0, to: 200 }, 1, only), [
+    { from: 0, to: 100, app: "Browser", isMeant: false },
+    { from: 100, to: 200, app: "Browser", isMeant: true },
   ]);
 });
 

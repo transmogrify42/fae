@@ -1,6 +1,7 @@
 //! What apps are for. Each one says it in its desktop file, so there is no list of apps here.
 
 use super::sessions::entry;
+use crate::desktop::noting::WEB;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -12,7 +13,7 @@ const KINDS: [(&str, &str); 20] = [
     ("InstantMessaging", "Chat"),
     ("IRCClient", "Chat"),
     ("VideoConference", "Chat"),
-    ("WebBrowser", "Web"),
+    ("WebBrowser", WEB),
     ("TerminalEmulator", "Terminal"),
     ("FileManager", "Files"),
     ("Development", "Development"),

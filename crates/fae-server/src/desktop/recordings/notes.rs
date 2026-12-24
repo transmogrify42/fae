@@ -155,9 +155,16 @@ impl Recording {
                     percent: busy.percent,
                 });
             }
-            if let Some(front) = note.front
-                && all.stretches.last().is_none_or(|last| last.front != front)
+            let Some(front) = note.front else {
+                continue;
+            };
+            let last = all.stretches.last_mut().map(|last| &mut last.front);
+            if let Some(last) = last
+                && (&last.app, &last.title) == (&front.app, &front.title)
             {
+                // It takes a moment until someone knows what it is for.
+                last.kind = front.kind;
+            } else {
                 all.stretches.push(Stretch {
                     at: Duration::from_millis(note.at.into()),
                     front,
@@ -179,10 +186,10 @@ impl Recording {
             let text = simple(text);
             words.iter().all(|word| text.contains(&word[..]))
         };
-        let is_there = |front: &Front| {
-            (app.is_empty() || front.app == app) && (kind.is_empty() || front.kind == kind)
-        };
-        let mut found = Vec::new();
+        let is_there = |front: &Front| app.is_empty() || front.app == app;
+        let mut found: Vec<Moment> = Vec::new();
+        // Those since this window is in front.
+        let mut latest = 0;
         let mut front = Front::default();
         // Each piece starts with all that is still there from the one before.
         let mut before = HashSet::new();
@@ -196,7 +203,14 @@ impl Recording {
                     is_new
                 };
                 if let Some(new) = note.front {
+                    if (&new.app, &new.title) != (&front.app, &front.title) {
+                        latest = found.len();
+                    }
                     front = new;
+                    // It takes a moment until someone knows what it is for.
+                    for moment in &mut found[latest..] {
+                        moment.front.kind.clone_from(&front.kind);
+                    }
                     let about = format!("{} {}", front.app, front.title);
                     if has_all(&about) && is_new(&about) && is_there(&front) {
                         found.push(Moment {
@@ -218,6 +232,7 @@ impl Recording {
             }
             before = mem::take(&mut now);
         }
+        found.retain(|moment| kind.is_empty() || moment.front.kind == kind);
         found.sort_by_key(|moment| moment.at);
         found.reverse();
         found.truncate(MOST_FOUND);

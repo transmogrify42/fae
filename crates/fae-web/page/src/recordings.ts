@@ -5,10 +5,7 @@ import { Asking } from "./asking.ts";
 import * as dialog from "./dialog.ts";
 import { size } from "./files.ts";
 import { Overlay } from "./overlay.ts";
-import { Timeline } from "./timeline.ts";
-
-/** To see all apps. */
-const ALL: Only = { app: "", kind: "" };
+import { ALL, Timeline } from "./timeline.ts";
 
 /** How far before now time travel starts, in milliseconds. */
 const BACK = 10_000;

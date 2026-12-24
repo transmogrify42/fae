@@ -28,32 +28,43 @@ export const COLORS = 8;
 
 type View = { from: number; to: number };
 
-export type Bar = { from: number; to: number; app: string };
+export type Bar = { from: number; to: number; app: string; isMeant: boolean };
+
+/** To see all apps. */
+export const ALL: Only = { app: "", kind: "" };
 
 /** What can be seen of the stretches in this part. Very short ones become one with others, and the
  * app that has the most of that time gives it its name. */
-export function bars(stretches: Stretch[], end: number, { from, to }: View, least: number): Bar[] {
+export function bars(
+  stretches: Stretch[],
+  end: number,
+  { from, to }: View,
+  least: number,
+  only = ALL,
+): Bar[] {
   const all: (Bar & { most: number })[] = [];
-  for (const [index, { at, app }] of stretches.entries()) {
+  for (const [index, { at, app, kind }] of stretches.entries()) {
+    const isMeant =
+      (only.app === "" || only.app === app) && (only.kind === "" || only.kind === kind);
     const until = Math.min(stretches[index + 1]?.at ?? end, to);
     const since = Math.max(at, from);
     const last = all.at(-1);
     if (until <= since) {
       continue;
     }
-    if (last && last.app === app && last.to >= since) {
+    if (last && last.app === app && last.isMeant === isMeant && last.to >= since) {
       last.most += until - since;
       last.to = until;
     } else if (last && last.to - last.from < least && last.to >= since) {
       if (until - since > last.most) {
-        [last.app, last.most] = [app, until - since];
+        [last.app, last.isMeant, last.most] = [app, isMeant, until - since];
       }
       last.to = until;
     } else {
-      all.push({ from: since, to: until, app, most: until - since });
+      all.push({ from: since, to: until, app, isMeant, most: until - since });
     }
   }
-  return all.filter(({ app }) => app !== "").map(({ from, to, app }) => ({ from, to, app }));
+  return all.filter(({ app }) => app !== "").map(({ most, ...bar }) => bar);
 }
 
 /** How much people did in each of `count` equal parts, from 0 to 1. */
@@ -102,9 +113,9 @@ export class Timeline {
   #pictures = new Map<string, string>();
   /** Each app keeps its color, whatever else there is. */
   #colors = new Map<string, number>();
-  /** What each app is for, if it says so. */
-  #kinds = new Map<string, string>();
-  #only: Only = { app: "", kind: "" };
+  /** What they are for, if they say so. */
+  #kinds = new Set<string>();
+  #only = ALL;
   #whole: View = { from: 0, to: 1 };
   /** None for all of it. */
   #part: View | undefined;
@@ -152,7 +163,7 @@ export class Timeline {
     this.#colors.clear();
     this.#kinds.clear();
     [this.#stretches, this.#busy, this.#moments] = [[], [], []];
-    this.#only = { app: "", kind: "" };
+    this.#only = ALL;
     this.#part = this.#grip = undefined;
     this.choose(undefined);
     this.#draw();
@@ -178,7 +189,7 @@ export class Timeline {
   ): void {
     [this.#stretches, this.#busy] = [stretches, busy];
     for (const { app, kind } of stretches) {
-      kind !== "" && this.#kinds.set(app, kind);
+      kind !== "" && this.#kinds.add(kind);
       if (app !== "" && !this.#colors.has(app)) {
         this.#colors.set(app, this.#colors.size + 1);
       }
@@ -199,7 +210,7 @@ export class Timeline {
 
   /** What these are for. */
   get kinds(): string[] {
-    return [...new Set(this.#kinds.values())].sort();
+    return [...this.#kinds].sort();
   }
 
   /** Shows only these in color. */
@@ -321,18 +332,14 @@ export class Timeline {
 
   #drawBars(width: number): void {
     const perPixel = (this.#view.to - this.#view.from) / width;
-    const all = bars(this.#stretches, this.#whole.to, this.#view, NARROW * perPixel);
-    const only = this.#only;
+    const all = bars(this.#stretches, this.#whole.to, this.#view, NARROW * perPixel, this.#only);
     const icons: HTMLElement[] = [];
     let free = 0;
-    const drawn = all.map(({ from, to, app }) => {
+    const drawn = all.map(({ from, to, app, isMeant }) => {
       const bar = document.createElement("i");
       const [left, right] = [this.#share(from), this.#share(to)];
       Object.assign(bar.style, { left: `${left}%`, width: `calc(${right - left}% - 2px)` });
       this.#paint(bar, app);
-      const isMeant =
-        (only.app === "" || only.app === app) &&
-        (only.kind === "" || only.kind === this.#kinds.get(app));
       bar.classList.toggle("other", !isMeant);
       const start = (left / 100) * width;
       if (isMeant && start >= free && (right / 100) * width - start >= ICON * 0.75) {

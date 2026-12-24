@@ -86,11 +86,19 @@ struct Bar<'a> {
     from: f64,
     to: f64,
     app: &'a str,
+    /// Whether someone wants to see it.
+    is_meant: bool,
 }
 
 /// What can be seen of the stretches in this part. Very short ones become one with others, and
 /// the app that has the most of that time gives it its name.
-fn bars<'a>(stretches: &'a [Stretch], end: f64, part: Part, least: f64) -> Vec<Bar<'a>> {
+fn bars<'a>(
+    stretches: &'a [Stretch],
+    end: f64,
+    part: Part,
+    least: f64,
+    only: &Only,
+) -> Vec<Bar<'a>> {
     let mut all: Vec<(Bar, f64)> = Vec::new();
     for (index, stretch) in stretches.iter().enumerate() {
         let until = (stretches.get(index + 1)).map_or(end, |next| next.at.into());
@@ -98,19 +106,27 @@ fn bars<'a>(stretches: &'a [Stretch], end: f64, part: Part, least: f64) -> Vec<B
         if to <= from {
             continue;
         }
-        let app = &*stretch.app;
+        let (app, is_meant) = (&*stretch.app, only.has(stretch));
         match all.last_mut().filter(|(last, _)| last.to >= from) {
-            Some((last, most)) if last.app == app => {
+            Some((last, most)) if (last.app, last.is_meant) == (app, is_meant) => {
                 *most += to - from;
                 last.to = to;
             }
             Some((last, most)) if last.to - last.from < least => {
                 if to - from > *most {
-                    (last.app, *most) = (app, to - from);
+                    (last.app, last.is_meant, *most) = (app, is_meant, to - from);
                 }
                 last.to = to;
             }
-            _ => all.push((Bar { from, to, app }, to - from)),
+            _ => {
+                let bar = Bar {
+                    from,
+                    to,
+                    app,
+                    is_meant,
+                };
+                all.push((bar, to - from));
+            }
         }
     }
     let bars = all.into_iter().map(|(bar, _)| bar);
@@ -139,6 +155,13 @@ fn busyness(busy: &[Busy], part: Part, count: usize) -> Vec<f32> {
 pub struct Only {
     pub app: String,
     pub kind: String,
+}
+
+impl Only {
+    fn has(&self, stretch: &Stretch) -> bool {
+        (self.app.is_empty() || self.app == stretch.app)
+            && (self.kind.is_empty() || self.kind == stretch.kind)
+    }
 }
 
 /// What someone wants.
@@ -228,12 +251,6 @@ impl Timeline {
         kinds.sort_unstable();
         kinds.dedup();
         kinds
-    }
-
-    fn is_meant(&self, app: &str) -> bool {
-        let Only { app: only, kind } = &self.only;
-        let is_kind = |stretch: &Stretch| stretch.app == app && stretch.kind == *kind;
-        (only.is_empty() || only == app) && (kind.is_empty() || self.stretches.iter().any(is_kind))
     }
 
     /// What someone has chosen, if anything.
@@ -422,10 +439,9 @@ impl Timeline {
         let least = f64::from(NARROW / area.width()) * shown.length();
         let mut colored = Vec::new();
         let mut free = area.left();
-        for bar in bars(&self.stretches, now.end.into(), shown, least) {
+        for bar in bars(&self.stretches, now.end.into(), shown, least, &self.only) {
             let (left, right) = (place(bar.from), place(bar.to));
-            let is_meant = self.is_meant(bar.app);
-            let color = if is_meant {
+            let color = if bar.is_meant {
                 self.color(ui.ctx(), bar.app)
             } else {
                 colors.fill_more
@@ -434,7 +450,7 @@ impl Timeline {
             let bar_area = Rect::from_x_y_ranges(left..=right_edge, line.y_range());
             painter.rect_filled(bar_area, 2.0, color.gamma_multiply(PALE));
             colored.push((bar_area.x_range(), color));
-            if is_meant && left >= free && right - left >= ICON * 0.75 {
+            if bar.is_meant && left >= free && right - left >= ICON * 0.75 {
                 let corner = pos2(left.min(area.right() - ICON), area.top() + 4.0);
                 self.badge(ui, bar.app, Rect::from_min_size(corner, vec2(BADGE, BADGE)));
                 free = left + ICON;
@@ -616,7 +632,7 @@ mod tests {
             from: 5000.0,
             to: 25_000.0,
         };
-        let seen: Vec<_> = (bars(&all, 30_000.0, part, 500.0).into_iter())
+        let seen: Vec<_> = (bars(&all, 30_000.0, part, 500.0, &Only::default()).into_iter())
             .map(|bar| (bar.from as u32, bar.to as u32, bar.app))
             .collect();
         assert_eq!(

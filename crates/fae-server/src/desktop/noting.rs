@@ -6,7 +6,7 @@ use super::converting::SIDE;
 use super::recordings::{Line, Screen};
 use super::system::{InFront, stand_back};
 use super::viewers::Viewers;
-use fae_reading::{Picture, Place, Reader};
+use fae_reading::{Pages, Picture, Place, Reader};
 use image::imageops::FilterType;
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -14,6 +14,9 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
+
+/// What web browsers are for.
+pub const WEB: &str = "Web";
 
 /// How often to look which app is in front.
 const LOOK: Duration = Duration::from_millis(500);
@@ -64,6 +67,8 @@ pub fn start(viewers: Viewers, in_front: InFront) -> SyncSender<Still> {
                 icons: HashMap::new(),
                 told: None,
                 reader: None,
+                pages: None,
+                is_unsorted: false,
                 seen: None,
                 new: Vec::new(),
                 moving: Vec::new(),
@@ -91,6 +96,10 @@ struct Noting<'a> {
     told: Option<Instant>,
     /// None until there is something to read.
     reader: Option<Reader>,
+    /// None until a web browser is in front.
+    pages: Option<Pages>,
+    /// Whether to find out again what kind of page it is.
+    is_unsorted: bool,
     seen: Option<Still>,
     /// The blocks of the picture that nobody has read yet.
     new: Vec<bool>,
@@ -127,13 +136,15 @@ impl Noting<'_> {
                 }
                 self.rests_until = Instant::now() + start.elapsed() * REST;
             }
+            self.sort_page();
         }
     }
 
     fn look_in_front(&mut self) {
         let front = self.in_front.now();
         let is_soon = self.told.is_some_and(|told| told.elapsed() < TITLES);
-        if front == self.screen.front || (front.app == self.screen.front.app && is_soon) {
+        let known = &self.screen.front;
+        if front.app == known.app && (front.title == known.title || is_soon) {
             return;
         }
         let in_front = &self.in_front;
@@ -142,7 +153,45 @@ impl Noting<'_> {
         self.screen.icon = Arc::clone(icon);
         self.screen.front = front;
         self.told = Some(Instant::now());
+        self.is_unsorted = true;
         self.tell(Instant::now());
+    }
+
+    /// A web browser is for everything, so what is on its page says more. Its title can change long
+    /// before the page does, so this waits until both have settled.
+    fn sort_page(&mut self) {
+        let is_settled = self.told.is_some_and(|told| told.elapsed() > APART * 2);
+        let mut blocks = self.new.iter().zip(&self.moving);
+        if !self.is_unsorted || !is_settled || blocks.any(|(new, moving)| *new && !moving) {
+            return;
+        }
+        let front = self.in_front.now();
+        let known = &mut self.screen.front;
+        if front.app != known.app || front.title != known.title {
+            return;
+        }
+        self.is_unsorted = false;
+        let Some(still) = self.seen.as_ref().filter(|_| front.kind == WEB) else {
+            return;
+        };
+        let across = usize::from(still.size.width).div_ceil(SIDE);
+        let area = self.in_front.area();
+        let lines = self.screen.lines.iter().filter(|line| {
+            let [x, y, width, height] = line.place.map(i32::from);
+            let (x, y) = (x + width / 2, y + height / 2);
+            let is_inside = area.is_none_or(|[left, top, right, bottom]| {
+                (left..right).contains(&x) && (top..bottom).contains(&y)
+            });
+            // What has changed since then says nothing about this page.
+            is_inside && !touches(as_place(line), &self.new, across)
+        });
+        let texts = lines.map(|line| line.text.as_str()).chain([&*front.title]);
+        // It keeps what it was, such as when someone scrolls to where the page says less.
+        let kind = self.pages.get_or_insert_default().kind(texts);
+        if let Some(kind) = kind.filter(|kind| *kind != known.kind) {
+            known.kind = kind.into();
+            self.tell(Instant::now());
+        }
     }
 
     fn tell(&self, since: Instant) {
@@ -214,18 +263,10 @@ impl Noting<'_> {
                 }
             }
         }
-        let is_old = |line: &Line| {
-            let [left, top, width, height] = line.place.map(usize::from);
-            let place = Place {
-                left,
-                top,
-                right: left + width,
-                bottom: top + height,
-            };
-            touches(place, &ready, across)
-        };
-        self.screen.lines.retain(|line| !is_old(line));
+        let is_new = |line: &Line| touches(as_place(line), &ready, across);
+        self.screen.lines.retain(|line| !is_new(line));
         self.screen.lines.extend(lines.into_iter().map(as_line));
+        self.is_unsorted = true;
         let at = still.at + TAPING;
         for (new, ready) in self.new.iter_mut().zip(ready) {
             *new &= !ready;
@@ -250,6 +291,16 @@ fn as_line((place, text): (Place, String)) -> Line {
     Line {
         text,
         place: place.map(|pixels| u16::try_from(pixels).unwrap_or(u16::MAX)),
+    }
+}
+
+fn as_place(line: &Line) -> Place {
+    let [left, top, width, height] = line.place.map(usize::from);
+    Place {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
     }
 }
 

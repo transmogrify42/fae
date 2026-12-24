@@ -3,6 +3,7 @@
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use aws_lc_rs::{hmac, rand};
+use std::sync::{Arc, Mutex};
 
 type Secret = [u8; 32];
 
@@ -18,6 +19,9 @@ pub struct Keys {
     first: u64,
     /// Leads to the key of that piece and to all later ones.
     chain: Secret,
+    /// The last link that someone needed, and its number. Most read one piece after the other, and
+    /// a long recording would take ever longer from the first one.
+    last: Arc<Mutex<(u64, Secret)>>,
 }
 
 impl Keys {
@@ -25,21 +29,24 @@ impl Keys {
         let mut secrets = [0; 64];
         rand::fill(&mut secrets).map_err(|_| "Can't make a key")?;
         let (about, chain) = secrets.split_at(32);
-        Ok(Self {
-            about: about.try_into().expect("this is half of it"),
-            first: 0,
-            chain: chain.try_into().expect("this is half of it"),
-        })
+        let half = |secret: &[u8]| secret.try_into().expect("this is half of it");
+        Ok(Self::from(half(about), 0, half(chain)))
+    }
+
+    fn from(about: Secret, first: u64, chain: Secret) -> Self {
+        Self {
+            about,
+            first,
+            chain,
+            last: Arc::new(Mutex::new((first, chain))),
+        }
     }
 
     pub fn read(bytes: &[u8]) -> Option<Self> {
         let (about, rest) = bytes.split_first_chunk()?;
         let (first, chain) = rest.split_first_chunk()?;
-        Some(Self {
-            about: *about,
-            first: u64::from_le_bytes(*first),
-            chain: chain.try_into().ok()?,
-        })
+        let first = u64::from_le_bytes(*first);
+        Some(Self::from(*about, first, chain.try_into().ok()?))
     }
 
     pub fn bytes(&self) -> Vec<u8> {
@@ -61,15 +68,19 @@ impl Keys {
     /// Gives up the keys of all pieces before this one.
     pub fn forget_before(&mut self, number: u64) {
         if let Some(chain) = self.chain_at(number) {
-            self.first = number;
-            self.chain = chain;
+            *self = Self::from(self.about, number, chain);
         }
     }
 
     fn chain_at(&self, number: u64) -> Option<Secret> {
-        let steps = number.checked_sub(self.first)?;
-        let mut chain = self.chain;
+        let from_first = number.checked_sub(self.first)?;
+        let mut last = self.last.lock().expect("nothing panics with it");
+        let (steps, mut chain) = match number.checked_sub(last.0) {
+            Some(steps) => (steps, last.1),
+            None => (from_first, self.chain),
+        };
         (0..steps.min(MOST_PIECES)).for_each(|_| chain = derive(&chain, b"next"));
+        *last = (number, chain);
         Some(chain)
     }
 
@@ -158,10 +169,7 @@ mod tests {
         let kept = Keys::read(&keys.bytes()).unwrap();
         assert!((0..3).all(|number| kept.piece(number).is_none()));
         // Its number doesn't help either.
-        let pretend = Keys {
-            first: 0,
-            ..kept.clone()
-        };
+        let pretend = Keys::from(kept.about, 0, kept.chain);
         assert!(pretend.piece(0).unwrap().open(&sealed[0]).is_none());
         for number in 3..5 {
             let opened = kept.piece(number).unwrap().open(&sealed[number as usize]);

@@ -19,6 +19,11 @@ impl InFront {
     }
 
     /// Nobody has needed this yet.
+    pub fn area(&self) -> Option<[i32; 4]> {
+        None
+    }
+
+    /// Nor this.
     pub fn icon(&self) -> Option<Vec<u8>> {
         None
     }

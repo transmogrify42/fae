@@ -11,6 +11,7 @@ repository.workspace = true
 image.workspace = true
 rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
 rten-tensor = "0.28"
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 ab_glyph = "0.2"

@@ -61,6 +61,18 @@ impl InFront {
         best_icon(&icons)
     }
 
+    /// Where the window of the app that `now` has told last is: its left and upper edge, and where
+    /// its right and lower edge end. None if nobody knows it.
+    pub fn area(&self) -> Option<[i32; 4]> {
+        let (connection, _, root) = self.open.as_ref()?;
+        let size = connection.get_geometry(self.window).ok()?;
+        let corner = connection.translate_coordinates(self.window, *root, 0, 0);
+        let (size, corner) = (size.reply().ok()?, corner.ok()?.reply().ok()?);
+        let (left, top) = (corner.dst_x.into(), corner.dst_y.into());
+        let (width, height) = (i32::from(size.width), i32::from(size.height));
+        Some([left, top, left + width, top + height])
+    }
+
     fn look(&mut self) -> Result<Front> {
         if self.open.is_none() {
             let connection = self.display.connect()?;

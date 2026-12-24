@@ -1827,6 +1827,10 @@ The native clients and the browser get their own screens:
     of 1920x1080 takes 3.5 s, about 28 ms for each line. The next larger networks have 31 MB, are four times slower and found all words.
   - Only what is new and still for two seconds is read, in a thread that stands back for everything else
     and rests three times as long as it works. On Windows and Linux that thread has the lowest priority. On a Mac it hasn't.
+  - Measured at 1920x1080 on 4 cores, with a full page of new text every 8 seconds: 12.1 ms from a key to the picture without
+    a recording, and 12.4 ms with it. Reading took 23% of one core, all of it at the lowest priority. The desktop
+    needed 144 MB more memory, and most of that stays until it ends. A minute had 40 KB of notes and 4.5 MB of video.
+  - A search over 8 hours with 60 lines on the screen takes 0.3 s, and the timeline of it 0.08 s.
   - Each piece of a recording has a second file with its own key for this. So it goes away with the piece.
   - On Windows and on a Mac there are no icons yet, a Mac doesn't tell the titles of windows, and a desktop with Wayland that was open
     already doesn't tell which app is in front.
@@ -1846,10 +1850,16 @@ The native clients and the browser get their own screens:
     the search. On Linux it is the category in the app's own desktop file, so Fae keeps no list of
     apps. An app without one has no tag. There are no tags on Windows and on a Mac yet. Checked in Chromium
     and in the native client on Linux.
-  - Evaluate: a light text classifier for browser tabs, where the app says little. It sorts a tab into a few categories by its
-    title and the text on the screen, which are both there already, and only runs when the tab changes. Try this first. Measure size,
-    memory, time on a CPU and how often it is right, and prefer no tag to a wrong one.
-    A category is the kind of page and not its topic: an encyclopedia is reference, also with an article about a film.
+  - A browser is for everything, so its pages get a tag of their own, such as email, development, news or
+    travel. It is the kind of page and not its topic: an encyclopedia is reference, also with an article about a film.
+    `fae-reading` compares the words of the title and the page with a short description of each kind, with a
+    table of word meanings (potion-base-8M, MIT, cut to 3.8 MB). It loads in 7 ms and takes less than 0.1 ms for a page.
+    If two kinds are almost as near, the page just stays "Web".
+  - Of 96 tags that it gave in tests, 87 were right. 54 of 142 pages that have a kind got none. By group: of 97 web apps,
+    described by hand from memory, 69 were right, none was wrong and 28 had no tag. All 12 pages of real sites for developers
+    were right. Of 149 screenshots of ordinary sites, 6 were right, 8 wrong and the rest had no tag.
+    The limit was chosen with the same pages, so real use can be worse. The table is English, so other languages get fewer tags.
+    Models that look at whole sentences (MiniLM, 23 MB) and models with training on some of these pages weren't better.
   - Evaluate after that: a small local model that says in a few words what was done. It has to be optional and must
     not slow the desktop down.
 - Recording is done, in the page and in the native client. What people say into the microphone of an app is
