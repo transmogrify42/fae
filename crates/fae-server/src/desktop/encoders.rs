@@ -388,10 +388,10 @@ mod tests {
         }
         assert_eq!((blocks, copied()), (14, 0));
         let picture = encoder.data.converted().unwrap();
-        let Pixels::InMemory(expected) = noise(29, moving) else {
-            unreachable!();
-        };
-        assert!(picture.pixels == expected);
+        assert!(matches!(
+            noise(29, moving),
+            Pixels::InMemory(expected) if expected == picture.pixels
+        ));
         assert!(picture.details == encoder.details.shown);
         assert!(!encoder.settle());
     }

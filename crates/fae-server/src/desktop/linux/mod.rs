@@ -43,7 +43,6 @@ mod x_display;
 
 pub use super::unix::*;
 pub use away::{COMMAND as GUARD, guard};
-pub use calloop::channel::Sender as Inputs;
 pub use calloop::ping::Ping as Wake;
 pub use clipboard::Clipboard;
 pub use gamepads::Gamepads;
@@ -52,17 +51,19 @@ pub use mouse3d::Mice;
 pub use nvidia::OnNvidia as OnGpu;
 pub use nvidia_apps::{CHECK, check_windows};
 pub use programs::check;
+pub use sound::record_speakers;
 
 // The modules here use these as if they were next to them.
 use super::{
-    Drawing, Options, Size, account, connections, converting, encoders, input, records, screen,
-    streams, tell, viewers,
+    Drawing, Options, Size, account, connections, converting, encoders, input, listening, packets,
+    policies, records, screen, streams, tell, viewers,
 };
 
 use calloop::channel::Channel;
 use calloop::ping::PingSource;
 use input::Input;
 use open_screen::OpenScreen;
+use policies::Action;
 use records::{Claim, Record};
 use screen::Started;
 use std::error::Error;
@@ -75,6 +76,14 @@ use x_display::{XDisplay, open_socket};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+/// Whether this can be done at all.
+pub fn can(_: Action) -> bool {
+    true
+}
+
+/// Passes on what people do.
+pub type Inputs = calloop::channel::Sender<Input>;
+
 /// What a screen has to listen to.
 pub struct Events {
     /// Someone may be able to take a picture now.
@@ -83,7 +92,7 @@ pub struct Events {
 }
 
 /// Makes what wakes a screen, what people do there, and what the screen gets of both.
-pub fn events() -> Result<(Wake, Inputs<Input>, Events)> {
+pub fn events() -> Result<(Wake, Inputs, Events)> {
     let (wake, woken) = calloop::ping::make_ping()?;
     let (input, inputs) = calloop::channel::channel();
     Ok((wake, input, Events { woken, inputs }))

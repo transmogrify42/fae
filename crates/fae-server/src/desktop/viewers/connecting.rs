@@ -191,7 +191,7 @@ fn clean(name: &str) -> String {
     letters.take(LONGEST_NAME).collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::super::tests::nobody;
     use super::*;

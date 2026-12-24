@@ -1,0 +1,13 @@
+[package]
+name = "fae-clipboard"
+description = "This computer's clipboard, for the Fae virtual desktop system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+
+[dependencies]
+fae-protocol.workspace = true
+arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }
+image.workspace = true

@@ -144,13 +144,12 @@ impl Person {
         self.to.blocking_send(message).is_ok()
     }
 
-    fn may(&self, action: Action, path: &Path, bytes: u64) -> bool {
-        let path = path.to_string_lossy();
-        (self.viewers).may_copy_file(self.id, action, &path, bytes)
+    fn may(&self, action: Action, path: &str, bytes: u64) -> bool {
+        (self.viewers).may_copy_file(self.id, action, path, bytes)
     }
 
     fn note(&self, action: Action, path: &Path, bytes: u64) {
-        let path = path.to_string_lossy();
+        let path = system::written(path);
         self.viewers.note_file(self.id, action, &path, bytes);
     }
 }
@@ -178,7 +177,10 @@ impl<'a> Permission<'a> {
     }
 
     fn check(&self) -> Result<(), String> {
-        if self.person.may(self.action, &self.path, self.bytes) {
+        if self
+            .person
+            .may(self.action, &system::written(&self.path), self.bytes)
+        {
             return Ok(());
         }
         let is_upload = self.action == Action::FileUpload;
@@ -211,7 +213,7 @@ fn find_folder(path: &str) -> Result<PathBuf, String> {
     let path = if path.is_empty() {
         std::env::home_dir().ok_or("You have no home folder")?
     } else {
-        path.into()
+        system::path_of(path)
     };
     if !path.is_absolute() {
         return Err("This isn't a whole path".into());
@@ -221,11 +223,30 @@ fn find_folder(path: &str) -> Result<PathBuf, String> {
 }
 
 fn list(person: &Person, folder: &str) -> Result<Folder<'static>, String> {
-    let folder = find_folder(folder)?;
     // Policies tell a folder from a file by the slash at the end.
-    if !person.may(Action::FileDownload, &folder.join(""), 0) {
-        return Err("You don't have permission to see this folder".into());
+    let may = |path: &str| {
+        let path = format!("{}/", path.trim_end_matches('/'));
+        let may = person.may(Action::FileDownload, &path, 0);
+        let why = "You don't have permission to see this folder";
+        may.then_some(()).ok_or(why)
+    };
+    if let Some(names) = system::top_folders(folder) {
+        may(folder)?;
+        let entry = |name: String| Entry {
+            name: name.into(),
+            is_folder: true,
+            size: 0,
+            changed: 0,
+        };
+        return Ok(Folder {
+            path: folder.to_owned().into(),
+            problem: "".into(),
+            entries: names.into_iter().map(entry).collect(),
+        });
     }
+    let folder = find_folder(folder)?;
+    let path = system::written(&folder);
+    may(&path)?;
     let entry = |entry: io::Result<fs::DirEntry>| {
         let entry = entry.ok()?;
         // Nobody could ask for another one.
@@ -242,7 +263,7 @@ fn list(person: &Person, folder: &str) -> Result<Folder<'static>, String> {
     let entries = fs::read_dir(&folder).map_err(explain)?.filter_map(entry);
     Ok(Folder {
         entries: entries.take(MOST_ENTRIES).collect(),
-        path: folder.to_string_lossy().into_owned().into(),
+        path: path.into(),
         problem: "".into(),
     })
 }
@@ -259,7 +280,7 @@ fn to_desktop(
     mut arriving: mpsc::Receiver<Arrived>,
 ) -> Result<(), String> {
     let name = &*file.name;
-    if name.contains(['/', '\0']) || matches!(name, "" | "." | "..") {
+    if !system::is_file_name(name) {
         return Err("This name can't be used on the desktop".into());
     }
     let folder = if file.path.is_empty() {
@@ -304,7 +325,7 @@ fn to_desktop(
     person.note(action, &folder.join(&name), bytes);
     person.tell(FilesTold::Done(FileInfo {
         number: file.number,
-        path: folder.to_string_lossy(),
+        path: system::written(&folder).into(),
         name: name.into(),
         size: bytes,
     }));
@@ -320,14 +341,15 @@ fn from_desktop(
         return Err("This isn't a whole path".into());
     }
     // Where it really is, so that a link can't get around the policies.
-    let (file, path) = system::open_to_read(&wanted.path).map_err(explain)?;
+    let from = system::path_of(&wanted.path);
+    let (file, path) = system::open_to_read(&from).map_err(explain)?;
     let about = file.metadata().map_err(explain)?;
     if !about.is_file() {
         return Err("This isn't a file".into());
     }
     let action = Action::FileDownload;
     let permission = Permission::ask(person, action, path.clone(), about.len())?;
-    let name = Path::new(&*wanted.path).file_name().unwrap_or_default();
+    let name = from.file_name().unwrap_or_default();
     let name = name.to_string_lossy();
     send(wanted.number, &name, file, permission, arriving, || {
         person.note(action, &path, about.len());
@@ -363,7 +385,7 @@ fn send(
     let size = about.len();
     person.tell(FilesTold::Opened(FileInfo {
         number,
-        path: permission.path.to_string_lossy(),
+        path: system::written(&permission.path).into(),
         name: name.into(),
         size,
     }));
@@ -445,7 +467,7 @@ mod tests {
 
         /// The last word about a file that goes to the desktop.
         async fn send(&mut self, number: u64, name: &str, size: u64, data: &[u8]) -> String {
-            let path = self.folder.to_str().unwrap().to_owned();
+            let path = system::written(&self.folder);
             self.files.wanted(FilesWanted::Send(FileInfo {
                 number,
                 path: path.into(),
@@ -472,7 +494,7 @@ mod tests {
         async fn get(&mut self, number: u64, path: &Path) -> Result<Vec<u8>, String> {
             self.files.wanted(FilesWanted::Get(FileInfo {
                 number,
-                path: path.to_str().unwrap().into(),
+                path: system::written(path).into(),
                 ..FileInfo::default()
             }));
             let (mut all, mut size) = (Vec::new(), u64::MAX);
@@ -537,7 +559,7 @@ mod tests {
         // The connection ends in the middle.
         let file = FileInfo {
             number: 10,
-            path: test.folder.to_str().unwrap().to_owned().into(),
+            path: system::written(&test.folder).into(),
             name: "half".into(),
             size: 10,
         };
@@ -565,18 +587,23 @@ mod tests {
         let secret = test.folder.join("secret");
         fs::create_dir(&secret).unwrap();
         fs::write(secret.join("a"), "1").unwrap();
+        // Windows only lets administrators make these.
+        #[cfg(unix)]
         std::os::unix::fs::symlink(secret.join("a"), test.folder.join("link")).unwrap();
-        for path in ["secret/a", "link"] {
+        for path in ["secret/a", "link"]
+            .iter()
+            .take(1 + usize::from(cfg!(unix)))
+        {
             let answer = test.get(1, &test.folder.join(path)).await;
             assert_eq!(answer, Err(NOT_FROM.into()));
         }
-        assert!(list(&test.files.person, secret.to_str().unwrap()).is_err());
+        assert!(list(&test.files.person, &system::written(&secret)).is_err());
         assert_eq!(
-            list(&test.files.person, test.folder.to_str().unwrap())
+            list(&test.files.person, &system::written(&test.folder))
                 .unwrap()
                 .entries
                 .len(),
-            2
+            1 + usize::from(cfg!(unix))
         );
         let refused = format!("stopped: {NOT_TO}");
         assert_eq!(test.send(2, "a", 6, b"123456").await, refused);

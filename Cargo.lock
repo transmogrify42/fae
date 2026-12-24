@@ -2117,7 +2117,6 @@ dependencies = [
 name = "fae-client"
 version = "0.0.0"
 dependencies = [
- "arboard",
  "async-hid",
  "aws-lc-rs",
  "cpal",
@@ -2126,6 +2125,7 @@ dependencies = [
  "egui-wgpu",
  "egui-winit",
  "egui_system_font_provider",
+ "fae-clipboard",
  "fae-kerberos",
  "fae-protocol",
  "fae-sound",
@@ -2162,6 +2162,15 @@ dependencies = [
  "x11rb",
  "x509-parser",
  "zune-jpeg",
+]
+
+[[package]]
+name = "fae-clipboard"
+version = "0.0.0"
+dependencies = [
+ "arboard",
+ "fae-protocol",
+ "image",
 ]
 
 [[package]]
@@ -2209,8 +2218,12 @@ dependencies = [
  "ab_glyph",
  "aws-lc-rs",
  "base64 0.22.1",
+ "block2 0.6.2",
  "calloop 0.14.5",
  "cedar-policy",
+ "cpal",
+ "dispatch2",
+ "fae-clipboard",
  "fae-devices",
  "fae-kerberos",
  "fae-nvenc",
@@ -2223,7 +2236,15 @@ dependencies = [
  "image",
  "libloading 0.9.1",
  "miette",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
  "objc2-metal 0.3.2",
+ "objc2-screen-capture-kit",
  "object",
  "openidconnect",
  "png",
@@ -2241,6 +2262,7 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "smithay",
+ "socket2",
  "time",
  "tokio",
  "tokio-rustls",
@@ -2250,6 +2272,7 @@ dependencies = [
  "ureq",
  "wayland-scanner",
  "web-transport-proto",
+ "windows 0.62.2",
  "x11rb",
  "x509-parser",
  "yuv",
@@ -4190,10 +4213,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
  "dispatch2",
+ "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-io-surface",
+ "objc2-metal 0.3.2",
 ]
 
 [[package]]
@@ -4227,6 +4253,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05ec576860167a15dd9fce7fbee7512beb4e31f532159d3482d1f9c6caedf31d"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
  "dispatch2",
  "objc2 0.6.5",
  "objc2-core-audio",
@@ -4252,10 +4279,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d425caf1df73233f29fd8a5c3e5edbc30d2d4307870f802d18f00d83dc5141a6"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-io-surface",
+ "objc2-metal 0.3.2",
 ]
 
 [[package]]
@@ -4376,6 +4405,25 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "objc2-metal 0.3.2",
+]
+
+[[package]]
+name = "objc2-screen-capture-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74b7c5390f477482f001bc354d6571a70db7e4f8d5288e860c45521fbce11394"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2 0.6.2",
+ "dispatch2",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-av-foundation",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-media",
+ "objc2-foundation 0.3.2",
+ "objc2-uniform-type-identifiers 0.3.2",
 ]
 
 [[package]]

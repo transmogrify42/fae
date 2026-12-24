@@ -3,6 +3,8 @@
 //! everything else works as before.
 
 mod usb;
+#[cfg(target_os = "linux")]
+mod usb_files;
 
 pub use usb::{
     LARGEST_TRANSFER, USB_HELLO, USB_REQUEST, USB_RESULT, UsbAbout, UsbHello, UsbRequest,

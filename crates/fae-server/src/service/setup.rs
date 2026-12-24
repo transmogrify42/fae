@@ -1,7 +1,7 @@
 //! Installs the managed service on a computer with systemd.
 
 use super::ACCOUNT;
-use crate::desktop::account::Person;
+use super::person::Person;
 use std::fmt::Write;
 use std::fs;
 use std::io::ErrorKind;

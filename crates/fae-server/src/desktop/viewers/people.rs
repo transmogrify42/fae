@@ -9,6 +9,7 @@ use crate::desktop::client::Client;
 use crate::desktop::keys::Grant;
 use crate::desktop::policies::{Action, Subject, What, role};
 use crate::desktop::strangers::Origin;
+use crate::desktop::system;
 use fae_protocol::link::Secret;
 use fae_protocol::{Access, Code, FilesTold, Kind, MayUseFiles, Person, ToClient, WantedCamera};
 use serde_json::{Value, json};
@@ -301,7 +302,8 @@ impl Viewers {
         for viewer in viewers {
             let member = &mut viewer.member;
             let subject = Subject::new(&member.who, member.client);
-            let may = |action| self.policies.decide(&subject, action).is_allowed;
+            let may =
+                |action| system::can(action) && self.policies.decide(&subject, action).is_allowed;
             if !may(Action::Join) {
                 sent_away.push((viewer.id, NO_LONGER));
                 continue;

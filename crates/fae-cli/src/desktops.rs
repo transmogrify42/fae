@@ -12,7 +12,6 @@ use std::io::{self, Read};
 use std::net::IpAddr;
 use std::net::Shutdown;
 use std::num::NonZeroU16;
-use std::os::fd::AsFd;
 use std::path::PathBuf;
 
 /// The hidden command that runs a desktop in the background.
@@ -140,9 +139,11 @@ pub enum Command {
     },
     #[command(name = SERVE, hide = true)]
     Serve,
+    #[cfg(target_os = "linux")]
     #[command(name = desktop::GUARD, hide = true)]
     GuardMonitor { display: u32 },
     /// Fails if windows can be see-through. Fae's scripts for browsers ask this
+    #[cfg(target_os = "linux")]
     #[command(name = desktop::CHECK, hide = true)]
     CheckWindows,
 }
@@ -270,7 +271,9 @@ impl Command {
                 desktop::serve();
                 Ok(String::new())
             }
+            #[cfg(target_os = "linux")]
             Self::GuardMonitor { display } => desktop::guard(display).map(|()| String::new()),
+            #[cfg(target_os = "linux")]
             Self::CheckWindows => desktop::check_windows().map(|()| String::new()),
         }
     }
@@ -424,12 +427,7 @@ fn relay(desktop: Option<&Which>, from: Option<IpAddr>, is_managed: bool) -> Res
         desktop::introduce(&mut from_desktop, from, is_managed).map_err(failed)?;
     }
     let mut to_desktop = from_desktop.try_clone().map_err(failed)?;
-    // As files, because Rust's own standard output waits for the end of a line.
-    let [mut input, mut output] = [
-        io::stdin().as_fd().try_clone_to_owned(),
-        io::stdout().as_fd().try_clone_to_owned(),
-    ]
-    .map(|file| file.map(File::from));
+    let [mut input, mut output] = pipes();
     std::thread::spawn(move || {
         if let Ok(input) = &mut input {
             let _ = pass_on(input, &mut to_desktop);
@@ -443,6 +441,28 @@ fn relay(desktop: Option<&Which>, from: Option<IpAddr>, is_managed: bool) -> Res
     // An error here means that the client has gone.
     let _ = pass_on(&mut from_desktop, output);
     Ok(())
+}
+
+/// What this gets and what it says, as files, because Rust's own standard output waits for the end
+/// of a line.
+fn pipes() -> [io::Result<File>; 2] {
+    #[cfg(unix)]
+    let pipes = {
+        use std::os::fd::AsFd;
+        [
+            io::stdin().as_fd().try_clone_to_owned(),
+            io::stdout().as_fd().try_clone_to_owned(),
+        ]
+    };
+    #[cfg(windows)]
+    let pipes = {
+        use std::os::windows::io::AsHandle;
+        [
+            io::stdin().as_handle().try_clone_to_owned(),
+            io::stdout().as_handle().try_clone_to_owned(),
+        ]
+    };
+    pipes.map(|pipe| pipe.map(File::from))
 }
 
 /// Where the person is, if this runs over SSH.

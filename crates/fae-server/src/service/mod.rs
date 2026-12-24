@@ -20,6 +20,7 @@ mod login;
 mod openid;
 mod pam;
 mod people;
+mod person;
 mod saml;
 mod setup;
 mod signed_xml;

@@ -1,10 +1,7 @@
 //! The `fae` command.
 
-#[cfg(target_os = "linux")]
 mod agent;
-#[cfg(target_os = "linux")]
 mod desktops;
-#[cfg(target_os = "linux")]
 mod policy;
 #[cfg(target_os = "linux")]
 mod service;
@@ -76,18 +73,15 @@ enum Command {
         desktop: Address,
     },
     /// Check and test the policies that say who may do what
-    #[cfg(target_os = "linux")]
     #[command(subcommand)]
     Policy(policy::Command),
     /// Set up AI agents that people can talk to in the chat of your desktops
-    #[cfg(target_os = "linux")]
     #[command(subcommand)]
     Agent(agent::Command),
     /// Give many people desktops on this computer, for administrators
     #[cfg(target_os = "linux")]
     #[command(subcommand)]
     Service(service::Command),
-    #[cfg(target_os = "linux")]
     #[command(flatten)]
     Desktops(desktops::Command),
 }
@@ -131,13 +125,10 @@ fn main() -> ExitCode {
             finish(shown.map(|()| String::new()))
         }
         Command::Tunnel { desktop } => finish(tunnel(&desktop).map(|()| String::new())),
-        #[cfg(target_os = "linux")]
         Command::Policy(command) => finish(command.run()),
-        #[cfg(target_os = "linux")]
         Command::Agent(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
         Command::Service(command) => finish(command.run()),
-        #[cfg(target_os = "linux")]
         Command::Desktops(command) => finish(command.run()),
     }
 }
@@ -154,14 +145,8 @@ fn start() -> ExitCode {
 }
 
 /// Finds a desktop on this computer.
-#[cfg(target_os = "linux")]
 fn find_local(desktop: Option<&Which>) -> Result<Local, String> {
     fae_server::desktop::connect(desktop)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn find_local(_: Option<&Which>) -> Result<Local, String> {
-    Err("Desktops run on Linux. Say on which computer, such as server:32".into())
 }
 
 /// Puts `connect` in front of an address that is given instead of a command. No command

@@ -100,12 +100,7 @@ pub fn running() -> Result<Vec<Desktop>, String> {
 
 /// The folder for this computer. Several computers can share one home.
 pub fn folder() -> Result<PathBuf, String> {
-    let absolute = |name| {
-        let path = std::env::var_os(name).map(PathBuf::from);
-        path.filter(|path| path.is_absolute())
-    };
-    let state = absolute("XDG_STATE_HOME")
-        .or_else(|| Some(absolute("HOME")?.join(".local/state")))
-        .ok_or("$HOME is not set, so Fae has nowhere to keep track of desktops")?;
-    Ok(state.join("fae").join(system::computer()))
+    let state = system::state_folder();
+    let state = state.ok_or("You have no home folder, so Fae can't keep track of desktops")?;
+    Ok(state.join(system::computer()))
 }

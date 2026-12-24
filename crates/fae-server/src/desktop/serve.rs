@@ -149,7 +149,7 @@ impl Running {
         let open = Open::find(display, record)?;
         // Until here, Ctrl+C ends it. From now on it keeps running when the terminal closes.
         let stopping = Arc::new(AtomicBool::new(false));
-        system::run_in_background(&stopping)?;
+        system::run_in_background(&stopping, record)?;
         if open.is_some() && !options.command.is_empty() {
             return Err(
                 format!("Display :{display} is open already, so nothing can start in it").into(),

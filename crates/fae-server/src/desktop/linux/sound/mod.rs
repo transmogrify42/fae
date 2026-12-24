@@ -4,20 +4,19 @@
 mod app;
 mod describe;
 mod format;
-mod listening;
-mod packets;
 mod recording;
+mod speakers;
 mod stream;
 mod voices;
 
+use super::packets::Packets;
 use super::sockets::Served;
 use super::viewers::Viewers;
 use app::{App, Facility, Kind, Source};
 use fae_sound::{Encoder, FRAME, RATE, Sample};
-pub use listening::Listening;
-use packets::Packets;
 use pulseaudio::protocol::{ChannelVolume, Command, Request, Underflow};
 use recording::Recording;
+pub use speakers::record_speakers;
 use std::cell::{RefCell, RefMut};
 use std::collections::BTreeMap;
 use std::io;

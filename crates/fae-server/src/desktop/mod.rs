@@ -6,6 +6,8 @@
 
 pub(crate) mod account;
 mod agents;
+#[cfg(not(target_os = "linux"))]
+mod attached;
 pub(crate) mod audit;
 pub(crate) mod certificates;
 mod client;
@@ -21,7 +23,11 @@ mod input;
 mod keys;
 #[cfg(target_os = "linux")]
 mod linux;
+mod listening;
+#[cfg(target_os = "macos")]
+mod macos;
 pub(crate) mod network;
+mod packets;
 pub(crate) mod policies;
 mod portrait;
 mod rate;
@@ -36,6 +42,8 @@ mod timing;
 mod unix;
 mod viewers;
 mod web_transport;
+#[cfg(windows)]
+mod windows;
 
 pub use account::{Account, account};
 pub use agents::{Agents, Setup, file as agents_file};
@@ -58,6 +66,8 @@ use fae_protocol::link::{Fingerprint, Link, Place};
 use keys::Keys;
 #[cfg(target_os = "linux")]
 use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
 use records::Record;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -68,6 +78,8 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::str::FromStr;
 use std::time::{Duration, Instant};
+#[cfg(windows)]
+use windows as system;
 
 /// How to start a desktop.
 #[derive(Debug, Serialize, Deserialize)]
@@ -220,6 +232,7 @@ const LONGEST_ANSWER: u64 = 1 << 20;
 pub fn start(options: &Options, mut fae: Command) -> Result<Desktop, String> {
     // It opens its own log, and reports anything before that in its answer.
     fae.stderr(Stdio::null());
+    system::detach(&mut fae);
     launch(options, &mut fae).map(|(desktop, _)| desktop)
 }
 

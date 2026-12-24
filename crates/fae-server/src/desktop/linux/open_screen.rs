@@ -8,12 +8,12 @@ use super::clipboard::Clipboard;
 use super::connections::Controllers;
 use super::gamepads::Gamepads;
 use super::gpu::{Gpu, Source};
-use super::input::{Input, Touch};
+use super::input::{Input, OneFinger};
 use super::keymap;
+use super::listening::Listening;
 use super::mouse3d::Mice;
 use super::records::Record;
 use super::screen::{Screen, Started};
-use super::sound::Listening;
 use super::streams::{FRAME, Streams};
 use super::translating::{Here, KEYS, Meaning, StandIns, Theirs};
 use super::typing::{Step, Typing};
@@ -86,8 +86,7 @@ pub struct OpenScreen {
     lent: BTreeSet<u8>,
     /// What is left of the last steps of the wheels.
     scrolled: [i32; 2],
-    /// The finger that is the mouse.
-    finger: Option<u32>,
+    finger: OneFinger,
     has_ended: bool,
 }
 
@@ -184,7 +183,7 @@ impl OpenScreen {
             stand_ins: StandIns::new(),
             lent: BTreeSet::new(),
             scrolled: [0; 2],
-            finger: None,
+            finger: OneFinger::default(),
             has_ended: false,
             connection,
         };
@@ -389,7 +388,12 @@ impl OpenScreen {
                 }
             }
             Input::Scroll { x, y } => self.scroll([x, y])?,
-            Input::Touch(touch) => self.touch(touch)?,
+            // Apps can't make fingers in X11.
+            Input::Touch(touch) => {
+                for step in self.finger.as_mouse(touch) {
+                    self.handle(step)?;
+                }
+            }
             Input::Layout(_)
             | Input::Keymap(_)
             | Input::LayoutInKeymap(_)
@@ -487,32 +491,6 @@ impl OpenScreen {
             }
         }
         Ok(())
-    }
-
-    /// Apps can't make fingers in X11, so the first one is the mouse, and so is a pen.
-    fn touch(&mut self, touch: Touch) -> Result<()> {
-        const PEN: u32 = u32::MAX;
-        let (finger, place) = match touch {
-            Touch::Finger(finger, place) => (finger, place),
-            Touch::Stylus(None) => (PEN, None),
-            Touch::Stylus(Some(pen)) => {
-                self.move_to(pen.x / 256, pen.y / 256)?;
-                (PEN, pen.is_down.then_some((pen.x, pen.y)))
-            }
-        };
-        match (place, self.finger) {
-            (Some((x, y)), None) => {
-                self.move_to(x / 256, y / 256)?;
-                self.finger = Some(finger);
-                self.press(LEFT, true)
-            }
-            (Some((x, y)), Some(known)) if known == finger => self.move_to(x / 256, y / 256),
-            (None, Some(known)) if known == finger => {
-                self.finger = None;
-                self.press(LEFT, false)
-            }
-            _ => Ok(()),
-        }
     }
 
     /// Types what waits, as far as that is possible now.

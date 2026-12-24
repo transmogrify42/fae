@@ -34,11 +34,11 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::window::{Window, WindowId};
 
-/// A way to a desktop on this computer. Only Linux has any.
+/// A way to a desktop on this computer.
 #[cfg(unix)]
 pub type Local = std::os::unix::net::UnixStream;
 #[cfg(not(unix))]
-pub type Local = std::convert::Infallible;
+pub type Local = std::net::TcpStream;
 
 /// Finds one of them.
 pub type FindLocal = fn(Option<&Which>) -> Result<Local, String>;
@@ -257,14 +257,8 @@ fn find_now(address: Address, find_local: FindLocal, mut asker: Asker) -> Result
     })
 }
 
-#[cfg(unix)]
 pub fn begin_local(desktop: Local) -> Begin {
     begin(crate::local::Local(Some(desktop)))
-}
-
-#[cfg(not(unix))]
-pub fn begin_local(desktop: Local) -> Begin {
-    match desktop {}
 }
 
 /// Signs in to the managed service, and opens a desktop there.

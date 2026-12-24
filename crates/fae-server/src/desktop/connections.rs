@@ -55,7 +55,7 @@ pub struct Controllers {
 struct Shared {
     title: Arc<str>,
     viewers: Viewers,
-    input: Inputs<Input>,
+    input: Inputs,
     clipboard: OwnClipboard,
     controllers: Controllers,
     keys: Arc<Keys>,
@@ -97,7 +97,7 @@ impl Connections {
         desktop: &Desktop,
         network: Option<(Port, Arc<Certificates>)>,
         viewers: Viewers,
-        input: Inputs<Input>,
+        input: Inputs,
         clipboard: OwnClipboard,
         controllers: Controllers,
     ) -> Result<Self, String> {
@@ -183,7 +183,7 @@ async fn watch_settings(viewers: Viewers) {
     }
 }
 
-async fn accept_local(door: Door, shared: Shared, running: TaskTracker) {
+async fn accept_local(mut door: Door, shared: Shared, running: TaskTracker) {
     loop {
         match door.next().await {
             Ok(stream) => {
@@ -781,7 +781,7 @@ struct Held {
     /// may have another one.
     layout: Vec<Input>,
     viewers: Viewers,
-    input: Inputs<Input>,
+    input: Inputs,
     controllers: Controllers,
 }
 

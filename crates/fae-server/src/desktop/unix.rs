@@ -39,6 +39,26 @@ pub fn make_private_folder(folder: &Path) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(folder)
 }
 
+/// Where Fae keeps track of desktops.
+pub fn state_folder() -> Option<PathBuf> {
+    folder("XDG_STATE_HOME", ".local/state")
+}
+
+/// Where someone's own settings are.
+pub fn settings_folder() -> Option<PathBuf> {
+    folder("XDG_CONFIG_HOME", ".config")
+}
+
+fn folder(name: &str, usual: &str) -> Option<PathBuf> {
+    let home = std::env::home_dir();
+    if cfg!(target_os = "macos") {
+        return Some(home?.join("Library/Application Support/fae"));
+    }
+    let chosen = std::env::var_os(name).map(PathBuf::from);
+    let chosen = chosen.filter(|path| path.is_absolute());
+    Some(chosen.or_else(|| Some(home?.join(usual)))?.join("fae"))
+}
+
 /// Accepts this person's own programs.
 pub struct Door(UnixListener);
 
@@ -52,7 +72,7 @@ impl Door {
         UnixListener::from_std(listener).map(Self)
     }
 
-    pub async fn next(&self) -> io::Result<LocalTask> {
+    pub async fn next(&mut self) -> io::Result<LocalTask> {
         self.0.accept().await.map(|(stream, _)| stream)
     }
 }
@@ -133,9 +153,13 @@ impl Drop for Program {
     }
 }
 
+/// Lets a program run on without the terminal that starts it. It does that itself, with
+/// [`run_in_background`].
+pub fn detach(_: &mut Command) {}
+
 /// Lets this program run on when the terminal closes. `stopping` is set when someone asks it to
 /// end.
-pub fn run_in_background(stopping: &Arc<AtomicBool>) -> io::Result<()> {
+pub fn run_in_background(stopping: &Arc<AtomicBool>, _: &Record) -> io::Result<()> {
     // This only fails if it is already so.
     let _ = rustix::process::setsid();
     // Blocking these instead would also block them in the person's programs.
@@ -204,8 +228,29 @@ pub fn has_room(folder: &Path, bytes: u64) -> bool {
     })
 }
 
+/// How people see a path.
+pub fn written(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+/// The other way around.
+pub fn path_of(written: &str) -> PathBuf {
+    written.into()
+}
+
+/// The folders that are above all others. None if this isn't their place, or if there is only one,
+/// which is like any other.
+pub fn top_folders(_: &str) -> Option<Vec<String>> {
+    None
+}
+
+/// Whether a file can have this name.
+pub fn is_file_name(name: &str) -> bool {
+    !name.contains(['/', '\0']) && !matches!(name, "" | "." | "..")
+}
+
 /// Opens a file to read it, and says where it really is.
-pub fn open_to_read(path: &str) -> io::Result<(File, PathBuf)> {
+pub fn open_to_read(path: &Path) -> io::Result<(File, PathBuf)> {
     use std::os::unix::ffi::OsStringExt;
     // Opening a pipe would wait for someone at its other end.
     let flags = rustix::fs::OFlags::NONBLOCK.bits() as i32;

@@ -387,7 +387,8 @@ impl Viewers {
     }
 }
 
-#[cfg(test)]
+// The agents in these tests are shell scripts.
+#[cfg(all(test, unix))]
 mod tests {
     use super::super::tests::{nobody, nobody_with, policies};
     use super::*;

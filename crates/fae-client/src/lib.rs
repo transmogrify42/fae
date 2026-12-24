@@ -21,7 +21,6 @@ mod kept;
 mod keychain;
 mod keys;
 mod layout;
-#[cfg(unix)]
 pub mod local;
 mod markdown;
 mod monitors;

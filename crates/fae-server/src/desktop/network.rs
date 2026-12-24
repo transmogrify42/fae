@@ -9,9 +9,10 @@ use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Endpoint, EndpointConfig, ServerConfig, TokioRuntime, VarInt};
 use rustls::server::NoClientAuth;
 use rustls::server::danger::ClientCertVerifier;
+use socket2::{Domain, Socket, Type};
 use std::error::Error;
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, UdpSocket};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_rustls::TlsAcceptor;
@@ -25,9 +26,26 @@ pub struct Port {
 /// Takes a port, on every address that this computer has.
 pub fn open_port(port: u16) -> io::Result<Port> {
     let open = |address: IpAddr| -> io::Result<Port> {
+        let address = SocketAddr::new(address, port);
+        let socket = |kind| {
+            let socket = Socket::new(Domain::for_address(address), kind, None)?;
+            if address.is_ipv6() {
+                // Otherwise Windows takes only IPv6.
+                socket.set_only_v6(false)?;
+            }
+            // On Windows, this would let other programs take the port too.
+            if cfg!(unix) && kind == Type::STREAM {
+                // A desktop that has just ended leaves connections behind for a while.
+                socket.set_reuse_address(true)?;
+            }
+            socket.bind(&address.into())?;
+            io::Result::Ok(socket)
+        };
+        let tcp = socket(Type::STREAM)?;
+        tcp.listen(128)?;
         Ok(Port {
-            udp: UdpSocket::bind((address, port))?,
-            tcp: TcpListener::bind((address, port))?,
+            udp: socket(Type::DGRAM)?.into(),
+            tcp: tcp.into(),
         })
     };
     // This also takes IPv4, unless IPv6 is turned off.

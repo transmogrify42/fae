@@ -12,6 +12,7 @@ repository = "https://github.com/transmogrify42/fae"
 [workspace.dependencies]
 fae-client = { path = "crates/fae-client" }
 fae-kerberos = { path = "crates/fae-kerberos" }
+fae-clipboard = { path = "crates/fae-clipboard" }
 fae-protocol = { path = "crates/fae-protocol" }
 fae-nvenc = { path = "crates/fae-nvenc" }
 fae-web = { path = "crates/fae-web" }

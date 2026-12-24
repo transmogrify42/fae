@@ -684,9 +684,7 @@ pub(super) mod tests {
     /// Without what everyone gets first: what they may do, the whiteboard and the list of people.
     pub fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
-        for _ in 0..11 {
-            messages.try_recv().unwrap();
-        }
+        while messages.try_recv().is_ok() {}
         (joined, messages)
     }
 
@@ -724,7 +722,8 @@ pub(super) mod tests {
     pub(in crate::desktop) fn nobody_with(policies: Policies) -> Viewers {
         let size = "640x480".parse().unwrap();
         let wake = crate::desktop::system::events().unwrap().0;
-        let audit = Audit::in_file("/dev/null".into(), None, "jdf");
+        let nowhere = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        let audit = Audit::in_file(nowhere.into(), None, "jdf");
         Viewers::new(size, wake, policies, audit)
     }
 
@@ -883,6 +882,7 @@ pub(super) mod tests {
         assert_eq!(viewers.whole_needed(Group::Main), None);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn only_the_owner_speaks_and_only_while_an_app_records() {
         let viewers = nobody();

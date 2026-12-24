@@ -18,7 +18,10 @@ use fae_protocol::{
     ToServer, Tool,
 };
 use std::io::BufRead;
-use std::os::unix::net::UnixStream;
+#[cfg(windows)]
+use std::net::TcpStream as Socket;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream as Socket;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -246,7 +249,7 @@ fn main() {
         });
         session::start(service, on_event)
     } else {
-        let socket = UnixStream::connect(place).expect("the desktop is running");
+        let socket = Socket::connect(place).expect("the desktop is running");
         session::start(Local(Some(socket)), on_event)
     }
     .unwrap();
@@ -408,6 +411,14 @@ fn main() {
             ["hold", _] => remote.send(ToServer::Key {
                 code: number(1) as u16,
                 down: true,
+            }),
+            ["let-go", _] => remote.send(ToServer::Key {
+                code: number(1) as u16,
+                down: false,
+            }),
+            ["scroll", _, _] => remote.send(ToServer::Scroll {
+                x: number(1),
+                y: number(2),
             }),
             ["key", _] => {
                 seen.wait(Duration::from_millis(20));

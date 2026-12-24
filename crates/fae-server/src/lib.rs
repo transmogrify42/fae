@@ -1,11 +1,14 @@
 //! Server for the Fae virtual desktop system.
 //!
-//! [`probe`] reports what this machine's GPUs can do. `desktop` runs virtual desktops on
-//! Linux, and `service` is for those of many people.
+//! [`probe`] reports what this machine's GPUs can do. [`desktop`] runs virtual desktops on Linux,
+//! and shares the one that is open on macOS and Windows. `service` is for desktops of many people,
+//! on Linux.
 
-/// Writes a line to the log: the desktop's own, or the managed service's. `eprintln!` would end the desktop when that fails, for
-/// example because the disk is full.
-#[cfg(target_os = "linux")]
+// Only virtual desktops have devices and more for their apps, and only Linux has those.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
+/// Writes a line to the log: the desktop's own, or the managed service's. `eprintln!` would end
+/// the desktop when that fails, for example because the disk is full.
 macro_rules! log {
     ($($text:tt)*) => {{
         use std::io::Write;
@@ -13,10 +16,8 @@ macro_rules! log {
     }};
 }
 
-#[cfg(target_os = "linux")]
 pub mod desktop;
 pub mod probe;
 #[cfg(target_os = "linux")]
 pub mod service;
-#[cfg(target_os = "linux")]
 mod web;
