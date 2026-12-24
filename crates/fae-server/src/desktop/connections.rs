@@ -3,7 +3,7 @@
 use super::agents::{self, Watched};
 use super::certificates::Certificates;
 use super::client::Client;
-use super::clipboard::Clipboard;
+use super::clipboard;
 use super::files::Files;
 use super::keys::{Grant, Keys, Password};
 use super::network::Port;
@@ -17,8 +17,8 @@ use super::{Desktop, input::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{
-    Access, Character, Direct, Person, Point, Received, STILL_DOWN, ToClient, ToServer, VERSION,
-    receive, receive_first, receive_from_client, send,
+    Access, Character, Clipboard, Direct, Person, Point, Received, STILL_DOWN, ToClient, ToServer,
+    VERSION, receive, receive_first, receive_from_client, send,
 };
 use fae_web::DESKTOP;
 use std::borrow::Cow;
@@ -51,7 +51,7 @@ struct Shared {
     title: Arc<str>,
     viewers: Viewers,
     input: Sender<Input>,
-    clipboard: Clipboard,
+    clipboard: clipboard::Clipboard,
     keys: Arc<Keys>,
     /// None if the desktop isn't open to the network.
     door: Option<Door>,
@@ -100,7 +100,7 @@ impl Connections {
         network: Option<(Port, Arc<Certificates>)>,
         viewers: Viewers,
         input: Sender<Input>,
-        clipboard: Clipboard,
+        clipboard: clipboard::Clipboard,
     ) -> Result<Self, String> {
         let problem = |reason: io::Error| format!("Can't accept connections: {reason}");
         let keys = Keys::new(record.clone());
@@ -297,6 +297,9 @@ struct Admitted {
     direct: Option<Direct>,
 }
 
+/// How many parts of what was copied may wait for a connection. Our clients never ask for as many.
+const PARTS: usize = 32;
+
 /// Serves one connection until it ends.
 async fn talk(
     from: &mut (impl AsyncRead + Unpin + Send),
@@ -316,17 +319,19 @@ async fn talk(
     }
     // Few, because what waits here holds up the rest as well.
     let (to_files, mut from_files) = mpsc::channel(2);
+    let (to_copies, mut from_copies) = mpsc::channel::<Vec<u8>>(PARTS);
     let mut files = Files::new(joined.id, shared.viewers.clone(), to_files);
     let sending = async {
         loop {
             let sent = tokio::select! {
-                // Files come after everything else.
+                // Files and what was copied come after everything else.
                 biased;
                 message = messages.recv() => match message {
                     Some(message) => send(to, &message).await,
                     // The viewer was removed from the list.
                     None => break,
                 },
+                Some(message) = from_copies.recv() => send(to, &message).await,
                 Some(message) = from_files.recv() => send(to, &message).await,
             };
             if sent.is_err() {
@@ -337,7 +342,7 @@ async fn talk(
     let mut held = Held::new(joined.id, shared);
     tokio::select! {
         () = sending => {}
-        result = listen(from, shared, &mut held, &mut files) => {
+        result = listen(from, shared, &mut held, &mut files, &to_copies) => {
             if let Err(reason) = result {
                 log!("A connection ended: {reason}");
             }
@@ -540,6 +545,7 @@ async fn listen(
     shared: &Shared,
     held: &mut Held,
     files: &mut Files,
+    copies: &mpsc::Sender<Vec<u8>>,
 ) -> io::Result<()> {
     let (viewers, id) = (&shared.viewers, held.id);
     let mut confirmed = Instant::now();
@@ -636,21 +642,21 @@ async fn listen(
             ToServer::LayoutInKeymap(number) => held.set_layout(Input::LayoutInKeymap(number)),
             ToServer::Characters(new) => held.set_layout(Input::Characters(new)),
             ToServer::Text(text) => held.pass_on(Input::Text(text.to_owned())),
-            ToServer::OfferText => {
-                if viewers.may_paste(id, 0) {
-                    shared.clipboard.offer(id).await;
+            ToServer::Copied(Clipboard::Offer { number, kinds }) => {
+                let kinds = viewers.may_offer(id, kinds);
+                if !kinds.is_empty() {
+                    shared.clipboard.offer(id, number, kinds).await;
                 }
             }
-            ToServer::Paste(text) => {
-                if viewers.may_paste(id, text.len()) {
-                    shared.clipboard.paste(text).await;
-                }
+            ToServer::Copied(Clipboard::Want {
+                number,
+                kind,
+                start,
+            }) => {
+                // Whoever asks for more than fits has to do without.
+                let _ = copies.try_send(viewers.copied_part(id, number, kind, start));
             }
-            ToServer::Clipboard(text) => {
-                if viewers.may_paste(id, text.len()) {
-                    shared.clipboard.answer(id, text).await;
-                }
-            }
+            ToServer::Copied(Clipboard::Part(part)) => shared.clipboard.arrived(id, part),
             ToServer::AreYouThere => viewers.answer(id),
             ToServer::AskForQuality => viewers.tell_quality(id),
             // These have no meaning now, or were looked at before.

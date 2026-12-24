@@ -715,7 +715,7 @@ impl SignedIn<'_> {
         let name = desktop.name.as_ref().map(ToString::to_string);
         let owner = &self.who.name;
         let policies = Policies::of_administrator(owner, desktop.display, name.as_deref())?;
-        let verdict = policies.decide(&self.subject(), Action::Join, 0);
+        let verdict = policies.decide(&self.subject(), Action::Join);
         let reason = "You don't have permission to open this desktop".into();
         self.obey(verdict, Some(desktop.display), Action::Join.name(), reason)
     }

@@ -48,10 +48,10 @@ pub use certificates::Files;
 pub use certificates::Files as CertificateFiles;
 pub use client::Client;
 pub use fae_protocol::names::{Name, Which};
-pub use fae_protocol::{Access, Person};
+pub use fae_protocol::{Access, Kind, Person};
 pub use keys::Grant;
 pub use nvidia_apps::{CHECK, check_windows};
-pub use policies::{Action, Counts, DEFAULT, Policies, SCHEMA, Subject, Verdict};
+pub use policies::{Action, Counts, DEFAULT, Policies, SCHEMA, Subject, Verdict, What};
 pub use serve::serve;
 pub use strangers::Origin;
 

@@ -576,7 +576,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       showDrawings(data.on, data.shown);
       break;
     case "copied":
-      void clipboard.copied(data.text);
+      void clipboard.copied(data.things);
       break;
     case "blocked":
       say(data.reason);
@@ -949,9 +949,9 @@ addEventListener("keydown", (event) => {
 addEventListener("paste", (event) => {
   if (isActive(event) && people.canControl && !board.isOpen) {
     event.preventDefault();
-    const text = clipboard.pasted(event);
-    if (text !== undefined) {
-      tell({ does: "paste", text });
+    const things = clipboard.pasted(event);
+    if (things.length > 0) {
+      tell({ does: "offer", things });
     }
   }
 });

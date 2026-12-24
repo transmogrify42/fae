@@ -20,6 +20,7 @@ import {
   type ToWorker,
 } from "./between.ts";
 import { Connection } from "./connection.ts";
+import { Copies } from "./copies.ts";
 import { Courier, type Wish } from "./courier.ts";
 import {
   Access,
@@ -80,6 +81,8 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     hearing.playTo(data.speaker);
   } else if (data.does === "speak") {
     speaking.listenTo(data.from);
+  } else if (data.does === "offer") {
+    copies.offer(data.things);
   } else if (isInput(data)) {
     if (data.does === "ask for quality") {
       asked = performance.now();
@@ -106,15 +109,20 @@ const courier = new Courier(tell, (write) => {
   current?.send((message) => write(message._initFiles()));
 });
 
+const copies = new Copies(
+  (things) => tell({ tells: "copied", things }),
+  (write) => current?.send((message) => write(message._initCopied())),
+);
+
 function isWish(data: Choice | Input): data is Wish {
   return ["upload", "download", "stop copying"].includes(data.does);
 }
 
-function isInput(data: Choice | Input): data is Exclude<Input, Wish> {
+function isInput(data: Choice | Input): data is Exclude<Input, Wish | { does: "offer" }> {
   return !["answer", "open", "begin"].includes(data.does) && !isWish(data);
 }
 
-function write(input: Exclude<Input, Wish>, message: ToServer): void {
+function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServer): void {
   switch (input.does) {
     case "key":
     case "button": {
@@ -229,9 +237,6 @@ function write(input: Exclude<Input, Wish>, message: ToServer): void {
       break;
     case "point as":
       message.pointAs = LOOKS.indexOf(input.look) as LookMessage;
-      break;
-    case "paste":
-      message.paste = input.text;
       break;
     case "list":
       message._initFiles().list = input.folder;
@@ -466,8 +471,8 @@ async function connect(
       case ToClient.BOARD:
         tell({ tells: "shown", on: "board", shown: readShown(message.board) });
         break;
-      case ToClient.CLIPBOARD:
-        tell({ tells: "copied", text: message.clipboard });
+      case ToClient.COPIED:
+        copies.hear(message.copied);
         break;
       case ToClient.BLOCKED:
         tell({ tells: "blocked", reason: message.blocked });

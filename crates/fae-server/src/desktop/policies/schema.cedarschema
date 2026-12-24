@@ -68,7 +68,7 @@ namespace Fae {
       role: String,
       address?: ipaddr,
       managedDevice: Bool,
-      // Only "text" so far.
+      // "text", "richText" or "image".
       contentType: String,
       // Zero when someone has only said that they copied something.
       sizeBytes: Long,

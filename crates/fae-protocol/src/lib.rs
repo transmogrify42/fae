@@ -5,6 +5,7 @@
 //! dependencies to it.
 
 pub mod color;
+mod copies;
 mod files;
 pub mod link;
 #[allow(clippy::all, clippy::pedantic, unused)]
@@ -15,6 +16,7 @@ pub mod password;
 pub mod saving;
 pub mod web;
 
+pub use copies::{Clipboard, CopiedPart, Gathering, Kind};
 pub use files::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, MayUseFiles, PART,
     Pace,
@@ -44,8 +46,8 @@ pub const STILL_DOWN: Duration = Duration::from_millis(200);
 /// The largest message that either side accepts, in bytes.
 const LARGEST: usize = 64 << 20;
 
-/// The same from clients. The largest that they need is a copied text.
-const LARGEST_FROM_CLIENT: usize = 2 * LARGEST_TEXT;
+/// The same from clients. The largest that they need is a message in the chat.
+const LARGEST_FROM_CLIENT: usize = 2 << 20;
 
 /// The same from strangers. Some providers answer a sign-in with a few kilobytes.
 const LARGEST_FIRST: usize = 64 << 10;
@@ -114,12 +116,7 @@ pub enum ToServer<'a> {
     Remove(u64),
     /// Instead of hello, from the owner's own programs on the same computer.
     AskForPeople,
-    /// This person has copied text, which the desktop can ask for.
-    OfferText,
-    /// The same, with the text itself.
-    Paste(&'a str),
-    /// The answer to `ToClient::WantClipboard`.
-    Clipboard(&'a str),
+    Copied(Clipboard<'a>),
     /// Instead of hello, to the managed service. Someone who has a token needs no account.
     SignIn {
         version: u16,
@@ -204,9 +201,6 @@ pub enum ToServer<'a> {
     /// brought from the organization's SAML provider. The answer is `SignInAt`.
     SamlForm(&'a [u8]),
 }
-
-/// The largest text that the clipboard carries, in bytes. Pictures wait while it is on its way.
-pub const LARGEST_TEXT: usize = 1 << 20;
 
 /// What someone may do in a desktop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -856,10 +850,7 @@ pub enum ToClient<'a> {
     Typing(Vec<u64>),
     /// Everyone who is connected.
     People(Vec<Person<'a>>),
-    /// What was copied in the desktop.
-    Clipboard(&'a str),
-    /// Something in the desktop pastes what this person offered.
-    WantClipboard,
+    Copied(Clipboard<'a>),
     /// Something this person tried isn't allowed, and why.
     Blocked(&'a str),
     /// Something that signing in needs.
@@ -1090,9 +1081,8 @@ impl Received {
             }
             Which::Remove(person) => ToServer::Remove(person),
             Which::AskForPeople(()) => ToServer::AskForPeople,
-            Which::OfferText(()) => ToServer::OfferText,
-            Which::Paste(text) => ToServer::Paste(text?.to_str()?),
-            Which::Clipboard(text) => ToServer::Clipboard(text?.to_str()?),
+            Which::OfferText(()) | Which::Paste(_) | Which::Clipboard(_) => return Ok(None),
+            Which::Copied(what) => return Ok(Clipboard::read(what?)?.map(ToServer::Copied)),
             Which::SignIn(sign_in) => {
                 let sign_in = sign_in?;
                 ToServer::SignIn {
@@ -1247,8 +1237,8 @@ impl Received {
             }
             Which::Ended(reason) => ToClient::Ended(reason?.to_str()?),
             Which::Here(()) => ToClient::Here,
-            Which::Clipboard(text) => ToClient::Clipboard(text?.to_str()?),
-            Which::WantClipboard(()) => ToClient::WantClipboard,
+            Which::Clipboard(_) | Which::WantClipboard(()) => return Ok(None),
+            Which::Copied(what) => return Ok(Clipboard::read(what?)?.map(ToClient::Copied)),
             Which::Blocked(reason) => ToClient::Blocked(reason?.to_str()?),
             Which::People(people) => {
                 let people = people?.iter().map(|person| {
@@ -1384,8 +1374,6 @@ impl ToServer<'_> {
             Self::Layout(text)
             | Self::Keymap(text)
             | Self::Text(text)
-            | Self::Paste(text)
-            | Self::Clipboard(text)
             | Self::Answer(text)
             | Self::ComesFrom(text) => text.len(),
             Self::SamlForm(form) => form.len(),
@@ -1393,6 +1381,7 @@ impl ToServer<'_> {
             Self::React { emoji, .. } => emoji.len(),
             Self::Decide { choice, .. } => choice.len(),
             Self::Files(what) => what.bytes(),
+            Self::Copied(what) => what.bytes(),
             Self::Speak { packet, .. } => packet.len(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
@@ -1472,9 +1461,6 @@ impl ToServer<'_> {
             }
             Self::Remove(person) => message.set_remove(person),
             Self::AskForPeople => message.set_ask_for_people(()),
-            Self::OfferText => message.set_offer_text(()),
-            Self::Paste(text) => message.set_paste(text),
-            Self::Clipboard(text) => message.set_clipboard(text),
             Self::SignIn {
                 version,
                 account,
@@ -1522,6 +1508,7 @@ impl ToServer<'_> {
             Self::Erase(mark) => mark.write(message.init_erase()),
             Self::OnBoard(ref what) => what.write(message.init_on_board()),
             Self::Files(ref what) => what.write(message.init_files()),
+            Self::Copied(ref what) => what.write(message.init_copied()),
             Self::Listen(wants) => message.set_listen(wants),
             Self::Speak { number, packet } => {
                 let mut sound = message.init_speak();
@@ -1577,9 +1564,9 @@ impl ToClient<'_> {
         let mut builder = builder(match self {
             Self::Sound { packet, .. } => packet.len(),
             Self::Files(what) => what.bytes(),
+            Self::Copied(what) => what.bytes(),
             Self::Welcome { title, token, .. } => title.len() + token.len(),
             Self::Here
-            | Self::WantClipboard
             | Self::OpenedDesktop(_)
             | Self::Fit(_)
             | Self::Quality(_)
@@ -1590,7 +1577,6 @@ impl ToClient<'_> {
             Self::Refused(text)
             | Self::WantMicrophone(text)
             | Self::Ended(text)
-            | Self::Clipboard(text)
             | Self::Blocked(text)
             | Self::SignInAt(text)
             | Self::Banner(text) => text.len(),
@@ -1668,8 +1654,6 @@ impl ToClient<'_> {
             }
             Self::Ended(reason) => message.set_ended(reason),
             Self::Here => message.set_here(()),
-            Self::Clipboard(text) => message.set_clipboard(text),
-            Self::WantClipboard => message.set_want_clipboard(()),
             Self::Blocked(reason) => message.set_blocked(reason),
             Self::People(ref people) => {
                 let mut list = message.init_people(people.len() as u32);
@@ -1698,6 +1682,7 @@ impl ToClient<'_> {
             Self::MayChat(may) => message.set_may_chat(may),
             Self::MayUseBoard(may) => message.set_may_use_board(may),
             Self::Files(ref what) => what.write(message.init_files()),
+            Self::Copied(ref what) => what.write(message.init_copied()),
             Self::MayListen(may) => message.set_may_listen(may),
             Self::WantMicrophone(app) => message.set_want_microphone(app),
             Self::Sound { number, packet } => {
@@ -1851,9 +1836,21 @@ mod tests {
             },
             ToServer::Remove(u64::MAX),
             ToServer::AskForPeople,
-            ToServer::OfferText,
-            ToServer::Paste(&"text ".repeat(100_000)),
-            ToServer::Clipboard(""),
+            ToServer::Copied(Clipboard::Offer {
+                number: 7,
+                kinds: vec![Kind::Text, Kind::RichText, Kind::Image],
+            }),
+            ToServer::Copied(Clipboard::Want {
+                number: 7,
+                kind: Kind::Image,
+                start: 1 << 20,
+            }),
+            ToServer::Copied(Clipboard::Part(CopiedPart::of(
+                &[7; 40_000],
+                7,
+                Kind::RichText,
+                5,
+            ))),
             ToServer::SignIn {
                 version: VERSION,
                 account: "jdf",
@@ -1987,8 +1984,21 @@ mod tests {
             }),
             ToClient::Ended("it was stopped"),
             ToClient::Here,
-            ToClient::Clipboard(&"text ".repeat(100_000)),
-            ToClient::WantClipboard,
+            ToClient::Copied(Clipboard::Offer {
+                number: 7,
+                kinds: vec![Kind::Text, Kind::RichText, Kind::Image],
+            }),
+            ToClient::Copied(Clipboard::Want {
+                number: 7,
+                kind: Kind::Image,
+                start: 1 << 20,
+            }),
+            ToClient::Copied(Clipboard::Part(CopiedPart::of(
+                &[7; 40_000],
+                7,
+                Kind::RichText,
+                5,
+            ))),
             ToClient::Blocked("not here"),
             ToClient::OpenedDesktop(32),
             ToClient::SignInAt("https://id.example.com/"),

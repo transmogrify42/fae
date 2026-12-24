@@ -1243,8 +1243,7 @@ impl App {
             | Event::Board(_) => self.show_in_panel(event),
             // Something else has it already.
             Event::Files(_) | Event::Sound(..) => {}
-            Event::Copied(text) => self.tell_clipboard(Change::Copied(text)),
-            Event::ClipboardWanted => self.tell_clipboard(Change::Wanted),
+            Event::Clipboard(message) => self.tell_clipboard(Change::Heard(message)),
             Event::Quality(quality) => {
                 if let Some(shown) = &mut self.shown {
                     shown.panel.set_quality(quality);

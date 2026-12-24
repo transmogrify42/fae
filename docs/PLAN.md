@@ -1249,6 +1249,25 @@ The native clients and the browser get their own screens:
 - Not tested: a real microphone and voice, echoes, unplugging it, macOS and Windows, where the
   packages also have to say why they need it, Firefox and Safari, and the delay in browsers. The
   native client doesn't remove echoes. Browsers do that themselves.
+- Done: rich text and images on the clipboard, in both directions, in the browser and in the native
+  client. Policies tell them apart by `contentType`: "text", "richText" and "image". They go in parts
+  behind everything else, up to 256 KiB at once. Copied files stay out of the clipboard, because
+  uploading and downloading does that.
+- Measured with Chrome in the desktop and Chromium as the client, with images full of noise that
+  nothing can compress:
+
+  | Link | Image | Copying out | Pasting in |
+  | --- | --- | --- | --- |
+  | Same computer | 16 MB | 1.2 s | 0.6 s |
+  | 20 Mbit/s, 80 ms, 1% lost | 1.8 MB | not measured | 1.4 s |
+  | 20 Mbit/s, 80 ms, 1% lost | 7.2 MB | 4.7 s | 4.1 s |
+
+  Chrome in the desktop gives up after some seconds, so very large images on slow links may not
+  paste.
+- Tested live: every pixel is the same in both directions and both clients, text with and without its
+  look, and pasting the same twice.
+- Not tested: LibreOffice, Firefox and other apps in the desktop, Firefox and Safari as the client,
+  and macOS and Windows.
 
 ### Phase 8: All hosts and clients
 

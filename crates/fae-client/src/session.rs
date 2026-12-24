@@ -56,10 +56,8 @@ pub enum Event {
     WantMicrophone(String),
     /// 10 ms of its sound, as `ToClient::Sound` says it.
     Sound(u64, Vec<u8>),
-    /// Text was copied in the desktop.
-    Copied(String),
-    /// Something in the desktop pastes what this person offered.
-    ClipboardWanted,
+    /// Something about the clipboard, as `ToClient::Copied` says it.
+    Clipboard(Received),
     /// Something this person tried isn't allowed, and why.
     Blocked(String),
     /// How this person gets the picture, after `ToServer::AskForQuality`.
@@ -345,7 +343,7 @@ impl Session {
                 Ok(None) => return End::Lost("The connection was closed".into()),
                 Err(reason) => return End::Lost(format!("The connection was lost: {reason}")),
             };
-            let mut is_about_files = false;
+            let mut passes_on: Option<fn(Received) -> Event> = None;
             match message.to_client() {
                 Ok(Some(ToClient::Welcome {
                     title,
@@ -400,9 +398,8 @@ impl Session {
                 Ok(Some(ToClient::Sound { number, packet })) => {
                     on_event(Event::Sound(number, packet.to_vec()));
                 }
-                Ok(Some(ToClient::Files(_))) => is_about_files = true,
-                Ok(Some(ToClient::Clipboard(text))) => on_event(Event::Copied(text.to_owned())),
-                Ok(Some(ToClient::WantClipboard)) => on_event(Event::ClipboardWanted),
+                Ok(Some(ToClient::Files(_))) => passes_on = Some(Event::Files),
+                Ok(Some(ToClient::Copied(_))) => passes_on = Some(Event::Clipboard),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
                 Ok(Some(ToClient::Quality(quality))) => on_event(Event::Quality(quality)),
                 Ok(Some(ToClient::Blocked(reason))) => {
@@ -427,8 +424,8 @@ impl Session {
                     return End::Final(format!("The server sent something damaged: {reason}"));
                 }
             }
-            if is_about_files {
-                on_event(Event::Files(message));
+            if let Some(event) = passes_on {
+                on_event(event(message));
             }
         }
     }

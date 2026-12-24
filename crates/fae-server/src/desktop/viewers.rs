@@ -2,6 +2,7 @@
 
 pub mod agents;
 mod chat;
+mod copying;
 mod fitting;
 mod people;
 pub mod showing;
@@ -17,6 +18,7 @@ use super::timing::Timing;
 use agents::Agent;
 use calloop::ping::Ping;
 use chat::Written;
+use copying::Copied;
 use fae_protocol::link::Secret;
 use fae_protocol::{Fit, Limit, Look, Picture, Quality, ToClient};
 use fitting::Window;
@@ -88,6 +90,7 @@ struct List {
     recorder: String,
     /// What the microphones have heard for it.
     voices: Vec<Voice>,
+    copied: Copied,
     /// How large the desktop may be, once the owner wants it to suit everyone.
     most: Option<Window>,
     /// Of the owner. Empty if there is none.
@@ -253,6 +256,7 @@ impl Viewers {
             written: Written::default(),
             recorder: String::new(),
             voices: Vec::new(),
+            copied: Copied::default(),
             most: None,
             portrait: Vec::new(),
         }));

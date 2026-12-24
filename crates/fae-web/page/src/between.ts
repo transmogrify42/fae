@@ -15,7 +15,8 @@ export type Input =
   /** Only the owner can do these. */
   | { does: "allow"; person: bigint; control: boolean }
   | { does: "remove"; person: bigint }
-  | { does: "paste"; text: string }
+  /** What was copied on the person's computer. */
+  | { does: "offer"; things: Blob[] }
   | { does: "ask for control" }
   | { does: "draw"; on: Surface; line: Stroke }
   | { does: "erase"; on: Surface; mark: Mark }
@@ -268,7 +269,7 @@ export type ToPage =
   | { tells: "typing"; people: bigint[] }
   | { tells: "said"; said: Said[] }
   /** In the desktop. */
-  | { tells: "copied"; text: string }
+  | { tells: "copied"; things: Blob[] }
   | { tells: "may copy files"; canSend: boolean; canGet: boolean }
   | { tells: "folder"; folder: Folder }
   | { tells: "copying"; transfer: Transfer }

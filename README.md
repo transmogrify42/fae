@@ -6,8 +6,8 @@ that run on a server, use its GPU, and are reached from a desktop client or a
 browser.
 
 **Fae is at an early stage.** It can run desktops on Linux and show them in a window,
-on the same computer, over SSH or straight over the network. The clipboard only
-carries text yet. Everything under Goals is a goal, not a working feature.
+on the same computer, over SSH or straight over the network. Everything under Goals is a goal,
+not a working feature.
 
 ## Goals
 
@@ -131,8 +131,9 @@ have control of the desktop.
 Your picture there is the one from your sign-in provider, or else the one that your account has on
 the login screen, such as `~/.face`. Guests have their initials.
 
-Text that you copy in the desktop can be pasted on your own computer, and the other way around,
-up to 1 MiB. Your text only goes to the desktop once something there pastes it. In a browser,
+Text and images that you copy in the desktop can be pasted on your own computer, and the other way
+around. Text keeps its look, and can have up to 1 MiB. An image can have up to 32 MiB as PNG. What you
+copy only goes to the desktop once something there pastes it. In a browser,
 paste with Ctrl+V: a menu in the desktop doesn't know yet what you copied elsewhere. Guests
 can't use the clipboard in either direction, also with control.
 

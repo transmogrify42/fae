@@ -48,9 +48,9 @@ struct ToServer {
     # Instead of hello, from the owner's own programs on the same computer. The answer is
     # `people`, also to the two above, and then the connection ends.
     offerText @20 :Void;
-    # This person has copied text. The desktop asks for it once something there wants it.
-    paste @21 :Text;           # The same, with the text itself, from clients that can't be asked.
-    clipboard @22 :Text;       # The answer to `wantClipboard`.
+    paste @21 :Text;
+    clipboard @22 :Text;
+    # These three aren't used any more. `copied` has taken their place.
     # The next four are for the managed service. Someone signs in there, picks a desktop, and
     # then says hello to that desktop over the same connection.
     signIn @23 :SignIn;        # Always first.
@@ -88,6 +88,7 @@ struct ToServer {
     files @47 :FilesWanted;
     listen @48 :Bool;          # Whether this person wants to hear the desktop. Not until they say so.
     speak @49 :Sound;          # What this person's microphone hears, while `wantMicrophone` names an app.
+    copied @50 :Clipboard;     # On this person's computer.
   }
 }
 
@@ -102,8 +103,8 @@ struct ToClient {
     here @6 :Void;             # The answer to areYouThere.
     people @7 :List(Person);
     # Everyone who is connected, at the start and whenever that changes.
-    clipboard @8 :Text;        # What was copied in the desktop.
-    wantClipboard @9 :Void;    # Something in the desktop pastes what this person offered.
+    clipboard @8 :Text;        # These two aren't used any more. `copied` has taken their place.
+    wantClipboard @9 :Void;
     blocked @10 :Text;         # Something this person tried isn't allowed, and why.
     question @11 :Question;    # Something that signing in needs. There can be several.
     signedIn @12 :SignedIn;
@@ -131,6 +132,7 @@ struct ToClient {
     mayListen @26 :Bool;       # To the desktop's sound. False until this comes.
     sound @27 :Sound;
     wantMicrophone @28 :Text;  # The app that records now. Empty if none does, or this person may not speak.
+    copied @29 :Clipboard;     # In the desktop.
   }
 }
 
@@ -532,4 +534,39 @@ struct Sound {
   number @0 :UInt64;
   # One more than the last, also for those that aren't sent because nothing can be heard in them.
   packet @1 :Data;
+}
+
+struct Clipboard {
+  # Either side says when something was copied there. The other one asks for what it wants of that,
+  # and gets it part by part. The desktop only asks once something there pastes.
+  union {
+    offer @0 :Offer;
+    want @1 :Want;
+    part @2 :Part;
+  }
+
+  struct Offer {
+    number @0 :UInt64;         # Of this copy. What was offered before is gone.
+    kinds @1 :List(CopiedKind);
+  }
+
+  struct Want {
+    number @0 :UInt64;
+    kind @1 :CopiedKind;
+    start @2 :UInt64;          # Up to 32 KiB from there.
+  }
+
+  struct Part {
+    number @0 :UInt64;
+    kind @1 :CopiedKind;
+    start @2 :UInt64;
+    size @3 :UInt64;           # Of all of it. Zero if it is gone.
+    data @4 :Data;
+  }
+}
+
+enum CopiedKind {
+  text @0;
+  richText @1;                 # HTML.
+  image @2;                    # PNG.
 }

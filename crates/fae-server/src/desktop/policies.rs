@@ -10,7 +10,7 @@ use cedar_policy::{
     Authorizer, Context, Decision, Entities, Entity, EntityUid, ParseError, ParseErrors, Policy,
     PolicyId, PolicySet, Request, RestrictedExpression, Schema, ValidationMode, Validator,
 };
-use fae_protocol::Access;
+use fae_protocol::{Access, Kind};
 use miette::Diagnostic;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -217,6 +217,24 @@ pub struct Policies {
     desktop: Entity,
 }
 
+/// What an action is about.
+#[derive(Clone, Copy)]
+pub enum What<'a> {
+    Any,
+    Copied(Kind),
+    /// Its path.
+    File(&'a str),
+}
+
+/// What policies and the audit log call it.
+pub fn name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Text => "text",
+        Kind::RichText => "richText",
+        Kind::Image => "image",
+    }
+}
+
 impl Policies {
     /// Reads the administrator's file and the owner's. Either may be missing.
     pub fn load(display: u32, name: Option<&str>) -> Result<Self, String> {
@@ -286,29 +304,33 @@ impl Policies {
         update(&self.administrator) | update(&self.owner)
     }
 
-    /// `bytes` is the size of what is copied.
-    pub fn decide(&self, subject: &Subject, action: Action, bytes: usize) -> Verdict {
-        self.decide_about(subject, action, bytes as u64, None)
+    /// About something of which there aren't several kinds, or in general.
+    pub fn decide(&self, subject: &Subject, action: Action) -> Verdict {
+        self.decide_about(subject, action, 0, What::Any)
     }
 
-    /// The same about a file. Without a path this is about files in general.
+    /// `bytes` is the size of what is copied. Zero if it isn't known yet.
     pub fn decide_about(
         &self,
         subject: &Subject,
         action: Action,
         bytes: u64,
-        path: Option<&str>,
+        what: What,
     ) -> Verdict {
         let mut context = json!({ "role": role(subject.who.access) });
         match action {
             Action::CopyOut | Action::PasteIn => {
-                context["contentType"] = "text".into();
+                let kind = match what {
+                    What::Copied(kind) => name(kind),
+                    _ => name(Kind::Text),
+                };
+                context["contentType"] = kind.into();
                 context["sizeBytes"] = bytes.into();
             }
             Action::FileUpload | Action::FileDownload => {
                 // Cedar has no larger numbers.
                 context["sizeBytes"] = bytes.min(i64::MAX as u64).into();
-                if let Some(path) = path {
+                if let What::File(path) = what {
                     let kind = Path::new(path).extension();
                     let kind = kind.unwrap_or_default().to_string_lossy().to_lowercase();
                     context["file"] = json!({ "path": path, "type": kind });
@@ -538,7 +560,10 @@ mod tests {
                 &[]
             },
         };
-        policies.decide(&subject, action, bytes).is_allowed
+        let what = What::Copied(Kind::Text);
+        policies
+            .decide_about(&subject, action, bytes as u64, what)
+            .is_allowed
     }
 
     #[test]
@@ -694,7 +719,7 @@ mod tests {
                     ..Client::default()
                 },
             );
-            let verdict = policies.decide(&subject, Action::Join, 0);
+            let verdict = policies.decide(&subject, Action::Join);
             assert_eq!(
                 (verdict.is_allowed, &verdict.because[..]),
                 (false, &["office".into()][..])
@@ -715,8 +740,8 @@ mod tests {
                 own: 0,
             };
             for verdict in [
-                policies.decide(&subject, Action::Join, 0),
-                policies.decide(&subject, Action::CopyOut, 5),
+                policies.decide(&subject, Action::Join),
+                policies.decide(&subject, Action::CopyOut),
                 policies.may_start(&subject, counts),
             ] {
                 assert_eq!(verdict.is_allowed, is_managed);

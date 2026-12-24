@@ -98,18 +98,10 @@ export const ToServer_Which = {
 *
 */
   ASK_FOR_PEOPLE: 19,
-  /**
-* This person has copied text. The desktop asks for it once something there wants it.
-*
-*/
   OFFER_TEXT: 20,
-  /**
-* The same, with the text itself, from clients that can't be asked.
-*
-*/
   PASTE: 21,
   /**
-* The answer to `wantClipboard`.
+* These three aren't used any more. `copied` has taken their place.
 * The next four are for the managed service. Someone signs in there, picks a desktop, and
 * then says hello to that desktop over the same connection.
 *
@@ -236,7 +228,12 @@ export const ToServer_Which = {
 * What this person's microphone hears, while `wantMicrophone` names an app.
 *
 */
-  SPEAK: 49
+  SPEAK: 49,
+  /**
+* On this person's computer.
+*
+*/
+  COPIED: 50
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -290,6 +287,7 @@ export class ToServer extends $.Struct {
   static readonly FILES = ToServer_Which.FILES;
   static readonly LISTEN = ToServer_Which.LISTEN;
   static readonly SPEAK = ToServer_Which.SPEAK;
+  static readonly COPIED = ToServer_Which.COPIED;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -695,10 +693,6 @@ export class ToServer extends $.Struct {
   set offerText(_: true) {
     $.utils.setUint16(0, 20, this);
   }
-  /**
-* The same, with the text itself, from clients that can't be asked.
-*
-*/
   get paste(): string {
     $.utils.testWhich("paste", $.utils.getUint16(0, this), 21, this);
     return $.utils.getText(0, this);
@@ -711,7 +705,7 @@ export class ToServer extends $.Struct {
     $.utils.setText(0, value, this);
   }
   /**
-* The answer to `wantClipboard`.
+* These three aren't used any more. `copied` has taken their place.
 * The next four are for the managed service. Someone signs in there, picks a desktop, and
 * then says hello to that desktop over the same connection.
 *
@@ -1247,6 +1241,35 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 49, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptCopied(value: $.Orphan<Clipboard>): void {
+    $.utils.setUint16(0, 50, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCopied(): $.Orphan<Clipboard> {
+    return $.utils.disown(this.copied);
+  }
+  /**
+* On this person's computer.
+*
+*/
+  get copied(): Clipboard {
+    $.utils.testWhich("copied", $.utils.getUint16(0, this), 50, this);
+    return $.utils.getStruct(0, Clipboard, this);
+  }
+  _hasCopied(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCopied(): Clipboard {
+    $.utils.setUint16(0, 50, this);
+    return $.utils.initStructAt(0, Clipboard, this);
+  }
+  get _isCopied(): boolean {
+    return $.utils.getUint16(0, this) === 50;
+  }
+  set copied(value: Clipboard) {
+    $.utils.setUint16(0, 50, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1286,14 +1309,10 @@ export const ToClient_Which = {
 */
   PEOPLE: 7,
   /**
-* What was copied in the desktop.
+* These two aren't used any more. `copied` has taken their place.
 *
 */
   CLIPBOARD: 8,
-  /**
-* Something in the desktop pastes what this person offered.
-*
-*/
   WANT_CLIPBOARD: 9,
   /**
 * Something this person tried isn't allowed, and why.
@@ -1373,7 +1392,12 @@ export const ToClient_Which = {
 * The app that records now. Empty if none does, or this person may not speak.
 *
 */
-  WANT_MICROPHONE: 28
+  WANT_MICROPHONE: 28,
+  /**
+* In the desktop.
+*
+*/
+  COPIED: 29
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1406,6 +1430,7 @@ export class ToClient extends $.Struct {
   static readonly MAY_LISTEN = ToClient_Which.MAY_LISTEN;
   static readonly SOUND = ToClient_Which.SOUND;
   static readonly WANT_MICROPHONE = ToClient_Which.WANT_MICROPHONE;
+  static readonly COPIED = ToClient_Which.COPIED;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1587,7 +1612,7 @@ export class ToClient extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   /**
-* What was copied in the desktop.
+* These two aren't used any more. `copied` has taken their place.
 *
 */
   get clipboard(): string {
@@ -2015,6 +2040,35 @@ export class ToClient extends $.Struct {
   set wantMicrophone(value: string) {
     $.utils.setUint16(0, 28, this);
     $.utils.setText(0, value, this);
+  }
+  _adoptCopied(value: $.Orphan<Clipboard>): void {
+    $.utils.setUint16(0, 29, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCopied(): $.Orphan<Clipboard> {
+    return $.utils.disown(this.copied);
+  }
+  /**
+* In the desktop.
+*
+*/
+  get copied(): Clipboard {
+    $.utils.testWhich("copied", $.utils.getUint16(0, this), 29, this);
+    return $.utils.getStruct(0, Clipboard, this);
+  }
+  _hasCopied(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCopied(): Clipboard {
+    $.utils.setUint16(0, 29, this);
+    return $.utils.initStructAt(0, Clipboard, this);
+  }
+  get _isCopied(): boolean {
+    return $.utils.getUint16(0, this) === 29;
+  }
+  set copied(value: Clipboard) {
+    $.utils.setUint16(0, 29, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
@@ -4753,6 +4807,248 @@ export class Sound extends $.Struct {
   }
   toString(): string { return "Sound_" + super.toString(); }
 }
+export class Clipboard_Offer extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Offer",
+    id: "a728ab8c13aeac77",
+    size: new $.ObjectSize(8, 1),
+  };
+  /**
+* Of this copy. What was offered before is gone.
+*
+*/
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  _adoptKinds(value: $.Orphan<$.List<CopiedKind>>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownKinds(): $.Orphan<$.List<CopiedKind>> {
+    return $.utils.disown(this.kinds);
+  }
+  get kinds(): $.List<CopiedKind> {
+    return $.utils.getList(0, $.Uint16List, this) as $.List<CopiedKind>;
+  }
+  _hasKinds(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initKinds(length: number): $.List<CopiedKind> {
+    return $.utils.initList(0, $.Uint16List, length, this) as $.List<CopiedKind>;
+  }
+  set kinds(value: $.List<CopiedKind>) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "Clipboard_Offer_" + super.toString(); }
+}
+export class Clipboard_Want extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Want",
+    id: "b912eb859a878983",
+    size: new $.ObjectSize(24, 0),
+  };
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  get kind(): CopiedKind {
+    return $.utils.getUint16(8, this) as CopiedKind;
+  }
+  set kind(value: CopiedKind) {
+    $.utils.setUint16(8, value, this);
+  }
+  /**
+* Up to 32 KiB from there.
+*
+*/
+  get start(): bigint {
+    return $.utils.getUint64(16, this);
+  }
+  set start(value: bigint) {
+    $.utils.setUint64(16, value, this);
+  }
+  toString(): string { return "Clipboard_Want_" + super.toString(); }
+}
+export class Clipboard_Part extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Part",
+    id: "ca59e81cab6dbeff",
+    size: new $.ObjectSize(32, 1),
+  };
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  get kind(): CopiedKind {
+    return $.utils.getUint16(8, this) as CopiedKind;
+  }
+  set kind(value: CopiedKind) {
+    $.utils.setUint16(8, value, this);
+  }
+  get start(): bigint {
+    return $.utils.getUint64(16, this);
+  }
+  set start(value: bigint) {
+    $.utils.setUint64(16, value, this);
+  }
+  /**
+* Of all of it. Zero if it is gone.
+*
+*/
+  get size(): bigint {
+    return $.utils.getUint64(24, this);
+  }
+  set size(value: bigint) {
+    $.utils.setUint64(24, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "Clipboard_Part_" + super.toString(); }
+}
+/**
+* Either side says when something was copied there. The other one asks for what it wants of that,
+* and gets it part by part. The desktop only asks once something there pastes.
+*
+*/
+export const Clipboard_Which = {
+  OFFER: 0,
+  WANT: 1,
+  PART: 2
+} as const;
+export type Clipboard_Which = (typeof Clipboard_Which)[keyof typeof Clipboard_Which];
+/**
+* Either side says when something was copied there. The other one asks for what it wants of that,
+* and gets it part by part. The desktop only asks once something there pastes.
+*
+*/
+export class Clipboard extends $.Struct {
+  static readonly OFFER = Clipboard_Which.OFFER;
+  static readonly WANT = Clipboard_Which.WANT;
+  static readonly PART = Clipboard_Which.PART;
+  static readonly Offer = Clipboard_Offer;
+  static readonly Want = Clipboard_Want;
+  static readonly Part = Clipboard_Part;
+  static readonly _capnp = {
+    displayName: "Clipboard",
+    id: "eb436fa3b2625d72",
+    size: new $.ObjectSize(8, 1),
+  };
+  _adoptOffer(value: $.Orphan<Clipboard_Offer>): void {
+    $.utils.setUint16(0, 0, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownOffer(): $.Orphan<Clipboard_Offer> {
+    return $.utils.disown(this.offer);
+  }
+  get offer(): Clipboard_Offer {
+    $.utils.testWhich("offer", $.utils.getUint16(0, this), 0, this);
+    return $.utils.getStruct(0, Clipboard_Offer, this);
+  }
+  _hasOffer(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initOffer(): Clipboard_Offer {
+    $.utils.setUint16(0, 0, this);
+    return $.utils.initStructAt(0, Clipboard_Offer, this);
+  }
+  get _isOffer(): boolean {
+    return $.utils.getUint16(0, this) === 0;
+  }
+  set offer(value: Clipboard_Offer) {
+    $.utils.setUint16(0, 0, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptWant(value: $.Orphan<Clipboard_Want>): void {
+    $.utils.setUint16(0, 1, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownWant(): $.Orphan<Clipboard_Want> {
+    return $.utils.disown(this.want);
+  }
+  get want(): Clipboard_Want {
+    $.utils.testWhich("want", $.utils.getUint16(0, this), 1, this);
+    return $.utils.getStruct(0, Clipboard_Want, this);
+  }
+  _hasWant(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initWant(): Clipboard_Want {
+    $.utils.setUint16(0, 1, this);
+    return $.utils.initStructAt(0, Clipboard_Want, this);
+  }
+  get _isWant(): boolean {
+    return $.utils.getUint16(0, this) === 1;
+  }
+  set want(value: Clipboard_Want) {
+    $.utils.setUint16(0, 1, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptPart(value: $.Orphan<Clipboard_Part>): void {
+    $.utils.setUint16(0, 2, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPart(): $.Orphan<Clipboard_Part> {
+    return $.utils.disown(this.part);
+  }
+  get part(): Clipboard_Part {
+    $.utils.testWhich("part", $.utils.getUint16(0, this), 2, this);
+    return $.utils.getStruct(0, Clipboard_Part, this);
+  }
+  _hasPart(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPart(): Clipboard_Part {
+    $.utils.setUint16(0, 2, this);
+    return $.utils.initStructAt(0, Clipboard_Part, this);
+  }
+  get _isPart(): boolean {
+    return $.utils.getUint16(0, this) === 2;
+  }
+  set part(value: Clipboard_Part) {
+    $.utils.setUint16(0, 2, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "Clipboard_" + super.toString(); }
+  which(): Clipboard_Which {
+    return $.utils.getUint16(0, this) as Clipboard_Which;
+  }
+}
+export const CopiedKind = {
+  TEXT: 0,
+  /**
+* HTML.
+*
+*/
+  RICH_TEXT: 1,
+  /**
+* PNG.
+*
+*/
+  IMAGE: 2
+} as const;
+export type CopiedKind = (typeof CopiedKind)[keyof typeof CopiedKind];
 ToServer._Characters = $.CompositeList(Character);
 ToClient._People = $.CompositeList(Person);
 ToClient._Said = $.CompositeList(Said);

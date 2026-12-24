@@ -4,7 +4,7 @@ import type { Input, ToPage, Transfer } from "./between.ts";
 import { type FilePart, FilesTold, type FilesWanted } from "./messages.ts";
 
 /** The desktop's own numbers for the same are in `files.rs`, which also says why. */
-const PART = 32 << 10;
+export const PART = 32 << 10;
 const MOST = 4 << 20;
 const SLACK = 30;
 const CARE = 0.1;
