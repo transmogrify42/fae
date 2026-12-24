@@ -2807,7 +2807,7 @@ export class Welcome extends $.Struct {
   static readonly _capnp = {
     displayName: "Welcome",
     id: "ae79dc92dcd2721d",
-    size: new $.ObjectSize(16, 3),
+    size: new $.ObjectSize(16, 4),
   };
   get version(): number {
     return $.utils.getUint16(0, this);
@@ -2896,6 +2896,29 @@ export class Welcome extends $.Struct {
   }
   set sizeStays(value: boolean) {
     $.utils.setBit(64, value, this);
+  }
+  _adoptCards(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(3, this));
+  }
+  _disownCards(): $.Orphan<$.Data> {
+    return $.utils.disown(this.cards);
+  }
+  /**
+* The addresses of the computer's network cards with six bytes each, for waking it up later. Only
+* for the owner.
+*
+*/
+  get cards(): $.Data {
+    return $.utils.getData(3, this);
+  }
+  _hasCards(): boolean {
+    return !$.utils.isNull($.utils.getPointer(3, this));
+  }
+  _initCards(length: number): $.Data {
+    return $.utils.initData(3, length, this);
+  }
+  set cards(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(3, this));
   }
   toString(): string { return "Welcome_" + super.toString(); }
 }

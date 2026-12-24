@@ -86,6 +86,10 @@ impl Route for Ssh {
         Ok((Box::new(from), Box::new(to)))
     }
 
+    fn computer(&self) -> Option<&str> {
+        Some(&self.computer)
+    }
+
     fn proofs(&self) -> Vec<Proof> {
         vec![Proof::Secret(Vec::new())]
     }

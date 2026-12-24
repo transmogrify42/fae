@@ -133,6 +133,7 @@ async fn pass_on(
                 token: secret,
                 direct: None,
                 size_stays,
+                cards: &[],
             };
             send(browser, &welcome.to_bytes()).await?;
         }

@@ -1,5 +1,5 @@
 //! What this client remembers in the person's settings folder: the desktops they have opened
-//! lately, and what they have chosen in the settings.
+//! lately, what wakes the computers there, and what they have chosen in the settings.
 //!
 //! This is a convenience. If the files can't be read or written, everything else still works.
 
@@ -102,6 +102,36 @@ fn write_recent(all: &[Recent]) {
         .iter()
         .map(|one| format!("{}\t{}\n", one.address, one.title));
     write("recent", &lines.collect::<String>());
+}
+
+/// The addresses of a computer's network cards, with six bytes each. Empty if they aren't known.
+pub fn cards(computer: &str) -> Vec<u8> {
+    let all = read("cards").unwrap_or_default();
+    let mut lines = all.lines().filter_map(|line| line.split_once('\t'));
+    let line = lines.find(|(name, _)| *name == computer);
+    let digits = line.map_or("", |(_, cards)| cards).as_bytes();
+    let digits = digits.as_chunks::<2>().0.iter();
+    let byte = |digits: &[u8; 2]| u8::from_str_radix(str::from_utf8(digits).ok()?, 16).ok();
+    digits.map_while(byte).collect()
+}
+
+pub fn remember_cards(computer: &str, new: &[u8]) {
+    if cards(computer) == new || computer.contains(char::is_control) {
+        return;
+    }
+    let digits: String = new.iter().map(|byte| format!("{byte:02x}")).collect();
+    let all = read("cards").unwrap_or_default();
+    let others = all.lines().filter(|line| {
+        let name = line.split_once('\t').map_or("", |(name, _)| name);
+        name != computer
+    });
+    // Old ones are of no use, but there are never many.
+    let first = format!("{computer}\t{digits}");
+    let lines = std::iter::once(first.as_str()).chain(others).take(100);
+    write(
+        "cards",
+        &lines.map(|line| format!("{line}\n")).collect::<String>(),
+    );
 }
 
 pub fn choices() -> Choices {

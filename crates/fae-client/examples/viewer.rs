@@ -95,7 +95,7 @@ impl Seen {
             .recv_timeout(until.saturating_duration_since(Instant::now()))
         {
             match event {
-                Event::Files(_) => {}
+                Event::Files(_) | Event::Wakes => {}
                 Event::Connected {
                     title,
                     width,

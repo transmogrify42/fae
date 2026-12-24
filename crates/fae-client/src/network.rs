@@ -126,6 +126,14 @@ impl Route for Network {
         self.seen
     }
 
+    fn computer(&self) -> Option<&str> {
+        Some(&self.place.computer)
+    }
+
+    fn port(&self) -> Option<u16> {
+        Some(self.place.port)
+    }
+
     fn welcome(&mut self, token: &[u8], _: Option<Direct>) -> bool {
         // Whoever knew the password has this certificate. Nobody else gets the token.
         self.expected = self.seen.or(self.expected);

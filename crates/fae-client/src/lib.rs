@@ -45,6 +45,7 @@ mod start;
 pub mod tunnel;
 mod ui;
 mod usb;
+mod wake;
 mod window;
 
 use fae_protocol::link::{Link, Place};

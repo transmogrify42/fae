@@ -2,6 +2,8 @@
 
 use crate::capture;
 use crate::exact::{Exact, Row};
+use crate::kept;
+use crate::wake::Sleeper;
 use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::Fingerprint;
 use fae_protocol::password::Login;
@@ -83,6 +85,8 @@ pub enum Event {
     BlockCapture(bool),
     /// The desktop can only be reached over SSH, which is slower when data gets lost.
     OnlySsh,
+    /// The computer doesn't answer, but it may wake up. This only happens once.
+    Wakes,
     /// The connection is lost, and the session is trying to come back.
     Lost,
     /// The session is over, and why. Nothing follows this.
@@ -150,6 +154,16 @@ pub trait Route {
 
     /// The certificate that the other side has shown. Only passwords need it.
     fn certificate(&self) -> Option<Fingerprint> {
+        None
+    }
+
+    /// The computer that this leads to, as the person has written it. None for this one.
+    fn computer(&self) -> Option<&str> {
+        None
+    }
+
+    /// The port there, if this can simply be tried again while the computer wakes up.
+    fn port(&self) -> Option<u16> {
         None
     }
 
@@ -276,6 +290,8 @@ const PAUSE: Duration = Duration::from_secs(1);
 impl Session {
     /// Returns why it ended.
     async fn run(&mut self, route: &mut impl Route, on_event: &mut impl FnMut(Event)) -> String {
+        let mut sleeper = route.computer().and_then(Sleeper::wake);
+        let mut has_said = false;
         loop {
             let end = match route.open().await {
                 Ok((from, to)) => self.use_connection(route, from, to, on_event).await,
@@ -284,6 +300,17 @@ impl Session {
             match end {
                 End::Lost(_) if self.can_come_back => {
                     on_event(Event::Lost);
+                    tokio::time::sleep(PAUSE).await;
+                }
+                // Later, whoever sent the computer to sleep may want that.
+                End::Lost(_)
+                    if let Some(port) = route.port()
+                        && let Some(sleeper) = &mut sleeper
+                        && sleeper.may_wake(port).await =>
+                {
+                    if !std::mem::replace(&mut has_said, true) {
+                        on_event(Event::Wakes);
+                    }
                     tokio::time::sleep(PAUSE).await;
                 }
                 End::Improved(token) => self.use_token(token),
@@ -366,8 +393,12 @@ impl Session {
                     token,
                     direct,
                     size_stays,
+                    cards,
                     ..
                 })) => {
+                    if let Some(computer) = route.computer().filter(|_| !cards.is_empty()) {
+                        kept::remember_cards(computer, cards);
+                    }
                     if route.welcome(token, direct) {
                         self.use_token(token.to_vec());
                     }

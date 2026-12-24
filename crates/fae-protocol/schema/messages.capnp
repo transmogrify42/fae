@@ -186,6 +186,9 @@ struct Welcome {
   port @5 :UInt16;             # Where to come back, if the client asked. Zero for nowhere.
   certificate @6 :Data;        # The SHA-256 hash of the certificate there.
   sizeStays @7 :Bool;          # Nobody connected can change how large the desktop is.
+  cards @8 :Data;
+  # The addresses of the computer's network cards with six bytes each, for waking it up later. Only
+  # for the owner.
 }
 
 struct SignIn {

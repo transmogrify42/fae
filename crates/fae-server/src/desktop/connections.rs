@@ -375,6 +375,8 @@ async fn greet(
         Ok(Ok(None)) => None,
         Ok(Ok(Some(admitted))) => {
             let size = shared.viewers.size();
+            let is_owner = admitted.who.access == Access::Owner;
+            let cards = is_owner.then(network_cards).unwrap_or_default();
             let welcome = ToClient::Welcome {
                 version: VERSION,
                 title: &shared.title,
@@ -383,6 +385,7 @@ async fn greet(
                 token: admitted.token.as_ref().map_or(&[], |token| &token[..]),
                 direct: admitted.direct,
                 size_stays: shared.viewers.keeps_size(),
+                cards: &cards,
             };
             let sent = timeout(PATIENCE, send(to, &welcome.to_bytes())).await;
             sent.ok()?.ok()?;
@@ -502,6 +505,24 @@ async fn admit(
         token: Some(token),
         direct: None,
     }))
+}
+
+/// The addresses of this computer's own network cards, one after another.
+fn network_cards() -> Vec<u8> {
+    let all = std::fs::read_dir("/sys/class/net").into_iter().flatten();
+    // Others, such as bridges, are only made up.
+    let real = all.flatten().map(|card| card.path());
+    let real = real.filter(|card| card.join("device").exists());
+    let addresses = real.filter_map(|card| {
+        let text = std::fs::read_to_string(card.join("address")).ok()?;
+        let bytes = text.trim().split(':');
+        let bytes: Option<Vec<u8>> = bytes
+            .map(|byte| u8::from_str_radix(byte, 16).ok())
+            .collect();
+        // Some kinds of networks have longer ones, and can't do this.
+        bytes.filter(|address| address.len() == 6)
+    });
+    addresses.flatten().collect()
 }
 
 fn order(message: &ToServer) -> Option<Order> {

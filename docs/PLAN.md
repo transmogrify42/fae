@@ -1474,6 +1474,16 @@ The native clients and the browser get their own screens:
   `fae tunnel` and `fae connect` say where they come from. If no program answers to logind's request, the screen isn't locked, and the log
   says so. A night light can show the picture for half a second. Microphones aren't offered.
 - Not tested: a real monitor going dark, a real screen lock, and PipeWire.
+- Built: waking a computer over the network. The desktop tells its owner's client the addresses of
+  its network cards. From then on, the native client sends Wake-on-LAN's signal before it connects,
+  which does nothing if the computer is awake. With a link or a password, it then tries again for
+  a minute and says "Waking the computer". It doesn't wake a computer that goes to sleep during a
+  session, because someone may have wanted that.
+- Tested on a network of its own, with a computer that only answers some time after the right signal
+  has come, for waits from 6 to 14 seconds. One without a desktop still fails after 5 seconds.
+- Limits: browsers can't send the signal. The computer has to allow it, usually in its firmware, and
+  most routers don't pass it on. Over SSH, the signal is sent but `ssh` isn't started again.
+- Not tested: a computer that really sleeps.
 
 ### Phase 9: Running many desktops
 

@@ -238,6 +238,13 @@ A link lets one person in, once, within a day. If the connection drops, the wind
 back by itself. If you close the window, the same link brings you back for another day, as
 long as your computer has a keychain. It works nowhere else after that.
 
+`fae start :0` shares the desktop that is open on the computer's own monitor, if that uses X11.
+While you use it from another computer, the monitor is dark, and its keyboard and mouse do
+nothing. When you leave, the screen is locked. `--keep-monitor` leaves the monitor on.
+
+If a computer sleeps, Fae's window wakes it once you have connected to it before. Wake-on-LAN has
+to be on there, and both computers have to be in the same network.
+
 To use a browser instead, where nothing has to be installed, open the link that
 `fae url --browser` prints. The browser warns about the certificate, because the desktop made
 it itself. Only Chrome has been tried so far.

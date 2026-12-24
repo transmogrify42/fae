@@ -953,6 +953,9 @@ pub enum ToClient<'a> {
         direct: Option<Direct>,
         /// Nobody connected can change how large the desktop is.
         size_stays: bool,
+        /// The addresses of the computer's network cards with six bytes each, for waking it up
+        /// later. Only for the owner.
+        cards: &'a [u8],
     },
     Refused(&'a str),
     Picture(Picture<'a>),
@@ -1424,6 +1427,7 @@ impl Received {
                         }),
                     },
                     size_stays: welcome.get_size_stays(),
+                    cards: welcome.get_cards()?,
                 }
             }
             Which::Refused(reason) => ToClient::Refused(reason?.to_str()?),
@@ -1918,7 +1922,12 @@ impl ToClient<'_> {
             Self::Sound { packet, .. } => packet.len(),
             Self::Files(what) => what.bytes(),
             Self::Copied(what) => what.bytes(),
-            Self::Welcome { title, token, .. } => title.len() + token.len(),
+            Self::Welcome {
+                title,
+                token,
+                cards,
+                ..
+            } => title.len() + token.len() + cards.len(),
             Self::Here
             | Self::OpenedDesktop(_)
             | Self::Filmed(_)
@@ -1977,6 +1986,7 @@ impl ToClient<'_> {
                 token,
                 direct,
                 size_stays,
+                cards,
             } => {
                 let mut welcome = message.init_welcome();
                 welcome.set_version(version);
@@ -1985,6 +1995,7 @@ impl ToClient<'_> {
                 welcome.set_height(height);
                 welcome.set_token(token);
                 welcome.set_size_stays(size_stays);
+                welcome.set_cards(cards);
                 if let Some(direct) = direct {
                     welcome.set_port(direct.port);
                     welcome.set_certificate(&direct.certificate);
@@ -2426,6 +2437,7 @@ mod tests {
                     certificate: [3; 32],
                 }),
                 size_stays: true,
+                cards: &[2; 12],
             },
             ToClient::Refused("no"),
             ToClient::PasswordAnswer(&[6; 320]),

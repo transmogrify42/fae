@@ -301,6 +301,8 @@ enum Stage {
     Choosing,
     /// Nothing to ask at the moment.
     Waiting,
+    /// The computer sleeps, and has been told to wake up.
+    Waking,
     Asking(Question),
 }
 
@@ -390,6 +392,10 @@ impl StartWindow {
         }
     }
 
+    pub fn wake(&mut self) {
+        self.go_to(Stage::Waking);
+    }
+
     /// Lets the person choose again.
     pub fn go_back(&mut self, problem: Option<String>) {
         self.content.problem = problem;
@@ -466,7 +472,8 @@ impl Content {
         let stage = std::mem::replace(&mut self.stage, Stage::Waiting);
         let (wish, answer) = match &stage {
             Stage::Choosing => (self.choose(ui), None),
-            Stage::Waiting => (self.wait(ui), None),
+            Stage::Waiting => (self.wait(ui, "Connecting"), None),
+            Stage::Waking => (self.wait(ui, "Waking the computer"), None),
             Stage::Asking(question) => self.ask(ui, question),
         };
         if let (Some(answer), Some(answers)) = (answer, &self.answers) {
@@ -536,8 +543,8 @@ impl Content {
         wish
     }
 
-    fn wait(&mut self, ui: &mut Ui) -> Option<Wish> {
-        heading(ui, "Connecting");
+    fn wait(&mut self, ui: &mut Ui, title: &str) -> Option<Wish> {
+        heading(ui, title);
         ui.add_space(8.0);
         self.show_place(ui);
         ui.add_space(24.0);

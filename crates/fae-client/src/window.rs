@@ -326,6 +326,12 @@ impl Program {
             start.address().clone_into(&mut self.address);
             kept::remember(&self.address, &app.name);
         }
+        if std::mem::take(&mut app.wakes) {
+            match &mut self.start {
+                Some(start) => start.wake(),
+                None => eprintln!("Waking the computer. This can take a minute"),
+            }
+        }
         if app.choices != self.choices {
             self.choices = app.choices;
             kept::keep_choices(&self.choices);
@@ -483,6 +489,8 @@ struct App {
     /// What someone is writing with an input method, until it is done.
     composing: String,
     only_ssh: bool,
+    /// The computer is waking up, and the person doesn't know yet.
+    wakes: bool,
     /// Whether the last picture had a color for each pixel.
     full_color: bool,
     /// When to give the desktop the window's size.
@@ -559,6 +567,7 @@ impl App {
             choices,
             cursor: None,
             only_ssh: false,
+            wakes: false,
             full_color: true,
             layout: Layout::watch(display),
             sent_layout: None,
@@ -1351,6 +1360,7 @@ impl App {
                 self.only_ssh = true;
                 self.show_title();
             }
+            Event::Wakes => self.wakes = true,
             Event::Lost => {
                 if let Some(shown) = &self.shown {
                     let title = format!("Reconnecting - {}", self.full_title());
