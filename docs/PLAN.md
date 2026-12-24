@@ -589,6 +589,9 @@ All phases are in the first release. Each ends only when its tests pass.
 
 ### Rules for every phase
 
+- Fae works as an ordinary user. Something can need more, such as access to a device or a package
+  that only an administrator can install, but then it is optional, and everything else works
+  without it.
 - A phase ends only when all its tests pass on every host and client it covers. Up to
   Phase 10 the GPU is NVIDIA. Code for other vendors isn't blocked, only untested. Failures and skipped tests are listed, never hidden.
 - Every pull request runs unit tests, format, clippy, `cargo deny` and
@@ -1211,16 +1214,6 @@ The native clients and the browser get their own screens:
   Safari. Dropping files on the native client can't work on Wayland yet, because winit has no
   support for it.
 
-### Phase 7.5: Calls
-
-Phase 7 brings the microphone and camera that this needs.
-
-- Build: calls between the people in a desktop, with voice, and video for those who want it.
-  Nobody's microphone or camera is on before they turn it on.
-- Test: eight people talk without echo, and with less than 200 ms of delay on a good connection.
-  The desktop stays as quick as without a call.
-- Test: policies can turn off voice and video separately, and everyone sees who can hear them.
-
 ### Phase 8: All hosts and clients
 
 - Build: pick up the desktop already open on a physical Linux machine, X11 or
@@ -1285,6 +1278,16 @@ Phase 7 brings the microphone and camera that this needs.
 - Test: a computer with GPUs from two vendors uses the one the user picks.
 - Done when: both match NVIDIA, or a gap is documented as impossible on that hardware,
   with your agreement.
+
+### Phase 11.5: Calls
+
+Phase 7 brings the microphone and camera that this needs.
+
+- Build: calls between the people in a desktop, with voice, and video for those who want it.
+  Nobody's microphone or camera is on before they turn it on.
+- Test: eight people talk without echo, and with less than 200 ms of delay on a good connection.
+  The desktop stays as quick as without a call.
+- Test: policies can turn off voice and video separately, and everyone sees who can hear them.
 
 ### Phase 12: Release
 
