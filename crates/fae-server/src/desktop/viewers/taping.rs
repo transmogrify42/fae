@@ -214,6 +214,17 @@ impl Viewers {
         }
     }
 
+    /// Tells the recordings how much people did since then.
+    pub fn tell_tapes_busy(&self, since: Instant) {
+        let seconds = since.elapsed().as_secs_f32().max(1.0);
+        let percent = (self.hands().take() as f32 / seconds * 100.0).min(100.0) as u8;
+        if percent > 0 {
+            for tape in &self.list().tapes.running {
+                tape.recorder.note_busy(since, percent);
+            }
+        }
+    }
+
     /// Whether the recordings want the text on the screen.
     pub fn tapes_read_text(&self) -> bool {
         let list = self.list();

@@ -83,32 +83,39 @@ export const ToServer_Which = {
 */
   TEXT: 16,
   /**
-* Only the desktop's owner can do this and the next.
+* Only the desktop's owner can do this.
 *
 */
   SET_ACCESS: 17,
   /**
-* Ends the connection of the person with this number.
+* Ends the connection of the person with this number. Only for the owner too.
 *
 */
   REMOVE: 18,
   /**
 * Instead of hello, from the owner's own programs on the same computer. The answer is
-* `people`, also to the two above, and then the connection ends.
+* `people`, also to `setAccess` and `remove`, and then the connection ends.
 *
 */
   ASK_FOR_PEOPLE: 19,
+  /**
+* Not used any more. `copied` has taken its place.
+*
+*/
   OFFER_TEXT: 20,
+  /**
+* The same.
+*
+*/
   PASTE: 21,
   /**
-* These three aren't used any more. `copied` has taken their place.
-* The next four are for the managed service. Someone signs in there, picks a desktop, and
-* then says hello to that desktop over the same connection.
+* The same.
 *
 */
   CLIPBOARD: 22,
   /**
-* Always first.
+* Always first with the managed service. Someone signs in there, picks a desktop, and then
+* says hello to that desktop over the same connection.
 *
 */
   SIGN_IN: 23,
@@ -239,9 +246,13 @@ export const ToServer_Which = {
 *
 */
   FILM: 51,
+  /**
+* It comes again several times a second while it touches, like keys.
+*
+*/
   FINGER: 52,
   /**
-* Both come again several times a second while they touch or are near, like keys.
+* The same, also while it is near.
 *
 */
   STYLUS: 53,
@@ -770,7 +781,7 @@ export class ToServer extends $.Struct {
     return $.utils.disown(this.setAccess);
   }
   /**
-* Only the desktop's owner can do this and the next.
+* Only the desktop's owner can do this.
 *
 */
   get setAccess(): Change {
@@ -792,7 +803,7 @@ export class ToServer extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   /**
-* Ends the connection of the person with this number.
+* Ends the connection of the person with this number. Only for the owner too.
 *
 */
   get remove(): bigint {
@@ -818,6 +829,10 @@ export class ToServer extends $.Struct {
   set offerText(_: true) {
     $.utils.setUint16(0, 20, this);
   }
+  /**
+* The same.
+*
+*/
   get paste(): string {
     $.utils.testWhich("paste", $.utils.getUint16(0, this), 21, this);
     return $.utils.getText(0, this);
@@ -830,9 +845,7 @@ export class ToServer extends $.Struct {
     $.utils.setText(0, value, this);
   }
   /**
-* These three aren't used any more. `copied` has taken their place.
-* The next four are for the managed service. Someone signs in there, picks a desktop, and
-* then says hello to that desktop over the same connection.
+* The same.
 *
 */
   get clipboard(): string {
@@ -854,7 +867,8 @@ export class ToServer extends $.Struct {
     return $.utils.disown(this.signIn);
   }
   /**
-* Always first.
+* Always first with the managed service. Someone signs in there, picks a desktop, and then
+* says hello to that desktop over the same connection.
 *
 */
   get signIn(): SignIn {
@@ -1431,6 +1445,10 @@ export class ToServer extends $.Struct {
   _disownFinger(): $.Orphan<Finger> {
     return $.utils.disown(this.finger);
   }
+  /**
+* It comes again several times a second while it touches, like keys.
+*
+*/
   get finger(): Finger {
     $.utils.testWhich("finger", $.utils.getUint16(0, this), 52, this);
     return $.utils.getStruct(0, Finger, this);
@@ -1457,7 +1475,7 @@ export class ToServer extends $.Struct {
     return $.utils.disown(this.stylus);
   }
   /**
-* Both come again several times a second while they touch or are near, like keys.
+* The same, also while it is near.
 *
 */
   get stylus(): Stylus {
@@ -2043,10 +2061,14 @@ export const ToClient_Which = {
 */
   PEOPLE: 7,
   /**
-* These two aren't used any more. `copied` has taken their place.
+* Not used any more. `copied` has taken its place.
 *
 */
   CLIPBOARD: 8,
+  /**
+* The same.
+*
+*/
   WANT_CLIPBOARD: 9,
   /**
 * Something this person tried isn't allowed, and why.
@@ -2457,7 +2479,7 @@ export class ToClient extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   /**
-* These two aren't used any more. `copied` has taken their place.
+* Not used any more. `copied` has taken its place.
 *
 */
   get clipboard(): string {
@@ -5616,12 +5638,23 @@ export const Tool = {
   PEN: 0,
   /**
 * Wide, and what is below shows through.
-* The next three go from the first point to the last. Those between don't count.
 *
 */
   MARKER: 1,
+  /**
+* From the first point to the last. Those between don't count.
+*
+*/
   ARROW: 2,
+  /**
+* The same.
+*
+*/
   RECTANGLE: 3,
+  /**
+* The same.
+*
+*/
   OVAL: 4,
   /**
 * Its first point is the top left of what is written.
@@ -9065,7 +9098,7 @@ export class AboutRecording extends $.Struct {
     $.utils.setText(1, value, this);
   }
   /**
-* Both in milliseconds since the recording started.
+* In milliseconds since the recording started.
 *
 */
   get since(): number {
@@ -9074,6 +9107,10 @@ export class AboutRecording extends $.Struct {
   set since(value: number) {
     $.utils.setUint32(4, value, this);
   }
+  /**
+* The same.
+*
+*/
   get until(): number {
     return $.utils.getUint32(8, this);
   }
@@ -9102,7 +9139,7 @@ export class Search extends $.Struct {
   static readonly _capnp = {
     displayName: "Search",
     id: "dd48c20c93e6c4b3",
-    size: new $.ObjectSize(0, 3),
+    size: new $.ObjectSize(0, 4),
   };
   /**
 * Empty for all of them.
@@ -9133,6 +9170,16 @@ export class Search extends $.Struct {
   }
   set app(value: string) {
     $.utils.setText(2, value, this);
+  }
+  /**
+* The same for all apps that are for this, as in `Stretch`.
+*
+*/
+  get kind(): string {
+    return $.utils.getText(3, this);
+  }
+  set kind(value: string) {
+    $.utils.setText(3, value, this);
   }
   toString(): string { return "Search_" + super.toString(); }
 }
@@ -9353,10 +9400,11 @@ export class RecordingsTold_Apps extends $.Struct {
   static readonly _capnp = {
     displayName: "Apps",
     id: "a31fc334309eaea0",
-    size: new $.ObjectSize(8, 3),
+    size: new $.ObjectSize(8, 4),
   };
   static _Stretches: $.ListCtor<RecordingsTold_Stretch>;
   static _Icons: $.ListCtor<RecordingsTold_AppIcon>;
+  static _Busy: $.ListCtor<RecordingsTold_Busy>;
   get recording(): string {
     return $.utils.getText(0, this);
   }
@@ -9413,13 +9461,35 @@ export class RecordingsTold_Apps extends $.Struct {
   set icons(value: $.List<RecordingsTold_AppIcon>) {
     $.utils.copyFrom(value, $.utils.getPointer(2, this));
   }
+  _adoptBusy(value: $.Orphan<$.List<RecordingsTold_Busy>>): void {
+    $.utils.adopt(value, $.utils.getPointer(3, this));
+  }
+  _disownBusy(): $.Orphan<$.List<RecordingsTold_Busy>> {
+    return $.utils.disown(this.busy);
+  }
+  /**
+* In order. In between, nobody did anything.
+*
+*/
+  get busy(): $.List<RecordingsTold_Busy> {
+    return $.utils.getList(3, RecordingsTold_Apps._Busy, this);
+  }
+  _hasBusy(): boolean {
+    return !$.utils.isNull($.utils.getPointer(3, this));
+  }
+  _initBusy(length: number): $.List<RecordingsTold_Busy> {
+    return $.utils.initList(3, RecordingsTold_Apps._Busy, length, this);
+  }
+  set busy(value: $.List<RecordingsTold_Busy>) {
+    $.utils.copyFrom(value, $.utils.getPointer(3, this));
+  }
   toString(): string { return "RecordingsTold_Apps_" + super.toString(); }
 }
 export class RecordingsTold_Stretch extends $.Struct {
   static readonly _capnp = {
     displayName: "Stretch",
     id: "effb2ba32e977824",
-    size: new $.ObjectSize(8, 2),
+    size: new $.ObjectSize(8, 3),
   };
   /**
 * In milliseconds since the recording started.
@@ -9447,7 +9517,59 @@ export class RecordingsTold_Stretch extends $.Struct {
   set title(value: string) {
     $.utils.setText(1, value, this);
   }
+  /**
+* What the app is for, in a word or two. Empty if it doesn't say.
+*
+*/
+  get kind(): string {
+    return $.utils.getText(2, this);
+  }
+  set kind(value: string) {
+    $.utils.setText(2, value, this);
+  }
   toString(): string { return "RecordingsTold_Stretch_" + super.toString(); }
+}
+/**
+* How much people did in a few seconds, with keys, a mouse or fingers. Not what they did.
+*
+*/
+export class RecordingsTold_Busy extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Busy",
+    id: "b0767af670f9e5df",
+    size: new $.ObjectSize(16, 0),
+  };
+  /**
+* In milliseconds since the recording started.
+*
+*/
+  get since(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set since(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* The same.
+*
+*/
+  get until(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set until(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  /**
+* In how many of these seconds they did something.
+*
+*/
+  get percent(): number {
+    return $.utils.getUint8(8, this);
+  }
+  set percent(value: number) {
+    $.utils.setUint8(8, value, this);
+  }
+  toString(): string { return "RecordingsTold_Busy_" + super.toString(); }
 }
 export class RecordingsTold_AppIcon extends $.Struct {
   static readonly _capnp = {
@@ -9665,6 +9787,7 @@ export class RecordingsTold extends $.Struct {
   static readonly Place = RecordingsTold_Place;
   static readonly Apps = RecordingsTold_Apps;
   static readonly Stretch = RecordingsTold_Stretch;
+  static readonly Busy = RecordingsTold_Busy;
   static readonly AppIcon = RecordingsTold_AppIcon;
   static readonly Opened = RecordingsTold_Opened;
   static readonly Start = RecordingsTold_Start;
@@ -9958,5 +10081,6 @@ Folder._Entries = $.CompositeList(Folder_Entry);
 RecordingsTold_Found._Moments = $.CompositeList(RecordingsTold_Moment);
 RecordingsTold_Apps._Stretches = $.CompositeList(RecordingsTold_Stretch);
 RecordingsTold_Apps._Icons = $.CompositeList(RecordingsTold_AppIcon);
+RecordingsTold_Apps._Busy = $.CompositeList(RecordingsTold_Busy);
 RecordingsTold_Opened._Pieces = $.CompositeList(RecordingsTold_Start);
 RecordingsTold._List = $.CompositeList(Recorded);

@@ -1,11 +1,15 @@
-// The time of a recording: which app was in front when, where something was found, and where the
-// person is.
+// The time of a recording: which app was in front when, how much people did, where something was
+// found, and where the person is.
 
-import type { Moment, Stretch, Watched } from "./between.ts";
+import type { Busy, Moment, Only, Stretch, Watched } from "./between.ts";
 
 /** How narrow a bar can be, and what an icon needs, in pixels. */
 const NARROW = 4;
 const ICON = 22;
+
+/** How far apart the points are that show how much people did, and how high the lowest one is. */
+const STEP = 3;
+const LOWEST = 0.15;
 
 /** Someone who moves the mouse less than this has clicked. */
 const STILL = 5;
@@ -52,6 +56,21 @@ export function bars(stretches: Stretch[], end: number, { from, to }: View, leas
   return all.filter(({ app }) => app !== "").map(({ from, to, app }) => ({ from, to, app }));
 }
 
+/** How much people did in each of `count` equal parts, from 0 to 1. */
+export function busyness(busy: Busy[], { from, to }: View, count: number): number[] {
+  const length = (to - from) / count;
+  const all = new Array<number>(count).fill(0);
+  for (const { since, until, percent } of busy) {
+    const last = Math.min(count - 1, Math.floor((until - from) / length));
+    for (let i = Math.max(0, Math.floor((since - from) / length)); i <= last; i++) {
+      const start = from + i * length;
+      const shared = Math.min(until, start + length) - Math.max(since, start);
+      all[i]! += (Math.max(0, shared) / length) * (percent / 100);
+    }
+  }
+  return all;
+}
+
 /** The part to see after zooming around a time. More than 1 shows more. */
 export function zoom({ from, to }: View, by: number, around: number, whole: View): View {
   const length = Math.min(whole.to - whole.from, Math.max(LEAST, (to - from) * by));
@@ -70,19 +89,22 @@ export class Timeline {
   #bar: HTMLInputElement;
   #icons: HTMLElement;
   #bars: HTMLElement;
+  #busyBars: HTMLElement;
   #found: HTMLElement;
   #period: HTMLElement;
   #card: HTMLElement;
   #there: HTMLElement;
   #picture: HTMLCanvasElement;
   #stretches: Stretch[] = [];
+  #busy: Busy[] = [];
   #moments: Moment[] = [];
   /** An address for each picture. */
   #pictures = new Map<string, string>();
   /** Each app keeps its color, whatever else there is. */
   #colors = new Map<string, number>();
-  /** Empty for all of them. */
-  #app = "";
+  /** What each app is for, if it says so. */
+  #kinds = new Map<string, string>();
+  #only: Only = { app: "", kind: "" };
   #whole: View = { from: 0, to: 1 };
   /** None for all of it. */
   #part: View | undefined;
@@ -104,6 +126,7 @@ export class Timeline {
     this.#bar = find("input");
     this.#icons = find(".icons");
     this.#bars = find(".bars");
+    this.#busyBars = find(".busy");
     this.#found = find(".found");
     this.#period = find(".period");
     this.#there = find(".there");
@@ -127,7 +150,9 @@ export class Timeline {
     this.#pictures.forEach((address) => URL.revokeObjectURL(address));
     this.#pictures.clear();
     this.#colors.clear();
-    [this.#stretches, this.#moments, this.#app] = [[], [], ""];
+    this.#kinds.clear();
+    [this.#stretches, this.#busy, this.#moments] = [[], [], []];
+    this.#only = { app: "", kind: "" };
     this.#part = this.#grip = undefined;
     this.choose(undefined);
     this.#draw();
@@ -146,9 +171,14 @@ export class Timeline {
     this.#draw();
   }
 
-  setApps(stretches: Stretch[], icons: { app: string; picture: Uint8Array }[]): void {
-    this.#stretches = stretches;
-    for (const { app } of stretches) {
+  setApps(
+    stretches: Stretch[],
+    icons: { app: string; picture: Uint8Array }[],
+    busy: Busy[],
+  ): void {
+    [this.#stretches, this.#busy] = [stretches, busy];
+    for (const { app, kind } of stretches) {
+      kind !== "" && this.#kinds.set(app, kind);
       if (app !== "" && !this.#colors.has(app)) {
         this.#colors.set(app, this.#colors.size + 1);
       }
@@ -167,9 +197,14 @@ export class Timeline {
     return [...this.#colors.keys()];
   }
 
-  /** Shows only this one in color. */
-  set app(app: string) {
-    this.#app = app;
+  /** What these are for. */
+  get kinds(): string[] {
+    return [...new Set(this.#kinds.values())].sort();
+  }
+
+  /** Shows only these in color. */
+  set only(only: Only) {
+    this.#only = only;
     this.#draw();
   }
 
@@ -272,7 +307,10 @@ export class Timeline {
     this.#card.hidden = this.#chosen === undefined || this.#grip !== undefined;
     // The rest hardly ever changes.
     const width = this.#element.clientWidth;
-    const now = [from, to, width, this.#stretches.length, this.#pictures.size, this.#app].join();
+    const now = [
+      ...[from, to, width, this.#stretches.length, this.#busy.length, this.#pictures.size],
+      ...[this.#only.app, this.#only.kind],
+    ].join();
     if (now === this.#drawn || width === 0) {
       return;
     }
@@ -284,6 +322,7 @@ export class Timeline {
   #drawBars(width: number): void {
     const perPixel = (this.#view.to - this.#view.from) / width;
     const all = bars(this.#stretches, this.#whole.to, this.#view, NARROW * perPixel);
+    const only = this.#only;
     const icons: HTMLElement[] = [];
     let free = 0;
     const drawn = all.map(({ from, to, app }) => {
@@ -291,7 +330,9 @@ export class Timeline {
       const [left, right] = [this.#share(from), this.#share(to)];
       Object.assign(bar.style, { left: `${left}%`, width: `calc(${right - left}% - 2px)` });
       this.#paint(bar, app);
-      const isMeant = this.#app === "" || this.#app === app;
+      const isMeant =
+        (only.app === "" || only.app === app) &&
+        (only.kind === "" || only.kind === this.#kinds.get(app));
       bar.classList.toggle("other", !isMeant);
       const start = (left / 100) * width;
       if (isMeant && start >= free && (right / 100) * width - start >= ICON * 0.75) {
@@ -302,7 +343,14 @@ export class Timeline {
       }
       return bar;
     });
+    this.#busyBars.replaceChildren(...drawn.map((bar) => bar.cloneNode()));
     this.#bars.replaceChildren(...drawn);
+    const count = Math.ceil(width / STEP);
+    const points = busyness(this.#busy, this.#view, count).map((share, i) => {
+      const height = share && LOWEST + (1 - LOWEST) * share;
+      return `${(((i + 0.5) / count) * 100).toFixed(2)}% ${((1 - height) * 100).toFixed(1)}%`;
+    });
+    this.#busyBars.style.clipPath = `polygon(0 100%, ${points.join()}, 100% 100%)`;
     this.#icons.replaceChildren(...icons);
   }
 
@@ -389,6 +437,11 @@ export class Timeline {
       (part) => this.#there.querySelector<HTMLElement>(part)!,
     ) as [HTMLElement, HTMLElement, HTMLElement];
     name.replaceChildren(...(stretch?.app ? [this.badge(stretch.app), stretch.app] : []));
+    if (stretch?.kind) {
+      const kind = document.createElement("small");
+      kind.textContent = stretch.kind;
+      name.append(kind);
+    }
     title.textContent = stretch?.title === stretch?.app ? "" : (stretch?.title ?? "");
     time.textContent = this.time(at);
     this.#element.classList.add("shows");

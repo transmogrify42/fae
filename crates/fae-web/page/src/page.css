@@ -2073,6 +2073,16 @@ dialog {
           background: var(--fill-more);
         }
       }
+
+      /* Pale where nobody did anything. */
+      &:not(.busy) i {
+        opacity: 0.35;
+      }
+    }
+
+    /* This has the shape of how much people did. */
+    .busy {
+      background: var(--fill-more);
     }
 
     .found i {
@@ -2209,6 +2219,14 @@ dialog {
         }
       }
 
+      small {
+        margin-left: auto;
+        padding-left: 0.75rem;
+        font-size: inherit;
+        font-weight: 400;
+        color: var(--dim);
+      }
+
       span:not(.badge) {
         overflow: hidden;
         text-overflow: ellipsis;
@@ -2268,6 +2286,11 @@ dialog {
   }
 
   > .search {
+    /* Only the list gets shorter if there is little room. */
+    > :not(ul) {
+      flex: none;
+    }
+
     .apps {
       display: flex;
       flex-wrap: wrap;
@@ -2277,12 +2300,18 @@ dialog {
         display: none;
       }
 
+      hr {
+        width: 100%;
+        margin: 0;
+        border: 0;
+      }
+
       button {
         display: flex;
         align-items: center;
         gap: 0.375rem;
         height: 2rem;
-        padding: 0 0.75rem 0 0.5rem;
+        padding: 0 0.75rem;
         font: inherit;
         font-size: 0.875rem;
         color: inherit;
@@ -2290,6 +2319,10 @@ dialog {
         border: 0;
         border-radius: 1rem;
         cursor: pointer;
+
+        &:has(.badge) {
+          padding-left: 0.5rem;
+        }
 
         &:hover {
           background: var(--fill-more);

@@ -993,6 +993,7 @@ struct Search {
   recording @0 :Text;          # Empty for all of them.
   words @1 :Text;              # They have to be together in a line, in any order.
   app @2 :Text;                # Only while this one is in front. Empty for all of them.
+  kind @3 :Text;               # The same for all apps that are for this, as in `Stretch`.
 }
 
 struct WantedPiece {
@@ -1045,12 +1046,21 @@ struct RecordingsTold {
     since @1 :UInt32;          # The number of the first piece that this is about.
     stretches @2 :List(Stretch);  # In order. Each goes on until the next one.
     icons @3 :List(AppIcon);
+    busy @4 :List(Busy);       # In order. In between, nobody did anything.
   }
 
   struct Stretch {
     at @0 :UInt32;             # In milliseconds since the recording started.
     app @1 :Text;              # Empty if none was in front.
     title @2 :Text;
+    kind @3 :Text;             # What the app is for, in a word or two. Empty if it doesn't say.
+  }
+
+  struct Busy {
+    # How much people did in a few seconds, with keys, a mouse or fingers. Not what they did.
+    since @0 :UInt32;          # In milliseconds since the recording started.
+    until @1 :UInt32;          # The same.
+    percent @2 :UInt8;         # In how many of these seconds they did something.
   }
 
   struct AppIcon {

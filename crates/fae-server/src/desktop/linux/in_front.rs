@@ -1,5 +1,6 @@
 //! Which window someone uses, as every window manager says it.
 
+use super::kinds::Kinds;
 use super::windows::best_icon;
 use super::x_display::XDisplay;
 use crate::desktop::recordings::Front;
@@ -28,6 +29,7 @@ pub struct InFront {
     open: Option<(RustConnection, Atoms, Window)>,
     /// The window that was in front the last time.
     window: Window,
+    kinds: Kinds,
 }
 
 impl InFront {
@@ -36,6 +38,7 @@ impl InFront {
             display,
             open: None,
             window: NONE,
+            kinds: Kinds::default(),
         }
     }
 
@@ -84,14 +87,16 @@ impl InFront {
         let class = read(window, AtomEnum::WM_CLASS.into())?.value;
         // One of two names, with a zero after each. The second one is what people know.
         let mut names = class.split(|byte| *byte == 0);
-        let first = names.next().unwrap_or_default();
+        let first = String::from_utf8_lossy(names.next().unwrap_or_default());
         let name = names.next().filter(|name| !name.is_empty());
+        let name = name.map_or_else(|| first.clone(), String::from_utf8_lossy);
         let mut title = read(window, atoms._NET_WM_NAME)?.value;
         if title.is_empty() {
             title = read(window, AtomEnum::WM_NAME.into())?.value;
         }
         Ok(Front {
-            app: String::from_utf8_lossy(name.unwrap_or(first)).into_owned(),
+            kind: self.kinds.of(&[&name, &first]).into(),
+            app: name.into_owned(),
             title: String::from_utf8_lossy(&title).into_owned(),
         })
     }

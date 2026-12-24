@@ -21,6 +21,9 @@ const LOOK: Duration = Duration::from_millis(500);
 /// How often the title of a window can change. Some show how far something is with it.
 const TITLES: Duration = Duration::from_secs(5);
 
+/// How often to write down how much people do.
+const BUSY: Duration = Duration::from_secs(5);
+
 /// How large the icon of an app is, in pixels.
 const ICON: u32 = 40;
 
@@ -98,7 +101,13 @@ struct Noting<'a> {
 
 impl Noting<'_> {
     fn until_the_recording_ends(&mut self, from: &Receiver<Still>) {
+        let mut since = Instant::now();
+        self.viewers.hands().take();
         while self.viewers.is_taped() {
+            if since.elapsed() >= BUSY {
+                self.viewers.tell_tapes_busy(since);
+                since = Instant::now();
+            }
             self.look_in_front();
             match from.recv_timeout(LOOK) {
                 Ok(still) => self.see(still),

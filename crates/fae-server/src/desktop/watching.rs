@@ -23,6 +23,7 @@ enum Wish {
         recording: String,
         words: String,
         app: String,
+        kind: String,
     },
     Apps(String, u32),
     Ask(Box<Asked>),
@@ -69,10 +70,12 @@ impl Watching {
                 recording,
                 words,
                 app,
+                kind,
             } => Wish::Search {
                 recording: recording.into(),
                 words: words.into(),
                 app: app.into(),
+                kind: kind.into(),
             },
             RecordingsWanted::Ask(question) => Wish::Ask(Box::new(Asked {
                 number: question.number,
@@ -133,8 +136,9 @@ impl Work {
                     recording,
                     words,
                     app,
+                    kind,
                 } => {
-                    let done = self.search(&recording, &words, &app);
+                    let done = self.search(&recording, &words, &app, &kind);
                     (recording, done)
                 }
                 Wish::Ask(asked) => {
@@ -214,7 +218,7 @@ impl Work {
         Ok(())
     }
 
-    fn search(&self, id: &str, words: &str, app: &str) -> Result<(), String> {
+    fn search(&self, id: &str, words: &str, app: &str, kind: &str) -> Result<(), String> {
         let recordings = if id.is_empty() {
             self.viewers.recordings(self.id)?
         } else {
@@ -224,7 +228,7 @@ impl Work {
             .note_recording(self.id, "searched recordings", id);
         let mut moments = Vec::new();
         for recording in recordings.iter().rev() {
-            for found in recording.search(words, app) {
+            for found in recording.search(words, app, kind) {
                 let (text, place) = found
                     .line
                     .map(|line| (line.text, line.place))
@@ -244,18 +248,20 @@ impl Work {
     }
 
     fn apps(&self, id: &str, since: u32) -> Result<(), String> {
-        let (stretches, icons) = self.viewers.recording(self.id, id)?.apps(since.into());
-        let stretches = stretches.into_iter().map(|stretch| Stretch {
+        let apps = self.viewers.recording(self.id, id)?.apps(since.into());
+        let stretches = apps.stretches.into_iter().map(|stretch| Stretch {
             at: milliseconds(stretch.at),
             app: stretch.front.app.into(),
             title: stretch.front.title.into(),
+            kind: stretch.front.kind.into(),
         });
-        let icons = icons.into_iter();
+        let icons = apps.icons.into_iter();
         self.tell(&RecordingsTold::Apps {
             recording: id,
             since,
             stretches: stretches.collect(),
             icons: icons.map(|(app, icon)| (app.into(), icon.into())).collect(),
+            busy: apps.busy,
         });
         Ok(())
     }

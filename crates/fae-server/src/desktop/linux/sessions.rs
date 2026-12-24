@@ -68,17 +68,21 @@ fn read(folder: &Path) -> Vec<Session> {
         .collect()
 }
 
-/// Reads a session file. None if it is hidden or what it needs is missing.
-fn parse(id: &str, text: &str) -> Option<Session> {
-    let entry = text
-        .lines()
+/// The keys and values of a desktop file.
+pub fn entry(text: &str) -> Vec<(&str, &str)> {
+    let lines = text.lines();
+    lines
         .skip_while(|line| line.trim() != "[Desktop Entry]")
         .skip(1)
-        .take_while(|line| !line.starts_with('['));
-    let values: Vec<(&str, &str)> = entry
+        .take_while(|line| !line.starts_with('['))
         .filter_map(|line| line.split_once('='))
         .map(|(key, value)| (key.trim(), value.trim()))
-        .collect();
+        .collect()
+}
+
+/// Reads a session file. None if it is hidden or what it needs is missing.
+fn parse(id: &str, text: &str) -> Option<Session> {
+    let values = entry(text);
     let value = |wanted| {
         let mut found = values.iter().filter(|(key, _)| *key == wanted);
         found.next().map(|(_, value)| *value)

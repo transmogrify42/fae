@@ -96,7 +96,7 @@ export type Input =
   | { does: "list recordings" }
   | { does: "delete recording"; id: string }
   /** Empty names mean all recordings and all apps. */
-  | { does: "search recordings"; recording: string; words: string; app: string }
+  | { does: "search recordings"; recording: string; words: string; only: Only }
   | ({ does: "ask about recording" } & Question)
   | { does: "stop asking" };
 
@@ -174,7 +174,15 @@ export type Stretch = {
   /** Empty if none was. */
   app: string;
   title: string;
+  /** What the app is for, in a word or two. Empty if it doesn't say. */
+  kind: string;
 };
+
+/** In how many percent of the seconds people did something. In between, nobody did anything. */
+export type Busy = { since: number; until: number; percent: number };
+
+/** What someone wants to see: one app, or all that are for something. Empty means all of them. */
+export type Only = { app: string; kind: string };
 
 /** What the person does with the recording that they watch. */
 export type Watching =
@@ -452,7 +460,12 @@ export type ToPage =
   /** What an agent says to a question, all of it until now. */
   | { tells: "answered"; number: number; text: string; isDone: boolean; problem: string }
   /** All that are known by now, and the icons of new ones. */
-  | { tells: "watched apps"; stretches: Stretch[]; icons: { app: string; picture: Uint8Array }[] }
+  | {
+      tells: "watched apps";
+      stretches: Stretch[];
+      icons: { app: string; picture: Uint8Array }[];
+      busy: Busy[];
+    }
   | { tells: "watched peek"; at: number; picture: ImageBitmap }
   /** With the recording that this person watches, or with all of them. */
   | { tells: "recording problem"; reason: string }

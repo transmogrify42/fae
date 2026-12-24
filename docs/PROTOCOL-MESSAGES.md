@@ -1100,6 +1100,7 @@ A question for an agent, about a part of a recording. Nobody else gets to know w
 | 0 | `recording` | `Text` | Empty for all of them. |
 | 1 | `words` | `Text` | They have to be together in a line, in any order. |
 | 2 | `app` | `Text` | Only while this one is in front. Empty for all of them. |
+| 3 | `kind` | `Text` | The same for all apps that are for this, as in `Stretch`. |
 
 ## WantedPiece
 
@@ -1168,6 +1169,7 @@ In pixels of the desktop then.
 | 1 | `since` | `UInt32` | The number of the first piece that this is about. |
 | 2 | `stretches` | List of [`Stretch`](#recordingstoldstretch) | In order. Each goes on until the next one. |
 | 3 | `icons` | List of [`AppIcon`](#recordingstoldappicon) |  |
+| 4 | `busy` | List of [`Busy`](#recordingstoldbusy) | In order. In between, nobody did anything. |
 
 ## RecordingsTold.Stretch
 
@@ -1176,6 +1178,17 @@ In pixels of the desktop then.
 | 0 | `at` | `UInt32` | In milliseconds since the recording started. |
 | 1 | `app` | `Text` | Empty if none was in front. |
 | 2 | `title` | `Text` |  |
+| 3 | `kind` | `Text` | What the app is for, in a word or two. Empty if it doesn't say. |
+
+## RecordingsTold.Busy
+
+How much people did in a few seconds, with keys, a mouse or fingers. Not what they did.
+
+| Number | Name | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 | `since` | `UInt32` | In milliseconds since the recording started. |
+| 1 | `until` | `UInt32` | The same. |
+| 2 | `percent` | `UInt8` | In how many of these seconds they did something. |
 
 ## RecordingsTold.AppIcon
 

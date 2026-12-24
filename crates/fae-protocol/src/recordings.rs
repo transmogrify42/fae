@@ -35,6 +35,8 @@ pub enum RecordingsWanted<'a> {
         recording: &'a str,
         words: &'a str,
         app: &'a str,
+        /// All apps that are for this, as in `Stretch`. Empty for all of them.
+        kind: &'a str,
     },
     /// Those in front since this piece.
     Apps {
@@ -95,6 +97,8 @@ pub enum RecordingsTold<'a> {
         stretches: Vec<Stretch<'a>>,
         /// The name of each app with a PNG file.
         icons: Vec<(Cow<'a, str>, Cow<'a, [u8]>)>,
+        /// In order. In between, nobody did anything.
+        busy: Vec<Busy>,
     },
     /// What an agent says to the question with this number.
     Answer {
@@ -128,6 +132,18 @@ pub struct Stretch<'a> {
     /// Empty if none was in front.
     pub app: Cow<'a, str>,
     pub title: Cow<'a, str>,
+    /// What the app is for, in a word or two. Empty if it doesn't say.
+    pub kind: Cow<'a, str>,
+}
+
+/// How much people did in a few seconds, with keys, a mouse or fingers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Busy {
+    /// Both in milliseconds since the recording started.
+    pub since: u32,
+    pub until: u32,
+    /// In how many of these seconds they did something.
+    pub percent: u8,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -200,6 +216,7 @@ impl<'a> RecordingsWanted<'a> {
                     recording: search.get_recording()?.to_str()?,
                     words: search.get_words()?.to_str()?,
                     app: search.get_app()?.to_str()?,
+                    kind: search.get_kind()?.to_str()?,
                 }
             }
             Which::Apps(piece) => {
@@ -239,11 +256,13 @@ impl<'a> RecordingsWanted<'a> {
                 recording,
                 words,
                 app,
+                kind,
             } => {
                 let mut search = to.init_search();
                 search.set_recording(recording);
                 search.set_words(words);
                 search.set_app(app);
+                search.set_kind(kind);
             }
             Self::Apps { recording, since } => {
                 let mut piece = to.init_apps();
@@ -280,7 +299,8 @@ impl<'a> RecordingsWanted<'a> {
                 recording,
                 words,
                 app,
-            } => recording.len() + words.len() + app.len(),
+                kind,
+            } => recording.len() + words.len() + app.len() + kind.len(),
         }
     }
 }
@@ -344,7 +364,13 @@ impl<'a> RecordingsTold<'a> {
                         at: one.get_at(),
                         app: one.get_app()?.to_str()?.into(),
                         title: one.get_title()?.to_str()?.into(),
+                        kind: one.get_kind()?.to_str()?.into(),
                     })
+                });
+                let busy = apps.get_busy()?.iter().map(|one| Busy {
+                    since: one.get_since(),
+                    until: one.get_until(),
+                    percent: one.get_percent(),
                 });
                 let icons = (apps.get_icons()?.iter()).map(|one| {
                     let picture = one.get_picture()?.into();
@@ -355,6 +381,7 @@ impl<'a> RecordingsTold<'a> {
                     since: apps.get_since(),
                     stretches: stretches.collect::<Result<_, Error>>()?,
                     icons: icons.collect::<Result<_, Error>>()?,
+                    busy: busy.collect(),
                 }
             }
         }))
@@ -420,6 +447,7 @@ impl<'a> RecordingsTold<'a> {
                 since,
                 stretches,
                 icons,
+                busy,
             } => {
                 let mut to = to.init_apps();
                 to.set_recording(recording);
@@ -430,6 +458,14 @@ impl<'a> RecordingsTold<'a> {
                     to.set_at(stretch.at);
                     to.set_app(&*stretch.app);
                     to.set_title(&*stretch.title);
+                    to.set_kind(&*stretch.kind);
+                }
+                let mut all = to.reborrow().init_busy(busy.len() as u32);
+                for (index, busy) in busy.iter().enumerate() {
+                    let mut to = all.reborrow().get(index as u32);
+                    to.set_since(busy.since);
+                    to.set_until(busy.until);
+                    to.set_percent(busy.percent);
                 }
                 let mut all = to.init_icons(icons.len() as u32);
                 for (index, (app, picture)) in icons.iter().enumerate() {
@@ -462,12 +498,13 @@ impl<'a> RecordingsTold<'a> {
                 recording,
                 stretches,
                 icons,
+                busy,
                 ..
             } => {
                 let apps = stretches.iter();
-                let apps = apps.map(|one| one.app.len() + one.title.len() + 48);
+                let apps = apps.map(|one| one.app.len() + one.title.len() + one.kind.len() + 64);
                 let icons = icons.iter().map(|(app, icon)| app.len() + icon.len() + 48);
-                recording.len() + apps.sum::<usize>() + icons.sum::<usize>()
+                recording.len() + apps.sum::<usize>() + icons.sum::<usize>() + busy.len() * 16
             }
         }
     }
@@ -522,6 +559,7 @@ impl Stretch<'_> {
             at: self.at,
             app: self.app.into_owned().into(),
             title: self.title.into_owned().into(),
+            kind: self.kind.into_owned().into(),
         }
     }
 }

@@ -10,6 +10,7 @@ use crate::player::{News, Player};
 use crate::session::Remote;
 use crate::settings::{choice, switch};
 use crate::sound::Speakers;
+use crate::timeline::Only;
 use crate::ui::{Colors, Icon, bold, button, ring};
 use crate::watching::{Watching, length};
 use crate::window::Loader;
@@ -278,7 +279,7 @@ impl Recordings {
         let (mut watch, mut delete) = (None, None);
         if !all.is_empty() {
             self.search.draw_field(ui, "Search all recordings");
-            self.search.ask(ui, &self.remote, "", "");
+            self.search.ask(ui, &self.remote, "", &Only::default());
         }
         let is_search = !self.search.words().is_empty();
         if is_search {

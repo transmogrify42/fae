@@ -8,7 +8,7 @@ use crate::people::People;
 use crate::picture;
 use crate::player::{News, Play, Player, Watched};
 use crate::session::{Frame, Remote};
-use crate::timeline::{self, Timeline, Wish, point_out};
+use crate::timeline::{self, Only, Timeline, Wish, point_out};
 use crate::ui::{Colors, Icon, bold, card, cross, icon_button, ring, row};
 use egui::{
     Align, Align2, Area, Color32, ComboBox, Context, Id, Key, Layout, Modifiers, Order, Rect,
@@ -156,11 +156,13 @@ impl Watching {
                 recording,
                 stretches,
                 icons,
+                busy,
                 ..
             } if self.is_of(recording) => {
                 // It starts with what was in front already when that piece started.
                 let start = stretches.first().map_or(u32::MAX, |stretch| stretch.at);
-                self.timeline.set_apps(context, start, stretches, icons);
+                self.timeline
+                    .set_apps(context, start, stretches, icons, busy);
             }
             RecordingsTold::Answer {
                 number,
@@ -289,7 +291,7 @@ impl Watching {
         }
         if beside != Some(Beside::Search) {
             self.timeline.found.clear();
-            self.timeline.app.clear();
+            self.timeline.only = Only::default();
         } else if !self.search.words().is_empty() {
             self.search.look_again();
         }
@@ -461,24 +463,36 @@ impl Watching {
         if field.changed() && self.search.words().is_empty() {
             self.timeline.found.clear();
         }
-        // One app is no choice.
-        if self.timeline.apps().len() > 1 {
-            let mut app = self.timeline.app.clone();
+        let (apps, kinds) = (self.timeline.apps(), self.timeline.kinds());
+        let kinds = kinds.into_iter().map(|kind| Only {
+            kind: kind.into(),
+            ..Only::default()
+        });
+        let apps = apps.iter().map(|app| Only {
+            app: app.clone(),
+            ..Only::default()
+        });
+        let mut only = self.timeline.only.clone();
+        for choices in [kinds.collect(), apps.collect::<Vec<_>>()] {
+            // One is no choice.
+            if choices.len() < 2 {
+                continue;
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::splat(6.0);
-                for one in self.timeline.apps() {
-                    let is_on = app == *one;
-                    if draw_app(ui, &self.timeline, one, is_on) {
-                        app = if is_on { String::new() } else { one.clone() };
+                for one in choices {
+                    let is_on = only == one;
+                    if draw_choice(ui, &self.timeline, &one, is_on) {
+                        only = if is_on { Only::default() } else { one };
                     }
                 }
             });
-            if app != self.timeline.app {
-                self.timeline.app = app;
-                self.search.look_again();
-            }
         }
-        (self.search).ask(ui, &self.remote, &self.recording.id, &self.timeline.app);
+        if only != self.timeline.only {
+            self.timeline.only = only;
+            self.search.look_again();
+        }
+        (self.search).ask(ui, &self.remote, &self.recording.id, &self.timeline.only);
         let recording = &self.recording;
         let timeline = &self.timeline;
         let most = most - 60.0;
@@ -556,7 +570,14 @@ fn switch_button(ui: &mut Ui, icon: Icon, label: &str, is_on: bool) -> bool {
     response.clicked()
 }
 
-fn draw_app(ui: &mut Ui, timeline: &Timeline, app: &str, is_on: bool) -> bool {
+fn draw_choice(ui: &mut Ui, timeline: &Timeline, only: &Only, is_on: bool) -> bool {
+    let has_badge = !only.app.is_empty();
+    let name = if has_badge { &only.app } else { &only.kind };
+    let (left, right) = if has_badge {
+        (32.0, 10.0)
+    } else {
+        (12.0, 12.0)
+    };
     let colors = Colors::of(ui.ctx());
     let (fill, ink) = if is_on {
         (colors.text, colors.panel)
@@ -564,24 +585,26 @@ fn draw_app(ui: &mut Ui, timeline: &Timeline, app: &str, is_on: bool) -> bool {
         (colors.fill, colors.text)
     };
     let mut job = egui::text::LayoutJob::simple_singleline(
-        app.to_owned(),
+        name.to_owned(),
         egui::FontId::proportional(14.0),
         ink,
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(200.0);
     let galley = ui.painter().layout_job(job);
-    let size = vec2(galley.size().x + 42.0, 30.0);
+    let size = vec2(galley.size().x + left + right, 30.0);
     let (area, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, app));
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
     let fill = if response.hovered() {
         fill.lerp_to_gamma(ink, 0.12)
     } else {
         fill
     };
     ui.painter().rect_filled(area, 15.0, fill);
-    let corner = area.left_center() + vec2(8.0, -9.0);
-    timeline.badge(ui, app, Rect::from_min_size(corner, vec2(18.0, 18.0)));
-    let place = area.left_center() + vec2(32.0, -galley.size().y / 2.0);
+    if has_badge {
+        let corner = area.left_center() + vec2(8.0, -9.0);
+        timeline.badge(ui, name, Rect::from_min_size(corner, vec2(18.0, 18.0)));
+    }
+    let place = area.left_center() + vec2(left, -galley.size().y / 2.0);
     ui.painter().galley(place, galley, ink);
     ring(ui, &response, 15.0);
     response.clicked()

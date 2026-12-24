@@ -20,6 +20,9 @@ pub struct Front {
     /// Its program. Empty if there is no window.
     pub app: String,
     pub title: String,
+    /// What the app is for, in a word or two. Empty if nobody knows it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -50,9 +53,30 @@ pub(super) struct Note {
     icon: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     lines: Vec<Line>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    busy: Option<Busy>,
+}
+
+/// How much people did until then.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(super) struct Busy {
+    /// In milliseconds since the recording started.
+    pub since: u32,
+    /// In how many of the seconds they did something.
+    pub percent: u8,
 }
 
 impl Note {
+    pub fn busy(at: Duration, busy: Busy) -> Self {
+        Self {
+            at: at.as_millis() as u32,
+            front: None,
+            icon: String::new(),
+            lines: Vec::new(),
+            busy: Some(busy),
+        }
+    }
+
     /// None if nothing is new.
     pub fn new(at: Duration, before: &Screen, now: &Screen) -> Option<Self> {
         let known: HashSet<&str> = before.lines.iter().map(|line| &line.text[..]).collect();
@@ -67,6 +91,7 @@ impl Note {
             front,
             icon: String::new(),
             lines,
+            busy: None,
         })
     }
 
@@ -85,6 +110,14 @@ impl Note {
 pub struct Stretch {
     pub at: Duration,
     pub front: Front,
+}
+
+/// Which app was in front when, and what people did.
+#[derive(Default)]
+pub struct Apps {
+    pub stretches: Vec<Stretch>,
+    pub icons: HashMap<String, Vec<u8>>,
+    pub busy: Vec<fae_protocol::Busy>,
 }
 
 /// What was new then.
@@ -106,31 +139,37 @@ pub struct Moment {
 
 impl Recording {
     /// The apps in front since this piece, one after the other, and their icons.
-    pub fn apps(&self, since: u64) -> (Vec<Stretch>, HashMap<String, Vec<u8>>) {
-        let mut all: Vec<Stretch> = Vec::new();
-        let mut icons = HashMap::new();
+    pub fn apps(&self, since: u64) -> Apps {
+        let mut all = Apps::default();
         let pieces = self.pieces.iter().filter(|piece| piece.number >= since);
         for note in pieces.flat_map(|piece| self.notes(piece.number)) {
             if let Some(app) = note.app().filter(|_| !note.icon.is_empty())
                 && let Ok(icon) = BASE64_STANDARD.decode(&note.icon)
             {
-                icons.insert(app.to_owned(), icon);
+                all.icons.insert(app.to_owned(), icon);
+            }
+            if let Some(busy) = note.busy {
+                all.busy.push(fae_protocol::Busy {
+                    since: busy.since,
+                    until: note.at,
+                    percent: busy.percent,
+                });
             }
             if let Some(front) = note.front
-                && all.last().is_none_or(|last| last.front != front)
+                && all.stretches.last().is_none_or(|last| last.front != front)
             {
-                all.push(Stretch {
+                all.stretches.push(Stretch {
                     at: Duration::from_millis(note.at.into()),
                     front,
                 });
             }
         }
-        (all, icons)
+        all
     }
 
-    /// When these words appeared together in a line or a title, latest first. An empty name means
+    /// When these words appeared together in a line or a title, latest first. Empty names mean
     /// any app.
-    pub fn search(&self, words: &str, app: &str) -> Vec<Moment> {
+    pub fn search(&self, words: &str, app: &str, kind: &str) -> Vec<Moment> {
         let words: Vec<_> = words.split_whitespace().map(simple).collect();
         let words: Vec<_> = words.iter().filter(|word| !word.is_empty()).collect();
         if words.is_empty() {
@@ -140,7 +179,9 @@ impl Recording {
             let text = simple(text);
             words.iter().all(|word| text.contains(&word[..]))
         };
-        let is_there = |front: &Front| app.is_empty() || front.app == app;
+        let is_there = |front: &Front| {
+            (app.is_empty() || front.app == app) && (kind.is_empty() || front.kind == kind)
+        };
         let mut found = Vec::new();
         let mut front = Front::default();
         // Each piece starts with all that is still there from the one before.

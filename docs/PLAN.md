@@ -1838,11 +1838,14 @@ The native clients and the browser get their own screens:
   - "Activities" are such a question too: "List what was done, and when". So nothing is sent anywhere
     until someone asks, instead of labels that are made all the time.
   - Text isn't taken from the apps themselves (AT-SPI) yet.
-  - Build: the timeline shows how much was going on, as a quiet band, so that busy and idle times stand out. It comes
-    from how much the screen changed, which every recording already has. No agent is needed for it.
-  - Build: tags for what someone was doing, such as development, office or email, on the timeline and as a filter for search.
-    On Linux they come from the category that each app states in its own desktop file, so Fae keeps no list of
-    apps. An app without one has no tag. Everything stays on the computer.
+  - The timeline shows how much people did. Each app's bar is pale, and a solid shape in it rises with the
+    share of seconds in which someone used the keyboard, a mouse, a finger, a pen or a gamepad. It isn't how much
+    the screen changed, because a video that plays is no work. Only these seconds are counted, about every five of
+    them, and never what was typed. Older recordings don't have it.
+  - Each app has a tag for what it is for, such as development, web or email. It is in the timeline and filters
+    the search. On Linux it is the category in the app's own desktop file, so Fae keeps no list of
+    apps. An app without one has no tag. There are no tags on Windows and on a Mac yet. Checked in Chromium
+    and in the native client on Linux.
   - Evaluate: a light text classifier for browser tabs, where the app says little. It sorts a tab into a few categories by its
     title and the text on the screen, which are both there already, and only runs when the tab changes. Try this first. Measure size,
     memory, time on a CPU and how often it is right, and prefer no tag to a wrong one.

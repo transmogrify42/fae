@@ -41,6 +41,7 @@ impl InFront {
         Front {
             app: app.unwrap_or_default().to_string_lossy().into_owned(),
             title: String::from_utf16_lossy(title.unwrap_or_default()),
+            kind: String::new(),
         }
     }
 

@@ -43,6 +43,7 @@ use serde_json::json;
 use showing::Drawings;
 use std::cell::LazyCell;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use taping::Tapes;
@@ -75,6 +76,39 @@ pub struct Viewers {
     wake: Wake,
     /// Someone shows the others something new.
     shows: Arc<Notify>,
+    hands: Arc<Hands>,
+}
+
+/// Counts the seconds in which people did something, and nothing else about it.
+pub struct Hands {
+    start: Instant,
+    /// The last such second.
+    last: AtomicU64,
+    count: AtomicU32,
+}
+
+impl Default for Hands {
+    fn default() -> Self {
+        Self {
+            start: Instant::now(),
+            last: AtomicU64::new(u64::MAX),
+            count: AtomicU32::new(0),
+        }
+    }
+}
+
+impl Hands {
+    pub fn did_something(&self) {
+        let now = self.start.elapsed().as_secs();
+        if self.last.swap(now, Ordering::Relaxed) != now {
+            self.count.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// How many seconds there were since the last time.
+    pub fn take(&self) -> u32 {
+        self.count.swap(0, Ordering::Relaxed)
+    }
 }
 
 /// 10 ms of what someone's microphone has heard.
@@ -280,6 +314,11 @@ impl Drop for Joined {
 }
 
 impl Viewers {
+    /// Counts when people do something.
+    pub fn hands(&self) -> &Hands {
+        &self.hands
+    }
+
     /// `wake` is used when someone may be able to take a picture again.
     pub fn new(size: Size, wake: Wake, policies: Policies, audit: Audit) -> Self {
         let list = Arc::new(Mutex::new(List {
@@ -318,6 +357,7 @@ impl Viewers {
             audit: audit.into(),
             wake,
             shows: Arc::default(),
+            hands: Arc::default(),
         }
     }
 

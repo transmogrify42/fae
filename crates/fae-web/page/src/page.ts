@@ -703,7 +703,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       recordings.player.asking.hear(data);
       break;
     case "watched apps":
-      recordings.player.setApps(data.stretches, data.icons);
+      recordings.player.setApps(data.stretches, data.icons, data.busy);
       break;
     case "watched peek":
       recordings.player.showPicture(data.at, data.picture);

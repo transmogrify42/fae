@@ -206,9 +206,12 @@ pub fn tell_about(recording: &Recording, since: Duration, until: Duration, clock
             continue;
         }
         let mut about = json!({ "at": written(moment.at + ALMOST) });
-        if let Some(Front { app, title }) = front {
+        if let Some(Front { app, title, kind }) = front {
             about["app"] = json!(app);
             about["title"] = json!(title);
+            if !kind.is_empty() {
+                about["kind"] = json!(kind);
+            }
         }
         if !lines.is_empty() {
             about["text"] = json!(lines);

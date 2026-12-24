@@ -15,6 +15,7 @@ mod gpu;
 mod in_front;
 mod keyboard;
 mod keymap;
+mod kinds;
 mod monitors;
 mod mouse3d;
 mod nvidia;

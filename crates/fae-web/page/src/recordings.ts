@@ -1,11 +1,14 @@
 // The windows with the recordings, and with one of them while someone watches it.
 
-import type { Input, Moment, Person, Recorded, Recording, Shown, Stretch, ToWorker, Watched } from "./between.ts";
+import type { Busy, Input, Moment, Only, Person, Recorded, Recording, Shown, Stretch, ToWorker, Watched } from "./between.ts";
 import { Asking } from "./asking.ts";
 import * as dialog from "./dialog.ts";
 import { size } from "./files.ts";
 import { Overlay } from "./overlay.ts";
 import { Timeline } from "./timeline.ts";
+
+/** To see all apps. */
+const ALL: Only = { app: "", kind: "" };
 
 /** How far before now time travel starts, in milliseconds. */
 const BACK = 10_000;
@@ -152,7 +155,7 @@ export class Recordings {
     if (words === "") {
       this.show(this.#all);
     } else {
-      this.#tell({ does: "search recordings", recording: "", words, app: "" });
+      this.#tell({ does: "search recordings", recording: "", words, only: ALL });
     }
   }
 
@@ -241,8 +244,8 @@ class Player {
   #askers = this.#window.querySelectorAll<HTMLButtonElement>("button.ask");
   readonly asking: Asking;
   #apps = this.#panel.querySelector<HTMLElement>(".apps")!;
-  /** The app that the search is about, or empty for all of them. */
-  #app = "";
+  /** What the search is about. */
+  #only = ALL;
   #typing: number | undefined;
   #pointing: number | undefined;
   #speed = this.#window.querySelector<HTMLSelectElement>("footer select")!;
@@ -309,8 +312,9 @@ class Player {
     this.#recording = recording;
     this.#now = undefined;
     this.#size = { width: 0, height: 0 };
-    this.#app = "";
+    this.#only = ALL;
     this.#timeline.clear();
+    delete this.#apps.dataset.known;
     this.#apps.replaceChildren();
     this.#search.value = "";
     this.#panel.querySelector("ul")!.replaceChildren();
@@ -355,32 +359,55 @@ class Player {
     this.#window.querySelector(".end")!.textContent = now.isOn ? "Now" : this.#time(now.end);
   }
 
-  setApps(stretches: Stretch[], icons: { app: string; picture: Uint8Array }[]): void {
-    this.#timeline.setApps(stretches, icons);
-    const known = [...this.#apps.children].map((child) => (child as HTMLButtonElement).value);
-    const apps = this.#timeline.apps;
-    // One app is no choice.
-    if (apps.length < 2 || (apps.join("\n") === known.join("\n") && icons.length === 0)) {
+  setApps(
+    stretches: Stretch[],
+    icons: { app: string; picture: Uint8Array }[],
+    busy: Busy[],
+  ): void {
+    this.#timeline.setApps(stretches, icons, busy);
+    const { apps, kinds } = this.#timeline;
+    const known = this.#apps.dataset.known;
+    const now = [...kinds, "", ...apps].join("\n");
+    if (now === known && icons.length === 0) {
       return;
     }
-    this.#apps.replaceChildren(
-      ...apps.map((app) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.value = app;
-        button.ariaPressed = String(app === this.#app);
-        button.append(this.#timeline.badge(app), app);
-        button.addEventListener("click", () => {
-          this.#app = this.#app === app ? "" : app;
-          for (const one of this.#apps.children) {
-            one.ariaPressed = String((one as HTMLButtonElement).value === this.#app);
-          }
-          this.#timeline.app = this.#app;
-          this.#look();
-        });
-        return button;
-      }),
-    );
+    this.#apps.dataset.known = now;
+    this.#apps.replaceChildren();
+    // One is no choice.
+    if (kinds.length > 1) {
+      this.#apps.append(...kinds.map((kind) => this.#choice({ app: "", kind }, [kind])));
+    }
+    if (apps.length > 1) {
+      // What they are for comes first, in rows of its own.
+      kinds.length > 1 && this.#apps.append(document.createElement("hr"));
+      const choice = (app: string): HTMLElement =>
+        this.#choice({ app, kind: "" }, [this.#timeline.badge(app), app]);
+      this.#apps.append(...apps.map(choice));
+    }
+    this.#showOnly();
+  }
+
+  /** A button to see only this, or everything again. */
+  #choice(only: Only, about: (string | Node)[]): HTMLElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    Object.assign(button.dataset, only);
+    button.append(...about);
+    button.addEventListener("click", () => {
+      this.#only = button.ariaPressed === "true" ? ALL : only;
+      this.#showOnly();
+      this.#look();
+    });
+    return button;
+  }
+
+  #showOnly(): void {
+    const { app, kind } = this.#only;
+    for (const one of this.#apps.querySelectorAll("button")) {
+      const { dataset } = one;
+      one.ariaPressed = String(app + kind !== "" && dataset.app === app && dataset.kind === kind);
+    }
+    this.#timeline.only = this.#only;
   }
 
   showPicture(at: number, picture: ImageBitmap): void {
@@ -415,11 +442,8 @@ class Player {
       this.#search.focus();
     } else {
       this.#timeline.moments = [];
-      this.#app = "";
-      this.#timeline.app = "";
-      for (const one of this.#apps.children) {
-        one.ariaPressed = "false";
-      }
+      this.#only = ALL;
+      this.#showOnly();
     }
   }
 
@@ -429,7 +453,7 @@ class Player {
       this.find("", []);
     } else {
       const recording = this.#recording!.id;
-      this.#tell({ does: "search recordings", recording, words, app: this.#app });
+      this.#tell({ does: "search recordings", recording, words, only: this.#only });
     }
   }
 

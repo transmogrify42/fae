@@ -1,7 +1,7 @@
 //! Looks for words in recordings, in one of them or in all.
 
 use crate::session::Remote;
-use crate::timeline::Timeline;
+use crate::timeline::{Only, Timeline};
 use crate::ui::{Colors, bold, field, ring};
 use egui::{Label, Rect, Response, RichText, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use fae_protocol::{Moment, RecordingsWanted, ToServer};
@@ -43,8 +43,8 @@ impl Search {
         self.look_at = Some(Instant::now());
     }
 
-    /// Asks once nobody types any more. Empty names mean all recordings and all apps.
-    pub fn ask(&mut self, ui: &Ui, remote: &Remote, recording: &str, app: &str) {
+    /// Asks once nobody types any more. An empty name means all recordings.
+    pub fn ask(&mut self, ui: &Ui, remote: &Remote, recording: &str, only: &Only) {
         let Some(look_at) = self.look_at else {
             return;
         };
@@ -59,7 +59,8 @@ impl Search {
             let search = RecordingsWanted::Search {
                 recording,
                 words,
-                app,
+                app: &only.app,
+                kind: &only.kind,
             };
             remote.send(ToServer::Recordings(search));
         }

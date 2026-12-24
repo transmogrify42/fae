@@ -1,6 +1,6 @@
 // Plays a recording: gets its pieces from the desktop, and shows what is in them at its time.
 
-import type { Shown, Stretch, ToPage, Watched } from "./between.ts";
+import type { Busy, Shown, Stretch, ToPage, Watched } from "./between.ts";
 import { Message } from "capnp-es";
 import {
   type RecordingsTold_Apps as Apps,
@@ -82,6 +82,7 @@ export class Player {
   #sound = { last: 0, more: 0, jumps: true };
   #timers: number[];
   #stretches: Stretch[] = [];
+  #busy: Busy[] = [];
   /** The last piece that these are about. */
   #known = 0;
   /** For small pictures, while the large one goes on. */
@@ -174,7 +175,7 @@ export class Player {
     });
   }
 
-  hearApps({ recording, since, stretches, icons }: Apps): void {
+  hearApps({ recording, since, stretches, icons, busy }: Apps): void {
     if (recording !== this.#recording) {
       return;
     }
@@ -182,12 +183,17 @@ export class Player {
     const start = this.#pieces.find(({ number }) => number >= since)?.start ?? 0;
     this.#stretches = [
       ...this.#stretches.filter(({ at }) => at < start),
-      ...stretches.map(({ at, app, title }) => ({ at, app, title })),
+      ...stretches.map(({ at, app, title, kind }) => ({ at, app, title, kind })),
+    ];
+    this.#busy = [
+      ...this.#busy.filter(({ until }) => until <= start),
+      ...busy.map(({ since, until, percent }) => ({ since, until, percent })),
     ];
     this.#known = Math.max(since, this.#pieces.at(-1)?.number ?? 0);
     this.#tell({
       tells: "watched apps",
       stretches: this.#stretches,
+      busy: this.#busy,
       icons: icons.map(({ app, picture }) => ({ app, picture: picture.toUint8Array().slice() })),
     });
   }

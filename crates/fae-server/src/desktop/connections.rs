@@ -833,6 +833,8 @@ impl Held {
             self.let_go();
             self.controllers.gamepads.remove(self.id, None);
             self.viewers.deny_control(self.id);
+        } else {
+            self.viewers.hands().did_something();
         }
         is_allowed
     }

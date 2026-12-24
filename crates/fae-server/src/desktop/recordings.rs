@@ -5,7 +5,7 @@ mod sealing;
 
 use super::account::{account, own_name};
 use super::system;
-use notes::Note;
+use notes::{Busy, Note};
 pub use notes::{Front, Line, Screen};
 use sealing::{Keys, MOST_PIECES, Seal};
 use serde::{Deserialize, Serialize};
@@ -324,6 +324,8 @@ enum What {
         message: Arc<[u8]>,
     },
     Screen(Arc<Screen>),
+    /// What people did since then.
+    Busy(Instant, u8),
 }
 
 /// Where a recording that goes on gets its messages. It ends when this is dropped.
@@ -357,6 +359,11 @@ impl Recorder {
     /// Writes down what is on the screen since then.
     pub fn note(&self, at: Instant, screen: &Arc<Screen>) -> Kept {
         self.take(at, What::Screen(Arc::clone(screen)))
+    }
+
+    /// Writes down in how many percent of the seconds until now people did something.
+    pub fn note_busy(&self, since: Instant, percent: u8) -> Kept {
+        self.take(Instant::now(), What::Busy(since, percent))
     }
 
     fn take(&self, at: Instant, what: What) -> Kept {
@@ -436,21 +443,17 @@ impl Writing {
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => break self.write(&mut waiting),
             };
-            if let Some(Taken {
-                at,
-                what: What::Screen(screen),
-            }) = &taken
-            {
-                let at = at.saturating_duration_since(self.started);
-                if let Err(reason) = self.note(at, screen) {
-                    break Err(reason);
+            let taken = match taken.map(|taken| (taken.at, taken.what)) {
+                Some((at, What::Message { starts, message })) => Some((at, starts, message)),
+                Some((at, what)) => {
+                    let at = at.saturating_duration_since(self.started);
+                    if let Err(reason) = self.note(at, &what) {
+                        break Err(reason);
+                    }
+                    continue;
                 }
-                continue;
-            }
-            let taken = taken.and_then(|taken| match taken.what {
-                What::Message { starts, message } => Some((taken.at, starts, message)),
-                What::Screen(_) => None,
-            });
+                None => None,
+            };
             let starts = taken.as_ref().is_some_and(|(_, starts, _)| *starts);
             if (taken.is_none() || starts || waiting.len() >= PART)
                 && let Err(reason) = self.write(&mut waiting)
@@ -489,11 +492,25 @@ impl Writing {
         }
     }
 
-    fn note(&mut self, at: Duration, screen: &Screen) -> Result<(), String> {
+    fn note(&mut self, at: Duration, what: &What) -> Result<(), String> {
+        match what {
+            What::Screen(screen) => self.note_screen(at, screen),
+            What::Busy(since, percent) => {
+                let since = since.saturating_duration_since(self.started);
+                let busy = Busy {
+                    since: since.as_millis() as u32,
+                    percent: *percent,
+                };
+                self.write_note(&Note::busy(at, busy))
+            }
+            What::Message { .. } => Ok(()),
+        }
+    }
+
+    fn note_screen(&mut self, at: Duration, screen: &Screen) -> Result<(), String> {
         let note = Note::new(at, &self.screen, screen);
         self.screen = screen.clone();
-        // Without a piece, the next one begins with this.
-        let Some((mut note, notes)) = note.zip(self.notes.as_mut()) else {
+        let Some(mut note) = note.filter(|_| self.notes.is_some()) else {
             return Ok(());
         };
         if let Some(app) = note.app().filter(|_| !screen.icon.is_empty())
@@ -501,7 +518,15 @@ impl Writing {
         {
             note.add_icon(&screen.icon);
         }
-        let mut line = serde_json::to_vec(&note).map_err(|reason| reason.to_string())?;
+        self.write_note(&note)
+    }
+
+    fn write_note(&mut self, note: &Note) -> Result<(), String> {
+        // Without a piece, the next one begins with what is on the screen.
+        let Some(notes) = &mut self.notes else {
+            return Ok(());
+        };
+        let mut line = serde_json::to_vec(note).map_err(|reason| reason.to_string())?;
         line.push(b'\n');
         write_part(notes, line)
     }
@@ -538,7 +563,7 @@ impl Writing {
         self.with_icons.clear();
         // What is on the screen already belongs to this piece as well.
         let screen = std::mem::take(&mut self.screen);
-        self.note(start, &screen)
+        self.note_screen(start, &screen)
     }
 
     /// Deletes all pieces that end before this.
@@ -702,6 +727,7 @@ pub(super) mod tests {
         let front = Front {
             app: app.into(),
             title: title.into(),
+            kind: if app == "Editor" { "Documents" } else { "" }.into(),
         };
         let lines = lines.iter().map(|text| Line {
             text: (*text).into(),
@@ -731,11 +757,12 @@ pub(super) mod tests {
         recorder.keep(true, &message("two"));
         recorder.note(at(20), &screen("Terminal", "Zoe: ~", &["$ ls"]));
         recorder.note(at(30), &screen("Terminal", "Zoe: ~", &now));
+        recorder.note_busy(start, 40);
         recorder.end().unwrap();
 
         let recording = store.find(&id).unwrap();
         let found = |words: &str| -> Vec<_> {
-            let moments = recording.search(words, "");
+            let moments = recording.search(words, "", "");
             let moments = moments.into_iter().map(|moment| {
                 let text = moment.line.map_or(moment.front.title, |line| line.text);
                 (moment.at.as_secs(), moment.front.app, text)
@@ -748,16 +775,19 @@ pub(super) mod tests {
         // The second app starts within the same second as the piece.
         assert_eq!(found("zoe"), zoe);
         assert!(found("invoice zoe").is_empty() && found(" . ").is_empty());
-        assert_eq!(recording.search("zoe", "Terminal").len(), 1);
-        let (stretches, icons) = recording.apps(0);
-        assert_eq!(icons["Terminal"], b"Terminal");
-        assert_eq!(icons.len(), 2);
-        let stretches: Vec<_> = stretches
+        assert_eq!(recording.search("zoe", "Terminal", "").len(), 1);
+        assert_eq!(recording.search("zoe", "", "Documents").len(), 1);
+        let apps = recording.apps(0);
+        assert_eq!(apps.icons["Terminal"], b"Terminal");
+        assert_eq!(apps.icons.len(), 2);
+        assert_eq!(apps.busy.len(), 1);
+        assert_eq!(apps.busy[0].percent, 40);
+        let stretches: Vec<_> = (apps.stretches)
             .into_iter()
             .map(|stretch| (stretch.at.as_secs(), stretch.front.app))
             .collect();
         assert_eq!(stretches, [(0, "Editor".into()), (7, "Terminal".into())]);
-        assert_eq!(recording.apps(1).0.len(), 1);
+        assert_eq!(recording.apps(1).stretches.len(), 1);
 
         // It starts with what was there already.
         let news = recording.period(Duration::from_secs(6), Duration::from_secs(25));
@@ -781,7 +811,7 @@ pub(super) mod tests {
                 fs::remove_file(file.path()).unwrap();
             }
         }
-        assert!(recording.search("zoe", "").is_empty());
+        assert!(recording.search("zoe", "", "").is_empty());
         assert_eq!(texts(&recording.read(1).unwrap()), ["two"]);
     }
 

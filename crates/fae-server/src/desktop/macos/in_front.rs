@@ -14,6 +14,7 @@ impl InFront {
         Front {
             app: name.map_or_else(String::new, |name| name.to_string()),
             title: String::new(),
+            kind: String::new(),
         }
     }
 

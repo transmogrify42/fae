@@ -34,7 +34,7 @@ pub use files::{
     Pace,
 };
 pub use recordings::{
-    Moment, Question, Recorded, Recording, RecordingsTold, RecordingsWanted, Stretch,
+    Busy, Moment, Question, Recorded, Recording, RecordingsTold, RecordingsWanted, Stretch,
 };
 pub use security_keys::{KeyAction, KeyAnswer, KeyCall, SecurityKey};
 pub use usb::{Outbox, Usb, UsbEvent, UsbStatus, UsbTransfer};
@@ -2937,6 +2937,7 @@ mod tests {
                 recording: "1-a",
                 words: "late invoice",
                 app: "Firefox",
+                kind: "Web",
             }),
             ToServer::Recordings(RecordingsWanted::Apps {
                 recording: "1-a",
@@ -3078,10 +3079,19 @@ mod tests {
                         at: 30_000,
                         app: "Firefox".into(),
                         title: "Mail".into(),
+                        kind: "Web".into(),
                     };
                     1000
                 ],
                 icons: vec![("Firefox".into(), vec![3; 900].into()); 9],
+                busy: vec![
+                    Busy {
+                        since: 1000,
+                        until: 6000,
+                        percent: 80,
+                    };
+                    900
+                ],
             }),
             ToClient::Recordings(RecordingsTold::Answer {
                 number: 3,

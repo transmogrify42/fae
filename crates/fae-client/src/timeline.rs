@@ -1,5 +1,5 @@
-//! The time of a recording: which app was in front when, where something was found, and where the
-//! person is. The browser has the same in `timeline.ts`.
+//! The time of a recording: which app was in front when, how much people did, where something was
+//! found, and where the person is. The browser has the same in `timeline.ts`.
 
 use crate::images;
 use crate::player::Watched;
@@ -8,7 +8,7 @@ use egui::{
     Align2, Area, Color32, ColorImage, Context, Id, Image, Order, Pos2, Rect, Response, RichText,
     Role, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, WidgetInfo, pos2, vec2,
 };
-use fae_protocol::Stretch;
+use fae_protocol::{Busy, Stretch};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -19,6 +19,13 @@ const NARROW: f32 = 4.0;
 /// How large the picture of an app is, and what it needs.
 const BADGE: f32 = 18.0;
 const ICON: f32 = 22.0;
+
+/// How far apart the bars are that show how much people did, and how high the lowest one is.
+const STEP: f32 = 2.0;
+const LOWEST: f32 = 0.15;
+
+/// How strong the color is where nobody did anything.
+const PALE: f32 = 0.35;
 
 /// So near to where the recording is, people get hold of that.
 const NEAR: f32 = 9.0;
@@ -110,6 +117,30 @@ fn bars<'a>(stretches: &'a [Stretch], end: f64, part: Part, least: f64) -> Vec<B
     bars.filter(|bar| !bar.app.is_empty()).collect()
 }
 
+/// How much people did in each of `count` equal parts, from 0 to 1.
+fn busyness(busy: &[Busy], part: Part, count: usize) -> Vec<f32> {
+    let length = part.length() / count as f64;
+    let mut all = vec![0.0; count];
+    for one in busy {
+        let (since, until) = (f64::from(one.since), f64::from(one.until));
+        // Negative numbers become zero.
+        let [first, last] = [since, until].map(|at| ((at - part.from) / length) as usize);
+        for (index, all) in (all.iter_mut().enumerate().take(last + 1)).skip(first) {
+            let start = part.from + index as f64 * length;
+            let shared = until.min(start + length) - since.max(start);
+            *all += (shared.max(0.0) / length) as f32 * f32::from(one.percent) / 100.0;
+        }
+    }
+    all
+}
+
+/// What someone wants to see: one app, or all that are for something. Empty means all of them.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Only {
+    pub app: String,
+    pub kind: String,
+}
+
 /// What someone wants.
 pub enum Wish {
     Seek(u32),
@@ -137,8 +168,9 @@ pub struct Timeline {
     /// Those that were in front. Each keeps its color, whatever else there is.
     apps: Vec<String>,
     icons: HashMap<String, TextureHandle>,
-    /// The only one in color, or empty for all of them.
-    pub app: String,
+    busy: Vec<Busy>,
+    /// Those that are in color.
+    pub only: Only,
     /// When something was found.
     pub found: Vec<u32>,
     /// What shows if that isn't all.
@@ -158,7 +190,10 @@ impl Timeline {
         start: u32,
         stretches: Vec<Stretch>,
         icons: Vec<(Cow<str>, Cow<[u8]>)>,
+        busy: Vec<Busy>,
     ) {
+        self.busy.retain(|busy| busy.until <= start);
+        self.busy.extend(busy);
         self.stretches.retain(|stretch| stretch.at < start);
         (self.stretches).extend(stretches.into_iter().map(Stretch::into_owned));
         for stretch in &self.stretches {
@@ -184,6 +219,21 @@ impl Timeline {
     /// In the order of their colors.
     pub fn apps(&self) -> &[String] {
         &self.apps
+    }
+
+    /// What these are for, if they say so.
+    pub fn kinds(&self) -> Vec<&str> {
+        let kinds = self.stretches.iter().map(|stretch| &*stretch.kind);
+        let mut kinds: Vec<_> = kinds.filter(|kind| !kind.is_empty()).collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        kinds
+    }
+
+    fn is_meant(&self, app: &str) -> bool {
+        let Only { app: only, kind } = &self.only;
+        let is_kind = |stretch: &Stretch| stretch.app == app && stretch.kind == *kind;
+        (only.is_empty() || only == app) && (kind.is_empty() || self.stretches.iter().any(is_kind))
     }
 
     /// What someone has chosen, if anything.
@@ -370,10 +420,11 @@ impl Timeline {
         let line = Rect::from_x_y_ranges(area.x_range(), area.top() + 28.0..=area.top() + 42.0);
         painter.rect_filled(line, 4.0, colors.fill);
         let least = f64::from(NARROW / area.width()) * shown.length();
+        let mut colored = Vec::new();
         let mut free = area.left();
         for bar in bars(&self.stretches, now.end.into(), shown, least) {
             let (left, right) = (place(bar.from), place(bar.to));
-            let is_meant = self.app.is_empty() || self.app == bar.app;
+            let is_meant = self.is_meant(bar.app);
             let color = if is_meant {
                 self.color(ui.ctx(), bar.app)
             } else {
@@ -381,12 +432,27 @@ impl Timeline {
             };
             let right_edge = (right - 2.0).max(left + 1.0);
             let bar_area = Rect::from_x_y_ranges(left..=right_edge, line.y_range());
-            painter.rect_filled(bar_area, 2.0, color);
+            painter.rect_filled(bar_area, 2.0, color.gamma_multiply(PALE));
+            colored.push((bar_area.x_range(), color));
             if is_meant && left >= free && right - left >= ICON * 0.75 {
                 let corner = pos2(left.min(area.right() - ICON), area.top() + 4.0);
                 self.badge(ui, bar.app, Rect::from_min_size(corner, vec2(BADGE, BADGE)));
                 free = left + ICON;
             }
+        }
+        // As high as how much people did.
+        let count = (area.width() / STEP).ceil().max(1.0) as usize;
+        let step = area.width() / count as f32;
+        for (index, share) in busyness(&self.busy, shown, count).into_iter().enumerate() {
+            if share == 0.0 {
+                continue;
+            }
+            let left = area.left() + index as f32 * step;
+            let top = line.bottom() - line.height() * (LOWEST + (1.0 - LOWEST) * share.min(1.0));
+            let color = colored.iter().find(|(across, _)| across.contains(left));
+            let color = color.map_or(colors.fill_more, |(_, color)| *color);
+            let bar = Rect::from_x_y_ranges(left..=left + step, top..=line.bottom());
+            painter.rect_filled(bar, 0.0, color);
         }
         let mark = |x: f32, wide: f32, edge: f32| {
             let mark = Rect::from_center_size(pos2(x, line.center().y), vec2(wide, 26.0));
@@ -433,6 +499,7 @@ impl Timeline {
                     ui.horizontal(|ui| {
                         self.draw_badge(ui, &stretch.app);
                         ui.label(RichText::new(&*stretch.app).font(bold(15.0)));
+                        ui.label(RichText::new(&*stretch.kind).color(colors.dim));
                     });
                     if !stretch.title.is_empty() && stretch.title != stretch.app {
                         ui.add(egui::Label::new(&*stretch.title).truncate());
@@ -510,7 +577,30 @@ mod tests {
     fn stretch(at: u32, app: &'static str) -> Stretch<'static> {
         let title = "".into();
         let app = app.into();
-        Stretch { at, app, title }
+        Stretch {
+            at,
+            app,
+            title,
+            ..Stretch::default()
+        }
+    }
+
+    #[test]
+    fn how_much_people_did_is_spread_over_the_parts() {
+        let busy = [(100, 200, 80), (200, 300, 40)].map(|(since, until, percent)| Busy {
+            since,
+            until,
+            percent,
+        });
+        let part = Part {
+            from: 50.0,
+            to: 450.0,
+        };
+        let shares = busyness(&busy, part, 4);
+        // Half of the first part is before anything has happened.
+        let right = [0.4, 0.6, 0.2, 0.0];
+        let is_near = |(share, right): (&f32, &f32)| (share - right).abs() < 0.001;
+        assert!(shares.iter().zip(&right).all(is_near), "{shares:?}");
     }
 
     #[test]

@@ -362,7 +362,8 @@ function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServe
       const search = message._initRecordings()._initSearch();
       search.recording = input.recording;
       search.words = input.words;
-      search.app = input.app;
+      search.app = input.only.app;
+      search.kind = input.only.kind;
       break;
     }
     case "ask about recording": {
