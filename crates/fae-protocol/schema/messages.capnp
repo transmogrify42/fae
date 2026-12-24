@@ -973,7 +973,15 @@ struct RecordingsWanted {
     open @1 :Text;             # The recording with this id. Again to see how far it is now.
     piece @2 :WantedPiece;
     delete @3 :Text;           # The answer is `list`.
+    search @4 :Search;         # The answer is `found`.
+    apps @5 :WantedPiece;      # Those in front since this piece.
   }
+}
+
+struct Search {
+  recording @0 :Text;          # Empty for all of them.
+  words @1 :Text;              # They have to be together in a line, in any order.
+  app @2 :Text;                # Only while this one is in front. Empty for all of them.
 }
 
 struct WantedPiece {
@@ -987,6 +995,48 @@ struct RecordingsTold {
     opened @1 :Opened;
     piece @2 :Piece;
     problem @3 :Problem;
+    found @4 :Found;
+    apps @5 :Apps;
+  }
+
+  struct Found {
+    words @0 :Text;            # What this answers.
+    moments @1 :List(Moment);  # Latest first in each recording. There can be more.
+  }
+
+  struct Moment {
+    recording @0 :Text;
+    at @1 :UInt32;             # In milliseconds since the recording started.
+    app @2 :Text;
+    title @3 :Text;            # Of the app's window.
+    text @4 :Text;             # The line with the words. Empty if they are in one of the others.
+    place @5 :Place;           # Of that line.
+  }
+
+  struct Place {
+    # In pixels of the desktop then.
+    x @0 :UInt16;
+    y @1 :UInt16;
+    width @2 :UInt16;
+    height @3 :UInt16;
+  }
+
+  struct Apps {
+    recording @0 :Text;
+    since @1 :UInt32;          # The number of the first piece that this is about.
+    stretches @2 :List(Stretch);  # In order. Each goes on until the next one.
+    icons @3 :List(AppIcon);
+  }
+
+  struct Stretch {
+    at @0 :UInt32;             # In milliseconds since the recording started.
+    app @1 :Text;              # Empty if none was in front.
+    title @2 :Text;
+  }
+
+  struct AppIcon {
+    app @0 :Text;
+    picture @1 :Data;          # A PNG file.
   }
 
   struct Opened {

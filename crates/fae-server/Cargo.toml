@@ -14,6 +14,7 @@ cedar-policy = { version = "4.16", default-features = false, features = ["ipaddr
 fae-devices.workspace = true
 fae-network.workspace = true
 fae-protocol.workspace = true
+fae-reading.workspace = true
 fae-sound.workspace = true
 fae-web.workspace = true
 fae-x264.workspace = true
@@ -40,7 +41,7 @@ web-transport-proto = "0.7"
 yuv.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["event", "net", "pty", "termios", "thread"] }
+rustix = { workspace = true, features = ["event", "net", "process", "pty", "termios", "thread"] }
 signal-hook.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -72,7 +73,7 @@ cpal = "0.18"
 block2 = "0.6"
 dispatch2 = "0.3"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSCursor", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSPasteboard", "objc2-core-graphics"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSCursor", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSPasteboard", "NSRunningApplication", "NSWorkspace", "objc2-core-graphics"] }
 objc2-core-foundation = "0.3"
 objc2-core-graphics = "0.3"
 objc2-core-media = "0.3"

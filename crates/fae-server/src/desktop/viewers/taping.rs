@@ -2,11 +2,13 @@
 
 use super::people::with;
 use super::{Group, List, Viewer, Viewers};
+use crate::desktop::noting::Still;
 use crate::desktop::policies::Action;
-use crate::desktop::recordings::{About, Kept, Recorder, Recording, Store};
+use crate::desktop::recordings::{About, Kept, Recorder, Recording, Screen, Store};
 use fae_protocol::{Access, Person, ToClient};
 use serde_json::json;
 use std::sync::Arc;
+use std::sync::mpsc::SyncSender;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How far apart the whole pictures are from which someone can start to watch.
@@ -30,6 +32,8 @@ pub(super) struct Tapes {
     /// Different each time that a desktop starts.
     session: String,
     running: Vec<Tape>,
+    /// Where pictures go that are read. None if nobody reads them.
+    stills: Option<SyncSender<Still>>,
 }
 
 struct Tape {
@@ -186,7 +190,35 @@ impl Viewers {
             title: title.into(),
             session: format!("{:016x}", u64::from_le_bytes(session)),
             running: Vec::new(),
+            stills: None,
         };
+    }
+
+    /// While something is recorded, pictures go there to be read.
+    pub fn send_stills_to(&self, reader: SyncSender<Still>) {
+        self.list().tapes.stills = Some(reader);
+    }
+
+    /// Where they go now.
+    pub fn stills(&self) -> Option<SyncSender<Still>> {
+        let list = self.list();
+        let reader = list.tapes.stills.as_ref();
+        reader.filter(|_| list.tapes.are_on()).cloned()
+    }
+
+    /// Writes down what is on the screen since then.
+    pub fn tell_tapes(&self, since: Instant, screen: &Arc<Screen>) {
+        for tape in &self.list().tapes.running {
+            // If the disk is too slow, the next note has all of it again.
+            tape.recorder.note(since, screen);
+        }
+    }
+
+    /// Whether the recordings want the text on the screen.
+    pub fn tapes_read_text(&self) -> bool {
+        let list = self.list();
+        let store = list.tapes.store.as_ref();
+        store.is_some_and(|store| store.reads_text)
     }
 
     fn may_record(&self, list: &mut List, id: u64) -> bool {

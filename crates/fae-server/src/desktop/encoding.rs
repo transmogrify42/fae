@@ -2,6 +2,7 @@
 
 use super::Size;
 use super::encoders::{Encoder, Pixels, Video};
+use super::noting::{APART, Still};
 use super::rate::Budget;
 use super::system::{Gpu, Source};
 use super::timing::Timing;
@@ -105,6 +106,8 @@ impl Encoding {
             sharp_rows: 0,
             rows: 0,
             is_finished: true,
+            is_read: true,
+            offered: Instant::now(),
             bytes_per_row: 0,
             budget: Budget::new(Instant::now()),
             viewers,
@@ -200,6 +203,10 @@ struct Work {
     rows: u32,
     /// Nothing about the picture can be improved until the next one.
     is_finished: bool,
+    /// Whoever reads the text for recordings has the last picture.
+    is_read: bool,
+    /// When they were asked for the last time whether they want one.
+    offered: Instant,
     /// How much that took for each row of the last strip.
     bytes_per_row: usize,
     budget: Budget,
@@ -215,7 +222,9 @@ impl Work {
     fn run(mut self, frames: &Receiver<Frame>, give_back: &SyncSender<Frame>) {
         let mut wait = STILL;
         loop {
-            let frame = if self.is_finished {
+            self.offer_to_read();
+            let is_done = self.is_finished && (self.is_read || self.viewers.stills().is_none());
+            let frame = if is_done {
                 frames.recv().map_err(|_| RecvTimeoutError::Disconnected)
             } else {
                 frames.recv_timeout(wait)
@@ -236,7 +245,10 @@ impl Work {
                             .loading
                             .measure(|| encoder.load(&frame.pixels, Instant::now()));
                         match loaded {
-                            Ok(()) => self.show(),
+                            Ok(()) => {
+                                self.is_read = false;
+                                self.show();
+                            }
                             Err(reason) => self.give_up(&reason),
                         }
                     }
@@ -245,6 +257,9 @@ impl Work {
                         return;
                     }
                     self.viewers.wake();
+                }
+                Err(RecvTimeoutError::Timeout) if self.is_finished => {
+                    wait = APART;
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     let encoder = self.encoder.as_mut();
@@ -257,6 +272,28 @@ impl Work {
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
+        }
+    }
+
+    /// Now and then, whoever reads the text gets the picture.
+    fn offer_to_read(&mut self) {
+        let is_soon = self.offered.elapsed() < APART;
+        if self.is_read || is_soon || self.group != Group::Main {
+            return;
+        }
+        let Some((reader, encoder)) = self.viewers.stills().zip(self.encoder.as_mut()) else {
+            return;
+        };
+        self.offered = Instant::now();
+        // An error comes again as soon as the picture is needed for the video.
+        if let Ok(pixels) = encoder.pixels() {
+            let still = Still {
+                at: self.offered,
+                size: self.size,
+                pixels: pixels.to_vec(),
+            };
+            // If they are still busy, they get the next one.
+            self.is_read = reader.try_send(still).is_ok();
         }
     }
 

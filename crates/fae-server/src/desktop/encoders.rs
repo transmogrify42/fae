@@ -179,6 +179,11 @@ impl Encoder {
         Ok(())
     }
 
+    /// Rows from the top. Each pixel is blue, green, red and an unused byte.
+    pub fn pixels(&mut self) -> Result<&[u8], String> {
+        Ok(&self.data.converted()?.pixels)
+    }
+
     /// Nothing has moved for a while. Returns whether the picture should be shown again,
     /// because something was left out until now.
     pub fn settle(&mut self) -> bool {

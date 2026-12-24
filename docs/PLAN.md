@@ -1735,6 +1735,9 @@ The native clients and the browser get their own screens:
     4.1 to 5.8%. So a longer gap still happens now and then: the longest took a second.
   - Not solved: loss in bursts of about 4 packets gains little, with about 26% frozen either way. Three
     people on one link with 200 ms, 3% and 5 Mbit/s freeze 60 to 70% of the time with every design.
+  - Build: help with losses in bursts, which are common on Wi-Fi and mobile links. Try to spread the parity over
+    more time, and measure whether that is worth the delay it adds, if possible on a real bad network
+    first. Several people on one very bad link are rare, and there is too little room for moving 3D. That can wait.
   - Slow clients, simulated: with 20 ms to decode a picture, the rate fell from 40 to 5 Mbit/s for no
     reason. Clients now say how long a picture waited for the decoder. The desktop leaves that out of the
     rate and sends fewer pictures instead: 50 per second at the full 50 Mbit/s.
@@ -1761,6 +1764,10 @@ The native clients and the browser get their own screens:
     loss. Selkies uses one WebSocket by default, and WebRTC if asked. Media over QUIC is still a draft
     (23, November 2026), is about sending to many, and leaves repairing losses to others. It wasn't measured.
   - Not measured: real networks, a really slow decoder, and time for each step on a GPU since these changes.
+- Build: a chapter about the protocol for a developer guide, in `docs/` until the Starlight site of
+  Phase 12 takes it. It says how connections, sign-in and lanes work, has every type of message in both
+  directions, and the numbers of the audit with what wasn't tested. The list of messages is made from the schema and its
+  comments, and a test fails if it is out of date.
 - Design of recordings: a recording holds the messages that clients get anyway: the video, sound,
   cursor, pointers and drawings, each with its time. So nothing is encoded a second time, and clients
   play it with what they have. It isn't a video file that other programs can open.
@@ -1797,6 +1804,17 @@ The native clients and the browser get their own screens:
   - Tags, text and activities are encrypted with the recording's keys, and go away with it.
   - Look at how screenpipe does this: what it reads and when, and what it costs. Only for ideas: its
     license doesn't fit Fae's, so none of its code or crates are used.
+- Going back in time, done so far in the page: the app in front and its window's title, the text on the screen,
+  search in one recording or in all, and the timeline.
+  - `fae-reading` reads text with the two small networks of PP-OCRv6 (Apache-2.0, 6 MB) and the Rust crate `rten`. On
+    a test page with 87 lines it got 0.25% of the characters wrong, and found 99.7% of the words. On one core, a full page
+    of 1920x1080 takes 3.5 s, about 28 ms for each line. The next larger networks have 31 MB, are four times slower and found all words.
+  - Only what is new and still for two seconds is read, in a thread that stands back for everything else
+    and rests three times as long as it works. On Windows and Linux that thread has the lowest priority. On a Mac it hasn't.
+  - Each piece of a recording has a second file with its own key for this. So it goes away with the piece.
+  - On Windows and on a Mac there are no icons yet, a Mac doesn't tell the titles of windows, and a desktop with Wayland that was open
+    already doesn't tell which app is in front.
+  - Text isn't taken from the apps themselves (AT-SPI) yet.
 - Recording is done, in the page and in the native client. What people say into the microphone of an app is
   in it, mixed with the desktop's sound.
   - Measured on 4 cores with x264 at 1920x1080. Typing: 11.7 ms from a key to the picture without

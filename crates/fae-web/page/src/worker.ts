@@ -156,7 +156,7 @@ let player: Player | undefined;
 let listens = false;
 
 function isWatching(data: Choice | Input | Watching): data is Watching {
-  return ["watch", "seek", "run", "stop watching"].includes(data.does);
+  return ["watch", "seek", "run", "peek", "stop watching"].includes(data.does);
 }
 
 function watch(data: Watching): void {
@@ -177,6 +177,9 @@ function watch(data: Watching): void {
       break;
     case "run":
       player?.play(data.isPlaying, data.speed);
+      break;
+    case "peek":
+      void player?.peek(data.at);
       break;
     case "stop watching":
       player?.close();
@@ -354,6 +357,13 @@ function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServe
       break;
     case "delete recording":
       message._initRecordings().delete = input.id;
+      break;
+    case "search recordings": {
+      const search = message._initRecordings()._initSearch();
+      search.recording = input.recording;
+      search.words = input.words;
+      search.app = input.app;
+    }
   }
 }
 
@@ -779,6 +789,21 @@ function hearRecordings(told: RecordingsTold): void {
       break;
     case RecordingsTold.PIECE:
       player?.arrived(told.piece);
+      break;
+    case RecordingsTold.FOUND: {
+      const { words, moments } = told.found;
+      tell({
+        tells: "found moments",
+        words,
+        moments: moments.map(({ recording, at, app, title, text, place }) => {
+          const { x, y, width, height } = place;
+          return { recording, at, app, title, text, place: { x, y, width, height } };
+        }),
+      });
+      break;
+    }
+    case RecordingsTold.APPS:
+      player?.hearApps(told.apps);
       break;
     case RecordingsTold.PROBLEM:
       tell({ tells: "recording problem", reason: told.problem.reason });

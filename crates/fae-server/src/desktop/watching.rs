@@ -3,7 +3,7 @@
 
 use super::recordings::Recording;
 use super::viewers::Viewers;
-use fae_protocol::{PART, Recorded, RecordingsTold, RecordingsWanted, ToClient};
+use fae_protocol::{Moment, PART, Recorded, RecordingsTold, RecordingsWanted, Stretch, ToClient};
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
@@ -17,6 +17,12 @@ enum Wish {
     Open(String),
     Piece(String, u32),
     Delete(String),
+    Search {
+        recording: String,
+        words: String,
+        app: String,
+    },
+    Apps(String, u32),
 }
 
 pub struct Watching {
@@ -44,6 +50,16 @@ impl Watching {
             RecordingsWanted::Open(id) => Wish::Open(id.into()),
             RecordingsWanted::Piece { recording, number } => Wish::Piece(recording.into(), number),
             RecordingsWanted::Delete(id) => Wish::Delete(id.into()),
+            RecordingsWanted::Search {
+                recording,
+                words,
+                app,
+            } => Wish::Search {
+                recording: recording.into(),
+                words: words.into(),
+                app: app.into(),
+            },
+            RecordingsWanted::Apps { recording, since } => Wish::Apps(recording.into(), since),
         };
         let wishes = self.wishes.get_or_insert_with(|| {
             let (wishes, waiting) = mpsc::channel(WAITING);
@@ -84,6 +100,18 @@ impl Work {
                 Wish::Delete(id) => {
                     let deleted = self.viewers.delete_recording(self.id, &id);
                     (id, deleted.and_then(|()| self.list()))
+                }
+                Wish::Search {
+                    recording,
+                    words,
+                    app,
+                } => {
+                    let done = self.search(&recording, &words, &app);
+                    (recording, done)
+                }
+                Wish::Apps(id, since) => {
+                    let done = self.apps(&id, since);
+                    (id, done)
                 }
             };
             if let Err(reason) = done {
@@ -138,6 +166,52 @@ impl Work {
             pieces: pieces.collect(),
         });
         self.open = Some(recording);
+        Ok(())
+    }
+
+    fn search(&self, id: &str, words: &str, app: &str) -> Result<(), String> {
+        let recordings = if id.is_empty() {
+            self.viewers.recordings(self.id)?
+        } else {
+            vec![self.viewers.recording(self.id, id)?]
+        };
+        self.viewers
+            .note_recording(self.id, "searched recordings", id);
+        let mut moments = Vec::new();
+        for recording in recordings.iter().rev() {
+            for found in recording.search(words, app) {
+                let (text, place) = found
+                    .line
+                    .map(|line| (line.text, line.place))
+                    .unwrap_or_default();
+                moments.push(Moment {
+                    recording: recording.id.as_str().into(),
+                    at: milliseconds(found.at),
+                    app: found.front.app.into(),
+                    title: found.front.title.into(),
+                    text: text.into(),
+                    place,
+                });
+            }
+        }
+        self.tell(&RecordingsTold::Found { words, moments });
+        Ok(())
+    }
+
+    fn apps(&self, id: &str, since: u32) -> Result<(), String> {
+        let (stretches, icons) = self.viewers.recording(self.id, id)?.apps(since.into());
+        let stretches = stretches.into_iter().map(|stretch| Stretch {
+            at: milliseconds(stretch.at),
+            app: stretch.front.app.into(),
+            title: stretch.front.title.into(),
+        });
+        let icons = icons.into_iter();
+        self.tell(&RecordingsTold::Apps {
+            recording: id,
+            since,
+            stretches: stretches.collect(),
+            icons: icons.map(|(app, icon)| (app.into(), icon.into())).collect(),
+        });
         Ok(())
     }
 

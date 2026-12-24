@@ -8836,7 +8836,17 @@ export const RecordingsWanted_Which = {
 * The answer is `list`.
 *
 */
-  DELETE: 3
+  DELETE: 3,
+  /**
+* The answer is `found`.
+*
+*/
+  SEARCH: 4,
+  /**
+* Those in front since this piece.
+*
+*/
+  APPS: 5
 } as const;
 export type RecordingsWanted_Which = (typeof RecordingsWanted_Which)[keyof typeof RecordingsWanted_Which];
 export class RecordingsWanted extends $.Struct {
@@ -8844,6 +8854,8 @@ export class RecordingsWanted extends $.Struct {
   static readonly OPEN = RecordingsWanted_Which.OPEN;
   static readonly PIECE = RecordingsWanted_Which.PIECE;
   static readonly DELETE = RecordingsWanted_Which.DELETE;
+  static readonly SEARCH = RecordingsWanted_Which.SEARCH;
+  static readonly APPS = RecordingsWanted_Which.APPS;
   static readonly _capnp = {
     displayName: "RecordingsWanted",
     id: "b8112aa2acd68566",
@@ -8910,10 +8922,106 @@ export class RecordingsWanted extends $.Struct {
     $.utils.setUint16(0, 3, this);
     $.utils.setText(0, value, this);
   }
+  _adoptSearch(value: $.Orphan<Search>): void {
+    $.utils.setUint16(0, 4, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSearch(): $.Orphan<Search> {
+    return $.utils.disown(this.search);
+  }
+  /**
+* The answer is `found`.
+*
+*/
+  get search(): Search {
+    $.utils.testWhich("search", $.utils.getUint16(0, this), 4, this);
+    return $.utils.getStruct(0, Search, this);
+  }
+  _hasSearch(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSearch(): Search {
+    $.utils.setUint16(0, 4, this);
+    return $.utils.initStructAt(0, Search, this);
+  }
+  get _isSearch(): boolean {
+    return $.utils.getUint16(0, this) === 4;
+  }
+  set search(value: Search) {
+    $.utils.setUint16(0, 4, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptApps(value: $.Orphan<WantedPiece>): void {
+    $.utils.setUint16(0, 5, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownApps(): $.Orphan<WantedPiece> {
+    return $.utils.disown(this.apps);
+  }
+  /**
+* Those in front since this piece.
+*
+*/
+  get apps(): WantedPiece {
+    $.utils.testWhich("apps", $.utils.getUint16(0, this), 5, this);
+    return $.utils.getStruct(0, WantedPiece, this);
+  }
+  _hasApps(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initApps(): WantedPiece {
+    $.utils.setUint16(0, 5, this);
+    return $.utils.initStructAt(0, WantedPiece, this);
+  }
+  get _isApps(): boolean {
+    return $.utils.getUint16(0, this) === 5;
+  }
+  set apps(value: WantedPiece) {
+    $.utils.setUint16(0, 5, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "RecordingsWanted_" + super.toString(); }
   which(): RecordingsWanted_Which {
     return $.utils.getUint16(0, this) as RecordingsWanted_Which;
   }
+}
+export class Search extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Search",
+    id: "dd48c20c93e6c4b3",
+    size: new $.ObjectSize(0, 3),
+  };
+  /**
+* Empty for all of them.
+*
+*/
+  get recording(): string {
+    return $.utils.getText(0, this);
+  }
+  set recording(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* They have to be together in a line, in any order.
+*
+*/
+  get words(): string {
+    return $.utils.getText(1, this);
+  }
+  set words(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  /**
+* Only while this one is in front. Empty for all of them.
+*
+*/
+  get app(): string {
+    return $.utils.getText(2, this);
+  }
+  set app(value: string) {
+    $.utils.setText(2, value, this);
+  }
+  toString(): string { return "Search_" + super.toString(); }
 }
 export class WantedPiece extends $.Struct {
   static readonly _capnp = {
@@ -8934,6 +9042,291 @@ export class WantedPiece extends $.Struct {
     $.utils.setUint32(0, value, this);
   }
   toString(): string { return "WantedPiece_" + super.toString(); }
+}
+export class RecordingsTold_Found extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Found",
+    id: "d4113cee57b69c1a",
+    size: new $.ObjectSize(0, 2),
+  };
+  static _Moments: $.ListCtor<RecordingsTold_Moment>;
+  /**
+* What this answers.
+*
+*/
+  get words(): string {
+    return $.utils.getText(0, this);
+  }
+  set words(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  _adoptMoments(value: $.Orphan<$.List<RecordingsTold_Moment>>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownMoments(): $.Orphan<$.List<RecordingsTold_Moment>> {
+    return $.utils.disown(this.moments);
+  }
+  /**
+* Latest first in each recording. There can be more.
+*
+*/
+  get moments(): $.List<RecordingsTold_Moment> {
+    return $.utils.getList(1, RecordingsTold_Found._Moments, this);
+  }
+  _hasMoments(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initMoments(length: number): $.List<RecordingsTold_Moment> {
+    return $.utils.initList(1, RecordingsTold_Found._Moments, length, this);
+  }
+  set moments(value: $.List<RecordingsTold_Moment>) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "RecordingsTold_Found_" + super.toString(); }
+}
+export class RecordingsTold_Moment extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Moment",
+    id: "d1b1515d48c74120",
+    size: new $.ObjectSize(8, 5),
+  };
+  get recording(): string {
+    return $.utils.getText(0, this);
+  }
+  set recording(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* In milliseconds since the recording started.
+*
+*/
+  get at(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set at(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  get app(): string {
+    return $.utils.getText(1, this);
+  }
+  set app(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  /**
+* Of the app's window.
+*
+*/
+  get title(): string {
+    return $.utils.getText(2, this);
+  }
+  set title(value: string) {
+    $.utils.setText(2, value, this);
+  }
+  /**
+* The line with the words. Empty if they are in one of the others.
+*
+*/
+  get text(): string {
+    return $.utils.getText(3, this);
+  }
+  set text(value: string) {
+    $.utils.setText(3, value, this);
+  }
+  _adoptPlace(value: $.Orphan<RecordingsTold_Place>): void {
+    $.utils.adopt(value, $.utils.getPointer(4, this));
+  }
+  _disownPlace(): $.Orphan<RecordingsTold_Place> {
+    return $.utils.disown(this.place);
+  }
+  /**
+* Of that line.
+*
+*/
+  get place(): RecordingsTold_Place {
+    return $.utils.getStruct(4, RecordingsTold_Place, this);
+  }
+  _hasPlace(): boolean {
+    return !$.utils.isNull($.utils.getPointer(4, this));
+  }
+  _initPlace(): RecordingsTold_Place {
+    return $.utils.initStructAt(4, RecordingsTold_Place, this);
+  }
+  set place(value: RecordingsTold_Place) {
+    $.utils.copyFrom(value, $.utils.getPointer(4, this));
+  }
+  toString(): string { return "RecordingsTold_Moment_" + super.toString(); }
+}
+/**
+* In pixels of the desktop then.
+*
+*/
+export class RecordingsTold_Place extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Place",
+    id: "8f3552bf4b7b9c8f",
+    size: new $.ObjectSize(8, 0),
+  };
+  get x(): number {
+    return $.utils.getUint16(0, this);
+  }
+  set x(value: number) {
+    $.utils.setUint16(0, value, this);
+  }
+  get y(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set y(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  get width(): number {
+    return $.utils.getUint16(4, this);
+  }
+  set width(value: number) {
+    $.utils.setUint16(4, value, this);
+  }
+  get height(): number {
+    return $.utils.getUint16(6, this);
+  }
+  set height(value: number) {
+    $.utils.setUint16(6, value, this);
+  }
+  toString(): string { return "RecordingsTold_Place_" + super.toString(); }
+}
+export class RecordingsTold_Apps extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Apps",
+    id: "a31fc334309eaea0",
+    size: new $.ObjectSize(8, 3),
+  };
+  static _Stretches: $.ListCtor<RecordingsTold_Stretch>;
+  static _Icons: $.ListCtor<RecordingsTold_AppIcon>;
+  get recording(): string {
+    return $.utils.getText(0, this);
+  }
+  set recording(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The number of the first piece that this is about.
+*
+*/
+  get since(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set since(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  _adoptStretches(value: $.Orphan<$.List<RecordingsTold_Stretch>>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownStretches(): $.Orphan<$.List<RecordingsTold_Stretch>> {
+    return $.utils.disown(this.stretches);
+  }
+  /**
+* In order. Each goes on until the next one.
+*
+*/
+  get stretches(): $.List<RecordingsTold_Stretch> {
+    return $.utils.getList(1, RecordingsTold_Apps._Stretches, this);
+  }
+  _hasStretches(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initStretches(length: number): $.List<RecordingsTold_Stretch> {
+    return $.utils.initList(1, RecordingsTold_Apps._Stretches, length, this);
+  }
+  set stretches(value: $.List<RecordingsTold_Stretch>) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  _adoptIcons(value: $.Orphan<$.List<RecordingsTold_AppIcon>>): void {
+    $.utils.adopt(value, $.utils.getPointer(2, this));
+  }
+  _disownIcons(): $.Orphan<$.List<RecordingsTold_AppIcon>> {
+    return $.utils.disown(this.icons);
+  }
+  get icons(): $.List<RecordingsTold_AppIcon> {
+    return $.utils.getList(2, RecordingsTold_Apps._Icons, this);
+  }
+  _hasIcons(): boolean {
+    return !$.utils.isNull($.utils.getPointer(2, this));
+  }
+  _initIcons(length: number): $.List<RecordingsTold_AppIcon> {
+    return $.utils.initList(2, RecordingsTold_Apps._Icons, length, this);
+  }
+  set icons(value: $.List<RecordingsTold_AppIcon>) {
+    $.utils.copyFrom(value, $.utils.getPointer(2, this));
+  }
+  toString(): string { return "RecordingsTold_Apps_" + super.toString(); }
+}
+export class RecordingsTold_Stretch extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Stretch",
+    id: "effb2ba32e977824",
+    size: new $.ObjectSize(8, 2),
+  };
+  /**
+* In milliseconds since the recording started.
+*
+*/
+  get at(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set at(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* Empty if none was in front.
+*
+*/
+  get app(): string {
+    return $.utils.getText(0, this);
+  }
+  set app(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get title(): string {
+    return $.utils.getText(1, this);
+  }
+  set title(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  toString(): string { return "RecordingsTold_Stretch_" + super.toString(); }
+}
+export class RecordingsTold_AppIcon extends $.Struct {
+  static readonly _capnp = {
+    displayName: "AppIcon",
+    id: "abf36f8a91d3ea52",
+    size: new $.ObjectSize(0, 2),
+  };
+  get app(): string {
+    return $.utils.getText(0, this);
+  }
+  set app(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  _adoptPicture(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownPicture(): $.Orphan<$.Data> {
+    return $.utils.disown(this.picture);
+  }
+  /**
+* A PNG file.
+*
+*/
+  get picture(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasPicture(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initPicture(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set picture(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "RecordingsTold_AppIcon_" + super.toString(); }
 }
 export class RecordingsTold_Opened extends $.Struct {
   static readonly _capnp = {
@@ -9095,7 +9488,9 @@ export const RecordingsTold_Which = {
   LIST: 0,
   OPENED: 1,
   PIECE: 2,
-  PROBLEM: 3
+  PROBLEM: 3,
+  FOUND: 4,
+  APPS: 5
 } as const;
 export type RecordingsTold_Which = (typeof RecordingsTold_Which)[keyof typeof RecordingsTold_Which];
 export class RecordingsTold extends $.Struct {
@@ -9103,6 +9498,14 @@ export class RecordingsTold extends $.Struct {
   static readonly OPENED = RecordingsTold_Which.OPENED;
   static readonly PIECE = RecordingsTold_Which.PIECE;
   static readonly PROBLEM = RecordingsTold_Which.PROBLEM;
+  static readonly FOUND = RecordingsTold_Which.FOUND;
+  static readonly APPS = RecordingsTold_Which.APPS;
+  static readonly Found = RecordingsTold_Found;
+  static readonly Moment = RecordingsTold_Moment;
+  static readonly Place = RecordingsTold_Place;
+  static readonly Apps = RecordingsTold_Apps;
+  static readonly Stretch = RecordingsTold_Stretch;
+  static readonly AppIcon = RecordingsTold_AppIcon;
   static readonly Opened = RecordingsTold_Opened;
   static readonly Start = RecordingsTold_Start;
   static readonly Piece = RecordingsTold_Piece;
@@ -9217,6 +9620,56 @@ export class RecordingsTold extends $.Struct {
     $.utils.setUint16(0, 3, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptFound(value: $.Orphan<RecordingsTold_Found>): void {
+    $.utils.setUint16(0, 4, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFound(): $.Orphan<RecordingsTold_Found> {
+    return $.utils.disown(this.found);
+  }
+  get found(): RecordingsTold_Found {
+    $.utils.testWhich("found", $.utils.getUint16(0, this), 4, this);
+    return $.utils.getStruct(0, RecordingsTold_Found, this);
+  }
+  _hasFound(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFound(): RecordingsTold_Found {
+    $.utils.setUint16(0, 4, this);
+    return $.utils.initStructAt(0, RecordingsTold_Found, this);
+  }
+  get _isFound(): boolean {
+    return $.utils.getUint16(0, this) === 4;
+  }
+  set found(value: RecordingsTold_Found) {
+    $.utils.setUint16(0, 4, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptApps(value: $.Orphan<RecordingsTold_Apps>): void {
+    $.utils.setUint16(0, 5, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownApps(): $.Orphan<RecordingsTold_Apps> {
+    return $.utils.disown(this.apps);
+  }
+  get apps(): RecordingsTold_Apps {
+    $.utils.testWhich("apps", $.utils.getUint16(0, this), 5, this);
+    return $.utils.getStruct(0, RecordingsTold_Apps, this);
+  }
+  _hasApps(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initApps(): RecordingsTold_Apps {
+    $.utils.setUint16(0, 5, this);
+    return $.utils.initStructAt(0, RecordingsTold_Apps, this);
+  }
+  get _isApps(): boolean {
+    return $.utils.getUint16(0, this) === 5;
+  }
+  set apps(value: RecordingsTold_Apps) {
+    $.utils.setUint16(0, 5, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "RecordingsTold_" + super.toString(); }
   which(): RecordingsTold_Which {
     return $.utils.getUint16(0, this) as RecordingsTold_Which;
@@ -9317,5 +9770,8 @@ Answer._Steps = $.CompositeList(Step);
 Permission._Choices = $.CompositeList(Choice);
 Line._Points = $.CompositeList(Point);
 Folder._Entries = $.CompositeList(Folder_Entry);
+RecordingsTold_Found._Moments = $.CompositeList(RecordingsTold_Moment);
+RecordingsTold_Apps._Stretches = $.CompositeList(RecordingsTold_Stretch);
+RecordingsTold_Apps._Icons = $.CompositeList(RecordingsTold_AppIcon);
 RecordingsTold_Opened._Pieces = $.CompositeList(RecordingsTold_Start);
 RecordingsTold._List = $.CompositeList(Recorded);

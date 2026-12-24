@@ -695,6 +695,15 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "recording problem":
       recordings.complain(data.reason);
       break;
+    case "found moments":
+      recordings.find(data.words, data.moments);
+      break;
+    case "watched apps":
+      recordings.player.setApps(data.stretches, data.icons);
+      break;
+    case "watched peek":
+      recordings.player.showPicture(data.at, data.picture);
+      break;
     case "watching":
       recordings.player.follow(data.now);
       break;

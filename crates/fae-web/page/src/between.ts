@@ -94,7 +94,9 @@ export type Input =
   /** How much of its past the desktop keeps. Zero forgets all of it. */
   | { does: "remember"; minutes: number }
   | { does: "list recordings" }
-  | { does: "delete recording"; id: string };
+  | { does: "delete recording"; id: string }
+  /** Empty names mean all recordings and all apps. */
+  | { does: "search recordings"; recording: string; words: string; app: string };
 
 /** Whether the desktop is recorded now, and what this person may do about it. */
 export type Recording = {
@@ -137,12 +139,36 @@ export type Watched = {
   isBusy: boolean;
 };
 
+/** Where a search has found something. */
+export type Moment = {
+  recording: string;
+  /** In milliseconds since the recording started. */
+  at: number;
+  app: string;
+  title: string;
+  /** The line with the words. Empty if they are in the name or the title. */
+  text: string;
+  /** Of that line, in pixels of the desktop then. */
+  place: { x: number; y: number; width: number; height: number };
+};
+
+/** Which app was in front since then. */
+export type Stretch = {
+  /** In milliseconds since the recording started. */
+  at: number;
+  /** Empty if none was. */
+  app: string;
+  title: string;
+};
+
 /** What the person does with the recording that they watch. */
 export type Watching =
   | { does: "watch"; canvas: OffscreenCanvas; recording: string }
   /** A moment before the end if it is negative. */
   | { does: "seek"; at: number }
   | { does: "run"; isPlaying: boolean; speed: number }
+  /** Shows a small picture of this time. */
+  | { does: "peek"; at: number }
   | { does: "stop watching" };
 
 /** A file on its way to the desktop or from there. */
@@ -407,6 +433,10 @@ export type ToPage =
   | { tells: "waiting"; text: string }
   | { tells: "recording"; recording: Recording }
   | { tells: "recordings"; recordings: Recorded[] }
+  | { tells: "found moments"; words: string; moments: Moment[] }
+  /** All that are known by now, and the icons of new ones. */
+  | { tells: "watched apps"; stretches: Stretch[]; icons: { app: string; picture: Uint8Array }[] }
+  | { tells: "watched peek"; at: number; picture: ImageBitmap }
   /** With the recording that this person watches, or with all of them. */
   | { tells: "recording problem"; reason: string }
   | { tells: "watching"; now: Watched }

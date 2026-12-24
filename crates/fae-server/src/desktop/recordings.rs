@@ -1,11 +1,15 @@
 //! Keeps recordings of desktops on the disk, encrypted. `docs/PLAN.md` has the design.
 
+mod notes;
 mod sealing;
 
 use super::account::{account, own_name};
 use super::system;
+use notes::Note;
+pub use notes::{Front, Line, Screen};
 use sealing::{Keys, MOST_PIECES, Seal};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
@@ -39,6 +43,8 @@ struct Settings {
     days: Option<u32>,
     /// How far desktops may remember at most.
     remember_hours: Option<u32>,
+    /// Whether to read the text on the screen, for searching. Without this, it is read.
+    read_text: Option<bool>,
 }
 
 /// What a recording is about.
@@ -67,6 +73,8 @@ pub struct Store {
     keeps: Option<Duration>,
     /// How far a desktop may remember.
     pub remembers_at_most: Duration,
+    /// Whether searching should find the text on the screen.
+    pub reads_text: bool,
 }
 
 /// Unless the administrator says something else.
@@ -91,6 +99,7 @@ impl Store {
             keys: state.join("recording-keys"),
             keeps: settings.days.map(|days| DAY * days),
             remembers_at_most: HOUR * settings.remember_hours.unwrap_or(REMEMBERS_AT_MOST),
+            reads_text: settings.read_text.unwrap_or(true),
         })
     }
 
@@ -113,6 +122,9 @@ impl Store {
             started: Instant::now(),
             about,
             piece: None,
+            notes: None,
+            screen: Screen::default(),
+            with_icons: HashSet::new(),
             next: 0,
         };
         writing.save_keys().map_err(problem)?;
@@ -220,6 +232,11 @@ impl Piece {
         format!("{:08}-{}", self.number, self.start.as_millis())
     }
 
+    /// The file with what was on the screen.
+    fn notes(self) -> String {
+        format!("{}-notes", self.file())
+    }
+
     fn from_file(name: &OsStr) -> Option<Self> {
         let (number, start) = name.to_str()?.split_once('-')?;
         let number = number.parse().ok()?;
@@ -266,12 +283,20 @@ impl Recording {
     /// recording started, and how long it is, both as four bytes with the lowest first. Then the
     /// message.
     pub fn read(&self, number: u64) -> Result<Vec<u8>, String> {
+        self.read_file(number, false)
+    }
+
+    /// Either the messages in this piece, or the notes about it.
+    fn read_file(&self, number: u64, notes: bool) -> Result<Vec<u8>, String> {
         let gone = || "This part of the recording is gone".to_owned();
         let piece = self.pieces.iter().find(|piece| piece.number == number);
-        let mut seal = piece
-            .and_then(|_| self.keys.piece(number))
-            .ok_or_else(gone)?;
-        let file = piece.ok_or_else(gone)?.file();
+        let piece = piece.ok_or_else(gone)?;
+        let (seal, file) = if notes {
+            (self.keys.notes(number), piece.notes())
+        } else {
+            (self.keys.piece(number), piece.file())
+        };
+        let mut seal = seal.ok_or_else(gone)?;
         let sealed = fs::read(self.folder.join(file)).map_err(|_| gone())?;
         let mut rest = &sealed[..];
         let mut messages = Vec::with_capacity(sealed.len());
@@ -289,9 +314,16 @@ impl Recording {
 
 struct Taken {
     at: Instant,
-    /// It is a whole picture, and another piece starts here.
-    starts: bool,
-    message: Arc<[u8]>,
+    what: What,
+}
+
+enum What {
+    Message {
+        /// It is a whole picture, and another piece starts here.
+        starts: bool,
+        message: Arc<[u8]>,
+    },
+    Screen(Arc<Screen>),
 }
 
 /// Where a recording that goes on gets its messages. It ends when this is dropped.
@@ -315,13 +347,21 @@ pub enum Kept {
 
 impl Recorder {
     pub fn keep(&self, starts: bool, message: &Arc<[u8]>) -> Kept {
-        let to = self.to.as_ref().expect("it has not ended");
-        let taken = Taken {
-            at: Instant::now(),
+        let what = What::Message {
             starts,
             message: Arc::clone(message),
         };
-        match to.try_send(taken) {
+        self.take(Instant::now(), what)
+    }
+
+    /// Writes down what is on the screen since then.
+    pub fn note(&self, at: Instant, screen: &Arc<Screen>) -> Kept {
+        self.take(at, What::Screen(Arc::clone(screen)))
+    }
+
+    fn take(&self, at: Instant, what: What) -> Kept {
+        let to = self.to.as_ref().expect("it has not ended");
+        match to.try_send(Taken { at, what }) {
             Ok(()) => Kept::Yes,
             Err(TrySendError::Full(_)) => Kept::TooMuch,
             Err(TrySendError::Disconnected(_)) => Kept::Ended,
@@ -371,6 +411,12 @@ struct Writing {
     /// What `about` should say about that.
     remembers: Arc<Mutex<Option<Duration>>>,
     piece: Option<(File, Seal)>,
+    /// The same for what is on the screen.
+    notes: Option<(File, Seal)>,
+    /// The last that is known about it.
+    screen: Screen,
+    /// The apps that this piece has icons of.
+    with_icons: HashSet<String>,
     /// The number of the next piece.
     next: u64,
 }
@@ -390,14 +436,31 @@ impl Writing {
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => break self.write(&mut waiting),
             };
-            let starts = taken.as_ref().is_some_and(|taken| taken.starts);
+            if let Some(Taken {
+                at,
+                what: What::Screen(screen),
+            }) = &taken
+            {
+                let at = at.saturating_duration_since(self.started);
+                if let Err(reason) = self.note(at, screen) {
+                    break Err(reason);
+                }
+                continue;
+            }
+            let taken = taken.and_then(|taken| match taken.what {
+                What::Message { starts, message } => Some((taken.at, starts, message)),
+                What::Screen(_) => None,
+            });
+            let starts = taken.as_ref().is_some_and(|(_, starts, _)| *starts);
             if (taken.is_none() || starts || waiting.len() >= PART)
                 && let Err(reason) = self.write(&mut waiting)
             {
                 break Err(reason);
             }
-            let Some(taken) = taken else { continue };
-            let at = taken.at.saturating_duration_since(self.started);
+            let Some((at, _, message)) = taken else {
+                continue;
+            };
+            let at = at.saturating_duration_since(self.started);
             if starts && let Err(reason) = self.start_piece(at) {
                 break Err(reason);
             }
@@ -407,8 +470,8 @@ impl Writing {
                     since = Instant::now();
                 }
                 waiting.extend((at.as_millis() as u32).to_le_bytes());
-                waiting.extend((taken.message.len() as u32).to_le_bytes());
-                waiting.extend(&taken.message[..]);
+                waiting.extend((message.len() as u32).to_le_bytes());
+                waiting.extend(&message[..]);
             }
         };
         self.about.length = Some(self.started.elapsed());
@@ -420,12 +483,27 @@ impl Writing {
     }
 
     fn write(&mut self, waiting: &mut Vec<u8>) -> Result<(), String> {
-        let Some((file, seal)) = self.piece.as_mut().filter(|_| !waiting.is_empty()) else {
+        match self.piece.as_mut().filter(|_| !waiting.is_empty()) {
+            Some(piece) => write_part(piece, std::mem::take(waiting)),
+            None => Ok(()),
+        }
+    }
+
+    fn note(&mut self, at: Duration, screen: &Screen) -> Result<(), String> {
+        let note = Note::new(at, &self.screen, screen);
+        self.screen = screen.clone();
+        // Without a piece, the next one begins with this.
+        let Some((mut note, notes)) = note.zip(self.notes.as_mut()) else {
             return Ok(());
         };
-        let sealed = seal.close(std::mem::take(waiting));
-        let part = [&(sealed.len() as u32).to_le_bytes()[..], &sealed].concat();
-        file.write_all(&part).map_err(|reason| reason.to_string())
+        if let Some(app) = note.app().filter(|_| !screen.icon.is_empty())
+            && self.with_icons.insert(app.to_owned())
+        {
+            note.add_icon(&screen.icon);
+        }
+        let mut line = serde_json::to_vec(&note).map_err(|reason| reason.to_string())?;
+        line.push(b'\n');
+        write_part(notes, line)
     }
 
     fn start_piece(&mut self, start: Duration) -> Result<(), String> {
@@ -446,13 +524,21 @@ impl Writing {
         }
         // The next key comes from the last one, so this never has to go far back.
         let seal = self.keys.piece(number).ok_or("its key is gone")?;
-        let mut file = system::private_file();
-        let file = file
-            .write(true)
-            .create_new(true)
-            .open(self.folder().join(Piece { number, start }.file()));
-        self.piece = Some((file.map_err(|reason| reason.to_string())?, seal));
-        Ok(())
+        let notes = self.keys.notes(number).ok_or("its key is gone")?;
+        let piece = Piece { number, start };
+        let folder = self.folder();
+        let create = |name| {
+            let mut file = system::private_file();
+            let file = file.write(true).create_new(true);
+            let file = file.open(folder.join(name));
+            file.map_err(|reason| reason.to_string())
+        };
+        self.piece = Some((create(piece.file())?, seal));
+        self.notes = Some((create(piece.notes())?, notes));
+        self.with_icons.clear();
+        // What is on the screen already belongs to this piece as well.
+        let screen = std::mem::take(&mut self.screen);
+        self.note(start, &screen)
     }
 
     /// Deletes all pieces that end before this.
@@ -470,8 +556,10 @@ impl Writing {
         self.keys.forget_before(pieces[old].number);
         self.save_keys().map_err(|reason| reason.to_string())?;
         for piece in &pieces[..old] {
-            let gone = fs::remove_file(self.folder().join(piece.file()));
-            gone.map_err(|reason| reason.to_string())?;
+            for name in [piece.file(), piece.notes()] {
+                let gone = fs::remove_file(self.folder().join(name));
+                gone.map_err(|reason| reason.to_string())?;
+            }
         }
         Ok(())
     }
@@ -512,6 +600,13 @@ impl Writing {
     }
 }
 
+/// Each part has its length in front.
+fn write_part((file, seal): &mut (File, Seal), part: Vec<u8>) -> Result<(), String> {
+    let sealed = seal.close(part);
+    let part = [&(sealed.len() as u32).to_le_bytes()[..], &sealed].concat();
+    file.write_all(&part).map_err(|reason| reason.to_string())
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
@@ -525,6 +620,7 @@ pub(super) mod tests {
             folder: folder.join("recordings"),
             keeps: None,
             remembers_at_most: HOUR,
+            reads_text: true,
         }
     }
 
@@ -602,6 +698,79 @@ pub(super) mod tests {
         assert!(store.find("../keys").is_err());
     }
 
+    fn screen(app: &str, title: &str, lines: &[&str]) -> Arc<Screen> {
+        let front = Front {
+            app: app.into(),
+            title: title.into(),
+        };
+        let lines = lines.iter().map(|text| Line {
+            text: (*text).into(),
+            place: [10, 20, 100, 16],
+        });
+        Arc::new(Screen {
+            front,
+            icon: app.as_bytes().into(),
+            lines: lines.collect(),
+        })
+    }
+
+    #[test]
+    fn moments_are_found_again() {
+        let store = store("moments");
+        let recorder = store.record(about()).unwrap();
+        let id = recorder.id.clone();
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        // What is known before the first picture counts too.
+        recorder.note(at(0), &screen("Editor", "Notes", &["Dear Zoe"]));
+        recorder.keep(true, &message("one"));
+        let now = ["Dear Zoe", "the invoice 1O3 is late"];
+        recorder.note(at(5), &screen("Editor", "Notes", &now));
+        recorder.note(at(7), &screen("Terminal", "Zoe: ~", &now));
+        // It is still there in the next piece, which must be complete, but isn't found twice.
+        recorder.keep(true, &message("two"));
+        recorder.note(at(20), &screen("Terminal", "Zoe: ~", &["$ ls"]));
+        recorder.note(at(30), &screen("Terminal", "Zoe: ~", &now));
+        recorder.end().unwrap();
+
+        let recording = store.find(&id).unwrap();
+        let found = |words: &str| -> Vec<_> {
+            let moments = recording.search(words, "");
+            let moments = moments.into_iter().map(|moment| {
+                let text = moment.line.map_or(moment.front.title, |line| line.text);
+                (moment.at.as_secs(), moment.front.app, text)
+            });
+            moments.collect()
+        };
+        let one = |seconds, app: &str, text: &str| (seconds, app.to_owned(), text.to_owned());
+        assert_eq!(found("Invoice l03"), [one(5, "Editor", now[1])]);
+        let zoe = [one(7, "Terminal", "Zoe: ~"), one(0, "Editor", "Dear Zoe")];
+        // The second app starts within the same second as the piece.
+        assert_eq!(found("zoe"), zoe);
+        assert!(found("invoice zoe").is_empty() && found(" . ").is_empty());
+        assert_eq!(recording.search("zoe", "Terminal").len(), 1);
+        let (stretches, icons) = recording.apps(0);
+        assert_eq!(icons["Terminal"], b"Terminal");
+        assert_eq!(icons.len(), 2);
+        let stretches: Vec<_> = stretches
+            .into_iter()
+            .map(|stretch| (stretch.at.as_secs(), stretch.front.app))
+            .collect();
+        assert_eq!(stretches, [(0, "Editor".into()), (7, "Terminal".into())]);
+        assert_eq!(recording.apps(1).0.len(), 1);
+
+        // Without the notes, it can still be watched.
+        for file in fs::read_dir(store.folder.join(&id)).unwrap().flatten() {
+            if file.path().to_str().unwrap().ends_with("-notes") {
+                let bytes = fs::read(file.path()).unwrap();
+                assert!(!bytes.windows(7).any(|part| part == b"invoice"));
+                fs::remove_file(file.path()).unwrap();
+            }
+        }
+        assert!(recording.search("zoe", "").is_empty());
+        assert_eq!(texts(&recording.read(1).unwrap()), ["two"]);
+    }
+
     #[test]
     fn a_desktop_forgets_what_is_too_old() {
         let store = store("forgets");
@@ -621,6 +790,8 @@ pub(super) mod tests {
         let first = recording.pieces[0].number;
         assert!((2..5).contains(&first), "{first}");
         assert!(recording.read(first - 1).is_err());
+        let files = fs::read_dir(store.folder.join(&id)).unwrap().count();
+        assert_eq!(files, recording.pieces.len() * 2 + 1);
         assert_eq!(texts(&recording.read(5).unwrap()), ["5"]);
     }
 

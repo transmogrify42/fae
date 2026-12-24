@@ -33,7 +33,7 @@ pub use files::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, MayUseFiles, PART,
     Pace,
 };
-pub use recordings::{Recorded, Recording, RecordingsTold, RecordingsWanted};
+pub use recordings::{Moment, Recorded, Recording, RecordingsTold, RecordingsWanted, Stretch};
 pub use security_keys::{KeyAction, KeyAnswer, KeyCall, SecurityKey};
 pub use usb::{Outbox, Usb, UsbEvent, UsbStatus, UsbTransfer};
 
@@ -2921,6 +2921,15 @@ mod tests {
                 number: 7,
             }),
             ToServer::Recordings(RecordingsWanted::Delete("1-a")),
+            ToServer::Recordings(RecordingsWanted::Search {
+                recording: "1-a",
+                words: "late invoice",
+                app: "Firefox",
+            }),
+            ToServer::Recordings(RecordingsWanted::Apps {
+                recording: "1-a",
+                since: 7,
+            }),
             ToServer::InRoom(InRoom {
                 room: "Animation",
                 message: &[1; 1000],
@@ -3034,6 +3043,33 @@ mod tests {
                 number: 7,
                 is_last: true,
                 data: &[4; 5000],
+            }),
+            ToClient::Recordings(RecordingsTold::Found {
+                words: "late invoice",
+                moments: vec![
+                    Moment {
+                        recording: "1-a".into(),
+                        at: 31_000,
+                        app: "Firefox".into(),
+                        title: "Mail".into(),
+                        text: "The invoice is late".into(),
+                        place: [10, 20, 300, 18],
+                    };
+                    200
+                ],
+            }),
+            ToClient::Recordings(RecordingsTold::Apps {
+                recording: "1-a",
+                since: 7,
+                stretches: vec![
+                    Stretch {
+                        at: 30_000,
+                        app: "Firefox".into(),
+                        title: "Mail".into(),
+                    };
+                    1000
+                ],
+                icons: vec![("Firefox".into(), vec![3; 900].into()); 9],
             }),
             ToClient::Recordings(RecordingsTold::Problem {
                 recording: "1-a",

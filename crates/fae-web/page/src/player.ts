@@ -1,14 +1,15 @@
 // Plays a recording: gets its pieces from the desktop, and shows what is in them at its time.
 
-import type { Shown, ToPage, Watched } from "./between.ts";
+import type { Shown, Stretch, ToPage, Watched } from "./between.ts";
 import { Message } from "capnp-es";
 import {
+  type RecordingsTold_Apps as Apps,
   type RecordingsTold_Opened as Opened,
   type RecordingsTold_Piece as PieceMessage,
   type RecordingsWanted,
   ToClient,
 } from "./messages.ts";
-import type { Painter } from "./painter.ts";
+import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
 
 /** One message, and when it came in milliseconds since the recording started. */
@@ -24,6 +25,13 @@ const NEWS = 200;
 
 /** How often to look how far a recording is that still goes on. */
 const LOOK = 2000;
+
+/** How often to look which apps were in front since then. */
+const LOOK_AT_APPS = 5000;
+
+/** How wide a small picture is, and how long finding the right one may take. */
+const SMALL = 320;
+const PATIENCE = 300;
 
 /** The schema says what this is. */
 export function taken(data: Uint8Array): Taped[] {
@@ -73,6 +81,13 @@ export class Player {
   /** Sounds get new numbers, because the numbers of those that play must go up. */
   #sound = { last: 0, more: 0, jumps: true };
   #timers: number[];
+  #stretches: Stretch[] = [];
+  /** The last piece that these are about. */
+  #known = 0;
+  /** For small pictures, while the large one goes on. */
+  #small: { canvas: OffscreenCanvas; pictures: Pictures } | undefined;
+  #peeked = 0;
+  #isPeeking = false;
 
   constructor(
     recording: string,
@@ -92,6 +107,7 @@ export class Player {
     this.#timers = [
       setInterval(() => this.#say(), NEWS),
       setInterval(() => this.#isOn && this.#open(), LOOK),
+      setInterval(() => this.#isOn && this.#askForApps(), LOOK_AT_APPS),
     ];
   }
 
@@ -99,6 +115,7 @@ export class Player {
     this.#isClosed = true;
     this.#timers.forEach((timer) => clearInterval(timer));
     this.#pictures.close();
+    this.#small?.pictures.close();
     this.#wake();
   }
 
@@ -142,9 +159,79 @@ export class Player {
     this.#isOn = recording.isOn;
     this.#end = recording.milliseconds;
     if (isFirst && this.#pieces.length > 0) {
+      this.#askForApps();
       void this.#run();
     }
     this.#wake();
+  }
+
+  /** Only the last piece can have more by now. */
+  #askForApps(): void {
+    this.#ask((message) => {
+      const wanted = message._initApps();
+      wanted.recording = this.#recording;
+      wanted.number = this.#known;
+    });
+  }
+
+  hearApps({ recording, since, stretches, icons }: Apps): void {
+    if (recording !== this.#recording) {
+      return;
+    }
+    // The answer starts with what was in front already when that piece started.
+    const start = this.#pieces.find(({ number }) => number >= since)?.start ?? 0;
+    this.#stretches = [
+      ...this.#stretches.filter(({ at }) => at < start),
+      ...stretches.map(({ at, app, title }) => ({ at, app, title })),
+    ];
+    this.#known = Math.max(since, this.#pieces.at(-1)?.number ?? 0);
+    this.#tell({
+      tells: "watched apps",
+      stretches: this.#stretches,
+      icons: icons.map(({ app, picture }) => ({ app, picture: picture.toUint8Array().slice() })),
+    });
+  }
+
+  /** Finds a small picture of this time. Only the last one that was asked for matters. */
+  async peek(at: number): Promise<void> {
+    this.#peeked = at;
+    if (this.#isPeeking || this.#pieces.length === 0) {
+      return;
+    }
+    this.#isPeeking = true;
+    try {
+      let done: number | undefined;
+      while (done !== this.#peeked && !this.#isClosed) {
+        done = this.#peeked;
+        await this.#findSmall(done);
+      }
+    } finally {
+      this.#isPeeking = false;
+    }
+  }
+
+  async #findSmall(at: number): Promise<void> {
+    const messages = await this.#load(pieceAt(this.#pieces, at));
+    if (!this.#small) {
+      const canvas = new OffscreenCanvas(1, 1);
+      this.#small = { canvas, pictures: new Pictures(createPainter(canvas)) };
+    }
+    const { canvas, pictures } = this.#small;
+    const start = performance.now();
+    for (const message of messages) {
+      const isLate = performance.now() - start > PATIENCE;
+      if ((message.at > at && message !== messages[0]) || isLate || this.#peeked !== at) {
+        break;
+      }
+      const read = new Message(message.bytes.buffer as ArrayBuffer, false).getRoot(ToClient);
+      if (read.which() === ToClient.PICTURE) {
+        await pictures.show(read.picture).catch(() => false);
+      }
+    }
+    if (this.#peeked === at && !this.#isClosed) {
+      const picture = await createImageBitmap(canvas, { resizeWidth: SMALL, resizeQuality: "medium" });
+      this.#tell({ tells: "watched peek", at, picture });
+    }
   }
 
   arrived(piece: PieceMessage): void {

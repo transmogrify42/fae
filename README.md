@@ -229,6 +229,9 @@ To record a desktop, open the settings and choose **Recording**. A red mark tell
 that it is on. A recording has the picture, the sound, the pointers and drawings, and what people say
 into the microphone while an app in the desktop uses it. It doesn't have the chat, the whiteboard or
 what someone types, except where that shows on the screen. You can play it in Fae, but not in other programs.
+Fae reads the text on the screen while it records, on the desktop's own computer. So you can search a
+recording, or all of them, for something you saw, an app or a window, and the timeline shows which app was in front. An
+administrator can turn reading off with `read-text = false`.
 **Time travel** keeps only the last minutes or hours, so that you can go back and look at something again. It is
 gone when the desktop ends.
 
@@ -374,7 +377,7 @@ fae connect fae://zoe@server/work   # opens one of several
 | `/etc/fae/servers.toml` | The servers behind a gateway. See below |
 | `/etc/fae/pools.toml` | The kinds of desktops that people can start. See below |
 | `/etc/fae/gateways.toml` | The gateways that this server trusts. See below |
-| `/etc/fae/recordings.toml` | Where recordings go, for how long, and how far back time travel can go: `folder = "/recordings"`, `days = 30`, `remember-hours = 24`. All are optional. Old recordings are deleted when their owner starts a desktop or opens the list |
+| `/etc/fae/recordings.toml` | Where recordings go, for how long, and how far back time travel can go: `folder = "/recordings"`, `days = 30`, `remember-hours = 24`, and whether to read the text on the screen for searching: `read-text = false`. All are optional. Old recordings are deleted when their owner starts a desktop or opens the list |
 | `/etc/fae/history.toml` | How long to keep the history: `days = 90`. See below |
 | `/etc/fae/devices.toml` | How Fae knows which computers your organization manages. See below |
 | `/etc/pam.d/fae` | How people sign in with their password, and who may at all |

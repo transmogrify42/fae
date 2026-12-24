@@ -203,6 +203,7 @@
         <h2 id="recordings-title">Recordings</h2>
         <button type="button" class="close" aria-label="Close" title="Close"></button>
       </header>
+      <input type="search" placeholder="Search in all recordings" aria-label="Search in all recordings" autocomplete="off" spellcheck="false">
       <ul></ul>
       <p class="about" role="status"></p>
     </dialog>
@@ -210,13 +211,27 @@
       <figure></figure>
       <header>
         <h2 id="player-title"></h2>
+        <button type="button" class="find" aria-label="Search" title="Search" aria-expanded="false" aria-controls="player-search"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.750 14a5.250 5.250 0 1 0 0-10.500a5.250 5.250 0 0 0 0 10.500M12.750 12.750l3.750 3.750"/></svg></button>
         <button type="button" class="close" aria-label="Close" title="Close"></button>
       </header>
       <p role="alert"></p>
+      <aside id="player-search" class="search" aria-label="Search" hidden>
+        <input type="search" placeholder="Text, app or window" aria-label="Text, app or window" autocomplete="off" spellcheck="false">
+        <div class="apps" role="group" aria-label="Only this app"></div>
+        <ul></ul>
+        <p role="status"></p>
+      </aside>
       <footer>
         <button type="button" class="run" aria-label="Play"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="play" d="M6.500 4l9.500 6-9.500 6z"/><path class="pause" d="M6.500 4.500v11M13.500 4.500v11"/></svg></button>
         <output class="at"></output>
-        <div><input type="range" aria-label="Time"><output class="there" aria-hidden="true"></output></div>
+        <div class="timeline">
+          <div class="icons"></div>
+          <div class="period" hidden></div>
+          <div class="bars"></div>
+          <div class="found"></div>
+          <input type="range" aria-label="Time">
+          <div class="there" aria-hidden="true"><canvas></canvas><strong></strong><span></span><time></time></div>
+        </div>
         <output class="end"></output>
         <select aria-label="Speed">
           <option value="0.5">0.5×</option>

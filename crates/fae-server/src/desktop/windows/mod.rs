@@ -3,11 +3,13 @@
 mod cursor;
 mod door;
 mod duplication;
+mod in_front;
 mod keyboard;
 mod screen;
 
 pub use super::attached::*;
 pub use door::{Door, Local, LocalTask, connect};
+pub use in_front::InFront;
 pub use screen::Windows as This;
 
 use super::records::Record;
@@ -38,7 +40,8 @@ use windows::Win32::System::JobObjects::{
     SetInformationJobObject,
 };
 use windows::Win32::System::Threading::{
-    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS,
+    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS, GetCurrentThread,
+    SetThreadPriority, THREAD_PRIORITY_IDLE,
 };
 use windows::core::{Free, PCWSTR};
 
@@ -170,6 +173,15 @@ pub fn groups() -> Vec<String> {
     let names = lines.lines().filter_map(|line| line.split('"').nth(1));
     let names = names.map(|name| name.rsplit('\\').next().unwrap_or(name));
     names.map(Into::into).collect()
+}
+
+/// From now on, this thread only runs when nothing else needs the processor.
+pub fn stand_back() {
+    // SAFETY: this handle always means the thread that asks.
+    let done = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_IDLE) };
+    if let Err(reason) = done {
+        log!("Reading the screen can't stand back: {reason}");
+    }
 }
 
 pub fn speed_up(_: &TcpStream) {}

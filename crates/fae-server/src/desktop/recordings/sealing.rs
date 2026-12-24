@@ -52,6 +52,12 @@ impl Keys {
         Some(Seal::new(&derive(&chain, b"piece")))
     }
 
+    /// For what was on the screen in that piece.
+    pub fn notes(&self, number: u64) -> Option<Seal> {
+        let chain = self.chain_at(number)?;
+        Some(Seal::new(&derive(&chain, b"notes")))
+    }
+
     /// Gives up the keys of all pieces before this one.
     pub fn forget_before(&mut self, number: u64) {
         if let Some(chain) = self.chain_at(number) {

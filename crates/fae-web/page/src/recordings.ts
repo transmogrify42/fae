@@ -1,9 +1,10 @@
 // The windows with the recordings, and with one of them while someone watches it.
 
-import type { Input, Person, Recorded, Recording, Shown, ToWorker, Watched } from "./between.ts";
+import type { Input, Moment, Person, Recorded, Recording, Shown, Stretch, ToWorker, Watched } from "./between.ts";
 import * as dialog from "./dialog.ts";
 import { size } from "./files.ts";
 import { Overlay } from "./overlay.ts";
+import { Timeline } from "./timeline.ts";
 
 /** How far before now time travel starts, in milliseconds. */
 const BACK = 10_000;
@@ -13,6 +14,29 @@ const STEP = 5000;
 
 /** How long the controls stay while nobody moves the mouse. */
 const REST = 3000;
+
+/** Below this width there is only room for one thing, in pixels. */
+const NARROW = 768;
+
+/** How long to wait for the next letter before searching. */
+const TYPING = 250;
+
+/** How long it shows where the words are. */
+const POINT_OUT = 2500;
+
+/** What a click on something that a search has found does, with what is there to read. */
+function found(moment: Moment, time: string, go: () => void, badge?: HTMLElement): HTMLElement {
+  const row = document.createElement("li");
+  row.innerHTML = '<button type="button"><strong></strong><small></small></button>';
+  const button = row.querySelector("button")!;
+  const window = [moment.app, moment.title].filter((name) => name !== "");
+  button.querySelector("strong")!.textContent = moment.text || moment.title || moment.app;
+  const where = moment.text ? window.at(-1) : moment.app;
+  button.querySelector("small")!.textContent = where ? `${time}, ${where}` : time;
+  badge && button.prepend(badge);
+  button.addEventListener("click", go);
+  return row;
+}
 
 /** Such as 1:02:09. */
 export function length(milliseconds: number): string {
@@ -39,6 +63,9 @@ export class Recordings {
   #recorded = document.querySelector<HTMLButtonElement>(".device.recorded")!;
   #past = document.querySelector<HTMLButtonElement>(".device.past")!;
   #now: Recording | undefined;
+  #search = this.#list.querySelector("input")!;
+  #all: Recorded[] = [];
+  #typing: number | undefined;
   /** Someone wants to see what the desktop remembers, once it is clear which one that is. */
   #goesBack = false;
   onClose = (): void => {};
@@ -50,6 +77,10 @@ export class Recordings {
     this.#player = new Player(tell);
     this.#player.onClose = () => this.onClose();
     dialog.setUp(this.#list, () => this.#player.isOpen || this.onClose());
+    this.#search.addEventListener("input", () => {
+      clearTimeout(this.#typing);
+      this.#typing = setTimeout(() => this.#look(), TYPING);
+    });
     this.#recorded.addEventListener("click", () => {
       this.#now?.mayRecord ? this.onSettings() : this.onProblem(`${this.#recorded.title}.`);
     });
@@ -87,6 +118,7 @@ export class Recordings {
   }
 
   open(): void {
+    this.#search.value = "";
     this.#tell({ does: "list recordings" });
     this.#list.showModal();
   }
@@ -98,6 +130,11 @@ export class Recordings {
       memory && this.#player.open(memory);
       return;
     }
+    this.#all = recordings;
+    this.#search.hidden = recordings.length === 0;
+    if (this.#search.value.trim() !== "") {
+      return;
+    }
     this.#say(
       recordings.length > 0
         ? ""
@@ -107,6 +144,36 @@ export class Recordings {
     this.#list
       .querySelector("ul")!
       .replaceChildren(...recordings.toReversed().map((recording) => this.#row(recording)));
+  }
+
+  #look(): void {
+    const words = this.#search.value.trim();
+    if (words === "") {
+      this.show(this.#all);
+    } else {
+      this.#tell({ does: "search recordings", recording: "", words, app: "" });
+    }
+  }
+
+  /** What the search for these words has found. */
+  find(words: string, moments: Moment[]): void {
+    if (this.#player.isOpen) {
+      this.#player.find(words, moments);
+      return;
+    }
+    if (words !== this.#search.value.trim()) {
+      return;
+    }
+    this.#say(moments.length > 0 ? "" : `Nothing says “${words}”.`);
+    const rows = moments.flatMap((moment) => {
+      const recording = this.#all.find(({ id }) => id === moment.recording);
+      const go = (): void => {
+        this.#player.open(recording!, moment);
+        this.#list.close();
+      };
+      return recording ? [found(moment, when(recording.started + moment.at / 1000), go)] : [];
+    });
+    this.#list.querySelector("ul")!.replaceChildren(...rows);
   }
 
   #say(text: string): void {
@@ -166,9 +233,16 @@ export class Recordings {
 class Player {
   #window = document.querySelector<HTMLDialogElement>("#player")!;
   #run = this.#window.querySelector<HTMLButtonElement>(".run")!;
-  #bar = this.#window.querySelector<HTMLInputElement>("input")!;
+  #timeline = new Timeline(this.#window.querySelector<HTMLElement>(".timeline")!);
+  #panel = this.#window.querySelector("aside")!;
+  #search = this.#panel.querySelector("input")!;
+  #finder = this.#window.querySelector<HTMLButtonElement>(".find")!;
+  #apps = this.#panel.querySelector<HTMLElement>(".apps")!;
+  /** The app that the search is about, or empty for all of them. */
+  #app = "";
+  #typing: number | undefined;
+  #pointing: number | undefined;
   #speed = this.#window.querySelector("select")!;
-  #there = this.#window.querySelector<HTMLElement>(".there")!;
   #figure = this.#window.querySelector("figure")!;
   #canvas: HTMLCanvasElement | undefined;
   #overlay: Overlay | undefined;
@@ -190,8 +264,14 @@ class Player {
     });
     this.#run.addEventListener("click", () => this.#turn());
     this.#speed.addEventListener("change", () => this.#say(this.#now?.isPlaying ?? false));
-    this.#bar.addEventListener("input", () => this.#go(Number(this.#bar.value)));
-    this.#bar.addEventListener("pointermove", (event) => this.#showThere(event));
+    this.#timeline.time = (at) => this.#time(at);
+    this.#timeline.onSeek = (at) => this.#go(at);
+    this.#timeline.onPeek = (at) => this.#tell({ does: "peek", at });
+    this.#finder.addEventListener("click", () => this.#showSearch(this.#panel.hidden !== false));
+    this.#search.addEventListener("input", () => {
+      clearTimeout(this.#typing);
+      this.#typing = setTimeout(() => this.#look(), TYPING);
+    });
     this.#window.addEventListener("keydown", (event) => this.#press(event));
     for (const event of ["pointermove", "keydown", "focusin"]) {
       this.#window.addEventListener(event, () => this.#wake());
@@ -203,10 +283,17 @@ class Player {
     return this.#window.open;
   }
 
-  open(recording: Recorded): void {
+  /** Starts at this moment, if there is one. */
+  open(recording: Recorded, moment?: Moment): void {
     this.#recording = recording;
     this.#now = undefined;
     this.#size = { width: 0, height: 0 };
+    this.#app = "";
+    this.#timeline.clear();
+    this.#apps.replaceChildren();
+    this.#search.value = "";
+    this.#panel.querySelector("ul")!.replaceChildren();
+    this.#showSearch(false);
     this.#window.querySelector("h2")!.textContent = recording.isMemory
       ? recording.title
       : `${recording.title}, ${when(recording.started)}`;
@@ -218,8 +305,10 @@ class Player {
     const canvas = this.#canvas.transferControlToOffscreen();
     this.#tell({ does: "watch", canvas, recording: recording.id }, [canvas]);
     // Whoever goes back looks around first.
-    this.#tell({ does: "seek", at: recording.isMemory ? -BACK : 0 });
-    this.#say(!recording.isMemory);
+    const looksAround = recording.isMemory || moment !== undefined;
+    this.#tell({ does: "seek", at: moment?.at ?? (recording.isMemory ? -BACK : 0) });
+    this.#say(!looksAround);
+    moment && this.#pointOut(moment);
     this.#window.showModal();
     this.#run.focus();
     this.#wake();
@@ -238,22 +327,109 @@ class Player {
     this.#window.dataset.state = now.isPlaying ? "playing" : "paused";
     this.#window.ariaBusy = String(now.isBusy);
     this.#run.ariaLabel = this.#run.title = now.isPlaying ? "Pause" : "Play";
-    this.#bar.min = String(now.start);
-    this.#bar.max = String(now.end);
-    this.#bar.value = String(now.at);
-    const share = (now.at - now.start) / Math.max(1, now.end - now.start);
-    this.#bar.style.setProperty("--share", `${share * 100}%`);
-    const at = this.#time(now.at);
-    this.#bar.ariaValueText = at;
-    this.#window.querySelector(".at")!.textContent = at;
+    this.#timeline.follow(now);
+    this.#window.querySelector(".at")!.textContent = this.#time(now.at);
     this.#window.querySelector(".end")!.textContent = now.isOn ? "Now" : this.#time(now.end);
+  }
+
+  setApps(stretches: Stretch[], icons: { app: string; picture: Uint8Array }[]): void {
+    this.#timeline.setApps(stretches, icons);
+    const known = [...this.#apps.children].map((child) => (child as HTMLButtonElement).value);
+    const apps = this.#timeline.apps;
+    // One app is no choice.
+    if (apps.length < 2 || (apps.join("\n") === known.join("\n") && icons.length === 0)) {
+      return;
+    }
+    this.#apps.replaceChildren(
+      ...apps.map((app) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.value = app;
+        button.ariaPressed = String(app === this.#app);
+        button.append(this.#timeline.badge(app), app);
+        button.addEventListener("click", () => {
+          this.#app = this.#app === app ? "" : app;
+          for (const one of this.#apps.children) {
+            one.ariaPressed = String((one as HTMLButtonElement).value === this.#app);
+          }
+          this.#timeline.app = this.#app;
+          this.#look();
+        });
+        return button;
+      }),
+    );
+  }
+
+  showPicture(at: number, picture: ImageBitmap): void {
+    this.#timeline.showPicture(at, picture);
+  }
+
+  #showSearch(isShown: boolean): void {
+    this.#panel.hidden = !isShown;
+    this.#finder.ariaExpanded = String(isShown);
+    this.#place();
+    if (isShown) {
+      this.#search.select();
+      this.#search.focus();
+    } else {
+      this.#timeline.moments = [];
+      this.#app = "";
+      this.#timeline.app = "";
+      for (const one of this.#apps.children) {
+        one.ariaPressed = "false";
+      }
+    }
+  }
+
+  #look(): void {
+    const words = this.#search.value.trim();
+    if (words === "") {
+      this.find("", []);
+    } else {
+      const recording = this.#recording!.id;
+      this.#tell({ does: "search recordings", recording, words, app: this.#app });
+    }
+  }
+
+  find(words: string, moments: Moment[]): void {
+    if (words !== this.#search.value.trim()) {
+      return;
+    }
+    this.#timeline.moments = moments;
+    const status = this.#panel.querySelector("p")!;
+    status.textContent = words === "" || moments.length > 0 ? "" : `Nothing says “${words}”.`;
+    this.#panel.querySelector("ul")!.replaceChildren(
+      ...moments.map((moment) => {
+        const go = (): void => {
+          this.#say(false);
+          this.#go(moment.at);
+          this.#pointOut(moment);
+        };
+        return found(moment, this.#time(moment.at), go, this.#timeline.badge(moment.app));
+      }),
+    );
+  }
+
+  /** Shows where the words are, for a moment. */
+  #pointOut({ text, place }: Moment): void {
+    this.#window.querySelector(".spot")?.remove();
+    clearTimeout(this.#pointing);
+    if (text === "") {
+      return;
+    }
+    const spot = document.createElement("div");
+    spot.className = "spot";
+    spot.dataset.place = [place.x, place.y, place.width, place.height].join();
+    this.#window.prepend(spot);
+    this.#place();
+    this.#pointing = setTimeout(() => spot.remove(), POINT_OUT);
   }
 
   /** Someone who goes back in time knows the time of day. */
   #time(at: number): string {
-    const { isMemory, started } = this.#recording!;
-    return isMemory
-      ? new Date(started * 1000 + at).toLocaleTimeString(undefined, { timeStyle: "medium" })
+    const recording = this.#recording;
+    return recording?.isMemory
+      ? new Date(recording.started * 1000 + at).toLocaleTimeString(undefined, { timeStyle: "medium" })
       : length(at);
   }
 
@@ -296,16 +472,31 @@ class Player {
     if (!this.#canvas || width === 0) {
       return;
     }
-    const scale = Math.min(innerWidth / width, innerHeight / height, 1);
+    // The search is beside the picture if there is room, so that it doesn't hide what it finds.
+    const taken = this.#panel.hidden || innerWidth < NARROW ? 0 : this.#panel.getBoundingClientRect().right;
+    const free = innerWidth - taken;
+    const scale = Math.min(free / width, innerHeight / height, 1);
     const [across, down] = [Math.round(width * scale), Math.round(height * scale)];
     const style = {
       width: `${across}px`,
       height: `${down}px`,
-      left: `${Math.floor((innerWidth - across) / 2)}px`,
+      left: `${taken + Math.floor((free - across) / 2)}px`,
       top: `${Math.floor((innerHeight - down) / 2)}px`,
     };
     Object.assign(this.#canvas.style, style);
     this.#overlay!.place(style, this.#size);
+    const spot = this.#window.querySelector<HTMLElement>(".spot");
+    if (spot) {
+      const [x, y, wide, high] = spot.dataset.place!.split(",").map((one) => Number(one) * scale) as [
+        number, number, number, number,
+      ];
+      Object.assign(spot.style, {
+        left: `${taken + (free - across) / 2 + x}px`,
+        top: `${(innerHeight - down) / 2 + y}px`,
+        width: `${wide}px`,
+        height: `${high}px`,
+      });
+    }
   }
 
   #say(isPlaying: boolean): void {
@@ -325,7 +516,19 @@ class Player {
   }
 
   #press(event: KeyboardEvent): void {
-    const isElsewhere = event.target === this.#speed;
+    if ((event.ctrlKey || event.metaKey) && event.key === "f") {
+      event.preventDefault();
+      this.#showSearch(true);
+      return;
+    }
+    const isElsewhere = event.target === this.#speed || event.target === this.#search;
+    if (event.key === "Escape" && !this.#panel.hidden) {
+      event.preventDefault();
+      this.#showSearch(false);
+      this.#run.focus();
+    } else if ((event.key === "+" || event.key === "-") && !isElsewhere) {
+      this.#timeline.zoom(event.key === "+" ? 0.5 : 2);
+    }
     const step = { ArrowLeft: -STEP, ArrowRight: STEP }[event.key];
     if (step && this.#now && !isElsewhere) {
       event.preventDefault();
@@ -336,20 +539,12 @@ class Player {
     }
   }
 
-  /** What is where the mouse is. */
-  #showThere({ offsetX }: PointerEvent): void {
-    const { min, max, clientWidth } = this.#bar;
-    const share = Math.min(1, Math.max(0, offsetX / clientWidth));
-    this.#there.textContent = this.#time(Number(min) + share * (Number(max) - Number(min)));
-    this.#there.style.left = `${share * 100}%`;
-  }
-
   /** The controls go away while nobody needs them, because they cover some of the picture. */
   #wake(): void {
     delete this.#window.dataset.rests;
     clearTimeout(this.#hiding);
     this.#hiding = setTimeout(() => {
-      if (!this.#window.querySelector("footer:hover, :focus-visible")) {
+      if (!this.#window.querySelector("footer:hover, aside:hover, aside:not([hidden]) :focus, :focus-visible")) {
         this.#window.dataset.rests = "";
       }
     }, REST);

@@ -281,6 +281,7 @@ pub fn start(
         }),
         program: This::NAME.into(),
         clipboard: Clipboard::start(viewers.clone())?,
+        in_front: InFront,
         controllers: Controllers {
             gamepads: Gamepads,
             mice: Mice,

@@ -1,0 +1,16 @@
+[package]
+name = "fae-reading"
+description = "Reads the text in pictures of a screen, for the Fae virtual desktop system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+
+[dependencies]
+image.workspace = true
+rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
+rten-tensor = "0.28"
+
+[dev-dependencies]
+ab_glyph = "0.2"

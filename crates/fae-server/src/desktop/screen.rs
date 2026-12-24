@@ -3,7 +3,7 @@
 use super::Drawing;
 use super::connections::Controllers;
 use super::streams::Streams;
-use super::system::Clipboard;
+use super::system::{Clipboard, InFront};
 use std::error::Error;
 use std::path::Path;
 
@@ -26,6 +26,7 @@ pub struct Started {
     pub program: String,
     pub clipboard: Clipboard,
     pub controllers: Controllers,
+    pub in_front: InFront,
     /// While the owner uses it from another computer.
     pub hides_monitor: bool,
 }

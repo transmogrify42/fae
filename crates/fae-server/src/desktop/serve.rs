@@ -5,6 +5,7 @@ use super::audit::Audit;
 use super::certificates::{Certificates, Files};
 use super::connections::Connections;
 use super::network::{self, Port};
+use super::noting;
 use super::policies::Policies;
 use super::portrait;
 use super::recordings::Store;
@@ -192,7 +193,10 @@ impl Running {
             pid: std::process::id(),
         };
         match Store::open() {
-            Ok(store) => viewers.record_into(store, &description.title()),
+            Ok(store) => {
+                viewers.record_into(store, &description.title());
+                viewers.send_stills_to(noting::start(viewers.clone(), started.in_front));
+            }
             Err(reason) => log!("Recording is off: {reason}"),
         }
         let connections = Connections::start(

@@ -30,6 +30,17 @@ pub enum RecordingsWanted<'a> {
         number: u32,
     },
     Delete(&'a str),
+    /// Empty names mean all recordings and all apps.
+    Search {
+        recording: &'a str,
+        words: &'a str,
+        app: &'a str,
+    },
+    /// Those in front since this piece.
+    Apps {
+        recording: &'a str,
+        since: u32,
+    },
 }
 
 /// What the desktop answers.
@@ -53,6 +64,43 @@ pub enum RecordingsTold<'a> {
         recording: &'a str,
         reason: &'a str,
     },
+    /// What the search for these words has found, latest first in each recording.
+    Found {
+        words: &'a str,
+        moments: Vec<Moment<'a>>,
+    },
+    Apps {
+        recording: &'a str,
+        /// The number of the first piece that this is about.
+        since: u32,
+        /// In order. Each goes on until the next one.
+        stretches: Vec<Stretch<'a>>,
+        /// The name of each app with a PNG file.
+        icons: Vec<(Cow<'a, str>, Cow<'a, [u8]>)>,
+    },
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Moment<'a> {
+    pub recording: Cow<'a, str>,
+    /// In milliseconds since the recording started.
+    pub at: u32,
+    pub app: Cow<'a, str>,
+    /// Of the app's window.
+    pub title: Cow<'a, str>,
+    /// The line with the words. Empty if they are in one of the others.
+    pub text: Cow<'a, str>,
+    /// Of that line: its left and upper edge, width and height in pixels of the desktop then.
+    pub place: [u16; 4],
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Stretch<'a> {
+    /// In milliseconds since the recording started.
+    pub at: u32,
+    /// Empty if none was in front.
+    pub app: Cow<'a, str>,
+    pub title: Cow<'a, str>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -119,6 +167,21 @@ impl<'a> RecordingsWanted<'a> {
                 }
             }
             Which::Delete(id) => Self::Delete(id?.to_str()?),
+            Which::Search(search) => {
+                let search = search?;
+                Self::Search {
+                    recording: search.get_recording()?.to_str()?,
+                    words: search.get_words()?.to_str()?,
+                    app: search.get_app()?.to_str()?,
+                }
+            }
+            Which::Apps(piece) => {
+                let piece = piece?;
+                Self::Apps {
+                    recording: piece.get_recording()?.to_str()?,
+                    since: piece.get_number(),
+                }
+            }
         }))
     }
 
@@ -132,6 +195,21 @@ impl<'a> RecordingsWanted<'a> {
                 piece.set_number(number);
             }
             Self::Delete(id) => to.set_delete(id),
+            Self::Search {
+                recording,
+                words,
+                app,
+            } => {
+                let mut search = to.init_search();
+                search.set_recording(recording);
+                search.set_words(words);
+                search.set_app(app);
+            }
+            Self::Apps { recording, since } => {
+                let mut piece = to.init_apps();
+                piece.set_recording(recording);
+                piece.set_number(since);
+            }
         }
     }
 
@@ -139,6 +217,12 @@ impl<'a> RecordingsWanted<'a> {
         match self {
             Self::List => 0,
             Self::Open(id) | Self::Delete(id) | Self::Piece { recording: id, .. } => id.len(),
+            Self::Apps { recording, .. } => recording.len(),
+            Self::Search {
+                recording,
+                words,
+                app,
+            } => recording.len() + words.len() + app.len(),
         }
     }
 }
@@ -176,6 +260,34 @@ impl<'a> RecordingsTold<'a> {
                 Self::Problem {
                     recording: problem.get_recording()?.to_str()?,
                     reason: problem.get_reason()?.to_str()?,
+                }
+            }
+            Which::Found(found) => {
+                let found = found?;
+                let moments = found.get_moments()?.iter().map(Moment::read);
+                Self::Found {
+                    words: found.get_words()?.to_str()?,
+                    moments: moments.collect::<Result<_, _>>()?,
+                }
+            }
+            Which::Apps(apps) => {
+                let apps = apps?;
+                let stretches = apps.get_stretches()?.iter().map(|one| {
+                    Ok(Stretch {
+                        at: one.get_at(),
+                        app: one.get_app()?.to_str()?.into(),
+                        title: one.get_title()?.to_str()?.into(),
+                    })
+                });
+                let icons = (apps.get_icons()?.iter()).map(|one| {
+                    let picture = one.get_picture()?.into();
+                    Ok((one.get_app()?.to_str()?.into(), picture))
+                });
+                Self::Apps {
+                    recording: apps.get_recording()?.to_str()?,
+                    since: apps.get_since(),
+                    stretches: stretches.collect::<Result<_, Error>>()?,
+                    icons: icons.collect::<Result<_, Error>>()?,
                 }
             }
         }))
@@ -216,6 +328,37 @@ impl<'a> RecordingsTold<'a> {
                 to.set_recording(recording);
                 to.set_reason(reason);
             }
+            Self::Found { words, moments } => {
+                let mut to = to.init_found();
+                to.set_words(words);
+                let mut to = to.init_moments(moments.len() as u32);
+                for (index, moment) in moments.iter().enumerate() {
+                    moment.write(to.reborrow().get(index as u32));
+                }
+            }
+            Self::Apps {
+                recording,
+                since,
+                stretches,
+                icons,
+            } => {
+                let mut to = to.init_apps();
+                to.set_recording(recording);
+                to.set_since(*since);
+                let mut all = to.reborrow().init_stretches(stretches.len() as u32);
+                for (index, stretch) in stretches.iter().enumerate() {
+                    let mut to = all.reborrow().get(index as u32);
+                    to.set_at(stretch.at);
+                    to.set_app(&*stretch.app);
+                    to.set_title(&*stretch.title);
+                }
+                let mut all = to.init_icons(icons.len() as u32);
+                for (index, (app, picture)) in icons.iter().enumerate() {
+                    let mut to = all.reborrow().get(index as u32);
+                    to.set_app(&**app);
+                    to.set_picture(picture);
+                }
+            }
         }
     }
 
@@ -227,6 +370,78 @@ impl<'a> RecordingsTold<'a> {
                 recording, data, ..
             } => recording.len() + data.len(),
             Self::Problem { recording, reason } => recording.len() + reason.len(),
+            // Each of these has numbers and pointers too, and fills its last words up.
+            Self::Found { words, moments } => {
+                let bytes = moments.iter().map(|one| {
+                    let texts = one.app.len() + one.title.len() + one.text.len();
+                    one.recording.len() + texts + 96
+                });
+                words.len() + bytes.sum::<usize>()
+            }
+            Self::Apps {
+                recording,
+                stretches,
+                icons,
+                ..
+            } => {
+                let apps = stretches.iter();
+                let apps = apps.map(|one| one.app.len() + one.title.len() + 48);
+                let icons = icons.iter().map(|(app, icon)| app.len() + icon.len() + 48);
+                recording.len() + apps.sum::<usize>() + icons.sum::<usize>()
+            }
+        }
+    }
+}
+
+impl<'a> Moment<'a> {
+    fn read(from: recordings_told::moment::Reader<'a>) -> Result<Self, Error> {
+        let place = from.get_place()?;
+        Ok(Self {
+            recording: from.get_recording()?.to_str()?.into(),
+            at: from.get_at(),
+            app: from.get_app()?.to_str()?.into(),
+            title: from.get_title()?.to_str()?.into(),
+            text: from.get_text()?.to_str()?.into(),
+            place: [
+                place.get_x(),
+                place.get_y(),
+                place.get_width(),
+                place.get_height(),
+            ],
+        })
+    }
+
+    fn write(&self, mut to: recordings_told::moment::Builder) {
+        to.set_recording(&*self.recording);
+        to.set_at(self.at);
+        to.set_app(&*self.app);
+        to.set_title(&*self.title);
+        to.set_text(&*self.text);
+        let [x, y, width, height] = self.place;
+        let mut place = to.init_place();
+        place.set_x(x);
+        place.set_y(y);
+        place.set_width(width);
+        place.set_height(height);
+    }
+
+    pub fn into_owned(self) -> Moment<'static> {
+        Moment {
+            recording: self.recording.into_owned().into(),
+            app: self.app.into_owned().into(),
+            title: self.title.into_owned().into(),
+            text: self.text.into_owned().into(),
+            ..self
+        }
+    }
+}
+
+impl Stretch<'_> {
+    pub fn into_owned(self) -> Stretch<'static> {
+        Stretch {
+            at: self.at,
+            app: self.app.into_owned().into(),
+            title: self.title.into_owned().into(),
         }
     }
 }
