@@ -1,14 +1,10 @@
 //! The Wayland side: just enough for a full-screen Xwayland to run on.
 
 use super::drm;
-use super::gpu::{Gpu, Image};
+use super::gpu::{Image, Source};
+use super::input::Keys;
+use super::streams::{FRAME, FRAMES_PER_SECOND, Streams};
 use super::touching::Touching;
-use super::{
-    encoding::Encoding,
-    input::Keys,
-    timing::Timing,
-    viewers::{Group, Viewers},
-};
 use fae_protocol::{Cursor, ToClient};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::ImportDma;
@@ -48,35 +44,11 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-pub const FRAMES_PER_SECOND: u32 = 60;
-const FRAME: Duration = Duration::from_nanos(1_000_000_000 / FRAMES_PER_SECOND as u64);
-
 /// How long to wait when there is nothing to do.
 const REST: Duration = Duration::from_millis(250);
 
-struct Stream {
-    encoding: Encoding,
-    /// Whether the picture has changed since the encoder last got it.
-    changed: bool,
-}
-
-impl Stream {
-    fn new(encoding: Encoding) -> Self {
-        Self {
-            encoding,
-            changed: true,
-        }
-    }
-}
-
 pub struct Compositor {
-    pub gpu: Gpu,
-    pub viewers: Viewers,
-    pub drawing: Timing,
-    /// For most viewers.
-    main: Stream,
-    /// For those with a much worse connection, while there are any.
-    slow: Option<Stream>,
+    pub streams: Streams,
     /// Where apps draw the mouse cursor, if they do.
     cursor: Option<WlSurface>,
     /// How many of the buffers that apps sent stayed on the GPU.
@@ -103,9 +75,7 @@ pub struct Compositor {
 impl Compositor {
     pub fn new(
         display: &DisplayHandle,
-        gpu: Gpu,
-        viewers: Viewers,
-        encoding: Encoding,
+        streams: Streams,
         size: Size<i32, Physical>,
     ) -> Result<Self, Box<dyn Error>> {
         let output = Output::new(
@@ -122,10 +92,11 @@ impl Compositor {
         output.create_global::<Self>(display);
 
         let mut dmabuf = DmabufState::new();
-        if let Some(node) = &gpu.render_node {
+        if let Some(node) = &streams.gpu.render_node {
             // Apps draw into GPU buffers and hand them over without a copy.
             let device = std::fs::metadata(node)?.rdev();
-            let feedback = DmabufFeedbackBuilder::new(device, gpu.renderer.dmabuf_formats());
+            let feedback =
+                DmabufFeedbackBuilder::new(device, streams.gpu.renderer.dmabuf_formats());
             dmabuf.create_global_with_default_feedback::<Self>(display, &feedback.build()?);
             drm::offer(display, node.clone());
         }
@@ -135,11 +106,7 @@ impl Compositor {
         seat.add_keyboard(Default::default(), 400, 30)?;
         seat.add_pointer();
         let mut compositor = Self {
-            gpu,
-            viewers,
-            drawing: Timing::default(),
-            main: Stream::new(encoding),
-            slow: None,
+            streams,
             cursor: None,
             gpu_buffers: 0,
             committed: true,
@@ -195,48 +162,15 @@ impl Compositor {
                 send_frame_callbacks(window, time);
             }
         }
-        self.send_picture()?;
-        Ok(REST)
-    }
-
-    /// Sends the desktop's picture to the encoders if it changed and someone can take it.
-    fn send_picture(&mut self) -> Result<(), Box<dyn Error>> {
-        let size = self.viewers.size();
-        if !self.viewers.have_slow() {
-            self.slow = None;
-        } else if self.slow.is_none() {
-            let rate = FRAMES_PER_SECOND as u16;
-            let viewers = self.viewers.clone();
-            let encoding = Encoding::start(size, rate, &mut self.gpu, viewers, Group::Slow)?;
-            self.slow = Some(Stream::new(encoding));
-        }
         let windows = self.windows();
-        let streams = [
-            (Group::Main, Some(&mut self.main)),
-            (Group::Slow, self.slow.as_mut()),
-        ];
-        for (group, stream) in streams {
-            let Some((stream, whole)) = stream.zip(self.viewers.whole_needed(group)) else {
-                continue;
-            };
-            if stream.changed || whole || stream.encoding.is_broken() {
-                let (gpu, timing) = (&mut self.gpu, &mut self.drawing);
-                let taken = stream.encoding.offer(size, gpu, &windows, timing)?;
-                stream.changed &= !taken;
-            }
-        }
-        Ok(())
-    }
-
-    fn picture_changed(&mut self) {
-        for stream in self.slow.iter_mut().chain([&mut self.main]) {
-            stream.changed = true;
-        }
+        self.streams.send(&Source::Windows(&windows))?;
+        Ok(REST)
     }
 
     pub fn screenshot(&mut self, path: &Path) -> Result<(), Box<dyn Error>> {
         let windows = self.windows();
-        self.gpu.screenshot(&windows, path)
+        let picture = Source::Windows(&windows);
+        self.streams.gpu.screenshot(&picture, path)
     }
 
     fn windows(&self) -> Vec<WlSurface> {
@@ -276,9 +210,8 @@ impl Compositor {
         let size = (i32::from(new.width), i32::from(new.height)).into();
         // A desktop can also start with a size that is too small to choose later.
         if size != self.size && (picture.w, picture.h) != (self.size.w, self.size.h) {
-            self.gpu.resize(size)?;
+            self.streams.resize(new)?;
             self.size = size;
-            self.viewers.set_size(new);
         }
         Ok(())
     }
@@ -290,7 +223,7 @@ impl Compositor {
 
     fn send_cursor(&self, cursor: Cursor) {
         let message = ToClient::Cursor(cursor).to_bytes();
-        self.viewers.send_cursor(message.into());
+        self.streams.viewers.send_cursor(message.into());
     }
 
     /// Reads the picture that an app has drawn for the cursor. Viewers draw it themselves,
@@ -372,7 +305,7 @@ impl CompositorHandler for Compositor {
         if self.cursor.as_ref() == Some(surface) {
             self.read_cursor(surface);
         } else {
-            self.picture_changed();
+            self.streams.picture_changed();
             if let Err(reason) = self.follow_size(surface) {
                 log!("Could not change the desktop's size: {reason}");
             }
@@ -410,7 +343,7 @@ impl DmabufHandler for Compositor {
     }
 
     fn dmabuf_imported(&mut self, _: &DmabufGlobal, dmabuf: Dmabuf, notifier: ImportNotifier) {
-        match self.gpu.renderer.import_dmabuf(&dmabuf, None) {
+        match self.streams.gpu.renderer.import_dmabuf(&dmabuf, None) {
             Ok(_) => {
                 self.gpu_buffers += 1;
                 // An error only means that the app has gone.

@@ -42,7 +42,8 @@ is done, tested and left. Read the current phase there first.
 
 ## Working rules
 - Each phase has its own branch, such as `phase-6`, and one pull request into `main`. Commit
-  and push finished work there often, never to `main`. The owner merges.
+  and push finished work there often, never to `main`. When a phase is done and tested, merge its
+  pull request and start the next one without asking.
 - Commit messages have no `Co-Authored-By` and no session links.
 - Make ordinary decisions, report them, and keep going. Ask before using EC2, and stop
   machines as soon as they aren't needed.

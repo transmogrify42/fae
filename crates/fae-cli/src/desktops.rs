@@ -22,7 +22,8 @@ pub const RELAY: &str = "relay";
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Start a virtual desktop. It keeps running until you stop it or log out of it
+    /// Start a virtual desktop. It keeps running until you stop it or log out of it. If the display
+    /// is open already, such as :0 on the computer's own monitor, share that desktop
     Start {
         /// The display number, such as 32 or :32 [default: the next free one]
         #[arg(value_parser = display)]
@@ -107,7 +108,8 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// End one of your desktops, and the apps in it
+    /// End one of your desktops, and the apps in it. One that was open already is only not
+    /// shared any more
     Stop {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
         desktop: Option<Which>,
@@ -231,8 +233,14 @@ impl Command {
                     Ok(table(&desktops))
                 }
             }
-            Self::Stop { desktop } => desktop::stop(desktop.as_ref())
-                .map(|desktop| format!("Stopped desktop {}\n", desktop.title())),
+            Self::Stop { desktop } => desktop::stop(desktop.as_ref()).map(|desktop| {
+                let title = desktop.title();
+                if desktop.is_open {
+                    format!("Stopped sharing desktop {title}. It stays open\n")
+                } else {
+                    format!("Stopped desktop {title}\n")
+                }
+            }),
             Self::Relay {
                 desktop,
                 from,
@@ -427,6 +435,12 @@ fn started(desktop: &Desktop) -> Result<String, String> {
         ),
     };
     let encoding = encoding(desktop).map_or(String::new(), |text| text + "\n");
+    if desktop.is_open {
+        return Ok(format!(
+            "Sharing desktop {title}, which is open already\n{encoding}\
+             See it with `fae connect {stop}`. Stop sharing it with `fae stop {stop}`\n{link}"
+        ));
+    }
     Ok(format!(
         "Started desktop {title}, running {program}\n{drawing}\n{encoding}\
          See it with `fae connect {stop}`. End it with `fae stop {stop}`\n{link}"
@@ -455,7 +469,9 @@ fn table(desktops: &[Desktop]) -> String {
         let Size { width, height } = desktop.size;
         let display = format!(":{}", desktop.display);
         let size = format!("{width}x{height}");
-        let drawing = if desktop.drawing == Drawing::OnGpu {
+        let drawing = if desktop.is_open {
+            "open"
+        } else if desktop.drawing == Drawing::OnGpu {
             "GPU"
         } else {
             "CPU"

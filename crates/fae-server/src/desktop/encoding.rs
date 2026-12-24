@@ -2,12 +2,11 @@
 
 use super::Size;
 use super::encoders::{Encoder, Pixels, Video};
-use super::gpu::Gpu;
+use super::gpu::{Gpu, Source};
 use super::rate::Budget;
 use super::timing::Timing;
 use super::viewers::{Group, Viewers};
 use fae_protocol::Picture;
-use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use std::error::Error;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -135,13 +134,13 @@ impl Encoding {
         self.problem.get().is_some()
     }
 
-    /// Encodes a picture of these windows. Returns whether it was taken. It is not while
+    /// Encodes this picture. Returns whether it was taken. It is not while
     /// the encoder is still busy with the last one.
     pub fn offer(
         &mut self,
         size: Size,
         gpu: &mut Gpu,
-        windows: &[WlSurface],
+        picture: &Source,
         drawing: &mut Timing,
     ) -> Result<bool, Box<dyn Error>> {
         if self.buffer.is_none() {
@@ -161,7 +160,7 @@ impl Encoding {
                 *buffer = Frame::new(size, self.frames_per_second, gpu, self.group)?;
                 *self.problem.get() = None;
             }
-            let drawn = drawing.measure(|| gpu.picture(windows, &mut buffer.pixels));
+            let drawn = drawing.measure(|| gpu.picture(picture, &mut buffer.pixels));
             if let Err(reason) = &drawn {
                 *self.problem.get() = Some(reason.to_string());
             }

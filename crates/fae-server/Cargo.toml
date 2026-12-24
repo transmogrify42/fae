@@ -50,7 +50,7 @@ ua-cryptography-xml-c14n = "0.1.6"
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider"] }
 wayland-scanner.workspace = true
 web-transport-proto = "0.7"
-x11rb = { workspace = true, features = ["xfixes"] }
+x11rb = { workspace = true, features = ["damage", "shm", "xfixes", "xtest"] }
 x509-parser = { version = "0.18", default-features = false }
 yuv.workspace = true
 

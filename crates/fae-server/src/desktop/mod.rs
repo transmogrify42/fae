@@ -32,6 +32,7 @@ pub(crate) mod network;
 mod nvidia;
 mod nvidia_apps;
 mod offered;
+mod open_screen;
 pub(crate) mod policies;
 mod portrait;
 mod printing;
@@ -39,6 +40,7 @@ mod programs;
 mod rate;
 mod records;
 pub(crate) mod remote;
+mod screen;
 mod security_keys;
 mod serial_ports;
 mod serve;
@@ -47,12 +49,15 @@ mod shader;
 mod sockets;
 mod sound;
 pub(crate) mod strangers;
+mod streams;
 mod timing;
 mod touching;
 mod typing;
 mod usb_devices;
 mod viewers;
+mod virtual_screen;
 mod web_transport;
+mod x_display;
 
 pub use account::{Account, account};
 pub use agents::{Agents, Setup, file as agents_file};
@@ -167,6 +172,9 @@ pub struct Desktop {
     /// Why the CPU encodes its video although there is a GPU.
     #[serde(default)]
     pub on_cpu_because: Option<String>,
+    /// Someone had it open already, and Fae shares it.
+    #[serde(default)]
+    pub is_open: bool,
     /// How to reach it over the network. None if it only accepts local connections.
     pub network: Option<Network>,
     /// The person's name, if others can use the same account.
