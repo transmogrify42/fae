@@ -1717,12 +1717,22 @@ The native clients and the browser get their own screens:
     recordings, `~/.local/state/fae/recording-keys`, so that recordings can be on shared storage. This
     can't help against backups of the keys, or against someone who gets into the account.
   - Time travel is a recording that forgets all but its last hours.
-  - Two new policy actions: `record`, and `watchRecordings`, which also covers searching. Both are only
-    for owners by default. Others who may watch only see recordings of the desktop as it runs now.
+  - Two new policy actions: `record`, and `watchRecordings`, which also covers searching. Deleting takes
+    both. Both are only for owners by default. Others who may watch only see recordings of the desktop as it runs now.
   - `/etc/fae/recordings.toml` can set the folder, how many days to keep recordings, and how many
     hours desktops may remember at most.
   - The files belong to the desktop's owner, who can also delete them. So this is no proof
     for auditors. The audit log says who recorded, watched and deleted what.
+- Recording is done, in the page and in the native client. What people say into the microphone of an app is
+  in it, mixed with the desktop's sound.
+  - Measured on 4 cores with x264 at 1920x1080. Typing: 11.7 ms from a key to the picture without
+    recording, 12.1 ms with it, and 11.5 ms with time travel as well, so no difference that
+    can be measured. Moving 3D: 53 frames per second without and 54 with it, for the same CPU time.
+  - A desktop where someone types took 5 kB per second in one run, and moving 3D 1.1 MB per second, which is
+    18 MB and 3.9 GB in an hour. A still desktop takes nothing.
+  - A jump took 45 to 70 ms on the same computer.
+  - Not done: files that have expired are only deleted when their owner starts a desktop or opens the
+    list. The chat and the whiteboard aren't recorded. Recordings can't be saved as a normal video.
 - Test: nothing is recorded until it is turned on, and everyone connected sees
   that it is on. Policy decides who can record, watch and search.
 - Test: recordings are encrypted, expire on time, and deleted ones can't be
@@ -1766,7 +1776,8 @@ The native clients and the browser get their own screens:
 
 Phase 7 brings the microphone and camera that this needs.
 
-- Build: calls between the people in a desktop, with voice, and video for those who want it.
+- Build: calls between the people in a desktop, with voice, and video for those who want it. They only
+  exist inside the desktop. Nobody can be called, and nobody outside can join.
   Nobody's microphone or camera is on before they turn it on.
 - Test: eight people talk without echo, and with less than 200 ms of delay on a good connection.
   The desktop stays as quick as without a call.

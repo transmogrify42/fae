@@ -225,8 +225,28 @@ starts the file over by itself. A file that hasn't arrived whole never shows up,
 there already is replaced unless you say so. Fae's own window asks where to save a file. Whole folders have to be compressed first. On Wayland, dropping files on
 Fae's own window doesn't work yet. Guests can't copy files.
 
+To record a desktop, open the settings and choose **Recording**. A red mark tells everyone in the desktop
+that it is on. A recording has the picture, the sound, the pointers and drawings, and what people say
+into the microphone while an app in the desktop uses it. It doesn't have the chat, the whiteboard or
+what someone types, except where that shows on the screen. You can play it in Fae, but not in other programs.
+**Time travel** keeps only the last minutes or hours, so that you can go back and look at something again. It is
+gone when the desktop ends.
+
+Recordings are encrypted files in `~/.local/state/fae/recordings` on the desktop's computer. The keys
+are next to that folder, in `recording-keys`. By default only the desktop's owner can record, watch and delete.
+With this policy, everyone who has control can record too:
+
+```
+@id("participants-record")
+permit (principal, action == Fae::Action::"record", resource)
+when { context.role == "control" };
+```
+
+`watchRecordings` works the same way. Guests who may watch see the recordings of the desktop as
+it runs now, and not older ones. Deleting takes both.
+
 Policies can change who may connect, have control, hear the desktop, speak, film, use their smart cards and security keys, connect devices, draw, use the whiteboard, chat, ask agents, copy out,
-paste in, upload and download files, print and capture the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
+paste in, upload and download files, print, capture the screen, record, and watch recordings. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:
 
@@ -354,6 +374,7 @@ fae connect fae://zoe@server/work   # opens one of several
 | `/etc/fae/servers.toml` | The servers behind a gateway. See below |
 | `/etc/fae/pools.toml` | The kinds of desktops that people can start. See below |
 | `/etc/fae/gateways.toml` | The gateways that this server trusts. See below |
+| `/etc/fae/recordings.toml` | Where recordings go, for how long, and how far back time travel can go: `folder = "/recordings"`, `days = 30`, `remember-hours = 24`. All are optional. Old recordings are deleted when their owner starts a desktop or opens the list |
 | `/etc/fae/history.toml` | How long to keep the history: `days = 90`. See below |
 | `/etc/fae/devices.toml` | How Fae knows which computers your organization manages. See below |
 | `/etc/pam.d/fae` | How people sign in with their password, and who may at all |
