@@ -14,6 +14,7 @@ use crate::security_keys::SecurityKeys;
 use crate::session::Remote;
 use crate::settings::{Choices, Place, Settings};
 use crate::sound;
+use crate::start::Helpers;
 use crate::ui::{Colors, Icon, Layer, Screen, bold, card, ring};
 use crate::window::{Happened, Loaded, Loader};
 use egui::text::{LayoutJob, TextWrapping};
@@ -27,7 +28,6 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use winit::dpi::{LogicalPosition, PhysicalPosition};
 use winit::event::{ElementState, WindowEvent};
@@ -132,7 +132,7 @@ impl Panel {
         window: &Arc<Window>,
         proxy: EventLoopProxy<Happened>,
         remote: Remote,
-        courier: Sender<courier::Wish>,
+        helpers: Helpers,
         choices: Choices,
     ) -> Self {
         let loader = Loader::new(proxy.clone(), Arc::clone(window));
@@ -161,7 +161,7 @@ impl Panel {
         Self {
             screen: Screen::new(events, display, window, proxy),
             pen: Pen::new(remote.clone()),
-            files: Files::new(remote.clone(), courier),
+            files: Files::new(remote.clone(), helpers.files),
             microphone,
             camera,
             filmed_size,
@@ -171,7 +171,7 @@ impl Panel {
                 move || loader.cards_are_gone()
             }),
             keys: SecurityKeys::new(remote.clone()),
-            connecting: Connecting::new(remote.clone(), {
+            connecting: Connecting::new(remote.clone(), helpers.devices, {
                 let loader = loader.clone();
                 move |number| loader.is_unplugged(number)
             }),
@@ -295,11 +295,6 @@ impl Panel {
     pub fn set_may_connect(&mut self, may: bool) {
         self.connecting.set_may_connect(may);
         self.is_stale = true;
-    }
-
-    /// A program does something with a serial port.
-    pub fn at_port(&mut self, message: &Received) {
-        self.connecting.at_port(message);
     }
 
     pub fn is_unplugged(&mut self, device: u8) {
@@ -709,6 +704,9 @@ impl Panel {
                 if !(self.settings).draw(&context, &mut self.choices, can_resize, devices) {
                     next = None;
                 }
+            }
+            if let Some(notice) = self.connecting.take_notice() {
+                self.tell(notice);
             }
             if let Some((notice, _)) = &self.notice {
                 let below = if self.shape().is_some() {

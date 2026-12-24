@@ -1,6 +1,7 @@
 //! The window that this starts with: the desktops that someone has opened lately, a field for
 //! an address, and what signing in asks them.
 
+use crate::connecting::Threads;
 use crate::courier;
 use crate::identity::Identity;
 use crate::kept::{self, Recent};
@@ -50,7 +51,14 @@ pub type Begin = Box<dyn FnOnce(EventLoopProxy<Happened>, u64) -> io::Result<Beg
 
 pub struct Begun {
     pub running: Running,
+    pub helpers: Helpers,
+}
+
+/// What works for a session without waiting for its window.
+#[derive(Clone)]
+pub struct Helpers {
     pub files: Sender<courier::Wish>,
+    pub devices: Threads,
 }
 
 pub fn begin(route: impl Route + Send + 'static) -> Begin {
@@ -58,8 +66,10 @@ pub fn begin(route: impl Route + Send + 'static) -> Begin {
         let (files, wishes) = channel();
         let (events, for_files) = (proxy.clone(), files.clone());
         let sound = sound::start()?;
+        let devices = Threads::default();
+        let for_devices = devices.clone();
         let running = session::start(route, move |event| {
-            // Neither waits for the window. How long files take decides how fast they go.
+            // None of these waits for the window. How long files take decides how fast they go.
             let event = match event {
                 Event::Files(message) => {
                     let _ = for_files.send(courier::Wish::Heard(message));
@@ -69,6 +79,7 @@ pub fn begin(route: impl Route + Send + 'static) -> Begin {
                     let _ = sound.send((number, packet));
                     return;
                 }
+                Event::AtDevice(message) => return for_devices.tell(&message),
                 event => event,
             };
             if matches!(event, Event::Connected { .. }) {
@@ -80,7 +91,10 @@ pub fn begin(route: impl Route + Send + 'static) -> Begin {
         courier::start(running.remote.clone(), wishes, move |news| {
             let _ = proxy.send_event(Happened::Files(number, news));
         });
-        Ok(Begun { running, files })
+        Ok(Begun {
+            running,
+            helpers: Helpers { files, devices },
+        })
     })
 }
 

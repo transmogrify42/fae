@@ -22,6 +22,7 @@ use super::security_keys::SecurityKeys;
 use super::serial_ports::SerialPorts;
 use super::sessions::Session;
 use super::sound::Sound;
+use super::usb_devices::UsbDevices;
 use super::viewers::{Group, Viewers};
 use super::{Desktop, Drawing, Network, Options, nvidia_apps};
 use calloop::channel::Event;
@@ -200,6 +201,7 @@ struct Running {
     _cards: Option<Cards>,
     _keys: Option<SecurityKeys>,
     _ports: Option<SerialPorts>,
+    _usb: Option<UsbDevices>,
     _gamepads: Option<Offered>,
     _key: Key,
     events: EventLoop<'static, Compositor>,
@@ -304,6 +306,11 @@ impl Running {
             Ok(ports) => ports.prepare(&mut command),
             Err(reason) => log!("Apps have no serial ports: {reason}"),
         }
+        let usb = UsbDevices::start(&record.folder, viewers.clone());
+        match &usb {
+            Ok(usb) => usb.prepare(&mut command),
+            Err(reason) => log!("Apps have no USB devices: {reason}"),
+        }
         let gamepads = Gamepads::new(&record.folder);
         let offered = gamepads.offer(&record.folder, viewers.clone());
         match &offered {
@@ -362,6 +369,7 @@ impl Running {
             _cards: cards.ok(),
             _keys: keys.ok(),
             _ports: ports.ok(),
+            _usb: usb.ok(),
             _gamepads: offered.ok(),
             _key: key,
             events,

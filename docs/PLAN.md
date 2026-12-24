@@ -1385,6 +1385,24 @@ The native clients and the browser get their own screens:
 - Not tested: a real device, the lines that aren't data on real hardware, macOS and Windows.
 - Limits: browsers as clients could do it with Web Serial, but don't yet. Programs that don't use the C
   library, 32-bit ones, and those in Flatpak or Snap don't see the port.
+- Done: USB devices that programs talk to themselves, in the native client, without a kernel module
+  and without root on the server. `fae-devices` shows each in `/sys/bus/usb/devices` and
+  `/dev/bus/usb`, answers in place of the kernel's `usbfs`, and tells libudev about it, so everything
+  that uses libusb works, and `adb`. Several programs can use one device, each with its own
+  interfaces. What a program has is free when it ends. The client uses `nusb`, which is written in
+  Rust. Transfers wait behind what people type and see, like files. The person turns a device on in the
+  settings, and the policy is `connectDevice`, as for serial ports.
+- What programs want from devices doesn't wait for the client's window any more. While that drew
+  the settings, each answer took 8.1 ms. Now it takes 0.4.
+- Tested live with a made-up device on the client's computer: `lsusb`, `dfu-util -l`, `adb devices`,
+  and a program with pyusb: control, bulk and interrupt transfers, stalls, timeouts, settings and
+  resets, two programs at once, one that is killed, and unplugging. 8 MB there and back come whole in
+  0.1 seconds. An answer takes 0.4 ms in the median.
+- Not tested: a real device, writing with `dfu-util`, a phone, macOS and Windows.
+- Limits: no isochronous transfers, so no webcams and sound cards. Those have their own ways in Fae.
+  Programs that ask the kernel without the C library, such as those with `nusb`, 32-bit ones, and those
+  in Flatpak or Snap don't see the device. A device that comes back as another one has to be turned on
+  again. Browsers as clients could do it with WebUSB, but don't yet.
 
 ### Phase 8: All hosts and clients
 

@@ -49,6 +49,7 @@ pub(crate) mod strangers;
 mod timing;
 mod touching;
 mod typing;
+mod usb_devices;
 mod viewers;
 mod web_transport;
 

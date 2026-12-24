@@ -65,6 +65,12 @@ dev_t device_of(const char *path);
 // Opens a device: a connection to Fae with the flags of a file.
 int connect_to(const struct sockaddr_un *address, int type, int flags);
 
+// Gets some bytes, and the file that may come with them. `flags` is as for opening files.
+ssize_t receive_with_file(int fd, void *bytes, size_t length, int *file, int flags);
+
+// Where libudev says that Fae's devices are.
+#define OWN_PLACE "/sys/devices/fae/"
+
 // Devices that come and go. Fae keeps a file for each one in a folder, called like the device, and
 // answers for all of them on one socket.
 struct offered {
@@ -124,6 +130,27 @@ int open_serial_port(int number, int flags);
 struct about about_serial_port(int number);
 bool control_serial_port(int fd, uint32_t request, void *about, int *result,
                          int (*next)(int, unsigned long, ...));
+
+extern struct offered usb_devices;
+void prepare_usb(void);
+// The number in the device's name, or minus one if this is none, or it isn't there.
+int usb_number(const char *path);
+// Its number on the bus.
+int usb_address(int number);
+dev_t usb_device(int number);
+// What to add to this folder, which may have a place for the address, or null.
+const char *usb_name_in(const char *folder);
+// Where Fae has the file with this path if that is about one, and otherwise the same path. It is only
+// there until the next call.
+const char *usb_place(const char *path);
+// Where the link leads that the system has for a device's numbers, or an empty text.
+void usb_link(const char *path, char place[64]);
+// The device whose file this is, or zero. Programs open it only to read what the device says about
+// itself.
+dev_t usb_device_of(mode_t mode, dev_t disk, ino_t file);
+int open_usb(int number, int flags);
+void close_usb(int fd);
+bool control_usb(int fd, uint32_t request, void *about, int *result);
 
 extern struct offered keys;
 void prepare_keys(void);

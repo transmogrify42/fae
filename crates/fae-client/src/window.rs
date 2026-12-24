@@ -18,7 +18,7 @@ use crate::picture::Painter;
 use crate::session::{CursorImage, Event, Remote, Running};
 use crate::settings::Choices;
 use crate::shortcuts::Shortcuts;
-use crate::start::{self, Begun, FindLocal, Found, StartWindow, Step, Wish};
+use crate::start::{self, Begun, FindLocal, Found, Helpers, StartWindow, Step, Wish};
 use crate::ui::Layer;
 use egui::ColorImage;
 use egui_winit::accesskit_winit;
@@ -235,11 +235,11 @@ struct Desktop {
 
 impl Program {
     fn begin(&mut self, found: Found) -> Result<(), String> {
-        let Begun { running, files } = (found.begin)(self.proxy.clone(), self.number)
+        let Begun { running, helpers } = (found.begin)(self.proxy.clone(), self.number)
             .map_err(|reason| format!("Can't start a session: {reason}"))?;
         let app = App::new(
             running.remote.clone(),
-            files,
+            helpers,
             self.proxy.clone(),
             self.display.clone(),
             self.choices,
@@ -457,8 +457,7 @@ const SETTLED: Duration = Duration::from_millis(150);
 
 struct App {
     remote: Remote,
-    /// Copies files.
-    courier: Sender<FilesWish>,
+    helpers: Helpers,
     clipboard: Sender<Change>,
     /// For a screen reader.
     proxy: EventLoopProxy<Happened>,
@@ -543,13 +542,13 @@ impl Shown {
 impl App {
     fn new(
         remote: Remote,
-        courier: Sender<FilesWish>,
+        helpers: Helpers,
         proxy: EventLoopProxy<Happened>,
         display: OwnedDisplayHandle,
         choices: Choices,
     ) -> Self {
         Self {
-            courier,
+            helpers,
             clipboard: clipboard::start(remote.clone()),
             gamepads: gamepads::start(remote.clone()),
             remote,
@@ -616,9 +615,9 @@ impl App {
         let display = events.owned_display_handle();
         let proxy = self.proxy.clone();
         let remote = self.remote.clone();
-        let courier = self.courier.clone();
+        let helpers = self.helpers.clone();
         let choices = self.choices;
-        let mut panel = Panel::new(events, &display, &window, proxy, remote, courier, choices);
+        let mut panel = Panel::new(events, &display, &window, proxy, remote, helpers, choices);
         for news in std::mem::take(&mut self.early_files) {
             panel.hear_files(news);
         }
@@ -1258,7 +1257,6 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::WantKeys(are_wanted) => panel.set_wants_keys(are_wanted),
         Event::KeyCall(message) => panel.call_key(message),
         Event::MayConnect(may) => panel.set_may_connect(may),
-        Event::Serial(message) => panel.at_port(&message),
         Event::Board(shown) => panel.show_on_board(shown),
         _ => {}
     }
@@ -1386,7 +1384,6 @@ impl App {
             | Event::WantKeys(_)
             | Event::KeyCall(_)
             | Event::MayConnect(_)
-            | Event::Serial(_)
             | Event::Board(_) => self.show_in_panel(event),
             // There is nothing to see.
             Event::Shake(shake) => self.tell_gamepads(gamepads::Change::Shake(shake)),
@@ -1396,7 +1393,7 @@ impl App {
                 }
             }
             // Something else has it already.
-            Event::Files(_) | Event::Sound(..) => {}
+            Event::Files(_) | Event::Sound(..) | Event::AtDevice(_) => {}
             Event::Clipboard(message) => self.tell_clipboard(Change::Heard(message)),
             Event::Quality(quality) => {
                 if let Some(shown) = &mut self.shown {

@@ -43,6 +43,7 @@ mod ssh_questions;
 mod start;
 pub mod tunnel;
 mod ui;
+mod usb;
 mod window;
 
 use fae_protocol::link::{Link, Place};

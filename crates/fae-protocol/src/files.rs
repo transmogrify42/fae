@@ -348,6 +348,11 @@ impl Pace {
         self.sent == self.arrived || ((self.sent - self.arrived) as f64) + LEAST <= self.window
     }
 
+    /// How many parts are on their way.
+    pub(crate) fn count(&self) -> usize {
+        self.parts.len()
+    }
+
     pub fn sent(&mut self, bytes: usize, now: Instant) {
         self.sent += bytes as u64;
         self.parts.push_back((self.sent, now));

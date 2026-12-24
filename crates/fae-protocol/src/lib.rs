@@ -18,19 +18,21 @@ pub mod names;
 pub mod password;
 pub mod saving;
 mod security_keys;
+mod usb;
 pub mod web;
 
 pub use cards::{CardAction, CardAnswer, CardCall, CardReader};
 pub use copies::{Clipboard, CopiedPart, Gathering, Kind};
 pub use devices::{
     BREAK, CD, CTS, DSR, DTR, Device, DeviceKind, FlowControl, Parity, RI, RTS, Serial,
-    SerialEvent, SerialSettings,
+    SerialEvent, SerialSettings, UsbDevice,
 };
 pub use files::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, MayUseFiles, PART,
     Pace,
 };
 pub use security_keys::{KeyAction, KeyAnswer, KeyCall, SecurityKey};
+pub use usb::{Outbox, Usb, UsbEvent, UsbStatus, UsbTransfer};
 
 use crate::link::Fingerprint;
 use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
@@ -254,6 +256,7 @@ pub enum ToServer<'a> {
     /// All that this person connects, after [`ToClient::MayConnect`] and after each change.
     Devices(Vec<Device<'a>>),
     Serial(Serial<'a>),
+    Usb(Usb<'a>),
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
     /// Removes this person's last drawing.
@@ -950,6 +953,7 @@ pub enum ToClient<'a> {
     /// Whether this person may connect devices to the desktop.
     MayConnect(bool),
     Serial(Serial<'a>),
+    Usb(Usb<'a>),
     /// 10 ms of it. Numbers count on while there is silence, which isn't sent.
     Sound {
         number: u64,
@@ -1270,6 +1274,7 @@ impl Received {
                 )
             }
             Which::Serial(serial) => return Ok(Serial::read(serial?)?.map(ToServer::Serial)),
+            Which::Usb(usb) => return Ok(Usb::read(usb?)?.map(ToServer::Usb)),
             Which::Gamepad(gamepad) => {
                 let gamepad = gamepad?;
                 let now = Gamepad {
@@ -1467,6 +1472,7 @@ impl Received {
             Which::KeyCall(call) => return Ok(KeyCall::read(call?)?.map(ToClient::KeyCall)),
             Which::MayConnect(may) => ToClient::MayConnect(may),
             Which::Serial(serial) => return Ok(Serial::read(serial?)?.map(ToClient::Serial)),
+            Which::Usb(usb) => return Ok(Usb::read(usb?)?.map(ToClient::Usb)),
             Which::CardCall(call) => return Ok(CardCall::read(call?)?.map(ToClient::CardCall)),
             Which::Shake(shake) => {
                 let shake = shake?;
@@ -1595,6 +1601,7 @@ impl ToServer<'_> {
             Self::KeyAnswer(answer) => answer.data.len(),
             Self::Devices(devices) => devices.iter().map(Device::bytes).sum(),
             Self::Serial(serial) => serial.bytes(),
+            Self::Usb(usb) => usb.bytes(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
             Self::SignIn {
@@ -1767,6 +1774,7 @@ impl ToServer<'_> {
                 }
             }
             Self::Serial(ref serial) => serial.write(message.init_serial()),
+            Self::Usb(ref usb) => usb.write(message.init_usb()),
             Self::Gamepad { number, ref now } => {
                 let mut to = message.init_gamepad();
                 to.set_number(number);
@@ -1870,6 +1878,7 @@ impl ToClient<'_> {
             Self::CardCall(call) => call.bytes(),
             Self::KeyCall(call) => call.bytes(),
             Self::Serial(serial) => serial.bytes(),
+            Self::Usb(usb) => usb.bytes(),
             Self::Refused(text)
             | Self::WantMicrophone(text)
             | Self::Ended(text)
@@ -1994,6 +2003,7 @@ impl ToClient<'_> {
             Self::KeyCall(ref call) => call.write(message.init_key_call()),
             Self::MayConnect(may) => message.set_may_connect(may),
             Self::Serial(ref serial) => serial.write(message.init_serial()),
+            Self::Usb(ref usb) => usb.write(message.init_usb()),
             Self::Shake(ref shake) => {
                 let mut to = message.init_shake();
                 to.set_number(shake.number);
@@ -2224,7 +2234,13 @@ mod tests {
                     name: "Zoë's board",
                     vendor: 0x2341,
                     product: 0x43,
-                    kind: DeviceKind::SerialPort,
+                    kind: DeviceKind::Usb(UsbDevice {
+                        descriptors: &[7; 300],
+                        configuration: 1,
+                        speed: 480_000,
+                        manufacturer: "Zoë",
+                        serial_number: "1",
+                    }),
                 };
                 2
             ]),

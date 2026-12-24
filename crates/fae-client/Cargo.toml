@@ -37,6 +37,7 @@ rusty_h264.workspace = true
 zune-jpeg.workspace = true
 rustls.workspace = true
 serial2.workspace = true
+nusb.workspace = true
 tokio = { workspace = true, features = ["net", "process", "macros", "rt-multi-thread", "sync", "time"] }
 tokio-rustls.workspace = true
 url = "2.5"

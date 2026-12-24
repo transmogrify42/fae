@@ -268,7 +268,8 @@ export const ToServer_Which = {
 *
 */
   DEVICES: 59,
-  SERIAL: 60
+  SERIAL: 60,
+  USB: 61
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -333,6 +334,7 @@ export class ToServer extends $.Struct {
   static readonly KEY_ANSWER = ToServer_Which.KEY_ANSWER;
   static readonly DEVICES = ToServer_Which.DEVICES;
   static readonly SERIAL = ToServer_Which.SERIAL;
+  static readonly USB = ToServer_Which.USB;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1593,6 +1595,31 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 60, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptUsb(value: $.Orphan<Usb>): void {
+    $.utils.setUint16(0, 61, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownUsb(): $.Orphan<Usb> {
+    return $.utils.disown(this.usb);
+  }
+  get usb(): Usb {
+    $.utils.testWhich("usb", $.utils.getUint16(0, this), 61, this);
+    return $.utils.getStruct(0, Usb, this);
+  }
+  _hasUsb(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initUsb(): Usb {
+    $.utils.setUint16(0, 61, this);
+    return $.utils.initStructAt(0, Usb, this);
+  }
+  get _isUsb(): boolean {
+    return $.utils.getUint16(0, this) === 61;
+  }
+  set usb(value: Usb) {
+    $.utils.setUint16(0, 61, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1749,7 +1776,8 @@ export const ToClient_Which = {
 *
 */
   MAY_CONNECT: 37,
-  SERIAL: 38
+  SERIAL: 38,
+  USB: 39
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1792,6 +1820,7 @@ export class ToClient extends $.Struct {
   static readonly KEY_CALL = ToClient_Which.KEY_CALL;
   static readonly MAY_CONNECT = ToClient_Which.MAY_CONNECT;
   static readonly SERIAL = ToClient_Which.SERIAL;
+  static readonly USB = ToClient_Which.USB;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -2618,6 +2647,31 @@ export class ToClient extends $.Struct {
   }
   set serial(value: Serial) {
     $.utils.setUint16(0, 38, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptUsb(value: $.Orphan<Usb>): void {
+    $.utils.setUint16(0, 39, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownUsb(): $.Orphan<Usb> {
+    return $.utils.disown(this.usb);
+  }
+  get usb(): Usb {
+    $.utils.testWhich("usb", $.utils.getUint16(0, this), 39, this);
+    return $.utils.getStruct(0, Usb, this);
+  }
+  _hasUsb(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initUsb(): Usb {
+    $.utils.setUint16(0, 39, this);
+    return $.utils.initStructAt(0, Usb, this);
+  }
+  get _isUsb(): boolean {
+    return $.utils.getUint16(0, this) === 39;
+  }
+  set usb(value: Usb) {
+    $.utils.setUint16(0, 39, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
@@ -6209,6 +6263,392 @@ export class UsbDevice extends $.Struct {
   }
   toString(): string { return "UsbDevice_" + super.toString(); }
 }
+/**
+* Between a program in the desktop and a USB device. Whoever sends doesn't have more on the way than
+* the connection can carry without delay, so that the rest stays quick.
+*
+*/
+export const Usb_Which = {
+  /**
+* These go to the client, which answers all but `cancel` with `done`.
+*
+*/
+  TRANSFER: 0,
+  CANCEL: 1,
+  /**
+* The number of an interface.
+*
+*/
+  CLAIM: 2,
+  RELEASE: 3,
+  CHOOSE: 4,
+  CONFIGURE: 5,
+  /**
+* The endpoint has stopped, and should go on.
+*
+*/
+  CLEAR: 6,
+  RESET: 7,
+  /**
+* To the desktop.
+*
+*/
+  DONE: 8,
+  /**
+* At most 32 KiB of a transfer: after `transfer` if it goes to the device, else before `done`.
+*
+*/
+  DATA: 9,
+  /**
+* In both directions: how much has arrived for this device in all. Each of the others counts as the
+* bytes in its `data`, and one more.
+*
+*/
+  RECEIVED: 10
+} as const;
+export type Usb_Which = (typeof Usb_Which)[keyof typeof Usb_Which];
+/**
+* Between a program in the desktop and a USB device. Whoever sends doesn't have more on the way than
+* the connection can carry without delay, so that the rest stays quick.
+*
+*/
+export class Usb extends $.Struct {
+  static readonly TRANSFER = Usb_Which.TRANSFER;
+  static readonly CANCEL = Usb_Which.CANCEL;
+  static readonly CLAIM = Usb_Which.CLAIM;
+  static readonly RELEASE = Usb_Which.RELEASE;
+  static readonly CHOOSE = Usb_Which.CHOOSE;
+  static readonly CONFIGURE = Usb_Which.CONFIGURE;
+  static readonly CLEAR = Usb_Which.CLEAR;
+  static readonly RESET = Usb_Which.RESET;
+  static readonly DONE = Usb_Which.DONE;
+  static readonly DATA = Usb_Which.DATA;
+  static readonly RECEIVED = Usb_Which.RECEIVED;
+  static readonly _capnp = {
+    displayName: "Usb",
+    id: "bcec39e43e91e949",
+    size: new $.ObjectSize(16, 1),
+  };
+  get device(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set device(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  /**
+* The desktop chooses it, and `done` has the same. Zero for `received`.
+*
+*/
+  get request(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set request(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  _adoptTransfer(value: $.Orphan<UsbTransfer>): void {
+    $.utils.setUint16(2, 0, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownTransfer(): $.Orphan<UsbTransfer> {
+    return $.utils.disown(this.transfer);
+  }
+  /**
+* These go to the client, which answers all but `cancel` with `done`.
+*
+*/
+  get transfer(): UsbTransfer {
+    $.utils.testWhich("transfer", $.utils.getUint16(2, this), 0, this);
+    return $.utils.getStruct(0, UsbTransfer, this);
+  }
+  _hasTransfer(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initTransfer(): UsbTransfer {
+    $.utils.setUint16(2, 0, this);
+    return $.utils.initStructAt(0, UsbTransfer, this);
+  }
+  get _isTransfer(): boolean {
+    return $.utils.getUint16(2, this) === 0;
+  }
+  set transfer(value: UsbTransfer) {
+    $.utils.setUint16(2, 0, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get _isCancel(): boolean {
+    return $.utils.getUint16(2, this) === 1;
+  }
+  set cancel(_: true) {
+    $.utils.setUint16(2, 1, this);
+  }
+  /**
+* The number of an interface.
+*
+*/
+  get claim(): number {
+    $.utils.testWhich("claim", $.utils.getUint16(2, this), 2, this);
+    return $.utils.getUint8(1, this);
+  }
+  get _isClaim(): boolean {
+    return $.utils.getUint16(2, this) === 2;
+  }
+  set claim(value: number) {
+    $.utils.setUint16(2, 2, this);
+    $.utils.setUint8(1, value, this);
+  }
+  get release(): number {
+    $.utils.testWhich("release", $.utils.getUint16(2, this), 3, this);
+    return $.utils.getUint8(1, this);
+  }
+  get _isRelease(): boolean {
+    return $.utils.getUint16(2, this) === 3;
+  }
+  set release(value: number) {
+    $.utils.setUint16(2, 3, this);
+    $.utils.setUint8(1, value, this);
+  }
+  _adoptChoose(value: $.Orphan<UsbSetting>): void {
+    $.utils.setUint16(2, 4, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownChoose(): $.Orphan<UsbSetting> {
+    return $.utils.disown(this.choose);
+  }
+  get choose(): UsbSetting {
+    $.utils.testWhich("choose", $.utils.getUint16(2, this), 4, this);
+    return $.utils.getStruct(0, UsbSetting, this);
+  }
+  _hasChoose(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initChoose(): UsbSetting {
+    $.utils.setUint16(2, 4, this);
+    return $.utils.initStructAt(0, UsbSetting, this);
+  }
+  get _isChoose(): boolean {
+    return $.utils.getUint16(2, this) === 4;
+  }
+  set choose(value: UsbSetting) {
+    $.utils.setUint16(2, 4, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get configure(): number {
+    $.utils.testWhich("configure", $.utils.getUint16(2, this), 5, this);
+    return $.utils.getUint8(1, this);
+  }
+  get _isConfigure(): boolean {
+    return $.utils.getUint16(2, this) === 5;
+  }
+  set configure(value: number) {
+    $.utils.setUint16(2, 5, this);
+    $.utils.setUint8(1, value, this);
+  }
+  /**
+* The endpoint has stopped, and should go on.
+*
+*/
+  get clear(): number {
+    $.utils.testWhich("clear", $.utils.getUint16(2, this), 6, this);
+    return $.utils.getUint8(1, this);
+  }
+  get _isClear(): boolean {
+    return $.utils.getUint16(2, this) === 6;
+  }
+  set clear(value: number) {
+    $.utils.setUint16(2, 6, this);
+    $.utils.setUint8(1, value, this);
+  }
+  get _isReset(): boolean {
+    return $.utils.getUint16(2, this) === 7;
+  }
+  set reset(_: true) {
+    $.utils.setUint16(2, 7, this);
+  }
+  _adoptDone(value: $.Orphan<UsbResult>): void {
+    $.utils.setUint16(2, 8, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownDone(): $.Orphan<UsbResult> {
+    return $.utils.disown(this.done);
+  }
+  /**
+* To the desktop.
+*
+*/
+  get done(): UsbResult {
+    $.utils.testWhich("done", $.utils.getUint16(2, this), 8, this);
+    return $.utils.getStruct(0, UsbResult, this);
+  }
+  _hasDone(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initDone(): UsbResult {
+    $.utils.setUint16(2, 8, this);
+    return $.utils.initStructAt(0, UsbResult, this);
+  }
+  get _isDone(): boolean {
+    return $.utils.getUint16(2, this) === 8;
+  }
+  set done(value: UsbResult) {
+    $.utils.setUint16(2, 8, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.setUint16(2, 9, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  /**
+* At most 32 KiB of a transfer: after `transfer` if it goes to the device, else before `done`.
+*
+*/
+  get data(): $.Data {
+    $.utils.testWhich("data", $.utils.getUint16(2, this), 9, this);
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    $.utils.setUint16(2, 9, this);
+    return $.utils.initData(0, length, this);
+  }
+  get _isData(): boolean {
+    return $.utils.getUint16(2, this) === 9;
+  }
+  set data(value: $.Data) {
+    $.utils.setUint16(2, 9, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* In both directions: how much has arrived for this device in all. Each of the others counts as the
+* bytes in its `data`, and one more.
+*
+*/
+  get received(): bigint {
+    $.utils.testWhich("received", $.utils.getUint16(2, this), 10, this);
+    return $.utils.getUint64(8, this);
+  }
+  get _isReceived(): boolean {
+    return $.utils.getUint16(2, this) === 10;
+  }
+  set received(value: bigint) {
+    $.utils.setUint16(2, 10, this);
+    $.utils.setUint64(8, value, this);
+  }
+  toString(): string { return "Usb_" + super.toString(); }
+  which(): Usb_Which {
+    return $.utils.getUint16(2, this) as Usb_Which;
+  }
+}
+export class UsbTransfer extends $.Struct {
+  static readonly _capnp = {
+    displayName: "UsbTransfer",
+    id: "ab099c6209a771bc",
+    size: new $.ObjectSize(8, 1),
+  };
+  /**
+* As in the descriptors, or zero for control.
+*
+*/
+  get endpoint(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set endpoint(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  get length(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set length(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  _adoptSetup(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSetup(): $.Orphan<$.Data> {
+    return $.utils.disown(this.setup);
+  }
+  /**
+* Eight bytes, only for control.
+*
+*/
+  get setup(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasSetup(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSetup(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set setup(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "UsbTransfer_" + super.toString(); }
+}
+export class UsbSetting extends $.Struct {
+  static readonly _capnp = {
+    displayName: "UsbSetting",
+    id: "f877b268ba39ef45",
+    size: new $.ObjectSize(8, 0),
+  };
+  get interface(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set interface(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  get setting(): number {
+    return $.utils.getUint8(1, this);
+  }
+  set setting(value: number) {
+    $.utils.setUint8(1, value, this);
+  }
+  toString(): string { return "UsbSetting_" + super.toString(); }
+}
+export class UsbResult extends $.Struct {
+  static readonly _capnp = {
+    displayName: "UsbResult",
+    id: "e7d07850ed749491",
+    size: new $.ObjectSize(8, 0),
+  };
+  get status(): UsbStatus {
+    return $.utils.getUint16(0, this) as UsbStatus;
+  }
+  set status(value: UsbStatus) {
+    $.utils.setUint16(0, value, this);
+  }
+  /**
+* How much of the transfer the device has taken or given.
+*
+*/
+  get length(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set length(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  toString(): string { return "UsbResult_" + super.toString(); }
+}
+export const UsbStatus = {
+  DONE: 0,
+  CANCELLED: 1,
+  /**
+* The device doesn't want this.
+*
+*/
+  STALLED: 2,
+  GONE: 3,
+  FAILED: 4,
+  /**
+* Another program has it.
+*
+*/
+  BUSY: 5
+} as const;
+export type UsbStatus = (typeof UsbStatus)[keyof typeof UsbStatus];
 /**
 * What happens at a serial port. The person's client does it in this order.
 *

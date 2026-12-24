@@ -1,13 +1,18 @@
 //! Devices that people connect to the desktop, for programs there.
 
 use super::{List, Viewers};
-use fae_protocol::{Device, DeviceKind, Serial, SerialEvent, ToClient};
+use fae_devices::UsbAbout;
+use fae_protocol::{Device, DeviceKind, Serial, SerialEvent, ToClient, Usb, UsbEvent};
 use serde_json::json;
+use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
 
 /// The most that one person can connect.
 const MOST: usize = 8;
 const LONGEST_NAME: usize = 100;
+
+/// The longest descriptors that a device can have.
+const LONGEST_ABOUT: usize = 64 << 10;
 
 /// One that someone has connected. The fields are those of [`Device`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,7 +22,21 @@ pub struct Connected {
     pub name: String,
     pub vendor: u16,
     pub product: u16,
-    pub kind: DeviceKind,
+    pub kind: Kind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    SerialPort,
+    Usb(Arc<UsbAbout>),
+}
+
+/// Something that happens at a device.
+#[derive(Debug, Clone, PartialEq)]
+pub enum News {
+    Port(PortNews),
+    /// With the number of the request.
+    Usb(u32, UsbEvent<'static>),
 }
 
 /// The same as [`SerialEvent`], as far as it goes to the desktop.
@@ -40,7 +59,7 @@ pub(super) struct Devices {
 pub struct OwnDevices {
     pub(super) may_connect: bool,
     /// With who wants to know what happens there.
-    devices: Vec<(Connected, Option<mpsc::UnboundedSender<PortNews>>)>,
+    devices: Vec<(Connected, Option<mpsc::UnboundedSender<News>>)>,
 }
 
 impl OwnDevices {
@@ -74,14 +93,25 @@ impl Viewers {
         };
         let mut before = std::mem::take(&mut viewer.member.devices.devices);
         for device in all.iter().take(MOST) {
-            let name = device.name.chars().filter(|letter| !letter.is_control());
+            let kind = match device.kind {
+                DeviceKind::SerialPort => Kind::SerialPort,
+                DeviceKind::Usb(usb) if usb.descriptors.len() > LONGEST_ABOUT => continue,
+                DeviceKind::Usb(usb) => Kind::Usb(Arc::new(UsbAbout {
+                    descriptors: usb.descriptors.to_vec(),
+                    configuration: usb.configuration,
+                    speed: usb.speed,
+                    manufacturer: clean(usb.manufacturer),
+                    product: clean(device.name),
+                    serial_number: clean(usb.serial_number),
+                })),
+            };
             let device = Connected {
                 person: id,
                 number: device.number,
-                name: name.take(LONGEST_NAME).collect(),
+                name: clean(device.name),
                 vendor: device.vendor,
                 product: device.product,
-                kind: device.kind,
+                kind,
             };
             let place = before.iter().position(|(one, _)| *one == device);
             let device = match place {
@@ -97,15 +127,15 @@ impl Viewers {
         devices.changed.send_replace(());
     }
 
-    /// What happens at this port from now on. It ends when the port is gone.
-    pub fn listen_to_port(&self, port: &Connected) -> mpsc::UnboundedReceiver<PortNews> {
+    /// What happens at this device from now on. It ends when the device is gone.
+    pub fn listen_to_device(&self, device: &Connected) -> mpsc::UnboundedReceiver<News> {
         let (tell, told) = mpsc::unbounded_channel();
         let mut list = self.list();
-        let viewer = list.find_mut(port.person);
+        let viewer = list.find_mut(device.person);
         let mut devices = viewer
             .into_iter()
             .flat_map(|v| &mut v.member.devices.devices);
-        if let Some((_, listener)) = devices.find(|(device, _)| device == port) {
+        if let Some((_, listener)) = devices.find(|(one, _)| one == device) {
             *listener = Some(tell);
         }
         told
@@ -113,9 +143,19 @@ impl Viewers {
 
     pub fn tell_port(&self, port: &Connected, what: SerialEvent) {
         let device = port.number;
-        if let Some(viewer) = self.list().find(port.person) {
-            viewer.tell(&ToClient::Serial(Serial { device, what }));
-        }
+        self.tell(port.person, &ToClient::Serial(Serial { device, what }));
+    }
+
+    pub fn tell_usb(&self, usb: &Connected, request: u32, what: UsbEvent) {
+        let device = usb.number;
+        self.tell(
+            usb.person,
+            &ToClient::Usb(Usb {
+                device,
+                request,
+                what,
+            }),
+        );
     }
 
     pub fn port_tells(&self, id: u64, serial: &Serial) {
@@ -127,15 +167,28 @@ impl Viewers {
             // Only the desktop opens ports.
             SerialEvent::Open(_) => return,
         };
+        self.device_tells(id, serial.device, News::Port(news));
+    }
+
+    pub fn usb_tells(&self, id: u64, usb: Usb) {
+        let news = News::Usb(usb.request, usb.what.into_owned());
+        self.device_tells(id, usb.device, news);
+    }
+
+    fn device_tells(&self, id: u64, number: u8, news: News) {
         let list = self.list();
         let viewer = list.find(id);
         let mut devices = viewer.into_iter().flat_map(|v| &v.member.devices.devices);
-        let found = devices.find(|(device, _)| device.number == serial.device);
-        if let Some((_, Some(listener))) = found {
+        if let Some((_, Some(listener))) = devices.find(|(device, _)| device.number == number) {
             // The desktop may be about to end.
             let _ = listener.send(news);
         }
     }
+}
+
+fn clean(name: &str) -> String {
+    let letters = name.chars().filter(|letter| !letter.is_control());
+    letters.take(LONGEST_NAME).collect()
 }
 
 #[cfg(test)]
@@ -166,7 +219,7 @@ mod tests {
         };
         assert_eq!((port.person, port.name.as_str()), (owner.id, "A board"));
 
-        let mut news = viewers.listen_to_port(port);
+        let mut news = viewers.listen_to_device(port);
         let data = Serial {
             device: 2,
             what: SerialEvent::Data(b"abc"),
@@ -175,7 +228,10 @@ mod tests {
         // It stays the same device.
         viewers.set_devices(owner.id, &[device]);
         viewers.port_tells(owner.id, &data);
-        assert_eq!(news.try_recv(), Ok(PortNews::Data(b"abc".to_vec())));
+        assert_eq!(
+            news.try_recv(),
+            Ok(News::Port(PortNews::Data(b"abc".to_vec())))
+        );
         drop(owner);
         assert_eq!(
             news.try_recv(),

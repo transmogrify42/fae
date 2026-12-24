@@ -661,6 +661,7 @@ async fn listen(
             ToServer::KeyAnswer(answer) => viewers.key_answered(id, &answer),
             ToServer::Devices(devices) => viewers.set_devices(id, &devices),
             ToServer::Serial(serial) => viewers.port_tells(id, &serial),
+            ToServer::Usb(usb) => viewers.usb_tells(id, usb),
             ToServer::Speak { number, packet } => viewers.speak(id, number, packet),
             ToServer::Light(light) => viewers.light(id, light),
             ToServer::PointAs(look) => viewers.point_as(id, look),

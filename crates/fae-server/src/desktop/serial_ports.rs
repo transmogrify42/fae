@@ -6,9 +6,9 @@
 
 use super::offered::Offered;
 use super::sockets::{Served, receive};
-use super::viewers::{Connected, PortNews, Viewers};
+use super::viewers::{Connected, Kind, News, PortNews, Viewers};
 use fae_devices::{EVEN, HARDWARE, ODD, PORT_REQUEST, PortRequest, SOFTWARE, TWO_STOPS};
-use fae_protocol::{BREAK, DTR, DeviceKind, FlowControl, Parity, RTS, SerialEvent, SerialSettings};
+use fae_protocol::{BREAK, DTR, FlowControl, Parity, RTS, SerialEvent, SerialSettings};
 use rustix::fd::{AsFd, OwnedFd};
 use rustix::io::Errno;
 use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, SocketType, sendmsg};
@@ -94,8 +94,8 @@ impl Ports {
         let mut changed = self.viewers.watch_devices();
         loop {
             let mut now = self.viewers.devices();
-            now.retain(|device| device.kind == DeviceKind::SerialPort);
-            self.all.borrow_mut().update(now, |device| {
+            now.retain(|device| device.kind == Kind::SerialPort);
+            self.all.borrow_mut().update(now, |device, _| {
                 let port = Port::new(self.viewers.clone(), device.clone())?;
                 let about = port.about()?;
                 let (requests, asked) = mpsc::unbounded_channel();
@@ -131,7 +131,7 @@ impl Ports {
 struct Port {
     viewers: Viewers,
     device: Connected,
-    news: mpsc::UnboundedReceiver<PortNews>,
+    news: mpsc::UnboundedReceiver<News>,
     /// Fae's end of the terminal. Programs get the other one.
     terminal: Rc<OwnedFd>,
     /// Says when to read and write, while a program has it open. It is new each time, because it
@@ -161,7 +161,7 @@ impl Port {
         let mut cooked = rustix::termios::tcgetattr(&terminal)?;
         cooked.set_speed(AT_FIRST.speed)?;
         Ok(Self {
-            news: viewers.listen_to_port(&device),
+            news: viewers.listen_to_device(&device),
             viewers,
             device,
             terminal: Rc::new(terminal),
@@ -203,7 +203,8 @@ impl Port {
                     None => return,
                 },
                 news = self.news.recv() => match news {
-                    Some(news) => self.hear(news),
+                    Some(News::Port(news)) => self.hear(news),
+                    Some(News::Usb(..)) => {}
                     None => return,
                 },
                 () = sleep_until(self.until), if !self.opening.is_empty() => {
@@ -398,7 +399,8 @@ fn settings_to(settings: SerialSettings) -> u32 {
     u32::from(settings.bits) | stops | parity | flow
 }
 
-fn reply(stream: &UnixStream, answer: i32, file: Option<&OwnedFd>) {
+/// Sends one number to a program, and a file with it.
+pub fn reply(stream: &UnixStream, answer: i32, file: Option<&OwnedFd>) {
     let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
     let mut more = SendAncillaryBuffer::new(&mut space);
     let files = file.map(AsFd::as_fd);
@@ -419,7 +421,7 @@ fn reply(stream: &UnixStream, answer: i32, file: Option<&OwnedFd>) {
 mod tests {
     use super::super::viewers::tests::{join, nobody};
     use super::*;
-    use fae_protocol::{CTS, Device, Serial, ToClient};
+    use fae_protocol::{CTS, Device, DeviceKind, Serial, ToClient};
     use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, socket_with};
     use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
     use std::sync::Arc;

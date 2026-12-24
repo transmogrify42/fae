@@ -1,7 +1,7 @@
 //! Devices of people's own computers, for programs in the desktop.
 
 use crate::messages_capnp::{FlowControl as WireFlow, Parity as WireParity};
-use crate::messages_capnp::{device, serial, serial_settings};
+use crate::messages_capnp::{device, serial, serial_settings, usb_device};
 use capnp::Error;
 
 /// One that a person has connected to the desktop.
@@ -13,12 +13,26 @@ pub struct Device<'a> {
     /// The numbers from USB, or zero.
     pub vendor: u16,
     pub product: u16,
-    pub kind: DeviceKind,
+    pub kind: DeviceKind<'a>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeviceKind {
+pub enum DeviceKind<'a> {
     SerialPort,
+    Usb(UsbDevice<'a>),
+}
+
+/// Programs talk to it themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsbDevice<'a> {
+    /// That of the device, and then those of all its configurations.
+    pub descriptors: &'a [u8],
+    /// The one that it is in, or zero.
+    pub configuration: u8,
+    /// In kilobits per second.
+    pub speed: u32,
+    pub manufacturer: &'a str,
+    pub serial_number: &'a str,
 }
 
 /// Something that happens at a serial port. The person's client does it in this order.
@@ -84,7 +98,8 @@ impl<'a> Device<'a> {
     pub(crate) fn read(device: device::Reader<'a>) -> Result<Option<Self>, Error> {
         let kind = match device.which() {
             Ok(device::Which::SerialPort(())) => DeviceKind::SerialPort,
-            Ok(device::Which::Usb(_)) | Err(_) => return Ok(None),
+            Ok(device::Which::Usb(usb)) => DeviceKind::Usb(UsbDevice::read(usb?)?),
+            Err(_) => return Ok(None),
         };
         Ok(Some(Self {
             number: device.get_number(),
@@ -102,11 +117,38 @@ impl<'a> Device<'a> {
         to.set_product(self.product);
         match self.kind {
             DeviceKind::SerialPort => to.set_serial_port(()),
+            DeviceKind::Usb(usb) => usb.write(to.init_usb()),
         }
     }
 
     pub(crate) fn bytes(&self) -> usize {
-        self.name.len() + 32
+        let more = match self.kind {
+            DeviceKind::SerialPort => 0,
+            DeviceKind::Usb(usb) => {
+                usb.descriptors.len() + usb.manufacturer.len() + usb.serial_number.len()
+            }
+        };
+        self.name.len() + more + 64
+    }
+}
+
+impl<'a> UsbDevice<'a> {
+    fn read(from: usb_device::Reader<'a>) -> Result<Self, Error> {
+        Ok(Self {
+            descriptors: from.get_descriptors()?,
+            configuration: from.get_configuration(),
+            speed: from.get_speed(),
+            manufacturer: from.get_manufacturer()?.to_str()?,
+            serial_number: from.get_serial_number()?.to_str()?,
+        })
+    }
+
+    fn write(self, mut to: usb_device::Builder) {
+        to.set_descriptors(self.descriptors);
+        to.set_configuration(self.configuration);
+        to.set_speed(self.speed);
+        to.set_manufacturer(self.manufacturer);
+        to.set_serial_number(self.serial_number);
     }
 }
 

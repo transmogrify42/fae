@@ -86,28 +86,14 @@ static int ask(int number, int what, uint32_t first, uint32_t second, int *file,
         return fd;
     uint32_t request[] = {number, what, first, second};
     int32_t answer = 0;
-    union {
-        char bytes[CMSG_SPACE(sizeof(int))];
-        struct cmsghdr header;
-    } more;
-    struct iovec text = {&answer, sizeof answer};
-    struct msghdr message = {.msg_iov = &text,
-                             .msg_iovlen = 1,
-                             .msg_control = more.bytes,
-                             .msg_controllen = sizeof more.bytes};
     ssize_t length = send(fd, request, sizeof request, MSG_NOSIGNAL);
     if (length > 0)
-        do
-            length = recvmsg(fd, &message, flags & O_CLOEXEC ? MSG_CMSG_CLOEXEC : 0);
-        while (length < 0 && errno == EINTR);
+        length = receive_with_file(fd, &answer, sizeof answer, file, flags);
     syscall(SYS_close, fd);
     if (length != sizeof answer)
         return fail(EIO);
     if (answer < 0)
         return fail(-answer);
-    struct cmsghdr *header = CMSG_FIRSTHDR(&message);
-    if (file && header && header->cmsg_type == SCM_RIGHTS)
-        memcpy(file, CMSG_DATA(header), sizeof *file);
     return answer;
 }
 

@@ -182,7 +182,7 @@ PUBLIC struct udev_list_entry *udev_list_entry_get_by_name(struct udev_list_entr
 // Fae's devices. Like real ones, each is a USB device with parts, and the folders say what belongs to
 // what.
 
-#define PLACE "/sys/devices/fae/"
+#define PLACE OWN_PLACE
 
 static struct udev_device *start(struct udev *udev, const char *path, const char *subsystem,
                                  const char *type) {
@@ -210,7 +210,7 @@ static void give_node(struct udev_device *device, const char *node) {
     add_text(&device->properties, "MINOR", "%u", minor(device->number));
 }
 
-enum kind { GAMEPAD, CAMERA, KEY, SERIAL };
+enum kind { GAMEPAD, CAMERA, KEY, SERIAL, USB };
 
 // The parts of each kind of device: "%1$d" is the number of the device, and "%2$d" the one in the name
 // of a part, if that is another.
@@ -227,15 +227,64 @@ static const struct part {
     {KEY, PLACE "key%1$d/hid/hidraw%1$d", "hidraw", "/dev/hidraw%1$d"},
     {SERIAL, PLACE "serial%1$d", "usb", NULL},
     {SERIAL, PLACE "serial%1$d/ttyUSB%1$d", "tty", "/dev/ttyUSB%1$d"},
+    {USB, PLACE "usb%1$d/250-%2$d", "usb", "/dev/bus/usb/250/%2$03d"},
     {CAMERA, PLACE "camera%1$d", "usb", NULL},
     {CAMERA, PLACE "camera%1$d/video%1$d", "video4linux", "/dev/video%1$d"},
 };
 
 static struct offered *const OFFERED[] = {
-    [GAMEPAD] = &gamepads, [KEY] = &keys, [SERIAL] = &serial_ports};
+    [GAMEPAD] = &gamepads, [KEY] = &keys, [SERIAL] = &serial_ports, [USB] = &usb_devices};
+
+// The other number in the names of parts.
+static int second(enum kind kind, int number) {
+    return kind == USB ? usb_address(number) : js_number(number);
+}
+
+// Everything about it is in files.
+static void describe_usb(struct udev_device *device) {
+    static const char *const NAMES[] = {
+        "idVendor",         "idProduct",          "bcdDevice",     "bDeviceClass",
+        "bDeviceSubClass",  "bDeviceProtocol",    "busnum",        "devnum",
+        "speed",            "manufacturer",       "product",       "serial",
+        "bNumInterfaces",   "bNumConfigurations", "bConfigurationValue",
+    };
+    static const struct {
+        const char *property, *name;
+    } SAME[] = {
+        {"ID_VENDOR_ID", "idVendor"}, {"ID_MODEL_ID", "idProduct"},   {"ID_VENDOR", "manufacturer"},
+        {"ID_MODEL", "product"},      {"ID_SERIAL_SHORT", "serial"}, {"BUSNUM", "busnum"},
+        {"DEVNUM", "devnum"},
+    };
+    for (size_t i = 0; i < COUNT(NAMES); i++) {
+        char path[PATH + 32], text[TEXT] = "";
+        snprintf(path, sizeof path, "%s/%s", device->path, NAMES[i]);
+        int fd = open(path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0)
+            continue;
+        ssize_t length = read(fd, text, sizeof text - 1);
+        close(fd);
+        text[length > 0 ? strcspn(text, "\n") : 0] = '\0';
+        add(&device->attributes, NAMES[i], text);
+    }
+    for (size_t i = 0; i < COUNT(SAME); i++)
+        if (get(&device->attributes, SAME[i].name))
+            add(&device->properties, SAME[i].property,
+                get(&device->attributes, SAME[i].name)->value);
+}
 
 static struct udev_device *make_part(struct udev *udev, const struct part *part, int number,
                                      const char *path) {
+    if (part->kind == USB) {
+        struct udev_device *device = start(udev, path, part->subsystem, "usb_device");
+        char node[32];
+        snprintf(node, sizeof node, "/dev/bus/usb/250/%03d", usb_address(number));
+        if (device) {
+            give_node(device, node);
+            add(&device->properties, "ID_BUS", "usb");
+            describe_usb(device);
+        }
+        return device;
+    }
     struct about (*const ABOUT[])(void) = {about_gamepad, about_camera, about_key};
     struct about about =
         part->kind == SERIAL ? about_serial_port(number) : ABOUT[part->kind]();
@@ -291,6 +340,8 @@ static struct udev_device *make_part(struct udev *udev, const struct part *part,
         add(properties, "HID_UNIQ", "");
         add_text(properties, "HID_ID", "0003:%08X:%08X", about.vendor, about.product);
         break;
+    case USB:
+        break;
     }
     return device;
 }
@@ -301,7 +352,7 @@ static struct udev_device *make(struct udev *udev, const char *path) {
         return NULL;
     for (size_t i = 0; i < COUNT(PARTS); i++) {
         char own[PATH];
-        snprintf(own, sizeof own, PARTS[i].path, number, js_number(number));
+        snprintf(own, sizeof own, PARTS[i].path, number, second(PARTS[i].kind, number));
         if (strcmp(own, path) == 0)
             return make_part(udev, &PARTS[i], number, path);
     }
@@ -316,7 +367,8 @@ static struct list own_paths(void) {
         if (PARTS[i].kind != CAMERA)
             count = list_offered(OFFERED[PARTS[i].kind], numbers);
         for (int each = 0; each < count; each++)
-            add_text(&paths, NULL, PARTS[i].path, numbers[each], js_number(numbers[each]));
+            add_text(&paths, NULL, PARTS[i].path, numbers[each],
+                     second(PARTS[i].kind, numbers[each]));
     }
     return paths;
 }

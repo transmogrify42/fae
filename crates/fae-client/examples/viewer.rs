@@ -149,7 +149,7 @@ impl Seen {
                 | Event::WantKeys(_)
                 | Event::KeyCall(_)
                 | Event::MayConnect(_)
-                | Event::Serial(_)
+                | Event::AtDevice(_)
                 | Event::Board(_)
                 | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),

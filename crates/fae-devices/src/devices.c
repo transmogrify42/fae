@@ -13,6 +13,27 @@ __attribute__((constructor)) static void prepare(void) {
     prepare_gamepads();
     prepare_keys();
     prepare_serial_ports();
+    prepare_usb();
+}
+
+ssize_t receive_with_file(int fd, void *bytes, size_t length, int *file, int flags) {
+    union {
+        char bytes[CMSG_SPACE(sizeof(int))];
+        struct cmsghdr header;
+    } more;
+    struct iovec text = {bytes, length};
+    struct msghdr message = {.msg_iov = &text,
+                             .msg_iovlen = 1,
+                             .msg_control = more.bytes,
+                             .msg_controllen = sizeof more.bytes};
+    ssize_t result;
+    do
+        result = recvmsg(fd, &message, flags & O_CLOEXEC ? MSG_CMSG_CLOEXEC : 0);
+    while (result < 0 && errno == EINTR);
+    struct cmsghdr *header = result > 0 ? CMSG_FIRSTHDR(&message) : NULL;
+    if (file && header && header->cmsg_type == SCM_RIGHTS)
+        memcpy(file, CMSG_DATA(header), sizeof *file);
+    return result;
 }
 
 int connect_to(const struct sockaddr_un *address, int type, int flags) {
@@ -101,11 +122,19 @@ dev_t device_of(const char *path) {
         return makedev(HIDRAW, number);
     if ((number = serial_number(path)) >= 0)
         return makedev(SERIAL, number);
+    if ((number = usb_number(path)) >= 0)
+        return usb_device(number);
     if ((number = gamepad_number(path)) < 0)
         return 0;
     // The older kind has numbers of its own.
     bool is_old = strncmp(path, "/dev/input/js", 13) == 0;
     return makedev(INPUT, is_old ? js_number(number) : 64 + number);
+}
+
+// Where the file really is.
+static const char *place_of(const char *path) {
+    __asm__("" : "+r"(path));
+    return path ? usb_place(path) : path;
 }
 
 static bool open_own(const char *path, int flags, int *fd) {
@@ -118,6 +147,8 @@ static bool open_own(const char *path, int flags, int *fd) {
         *fd = open_key(number, flags);
     else if ((number = serial_number(path)) >= 0)
         *fd = open_serial_port(number, flags);
+    else if ((flags & O_ACCMODE) != O_RDONLY && (number = usb_number(path)) >= 0)
+        *fd = open_usb(number, flags);
     else if ((number = gamepad_number(path)) >= 0)
         *fd = open_gamepad(number, strncmp(path, "/dev/input/js", 13) == 0, flags);
     else
@@ -131,6 +162,7 @@ static bool control(int fd, unsigned long request, void *about, int *result,
     return control_camera(fd, (uint32_t)request, about, result) ||
            control_gamepad(fd, (uint32_t)request, about, result) ||
            control_key(fd, (uint32_t)request, about, result) ||
+           control_usb(fd, (uint32_t)request, about, result) ||
            control_serial_port(fd, (uint32_t)request, about, result, next);
 }
 
@@ -149,7 +181,7 @@ PUBLIC int ioctl(int fd, unsigned long request, ...) {
 // The C library doesn't call `open` for these.
 #define OPEN_STREAM(name)                                                                       \
     int fd = open_about_key(path);                                                              \
-    return fd < 0 ? NEXT(name, path, how) : fdopen(fd, "r")
+    return fd < 0 ? NEXT(name, place_of(path), how) : fdopen(fd, "r")
 
 PUBLIC FILE *fopen(const char *path, const char *how) {
     OPEN_STREAM(fopen);
@@ -200,7 +232,10 @@ PUBLIC void *mmap64(void *place, size_t length, int access, int flags, int fd, o
         va_end(rest);                                                                           \
     }                                                                                           \
     int fd;                                                                                     \
-    return open_own(path, flags, &fd) ? fd : CALL(name, __VA_ARGS__, mode)
+    if (open_own(path, flags, &fd))                                                             \
+        return fd;                                                                              \
+    path = place_of(path);                                                                      \
+    return CALL(name, __VA_ARGS__, mode)
 
 PUBLIC int open(const char *path, int flags, ...) {
     OPEN(NEXT, open, path, flags);
@@ -224,17 +259,17 @@ int __open64_2(const char *path, int flags);
 
 PUBLIC int __open_2(const char *path, int flags) {
     int fd;
-    return open_own(path, flags, &fd) ? fd : NEXT(__open_2, path, flags);
+    return open_own(path, flags, &fd) ? fd : NEXT(__open_2, place_of(path), flags);
 }
 
 PUBLIC int __open64_2(const char *path, int flags) {
     int fd;
-    return open_own(path, flags, &fd) ? fd : NEXT(__open64_2, path, flags);
+    return open_own(path, flags, &fd) ? fd : NEXT(__open64_2, place_of(path), flags);
 }
 
 // A device that is always there stands in for them.
 static const char *stand_in(const char *path) {
-    return device_of(path) ? "/dev/null" : path;
+    return device_of(path) ? "/dev/null" : place_of(path);
 }
 
 PUBLIC int access(const char *path, int how) {
@@ -290,7 +325,10 @@ PUBLIC int statx(int folder, const char *restrict path, int flags, unsigned int 
 // Some programs make sure that what they have opened is a device.
 #define STAT_OPEN(name, ...)                                                                    \
     int result = NEXT(name, __VA_ARGS__);                                                       \
-    if (result == 0 && belongs_to(&keys, fd))                                                   \
+    dev_t usb = result ? 0 : usb_device_of(about->st_mode, about->st_dev, about->st_ino);       \
+    if (usb)                                                                                    \
+        about->st_rdev = usb;                                                                   \
+    if (usb || (result == 0 && belongs_to(&keys, fd)))                                          \
         about->st_mode = (about->st_mode & ~S_IFMT) | S_IFCHR;                                  \
     return result
 
@@ -347,13 +385,22 @@ PUBLIC int __fxstatat64(int version, int folder, const char *path, struct stat64
 
 // What Fae adds to this folder, one after the other. False if there is no more.
 static bool name_in(const char *folder, int index, char name[32]) {
+    int numbers[MOST];
     const char *camera = camera_name_in(folder);
     if (camera && index-- == 0) {
         snprintf(name, 32, "%s", camera);
         return true;
     }
+    const char *usb = usb_name_in(folder);
+    if (usb) {
+        int count = list_offered(&usb_devices, numbers);
+        // The bus is only once in its folder.
+        if (index >= count || (index > 0 && !strchr(usb, '%')))
+            return false;
+        snprintf(name, 32, usb, usb_address(numbers[index]));
+        return true;
+    }
     bool is_all = folder && strncmp(folder, "/dev", 4) == 0 && !folder[4 + (folder[4] == '/')];
-    int numbers[MOST];
     if (!is_all || index >= list_offered(&serial_ports, numbers))
         return false;
     snprintf(name, 32, "%s%d", serial_ports.name, numbers[index]);
@@ -368,9 +415,10 @@ static atomic_int listed_count;
 static atomic_bool is_alone;
 
 PUBLIC DIR *opendir(const char *path) {
-    DIR *folder = NEXT(opendir, gamepad_folder(path));
+    const char *place = place_of(path);
+    DIR *folder = NEXT(opendir, place == path ? gamepad_folder(path) : place);
     char name[32];
-    if (!name_in(path, 0, name))
+    if (place != path || !name_in(path, 0, name))
         return folder;
     bool has_none = !folder && errno == ENOENT;
     if (has_none)
@@ -382,6 +430,32 @@ PUBLIC DIR *opendir(const char *path) {
         atomic_store(&listed, folder);
     }
     return folder;
+}
+
+// Programs find a USB device's name by its numbers.
+static bool read_own_link(const char *path, char *to, size_t size, ssize_t *result) {
+    char place[64];
+    usb_link(path, place);
+    *result = strnlen(place, size);
+    memcpy(to, place, *result);
+    return place[0];
+}
+
+PUBLIC ssize_t readlink(const char *path, char *to, size_t size) {
+    ssize_t result;
+    return read_own_link(path, to, size, &result) ? result : NEXT(readlink, path, to, size);
+}
+
+PUBLIC ssize_t __readlink_chk(const char *path, char *to, size_t size, size_t all) {
+    ssize_t result;
+    return read_own_link(path, to, size, &result) ? result
+                                                  : NEXT(__readlink_chk, path, to, size, all);
+}
+
+// USB devices have a connection next to the program's file.
+PUBLIC int close(int fd) {
+    close_usb(fd);
+    return NEXT(close, fd);
 }
 
 PUBLIC int closedir(DIR *folder) {
@@ -400,7 +474,7 @@ PUBLIC void rewinddir(DIR *folder) {
     struct type *entry = NEXT(name, folder);                                                    \
     while (entry && folder == atomic_load(&listed) && atomic_load(&is_alone))                   \
         entry = NEXT(name, folder);                                                             \
-    static struct type own = {.d_ino = 1, .d_reclen = sizeof own, .d_type = DT_CHR};            \
+    static struct type own = {.d_ino = 1, .d_reclen = sizeof own, .d_type = DT_UNKNOWN};        \
     if (entry || errno != before || folder != atomic_load(&listed) ||                           \
         !name_in(listed_folder, atomic_fetch_add(&listed_count, 1), own.d_name))                \
         return entry;                                                                           \
@@ -416,8 +490,10 @@ PUBLIC struct dirent64 *readdir64(DIR *folder) {
 
 // The C library doesn't call `opendir` for these.
 #define SCAN(name, type, read)                                                                  \
-    if (!name_in(path, 0, (char[32]){0}))                                                       \
-        return NEXT(name, gamepad_folder(path), entries, is_wanted, compare);                   \
+    const char *place = place_of(path);                                                         \
+    if (place != path || !name_in(path, 0, (char[32]){0}))                                      \
+        return NEXT(name, place == path ? gamepad_folder(path) : place, entries, is_wanted,     \
+                    compare);                                                                   \
     DIR *folder = opendir(path);                                                                \
     if (!folder)                                                                                \
         return -1;                                                                              \

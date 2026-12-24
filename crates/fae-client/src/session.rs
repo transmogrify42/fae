@@ -63,7 +63,8 @@ pub enum Event {
     KeyCall(Received),
     /// Whether this person may connect devices to the desktop.
     MayConnect(bool),
-    Serial(Received),
+    /// A program in the desktop does something with a device.
+    AtDevice(Received),
     /// The desktop has this picture of the camera.
     Filmed(u64),
     /// A game wants to shake a gamepad.
@@ -421,7 +422,9 @@ impl Session {
                 Ok(Some(ToClient::WantKeys(want))) => on_event(Event::WantKeys(want)),
                 Ok(Some(ToClient::KeyCall(_))) => passes_on = Some(Event::KeyCall),
                 Ok(Some(ToClient::MayConnect(may))) => on_event(Event::MayConnect(may)),
-                Ok(Some(ToClient::Serial(_))) => passes_on = Some(Event::Serial),
+                Ok(Some(ToClient::Serial(_) | ToClient::Usb(_))) => {
+                    passes_on = Some(Event::AtDevice);
+                }
                 Ok(Some(ToClient::Copied(_))) => passes_on = Some(Event::Clipboard),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
                 Ok(Some(ToClient::Quality(quality))) => on_event(Event::Quality(quality)),

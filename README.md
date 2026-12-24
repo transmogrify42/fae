@@ -178,6 +178,13 @@ at the same time. On Linux, your account needs to be in the group that may use s
 use the system's C library, such as `arduino-cli`. By default only the desktop's owner can connect
 devices.
 
+USB devices that need their own program work the same way, such as an Android phone with `adb`,
+a programmer or debugger for microcontrollers, a logic analyzer, or a device that takes updates with
+`dfu-util`. On Linux, your account needs permission for the device. The program for it often brings a
+udev rule that gives it, and your computer needs that rule, not the server. On Windows, the device
+needs the WinUSB driver. When a device restarts as a different one, as phones do for updates, turn it
+on again. Webcams, sound cards, disks and keyboards don't work this way.
+
 Touch screens and pens work as what they are, with several fingers and with a pen's pressure and
 tilt. In the native client, a pen is only a mouse so far. Pull down from the middle of the top edge to
 get Fae's panel with a finger.

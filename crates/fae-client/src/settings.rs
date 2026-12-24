@@ -394,16 +394,18 @@ fn devices(ui: &mut Ui, connecting: &mut Connecting) {
     let colors = Colors::of(ui.ctx());
     let devices = connecting.devices();
     let about = if devices.is_empty() {
-        "Plug in a serial device, such as an Arduino, and turn it on here to use it in the desktop."
+        "Plug in a USB or serial device, and turn it on here to use it in the desktop."
     } else {
         "Turn on what the desktop can use. Other programs on your computer can’t use it then."
     };
     ui.label(RichText::new(about).color(colors.dim));
     ui.add_space(8.0);
-    for (index, (name, is_connected)) in devices.iter().enumerate() {
-        let mut wants = *is_connected;
-        ui.push_id(index, |ui| switch(ui, name, "Serial port", &mut wants));
-        if wants != *is_connected {
+    for (index, device) in devices.iter().enumerate() {
+        let mut wants = device.is_connected;
+        ui.push_id(index, |ui| {
+            switch(ui, &device.name, device.kind, &mut wants)
+        });
+        if wants != device.is_connected {
             connecting.switch(index);
         }
     }

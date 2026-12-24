@@ -24,7 +24,7 @@ use agents::Agent;
 use calloop::ping::Ping;
 use chat::Written;
 use connecting::Devices;
-pub use connecting::{Connected, PortNews};
+pub use connecting::{Connected, Kind, News, PortNews};
 use copying::Copied;
 use fae_protocol::link::Secret;
 use fae_protocol::{Fit, Limit, Look, Picture, Quality, ToClient};

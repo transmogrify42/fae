@@ -69,7 +69,7 @@ impl Ring {
         let mut changed = self.viewers.watch_keys();
         loop {
             let all = self.viewers.keys();
-            let make = |_: &_| Ok(((), String::new()));
+            let make = |_: &_, _| Ok(((), String::new()));
             self.keys.borrow_mut().update(all, make);
             if changed.changed().await.is_err() {
                 return;

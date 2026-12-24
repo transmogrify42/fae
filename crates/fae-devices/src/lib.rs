@@ -4,6 +4,13 @@
 
 #![cfg(target_os = "linux")]
 
+mod usb;
+
+pub use usb::{
+    LARGEST_TRANSFER, USB_HELLO, USB_REQUEST, USB_RESULT, UsbAbout, UsbHello, UsbRequest,
+    UsbResult, UsbWish,
+};
+
 use std::ffi::OsString;
 use std::path::Path;
 
@@ -24,6 +31,10 @@ pub const KEYS: &str = "FAE_KEYS";
 /// too, and [`PortRequest`] says what goes through it. The file about each port has the text of
 /// [`about_port`].
 pub const SERIAL: &str = "FAE_SERIAL";
+
+/// The variable with the folder of the USB devices and their socket. The folder has a file for each,
+/// and what [`UsbAbout`] writes.
+pub const USB: &str = "FAE_USB";
 
 /// The number of the first device of each kind in its name, and the most of each.
 /// Computers don't have as many devices themselves.
@@ -65,8 +76,8 @@ pub fn camera(device: u32, socket: &Path) -> OsString {
     join(device.to_string().into(), socket)
 }
 
-/// What programs need in [`GAMEPADS`], [`KEYS`] and [`SERIAL`]. For each device, the folder has a file
-/// with its name: `event`, `hidraw` or `ttyUSB`, and a number.
+/// What programs need in [`GAMEPADS`], [`KEYS`], [`SERIAL`] and [`USB`]. For each device, the folder has
+/// a file with its name: `event`, `hidraw`, `ttyUSB` or `usb`, and a number.
 pub fn offered(folder: &Path, socket: &Path) -> OsString {
     join(folder.into(), socket)
 }

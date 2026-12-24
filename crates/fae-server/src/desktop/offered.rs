@@ -28,9 +28,13 @@ impl<K: PartialEq, V> Offered<K, V> {
         self.all.get(&u16::try_from(number).ok()?)
     }
 
-    /// Changes them to these. Those that stay keep their numbers. `make` also returns what the
-    /// file says.
-    pub fn update(&mut self, mut now: Vec<K>, mut make: impl FnMut(&K) -> io::Result<(V, String)>) {
+    /// Changes them to these. Those that stay keep their numbers. `make` gets the number, and
+    /// also returns what the file says.
+    pub fn update(
+        &mut self,
+        mut now: Vec<K>,
+        mut make: impl FnMut(&K, u16) -> io::Result<(V, String)>,
+    ) {
         let (folder, name) = (&self.folder, self.name);
         let file = |number: u16| folder.join(format!("{name}{number}"));
         self.all.retain(|number, (key, _)| {
@@ -47,7 +51,7 @@ impl<K: PartialEq, V> Offered<K, V> {
             let Some(number) = free.find(|number| !self.all.contains_key(number)) else {
                 return;
             };
-            let made = make(&key).and_then(|(value, about)| {
+            let made = make(&key, number).and_then(|(value, about)| {
                 write(folder, &file(number), &about)?;
                 Ok(value)
             });

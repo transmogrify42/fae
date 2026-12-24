@@ -105,6 +105,7 @@ struct ToServer {
     # All that this person connects to the desktop, again after each change, once `mayConnect` is
     # true.
     serial @60 :Serial;
+    usb @61 :Usb;
   }
 }
 
@@ -158,6 +159,7 @@ struct ToClient {
     keyCall @36 :KeyCall;
     mayConnect @37 :Bool;      # Whether this person may connect devices to the desktop.
     serial @38 :Serial;
+    usb @39 :Usb;
   }
 }
 
@@ -657,6 +659,54 @@ struct UsbDevice {
   speed @2 :UInt32;            # In kilobits per second.
   manufacturer @3 :Text;
   serialNumber @4 :Text;
+}
+
+struct Usb {
+  # Between a program in the desktop and a USB device. Whoever sends doesn't have more on the way than
+  # the connection can carry without delay, so that the rest stays quick.
+  device @0 :UInt8;
+  request @1 :UInt32;          # The desktop chooses it, and `done` has the same. Zero for `received`.
+  union {
+    transfer @2 :UsbTransfer;  # These go to the client, which answers all but `cancel` with `done`.
+    cancel @3 :Void;
+    claim @4 :UInt8;           # The number of an interface.
+    release @5 :UInt8;
+    choose @6 :UsbSetting;
+    configure @7 :UInt8;
+    clear @8 :UInt8;           # The endpoint has stopped, and should go on.
+    reset @9 :Void;
+    done @10 :UsbResult;       # To the desktop.
+    data @11 :Data;
+    # At most 32 KiB of a transfer: after `transfer` if it goes to the device, else before `done`.
+    received @12 :UInt64;
+    # In both directions: how much has arrived for this device in all. Each of the others counts as the
+    # bytes in its `data`, and one more.
+  }
+}
+
+struct UsbTransfer {
+  endpoint @0 :UInt8;          # As in the descriptors, or zero for control.
+  length @1 :UInt32;
+  setup @2 :Data;              # Eight bytes, only for control.
+}
+
+struct UsbSetting {
+  interface @0 :UInt8;
+  setting @1 :UInt8;
+}
+
+struct UsbResult {
+  status @0 :UsbStatus;
+  length @1 :UInt32;           # How much of the transfer the device has taken or given.
+}
+
+enum UsbStatus {
+  done @0;
+  cancelled @1;
+  stalled @2;                  # The device doesn't want this.
+  gone @3;
+  failed @4;
+  busy @5;                     # Another program has it.
 }
 
 struct Serial {
