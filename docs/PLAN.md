@@ -1511,6 +1511,17 @@ The native clients and the browser get their own screens:
 - Not tested: a real monitor or graphics card, KDE 6, a real lock screen, touch, a German keyboard on
   Wayland, and pictures that stay on the graphics card.
 
+- Built: the page in the browser is the client for phones and tablets, without anything to install.
+  A button next to the panel opens the device's keyboard. Above it are the keys that it doesn't have:
+  Escape, Tab, Control, Alt, the arrows, and a right-click for the next tap. What someone
+  writes stays above the keyboard. When a desktop is too large for the screen, two fingers zoom and
+  move it. Otherwise all fingers are for the desktop.
+- Tested in Chromium as an iPhone 14 and an iPad Mini, with a stand-in for the device's keyboard:
+  typing, corrections, accents, Control and C, the arrows, zooming, moving, a right-click while zoomed,
+  and opening and closing the keyboard.
+- Not tested: real phones and tablets, their keyboards, Safari, and Android.
+- Limit: a tap waits up to 70 ms for a second finger when the desktop is too large for the screen.
+
 ### Phase 9: Running many desktops
 
 - Build: chat rooms for teams, which stay when a desktop ends. Until then a chat belongs to

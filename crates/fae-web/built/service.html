@@ -1,7 +1,7 @@
 <!doctype html>
 <html data-service lang="en">
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width">
+  <meta name="viewport" content="width=device-width, minimum-scale=1">
   <title>Fae</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -10 100 160'%3E%3Cpath fill='%23b3246b' d='M-13 6C-22 40-30 78-44 116C-46 128-34 136-22 133C-12 145 14 145 23 133C36 136 47 128 44 116C31 78 22 40 13 6Z'/%3E%3Cpath fill='%23478a5c' d='M-17 16C-15 0-7-8 0-8C7-8 15 0 17 16C9 11 4 13 0 20C-4 13-9 11-17 16Z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/page.css">
@@ -9,7 +9,7 @@
   <canvas></canvas>
   <figure aria-hidden="true"></figure>
   <div id="board" role="region" tabindex="-1" aria-label="Whiteboard" aria-live="polite" hidden><figure></figure></div>
-  <textarea placeholder=" " aria-label="Desktop" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+  <textarea placeholder=" " aria-label="Desktop" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="none"></textarea>
   <div id="over">
     <div id="row">
       <div id="island" role="region" aria-label="Fae" hidden>
@@ -98,6 +98,7 @@
           <button type="button" id="done" class="main">Done</button>
         </div>
       </div>
+      <button type="button" class="device keyboard" aria-label="Keyboard" title="Keyboard" aria-pressed="false" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="16" height="10.500" rx="2"/><path d="M5.200 8.300v0M8.400 8.300v0M11.600 8.300v0M14.800 8.300v0M7 12.300h6"/></svg></button>
       <button type="button" class="device microphone" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7.500" y="2.500" width="5" height="9.500" rx="2.500"/><path d="M4.500 9.500a5.500 5.500 0 0011 0M10 15v2.500"/><path class="off" d="M3.500 3.500l13 13"/></svg></button>
       <button type="button" class="device camera" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="5.500" width="10" height="9" rx="2"/><path d="M12.500 9l5-3v8l-5-3"/><path class="off" d="M3.500 3.500l13 13"/></svg></button>
     </div>
@@ -168,6 +169,17 @@
         </div>
       </section>
     </dialog>
+  </div>
+  <div id="keys" role="toolbar" aria-label="More keys" hidden>
+    <button type="button" value="Escape">Esc</button>
+    <button type="button" value="Tab">Tab</button>
+    <button type="button" value="ControlLeft" aria-pressed="false">Ctrl</button>
+    <button type="button" value="AltLeft" aria-pressed="false">Alt</button>
+    <button type="button" value="ArrowLeft" aria-label="Left"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg></button>
+    <button type="button" value="ArrowDown" aria-label="Down"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></button>
+    <button type="button" value="ArrowUp" aria-label="Up"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 12l5-5 5 5"/></svg></button>
+    <button type="button" value="ArrowRight" aria-label="Right"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg></button>
+    <button type="button" class="right" aria-label="Right-click with the next tap" title="Right-click with the next tap" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="2.500" width="10" height="15" rx="5"/><path d="M10 2.500v5.500h5"/><path class="lit" d="M10 2.500a5 5 0 015 5v.5h-5z"/></svg></button>
   </div>
   <main>
     <section>

@@ -33,7 +33,9 @@ import { Settings } from "./settings.ts";
 import { Microphone } from "./microphone.ts";
 import { Sound } from "./sound.ts";
 import * as theme from "./theme.ts";
+import { SoftKeys } from "./softkeys.ts";
 import { Fingers, stylus } from "./touch.ts";
+import { Pinch, View } from "./view.ts";
 import { Writer } from "./writer.ts";
 
 /** What the page's address ends with: what lets someone in, and then the hash of the desktop's
@@ -98,7 +100,10 @@ function isActive(event?: Event): boolean {
   // While a window is open, nothing may have the keyboard, such as after a button is gone.
   const isElsewhere =
     event &&
-    (island.has(event.target) || writer.has(event.target) || document.querySelector("dialog[open]"));
+    (island.has(event.target) ||
+      writer.has(event.target) ||
+      softKeys.has(event.target) ||
+      document.querySelector("dialog[open]"));
   return cover.hidden === true && !isElsewhere;
 }
 
@@ -153,6 +158,7 @@ function shape(change = (): void => {}): void {
     showTitle();
   }
   toChat.querySelector("span")!.textContent = chat.unread > 0 ? `Chat (${chat.unread})` : "Chat";
+  offerKeys();
   const now = people.hasOthers ? island.strip() : 0;
   if (strip !== now) {
     strip = now;
@@ -452,22 +458,34 @@ function showTitle(): void {
     (isFullColor ? "" : " (reduced color)");
 }
 
+const view = new View();
+
+/** How far down in the window the last finger was. Someone who opens the keyboard writes there. */
+let touched = 0;
+
+function reveal(): void {
+  touched -= view.reveal(touched, softKeys.edge);
+  place();
+}
+
 /** Shows the desktop as large as the window allows, without changing its shape. */
 function place(): void {
   const { width, height } = desktop;
   if (width === 0 || height === 0) {
     return;
   }
-  const room = innerHeight - strip;
-  let scale = Math.min(innerWidth / width, room / height);
+  const all = innerHeight - strip;
+  let scale = Math.min(innerWidth / width, all / height);
   // Desktops have even sizes. Pixels stay sharp if one row or column of the window is empty.
-  if (scale > 1 && innerWidth - width < 2 && room - height < 2) {
+  if (scale > 1 && innerWidth - width < 2 && all - height < 2) {
     scale = 1;
   }
-  canvas.style.width = `${width * scale}px`;
-  canvas.style.height = `${height * scale}px`;
-  canvas.style.left = `${Math.floor((innerWidth - width * scale) / 2)}px`;
-  canvas.style.top = `${strip + Math.floor((room - height * scale) / 2)}px`;
+  const room = { left: 0, top: strip, width: innerWidth, height: softKeys.edge - strip };
+  const area = view.place(desktop, scale, room);
+  canvas.style.width = `${area.width}px`;
+  canvas.style.height = `${area.height}px`;
+  canvas.style.left = `${area.left}px`;
+  canvas.style.top = `${area.top}px`;
   overlay.place(canvas.style, desktop);
 }
 
@@ -852,13 +870,42 @@ function write(): void {
   }
 }
 
+const softKeys = new SoftKeys(writing, {
+  press: (code, down) => press("key", code, down),
+  write: (text) => people.canControl && tell({ does: "write", text }),
+  learn: (character) => tell({ does: "learn", characters: [character] }),
+});
+softKeys.onChange = reveal;
+
+/** Phones and tablets need a keyboard on the screen. Other computers only if someone uses their
+ * touch screen, and until they go back to the mouse. */
+let usesFingers = matchMedia("(pointer: coarse)").matches;
+
+function offerKeys(): void {
+  softKeys.isOffered = usesFingers && isActive() && people.canControl && !board.isOpen && !pen.isUp;
+}
+
+addEventListener(
+  "pointerdown",
+  ({ pointerType }) => {
+    const now = pointerType !== "mouse";
+    if (usesFingers !== now) {
+      usesFingers = now;
+      offerKeys();
+    }
+  },
+  { capture: true },
+);
+
 writing.addEventListener("compositionstart", () => {
   // The input method may keep the end of a key press for itself.
   letGo();
 });
-writing.addEventListener("compositionend", write);
+writing.addEventListener("compositionend", () => (softKeys.isOpen ? softKeys.take(false) : write()));
 writing.addEventListener("input", (event) => {
-  if ((event as InputEvent).isComposing) {
+  if (softKeys.isOpen) {
+    softKeys.take((event as InputEvent).isComposing);
+  } else if ((event as InputEvent).isComposing) {
     writing.style.width = `${writing.scrollWidth}px`;
   } else {
     // For example from a list of emoji.
@@ -935,7 +982,8 @@ function finishPaste(): void {
 
 addEventListener("keydown", (event) => {
   finishPaste();
-  if (!isActive(event) || isComposing(event)) {
+  // What a keyboard on the screen writes comes with the text.
+  if (!isActive(event) || isComposing(event) || softKeys.isOpen) {
     return;
   }
   const pastes = isPaste(event) && !event.repeat && people.canControl && !board.isOpen;
@@ -1006,7 +1054,7 @@ addEventListener("paste", (event) => {
 
 addEventListener("keyup", (event) => {
   finishPaste();
-  if (!isActive(event)) {
+  if (!isActive(event) || softKeys.isOpen) {
     return;
   }
   event.preventDefault();
@@ -1093,6 +1141,17 @@ for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
 }
 
 const fingers = new Fingers();
+/** The finger that is the right mouse button. */
+let clicker: number | undefined;
+
+const pinch = new Pinch(
+  (event) => reach(event, true),
+  () => letGo(),
+  (before, after) => {
+    view.follow(before, after);
+    place();
+  },
+);
 
 /** What fingers and pens do. Someone who only watches can point with them. */
 function reach(event: PointerEvent, starts: boolean): void {
@@ -1102,6 +1161,16 @@ function reach(event: PointerEvent, starts: boolean): void {
   if (!people.canControl) {
     point(event);
   } else if (event.pointerType === "touch") {
+    if (starts && softKeys.takeRightClick()) {
+      clicker = event.pointerId;
+      point(event);
+      press("button", BUTTONS[2]!, true);
+      return;
+    }
+    if (event.pointerId === clicker) {
+      point(event);
+      return;
+    }
     const finger = fingers.get(event, findExactly(event), starts);
     if (finger) {
       hold(`finger ${finger.number}`, finger, true);
@@ -1113,7 +1182,10 @@ function reach(event: PointerEvent, starts: boolean): void {
 
 /** Without the part of a pen that is still near. */
 function lift(event: PointerEvent): void {
-  if (event.pointerType === "touch") {
+  if (event.pointerId === clicker) {
+    clicker = undefined;
+    press("button", BUTTONS[2]!, false);
+  } else if (event.pointerType === "touch") {
     const finger = fingers.get(event, { x: 0, y: 0 }, false);
     fingers.forget(event);
     if (finger) {
@@ -1136,7 +1208,7 @@ addEventListener(moved, (event) => {
   } else if (pointerType === "pen" && !isActive(event)) {
     // It is over a button or a list of Fae's.
     lift(event as PointerEvent);
-  } else {
+  } else if (pointerType !== "touch" || pinch.move(event as PointerEvent)) {
     // Lines get smoother with all the places in between.
     const all = (event as PointerEvent).getCoalescedEvents?.() ?? [];
     (all.length > 0 ? all : [event as PointerEvent]).forEach((one) => reach(one, false));
@@ -1145,6 +1217,13 @@ addEventListener(moved, (event) => {
 addEventListener("pointerdown", (event) => {
   // This also keeps the browser from making a mouse out of it.
   if (event.pointerType !== "mouse" && isActive(event) && touch(event, true)) {
+    if (event.pointerType === "touch") {
+      touched = event.clientY;
+      if (view.canZoom) {
+        pinch.down(event);
+        return;
+      }
+    }
     reach(event, true);
   }
 });
@@ -1157,14 +1236,16 @@ addEventListener("pointerup", (event) => {
   } else if (event.pointerType === "pen" && isActive(event)) {
     // It is still near.
     reach(event, false);
-  } else {
+  } else if (pinch.up(event)) {
     lift(event);
+    reveal();
   }
 });
 for (const name of ["pointercancel", "pointerout"] as const) {
   addEventListener(name, (event) => {
     const isGone = name === "pointercancel" || event.relatedTarget === null;
     if (event.pointerType !== "mouse" && isGone) {
+      pinch.up(event);
       lift(event);
     }
   });

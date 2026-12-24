@@ -194,6 +194,9 @@ Touch screens and pens work as what they are, with several fingers and with a pe
 tilt. In the native client, a pen is only a mouse so far. Pull down from the middle of the top edge to
 get Fae's panel with a finger.
 
+On a phone or a tablet, open the desktop's link in the browser. The button at the top opens the
+keyboard. If the desktop is too large for the screen, zoom and move it with two fingers.
+
 Programs in the desktop can print on your own computer. Choose **Your-printer** when you print. A
 browser then shows its own dialog for printing, and the native client opens the document as a PDF, to print from
 there. Nothing has to be installed on the server, and its own printers are still in the list. By
