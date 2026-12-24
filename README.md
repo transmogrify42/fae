@@ -436,6 +436,38 @@ when { context.ownDesktops >= 2 };
 The first belongs on the gateway, and the second on the servers. To limit the processors and memory that each
 person's programs can use, set `CPUQuota=` and `MemoryMax=` for `user-.slice` in systemd.
 
+### Containers as templates
+
+A kind of desktop can run in a container. Then it is the same on every server, whatever is installed there:
+
+```toml
+[[pools]]
+name = "CAD"
+image = "registry.example.com/cad:2026.1"
+options = ["--volume=/projects:/projects"]  # more for Podman, if you need it
+```
+
+```dockerfile
+FROM rockylinux/rockylinux:10
+RUN dnf install -y dbus-daemon epel-release && dnf install -y xfce4-session xfdesktop xfwm4 xfce4-panel
+CMD ["dbus-run-session", "startxfce4"]
+```
+
+- Each desktop starts fresh from the image. People's own files are there, and stay when the desktop ends.
+  Everything else that a desktop has written is gone.
+- To change the desktops, build an image with a new tag and write that in `pools.toml`. To go back, write the old
+  tag. Desktops that are open keep theirs.
+- Podman runs the container as the person, without root and without `--privileged`. Accounts need a range of
+  other user IDs in `/etc/subuid` and `/etc/subgid`, which `useradd` gives them.
+- For NVIDIA GPUs, install the NVIDIA Container Toolkit and run
+  `sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml` on each server.
+- The image needs a glibc that is at least as new as on the computer that built Fae.
+- Podman gets the image when someone first needs it on a server, and keeps it for them. People read that it takes a
+  while. It can't keep images on network storage. If homes are there, write
+  `rootless_storage_path = "/var/tmp/containers-$UID"` below `[storage]` in `/etc/containers/storage.conf`.
+
+`fae start --image IMAGE` does the same without the service.
+
 ### Turning servers on and off
 
 A gateway can turn servers off while nobody needs them, and on again. It runs your own command for that, so it

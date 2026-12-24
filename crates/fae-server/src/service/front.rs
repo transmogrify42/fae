@@ -33,6 +33,8 @@ pub(super) const SIGNING_IN: Duration = Duration::from_secs(5 * 60);
 /// How often to look whether a server is there that is turning on.
 const OFTEN: Duration = Duration::from_secs(2);
 
+const TURNING_ON: &str = "Turning on a server for you. This can take a few minutes.";
+
 /// For how long to try to turn a server on that doesn't.
 const TRYING: Duration = Duration::from_secs(3 * 60);
 
@@ -426,6 +428,9 @@ async fn pass_on(
                             continue;
                         }
                     }
+                    Ok(Some(ToClient::Waiting(_))) => {
+                        *ends.lock().expect("nothing panics") = Instant::now() + power::TURNING_ON;
+                    }
                     Ok(Some(ToClient::Welcome { .. })) => {
                         send(&mut *to.lock().await, &message.into_bytes()).await?;
                         return Ok(true);
@@ -562,7 +567,17 @@ impl<T: AsyncWrite + Unpin> Visit<'_, T> {
         }
         let began = Instant::now();
         loop {
-            match self.gateway.open(open, &choice, own).await {
+            let (waits, mut why) = mpsc::unbounded_channel();
+            let result = {
+                let mut opens = std::pin::pin!(self.gateway.open(open, &choice, own, &waits));
+                loop {
+                    tokio::select! {
+                        result = &mut opens => break result,
+                        Some(why) = why.recv() => self.wait(&why).await?,
+                    }
+                }
+            };
+            match result {
                 Ok(opened) => return Ok(Ok(opened)),
                 Err(Failed::Refused(reason)) => return Ok(Err(reason)),
                 Err(Failed::NoRoom) => {}
@@ -573,13 +588,13 @@ impl<T: AsyncWrite + Unpin> Visit<'_, T> {
                     // Some machines can only turn on after they have turned off completely.
                     Err(reason) if began.elapsed() < TRYING => {
                         log!("Can't turn a server on, and will try again: {reason}");
-                        self.wait().await?;
+                        self.wait(TURNING_ON).await?;
                         tokio::time::sleep(5 * OFTEN).await;
                     }
                     _ => return Ok(Err("No server has room for another desktop.".into())),
                 }
             };
-            self.wait().await?;
+            self.wait(TURNING_ON).await?;
             open = loop {
                 tokio::time::sleep(OFTEN).await;
                 if !self.gateway.reaches(&server).await {
@@ -600,9 +615,9 @@ impl<T: AsyncWrite + Unpin> Visit<'_, T> {
         }
     }
 
-    async fn wait(&self) -> io::Result<()> {
+    /// Tells them why it takes so long.
+    async fn wait(&self, why: &str) -> io::Result<()> {
         self.has(power::TURNING_ON);
-        let why = "Turning on a server for you. This can take a few minutes.";
         self.tell(&ToClient::Waiting(why)).await
     }
 

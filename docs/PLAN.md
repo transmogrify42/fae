@@ -1634,6 +1634,11 @@ The native clients and the browser get their own screens:
   native client and the console with two servers in namespaces, whose service a script stops and starts: servers
   that go off when idle, waiting for one, and one that is wanted while it goes off. Not tested with
   a real cloud.
+- Design: a template is a container image, because then images, tags and registries already do what templates need:
+  every server gets the same one, each desktop starts fresh from it, and an older tag brings the old one back. Podman
+  runs it as the person, so nobody needs root. Fae's compositor stays outside, and the container gets the X11 socket, the
+  desktop's own folder with its sound and devices, the person's home and the GPU. Done. Tested without a GPU:
+  two versions of an image and back, nothing left over, sound, and an image that isn't there.
 - Test: 200 simulated users sign in within five minutes. Pools place them by
   CPU, memory, GPU and encoder load, and start and stop machines as set.
 - Test: lose a server, the gateway and the database in turn. Desktops on healthy

@@ -6,6 +6,7 @@ mod camera;
 mod cards;
 mod clipboard;
 mod compositor;
+mod container;
 mod devices;
 mod drm;
 mod gamepads;

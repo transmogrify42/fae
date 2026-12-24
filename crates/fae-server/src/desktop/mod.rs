@@ -97,6 +97,9 @@ pub struct Options {
     pub certificate: Option<Files>,
     /// What to run in it. Empty means a desktop that is installed here.
     pub command: Vec<OsString>,
+    /// Where to run that. None for here.
+    #[serde(default)]
+    pub container: Option<Container>,
     /// It is one app, which needs no desktop around it.
     #[serde(default)]
     pub is_app: bool,
@@ -112,6 +115,14 @@ pub struct Options {
     /// Who owns it, if they signed in with a provider. Others can use the same account.
     #[serde(default)]
     pub owner: Option<Account>,
+}
+
+/// A container for the programs in a desktop.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Container {
+    pub image: String,
+    /// More for Podman, such as `--volume=/projects:/projects`.
+    pub options: Vec<String>,
 }
 
 /// A desktop's width and height in pixels.

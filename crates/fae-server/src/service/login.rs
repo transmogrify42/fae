@@ -1102,6 +1102,35 @@ impl SignedIn<'_> {
             .map_err(|reason| format!("The connection has ended: {reason}"))
     }
 
+    /// Gets a container's image if it isn't here yet. The person can read why it takes so long.
+    fn fetch(&self, image: &str, environment: &[(String, String)]) -> Result<(), String> {
+        let podman = |arguments: &[&str]| {
+            people::command(&self.person, "podman")
+                .envs(environment.iter().cloned())
+                .args(arguments)
+                .arg(image)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .output()
+                .map_err(|reason| format!("Can't run Podman on this server: {reason}"))
+        };
+        if podman(&["image", "exists"])?.status.success() {
+            return Ok(());
+        }
+        let why =
+            "Getting the programs for your desktop. This can take a few minutes the first time.";
+        self.line.borrow_mut().send(&ToClient::Waiting(why));
+        let pulled = podman(&["pull", "--quiet"])?;
+        if pulled.status.success() {
+            return Ok(());
+        }
+        let said = String::from_utf8_lossy(&pulled.stderr);
+        let last = said.trim_end().lines().last().unwrap_or_default();
+        eprintln!("Can't get the image {image}: {last}");
+        Err("The programs for this desktop aren't available. Contact your administrator.".into())
+    }
+
     /// Starts a desktop, connects this person to it, and stays until it ends.
     fn start(mut self, wanted: Wanted, fae: &Path, serve: &str, relay: &str) -> Result<(), String> {
         let Wanted {
@@ -1122,6 +1151,10 @@ impl SignedIn<'_> {
             self.obey(verdict, None, "start", reason)
         })?;
         let environment = self.pam.open_session()?;
+        let container = pool.and_then(Pool::container);
+        if let Some(container) = &container {
+            self.fetch(&container.image, &environment)?;
+        }
         let options = Options {
             display: None,
             name,
@@ -1132,6 +1165,7 @@ impl SignedIn<'_> {
             command: pool.map_or(Vec::new(), |pool| {
                 pool.command.iter().map(OsString::from).collect()
             }),
+            container,
             is_app: false,
             keeps_monitor: false,
             screenshot: None,

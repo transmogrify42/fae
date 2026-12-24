@@ -15,6 +15,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
+use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::timeout;
 
 const FILE: &str = "/etc/fae/servers.toml";
@@ -360,19 +361,21 @@ impl Gateway {
     }
 
     /// Opens the desktop that someone has chosen, or starts one where there is most room. They have
-    /// `own` desktops already.
+    /// `own` desktops already. `waits` gets what they should read if it takes long.
     pub async fn open(
         &self,
         open: Vec<Open>,
         choice: &ToServer<'_>,
         own: usize,
+        waits: &UnboundedSender<String>,
     ) -> Result<Opened, Failed> {
         match *choice {
             ToServer::OpenDesktop(Spot { server, display }) => {
                 let mut open = open.into_iter();
                 let there = open.find(|one| one.server == server);
                 let there = there.ok_or_else(|| format!("{server} can't be reached right now."))?;
-                let opened = there.choose(&ToServer::OpenDesktop(display.into())).await;
+                let choice = ToServer::OpenDesktop(display.into());
+                let opened = there.choose(&choice, waits).await;
                 Ok(opened?)
             }
             ToServer::StartDesktop {
@@ -393,7 +396,7 @@ impl Gateway {
                         elsewhere: elsewhere.try_into().unwrap_or(u16::MAX),
                         pool,
                     };
-                    match one.choose(&start).await {
+                    match one.choose(&start, waits).await {
                         Ok(opened) => return Ok(opened),
                         // It may be full, or broken. Another one can still do it.
                         Err(reason) => problem.get_or_insert(reason),
@@ -433,7 +436,12 @@ fn share(load: Load, new: usize) -> f32 {
 }
 
 impl Open {
-    async fn choose(mut self, choice: &ToServer<'_>) -> Result<Opened, String> {
+    /// `waits` gets what the person should read if it takes long.
+    async fn choose(
+        mut self,
+        choice: &ToServer<'_>,
+        waits: &UnboundedSender<String>,
+    ) -> Result<Opened, String> {
         let lost = |reason: String| {
             log!("Lost the connection to {}: {reason}", self.server);
             format!(
@@ -458,6 +466,7 @@ impl Open {
                     });
                 }
                 Ok(Some(ToClient::Refused(reason))) => return Err(reason.to_owned()),
+                Ok(Some(ToClient::Waiting(why))) => drop(waits.send(why.to_owned())),
                 Ok(_) => {}
                 Err(reason) => return Err(lost(reason.to_string())),
             }

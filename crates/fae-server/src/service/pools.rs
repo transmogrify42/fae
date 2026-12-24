@@ -1,6 +1,7 @@
 //! The kinds of desktops that people can start, as the administrator has set them up.
 
 use super::accounts;
+use crate::desktop::Container;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::Path;
@@ -17,9 +18,20 @@ pub struct Pool {
     pub servers: Vec<String>,
     /// What to run in it. Empty for a desktop that is installed there.
     pub command: Vec<String>,
+    /// The container image that it runs in. Empty for none.
+    pub image: String,
+    /// More for Podman.
+    pub options: Vec<String>,
 }
 
 impl Pool {
+    pub fn container(&self) -> Option<Container> {
+        (!self.image.is_empty()).then(|| Container {
+            image: self.image.clone(),
+            options: self.options.clone(),
+        })
+    }
+
     pub fn has(&self, server: &str) -> bool {
         self.servers.is_empty() || self.servers.iter().any(|name| name == server)
     }
