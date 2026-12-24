@@ -79,10 +79,12 @@ pub enum Action {
     Record,
     /// And search and delete them.
     WatchRecordings,
+    /// See the desktop without their name over it.
+    SkipWatermark,
 }
 
 impl Action {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Join,
         Self::Control,
         Self::CopyOut,
@@ -102,6 +104,7 @@ impl Action {
         Self::CaptureScreen,
         Self::Record,
         Self::WatchRecordings,
+        Self::SkipWatermark,
     ];
 
     /// As policies call it.
@@ -126,6 +129,7 @@ impl Action {
             Self::CaptureScreen => "captureScreen",
             Self::Record => "record",
             Self::WatchRecordings => "watchRecordings",
+            Self::SkipWatermark => "skipWatermark",
         }
     }
 }
@@ -620,19 +624,19 @@ mod tests {
     fn without_a_policy_only_owners_copy_text_and_files() {
         let policies = Policies::standard();
         for (access, allowed) in [
-            (Access::Owner, [true; 19]),
+            (Access::Owner, [true; 20]),
             (
                 Access::Control,
                 [
                     true, true, false, false, false, false, true, true, true, true, false, false,
-                    false, false, false, true, true, false, false,
+                    false, false, false, true, true, false, false, true,
                 ],
             ),
             (
                 Access::Watching,
                 [
                     true, false, false, false, false, false, true, true, true, true, false, false,
-                    false, false, false, false, true, false, false,
+                    false, false, false, false, true, false, false, true,
                 ],
             ),
         ] {

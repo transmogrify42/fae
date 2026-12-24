@@ -48,11 +48,14 @@ namespace Fae {
   // connected sees that. "watchRecordings" is for watching and searching recordings. Deleting one needs both. The
   // owner has all of theirs then, and others have those of the desktop as it runs now.
   //
+  // Without "skipWatermark", the person sees their name, the computer and the date all over the
+  // picture. They can't watch recordings then, because those have no watermark.
+  //
   // An agent answers in the chat and works with the owner's account. "askAgent" lets someone ask it,
   // allow what it wants to do, and stop it, but only if they also may "control" and "chat".
   action "join", "control", "draw", "chat", "whiteboard", "askAgent", "captureScreen",
     "listen", "speak", "film", "identify", "connectDevice", "print",
-    "record", "watchRecordings"
+    "record", "watchRecordings", "skipWatermark"
   appliesTo {
     principal: [Person, Guest],
     resource: Desktop,

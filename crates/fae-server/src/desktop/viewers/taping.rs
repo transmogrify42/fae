@@ -480,7 +480,7 @@ mod tests {
     type Messages = mpsc::Receiver<Arc<[u8]>>;
 
     fn show(viewers: &Viewers, number: u64, whole: bool) {
-        let next = viewers.choose(Group::Main).unwrap();
+        let next = viewers.choose(Group::Main, None).unwrap();
         assert!(whole || !next.whole);
         let picture = Picture {
             number,
@@ -493,7 +493,7 @@ mod tests {
             strips: Vec::new(),
             exact: &[],
         };
-        viewers.send_picture(Group::Main, &picture);
+        viewers.send_picture(Group::Main, None, &picture);
     }
 
     /// What they heard last about the recording.
@@ -625,7 +625,10 @@ mod tests {
         drop(owner);
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));
         assert_eq!(
-            viewers.choose(Group::Main).unwrap().kilobits_per_second,
+            viewers
+                .choose(Group::Main, None)
+                .unwrap()
+                .kilobits_per_second,
             ALONE
         );
         show(&viewers, 4, false);

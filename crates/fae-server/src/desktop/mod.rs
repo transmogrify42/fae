@@ -27,6 +27,7 @@ pub(crate) mod linux;
 mod listening;
 #[cfg(target_os = "macos")]
 mod macos;
+mod mark;
 pub(crate) mod network;
 mod noting;
 mod packets;

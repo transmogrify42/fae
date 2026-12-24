@@ -2,6 +2,7 @@
 
 use super::Size;
 use super::encoders::{Encoder, Pixels, Video};
+use super::mark::Mark;
 use super::noting::{APART, Still};
 use super::rate::Budget;
 use super::system::{Gpu, Source};
@@ -24,6 +25,8 @@ const SHARP: u8 = 12;
 struct Frame {
     size: Size,
     pixels: Pixels,
+    /// Whose name is over the picture.
+    mark: Option<Arc<str>>,
     /// The encoder for this and the next frames, if the last one doesn't fit anymore.
     encoder: Option<Encoder>,
 }
@@ -38,11 +41,12 @@ impl Frame {
         let (pixels, encoder) = match group {
             Group::Main => gpu.encoder(frames_per_second)?,
             // A GPU can encode only a few videos at once, so those are left to the others.
-            Group::Slow => gpu.encoder_on_cpu(frames_per_second)?,
+            Group::Slow | Group::Own(_) => gpu.encoder_on_cpu(frames_per_second)?,
         };
         Ok(Self {
             size,
             pixels,
+            mark: None,
             encoder: Some(encoder),
         })
     }
@@ -66,6 +70,7 @@ pub struct Encoding {
     buffer: Option<Frame>,
     frames_per_second: u16,
     group: Group,
+    mark: Option<Arc<Mark>>,
     problem: Problem,
     /// Both are None only while it ends.
     frames: Option<SyncSender<Frame>>,
@@ -100,6 +105,7 @@ impl Encoding {
         let work = Work {
             problem: problem.clone(),
             size,
+            mark: None,
             encoder: None,
             is_new: true,
             // Nothing to sharpen until there is a picture.
@@ -126,6 +132,7 @@ impl Encoding {
             buffer: None,
             frames_per_second,
             group,
+            mark: None,
             problem,
             frames: Some(frames),
             thread: Some(thread),
@@ -137,13 +144,14 @@ impl Encoding {
         self.problem.get().is_some()
     }
 
-    /// Encodes this picture. Returns whether it was taken. It is not while
+    /// Encodes this picture, with the name of `mark` over it. Returns whether it was taken. It is not while
     /// the encoder is still busy with the last one.
     pub fn offer(
         &mut self,
         size: Size,
         gpu: &mut Gpu,
         picture: &Source,
+        mark: Option<Arc<str>>,
         drawing: &mut Timing,
     ) -> Result<bool, Box<dyn Error>> {
         if self.buffer.is_none() {
@@ -163,7 +171,12 @@ impl Encoding {
                 *buffer = Frame::new(size, self.frames_per_second, gpu, self.group)?;
                 *self.problem.get() = None;
             }
-            let drawn = drawing.measure(|| gpu.picture(picture, &mut buffer.pixels));
+            self.mark = mark
+                .as_deref()
+                .map(|name| Mark::renew(self.mark.take(), name, size));
+            buffer.mark = mark;
+            let mark = self.mark.as_ref();
+            let drawn = drawing.measure(|| gpu.picture(picture, mark, &mut buffer.pixels));
             if let Err(reason) = &drawn {
                 *self.problem.get() = Some(reason.to_string());
             }
@@ -193,6 +206,8 @@ impl Drop for Work {
 struct Work {
     problem: Problem,
     size: Size,
+    /// Whose name is over the last picture.
+    mark: Option<Arc<str>>,
     /// None until the first frame.
     encoder: Option<Encoder>,
     /// Nobody has a picture from this encoder yet, so its first one is whole.
@@ -231,6 +246,7 @@ impl Work {
             };
             match frame {
                 Ok(mut frame) => {
+                    self.mark = frame.mark.take();
                     if let Some(encoder) = frame.encoder.take() {
                         self.encoder = Some(encoder);
                         self.size = frame.size;
@@ -278,7 +294,7 @@ impl Work {
     /// Now and then, whoever reads the text gets the picture.
     fn offer_to_read(&mut self) {
         let is_soon = self.offered.elapsed() < APART;
-        if self.is_read || is_soon || self.group != Group::Main {
+        if self.is_read || is_soon || self.group != Group::Main || self.mark.is_some() {
             return;
         }
         let Some((reader, encoder)) = self.viewers.stills().zip(self.encoder.as_mut()) else {
@@ -303,7 +319,7 @@ impl Work {
         self.is_finished = false;
         self.sharp_rows = 0;
         self.bytes_per_row = usize::from(self.size.width) / 2;
-        let Some(next) = self.viewers.choose(self.group) else {
+        let Some(next) = self.viewers.choose(self.group, self.mark.as_deref()) else {
             return;
         };
         let now = Instant::now();
@@ -318,7 +334,7 @@ impl Work {
     /// Improves the next strip of the last picture, first in the video, and then with the
     /// original pixels.
     fn sharpen(&mut self) {
-        let Some(next) = self.viewers.choose(self.group) else {
+        let Some(next) = self.viewers.choose(self.group, self.mark.as_deref()) else {
             return;
         };
         if next.whole || self.is_new {
@@ -387,7 +403,8 @@ impl Work {
             strips: video.strips,
             exact: video.exact,
         };
-        self.viewers.send_picture(self.group, &picture);
+        self.viewers
+            .send_picture(self.group, self.mark.as_deref(), &picture);
         Some(bytes)
     }
 }

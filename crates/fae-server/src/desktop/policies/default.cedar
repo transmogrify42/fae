@@ -87,3 +87,7 @@ permit (
   resource
 )
 when { context.role == "owner" };
+
+// Without their name over the picture.
+@id("skip-watermark")
+permit (principal, action == Fae::Action::"skipWatermark", resource);

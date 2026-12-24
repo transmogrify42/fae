@@ -1874,6 +1874,25 @@ The native clients and the browser get their own screens:
   - A jump took 45 to 70 ms on the same computer.
   - Not done: files that have expired are only deleted when their owner starts a desktop or opens the
     list. The chat and the whiteboard aren't recorded. Recordings can't be saved as a normal video.
+- Watermarks are done: the person's name, the computer and the date, faint and all over the picture. A policy decides
+  who has one, with the action `skipWatermark`. Nobody has one by default.
+  - The desktop draws it into the video. A changed client or a browser's tools can't remove it, and every client shows it.
+    A new policy applies at once, also to people who are connected.
+  - Each person with a watermark gets a video of their own, except that the main video has one if all people in the
+    desktop have the same. So whoever is alone keeps the GPU's encoder. The others' videos are encoded on the CPU.
+    While the whole screen scrolls, each of those needs about 85% of one core. With three of them and all the clients on
+    the same 4 cores, everyone got 32 to 41 pictures per second instead of 49.
+  - Recordings have none, so people with a watermark can't watch recordings.
+  - Measured on 4 cores at 1920x1080 while text scrolls by, a line at a time: drawing it takes 0.35 ms for a picture, and 1.5 ms in 4K.
+    The video needs 2.3 times the data, 3.5 instead of 1.5 Mbit/s, because the mark stays where it is while the text moves
+    under it. Typing costs nothing more, as only what changes is sent.
+  - Text is laid out with `cosmic-text`, which is Rust, for names in every script. It adds about 2.4 MB. If the
+    computer has no font for a name, boxes stand for its letters.
+  - It says who made a photo, but doesn't stop anyone from making one, and someone with patience can paint it over.
+    Not tested: on a GPU with NVENC, on Windows and on a Mac.
+  - Evaluate after that: a second watermark that nobody sees, off by default. It changes the brightness by a step or two, in a
+    pattern made from a secret key, the person and the date, and an administrator can read it from a leaked picture.
+    Measure first how often that works for a screenshot, a compressed or smaller one, and a photo of the screen.
 - Test: nothing is recorded until it is turned on, and everyone connected sees
   that it is on. Policy decides who can record, watch and search.
 - Test: recordings are encrypted, expire on time, and deleted ones can't be

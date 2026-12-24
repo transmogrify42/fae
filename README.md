@@ -254,7 +254,7 @@ when { context.role == "control" };
 it runs now, and not older ones. Deleting takes both.
 
 Policies can change who may connect, have control, hear the desktop, speak, film, use their smart cards and security keys, connect devices, draw, use the whiteboard, chat, ask agents, copy out,
-paste in, upload and download files, print, capture the screen, record, and watch recordings. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
+paste in, upload and download files, print, capture the screen, record, watch recordings, and see the desktop without a watermark. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:
 
@@ -265,6 +265,17 @@ fae policy check my.cedar
 fae policy test Zoë control --role control --address 10.1.2.3
 fae policy test Zoë fileDownload --role owner --path /home/zoe/plan.pdf --bytes 5000
 ```
+
+People can have a watermark over the desktop, with their name, the computer and the date. A photo of the
+screen then shows whose it was. This policy puts it over the picture of everyone but the owner:
+
+```cedar
+forbid (principal, action == Fae::Action::"skipWatermark", resource)
+when { context.role != "owner" };
+```
+
+It is part of the video, so it can't be turned off in a client. People who have one can't watch recordings, because
+recordings have none. Each of them needs a video of their own, which takes about one CPU core while much moves.
 
 Policies for files can depend on the path, the type and the size. This one keeps large files and
 everything in one folder where they are:

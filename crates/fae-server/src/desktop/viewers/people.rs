@@ -62,6 +62,8 @@ pub(super) struct Member {
     pub may_capture: bool,
     pub may_record: bool,
     pub may_watch_recordings: bool,
+    /// Whose name is over the picture that they get. None if there is none.
+    pub mark: Option<Arc<str>>,
     /// Whether they ask the owner for control.
     pub asks: bool,
     /// What they tried and may not do. Each is only written down once, until that changes.
@@ -103,6 +105,7 @@ impl Member {
             may_capture: false,
             may_record: false,
             may_watch_recordings: false,
+            mark: None,
             asks: false,
             denied: HashSet::new(),
         }
@@ -265,6 +268,13 @@ impl Viewers {
         verdict.is_allowed
     }
 
+    /// Whose name has to be over their picture.
+    pub(super) fn mark(&self, member: &Member) -> Option<Arc<str>> {
+        let subject = Subject::new(&member.who, member.client);
+        let verdict = self.policies.decide(&subject, Action::SkipWatermark);
+        (!verdict.is_allowed).then(|| member.who.name.as_str().into())
+    }
+
     /// Writes down that a stranger couldn't get in.
     pub fn refused(&self, origin: Origin, reason: &str) {
         let about = json!({ "address": origin.to_string(), "reason": reason });
@@ -322,7 +332,10 @@ impl Viewers {
             let may_control = may(Action::Control);
             let may_chat = may(Action::Chat);
             member.may_draw = may(Action::Draw);
-            let recordings = (may(Action::Record), may(Action::WatchRecordings));
+            member.mark = self.mark(member);
+            // Recordings have no watermark.
+            let may_watch = may(Action::WatchRecordings) && member.mark.is_none();
+            let recordings = (may(Action::Record), may_watch);
             let before = (member.may_record, member.may_watch_recordings);
             (member.may_record, member.may_watch_recordings) = recordings;
             member.may_ask = may_control && may_chat && may(Action::AskAgent);

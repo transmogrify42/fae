@@ -16,6 +16,7 @@ use super::connections::Controllers;
 use super::encoders::{Encoder, Pixels, X264};
 use super::input::{Input, OneFinger};
 use super::listening::Listening;
+use super::mark::Mark;
 use super::policies::Action;
 use super::records::{self, Claim, Record};
 use super::screen::{Screen, Started};
@@ -27,6 +28,7 @@ use fae_protocol::{Cursor, Gamepad, Monitor, Mouse3d, ToClient};
 use repeating::Repeating;
 use std::error::Error;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError, Sender, channel};
 use std::time::{Duration, Instant};
 use translating::Theirs;
@@ -174,9 +176,20 @@ impl Gpu {
 
     pub fn give_up_encoding(&mut self, _: String) {}
 
-    pub fn picture(&mut self, &Source::Memory(memory): &Source, pixels: &mut Pixels) -> Result<()> {
+    /// Puts the picture where its encoder needs it, with this watermark.
+    pub fn picture(
+        &mut self,
+        &Source::Memory(memory): &Source,
+        mark: Option<&Arc<Mark>>,
+        pixels: &mut Pixels,
+    ) -> Result<()> {
         match pixels {
-            Pixels::InMemory(pixels) => pixels.copy_from_slice(memory),
+            Pixels::InMemory(pixels) => {
+                pixels.copy_from_slice(memory);
+                if let Some(mark) = mark {
+                    mark.draw(pixels, self.size);
+                }
+            }
             Pixels::OnGpu(never) => match *never {},
         }
         Ok(())
