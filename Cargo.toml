@@ -20,6 +20,7 @@ fae-x264 = { path = "crates/fae-x264" }
 fae-vaapi = { path = "crates/fae-vaapi" }
 fae-sound = { path = "crates/fae-sound" }
 fae-server = { path = "crates/fae-server", version = "0.0.0" }
+async-hid = { version = "0.5", default-features = false, features = ["tokio", "win32"] }
 calloop = "0.14"
 clap = { version = "4.6", features = ["derive", "env"] }
 libloading = "0.9"

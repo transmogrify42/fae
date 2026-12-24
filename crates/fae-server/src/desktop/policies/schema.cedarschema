@@ -31,8 +31,8 @@ namespace Fae {
   };
 
   // "listen" is for the desktop's sound, and "speak" and "film" are for giving its apps
-  // a microphone and a camera. "identify" is for letting them use the person's smart cards. Everyone
-  // with control of the desktop can use those apps.
+  // a microphone and a camera. "identify" is for letting them use the person's smart cards and security
+  // keys. Everyone with control of the desktop can use those apps.
   // "print" is for printing from the desktop on the person's own computer. They get all of the
   // document, so whoever may print can also take it along.
   //

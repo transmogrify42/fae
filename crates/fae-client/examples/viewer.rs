@@ -146,6 +146,8 @@ impl Seen {
                 | Event::Shake(_)
                 | Event::WantCards(_)
                 | Event::CardCall(_)
+                | Event::WantKeys(_)
+                | Event::KeyCall(_)
                 | Event::Board(_)
                 | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),

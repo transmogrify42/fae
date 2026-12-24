@@ -157,7 +157,7 @@ static bool is_open(ino_t socket) {
 }
 
 int open_camera(int flags) {
-    int fd = connect_to(&address, flags);
+    int fd = connect_to(&address, SOCK_STREAM, flags);
     if (fd < 0)
         return fd;
     enter();
@@ -437,7 +437,7 @@ static int stop(int fd, struct device *device) {
     if (!device->is_filming)
         return 0;
     device->is_filming = false;
-    int fresh = connect_to(&address, O_CLOEXEC);
+    int fresh = connect_to(&address, SOCK_STREAM, O_CLOEXEC);
     if (fresh < 0)
         return fresh;
     fcntl(fresh, F_SETFL, fcntl(fd, F_GETFL) & O_NONBLOCK);

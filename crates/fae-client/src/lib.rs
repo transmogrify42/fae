@@ -29,6 +29,7 @@ mod pcsc;
 mod pen;
 mod people;
 mod picture;
+mod security_keys;
 pub mod service;
 pub mod session;
 mod settings;

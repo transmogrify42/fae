@@ -17,6 +17,7 @@ fn main() {
             "src/devices.c",
             "src/camera.c",
             "src/gamepad.c",
+            "src/key.c",
             "src/udev.c",
         ])
         .args(["-ldl", "-o"])

@@ -1,5 +1,6 @@
 //! Sockets that only the desktop's owner can use, for what Fae offers to the apps there.
 
+use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -26,7 +27,18 @@ impl Served {
         name: &'static str,
         serve: impl FnOnce(UnixListener) -> F + Send + 'static,
     ) -> io::Result<Self> {
-        let (socket, listener) = Socket::bind(folder, name)?;
+        Self::start_with(SocketType::STREAM, folder, name, serve)
+    }
+
+    /// With `SEQPACKET`, streams keep what programs write apart. Only their methods that start with
+    /// `try` work then, because the others expect that more could come in the same read.
+    pub fn start_with<F: Future<Output = ()> + 'static>(
+        kind: SocketType,
+        folder: &Path,
+        name: &'static str,
+        serve: impl FnOnce(UnixListener) -> F + Send + 'static,
+    ) -> io::Result<Self> {
+        let (socket, listener) = Socket::bind(kind, folder, name)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
@@ -73,7 +85,11 @@ struct Socket {
 }
 
 impl Socket {
-    fn bind(folder: &Path, name: &str) -> io::Result<(Self, std::os::unix::net::UnixListener)> {
+    fn bind(
+        kind: SocketType,
+        folder: &Path,
+        name: &str,
+    ) -> io::Result<(Self, std::os::unix::net::UnixListener)> {
         let mut socket = Self {
             path: folder.join(name),
             folder: None,
@@ -87,9 +103,11 @@ impl Socket {
             socket.folder = Some(folder);
         }
         let _ = std::fs::remove_file(&socket.path);
-        let listener = std::os::unix::net::UnixListener::bind(&socket.path)?;
-        listener.set_nonblocking(true)?;
-        Ok((socket, listener))
+        let flags = SocketFlags::CLOEXEC | SocketFlags::NONBLOCK;
+        let listener = rustix::net::socket_with(AddressFamily::UNIX, kind, flags, None)?;
+        rustix::net::bind(&listener, &SocketAddrUnix::new(&socket.path)?)?;
+        rustix::net::listen(&listener, 128)?;
+        Ok((socket, listener.into()))
     }
 }
 

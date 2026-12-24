@@ -4,7 +4,7 @@
 
 use super::sockets::Served;
 use super::viewers::Viewers;
-use fae_devices::{EVENT, Event, IS, SHAKES};
+use fae_devices::{EVENT, Event, FIRST, IS, MOST, SHAKES};
 use fae_protocol::{Gamepad, Shake, ToClient};
 use std::collections::BTreeMap;
 use std::io;
@@ -15,12 +15,6 @@ use std::time::SystemTime;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::broadcast::{self, error::RecvError};
-
-/// The most at once.
-const MOST: u16 = 16;
-
-/// The number of the first in its name. Computers don't have as many devices themselves.
-const FIRST: u16 = 500;
 
 /// How many changes a slow program can miss before it only gets what is pressed now.
 const CHANGES: usize = 256;
@@ -255,7 +249,7 @@ impl Gamepads {
 impl Offered {
     /// Tells the programs that `command` starts about them.
     pub fn prepare(&self, command: &mut Command) {
-        let variable = fae_devices::gamepads(&self.folder, self.served.path());
+        let variable = fae_devices::offered(&self.folder, self.served.path());
         command.env(fae_devices::GAMEPADS, variable);
     }
 }

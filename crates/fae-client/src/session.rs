@@ -58,6 +58,9 @@ pub enum Event {
     /// Whether apps look for smart cards.
     WantCards(bool),
     CardCall(Received),
+    /// Whether this person may offer their security keys.
+    WantKeys(bool),
+    KeyCall(Received),
     /// The desktop has this picture of the camera.
     Filmed(u64),
     /// A game wants to shake a gamepad.
@@ -412,6 +415,8 @@ impl Session {
                 Ok(Some(ToClient::Files(_))) => passes_on = Some(Event::Files),
                 Ok(Some(ToClient::WantCards(want))) => on_event(Event::WantCards(want)),
                 Ok(Some(ToClient::CardCall(_))) => passes_on = Some(Event::CardCall),
+                Ok(Some(ToClient::WantKeys(want))) => on_event(Event::WantKeys(want)),
+                Ok(Some(ToClient::KeyCall(_))) => passes_on = Some(Event::KeyCall),
                 Ok(Some(ToClient::Copied(_))) => passes_on = Some(Event::Clipboard),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
                 Ok(Some(ToClient::Quality(quality))) => on_event(Event::Quality(quality)),

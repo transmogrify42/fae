@@ -1,5 +1,5 @@
-//! Lets apps in the desktop use this person's microphone, camera and smart cards: only while one needs it, and
-//! only after a yes.
+//! Lets apps in the desktop use this person's microphone, camera, smart cards and security
+//! keys: only while one needs it, and only after a yes.
 
 use crate::ui::{Colors, Icon, bold, button, card, ring};
 use egui::{Area, Color32, Id, Pos2, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2};
@@ -15,6 +15,7 @@ pub enum Kind {
     Microphone,
     Camera,
     Card,
+    Key,
 }
 
 impl Kind {
@@ -23,6 +24,7 @@ impl Kind {
             Self::Microphone => "microphone",
             Self::Camera => "camera",
             Self::Card => "smart card",
+            Self::Key => "security key",
         }
     }
 
@@ -34,6 +36,8 @@ impl Kind {
             (Self::Camera, false) => Icon::CameraOff,
             (Self::Card, true) => Icon::Card,
             (Self::Card, false) => Icon::CardOff,
+            (Self::Key, true) => Icon::Key,
+            (Self::Key, false) => Icon::KeyOff,
         }
     }
 }

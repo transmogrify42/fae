@@ -255,7 +255,13 @@ export const ToServer_Which = {
 *
 */
   CARD_READERS: 55,
-  CARD_ANSWER: 56
+  CARD_ANSWER: 56,
+  /**
+* All that this person has plugged in, again after each change, once `wantKeys` is true.
+*
+*/
+  SECURITY_KEYS: 57,
+  KEY_ANSWER: 58
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -316,6 +322,8 @@ export class ToServer extends $.Struct {
   static readonly GAMEPAD = ToServer_Which.GAMEPAD;
   static readonly CARD_READERS = ToServer_Which.CARD_READERS;
   static readonly CARD_ANSWER = ToServer_Which.CARD_ANSWER;
+  static readonly SECURITY_KEYS = ToServer_Which.SECURITY_KEYS;
+  static readonly KEY_ANSWER = ToServer_Which.KEY_ANSWER;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -323,6 +331,7 @@ export class ToServer extends $.Struct {
   };
   static _Characters: $.ListCtor<Character>;
   static _CardReaders: $.ListCtor<CardReader>;
+  static _SecurityKeys: $.ListCtor<SecurityKey>;
   _adoptHello(value: $.Orphan<Hello>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -1465,6 +1474,60 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 56, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptSecurityKeys(value: $.Orphan<$.List<SecurityKey>>): void {
+    $.utils.setUint16(0, 57, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSecurityKeys(): $.Orphan<$.List<SecurityKey>> {
+    return $.utils.disown(this.securityKeys);
+  }
+  /**
+* All that this person has plugged in, again after each change, once `wantKeys` is true.
+*
+*/
+  get securityKeys(): $.List<SecurityKey> {
+    $.utils.testWhich("securityKeys", $.utils.getUint16(0, this), 57, this);
+    return $.utils.getList(0, ToServer._SecurityKeys, this);
+  }
+  _hasSecurityKeys(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSecurityKeys(length: number): $.List<SecurityKey> {
+    $.utils.setUint16(0, 57, this);
+    return $.utils.initList(0, ToServer._SecurityKeys, length, this);
+  }
+  get _isSecurityKeys(): boolean {
+    return $.utils.getUint16(0, this) === 57;
+  }
+  set securityKeys(value: $.List<SecurityKey>) {
+    $.utils.setUint16(0, 57, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptKeyAnswer(value: $.Orphan<KeyAnswer>): void {
+    $.utils.setUint16(0, 58, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownKeyAnswer(): $.Orphan<KeyAnswer> {
+    return $.utils.disown(this.keyAnswer);
+  }
+  get keyAnswer(): KeyAnswer {
+    $.utils.testWhich("keyAnswer", $.utils.getUint16(0, this), 58, this);
+    return $.utils.getStruct(0, KeyAnswer, this);
+  }
+  _hasKeyAnswer(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initKeyAnswer(): KeyAnswer {
+    $.utils.setUint16(0, 58, this);
+    return $.utils.initStructAt(0, KeyAnswer, this);
+  }
+  get _isKeyAnswer(): boolean {
+    return $.utils.getUint16(0, this) === 58;
+  }
+  set keyAnswer(value: KeyAnswer) {
+    $.utils.setUint16(0, 58, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1609,7 +1672,13 @@ export const ToClient_Which = {
 * Each gets one answer, and those for one card come one after the other.
 *
 */
-  CARD_CALL: 34
+  CARD_CALL: 34,
+  /**
+* Whether this person may offer their security keys.
+*
+*/
+  WANT_KEYS: 35,
+  KEY_CALL: 36
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1648,6 +1717,8 @@ export class ToClient extends $.Struct {
   static readonly SHAKE = ToClient_Which.SHAKE;
   static readonly WANT_CARDS = ToClient_Which.WANT_CARDS;
   static readonly CARD_CALL = ToClient_Which.CARD_CALL;
+  static readonly WANT_KEYS = ToClient_Which.WANT_KEYS;
+  static readonly KEY_CALL = ToClient_Which.KEY_CALL;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -2394,6 +2465,46 @@ export class ToClient extends $.Struct {
   }
   set cardCall(value: CardCall) {
     $.utils.setUint16(0, 34, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Whether this person may offer their security keys.
+*
+*/
+  get wantKeys(): boolean {
+    $.utils.testWhich("wantKeys", $.utils.getUint16(0, this), 35, this);
+    return $.utils.getBit(32, this);
+  }
+  get _isWantKeys(): boolean {
+    return $.utils.getUint16(0, this) === 35;
+  }
+  set wantKeys(value: boolean) {
+    $.utils.setUint16(0, 35, this);
+    $.utils.setBit(32, value, this);
+  }
+  _adoptKeyCall(value: $.Orphan<KeyCall>): void {
+    $.utils.setUint16(0, 36, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownKeyCall(): $.Orphan<KeyCall> {
+    return $.utils.disown(this.keyCall);
+  }
+  get keyCall(): KeyCall {
+    $.utils.testWhich("keyCall", $.utils.getUint16(0, this), 36, this);
+    return $.utils.getStruct(0, KeyCall, this);
+  }
+  _hasKeyCall(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initKeyCall(): KeyCall {
+    $.utils.setUint16(0, 36, this);
+    return $.utils.initStructAt(0, KeyCall, this);
+  }
+  get _isKeyCall(): boolean {
+    return $.utils.getUint16(0, this) === 36;
+  }
+  set keyCall(value: KeyCall) {
+    $.utils.setUint16(0, 36, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
@@ -5632,6 +5743,200 @@ export class CardAnswer extends $.Struct {
   }
   toString(): string { return "CardAnswer_" + super.toString(); }
 }
+export class SecurityKey extends $.Struct {
+  static readonly _capnp = {
+    displayName: "SecurityKey",
+    id: "e6d94ce5ab3da4a9",
+    size: new $.ObjectSize(8, 0),
+  };
+  /**
+* It stays the same while the key is plugged in.
+*
+*/
+  get number(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  /**
+* What it can do, from its answer to INIT.
+*
+*/
+  get abilities(): number {
+    return $.utils.getUint8(1, this);
+  }
+  set abilities(value: number) {
+    $.utils.setUint8(1, value, this);
+  }
+  toString(): string { return "SecurityKey_" + super.toString(); }
+}
+/**
+* It gets one answer, before the next.
+*
+*/
+export class KeyCall_Command extends $.Struct {
+  static readonly _capnp = {
+    displayName: "command",
+    id: "b8785e97d9dc995b",
+    size: new $.ObjectSize(8, 2),
+  };
+  get key(): number {
+    return $.utils.getUint8(4, this);
+  }
+  set key(value: number) {
+    $.utils.setUint8(4, value, this);
+  }
+  /**
+* The one that wants to use it.
+*
+*/
+  get app(): string {
+    return $.utils.getText(0, this);
+  }
+  set app(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get code(): number {
+    return $.utils.getUint8(5, this);
+  }
+  set code(value: number) {
+    $.utils.setUint8(5, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "KeyCall_Command_" + super.toString(); }
+}
+export const KeyCall_Which = {
+  /**
+* It gets one answer, before the next.
+*
+*/
+  COMMAND: 0,
+  /**
+* The command, if there is one. It still gets its answer.
+*
+*/
+  CANCEL: 1,
+  /**
+* Also ends the command. There is no answer.
+*
+*/
+  END: 2
+} as const;
+export type KeyCall_Which = (typeof KeyCall_Which)[keyof typeof KeyCall_Which];
+export class KeyCall extends $.Struct {
+  static readonly COMMAND = KeyCall_Which.COMMAND;
+  static readonly CANCEL = KeyCall_Which.CANCEL;
+  static readonly END = KeyCall_Which.END;
+  static readonly _capnp = {
+    displayName: "KeyCall",
+    id: "fbaeacc43fc43616",
+    size: new $.ObjectSize(8, 2),
+  };
+  /**
+* One that an app has with a key. It starts with the first command.
+*
+*/
+  get session(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set session(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* It gets one answer, before the next.
+*
+*/
+  get command(): KeyCall_Command {
+    $.utils.testWhich("command", $.utils.getUint16(6, this), 0, this);
+    return $.utils.getAs(KeyCall_Command, this);
+  }
+  _initCommand(): KeyCall_Command {
+    $.utils.setUint16(6, 0, this);
+    return $.utils.getAs(KeyCall_Command, this);
+  }
+  get _isCommand(): boolean {
+    return $.utils.getUint16(6, this) === 0;
+  }
+  set command(_: true) {
+    $.utils.setUint16(6, 0, this);
+  }
+  get _isCancel(): boolean {
+    return $.utils.getUint16(6, this) === 1;
+  }
+  set cancel(_: true) {
+    $.utils.setUint16(6, 1, this);
+  }
+  get _isEnd(): boolean {
+    return $.utils.getUint16(6, this) === 2;
+  }
+  set end(_: true) {
+    $.utils.setUint16(6, 2, this);
+  }
+  toString(): string { return "KeyCall_" + super.toString(); }
+  which(): KeyCall_Which {
+    return $.utils.getUint16(6, this) as KeyCall_Which;
+  }
+}
+export class KeyAnswer extends $.Struct {
+  static readonly _capnp = {
+    displayName: "KeyAnswer",
+    id: "e44474907e96ef23",
+    size: new $.ObjectSize(8, 1),
+  };
+  get session(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set session(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* That of the command, or the one for an error.
+*
+*/
+  get code(): number {
+    return $.utils.getUint8(4, this);
+  }
+  set code(value: number) {
+    $.utils.setUint8(4, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "KeyAnswer_" + super.toString(); }
+}
 /**
 * One of this person's gamepads, all of it each time.
 *
@@ -6243,6 +6548,7 @@ export const CopiedKind = {
 export type CopiedKind = (typeof CopiedKind)[keyof typeof CopiedKind];
 ToServer._Characters = $.CompositeList(Character);
 ToServer._CardReaders = $.CompositeList(CardReader);
+ToServer._SecurityKeys = $.CompositeList(SecurityKey);
 ToClient._People = $.CompositeList(Person);
 ToClient._Said = $.CompositeList(Said);
 SignedIn._Desktops = $.CompositeList(Desktop);

@@ -7,6 +7,7 @@
 mod cards;
 pub mod color;
 mod copies;
+pub mod ctaphid;
 mod files;
 pub mod link;
 #[allow(clippy::all, clippy::pedantic, unused)]
@@ -15,6 +16,7 @@ mod messages_capnp;
 pub mod names;
 pub mod password;
 pub mod saving;
+mod security_keys;
 pub mod web;
 
 pub use cards::{CardAction, CardAnswer, CardCall, CardReader};
@@ -23,6 +25,7 @@ pub use files::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, MayUseFiles, PART,
     Pace,
 };
+pub use security_keys::{KeyAction, KeyAnswer, KeyCall, SecurityKey};
 
 use crate::link::Fingerprint;
 use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
@@ -240,6 +243,9 @@ pub enum ToServer<'a> {
     /// All of this person's, after [`ToClient::WantCards`] and after each change.
     CardReaders(Vec<CardReader<'a>>),
     CardAnswer(CardAnswer<'a>),
+    /// All of this person's, after [`ToClient::WantKeys`] and after each change.
+    SecurityKeys(Vec<SecurityKey>),
+    KeyAnswer(KeyAnswer<'a>),
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
     /// Removes this person's last drawing.
@@ -930,6 +936,9 @@ pub enum ToClient<'a> {
     WantCards(bool),
     /// Those for one card come one after the other.
     CardCall(CardCall<'a>),
+    /// Whether this person may offer their security keys.
+    WantKeys(bool),
+    KeyCall(KeyCall<'a>),
     /// 10 ms of it. Numbers count on while there is silence, which isn't sent.
     Sound {
         number: u64,
@@ -1233,6 +1242,14 @@ impl Received {
                 ToServer::CardReaders(readers.collect::<Result<_, Error>>()?)
             }
             Which::CardAnswer(answer) => ToServer::CardAnswer(CardAnswer::read(answer?)?),
+            Which::SecurityKeys(keys) => {
+                let keys = keys?.iter().map(|key| SecurityKey {
+                    number: key.get_number(),
+                    abilities: key.get_abilities(),
+                });
+                ToServer::SecurityKeys(keys.collect())
+            }
+            Which::KeyAnswer(answer) => ToServer::KeyAnswer(KeyAnswer::read(answer?)?),
             Which::Gamepad(gamepad) => {
                 let gamepad = gamepad?;
                 let now = Gamepad {
@@ -1426,6 +1443,8 @@ impl Received {
             }
             Which::Filmed(number) => ToClient::Filmed(number),
             Which::WantCards(want) => ToClient::WantCards(want),
+            Which::WantKeys(want) => ToClient::WantKeys(want),
+            Which::KeyCall(call) => return Ok(KeyCall::read(call?)?.map(ToClient::KeyCall)),
             Which::CardCall(call) => return Ok(CardCall::read(call?)?.map(ToClient::CardCall)),
             Which::Shake(shake) => {
                 let shake = shake?;
@@ -1550,6 +1569,8 @@ impl ToServer<'_> {
             Self::Film { data, .. } => data.len(),
             Self::CardReaders(readers) => readers.iter().map(CardReader::bytes).sum(),
             Self::CardAnswer(answer) => answer.data.len(),
+            Self::SecurityKeys(keys) => keys.len() * 8,
+            Self::KeyAnswer(answer) => answer.data.len(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
             Self::SignIn {
@@ -1706,6 +1727,15 @@ impl ToServer<'_> {
                 }
             }
             Self::CardAnswer(ref answer) => answer.write(message.init_card_answer()),
+            Self::SecurityKeys(ref keys) => {
+                let mut list = message.init_security_keys(keys.len() as u32);
+                for (index, key) in (0..).zip(keys) {
+                    let mut to = list.reborrow().get(index);
+                    to.set_number(key.number);
+                    to.set_abilities(key.abilities);
+                }
+            }
+            Self::KeyAnswer(ref answer) => answer.write(message.init_key_answer()),
             Self::Gamepad { number, ref now } => {
                 let mut to = message.init_gamepad();
                 to.set_number(number);
@@ -1797,6 +1827,7 @@ impl ToClient<'_> {
             | Self::Filmed(_)
             | Self::Shake(_)
             | Self::WantCards(_)
+            | Self::WantKeys(_)
             | Self::Fit(_)
             | Self::Quality(_)
             | Self::MayChat(_)
@@ -1805,6 +1836,7 @@ impl ToClient<'_> {
             | Self::BlockCapture(_) => 0,
             Self::WantCamera(wanted) => wanted.app.len(),
             Self::CardCall(call) => call.bytes(),
+            Self::KeyCall(call) => call.bytes(),
             Self::Refused(text)
             | Self::WantMicrophone(text)
             | Self::Ended(text)
@@ -1925,6 +1957,8 @@ impl ToClient<'_> {
             Self::Filmed(number) => message.set_filmed(number),
             Self::WantCards(want) => message.set_want_cards(want),
             Self::CardCall(ref call) => call.write(message.init_card_call()),
+            Self::WantKeys(want) => message.set_want_keys(want),
+            Self::KeyCall(ref call) => call.write(message.init_key_call()),
             Self::Shake(ref shake) => {
                 let mut to = message.init_shake();
                 to.set_number(shake.number);
@@ -2140,6 +2174,15 @@ mod tests {
                 protocol: 2,
                 data: b"abc",
             }),
+            ToServer::SecurityKeys(vec![SecurityKey {
+                number: 3,
+                abilities: ctaphid::CBOR,
+            }]),
+            ToServer::KeyAnswer(KeyAnswer {
+                session: 7,
+                code: ctaphid::ERROR,
+                data: &[1],
+            }),
             ToServer::Gamepad {
                 number: 1,
                 now: Some(Gamepad {
@@ -2320,6 +2363,7 @@ mod tests {
             }),
             ToClient::Filmed(1 << 40),
             ToClient::WantCards(true),
+            ToClient::WantKeys(true),
             ToClient::Sound {
                 number: 1 << 40,
                 packet: b"abc",

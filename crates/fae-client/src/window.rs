@@ -1240,6 +1240,8 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::WantCamera(app, size) => panel.set_filmer(app, size),
         Event::WantCards(are_wanted) => panel.set_wants_cards(are_wanted),
         Event::CardCall(message) => panel.call_card(message),
+        Event::WantKeys(are_wanted) => panel.set_wants_keys(are_wanted),
+        Event::KeyCall(message) => panel.call_key(message),
         Event::Board(shown) => panel.show_on_board(shown),
         _ => {}
     }
@@ -1364,6 +1366,8 @@ impl App {
             | Event::WantCamera(..)
             | Event::WantCards(_)
             | Event::CardCall(_)
+            | Event::WantKeys(_)
+            | Event::KeyCall(_)
             | Event::Board(_) => self.show_in_panel(event),
             // There is nothing to see.
             Event::Shake(shake) => self.tell_gamepads(gamepads::Change::Shake(shake)),

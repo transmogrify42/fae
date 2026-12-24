@@ -16,6 +16,15 @@ pub const CAMERA: &str = "FAE_CAMERA";
 /// The variable with the folder of the gamepads and their socket.
 pub const GAMEPADS: &str = "FAE_GAMEPADS";
 
+/// The variable with the folder of the security keys and their socket. Its type is `SOCK_SEQPACKET`:
+/// first comes the key's number in four bytes, and then packets as they go to and from the key.
+pub const KEYS: &str = "FAE_KEYS";
+
+/// The number of the first gamepad and the first security key in its name, and the most of each.
+/// Computers don't have as many devices themselves.
+pub const FIRST: u16 = 500;
+pub const MOST: u16 = 16;
+
 /// The size of `Wish` in bytes.
 pub const WISH: usize = 4;
 
@@ -51,9 +60,9 @@ pub fn camera(device: u32, socket: &Path) -> OsString {
     join(device.to_string().into(), socket)
 }
 
-/// What programs need in [`GAMEPADS`]. For each gamepad, the folder has a file that is called
-/// like the device: `event` and a number.
-pub fn gamepads(folder: &Path, socket: &Path) -> OsString {
+/// What programs need in [`GAMEPADS`] and [`KEYS`]. For each device, the folder has a file with its
+/// name: `event` or `hidraw`, and a number.
+pub fn offered(folder: &Path, socket: &Path) -> OsString {
     join(folder.into(), socket)
 }
 
@@ -123,7 +132,7 @@ mod tests {
 
     /// Numbers that no computer has.
     const VIDEO: u32 = 57;
-    const PAD: u16 = 507;
+    const PAD: u16 = FIRST + 7;
 
     /// This runs itself again, with the library.
     #[test]
@@ -148,7 +157,7 @@ mod tests {
             .args(["--exact", "tests::programs_find_devices"])
             .env("LD_PRELOAD", &library)
             .env(CAMERA, camera(VIDEO, &socket))
-            .env(GAMEPADS, gamepads(&names, &pads))
+            .env(GAMEPADS, offered(&names, &pads))
             .output()
             .unwrap();
         fs::remove_dir_all(&folder).unwrap();

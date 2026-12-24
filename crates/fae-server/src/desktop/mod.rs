@@ -37,6 +37,7 @@ mod programs;
 mod rate;
 mod records;
 pub(crate) mod remote;
+mod security_keys;
 mod serve;
 mod sessions;
 mod shader;

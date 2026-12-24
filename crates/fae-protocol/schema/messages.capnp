@@ -98,6 +98,9 @@ struct ToServer {
     cardReaders @55 :List(CardReader);
     # All of this person's, again after each change, once `wantCards` is true.
     cardAnswer @56 :CardAnswer;
+    securityKeys @57 :List(SecurityKey);
+    # All that this person has plugged in, again after each change, once `wantKeys` is true.
+    keyAnswer @58 :KeyAnswer;
   }
 }
 
@@ -147,6 +150,8 @@ struct ToClient {
     shake @32 :Shake;
     wantCards @33 :Bool;       # Whether apps look for smart cards, and this person may offer theirs.
     cardCall @34 :CardCall;    # Each gets one answer, and those for one card come one after the other.
+    wantKeys @35 :Bool;        # Whether this person may offer their security keys.
+    keyCall @36 :KeyCall;
   }
 }
 
@@ -599,6 +604,33 @@ struct CardAnswer {
   result @1 :UInt32;           # Zero if it worked.
   protocol @2 :UInt32;         # For `connect`, `reconnect` and `transmit`.
   data @3 :Data;
+}
+
+# Commands and errors for security keys are those of CTAPHID, without its packets and channels.
+
+struct SecurityKey {
+  number @0 :UInt8;            # It stays the same while the key is plugged in.
+  abilities @1 :UInt8;         # What it can do, from its answer to INIT.
+}
+
+struct KeyCall {
+  session @0 :UInt32;          # One that an app has with a key. It starts with the first command.
+  union {
+    command :group {           # It gets one answer, before the next.
+      key @1 :UInt8;
+      app @2 :Text;            # The one that wants to use it.
+      code @3 :UInt8;
+      data @4 :Data;
+    }
+    cancel @5 :Void;           # The command, if there is one. It still gets its answer.
+    end @6 :Void;              # Also ends the command. There is no answer.
+  }
+}
+
+struct KeyAnswer {
+  session @0 :UInt32;
+  code @1 :UInt8;              # That of the command, or the one for an error.
+  data @2 :Data;
 }
 
 struct Gamepad {

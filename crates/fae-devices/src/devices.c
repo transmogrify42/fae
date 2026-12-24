@@ -4,16 +4,18 @@
 #include "devices.h"
 #include <sys/inotify.h>
 
-// The kernel's numbers for cameras and for keyboards, mice and the like.
-enum { VIDEO = 81, INPUT = 13 };
+// The kernel's numbers for cameras, for keyboards, mice and the like, and for
+// what programs talk to in its own language.
+enum { VIDEO = 81, INPUT = 13, HIDRAW = 240 };
 
 __attribute__((constructor)) static void prepare(void) {
     prepare_camera();
     prepare_gamepads();
+    prepare_keys();
 }
 
-int connect_to(const struct sockaddr_un *address, int flags) {
-    int how = SOCK_STREAM | (flags & O_CLOEXEC ? SOCK_CLOEXEC : 0);
+int connect_to(const struct sockaddr_un *address, int type, int flags) {
+    int how = type | (flags & O_CLOEXEC ? SOCK_CLOEXEC : 0);
     int fd = socket(AF_UNIX, how, 0);
     if (fd < 0)
         return fd;
@@ -24,6 +26,56 @@ int connect_to(const struct sockaddr_un *address, int flags) {
     if (flags & O_NONBLOCK)
         fcntl(fd, F_SETFL, O_NONBLOCK);
     return fd;
+}
+
+void prepare_offered(struct offered *all, const char *variable) {
+    const char *text = getenv(variable);
+    const char *socket = text ? strrchr(text, ':') : NULL;
+    if (!socket || strlen(socket + 1) >= sizeof all->address.sun_path ||
+        (size_t)(socket - text) >= sizeof all->folder)
+        return;
+    all->address.sun_family = AF_UNIX;
+    strcpy(all->address.sun_path, socket + 1);
+    memcpy(all->folder, text, socket - text);
+}
+
+bool is_offered(struct offered *all, int number) {
+    if (!all->folder[0])
+        return false;
+    char file[sizeof all->folder + 32];
+    snprintf(file, sizeof file, "%s/%s%d", all->folder, all->name, number);
+    int before = errno;
+    int result = NEXT(access, file, F_OK);
+    errno = before;
+    return result == 0;
+}
+
+int list_offered(struct offered *all, int numbers[MOST]) {
+    int count = 0;
+    for (int number = FIRST; number < FIRST + MOST; number++)
+        if (is_offered(all, number))
+            numbers[count++] = number;
+    return count;
+}
+
+int open_offered(struct offered *all, int type, int flags) {
+    int fd = connect_to(&all->address, type, flags);
+    if (fd >= 0)
+        atomic_store(&all->has_opened, true);
+    return fd;
+}
+
+bool belongs_to(struct offered *all, int fd) {
+    if (!atomic_load(&all->has_opened))
+        return false;
+    struct sockaddr_un other;
+    socklen_t length = sizeof other;
+    int before = errno;
+    int result = getpeername(fd, (struct sockaddr *)&other, &length);
+    errno = before;
+    size_t start = offsetof(struct sockaddr_un, sun_path);
+    return result == 0 && length > start && other.sun_family == AF_UNIX &&
+           strncmp(other.sun_path, all->address.sun_path, length - start) == 0;
 }
 
 void *function_in(const char *library, const char *name) {
@@ -43,8 +95,10 @@ dev_t device_of(const char *path) {
         return 0;
     if (is_camera(path))
         return makedev(VIDEO, camera_number());
-    int number = gamepad_number(path);
-    if (number < 0)
+    int number = key_number(path);
+    if (number >= 0)
+        return makedev(HIDRAW, number);
+    if ((number = gamepad_number(path)) < 0)
         return 0;
     // The older kind has numbers of its own.
     bool is_old = strncmp(path, "/dev/input/js", 13) == 0;
@@ -53,19 +107,24 @@ dev_t device_of(const char *path) {
 
 static bool open_own(const char *path, int flags, int *fd) {
     if (!is_device_path(path))
+        return (*fd = open_about_key(path)) >= 0;
+    int number;
+    if (is_camera(path))
+        *fd = open_camera(flags);
+    else if ((number = key_number(path)) >= 0)
+        *fd = open_key(number, flags);
+    else if ((number = gamepad_number(path)) >= 0)
+        *fd = open_gamepad(number, strncmp(path, "/dev/input/js", 13) == 0, flags);
+    else
         return false;
-    int number = -1;
-    if (!is_camera(path) && (number = gamepad_number(path)) < 0)
-        return false;
-    bool is_old = strncmp(path, "/dev/input/js", 13) == 0;
-    *fd = number < 0 ? open_camera(flags) : open_gamepad(number, is_old, flags);
     return true;
 }
 
 // Some programs keep the request in a number with a sign.
 static bool control(int fd, unsigned long request, void *about, int *result) {
     return control_camera(fd, (uint32_t)request, about, result) ||
-           control_gamepad(fd, (uint32_t)request, about, result);
+           control_gamepad(fd, (uint32_t)request, about, result) ||
+           control_key(fd, (uint32_t)request, about, result);
 }
 
 PUBLIC int ioctl(int fd, unsigned long request, ...) {
@@ -75,6 +134,19 @@ PUBLIC int ioctl(int fd, unsigned long request, ...) {
     va_end(rest);
     int result;
     return control(fd, request, about, &result) ? result : NEXT(ioctl, fd, request, about);
+}
+
+// The C library doesn't call `open` for these.
+#define OPEN_STREAM(name)                                                                       \
+    int fd = open_about_key(path);                                                              \
+    return fd < 0 ? NEXT(name, path, how) : fdopen(fd, "r")
+
+PUBLIC FILE *fopen(const char *path, const char *how) {
+    OPEN_STREAM(fopen);
+}
+
+PUBLIC FILE *fopen64(const char *path, const char *how) {
+    OPEN_STREAM(fopen64);
 }
 
 // Programs that load libudev themselves get this library instead, which passes on what isn't about
@@ -203,6 +275,32 @@ PUBLIC int statx(int folder, const char *restrict path, int flags, unsigned int 
         about->stx_rdev_minor = minor(device);
     }
     return result;
+}
+
+// Some programs make sure that what they have opened is a device.
+#define STAT_OPEN(name, ...)                                                                    \
+    int result = NEXT(name, __VA_ARGS__);                                                       \
+    if (result == 0 && belongs_to(&keys, fd))                                                   \
+        about->st_mode = (about->st_mode & ~S_IFMT) | S_IFCHR;                                  \
+    return result
+
+PUBLIC int fstat(int fd, struct stat *about) {
+    STAT_OPEN(fstat, fd, about);
+}
+
+PUBLIC int fstat64(int fd, struct stat64 *about) {
+    STAT_OPEN(fstat64, fd, about);
+}
+
+int __fxstat(int version, int fd, struct stat *about);
+int __fxstat64(int version, int fd, struct stat64 *about);
+
+PUBLIC int __fxstat(int version, int fd, struct stat *about) {
+    STAT_OPEN(__fxstat, version, fd, about);
+}
+
+PUBLIC int __fxstat64(int version, int fd, struct stat64 *about) {
+    STAT_OPEN(__fxstat64, version, fd, about);
 }
 
 // The names that these had in the C library before 2.33.

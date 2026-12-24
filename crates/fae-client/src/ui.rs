@@ -474,6 +474,8 @@ pub enum Icon {
     CameraOff,
     Card,
     CardOff,
+    Key,
+    KeyOff,
 }
 
 impl Icon {
@@ -528,6 +530,14 @@ impl Icon {
                 rectangle((5.5, 8.0), (9.5, 11.5), 0.8);
                 if matches!(self, Self::CardOff) {
                     line(&[(3.5, 2.5), (16.5, 17.5)]);
+                }
+            }
+            Self::Key | Self::KeyOff => {
+                arc(6.0, 10.0, 3.5, 0.0, 1.0);
+                line(&[(9.5, 10.0), (17.5, 10.0), (17.5, 13.0)]);
+                line(&[(14.0, 10.0), (14.0, 12.5)]);
+                if matches!(self, Self::KeyOff) {
+                    line(&[(3.5, 3.0), (16.5, 17.0)]);
                 }
             }
             Self::Microphone | Self::MicrophoneOff => {

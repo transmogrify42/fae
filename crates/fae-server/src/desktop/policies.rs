@@ -53,7 +53,7 @@ pub enum Action {
     Print,
     /// Let apps use their camera.
     Film,
-    /// Let apps use their smart cards.
+    /// Let apps use their smart cards and security keys.
     Identify,
     AskAgent,
     CaptureScreen,

@@ -9,6 +9,7 @@ use crate::device::{self, Device, Kind};
 use crate::files::{Done, Files};
 use crate::pen::{Pen, Surface};
 use crate::people::{self, Offer, People, Wish};
+use crate::security_keys::SecurityKeys;
 use crate::session::Remote;
 use crate::settings::{Choices, Place, Settings};
 use crate::sound;
@@ -101,6 +102,7 @@ pub struct Panel {
     /// The number of the last picture from the camera that the desktop has.
     filmed: Arc<AtomicU64>,
     cards: Cards,
+    keys: SecurityKeys,
     pub choices: Choices,
     open: Option<Open>,
     /// Something has changed since it was drawn.
@@ -166,6 +168,7 @@ impl Panel {
                 let loader = loader.clone();
                 move || loader.cards_are_gone()
             }),
+            keys: SecurityKeys::new(remote.clone()),
             remote,
             loader,
             settings: Settings::default(),
@@ -272,8 +275,19 @@ impl Panel {
         self.is_stale = true;
     }
 
+    pub fn set_wants_keys(&mut self, are_wanted: bool) {
+        self.keys.set_wanted(are_wanted);
+        self.is_stale = true;
+    }
+
+    /// An app does something with a security key.
+    pub fn call_key(&mut self, message: Received) {
+        self.keys.call(message);
+        self.is_stale = true;
+    }
+
     pub fn device_failed(&mut self, kind: Kind) {
-        for device in self.devices() {
+        for device in self.devices_mut() {
             if device.kind == kind {
                 device.has_failed();
             }
@@ -281,17 +295,27 @@ impl Panel {
         self.tell(format!("The {} couldn’t be used", kind.name()));
     }
 
-    fn devices(&mut self) -> [&mut Device; 3] {
+    fn devices_mut(&mut self) -> [&mut Device; 4] {
         [
             &mut self.microphone,
             &mut self.camera,
             &mut self.cards.device,
+            &mut self.keys.device,
+        ]
+    }
+
+    fn devices(&self) -> [&Device; 4] {
+        [
+            &self.microphone,
+            &self.camera,
+            &self.cards.device,
+            &self.keys.device,
         ]
     }
 
     /// How many buttons there are next to the panel.
     fn buttons(&self) -> usize {
-        let devices = [&self.microphone, &self.camera, &self.cards.device];
+        let devices = self.devices();
         devices.iter().filter(|device| device.has_button()).count()
     }
 
@@ -430,7 +454,7 @@ impl Panel {
         if self.pen.is_up() {
             return Some(Shape::Pen);
         }
-        let asks = self.microphone.asks() || self.camera.asks() || self.cards.device.asks();
+        let asks = self.devices().iter().any(|device| device.asks());
         if asks && !matches!(self.open, Some(Open::List | Open::Chat)) {
             return Some(Shape::Device);
         }
@@ -636,7 +660,7 @@ impl Panel {
                 self.float(&context, window, shape, &mut next, &mut surface);
             }
             let mut place = self.beside(window);
-            for device in self.devices() {
+            for device in self.devices_mut() {
                 if device.has_button() {
                     device.draw(&context, place);
                     place.x += device::SIZE + GAP;
@@ -671,6 +695,7 @@ impl Panel {
         });
         self.pen.follow_keys(&context);
         self.cards.update();
+        self.keys.update();
         if let Some(surface) = surface {
             next = None;
             self.draw_on(window, surface);
@@ -732,7 +757,7 @@ impl Panel {
         self.area = area;
     }
 
-    /// Where the first button for a microphone, camera or smart card is: next to the panel, or in its place.
+    /// Where the first button for a microphone, camera, smart card or security key is: next to the panel, or in its place.
     fn beside(&self, window: &Window) -> Pos2 {
         let top = if self.strip() > 0.0 {
             (STRIP - device::SIZE) / 2.0
@@ -803,7 +828,7 @@ impl Panel {
                 ui.horizontal(|ui| self.people.question(ui, &self.remote));
             }
             Shape::Device => {
-                let device = self.devices().into_iter().find(|device| device.asks());
+                let device = self.devices_mut().into_iter().find(|device| device.asks());
                 if let Some(device) = device {
                     ui.horizontal(|ui| device.question(ui));
                 }

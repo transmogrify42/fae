@@ -8,6 +8,7 @@ mod fitting;
 mod identifying;
 mod people;
 mod printing;
+mod security_keys;
 pub mod showing;
 
 use super::Size;
@@ -31,6 +32,8 @@ use identifying::Cards;
 pub use identifying::{Answer, Reader};
 use people::Member;
 use printing::Printed;
+use security_keys::Keys;
+pub use security_keys::Reply;
 use showing::Drawings;
 use std::cell::LazyCell;
 use std::collections::VecDeque;
@@ -100,6 +103,7 @@ struct List {
     voices: Vec<Voice>,
     camera: Camera,
     cards: Cards,
+    keys: Keys,
     copied: Copied,
     printed: VecDeque<Printed>,
     /// How large the desktop may be, once the owner wants it to suit everyone.
@@ -269,6 +273,7 @@ impl Viewers {
             voices: Vec::new(),
             camera: Camera::default(),
             cards: Cards::default(),
+            keys: Keys::default(),
             copied: Copied::default(),
             printed: VecDeque::new(),
             most: None,
@@ -586,7 +591,7 @@ pub(super) mod tests {
     /// Without what everyone gets first: what they may do, the whiteboard and the list of people.
     pub fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
-        for _ in 0..9 {
+        for _ in 0..10 {
             messages.try_recv().unwrap();
         }
         (joined, messages)

@@ -44,7 +44,7 @@ void *function_in(const char *library, const char *name);
     ({                                                                                          \
         static __typeof__(&name) next;                                                          \
         if (!next)                                                                              \
-            next = (__typeof__(&name))function_in(library, #name);                                     \
+            next = (__typeof__(&name))function_in(library, #name);                              \
         next(__VA_ARGS__);                                                                      \
     })
 
@@ -63,7 +63,31 @@ struct about {
 dev_t device_of(const char *path);
 
 // Opens a device: a connection to Fae with the flags of a file.
-int connect_to(const struct sockaddr_un *address, int flags);
+int connect_to(const struct sockaddr_un *address, int type, int flags);
+
+// Devices that come and go. Fae keeps a file for each one in a folder, called like the device, and
+// answers for all of them on one socket.
+struct offered {
+    // The name without its number.
+    const char *name;
+    // Empty if there are none.
+    char folder[256];
+    struct sockaddr_un address;
+    // Whether this program has ever opened one.
+    atomic_bool has_opened;
+};
+
+// The number that Fae gives the first one in its name, and the most at once.
+enum { FIRST = 500, MOST = 16 };
+
+// The environment says where they are.
+void prepare_offered(struct offered *all, const char *variable);
+bool is_offered(struct offered *all, int number);
+// Returns how many there are.
+int list_offered(struct offered *all, int numbers[MOST]);
+int open_offered(struct offered *all, int type, int flags);
+// Whether this file is an open one.
+bool belongs_to(struct offered *all, int fd);
 
 void prepare_camera(void);
 bool is_camera(const char *path);
@@ -79,20 +103,27 @@ bool map_camera(int fd, int *file);
 
 struct about about_camera(void);
 
-// The most at once.
-enum { GAMEPADS = 16 };
-
+extern struct offered gamepads;
 void prepare_gamepads(void);
 // The number in the device's name, or minus one if this is none, or it isn't there.
 int gamepad_number(const char *path);
 int open_gamepad(int number, bool is_old, int flags);
 struct about about_gamepad(void);
-// Which ones there are. Returns how many.
-int list_gamepads(int numbers[GAMEPADS]);
 // The number that a gamepad has in the older kind of name, such as /dev/input/js0.
 int js_number(int number);
-// Wakes whoever waits for the file when there are others.
-void watch_gamepads(int inotify);
 bool control_gamepad(int fd, uint32_t request, void *about, int *result);
 // Where the names of the gamepads are, if the program looks where devices are.
 const char *gamepad_folder(const char *path);
+
+extern struct offered keys;
+void prepare_keys(void);
+// The number in the device's name, or minus one if this is none, or it isn't there.
+int key_number(const char *path);
+int open_key(int number, int flags);
+struct about about_key(void);
+bool control_key(int fd, uint32_t request, void *about, int *result);
+// What the kernel would say about one in `/sys`, in a file of its own. Minus one if this is something
+// else.
+int open_about_key(const char *path);
+// What is in the file with this name there, or null.
+const char *key_property(const char *name);

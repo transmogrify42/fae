@@ -165,6 +165,11 @@ OpenSC, but no reader and no `pcscd`. On Linux, your computer needs `pcscd`. Rea
 itself don't show up in the desktop. Browsers can't use smart cards for this. By default only the
 desktop's owner can.
 
+Security keys work with Fae's own client too, for websites that ask for a passkey or a second factor,
+and for SSH. Plug the key into your computer, answer Fae's question, and touch it. The server needs
+nothing for this. On Windows, only administrators can use it, because Windows keeps
+security keys to itself. Browsers don't let pages do this. By default only the desktop's owner can.
+
 Touch screens and pens work as what they are, with several fingers and with a pen's pressure and
 tilt. In the native client, a pen is only a mouse so far. Pull down from the middle of the top edge to
 get Fae's panel with a finger.
@@ -181,7 +186,7 @@ starts the file over by itself. A file that hasn't arrived whole never shows up,
 there already is replaced unless you say so. Fae's own window asks where to save a file. Whole folders have to be compressed first. On Wayland, dropping files on
 Fae's own window doesn't work yet. Guests can't copy files.
 
-Policies can change who may connect, have control, hear the desktop, speak, film, use their smart cards, draw, use the whiteboard, chat, ask agents, copy out,
+Policies can change who may connect, have control, hear the desktop, speak, film, use their smart cards and security keys, draw, use the whiteboard, chat, ask agents, copy out,
 paste in, upload and download files, print and capture the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:

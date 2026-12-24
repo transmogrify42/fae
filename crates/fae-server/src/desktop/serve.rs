@@ -18,6 +18,7 @@ use super::portrait;
 use super::printing::Printing;
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
+use super::security_keys::SecurityKeys;
 use super::sessions::Session;
 use super::sound::Sound;
 use super::viewers::{Group, Viewers};
@@ -196,6 +197,7 @@ struct Running {
     _printing: Option<Printing>,
     _camera: Option<Camera>,
     _cards: Option<Cards>,
+    _keys: Option<SecurityKeys>,
     _gamepads: Option<Offered>,
     _key: Key,
     events: EventLoop<'static, Compositor>,
@@ -290,6 +292,11 @@ impl Running {
             Ok(cards) => cards.prepare(&mut command),
             Err(reason) => log!("Apps have no smart cards: {reason}"),
         }
+        let keys = SecurityKeys::start(&record.folder, viewers.clone());
+        match &keys {
+            Ok(keys) => keys.prepare(&mut command),
+            Err(reason) => log!("Apps have no security keys: {reason}"),
+        }
         let gamepads = Gamepads::new(&record.folder);
         let offered = gamepads.offer(&record.folder, viewers.clone());
         match &offered {
@@ -346,6 +353,7 @@ impl Running {
             _printing: printing.ok(),
             _camera: camera.ok(),
             _cards: cards.ok(),
+            _keys: keys.ok(),
             _gamepads: offered.ok(),
             _key: key,
             events,

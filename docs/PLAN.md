@@ -1357,6 +1357,19 @@ The native clients and the browser get their own screens:
   desktop.
 - Limits: browsers don't let pages use smart cards. Readers on the server don't show up in the
   desktop, and programs in Flatpak don't see Fae's.
+- Done: security keys, in the native client. `fae-devices` shows each as a `/dev/hidraw` device, which
+  programs find through `libudev`. Fae speaks CTAPHID, the protocol between programs and keys, on the
+  server, and sends only whole commands to the client. Chrome waits 3 seconds for a key to say hello,
+  but as long as it takes for the person to touch it, so a slow link or a question from Fae doesn't
+  break anything. The client talks to the real key with `async-hid`, which is written in Rust. It asks
+  for each program, like with smart cards, and the same policy, `identify`, says who may.
+- Tested live with a made-up key on the client's computer: Chromium in the desktop makes a passkey and
+  signs in with it, and `ssh-keygen` makes a key, signs a file and checks the signature. Refusing, and
+  cancelling in Chromium, both during Fae's question and while the key waits for a touch.
+- Not tested: a real key, keys that only know the older protocol, plugging one in while connected,
+  macOS, Windows, and Firefox in the desktop.
+- Limits: Windows lets only administrators talk to security keys. Browsers don't let pages do it at
+  all. 32-bit programs, and those in Flatpak or Snap, don't see the key.
 
 ### Phase 8: All hosts and clients
 
