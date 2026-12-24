@@ -7,6 +7,7 @@ use super::clipboard;
 use super::files::Files;
 use super::gamepads::Gamepads;
 use super::keys::{Grant, Keys, Password};
+use super::mouse3d::Mice;
 use super::network::Port;
 use super::policies::Action;
 use super::records::Record;
@@ -19,8 +20,8 @@ use super::{Desktop, input::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{
-    Access, Character, Clipboard, Direct, Gamepad, Person, Point, Received, STILL_DOWN, ToClient,
-    ToServer, VERSION, receive, receive_first, receive_from_client, send,
+    Access, Character, Clipboard, Direct, Gamepad, Mouse3d, Person, Point, Received, STILL_DOWN,
+    ToClient, ToServer, VERSION, receive, receive_first, receive_from_client, send,
 };
 use fae_web::DESKTOP;
 use std::borrow::Cow;
@@ -47,6 +48,13 @@ const LOOK: Duration = Duration::from_secs(2);
 /// How long keys and buttons stay down without word from the client.
 const LET_GO: Duration = STILL_DOWN.saturating_mul(5);
 
+/// What people can hold besides a mouse.
+#[derive(Clone)]
+pub struct Controllers {
+    pub gamepads: Gamepads,
+    pub mice: Mice,
+}
+
 /// What a connection needs to know about the desktop.
 #[derive(Clone)]
 struct Shared {
@@ -54,7 +62,7 @@ struct Shared {
     viewers: Viewers,
     input: Sender<Input>,
     clipboard: clipboard::Clipboard,
-    gamepads: Gamepads,
+    controllers: Controllers,
     keys: Arc<Keys>,
     /// None if the desktop isn't open to the network.
     door: Option<Door>,
@@ -104,7 +112,7 @@ impl Connections {
         viewers: Viewers,
         input: Sender<Input>,
         clipboard: clipboard::Clipboard,
-        gamepads: Gamepads,
+        controllers: Controllers,
     ) -> Result<Self, String> {
         let problem = |reason: io::Error| format!("Can't accept connections: {reason}");
         let keys = Keys::new(record.clone());
@@ -118,7 +126,7 @@ impl Connections {
             viewers,
             input,
             clipboard,
-            gamepads,
+            controllers,
             keys: keys.into(),
             door,
         };
@@ -558,7 +566,7 @@ async fn listen(
         let message = {
             let mut next = pin!(receive_from_client(from));
             loop {
-                if held.pressed.is_empty() && held.playing.is_empty() {
+                if held.is_empty() {
                     break next.await?;
                 }
                 match timeout_at(confirmed + LET_GO, &mut next).await {
@@ -641,6 +649,10 @@ async fn listen(
             }
             ToServer::Gamepad { number, now } => {
                 held.play(number, now);
+                confirmed = Instant::now();
+            }
+            ToServer::Mouse3d(mouse) => {
+                held.move_3d(mouse);
                 confirmed = Instant::now();
             }
             ToServer::Draw(line) => viewers.draw(id, Surface::Desktop, line),
@@ -776,12 +788,14 @@ struct Held {
     pressed: HashSet<Pressed>,
     /// The numbers of their gamepads with something pressed.
     playing: HashSet<u8>,
+    /// Whether their 3D mouse isn't at rest.
+    moves_3d: bool,
     /// What they said about their keyboard. It counts whenever they type, because someone else
     /// may have another one.
     layout: Vec<Input>,
     viewers: Viewers,
     input: Sender<Input>,
-    gamepads: Gamepads,
+    controllers: Controllers,
 }
 
 impl Held {
@@ -790,11 +804,16 @@ impl Held {
             id,
             pressed: HashSet::new(),
             playing: HashSet::new(),
+            moves_3d: false,
             layout: Vec::new(),
             viewers: shared.viewers.clone(),
             input: shared.input.clone(),
-            gamepads: shared.gamepads.clone(),
+            controllers: shared.controllers.clone(),
         }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.pressed.is_empty() && self.playing.is_empty() && !self.moves_3d
     }
 
     fn may_control(&self) -> bool {
@@ -807,7 +826,7 @@ impl Held {
         let is_allowed = self.may_control();
         if !is_allowed {
             self.let_go();
-            self.gamepads.remove(self.id, None);
+            self.controllers.gamepads.remove(self.id, None);
             self.viewers.deny_control(self.id);
         }
         is_allowed
@@ -839,7 +858,19 @@ impl Held {
             let _ = self.input.send(what.end(self.id));
         }
         for number in std::mem::take(&mut self.playing) {
-            self.gamepads.set(self.id, number, Gamepad::default());
+            self.controllers
+                .gamepads
+                .set(self.id, number, Gamepad::default());
+        }
+        if std::mem::take(&mut self.moves_3d) {
+            self.controllers.mice.let_go(self.id);
+        }
+    }
+
+    fn move_3d(&mut self, mouse: Mouse3d) {
+        if self.is_allowed() {
+            self.moves_3d = !mouse.is_at_rest();
+            self.controllers.mice.set(self.id, mouse);
         }
     }
 
@@ -854,8 +885,8 @@ impl Held {
             self.playing.remove(&number);
         }
         match now {
-            Some(now) => self.gamepads.set(self.id, number, now),
-            None => self.gamepads.remove(self.id, Some(number)),
+            Some(now) => self.controllers.gamepads.set(self.id, number, now),
+            None => self.controllers.gamepads.remove(self.id, Some(number)),
         }
     }
 
@@ -920,6 +951,6 @@ impl Held {
 impl Drop for Held {
     fn drop(&mut self) {
         self.let_go();
-        self.gamepads.remove(self.id, None);
+        self.controllers.gamepads.remove(self.id, None);
     }
 }

@@ -27,6 +27,7 @@ mod gpu;
 mod input;
 mod keymap;
 mod keys;
+mod mouse3d;
 pub(crate) mod network;
 mod nvidia;
 mod nvidia_apps;

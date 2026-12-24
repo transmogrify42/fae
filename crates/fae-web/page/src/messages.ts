@@ -269,7 +269,12 @@ export const ToServer_Which = {
 */
   DEVICES: 59,
   SERIAL: 60,
-  USB: 61
+  USB: 61,
+  /**
+* This comes again several times a second too, while it isn't in its middle or a button is down.
+*
+*/
+  MOUSE3D: 62
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -335,6 +340,7 @@ export class ToServer extends $.Struct {
   static readonly DEVICES = ToServer_Which.DEVICES;
   static readonly SERIAL = ToServer_Which.SERIAL;
   static readonly USB = ToServer_Which.USB;
+  static readonly MOUSE3D = ToServer_Which.MOUSE3D;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1618,6 +1624,35 @@ export class ToServer extends $.Struct {
   }
   set usb(value: Usb) {
     $.utils.setUint16(0, 61, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptMouse3d(value: $.Orphan<Mouse3d>): void {
+    $.utils.setUint16(0, 62, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownMouse3d(): $.Orphan<Mouse3d> {
+    return $.utils.disown(this.mouse3d);
+  }
+  /**
+* This comes again several times a second too, while it isn't in its middle or a button is down.
+*
+*/
+  get mouse3d(): Mouse3d {
+    $.utils.testWhich("mouse3d", $.utils.getUint16(0, this), 62, this);
+    return $.utils.getStruct(0, Mouse3d, this);
+  }
+  _hasMouse3d(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initMouse3d(): Mouse3d {
+    $.utils.setUint16(0, 62, this);
+    return $.utils.initStructAt(0, Mouse3d, this);
+  }
+  get _isMouse3d(): boolean {
+    return $.utils.getUint16(0, this) === 62;
+  }
+  set mouse3d(value: Mouse3d) {
+    $.utils.setUint16(0, 62, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToServer_" + super.toString(); }
@@ -6964,6 +6999,88 @@ export class Gamepad extends $.Struct {
     $.utils.setUint8(15, value, this);
   }
   toString(): string { return "Gamepad_" + super.toString(); }
+}
+/**
+* This person's 3D mouse, such as a SpaceMouse, all of it each time.
+*
+*/
+export class Mouse3d extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Mouse3d",
+    id: "f289866fcddc4375",
+    size: new $.ObjectSize(24, 0),
+  };
+  /**
+* From USB, or zero.
+*
+*/
+  get vendor(): number {
+    return $.utils.getUint16(0, this);
+  }
+  set vendor(value: number) {
+    $.utils.setUint16(0, value, this);
+  }
+  get product(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set product(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  /**
+* How far it is pushed to the right, up, and away from the person.
+*
+*/
+  get x(): number {
+    return $.utils.getInt16(4, this);
+  }
+  set x(value: number) {
+    $.utils.setInt16(4, value, this);
+  }
+  get y(): number {
+    return $.utils.getInt16(6, this);
+  }
+  set y(value: number) {
+    $.utils.setInt16(6, value, this);
+  }
+  get z(): number {
+    return $.utils.getInt16(8, this);
+  }
+  set z(value: number) {
+    $.utils.setInt16(8, value, this);
+  }
+  /**
+* How far it is turned around each of them.
+*
+*/
+  get turnX(): number {
+    return $.utils.getInt16(10, this);
+  }
+  set turnX(value: number) {
+    $.utils.setInt16(10, value, this);
+  }
+  get turnY(): number {
+    return $.utils.getInt16(12, this);
+  }
+  set turnY(value: number) {
+    $.utils.setInt16(12, value, this);
+  }
+  get turnZ(): number {
+    return $.utils.getInt16(14, this);
+  }
+  set turnZ(value: number) {
+    $.utils.setInt16(14, value, this);
+  }
+  /**
+* A bit for each.
+*
+*/
+  get buttons(): number {
+    return $.utils.getUint32(16, this);
+  }
+  set buttons(value: number) {
+    $.utils.setUint32(16, value, this);
+  }
+  toString(): string { return "Mouse3d_" + super.toString(); }
 }
 /**
 * A game wants to shake one of this person's gamepads. Each of these takes the place of the last.

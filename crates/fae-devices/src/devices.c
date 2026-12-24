@@ -432,6 +432,22 @@ PUBLIC DIR *opendir(const char *path) {
     return folder;
 }
 
+// Programs with an older library, or their own copy of it, don't look at the variable with the socket
+// of what they have 3D mice from.
+PUBLIC int connect(int fd, const struct sockaddr *to, socklen_t length) {
+    static const char USUAL[] = "/var/run/spnav.sock";
+    const struct sockaddr_un *local = (const struct sockaddr_un *)to;
+    const char *own;
+    struct sockaddr_un address = {.sun_family = AF_UNIX};
+    if (!to || to->sa_family != AF_UNIX ||
+        length < offsetof(struct sockaddr_un, sun_path) + sizeof USUAL ||
+        strncmp(local->sun_path, USUAL, sizeof USUAL) != 0 || !(own = getenv("SPNAV_SOCKET")) ||
+        strlen(own) >= sizeof address.sun_path)
+        return NEXT(connect, fd, to, length);
+    strcpy(address.sun_path, own);
+    return NEXT(connect, fd, (struct sockaddr *)&address, sizeof address);
+}
+
 // Programs find a USB device's name by its numbers.
 static bool read_own_link(const char *path, char *to, size_t size, ssize_t *result) {
     char place[64];

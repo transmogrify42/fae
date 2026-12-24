@@ -7,11 +7,12 @@ use super::cards::Cards;
 use super::certificates::{Certificates, Files};
 use super::clipboard::Clipboard;
 use super::compositor::{ClientState, Compositor, FRAMES_PER_SECOND};
-use super::connections::Connections;
+use super::connections::{Connections, Controllers};
 use super::devices;
 use super::encoding::Encoding;
 use super::gamepads::{Gamepads, Offered};
 use super::gpu::Gpu;
+use super::mouse3d::{self, Mice};
 use super::network::{self, Port};
 use super::policies::Policies;
 use super::portrait;
@@ -202,6 +203,7 @@ struct Running {
     _keys: Option<SecurityKeys>,
     _ports: Option<SerialPorts>,
     _usb: Option<UsbDevices>,
+    _mouse3d: Option<mouse3d::Offered>,
     _gamepads: Option<Offered>,
     _key: Key,
     events: EventLoop<'static, Compositor>,
@@ -317,6 +319,12 @@ impl Running {
             Ok(offered) => offered.prepare(&mut command),
             Err(reason) => log!("Apps have no gamepads: {reason}"),
         }
+        let mice = Mice::new();
+        let mouse3d = mice.offer(&record.folder);
+        match &mouse3d {
+            Ok(mouse3d) => mouse3d.prepare(&mut command),
+            Err(reason) => log!("Apps have no 3D mouse: {reason}"),
+        }
         if let Err(reason) = devices::prepare(&mut command, &record.folder) {
             log!("Apps have no camera and no gamepads: {reason}");
         }
@@ -357,7 +365,7 @@ impl Running {
             viewers,
             input,
             clipboard,
-            gamepads,
+            Controllers { gamepads, mice },
         )?;
         let running = Self {
             connections: Some(connections),
@@ -370,6 +378,7 @@ impl Running {
             _keys: keys.ok(),
             _ports: ports.ok(),
             _usb: usb.ok(),
+            _mouse3d: mouse3d.ok(),
             _gamepads: offered.ok(),
             _key: key,
             events,

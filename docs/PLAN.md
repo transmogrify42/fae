@@ -1403,6 +1403,18 @@ The native clients and the browser get their own screens:
   Programs that ask the kernel without the C library, such as those with `nusb`, 32-bit ones, and those
   in Flatpak or Snap don't see the device. A device that comes back as another one has to be turned on
   again. Browsers as clients could do it with WebUSB, but don't yet.
+- Done: 3D mice, in the native client. Programs on Linux get them from a service, `spacenavd`. Fae
+  answers in its place on a socket of the desktop's own, in both versions of its protocol, and
+  `fae-devices` leads programs there that only know the usual place. The client reads the mouse with
+  `async-hid` on macOS and Windows, and asks the computer's own `spacenavd` on Linux. Like a gamepad, it
+  needs control of the desktop, and it works while the window has the focus.
+- Tested live with a made-up `spacenavd` on the client's computer: a program with the real `libspnav`
+  gets all 121 movements in order, the buttons and which mouse it is, and one that only knows the
+  usual place connects too. A model in OpenSCAD turns.
+- Not tested: a real 3D mouse, Blender and FreeCAD, macOS and Windows.
+- Limits: no browsers as clients. Programs that only know the maker's own driver, which speaks
+  through X11, don't see the mouse. On macOS and Windows, buttons have the numbers that the mouse
+  gives them, where `spacenavd` changes a few.
 
 ### Phase 8: All hosts and clients
 

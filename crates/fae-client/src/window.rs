@@ -12,6 +12,7 @@ use crate::images;
 use crate::kept;
 use crate::keys;
 use crate::layout::{Known, Layout};
+use crate::mouse3d;
 use crate::panel::Panel;
 use crate::pen::Pen;
 use crate::picture::Painter;
@@ -492,6 +493,7 @@ struct App {
     held: HashSet<Held>,
     fingers: Fingers,
     gamepads: Sender<gamepads::Change>,
+    mouse3d: mouse3d::Mouse,
     /// One that does what the mouse does, because it isn't for programs in the desktop.
     as_mouse: Option<u64>,
     /// The keys that are down, also those that the desktop doesn't get.
@@ -551,6 +553,7 @@ impl App {
             helpers,
             clipboard: clipboard::start(remote.clone()),
             gamepads: gamepads::start(remote.clone()),
+            mouse3d: mouse3d::start(remote.clone()),
             remote,
             proxy,
             choices,
@@ -1108,10 +1111,12 @@ impl App {
         let _ = self.gamepads.send(change);
     }
 
-    /// Gamepads are for this window only while someone looks at it.
+    /// Gamepads and 3D mice are for this window only while someone looks at it.
     fn play(&self) {
         let has_focus = (self.shown.as_ref()).is_some_and(|shown| shown.window.has_focus());
-        self.tell_gamepads(gamepads::Change::Plays(has_focus && self.can_control));
+        let plays = has_focus && self.can_control;
+        self.tell_gamepads(gamepads::Change::Plays(plays));
+        self.mouse3d.tell(mouse3d::Change::Plays(plays));
     }
 
     fn tell_clipboard(&self, change: Change) {
@@ -1317,6 +1322,7 @@ impl App {
                 self.send_layout();
                 self.tell_clipboard(Change::Connected);
                 self.tell_gamepads(gamepads::Change::Connected);
+                self.mouse3d.tell(mouse3d::Change::Connected);
                 self.play();
                 if self.choices.limit > 0 {
                     self.remote.send(ToServer::Limit(self.choices.limit));

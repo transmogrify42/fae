@@ -106,6 +106,8 @@ struct ToServer {
     # true.
     serial @60 :Serial;
     usb @61 :Usb;
+    mouse3d @62 :Mouse3d;
+    # This comes again several times a second too, while it isn't in its middle or a button is down.
   }
 }
 
@@ -757,6 +759,19 @@ struct Gamepad {
   rightY @6 :Int16;
   leftTrigger @7 :UInt8;       # How far they are pressed.
   rightTrigger @8 :UInt8;
+}
+
+struct Mouse3d {
+  # This person's 3D mouse, such as a SpaceMouse, all of it each time.
+  vendor @0 :UInt16;           # From USB, or zero.
+  product @1 :UInt16;
+  x @2 :Int16;                 # How far it is pushed to the right, up, and away from the person.
+  y @3 :Int16;
+  z @4 :Int16;
+  turnX @5 :Int16;             # How far it is turned around each of them.
+  turnY @6 :Int16;
+  turnZ @7 :Int16;
+  buttons @8 :UInt32;          # A bit for each.
 }
 
 struct Shake {

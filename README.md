@@ -185,6 +185,10 @@ udev rule that gives it, and your computer needs that rule, not the server. On W
 needs the WinUSB driver. When a device restarts as a different one, as phones do for updates, turn it
 on again. Webcams, sound cards, disks and keyboards don't work this way.
 
+3D mice, such as a SpaceMouse, work with Fae's own client while its window has the focus. In the
+desktop they work in programs that support `spacenavd`, such as Blender, FreeCAD and OpenSCAD. The
+server needs nothing for this. If your computer runs Linux, it needs `spacenavd`.
+
 Touch screens and pens work as what they are, with several fingers and with a pen's pressure and
 tilt. In the native client, a pen is only a mouse so far. Pull down from the middle of the top edge to
 get Fae's panel with a finger.

@@ -10,6 +10,7 @@ mod copies;
 pub mod ctaphid;
 mod files;
 pub mod link;
+pub mod spacenav;
 #[allow(clippy::all, clippy::pedantic, unused)]
 #[rustfmt::skip]
 mod messages_capnp;
@@ -95,6 +96,35 @@ pub struct Gamepad {
     pub right: (i16, i16),
     /// How far they are pressed.
     pub triggers: (u8, u8),
+}
+
+/// Where someone's 3D mouse is, such as a SpaceMouse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Mouse3d {
+    /// The numbers from USB, or zero.
+    pub vendor: u16,
+    pub product: u16,
+    /// How far it is pushed to the right, up, and away from the person.
+    pub pushed: [i16; 3],
+    /// How far it is turned around each of them.
+    pub turned: [i16; 3],
+    /// A bit for each.
+    pub buttons: u32,
+}
+
+impl Mouse3d {
+    /// The same one when nobody touches it.
+    pub fn at_rest(self) -> Self {
+        Self {
+            vendor: self.vendor,
+            product: self.product,
+            ..Self::default()
+        }
+    }
+
+    pub fn is_at_rest(self) -> bool {
+        self == self.at_rest()
+    }
 }
 
 /// How a game wants to shake one of someone's gamepads.
@@ -241,6 +271,7 @@ pub enum ToServer<'a> {
         /// If not, it is gone, and the rest means nothing.
         is_near: bool,
     },
+    Mouse3d(Mouse3d),
     Gamepad {
         /// It stays the same while this person has it.
         number: u8,
@@ -1275,6 +1306,16 @@ impl Received {
             }
             Which::Serial(serial) => return Ok(Serial::read(serial?)?.map(ToServer::Serial)),
             Which::Usb(usb) => return Ok(Usb::read(usb?)?.map(ToServer::Usb)),
+            Which::Mouse3d(mouse) => {
+                let mouse = mouse?;
+                ToServer::Mouse3d(Mouse3d {
+                    vendor: mouse.get_vendor(),
+                    product: mouse.get_product(),
+                    pushed: [mouse.get_x(), mouse.get_y(), mouse.get_z()],
+                    turned: [mouse.get_turn_x(), mouse.get_turn_y(), mouse.get_turn_z()],
+                    buttons: mouse.get_buttons(),
+                })
+            }
             Which::Gamepad(gamepad) => {
                 let gamepad = gamepad?;
                 let now = Gamepad {
@@ -1775,6 +1816,20 @@ impl ToServer<'_> {
             }
             Self::Serial(ref serial) => serial.write(message.init_serial()),
             Self::Usb(ref usb) => usb.write(message.init_usb()),
+            Self::Mouse3d(mouse) => {
+                let mut to = message.init_mouse3d();
+                to.set_vendor(mouse.vendor);
+                to.set_product(mouse.product);
+                let [x, y, z] = mouse.pushed;
+                to.set_x(x);
+                to.set_y(y);
+                to.set_z(z);
+                let [x, y, z] = mouse.turned;
+                to.set_turn_x(x);
+                to.set_turn_y(y);
+                to.set_turn_z(z);
+                to.set_buttons(mouse.buttons);
+            }
             Self::Gamepad { number, ref now } => {
                 let mut to = message.init_gamepad();
                 to.set_number(number);
@@ -2244,6 +2299,13 @@ mod tests {
                 };
                 2
             ]),
+            ToServer::Mouse3d(Mouse3d {
+                vendor: 1,
+                product: 2,
+                pushed: [3, -4, 5],
+                turned: [-6, 7, -350],
+                buttons: 1 << 31,
+            }),
             ToServer::Gamepad {
                 number: 1,
                 now: Some(Gamepad {

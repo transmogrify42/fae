@@ -22,7 +22,8 @@ fn main() {
             "src/usb.c",
             "src/udev.c",
         ])
-        .args(["-ldl", "-o"])
+        // Without this, a missing part would only show in every program of the desktop.
+        .args(["-ldl", "-Wl,--no-undefined", "-o"])
         .arg(out);
     let status = compiler.status().expect("could not run the C compiler");
     assert!(status.success(), "could not build the library");

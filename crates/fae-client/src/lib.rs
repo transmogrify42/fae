@@ -23,6 +23,7 @@ mod layout;
 #[cfg(unix)]
 pub mod local;
 mod markdown;
+mod mouse3d;
 pub mod network;
 mod overlay;
 mod panel;
