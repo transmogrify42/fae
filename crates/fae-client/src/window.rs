@@ -88,6 +88,8 @@ pub enum Happened {
     /// In the attempt with this number to find a desktop.
     Start(u64, Step),
     Reader(accesskit_winit::Event),
+    /// The microphone can't be used, or not any more.
+    NoMicrophone,
     Loaded(Loaded),
     /// In the session with this number.
     Files(u64, News),
@@ -124,6 +126,11 @@ impl Loader {
             // This only fails after the window has closed.
             let _ = proxy.send_event(Happened::Loaded(read()));
         });
+    }
+
+    pub fn microphone_failed(&self) {
+        // This only fails after the window has closed.
+        let _ = self.proxy.send_event(Happened::NoMicrophone);
     }
 
     /// Lets the person choose files to upload.
@@ -345,6 +352,14 @@ impl ApplicationHandler<Happened> for Program {
                 }
             }
             Happened::Session(..) | Happened::Start(..) | Happened::Files(..) => {}
+            Happened::NoMicrophone => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop
+                    && let Some(shown) = &mut app.shown
+                {
+                    shown.panel.microphone_failed();
+                    shown.window.request_redraw();
+                }
+            }
             Happened::Upload(files) => {
                 if let Some(Desktop { app, .. }) = &mut self.desktop
                     && let Some(shown) = &app.shown
@@ -1109,6 +1124,7 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::Shown(shown) => panel.show_drawings(shown),
         Event::MayUseBoard(may) => panel.set_may_use_board(may),
         Event::MayListen(may) => panel.set_may_listen(may),
+        Event::WantMicrophone(app) => panel.set_recorder(app),
         Event::Board(shown) => panel.show_on_board(shown),
         _ => {}
     }
@@ -1223,6 +1239,7 @@ impl App {
             | Event::Shown(_)
             | Event::MayUseBoard(_)
             | Event::MayListen(_)
+            | Event::WantMicrophone(_)
             | Event::Board(_) => self.show_in_panel(event),
             // Something else has it already.
             Event::Files(_) | Event::Sound(..) => {}

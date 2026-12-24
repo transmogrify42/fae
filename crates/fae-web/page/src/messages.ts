@@ -231,7 +231,12 @@ export const ToServer_Which = {
 * Whether this person wants to hear the desktop. Not until they say so.
 *
 */
-  LISTEN: 48
+  LISTEN: 48,
+  /**
+* What this person's microphone hears, while `wantMicrophone` names an app.
+*
+*/
+  SPEAK: 49
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -284,6 +289,7 @@ export class ToServer extends $.Struct {
   static readonly ON_BOARD = ToServer_Which.ON_BOARD;
   static readonly FILES = ToServer_Which.FILES;
   static readonly LISTEN = ToServer_Which.LISTEN;
+  static readonly SPEAK = ToServer_Which.SPEAK;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1212,6 +1218,35 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 48, this);
     $.utils.setBit(64, value, this);
   }
+  _adoptSpeak(value: $.Orphan<Sound>): void {
+    $.utils.setUint16(0, 49, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSpeak(): $.Orphan<Sound> {
+    return $.utils.disown(this.speak);
+  }
+  /**
+* What this person's microphone hears, while `wantMicrophone` names an app.
+*
+*/
+  get speak(): Sound {
+    $.utils.testWhich("speak", $.utils.getUint16(0, this), 49, this);
+    return $.utils.getStruct(0, Sound, this);
+  }
+  _hasSpeak(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSpeak(): Sound {
+    $.utils.setUint16(0, 49, this);
+    return $.utils.initStructAt(0, Sound, this);
+  }
+  get _isSpeak(): boolean {
+    return $.utils.getUint16(0, this) === 49;
+  }
+  set speak(value: Sound) {
+    $.utils.setUint16(0, 49, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1333,7 +1368,12 @@ export const ToClient_Which = {
 *
 */
   MAY_LISTEN: 26,
-  SOUND: 27
+  SOUND: 27,
+  /**
+* The app that records now. Empty if none does, or this person may not speak.
+*
+*/
+  WANT_MICROPHONE: 28
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1365,6 +1405,7 @@ export class ToClient extends $.Struct {
   static readonly FILES = ToClient_Which.FILES;
   static readonly MAY_LISTEN = ToClient_Which.MAY_LISTEN;
   static readonly SOUND = ToClient_Which.SOUND;
+  static readonly WANT_MICROPHONE = ToClient_Which.WANT_MICROPHONE;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1959,6 +2000,21 @@ export class ToClient extends $.Struct {
   set sound(value: Sound) {
     $.utils.setUint16(0, 27, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* The app that records now. Empty if none does, or this person may not speak.
+*
+*/
+  get wantMicrophone(): string {
+    $.utils.testWhich("wantMicrophone", $.utils.getUint16(0, this), 28, this);
+    return $.utils.getText(0, this);
+  }
+  get _isWantMicrophone(): boolean {
+    return $.utils.getUint16(0, this) === 28;
+  }
+  set wantMicrophone(value: string) {
+    $.utils.setUint16(0, 28, this);
+    $.utils.setText(0, value, this);
   }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {

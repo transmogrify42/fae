@@ -15,6 +15,7 @@ import { type Paper, Pen } from "./pen.ts";
 import { People } from "./people.ts";
 import { save } from "./save.ts";
 import { Settings } from "./settings.ts";
+import { Microphone } from "./microphone.ts";
 import { Sound } from "./sound.ts";
 import * as theme from "./theme.ts";
 import { Writer } from "./writer.ts";
@@ -105,17 +106,20 @@ function shape(change = (): void => {}): void {
   island.reshape(() => {
     change();
     // Someone alone only sees it when they look for it.
-    hanging.hidden = !people.hasOthers && !pen.isUp && !(isActive() && island.isWanted());
+    const isLookedFor = isActive() && island.isWanted();
+    hanging.hidden = !people.hasOthers && !pen.isUp && !microphone.asks && !isLookedFor;
     if (!people.hasOthers || pen.isUp || (open === "chat" && !chat.isAllowed)) {
       open = undefined;
     }
     faces.ariaExpanded = String(open === "list");
     if (pen.isUp) {
       island.setShape("pen");
-    } else if (!people.hasOthers) {
-      island.setShape("alone");
     } else if (open) {
       island.setShape(open);
+    } else if (microphone.asks) {
+      island.setShape("recorder");
+    } else if (!people.hasOthers) {
+      island.setShape("alone");
     } else if (people.hasQuestion) {
       island.setShape("question");
     } else if (news) {
@@ -233,6 +237,10 @@ settings.onClose = takeKeyboard;
 
 const sound = new Sound(tell);
 settings.onSound = (isWanted) => (sound.isWanted = isWanted);
+
+const microphone = new Microphone(tell);
+microphone.onChange = shape;
+microphone.onProblem = say;
 
 function openSettings(): void {
   // The desktop doesn't hear when these go up.
@@ -532,6 +540,9 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "may listen":
       settings.mayListen = data.isAllowed;
       break;
+    case "wants the microphone":
+      microphone.app = data.app;
+      break;
     case "sound":
       sound.isPlaying = data.isPlaying;
       break;
@@ -651,6 +662,7 @@ function say(text: string): void {
 function showCover(): void {
   held.clear();
   settings.close();
+  microphone.app = "";
   chat.clear();
   files.clear();
   board.allow(false);

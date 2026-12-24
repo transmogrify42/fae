@@ -2,10 +2,11 @@
 
 use fae_sound::Sample;
 use pulseaudio::protocol::{
-    ChannelMap, ChannelPosition, FormatEncoding, FormatInfo, PlaybackStreamParams, Prop,
-    SampleFormat, SampleSpec,
+    ChannelMap, ChannelPosition, FormatEncoding, FormatInfo, Prop, SampleFormat, SampleSpec,
+    stream::StreamFlags,
 };
 use std::collections::VecDeque;
+use std::ops::RangeInclusive;
 
 /// What apps get that leave it to us.
 pub const OURS: SampleSpec = SampleSpec {
@@ -14,12 +15,23 @@ pub const OURS: SampleSpec = SampleSpec {
     sample_rate: fae_sound::RATE,
 };
 
+/// The rates that apps can have.
+pub const RATES: RangeInclusive<u32> = 1000..=384_000;
+
 /// How loud the channels are for each ear that belong to neither of them, or to the back.
 const SHARED: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
-/// Finds out what an app wants to play. None if that isn't plain sound.
-pub fn choose(wanted: &PlaybackStreamParams) -> Option<(SampleSpec, ChannelMap)> {
-    let (mut spec, mut map) = (wanted.sample_spec, wanted.channel_map);
+/// What an app says about the sound that it plays or records.
+pub struct Wanted<'a> {
+    pub spec: SampleSpec,
+    pub map: ChannelMap,
+    pub formats: &'a [FormatInfo],
+    pub flags: StreamFlags,
+}
+
+/// Finds out what it gets. None if that isn't plain sound.
+pub fn choose(wanted: &Wanted) -> Option<(SampleSpec, ChannelMap)> {
+    let (mut spec, mut map) = (wanted.spec, wanted.map);
     if spec.format == SampleFormat::Invalid || spec.channels == 0 {
         // Newer apps list what they could give instead.
         let format =
@@ -39,7 +51,8 @@ pub fn choose(wanted: &PlaybackStreamParams) -> Option<(SampleSpec, ChannelMap)>
         map = ChannelMap::stereo();
     }
     let is_possible = (1..=32).contains(&spec.channels)
-        && (1000..=384_000).contains(&spec.sample_rate)
+        // Meters only need a few numbers in a second.
+        && (RATES.contains(&spec.sample_rate) || flags.peak_detect)
         && width(spec.format).is_some();
     if map.num_channels() != spec.channels {
         map = usual_map(spec.channels);
@@ -125,10 +138,10 @@ fn usual_map(channels: u8) -> ChannelMap {
     }
 }
 
-/// How loud each channel is on the left and on the right.
-pub fn ears(map: &ChannelMap) -> Vec<Sample> {
+/// How loud a channel is on the left and on the right.
+fn ear(position: ChannelPosition) -> Sample {
     use ChannelPosition as P;
-    let ear = |position| match position {
+    match position {
         P::Mono => [1.0, 1.0],
         P::FrontLeft | P::FrontLeftOfCenter | P::TopFrontLeft => [1.0, 0.0],
         P::FrontRight | P::FrontRightOfCenter | P::TopFrontRight => [0.0, 1.0],
@@ -139,7 +152,21 @@ pub fn ears(map: &ChannelMap) -> Vec<Sample> {
         }
         // Headphones and small speakers can't play what a subwoofer gets.
         _ => [0.0, 0.0],
+    }
+}
+
+/// How much of the left and of the right goes to each channel that an app records.
+pub fn channels(map: &ChannelMap) -> Vec<Sample> {
+    let share = |position| {
+        let [left, right] = ear(position);
+        let all = (left + right).max(f32::EPSILON);
+        [left / all, right / all]
     };
+    map.into_iter().map(share).collect()
+}
+
+/// The same for what apps play, for all channels together.
+pub fn ears(map: &ChannelMap) -> Vec<Sample> {
     let ears: Vec<_> = map.into_iter().map(ear).collect();
     // Many channels together must not get too loud.
     let sum = |side: usize| ears.iter().map(|ear: &Sample| ear[side]).sum::<f32>();
@@ -168,6 +195,38 @@ pub fn take(
         sum
     });
     frames.collect()
+}
+
+/// Adds `sound` to `bytes`, the other way around.
+pub fn give(bytes: &mut Vec<u8>, sound: &[Sample], spec: SampleSpec, volumes: &[Sample]) {
+    for sample in sound {
+        for volume in volumes {
+            write(
+                spec.format,
+                sample[0] * volume[0] + sample[1] * volume[1],
+                bytes,
+            );
+        }
+    }
+}
+
+fn write(format: SampleFormat, sample: f32, to: &mut Vec<u8>) {
+    // This also keeps it between the largest numbers.
+    let whole = (f64::from(sample) * 2_147_483_648.0) as i32;
+    let [a, b, c, d] = whole.to_le_bytes();
+    match format {
+        SampleFormat::U8 => to.push(d ^ 0x80),
+        SampleFormat::S16Le => to.extend([c, d]),
+        SampleFormat::S16Be => to.extend([d, c]),
+        SampleFormat::S24Le => to.extend([b, c, d]),
+        SampleFormat::S24Be => to.extend([d, c, b]),
+        SampleFormat::S24In32Le => to.extend([b, c, d, 0]),
+        SampleFormat::S24In32Be => to.extend([0, d, c, b]),
+        SampleFormat::S32Le => to.extend([a, b, c, d]),
+        SampleFormat::S32Be => to.extend([d, c, b, a]),
+        SampleFormat::Float32Be => to.extend(sample.to_be_bytes()),
+        _ => to.extend(sample.to_le_bytes()),
+    }
 }
 
 /// From minus one to one.
@@ -213,6 +272,14 @@ mod tests {
             (SampleFormat::Float32Be, &(-0.5_f32).to_be_bytes()),
         ] {
             assert_eq!(read(format, bytes), -0.5, "{format:?}");
+            let mut written = Vec::new();
+            for sample in [-0.5, 1.5, -1.5] {
+                write(format, sample, &mut written);
+            }
+            let size = bytes.len();
+            assert_eq!(read(format, &written[..size]), -0.5, "{format:?}");
+            assert!(read(format, &written[size..2 * size]) > 0.99, "{format:?}");
+            assert!(read(format, &written[2 * size..]) <= -1.0, "{format:?}");
         }
         assert_eq!(read(SampleFormat::Float32Le, &f32::NAN.to_le_bytes()), 0.0);
     }
@@ -224,6 +291,9 @@ mod tests {
         let six = ears(&usual_map(6));
         assert!((six.iter().map(|ear| ear[0]).sum::<f32>() - 1.0).abs() < 0.001);
         assert_eq!(six[3], [0.0, 0.0]);
+        // And the other way around.
+        assert_eq!(channels(&ChannelMap::mono()), [[0.5, 0.5]]);
+        assert_eq!(channels(&ChannelMap::stereo()), [[1.0, 0.0], [0.0, 1.0]]);
     }
 
     #[test]
@@ -232,15 +302,20 @@ mod tests {
         format.props.set(Prop::FormatSampleFormat, c"\"s16le\"");
         format.props.set(Prop::FormatRate, c"44100");
         format.props.set(Prop::FormatChannels, c"1");
-        let mut wanted = PlaybackStreamParams {
-            formats: vec![format],
-            ..PlaybackStreamParams::default()
+        let mut formats = [format];
+        let choose = |formats: &[FormatInfo]| {
+            super::choose(&Wanted {
+                spec: SampleSpec::default(),
+                map: ChannelMap::empty(),
+                formats,
+                flags: StreamFlags::default(),
+            })
         };
-        let (spec, map) = choose(&wanted).unwrap();
+        let (spec, map) = choose(&formats).unwrap();
         assert_eq!((spec.sample_rate, spec.channels), (44_100, 1));
         assert_eq!(spec.format, SampleFormat::S16Le);
         assert_eq!(map, ChannelMap::mono());
-        wanted.formats[0].encoding = FormatEncoding::Ac3Iec61937;
-        assert!(choose(&wanted).is_none());
+        formats[0].encoding = FormatEncoding::Ac3Iec61937;
+        assert!(choose(&formats).is_none());
     }
 }

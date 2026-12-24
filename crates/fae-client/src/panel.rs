@@ -4,6 +4,7 @@
 use crate::chat::{Chat, News};
 use crate::courier;
 use crate::files::{Done, Files};
+use crate::microphone::{self, Microphone};
 use crate::pen::{Pen, Surface};
 use crate::people::{self, Offer, People, Wish};
 use crate::session::Remote;
@@ -64,6 +65,8 @@ enum Shape {
     Line,
     Faces,
     Question,
+    /// Whether an app may hear this person.
+    Recorder,
     News,
     List,
     Chat,
@@ -78,6 +81,7 @@ pub struct Panel {
     pub people: People,
     pub chat: Chat,
     pub pen: Pen,
+    microphone: Microphone,
     pub choices: Choices,
     open: Option<Open>,
     /// Something has changed since it was drawn.
@@ -110,6 +114,7 @@ impl Panel {
             screen: Screen::new(events, display, window, proxy.clone()),
             pen: Pen::new(remote.clone()),
             files: Files::new(remote.clone(), courier),
+            microphone: Microphone::new(remote.clone()),
             remote,
             loader: Loader::new(proxy, Arc::clone(window)),
             settings: Settings::default(),
@@ -174,6 +179,17 @@ impl Panel {
 
     pub fn set_may_listen(&mut self, may: bool) {
         self.settings.may_listen = may;
+    }
+
+    /// An app in the desktop records. Without a name, none does any more.
+    pub fn set_recorder(&mut self, app: String) {
+        self.microphone.set_app(app, &self.loader);
+        self.is_stale = true;
+    }
+
+    pub fn microphone_failed(&mut self) {
+        self.microphone.has_failed();
+        self.tell("The microphone couldn’t be used".into());
     }
 
     pub fn set_may_use_board(&mut self, may: bool) {
@@ -311,6 +327,9 @@ impl Panel {
         if self.pen.is_up() {
             return Some(Shape::Pen);
         }
+        if self.microphone.asks() && !matches!(self.open, Some(Open::List | Open::Chat)) {
+            return Some(Shape::Recorder);
+        }
         if !self.has_others() {
             return self.is_wanted().then_some(Shape::Alone);
         }
@@ -330,6 +349,7 @@ impl Panel {
             || self.pen.has_letters()
             || self.files.is_visible()
             || self.notice.is_some()
+            || self.microphone.has_button()
             || self.shape().is_some()
     }
 
@@ -486,6 +506,10 @@ impl Panel {
             if let Some(shape) = self.shape() {
                 self.float(&context, window, shape, &mut next, &mut surface);
             }
+            if self.microphone.has_button() {
+                let place = self.beside(window);
+                self.microphone.draw(&context, place, &self.loader);
+            }
             self.pen.draw_note(&context, scale);
             self.files.draw_over(&context);
             if self.open == Some(Open::Files) {
@@ -505,6 +529,8 @@ impl Panel {
             if let Some((notice, _)) = &self.notice {
                 let below = if self.shape().is_some() {
                     self.area.bottom()
+                } else if self.microphone.has_button() {
+                    EDGE + microphone::SIZE
                 } else {
                     0.0
                 };
@@ -573,6 +599,27 @@ impl Panel {
         self.area = area;
     }
 
+    /// Where the button for the microphone is: next to the panel, or in its place.
+    fn beside(&self, window: &Window) -> Pos2 {
+        let gap = 6.0;
+        let top = if self.strip() > 0.0 {
+            (STRIP - microphone::SIZE) / 2.0
+        } else {
+            EDGE
+        };
+        if self.shape().is_none() {
+            return pos2(self.middle(window) - microphone::SIZE / 2.0, top);
+        }
+        let right = self.area.right() + gap;
+        let width = window
+            .inner_size()
+            .to_logical::<f32>(window.scale_factor())
+            .width;
+        let left = self.area.left() - gap - microphone::SIZE;
+        let is_inside = right + microphone::SIZE + EDGE <= width;
+        pos2(if is_inside { right } else { left }, top)
+    }
+
     fn fill(
         &mut self,
         ui: &mut Ui,
@@ -620,6 +667,9 @@ impl Panel {
             }
             Shape::Question => {
                 ui.horizontal(|ui| self.people.question(ui, &self.remote));
+            }
+            Shape::Recorder => {
+                ui.horizontal(|ui| self.microphone.question(ui, &self.loader));
             }
             Shape::News => {
                 let is_board = self.chat.news.as_ref().is_some_and(|news| news.is_board);

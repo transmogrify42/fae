@@ -1,6 +1,8 @@
-//! Plays the desktop's sound.
+//! Plays the desktop's sound, and records for its apps.
 
-use fae_sound::{Decoder, Playing, Sample};
+use crate::session::Remote;
+use fae_protocol::ToServer;
+use fae_sound::{Decoder, Encoder, FRAME, Playing, RATE, Resampler, Sample};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -8,10 +10,10 @@ use std::time::Duration;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 #[path = "sound/linux.rs"]
-mod output;
+mod system;
 #[cfg(any(target_os = "macos", windows))]
 #[path = "sound/native.rs"]
-mod output;
+mod system;
 
 /// After this long without sound, the computer's speakers aren't needed.
 const PAUSE: Duration = Duration::from_secs(5);
@@ -41,7 +43,7 @@ impl Source {
         self.playing.lock().expect("nothing panics").take(sound);
     }
 
-    fn put(&self, number: u64, sound: &[Sample; fae_sound::FRAME]) {
+    fn put(&self, number: u64, sound: &[Sample; FRAME]) {
         let mut playing = self.playing.lock().expect("nothing panics");
         playing.put(number, sound);
     }
@@ -73,7 +75,7 @@ fn play(packets: &Receiver<Packet>) -> bool {
         }
     };
     // Without speakers everything else goes on.
-    let Ok((source, _output)) = output::open() else {
+    let Ok((source, _output)) = system::play() else {
         std::thread::sleep(RETRY);
         // Nobody needs what has come meanwhile.
         while packets.try_recv().is_ok() {}
@@ -95,4 +97,53 @@ fn play(packets: &Receiver<Packet>) -> bool {
         }
         next = packets.recv_timeout(PAUSE);
     }
+}
+
+/// What the microphone has just heard. It ends when nothing more can come.
+type Heard = Receiver<Vec<Sample>>;
+
+/// Records until it is dropped.
+pub struct Recording(Arc<AtomicBool>);
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Sends what the microphone hears to the desktop.
+pub fn record(remote: Remote, on_problem: impl FnOnce() + Send + 'static) -> Recording {
+    let has_ended = Arc::new(AtomicBool::new(false));
+    let recording = Recording(Arc::clone(&has_ended));
+    std::thread::spawn(move || {
+        if let Err(reason) = send_voice(&remote, &has_ended)
+            && !has_ended.load(Ordering::Relaxed)
+        {
+            eprintln!("Can't record: {reason}");
+            on_problem();
+        }
+    });
+    recording
+}
+
+/// Only ends with a problem, or when nobody wants it any more.
+fn send_voice(remote: &Remote, has_ended: &AtomicBool) -> Result<(), Box<dyn std::error::Error>> {
+    let mut encoder = Encoder::new()?;
+    let (rate, heard, _input) = system::record()?;
+    let mut resampler = Resampler::new(f64::from(rate) / f64::from(RATE));
+    let mut number = 0;
+    while let Ok(sound) = heard.recv() {
+        if has_ended.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        resampler.put(sound);
+        while resampler.needs(FRAME) == 0 {
+            let mut sound = [[0.0; 2]; FRAME];
+            resampler.take(&mut sound);
+            let packet = &encoder.encode(&sound);
+            remote.send(ToServer::Speak { number, packet });
+            number += 1;
+        }
+    }
+    Err("the microphone is gone".into())
 }

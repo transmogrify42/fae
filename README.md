@@ -7,7 +7,7 @@ browser.
 
 **Fae is at an early stage.** It can run desktops on Linux and show them in a window,
 on the same computer, over SSH or straight over the network. The clipboard only
-carries text, and there is no microphone yet. Everything under Goals is a goal, not a working feature.
+carries text yet. Everything under Goals is a goal, not a working feature.
 
 ## Goals
 
@@ -142,6 +142,12 @@ installed on the server: Fae is the sound server for its own desktops, and speak
 language, which nearly all programs know. Programs that only know PipeWire stay silent, and so do
 those that only know ALSA, unless ALSA's PulseAudio plugin is installed. Sound is always stereo.
 
+When a program in the desktop starts to record, Fae asks whether it may use your microphone. While it
+records, a button at the top shows whether it hears you, and turns the microphone off and on. Fae
+forgets your answers when you close the window. By default only the desktop's owner can speak. In
+browsers, this needs HTTPS and a recent version. The native client doesn't remove echoes, so wear
+headphones in calls there. Programs can also record what the desktop plays.
+
 To copy files, drop them on the desktop's window, which puts them in its Downloads folder, or open
 **Files** next to the whiteboard. It shows the desktop's folders, and can upload and download. Files
 never go ahead of what you type and see, so the desktop stays quick. If the connection drops, Fae
@@ -149,7 +155,7 @@ starts the file over by itself. A file that hasn't arrived whole never shows up,
 there already is replaced unless you say so. Fae's own window asks where to save a file. Whole folders have to be compressed first. On Wayland, dropping files on
 Fae's own window doesn't work yet. Guests can't copy files.
 
-Policies can change who may connect, have control, hear the desktop, draw, use the whiteboard, chat, ask agents, copy out,
+Policies can change who may connect, have control, hear the desktop, speak, draw, use the whiteboard, chat, ask agents, copy out,
 paste in, upload and download files and capture the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:

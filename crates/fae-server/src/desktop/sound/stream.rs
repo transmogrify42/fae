@@ -110,7 +110,7 @@ impl Stream {
     }
 
     pub fn set_rate(&mut self, rate: u32) {
-        if (1000..=384_000).contains(&rate) {
+        if format::RATES.contains(&rate) {
             self.spec.sample_rate = rate;
             self.resampler.set_ratio(f64::from(rate) / f64::from(RATE));
         }

@@ -4,11 +4,13 @@
 const CALM = matchMedia("(prefers-reduced-motion: reduce)");
 
 const over = document.querySelector<HTMLElement>("#over")!;
+/** The panel, and what can be next to it. */
+const row = document.querySelector<HTMLElement>("#row")!;
 const island = document.querySelector<HTMLElement>("#island")!;
 const faces = find("#faces");
 
 /** The line is what is left of it when someone hides it. Nobody is watched without a sign. */
-export type Shape = "faces" | "question" | "list" | "pen" | "line" | "alone" | "said" | "chat";
+export type Shape = "faces" | "question" | "list" | "pen" | "line" | "alone" | "said" | "chat" | "recorder";
 
 /** Where the browser keeps what this person has chosen. */
 const PLACE = "people";
@@ -56,7 +58,7 @@ export function setUp(onChange: (hasChosen: boolean) => void): void {
   }
   addEventListener("pointermove", ({ clientX, clientY }) => {
     // While it is hidden, it has no width and no place of its own.
-    const half = island.offsetWidth / 2;
+    const half = row.offsetWidth / 2;
     const middle = half + side() * (over.clientWidth - 2 * half);
     const isThere = Math.abs(clientX - middle) < half + REACH;
     if (clientY > 1 || !isThere) {
@@ -82,12 +84,12 @@ export function setUp(onChange: (hasChosen: boolean) => void): void {
 /** From zero at the left to one at the right. */
 function move(side: number): void {
   const inside = Math.min(1, Math.max(0, side || 0));
-  island.style.setProperty("--side", String(inside));
+  row.style.setProperty("--side", String(inside));
   localStorage.setItem(SIDE, String(inside));
 }
 
 function side(): number {
-  return Number(island.style.getPropertyValue("--side"));
+  return Number(row.style.getPropertyValue("--side"));
 }
 
 function followDrags(): void {
@@ -102,7 +104,7 @@ function followDrags(): void {
   faces.addEventListener("pointermove", ({ clientX }) => {
     if (from && (hasMoved || Math.abs(clientX - from.x) > SLIP)) {
       hasMoved = true;
-      move(from.side + (clientX - from.x) / (over.clientWidth - island.offsetWidth));
+      move(from.side + (clientX - from.x) / (over.clientWidth - row.offsetWidth));
     }
   });
   for (const name of ["pointerup", "pointercancel"]) {

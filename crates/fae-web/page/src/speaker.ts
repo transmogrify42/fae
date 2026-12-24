@@ -1,6 +1,6 @@
-// Runs where the browser makes sound, so that nothing else can hold it up.
+// Runs where the browser plays and records sound, so that nothing else can hold it up.
 
-import { Playing } from "./playing.ts";
+import { FRAME, Playing } from "./playing.ts";
 
 /** TypeScript doesn't know what there is only here. */
 declare const registerProcessor: (name: string, kind: new () => AudioWorkletProcessor) => void;
@@ -26,6 +26,33 @@ registerProcessor(
 
     process(_: Float32Array[][], [output]: Float32Array[][]): boolean {
       this.#playing.take(output![0]!, output![1]!);
+      return true;
+    }
+  },
+);
+
+registerProcessor(
+  "recorder",
+  class extends AudioWorkletProcessor {
+    #to: MessagePort | undefined;
+    #sound = new Float32Array(FRAME);
+    #filled = 0;
+
+    constructor() {
+      super();
+      // The worker takes what it hears from here.
+      this.port.onmessage = ({ data }: MessageEvent<MessagePort>) => (this.#to = data);
+    }
+
+    process([input]: Float32Array[][]): boolean {
+      for (const sample of input?.[0] ?? []) {
+        this.#sound[this.#filled++] = sample;
+        if (this.#filled === FRAME) {
+          this.#to?.postMessage(this.#sound, [this.#sound.buffer]);
+          this.#sound = new Float32Array(FRAME);
+          this.#filled = 0;
+        }
+      }
       return true;
     }
   },

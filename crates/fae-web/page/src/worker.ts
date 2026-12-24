@@ -38,6 +38,7 @@ import {
   type Tool as ToolMessage,
 } from "./messages.ts";
 import { Hearing } from "./hearing.ts";
+import { Speaking } from "./speaking.ts";
 import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
 import { Service } from "./service.ts";
@@ -77,6 +78,8 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     );
   } else if (data.does === "play to") {
     hearing.playTo(data.speaker);
+  } else if (data.does === "speak") {
+    speaking.listenTo(data.from);
   } else if (isInput(data)) {
     if (data.does === "ask for quality") {
       asked = performance.now();
@@ -88,6 +91,14 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     service?.hear(data);
   }
 };
+
+const speaking = new Speaking((number, packet) => {
+  current?.send((message) => {
+    const sound = message._initSpeak();
+    sound.number = BigInt(number);
+    sound._initPacket(packet.length).copyBuffer(packet);
+  });
+});
 
 const hearing = new Hearing((isPlaying) => tell({ tells: "sound", isPlaying }));
 
@@ -418,6 +429,9 @@ async function connect(
         break;
       case ToClient.MAY_LISTEN:
         tell({ tells: "may listen", isAllowed: message.mayListen });
+        break;
+      case ToClient.WANT_MICROPHONE:
+        tell({ tells: "wants the microphone", app: message.wantMicrophone });
         break;
       case ToClient.TYPING:
         tell({ tells: "typing", people: [...message.typing] });

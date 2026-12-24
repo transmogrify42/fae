@@ -47,12 +47,14 @@ pub enum Action {
     Whiteboard,
     /// To the desktop's sound.
     Listen,
+    /// Into a microphone, for the desktop's apps.
+    Speak,
     AskAgent,
     CaptureScreen,
 }
 
 impl Action {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Join,
         Self::Control,
         Self::CopyOut,
@@ -63,6 +65,7 @@ impl Action {
         Self::Chat,
         Self::Whiteboard,
         Self::Listen,
+        Self::Speak,
         Self::AskAgent,
         Self::CaptureScreen,
     ];
@@ -80,6 +83,7 @@ impl Action {
             Self::Chat => "chat",
             Self::Whiteboard => "whiteboard",
             Self::Listen => "listen",
+            Self::Speak => "speak",
             Self::AskAgent => "askAgent",
             Self::CaptureScreen => "captureScreen",
         }
@@ -541,17 +545,19 @@ mod tests {
     fn without_a_policy_only_owners_copy_text_and_files() {
         let policies = Policies::standard();
         for (access, allowed) in [
-            (Access::Owner, [true; 12]),
+            (Access::Owner, [true; 13]),
             (
                 Access::Control,
                 [
-                    true, true, false, false, false, false, true, true, true, true, true, true,
+                    true, true, false, false, false, false, true, true, true, true, false, true,
+                    true,
                 ],
             ),
             (
                 Access::Watching,
                 [
-                    true, false, false, false, false, false, true, true, true, true, false, true,
+                    true, false, false, false, false, false, true, true, true, true, false, false,
+                    true,
                 ],
             ),
         ] {

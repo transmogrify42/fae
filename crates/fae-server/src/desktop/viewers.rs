@@ -57,6 +57,13 @@ pub struct Viewers {
     shows: Arc<Notify>,
 }
 
+/// 10 ms of what someone's microphone has heard.
+pub struct Voice {
+    pub person: u64,
+    pub number: u64,
+    pub packet: Vec<u8>,
+}
+
 struct List {
     agents: Vec<Agent>,
     /// Those that the owner doesn't want in this desktop, with how they start.
@@ -77,6 +84,10 @@ struct List {
     /// On the whiteboard.
     board: Drawings,
     written: Written,
+    /// The app that records now. Empty if none does.
+    recorder: String,
+    /// What the microphones have heard for it.
+    voices: Vec<Voice>,
     /// How large the desktop may be, once the owner wants it to suit everyone.
     most: Option<Window>,
     /// Of the owner. Empty if there is none.
@@ -240,6 +251,8 @@ impl Viewers {
             drawings: Drawings::default(),
             board: Drawings::default(),
             written: Written::default(),
+            recorder: String::new(),
+            voices: Vec::new(),
             most: None,
             portrait: Vec::new(),
         }));
@@ -555,7 +568,7 @@ pub(super) mod tests {
     /// Without what everyone gets first: what they may do, the whiteboard and the list of people.
     fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
-        for _ in 0..7 {
+        for _ in 0..8 {
             messages.try_recv().unwrap();
         }
         (joined, messages)
@@ -752,5 +765,31 @@ pub(super) mod tests {
             viewers.send_cursor(message());
         }
         assert_eq!(viewers.whole_needed(Group::Main), None);
+    }
+
+    #[test]
+    fn only_the_owner_speaks_and_only_while_an_app_records() {
+        let viewers = nobody();
+        let (owner, mut to_owner) = join(&viewers);
+        let guest = Grant {
+            access: fae_protocol::Access::Control,
+            ..Grant::owner()
+        };
+        let (guest, mut to_guest) = viewers.join(guest, Client::default(), None);
+        while to_owner.try_recv().is_ok() || to_guest.try_recv().is_ok() {}
+        viewers.speak(owner.id, 1, b"early");
+        viewers.want_microphone("Recorder");
+        let wants = ToClient::WantMicrophone("Recorder").to_bytes();
+        assert_eq!(*to_owner.try_recv().unwrap(), *wants);
+        assert!(to_guest.try_recv().is_err());
+        viewers.speak(owner.id, 2, b"hello");
+        viewers.speak(guest.id, 3, b"me too");
+        viewers.speak(owner.id, 4, &[0; 5000]);
+        let heard = viewers.take_voices();
+        assert_eq!(heard.len(), 1);
+        assert_eq!((heard[0].person, heard[0].number), (owner.id, 2));
+        viewers.want_microphone("");
+        viewers.speak(owner.id, 5, b"late");
+        assert!(viewers.take_voices().is_empty());
     }
 }

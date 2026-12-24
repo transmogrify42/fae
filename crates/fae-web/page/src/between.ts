@@ -245,6 +245,8 @@ export type ToWorker =
     }
   /** Where the desktop's sound goes. */
   | { does: "play to"; speaker: MessagePort }
+  /** Where the microphone's comes from. */
+  | { does: "speak"; from: MessagePort }
   | Choice
   | Input;
 
@@ -259,6 +261,8 @@ export type ToPage =
   | { tells: "quality"; quality: Quality }
   | { tells: "may chat"; isAllowed: boolean }
   | { tells: "may listen"; isAllowed: boolean }
+  /** The app in the desktop that records. Empty if none does, or this person may not speak. */
+  | { tells: "wants the microphone"; app: string }
   /** Whether the desktop makes any sound now. */
   | { tells: "sound"; isPlaying: boolean }
   | { tells: "typing"; people: bigint[] }

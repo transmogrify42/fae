@@ -17,6 +17,7 @@ mod layout;
 #[cfg(unix)]
 pub mod local;
 mod markdown;
+mod microphone;
 pub mod network;
 mod overlay;
 mod panel;

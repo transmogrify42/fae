@@ -38,6 +38,11 @@ permit (principal, action == Fae::Action::"draw", resource);
 @id("listen")
 permit (principal, action == Fae::Action::"listen", resource);
 
+// The desktop's apps hear them as if they were the owner.
+@id("speak")
+permit (principal, action == Fae::Action::"speak", resource)
+when { context.role == "owner" };
+
 @id("chat")
 permit (principal, action == Fae::Action::"chat", resource);
 

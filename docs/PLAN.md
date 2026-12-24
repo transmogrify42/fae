@@ -1238,6 +1238,17 @@ The native clients and the browser get their own screens:
 - Not tested: how it sounds to people, real speakers and headphones, macOS and Windows (they only
   compile), Firefox and Safari, slow or lossy connections with sound, games and other apps that
   need little delay, and more than two channels from a real app.
+- Done: the microphone, in the browser and in the native client. It is used only while an app in the
+  desktop records, and only after the person has said yes to that app. A button at the top stays
+  while it records. The policy `speak` says who may, by default only the owner. The audit log says
+  who has used it, and with which app. Apps can also record what the desktop plays.
+- Measured on one computer: the native client brings a beep to a recording app 46 ms after it came out
+  of the microphone, between 42 and 50 ms.
+- Tested live: a tone in PulseAudio's recorder and in Chrome in the desktop, turning the microphone
+  off and on while recording, and Chromium's own test microphone in the browser client.
+- Not tested: a real microphone and voice, echoes, unplugging it, macOS and Windows, where the
+  packages also have to say why they need it, Firefox and Safari, and the delay in browsers. The
+  native client doesn't remove echoes. Browsers do that themselves.
 
 ### Phase 8: All hosts and clients
 

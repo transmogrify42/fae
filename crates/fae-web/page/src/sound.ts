@@ -4,7 +4,7 @@ import type { ToWorker } from "./between.ts";
 import { RATE } from "./playing.ts";
 
 /** Where the page's script comes from, too. */
-const SPEAKER = "/speaker.js";
+export const WORKLETS = "/speaker.js";
 
 /** Whether this browser can do it. */
 export const CAN_PLAY = "AudioDecoder" in globalThis && "AudioWorklet" in globalThis;
@@ -57,7 +57,7 @@ export class Sound {
   }
 
   async #connect(context: AudioContext): Promise<void> {
-    await context.audioWorklet.addModule(SPEAKER);
+    await context.audioWorklet.addModule(WORKLETS);
     const speaker = new AudioWorkletNode(context, "speaker", {
       numberOfInputs: 0,
       outputChannelCount: [2],

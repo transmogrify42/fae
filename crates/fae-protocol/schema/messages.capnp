@@ -87,6 +87,7 @@ struct ToServer {
     onBoard @46 :OnBoard;
     files @47 :FilesWanted;
     listen @48 :Bool;          # Whether this person wants to hear the desktop. Not until they say so.
+    speak @49 :Sound;          # What this person's microphone hears, while `wantMicrophone` names an app.
   }
 }
 
@@ -129,6 +130,7 @@ struct ToClient {
     files @25 :FilesTold;
     mayListen @26 :Bool;       # To the desktop's sound. False until this comes.
     sound @27 :Sound;
+    wantMicrophone @28 :Text;  # The app that records now. Empty if none does, or this person may not speak.
   }
 }
 

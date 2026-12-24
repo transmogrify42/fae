@@ -164,6 +164,11 @@ pub enum ToServer<'a> {
     Files(FilesWanted<'a>),
     /// Whether this person wants to hear the desktop.
     Listen(bool),
+    /// 10 ms of what their microphone hears, only while an app records.
+    Speak {
+        number: u64,
+        packet: &'a [u8],
+    },
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
     /// Removes this person's last drawing.
@@ -837,6 +842,8 @@ pub enum ToClient<'a> {
     Board(Shown),
     Files(FilesTold<'a>),
     MayListen(bool),
+    /// The app in the desktop that records now. Empty if none does, or this person may not speak.
+    WantMicrophone(&'a str),
     /// 10 ms of it. Numbers count on while there is silence, which isn't sent.
     Sound {
         number: u64,
@@ -1122,6 +1129,13 @@ impl Received {
             Which::OnBoard(what) => ToServer::OnBoard(OnBoard::read(what?)?),
             Which::Files(what) => return Ok(FilesWanted::read(what?)?.map(ToServer::Files)),
             Which::Listen(wants) => ToServer::Listen(wants),
+            Which::Speak(sound) => {
+                let sound = sound?;
+                ToServer::Speak {
+                    number: sound.get_number(),
+                    packet: sound.get_packet()?,
+                }
+            }
             Which::Light(light) => ToServer::Light(Light::read(light?)?),
             Which::PointAs(look) => ToServer::PointAs(look.into()),
             Which::FitEveryone(is_on) => ToServer::FitEveryone(is_on),
@@ -1267,6 +1281,7 @@ impl Received {
             Which::MayUseBoard(may) => ToClient::MayUseBoard(may),
             Which::Files(what) => return Ok(FilesTold::read(what?)?.map(ToClient::Files)),
             Which::MayListen(may) => ToClient::MayListen(may),
+            Which::WantMicrophone(app) => ToClient::WantMicrophone(app?.to_str()?),
             Which::Sound(sound) => {
                 let sound = sound?;
                 ToClient::Sound {
@@ -1378,6 +1393,7 @@ impl ToServer<'_> {
             Self::React { emoji, .. } => emoji.len(),
             Self::Decide { choice, .. } => choice.len(),
             Self::Files(what) => what.bytes(),
+            Self::Speak { packet, .. } => packet.len(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
             Self::SignIn {
@@ -1507,6 +1523,11 @@ impl ToServer<'_> {
             Self::OnBoard(ref what) => what.write(message.init_on_board()),
             Self::Files(ref what) => what.write(message.init_files()),
             Self::Listen(wants) => message.set_listen(wants),
+            Self::Speak { number, packet } => {
+                let mut sound = message.init_speak();
+                sound.set_number(number);
+                sound.set_packet(packet);
+            }
             Self::Light(light) => light.write(message.init_light()),
             Self::PointAs(look) => message.set_point_as(look.into()),
             Self::FitEveryone(is_on) => message.set_fit_everyone(is_on),
@@ -1567,6 +1588,7 @@ impl ToClient<'_> {
             | Self::MayListen(_)
             | Self::BlockCapture(_) => 0,
             Self::Refused(text)
+            | Self::WantMicrophone(text)
             | Self::Ended(text)
             | Self::Clipboard(text)
             | Self::Blocked(text)
@@ -1677,6 +1699,7 @@ impl ToClient<'_> {
             Self::MayUseBoard(may) => message.set_may_use_board(may),
             Self::Files(ref what) => what.write(message.init_files()),
             Self::MayListen(may) => message.set_may_listen(may),
+            Self::WantMicrophone(app) => message.set_want_microphone(app),
             Self::Sound { number, packet } => {
                 let mut sound = message.init_sound();
                 sound.set_number(number);
@@ -1853,6 +1876,10 @@ mod tests {
             ToServer::OnBoard(OnBoard::Erase(line().mark())),
             ToServer::OnBoard(OnBoard::Undo),
             ToServer::Listen(true),
+            ToServer::Speak {
+                number: 1 << 40,
+                packet: &[7; 1000],
+            },
             ToServer::OnBoard(OnBoard::Clear),
             ToServer::OnBoard(OnBoard::Point(Point { x: 1, y: 2 })),
             ToServer::Files(FilesWanted::List("/home")),
@@ -1970,6 +1997,7 @@ mod tests {
             ToClient::MayChat(true),
             ToClient::MayUseBoard(true),
             ToClient::MayListen(true),
+            ToClient::WantMicrophone("Zoë's recorder"),
             ToClient::Sound {
                 number: 1 << 40,
                 packet: b"abc",

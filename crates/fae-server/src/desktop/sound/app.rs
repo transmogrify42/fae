@@ -1,19 +1,20 @@
 //! Talks with one app in PulseAudio's language.
 
-use super::format::{self, OURS};
+use super::format::{self, Wanted};
+use super::recording::Recording;
 use super::stream::{Place, Stream};
-use super::{All, Mixer};
+use super::{All, Mixer, describe};
 use pulseaudio::protocol::{
-    AuthReply, ChannelMap, ClientInfo, Command, CommandReply, CreatePlaybackStreamReply,
-    DESCRIPTOR_SIZE, FormatEncoding, FormatInfo, LatencyParams, LookupReply, MAX_VERSION,
-    PlaybackLatency, PlaybackStreamParams, Prop, Props, PulseError, ServerInfo, SetClientNameReply,
-    SetPlaybackStreamBufferAttrReply, SinkFlags, SinkInfo, SinkInputInfo, SinkState, StatInfo,
-    SubscriptionEvent, SubscriptionMask, Volume, write_ack_message, write_command_message,
-    write_error, write_reply_message,
+    AuthReply, Command, CommandReply, CreatePlaybackStreamReply, CreateRecordStreamReply,
+    DESCRIPTOR_SIZE, FormatEncoding, FormatInfo, LookupReply, MAX_VERSION, PlaybackStreamParams,
+    Prop, Props, PulseError, RecordStreamParams, SetClientNameReply,
+    SetPlaybackStreamBufferAttrReply, SetRecordStreamBufferAttrReply, StatInfo, SubscriptionEvent,
+    SubscriptionMask, write_ack_message, write_command_message, write_error, write_reply_message,
 };
-use std::ffi::{CStr, CString};
+use std::cell::Cell;
+use std::ffi::CStr;
 use std::io::{self, Cursor};
-use std::time::SystemTime;
+use std::rc::Rc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -23,12 +24,68 @@ pub use pulseaudio::protocol::{
 };
 
 /// The only place where apps can play something.
-const SINK: u32 = 0;
-const NAME: &CStr = c"fae";
+pub const SINK: u32 = 0;
+pub const NAME: &CStr = c"fae";
+
+/// What apps can record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// Of the people who are connected.
+    Microphone,
+    /// What the desktop plays.
+    Speakers,
+}
+
+impl Source {
+    pub const ALL: [Self; 2] = [Self::Microphone, Self::Speakers];
+
+    pub fn name(self) -> &'static CStr {
+        match self {
+            Self::Microphone => c"fae.microphone",
+            Self::Speakers => c"fae.monitor",
+        }
+    }
+
+    /// What people see where they choose what to record.
+    pub fn description(self) -> &'static CStr {
+        match self {
+            Self::Microphone => c"Your microphone",
+            Self::Speakers => c"What the desktop plays",
+        }
+    }
+
+    /// How old the sound is, in microseconds.
+    pub fn delay(self) -> u64 {
+        match self {
+            Self::Microphone => DELAY,
+            Self::Speakers => 0,
+        }
+    }
+
+    /// Without a name or number, apps mean the microphone.
+    fn find(number: Option<u32>, name: Option<&CStr>) -> Result<Self, PulseError> {
+        use pulseaudio::protocol::{DEFAULT_SINK, DEFAULT_SOURCE};
+        let is_it = |source: &Self| match (number, name) {
+            (Some(number), _) => number == *source as u32,
+            (None, Some(name)) if name == DEFAULT_SOURCE => *source == Self::Microphone,
+            // This also means the one that belongs to the speakers.
+            (None, Some(name)) if name == DEFAULT_SINK || name == c"@DEFAULT_MONITOR@" => {
+                *source == Self::Speakers
+            }
+            (None, Some(name)) => name == source.name(),
+            (None, None) => *source == Self::Microphone,
+        };
+        let mut all = Self::ALL.into_iter();
+        all.find(is_it).ok_or(PulseError::NoEntity)
+    }
+}
 
 /// How long it takes from here to someone's ears, in microseconds, compared with a picture.
 /// Players hold their pictures back for as long.
-const DELAY: u64 = 40_000;
+pub const DELAY: u64 = 40_000;
+
+/// Longer names aren't shown whole.
+const LONGEST_NAME: usize = 40;
 
 /// Larger messages aren't from an app that works.
 const LARGEST: usize = 16 << 20;
@@ -39,14 +96,43 @@ pub struct App {
     /// What it wants to know about.
     interests: SubscriptionMask,
     to: UnboundedSender<Vec<u8>>,
+    /// How many bytes it hasn't read yet.
+    waits: Rc<Cell<usize>>,
 }
 
 impl App {
     fn send(&self, write: impl FnOnce(&mut Vec<u8>)) {
         let mut message = Vec::new();
         write(&mut message);
+        self.waits.set(self.waits.get() + message.len());
         // This only fails after the app has gone.
         let _ = self.to.send(message);
+    }
+
+    /// For people. Apps say this themselves.
+    pub fn name(&self) -> String {
+        let props = [Prop::ApplicationName, Prop::ApplicationProcessBinary];
+        let mut names = props.into_iter().filter_map(|prop| {
+            let name = String::from_utf8_lossy(self.props.get(prop)?);
+            let name = name.chars().filter(|letter| !letter.is_control());
+            let name: String = name.take(LONGEST_NAME).collect();
+            (!name.trim().is_empty()).then_some(name)
+        });
+        names.next().unwrap_or_else(|| "An app".into())
+    }
+
+    /// Gives it what it records, unless more than `most` waits for it already.
+    pub fn give(&self, recording: u32, sound: &[u8], most: usize) {
+        if self.waits.get() > most {
+            return;
+        }
+        self.send(|to| {
+            // How long it is, for what, where in there, and nothing special.
+            for word in [sound.len() as u32, recording, 0, 0, 0] {
+                to.extend(word.to_be_bytes());
+            }
+            to.extend(sound);
+        });
     }
 
     pub fn tell(&self, what: &Command) {
@@ -104,11 +190,14 @@ pub async fn accept(listener: UnixListener, mixer: Mixer) {
 async fn serve(stream: UnixStream, number: u32, mixer: &Mixer) -> io::Result<()> {
     let (mut from, mut write) = stream.into_split();
     let (to, mut messages) = unbounded_channel::<Vec<u8>>();
+    let waits = Rc::new(Cell::new(0));
+    let waiting = Rc::clone(&waits);
     tokio::task::spawn_local(async move {
         while let Some(message) = messages.recv().await {
             if write.write_all(&message).await.is_err() {
                 break;
             }
+            waiting.set(waiting.get() - message.len());
         }
     });
     mixer.all().apps.insert(
@@ -118,6 +207,7 @@ async fn serve(stream: UnixStream, number: u32, mixer: &Mixer) -> io::Result<()>
             version: MAX_VERSION,
             interests: SubscriptionMask::empty(),
             to,
+            waits,
         },
     );
     loop {
@@ -223,6 +313,64 @@ impl All {
             Command::CreatePlaybackStream(wanted) => {
                 return self.create(number, question, &wanted);
             }
+            Command::CreateRecordStream(wanted) => {
+                return self.create_recording(number, question, &wanted);
+            }
+            Command::DeleteRecordStream(recording) => {
+                self.recording(recording, Some(number))?;
+                self.remove_recording(recording);
+            }
+            Command::KillSourceOutput(recording) => {
+                let removed = self.remove_recording(recording);
+                let removed = removed.ok_or(PulseError::NoEntity)?;
+                if let Some(app) = self.apps.get(&removed.app) {
+                    app.tell(&Command::RecordStreamKilled(recording));
+                }
+            }
+            Command::CorkRecordStream(what) => {
+                let recording = self.recording(what.channel, Some(number))?;
+                recording.is_corked = what.cork;
+                self.announce(Facility::SourceOutput, Kind::Changed, what.channel);
+            }
+            Command::FlushRecordStream(recording) => {
+                self.recording(recording, Some(number))?.flush();
+            }
+            Command::SetRecordStreamName(what) => {
+                self.recording(what.index, Some(number))?.name = what.name;
+                self.announce(Facility::SourceOutput, Kind::Changed, what.index);
+            }
+            Command::UpdateRecordStreamProplist(what) => {
+                self.recording(what.index, Some(number))?;
+            }
+            Command::RemoveRecordStreamProplist(recording) => {
+                self.recording(recording, Some(number))?;
+            }
+            Command::UpdateRecordStreamSampleRate(what) => {
+                self.recording(what.index, Some(number))?
+                    .set_rate(what.sample_rate);
+            }
+            Command::SetRecordStreamBufferAttr(what) => {
+                let recording = self.recording(what.index, Some(number))?;
+                recording.set_buffer(what.buffer_attr);
+                let answer = SetRecordStreamBufferAttrReply {
+                    buffer_attr: recording.buffer,
+                    configured_source_latency: recording.source.delay(),
+                };
+                self.apps[&number].answer(question, &answer);
+                return Ok(());
+            }
+            Command::GetRecordLatency(what) => {
+                let recording = self.recording(what.channel, Some(number))?;
+                let answer = describe::recording_latency(recording, &what);
+                self.apps[&number].answer(question, &answer);
+                return Ok(());
+            }
+            Command::MoveSourceOutput(what) => {
+                let source = Source::find(what.device_index, what.device_name.as_deref())?;
+                let recording = what.index.ok_or(PulseError::Invalid)?;
+                self.recording(recording, None)?.source = source;
+                self.announce(Facility::SourceOutput, Kind::Changed, recording);
+            }
             Command::DeletePlaybackStream(stream) => {
                 self.stream(stream, Some(number))?;
                 self.remove_stream(stream);
@@ -287,13 +435,13 @@ impl All {
             }
             Command::GetPlaybackLatency(what) => {
                 let stream = self.stream(what.channel, Some(number))?;
-                let answer = latency(stream, &what);
+                let answer = describe::playback_latency(stream, &what);
                 self.apps[&number].answer(question, &answer);
                 return Ok(());
             }
 
             Command::GetServerInfo => {
-                app.answer(question, &server());
+                app.answer(question, &describe::server());
                 return Ok(());
             }
             Command::GetSinkInfo(what) => {
@@ -311,7 +459,7 @@ impl All {
                 return Ok(());
             }
             Command::GetSinkInputInfo(stream) => {
-                let info = describe(
+                let info = describe::stream(
                     stream,
                     self.streams.get(&stream).ok_or(PulseError::NoEntity)?,
                 );
@@ -320,30 +468,45 @@ impl All {
             }
             Command::GetSinkInputInfoList => {
                 let streams = self.streams.iter();
-                let streams = streams.map(|(number, stream)| describe(*number, stream));
+                let streams = streams.map(|(number, stream)| describe::stream(*number, stream));
                 app.answer(question, &streams.collect::<Vec<_>>());
                 return Ok(());
             }
             Command::GetClientInfo(client) => {
                 let about = self.apps.get(&client).ok_or(PulseError::NoEntity)?;
-                app.answer(question, &client_info(client, about));
+                app.answer(question, &describe::client(client, about));
                 return Ok(());
             }
             Command::GetClientInfoList => {
                 let apps = self.apps.iter();
-                let apps = apps.map(|(number, app)| client_info(*number, app));
+                let apps = apps.map(|(number, app)| describe::client(*number, app));
                 app.answer(question, &apps.collect::<Vec<_>>());
                 return Ok(());
             }
             Command::GetSourceInfoList => {
-                app.answer(question, &Vec::<pulseaudio::protocol::SourceInfo>::new());
+                let sources = Source::ALL.map(|source| self.source(source));
+                app.answer(question, &sources.to_vec());
+                return Ok(());
+            }
+            Command::GetSourceInfo(what) => {
+                let source = Source::find(what.index, what.name.as_deref())?;
+                app.answer(question, &self.source(source));
+                return Ok(());
+            }
+            Command::LookupSource(name) => {
+                let source = Source::find(None, Some(&name))?;
+                app.answer(question, &LookupReply(source as u32));
+                return Ok(());
+            }
+            Command::GetSourceOutputInfo(number) => {
+                let recording = self.recordings.get(&number).ok_or(PulseError::NoEntity)?;
+                app.answer(question, &describe::recording(number, recording));
                 return Ok(());
             }
             Command::GetSourceOutputInfoList => {
-                app.answer(
-                    question,
-                    &Vec::<pulseaudio::protocol::SourceOutputInfo>::new(),
-                );
+                let recordings = self.recordings.iter();
+                let recordings = recordings.map(|(number, own)| describe::recording(*number, own));
+                app.answer(question, &recordings.collect::<Vec<_>>());
                 return Ok(());
             }
             Command::GetModuleInfoList => {
@@ -365,12 +528,12 @@ impl All {
 
             Command::SetSinkVolume(what) => {
                 is_sink(what.device_index, what.device_name.as_deref())?;
-                self.volume = what.volume;
+                self.speakers.volume = what.volume;
                 self.announce(Facility::Sink, Kind::Changed, SINK);
             }
             Command::SetSinkMute(what) => {
                 is_sink(what.device_index, what.device_name.as_deref())?;
-                self.is_muted = what.mute;
+                self.speakers.is_muted = what.mute;
                 self.announce(Facility::Sink, Kind::Changed, SINK);
             }
             Command::SetSinkInputVolume(what) => {
@@ -381,16 +544,38 @@ impl All {
                 self.stream(what.index, None)?.is_muted = what.mute;
                 self.announce(Facility::SinkInput, Kind::Changed, what.index);
             }
+            Command::SetSourceVolume(what) => {
+                // What the desktop plays is as loud as its speakers.
+                if Source::find(what.device_index, what.device_name.as_deref())?
+                    == Source::Microphone
+                {
+                    self.microphone.volume = what.volume;
+                    self.announce(Facility::Source, Kind::Changed, Source::Microphone as u32);
+                }
+            }
+            Command::SetSourceMute(what) => {
+                if Source::find(what.device_index, what.device_name.as_deref())?
+                    == Source::Microphone
+                {
+                    self.microphone.is_muted = what.mute;
+                    self.announce(Facility::Source, Kind::Changed, Source::Microphone as u32);
+                }
+            }
+            Command::SetSourceOutputVolume(what) => {
+                self.recording(what.index, None)?.volume = what.volume;
+                self.announce(Facility::SourceOutput, Kind::Changed, what.index);
+            }
+            Command::SetSourceOutputMute(what) => {
+                self.recording(what.index, None)?.is_muted = what.mute;
+                self.announce(Facility::SourceOutput, Kind::Changed, what.index);
+            }
+            Command::SetDefaultSource(name) => drop(Source::find(None, Some(&name))?),
             Command::SetDefaultSink(name) => is_sink(None, Some(&name))?,
             // Apps then play such a sound themselves.
             Command::PlaySample(_)
-            | Command::GetSourceInfo(_)
-            | Command::LookupSource(_)
-            | Command::GetSourceOutputInfo(_)
             | Command::GetModuleInfo(_)
             | Command::GetSampleInfo(_)
-            | Command::GetCardInfo(_)
-            | Command::CreateRecordStream(_) => return Err(PulseError::NoEntity),
+            | Command::GetCardInfo(_) => return Err(PulseError::NoEntity),
             Command::Extension(_) => return Err(PulseError::NoExtension),
             _ => return Err(PulseError::NotSupported),
         }
@@ -405,20 +590,30 @@ impl All {
         stream.ok_or(PulseError::NoEntity)
     }
 
+    fn recording(&mut self, number: u32, app: Option<u32>) -> Result<&mut Recording, PulseError> {
+        let recording = self.recordings.get_mut(&number);
+        let recording = recording.filter(|own| app.is_none_or(|app| own.app == app));
+        recording.ok_or(PulseError::NoEntity)
+    }
+
     fn create(
         &mut self,
         app: u32,
         question: u32,
         wanted: &PlaybackStreamParams,
     ) -> Result<(), PulseError> {
-        let (spec, map) = format::choose(wanted).ok_or(PulseError::NotSupported)?;
+        let (spec, map) = format::choose(&Wanted {
+            spec: wanted.sample_spec,
+            map: wanted.channel_map,
+            formats: &wanted.formats,
+            flags: wanted.flags,
+        })
+        .ok_or(PulseError::NotSupported)?;
         let mut stream = Stream::new(app, spec, map, wanted.buffer_attr);
         if let Some(volume) = wanted.cvolume {
             stream.volume = volume;
         }
-        let name = wanted.props.get(Prop::MediaName);
-        let name = name.and_then(|name| CStr::from_bytes_until_nul(name).ok());
-        stream.name = name.unwrap_or(c"Sound").to_owned();
+        stream.name = name(&wanted.props).unwrap_or(c"Sound").to_owned();
         stream.props = wanted.props.clone();
         stream.is_muted = wanted.flags.start_muted == Some(true);
         stream.is_corked = wanted.flags.start_corked;
@@ -444,39 +639,56 @@ impl All {
         Ok(())
     }
 
-    fn sink(&self) -> SinkInfo {
-        let mut props = Props::new();
-        props.set(Prop::DeviceDescription, DESCRIPTION);
-        props.set(Prop::DeviceClass, c"sound");
-        let is_playing = self.streams.values().any(|stream| stream.is_playing);
-        SinkInfo {
-            index: SINK,
-            name: NAME.into(),
-            description: Some(DESCRIPTION.into()),
-            props,
-            state: if is_playing {
-                SinkState::Running
-            } else {
-                SinkState::Idle
-            },
-            sample_spec: OURS,
-            channel_map: ChannelMap::stereo(),
-            cvolume: self.volume,
-            muted: self.is_muted,
-            flags: SinkFlags::LATENCY | SinkFlags::DECIBEL_VOLUME,
-            actual_latency: DELAY,
-            configured_latency: DELAY,
-            driver: Some(NAME.into()),
-            base_volume: Volume::NORM,
-            volume_steps: Some(65_537),
-            formats: vec![FormatInfo::new(FormatEncoding::Pcm)],
-            ..SinkInfo::default()
+    fn create_recording(
+        &mut self,
+        app: u32,
+        question: u32,
+        wanted: &RecordStreamParams,
+    ) -> Result<(), PulseError> {
+        let source = Source::find(wanted.source_index, wanted.source_name.as_deref())?;
+        let (spec, map) = format::choose(&Wanted {
+            spec: wanted.sample_spec,
+            map: wanted.channel_map,
+            formats: &wanted.formats,
+            flags: wanted.flags,
+        })
+        .ok_or(PulseError::NotSupported)?;
+        let mut recording = Recording::new(app, source, spec, map, wanted.flags.peak_detect);
+        recording.set_buffer(wanted.buffer_attr);
+        if let Some(volume) = wanted.cvolume {
+            recording.volume = volume;
         }
+        recording.name = name(&wanted.props).unwrap_or(c"Recording").to_owned();
+        recording.props = wanted.props.clone();
+        recording.is_muted = wanted.flags.start_muted == Some(true);
+        recording.is_corked = wanted.flags.start_corked;
+        let number = self.number();
+        self.apps[&app].answer(
+            question,
+            &CreateRecordStreamReply {
+                channel: number,
+                stream_index: number,
+                buffer_attr: recording.buffer,
+                sample_spec: spec,
+                channel_map: map,
+                stream_latency: source.delay(),
+                sink_index: source as u32,
+                sink_name: Some(source.name().into()),
+                suspended: false,
+                format: FormatInfo::new(FormatEncoding::Pcm),
+            },
+        );
+        self.recordings.insert(number, recording);
+        self.announce(Facility::SourceOutput, Kind::New, number);
+        Ok(())
     }
 }
 
-/// What people see where they choose where to play something.
-const DESCRIPTION: &CStr = c"Your computer";
+/// What someone sees next to its volume.
+fn name(props: &Props) -> Option<&CStr> {
+    let name = props.get(Prop::MediaName)?;
+    CStr::from_bytes_until_nul(name).ok()
+}
 
 /// Fails for a name or number that isn't ours. Without either, apps mean the usual one.
 fn is_sink(number: Option<u32>, name: Option<&CStr>) -> Result<(), PulseError> {
@@ -489,79 +701,5 @@ fn is_sink(number: Option<u32>, name: Option<&CStr>) -> Result<(), PulseError> {
         Ok(())
     } else {
         Err(PulseError::NoEntity)
-    }
-}
-
-fn server() -> ServerInfo {
-    let system = rustix::system::uname();
-    ServerInfo {
-        server_name: Some(c"Fae".into()),
-        // Apps look at this to find out what they can expect.
-        server_version: Some(c"15.0.0".into()),
-        user_name: std::env::var("USER")
-            .ok()
-            .and_then(|name| CString::new(name).ok()),
-        host_name: Some(system.nodename().into()),
-        sample_spec: OURS,
-        default_sink_name: Some(NAME.into()),
-        default_source_name: None,
-        channel_map: ChannelMap::stereo(),
-        ..ServerInfo::default()
-    }
-}
-
-fn client_info(number: u32, app: &App) -> ClientInfo {
-    let name = app.props.get(Prop::ApplicationName);
-    let name = name.and_then(|name| CStr::from_bytes_until_nul(name).ok());
-    ClientInfo {
-        index: number,
-        name: name.unwrap_or(c"").into(),
-        owner_module_index: None,
-        driver: Some(NAME.into()),
-        props: app.props.clone(),
-    }
-}
-
-fn describe(number: u32, stream: &Stream) -> SinkInputInfo {
-    SinkInputInfo {
-        index: number,
-        name: stream.name.clone(),
-        owner_module_index: None,
-        client_index: Some(stream.app),
-        sink_index: SINK,
-        sample_spec: stream.spec,
-        channel_map: stream.map,
-        cvolume: stream.volume,
-        buffer_latency: 0,
-        sink_latency: DELAY,
-        resample_method: None,
-        driver: Some(NAME.into()),
-        props: stream.props.clone(),
-        muted: stream.is_muted,
-        corked: stream.is_corked,
-        has_volume: true,
-        volume_writable: true,
-        format: FormatInfo::new(FormatEncoding::Pcm),
-    }
-}
-
-fn latency(stream: &Stream, asked: &LatencyParams) -> PlaybackLatency {
-    let lasts = |is_playing| {
-        if stream.is_playing == is_playing {
-            stream.lasts
-        } else {
-            0
-        }
-    };
-    PlaybackLatency {
-        sink_usec: DELAY,
-        source_usec: 0,
-        playing: stream.is_playing,
-        local_time: asked.now,
-        remote_time: SystemTime::now(),
-        write_offset: stream.written,
-        read_offset: stream.played,
-        underrun_for: lasts(false),
-        playing_for: lasts(true),
     }
 }

@@ -88,6 +88,7 @@ impl Seen {
                 | Event::MayChat(_)
                 | Event::MayUseBoard(_)
                 | Event::MayListen(_)
+                | Event::WantMicrophone(_)
                 | Event::Board(_)
                 | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),

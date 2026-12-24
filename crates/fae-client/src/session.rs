@@ -52,6 +52,8 @@ pub enum Event {
     Files(Received),
     /// Whether this person may hear the desktop.
     MayListen(bool),
+    /// The app in the desktop that records. Empty if none does, or this person may not speak.
+    WantMicrophone(String),
     /// 10 ms of its sound, as `ToClient::Sound` says it.
     Sound(u64, Vec<u8>),
     /// Text was copied in the desktop.
@@ -392,6 +394,9 @@ impl Session {
                 Ok(Some(ToClient::MayUseBoard(may))) => on_event(Event::MayUseBoard(may)),
                 Ok(Some(ToClient::Board(shown))) => on_event(Event::Board(shown)),
                 Ok(Some(ToClient::MayListen(may))) => on_event(Event::MayListen(may)),
+                Ok(Some(ToClient::WantMicrophone(app))) => {
+                    on_event(Event::WantMicrophone(app.to_owned()));
+                }
                 Ok(Some(ToClient::Sound { number, packet })) => {
                     on_event(Event::Sound(number, packet.to_vec()));
                 }

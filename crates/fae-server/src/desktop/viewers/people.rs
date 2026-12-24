@@ -1,7 +1,7 @@
 //! Who everyone is to the others, and what each of them may do.
 
 use super::chat::Pace;
-use super::{List, Viewer, Viewers};
+use super::{List, Viewer, Viewers, Voice};
 use crate::desktop::client::Client;
 use crate::desktop::keys::Grant;
 use crate::desktop::policies::{Action, Subject, role};
@@ -41,6 +41,9 @@ pub(super) struct Member {
     pub may_listen: bool,
     /// Whether they want to.
     pub listens: bool,
+    pub may_speak: bool,
+    /// Whether they have since an app began to record.
+    pub has_spoken: bool,
     pub may_use_files: MayUseFiles,
     /// Whether they can ask agents in the chat.
     pub may_ask: bool,
@@ -56,6 +59,12 @@ pub(super) struct Member {
 /// No sound is sent while this many messages wait for a connection.
 const SOUNDS_WAITING: usize = 32;
 
+/// How much of what the microphones hear may wait for the apps.
+const VOICES_WAITING: usize = 256;
+
+/// A packet of ours is much smaller.
+const LARGEST_VOICE: usize = 1500;
+
 impl Member {
     pub fn new(who: Grant, client: Client, token: Option<Secret>) -> Self {
         Self {
@@ -68,6 +77,8 @@ impl Member {
             may_use_board: false,
             may_listen: false,
             listens: false,
+            may_speak: false,
+            has_spoken: false,
             may_use_files: MayUseFiles::default(),
             may_ask: false,
             pace: Pace::default(),
@@ -258,7 +269,12 @@ impl Viewers {
         let mut list = self.list();
         let mut has_changed = false;
         let mut sent_away = Vec::new();
-        let List { viewers, board, .. } = &mut *list;
+        let List {
+            viewers,
+            board,
+            recorder,
+            ..
+        } = &mut *list;
         for viewer in viewers {
             let member = &mut viewer.member;
             let subject = Subject::new(&member.who, member.client);
@@ -289,6 +305,8 @@ impl Viewers {
             let could_use_files = std::mem::replace(&mut member.may_use_files, may_use_files);
             let may_listen = may(Action::Listen);
             let could_listen = std::mem::replace(&mut member.may_listen, may_listen);
+            let may_speak = may(Action::Speak);
+            let could_speak = std::mem::replace(&mut member.may_speak, may_speak);
             if could_chat != may_chat {
                 viewer.tell(&ToClient::MayChat(may_chat));
             }
@@ -300,6 +318,10 @@ impl Viewers {
             }
             if could_listen != may_listen {
                 viewer.tell(&ToClient::MayListen(may_listen));
+            }
+            if could_speak != may_speak {
+                let app = if may_speak { recorder.as_str() } else { "" };
+                viewer.tell(&ToClient::WantMicrophone(app));
             }
             if could_use_files != may_use_files {
                 viewer.tell(&ToClient::Files(FilesTold::MayUse(may_use_files)));
@@ -529,6 +551,51 @@ impl Viewers {
                 let _ = viewer.messages.try_send(Arc::clone(&sound));
             }
         }
+    }
+
+    /// An app records now. Without a name, none does any more.
+    pub fn want_microphone(&self, app: &str) {
+        let mut list = self.list();
+        app.clone_into(&mut list.recorder);
+        list.voices.clear();
+        for viewer in &mut list.viewers {
+            viewer.member.has_spoken = false;
+            if viewer.member.may_speak {
+                viewer.tell(&ToClient::WantMicrophone(app));
+            }
+        }
+    }
+
+    /// Keeps what someone's microphone hears for the app that records.
+    pub fn speak(&self, id: u64, number: u64, packet: &[u8]) {
+        let mut list = self.list();
+        let List {
+            viewers,
+            voices,
+            recorder,
+            ..
+        } = &mut *list;
+        // The app can have stopped just before.
+        if recorder.is_empty() || voices.len() >= VOICES_WAITING || packet.len() > LARGEST_VOICE {
+            return;
+        }
+        let viewer = viewers.iter_mut().find(|viewer| viewer.id == id);
+        let Some(viewer) = viewer.filter(|viewer| viewer.member.may_speak) else {
+            return;
+        };
+        if !std::mem::replace(&mut viewer.member.has_spoken, true) {
+            self.note(viewer, "used the microphone", json!({ "app": recorder }));
+        }
+        voices.push(Voice {
+            person: id,
+            number,
+            packet: packet.to_vec(),
+        });
+    }
+
+    /// What the microphones have heard since the last time.
+    pub fn take_voices(&self) -> Vec<Voice> {
+        std::mem::take(&mut self.list().voices)
     }
 
     /// Whether someone may copy this file.
