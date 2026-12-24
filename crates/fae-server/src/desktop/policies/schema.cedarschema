@@ -71,4 +71,24 @@ namespace Fae {
       sizeBytes: Long,
     },
   };
+
+  // Copying files to the desktop and from there. Looking into a folder counts as "fileDownload".
+  action "fileUpload", "fileDownload" appliesTo {
+    principal: [Person, Guest],
+    resource: Desktop,
+    context: {
+      role: String,
+      address?: ipaddr,
+      managedDevice: Bool,
+      sizeBytes: Long,
+      // Missing when Fae only asks whether to offer this to someone at all.
+      file?: {
+        // On the desktop's computer, without links, such as "/home/zoe/Documents/plan.pdf". That of
+        // a folder ends with a slash.
+        path: String,
+        // The end of its name in small letters, such as "pdf", or nothing.
+        type: String,
+      },
+    },
+  };
 }

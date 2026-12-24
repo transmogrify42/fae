@@ -31,9 +31,12 @@ pub enum Command {
         /// Their computer is managed
         #[arg(long)]
         managed: bool,
-        /// How much text they copy
+        /// How much they copy
         #[arg(long, default_value_t = 1)]
-        bytes: usize,
+        bytes: u64,
+        /// The file that they copy, such as `/home/zoe/plan.pdf`
+        #[arg(long)]
+        path: Option<String>,
         /// How many desktops the computer already has, for `start`
         #[arg(long, value_name = "COUNT", default_value_t = 0)]
         desktops: usize,
@@ -111,6 +114,7 @@ impl Command {
                 address,
                 managed,
                 bytes,
+                path,
                 desktops,
                 own_desktops,
                 file,
@@ -146,7 +150,9 @@ impl Command {
                     groups,
                 };
                 let verdict = match action {
-                    Wanted::WithDesktop(action) => policies.decide(&subject, action, bytes),
+                    Wanted::WithDesktop(action) => {
+                        policies.decide_about(&subject, action, bytes, path.as_deref())
+                    }
                     Wanted::Start if access != Access::Owner => {
                         return Err("Guests can't start desktops".into());
                     }

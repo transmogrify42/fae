@@ -548,14 +548,14 @@ impl Viewers {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::time::Duration;
 
     /// Without what everyone gets first: what they may do, the whiteboard and the list of people.
     fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
-        for _ in 0..5 {
+        for _ in 0..6 {
             messages.try_recv().unwrap();
         }
         (joined, messages)
@@ -580,11 +580,11 @@ mod tests {
         }
     }
 
-    pub(super) fn nobody() -> Viewers {
+    pub(in crate::desktop) fn nobody() -> Viewers {
         nobody_with(Policies::standard())
     }
 
-    pub(super) fn policies(name: &str, text: &str) -> Policies {
+    pub(in crate::desktop) fn policies(name: &str, text: &str) -> Policies {
         let file = std::env::temp_dir().join(format!("fae-policy-{name}-{}", std::process::id()));
         std::fs::write(&file, text).unwrap();
         let policies = Policies::from_file(file.clone()).unwrap();
@@ -592,7 +592,7 @@ mod tests {
         policies
     }
 
-    pub(super) fn nobody_with(policies: Policies) -> Viewers {
+    pub(in crate::desktop) fn nobody_with(policies: Policies) -> Viewers {
         let size = "640x480".parse().unwrap();
         let wake = calloop::ping::make_ping().unwrap().0;
         let audit = Audit::in_file("/dev/null".into(), None, "jdf");

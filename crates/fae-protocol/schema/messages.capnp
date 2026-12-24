@@ -85,6 +85,7 @@ struct ToServer {
     decide @44 :Decision;      # Answers what an agent asks in its message.
     erase @45 :Mark;           # A drawing over the desktop: this person's own, or any for the owner.
     onBoard @46 :OnBoard;
+    files @47 :FilesWanted;
   }
 }
 
@@ -124,6 +125,7 @@ struct ToClient {
     typing @22 :List(UInt64);  # The others who are writing in the chat, whenever that changes.
     mayUseBoard @23 :Bool;     # The whiteboard. False until this comes, and then `board` follows.
     board @24 :Shown;          # What is new on it. There is no light.
+    files @25 :FilesTold;
   }
 }
 
@@ -449,4 +451,73 @@ struct Pointer {
   person @0 :UInt64;
   place @1 :Point;
   look @2 :Look;
+}
+
+struct FilesWanted {
+  # Files go in parts, in both directions, and several can be on their way at once. The client
+  # chooses a number for each and never uses one again.
+  union {
+    list @0 :Text;             # A folder on the desktop's computer. Empty for the home folder.
+    send @1 :File;
+    # To the desktop. The path is that of a folder, or empty for the one for downloads. The parts
+    # follow without waiting for an answer.
+    part @2 :FilePart;
+    get @3 :File;              # From the desktop. Name and size don't count.
+    received @4 :FileProgress;
+    stop @5 :UInt64;           # Either direction.
+  }
+}
+
+struct FilesTold {
+  union {
+    mayUse @0 :MayUseFiles;    # At the start if this person may, and whenever it changes.
+    folder @1 :Folder;
+    opened @2 :File;           # The answer to `get`. The parts follow.
+    part @3 :FilePart;
+    received @4 :FileProgress;
+    done @5 :File;             # A whole file has arrived in the desktop, with the name it has there.
+    stopped @6 :FileStopped;
+  }
+}
+
+struct File {
+  number @0 :UInt64;
+  path @1 :Text;
+  name @2 :Text;
+  size @3 :UInt64;
+}
+
+struct FilePart {
+  number @0 :UInt64;
+  data @1 :Data;               # At most 32 KiB.
+}
+
+struct FileProgress {
+  # How much has arrived. Whoever sends doesn't have more on the way than the connection can carry
+  # without delay, so that the rest stays quick.
+  number @0 :UInt64;
+  bytes @1 :UInt64;
+}
+
+struct FileStopped {
+  number @0 :UInt64;
+  reason @1 :Text;             # For a person to read.
+}
+
+struct MayUseFiles {
+  send @0 :Bool;
+  get @1 :Bool;
+}
+
+struct Folder {
+  path @0 :Text;               # The whole one, without links.
+  problem @1 :Text;            # Why it can't be shown, for a person to read. Else empty.
+  entries @2 :List(Entry);
+
+  struct Entry {
+    name @0 :Text;
+    isFolder @1 :Bool;
+    size @2 :UInt64;
+    changed @3 :UInt64;        # In seconds since 1970.
+  }
 }

@@ -21,6 +21,15 @@ permit (
 )
 when { context.role == "owner" };
 
+// The owner's files. In control, someone could still open them in the desktop.
+@id("files-for-owners")
+permit (
+  principal,
+  action in [Fae::Action::"fileUpload", Fae::Action::"fileDownload"],
+  resource
+)
+when { context.role == "owner" };
+
 // Everyone who is connected can show the others something.
 @id("draw")
 permit (principal, action == Fae::Action::"draw", resource);

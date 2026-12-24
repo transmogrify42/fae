@@ -4,6 +4,7 @@ use super::agents::{self, Watched};
 use super::certificates::Certificates;
 use super::client::Client;
 use super::clipboard::Clipboard;
+use super::files::Files;
 use super::keys::{Grant, Keys, Password};
 use super::network::Port;
 use super::policies::Action;
@@ -34,7 +35,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixListener;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, timeout, timeout_at};
 use tokio_util::task::TaskTracker;
 
@@ -313,10 +314,22 @@ async fn talk(
             None => drop(shared.viewers.remove(joined.id)),
         }
     }
+    // Few, because what waits here holds up the rest as well.
+    let (to_files, mut from_files) = mpsc::channel(2);
+    let mut files = Files::new(joined.id, shared.viewers.clone(), to_files);
     let sending = async {
-        // It ends when the viewer is removed from the list.
-        while let Some(message) = messages.recv().await {
-            if send(to, &message).await.is_err() {
+        loop {
+            let sent = tokio::select! {
+                // Files come after everything else.
+                biased;
+                message = messages.recv() => match message {
+                    Some(message) => send(to, &message).await,
+                    // The viewer was removed from the list.
+                    None => break,
+                },
+                Some(message) = from_files.recv() => send(to, &message).await,
+            };
+            if sent.is_err() {
                 break;
             }
         }
@@ -324,7 +337,7 @@ async fn talk(
     let mut held = Held::new(joined.id, shared);
     tokio::select! {
         () = sending => {}
-        result = listen(from, shared, &mut held) => {
+        result = listen(from, shared, &mut held, &mut files) => {
             if let Err(reason) = result {
                 log!("A connection ended: {reason}");
             }
@@ -526,6 +539,7 @@ async fn listen(
     from: &mut (impl AsyncRead + Unpin + Send),
     shared: &Shared,
     held: &mut Held,
+    files: &mut Files,
 ) -> io::Result<()> {
     let (viewers, id) = (&shared.viewers, held.id);
     let mut confirmed = Instant::now();
@@ -587,6 +601,7 @@ async fn listen(
             ToServer::ClearDrawings => viewers.clear_drawings(id, Surface::Desktop),
             ToServer::UndoDrawing => viewers.undo_drawing(id, Surface::Desktop),
             ToServer::OnBoard(what) => viewers.on_board(id, what),
+            ToServer::Files(what) => files.wanted(what),
             ToServer::Light(light) => viewers.light(id, light),
             ToServer::PointAs(look) => viewers.point_as(id, look),
             ToServer::Say(message) => viewers.say(id, &message),

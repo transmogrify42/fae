@@ -5,6 +5,7 @@
 //! dependencies to it.
 
 pub mod color;
+mod files;
 pub mod link;
 #[allow(clippy::all, clippy::pedantic, unused)]
 #[rustfmt::skip]
@@ -12,6 +13,11 @@ mod messages_capnp;
 pub mod names;
 pub mod password;
 pub mod web;
+
+pub use files::{
+    Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, MayUseFiles, PART,
+    Pace,
+};
 
 use crate::link::Fingerprint;
 use capnp::message::{Builder, HeapAllocator, ReaderOptions, ReaderSegments};
@@ -153,6 +159,7 @@ pub enum ToServer<'a> {
     /// One over the desktop.
     Erase(Mark),
     OnBoard(OnBoard),
+    Files(FilesWanted<'a>),
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
     /// Removes this person's last drawing.
@@ -824,6 +831,7 @@ pub enum ToClient<'a> {
     MayUseBoard(bool),
     /// What is new on it.
     Board(Shown),
+    Files(FilesTold<'a>),
     /// What someone has written in the chat, or what was written before this person came. The
     /// same number again means that the message has changed.
     Said(Vec<Said<'a>>),
@@ -1096,6 +1104,7 @@ impl Received {
             Which::UndoDrawing(()) => ToServer::UndoDrawing,
             Which::Erase(mark) => ToServer::Erase(Mark::read(mark?)),
             Which::OnBoard(what) => ToServer::OnBoard(OnBoard::read(what?)?),
+            Which::Files(what) => return Ok(FilesWanted::read(what?)?.map(ToServer::Files)),
             Which::Light(light) => ToServer::Light(Light::read(light?)?),
             Which::PointAs(look) => ToServer::PointAs(look.into()),
             Which::FitEveryone(is_on) => ToServer::FitEveryone(is_on),
@@ -1239,6 +1248,7 @@ impl Received {
             }
             Which::MayChat(may) => ToClient::MayChat(may),
             Which::MayUseBoard(may) => ToClient::MayUseBoard(may),
+            Which::Files(what) => return Ok(FilesTold::read(what?)?.map(ToClient::Files)),
             Which::Board(shown) => ToClient::Board(Shown::read(shown?)?),
             Which::Said(said) => {
                 let said = said?.iter().map(|one| {
@@ -1342,6 +1352,7 @@ impl ToServer<'_> {
             Self::Say(message) => message.text.len() + message.image.len(),
             Self::React { emoji, .. } => emoji.len(),
             Self::Decide { choice, .. } => choice.len(),
+            Self::Files(what) => what.bytes(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
             Self::SignIn {
@@ -1469,6 +1480,7 @@ impl ToServer<'_> {
             Self::UndoDrawing => message.set_undo_drawing(()),
             Self::Erase(mark) => mark.write(message.init_erase()),
             Self::OnBoard(ref what) => what.write(message.init_on_board()),
+            Self::Files(ref what) => what.write(message.init_files()),
             Self::Light(light) => light.write(message.init_light()),
             Self::PointAs(look) => message.set_point_as(look.into()),
             Self::FitEveryone(is_on) => message.set_fit_everyone(is_on),
@@ -1516,6 +1528,7 @@ impl ToServer<'_> {
 impl ToClient<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
+            Self::Files(what) => what.bytes(),
             Self::Welcome { title, token, .. } => title.len() + token.len(),
             Self::Here
             | Self::WantClipboard
@@ -1634,6 +1647,7 @@ impl ToClient<'_> {
             }
             Self::MayChat(may) => message.set_may_chat(may),
             Self::MayUseBoard(may) => message.set_may_use_board(may),
+            Self::Files(ref what) => what.write(message.init_files()),
             Self::Board(ref shown) => shown.write(message.init_board()),
             Self::Said(ref said) => {
                 let mut list = message.init_said(said.len() as u32);
@@ -1730,6 +1744,15 @@ mod tests {
         receive(&mut &bytes[..]).await
     }
 
+    fn file() -> FileInfo<'static> {
+        FileInfo {
+            number: 4,
+            path: "/home/zo\u{eb}".into(),
+            name: "Notes.txt".into(),
+            size: 1 << 40,
+        }
+    }
+
     #[tokio::test]
     async fn messages_to_the_server_arrive_as_they_were_sent() {
         let messages = [
@@ -1797,6 +1820,18 @@ mod tests {
             ToServer::OnBoard(OnBoard::Undo),
             ToServer::OnBoard(OnBoard::Clear),
             ToServer::OnBoard(OnBoard::Point(Point { x: 1, y: 2 })),
+            ToServer::Files(FilesWanted::List("/home")),
+            ToServer::Files(FilesWanted::Send(file())),
+            ToServer::Files(FilesWanted::Part(FilePart {
+                number: 4,
+                data: &[7; PART],
+            })),
+            ToServer::Files(FilesWanted::Get(file())),
+            ToServer::Files(FilesWanted::Received(FileProgress {
+                number: 4,
+                bytes: 1 << 40,
+            })),
+            ToServer::Files(FilesWanted::Stop(4)),
             ToServer::FitEveryone(true),
             ToServer::AskForQuality,
             ToServer::Say(Message {
@@ -1899,6 +1934,34 @@ mod tests {
             ToClient::Typing(vec![4, 5]),
             ToClient::MayChat(true),
             ToClient::MayUseBoard(true),
+            ToClient::Files(FilesTold::MayUse(MayUseFiles {
+                send: true,
+                get: false,
+            })),
+            ToClient::Files(FilesTold::Folder(Folder {
+                path: "/home".into(),
+                problem: "None".into(),
+                entries: vec![Entry {
+                    name: "Notes".into(),
+                    is_folder: true,
+                    size: 5,
+                    changed: 1 << 33,
+                }],
+            })),
+            ToClient::Files(FilesTold::Opened(file())),
+            ToClient::Files(FilesTold::Part(FilePart {
+                number: 4,
+                data: &[8; 9],
+            })),
+            ToClient::Files(FilesTold::Received(FileProgress {
+                number: 4,
+                bytes: 5,
+            })),
+            ToClient::Files(FilesTold::Done(file())),
+            ToClient::Files(FilesTold::Stopped {
+                number: 4,
+                reason: "There is no room",
+            }),
             ToClient::Board(Shown {
                 lines: vec![line()],
                 ..Shown::default()

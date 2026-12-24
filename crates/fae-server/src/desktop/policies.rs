@@ -40,6 +40,8 @@ pub enum Action {
     Control,
     CopyOut,
     PasteIn,
+    FileUpload,
+    FileDownload,
     Draw,
     Chat,
     Whiteboard,
@@ -48,11 +50,13 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Join,
         Self::Control,
         Self::CopyOut,
         Self::PasteIn,
+        Self::FileUpload,
+        Self::FileDownload,
         Self::Draw,
         Self::Chat,
         Self::Whiteboard,
@@ -67,6 +71,8 @@ impl Action {
             Self::Control => "control",
             Self::CopyOut => "clipboardCopyOut",
             Self::PasteIn => "clipboardPasteIn",
+            Self::FileUpload => "fileUpload",
+            Self::FileDownload => "fileDownload",
             Self::Draw => "draw",
             Self::Chat => "chat",
             Self::Whiteboard => "whiteboard",
@@ -274,10 +280,33 @@ impl Policies {
 
     /// `bytes` is the size of what is copied.
     pub fn decide(&self, subject: &Subject, action: Action, bytes: usize) -> Verdict {
+        self.decide_about(subject, action, bytes as u64, None)
+    }
+
+    /// The same about a file. Without a path this is about files in general.
+    pub fn decide_about(
+        &self,
+        subject: &Subject,
+        action: Action,
+        bytes: u64,
+        path: Option<&str>,
+    ) -> Verdict {
         let mut context = json!({ "role": role(subject.who.access) });
-        if matches!(action, Action::CopyOut | Action::PasteIn) {
-            context["contentType"] = "text".into();
-            context["sizeBytes"] = bytes.into();
+        match action {
+            Action::CopyOut | Action::PasteIn => {
+                context["contentType"] = "text".into();
+                context["sizeBytes"] = bytes.into();
+            }
+            Action::FileUpload | Action::FileDownload => {
+                // Cedar has no larger numbers.
+                context["sizeBytes"] = bytes.min(i64::MAX as u64).into();
+                if let Some(path) = path {
+                    let kind = Path::new(path).extension();
+                    let kind = kind.unwrap_or_default().to_string_lossy().to_lowercase();
+                    context["file"] = json!({ "path": path, "type": kind });
+                }
+            }
+            _ => {}
         }
         self.ask(subject, action.name(), self.desktop.clone(), context)
     }
@@ -505,17 +534,21 @@ mod tests {
     }
 
     #[test]
-    fn without_files_only_owners_use_the_clipboard() {
+    fn without_a_policy_only_owners_copy_text_and_files() {
         let policies = Policies::standard();
         for (access, allowed) in [
-            (Access::Owner, [true; 9]),
+            (Access::Owner, [true; 11]),
             (
                 Access::Control,
-                [true, true, false, false, true, true, true, true, true],
+                [
+                    true, true, false, false, false, false, true, true, true, true, true,
+                ],
             ),
             (
                 Access::Watching,
-                [true, false, false, false, true, true, true, false, true],
+                [
+                    true, false, false, false, false, false, true, true, true, false, true,
+                ],
             ),
         ] {
             assert_eq!(Action::ALL.map(|a| may(&policies, access, a, 5)), allowed);

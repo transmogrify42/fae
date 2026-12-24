@@ -18,6 +18,7 @@ mod drm;
 mod encoders;
 mod encoding;
 mod exact;
+mod files;
 mod gpu;
 mod input;
 mod keymap;

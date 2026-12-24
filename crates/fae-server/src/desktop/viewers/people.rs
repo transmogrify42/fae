@@ -7,7 +7,7 @@ use crate::desktop::keys::Grant;
 use crate::desktop::policies::{Action, Subject, role};
 use crate::desktop::strangers::Origin;
 use fae_protocol::link::Secret;
-use fae_protocol::{Access, LARGEST_TEXT, Person, ToClient};
+use fae_protocol::{Access, FilesTold, LARGEST_TEXT, MayUseFiles, Person, ToClient};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -38,6 +38,7 @@ pub(super) struct Member {
     pub may_draw: bool,
     pub may_chat: bool,
     pub may_use_board: bool,
+    pub may_use_files: MayUseFiles,
     /// Whether they can ask agents in the chat.
     pub may_ask: bool,
     /// How much they have written in the chat lately.
@@ -59,6 +60,7 @@ impl Member {
             may_draw: false,
             may_chat: false,
             may_use_board: false,
+            may_use_files: MayUseFiles::default(),
             may_ask: false,
             pace: Pace::default(),
             may_capture: false,
@@ -268,6 +270,11 @@ impl Viewers {
             let could_chat = std::mem::replace(&mut member.may_chat, may_chat);
             let may_use_board = may(Action::Whiteboard);
             let could_use_board = std::mem::replace(&mut member.may_use_board, may_use_board);
+            let may_use_files = MayUseFiles {
+                send: may(Action::FileUpload),
+                get: may(Action::FileDownload),
+            };
+            let could_use_files = std::mem::replace(&mut member.may_use_files, may_use_files);
             if could_chat != may_chat {
                 viewer.tell(&ToClient::MayChat(may_chat));
             }
@@ -276,6 +283,9 @@ impl Viewers {
                 if may_use_board {
                     viewer.tell(&ToClient::Board(board.all()));
                 }
+            }
+            if could_use_files != may_use_files {
+                viewer.tell(&ToClient::Files(FilesTold::MayUse(may_use_files)));
             }
             if could_capture != may_capture {
                 viewer.tell(&ToClient::BlockCapture(!may_capture));
@@ -481,6 +491,30 @@ impl Viewers {
     fn note_copied(&self, viewer: &Viewer, action: Action, bytes: usize) {
         let what = json!({ "action": action.name(), "type": "text", "bytes": bytes });
         self.note(viewer, "copied", what);
+    }
+
+    /// Whether someone may copy this file.
+    pub fn may_copy_file(&self, id: u64, action: Action, path: &str, bytes: u64) -> bool {
+        let mut list = self.list();
+        let Some(viewer) = list.find_mut(id) else {
+            return false;
+        };
+        let member = &viewer.member;
+        let subject = Subject::new(&member.who, member.client);
+        let verdict = (self.policies).decide_about(&subject, action, bytes, Some(path));
+        if !verdict.is_allowed {
+            self.note_denied(viewer, action, &verdict.because);
+        }
+        verdict.is_allowed
+    }
+
+    pub fn note_file(&self, id: u64, action: Action, path: &str, bytes: u64) {
+        if let Some(viewer) = self.list().find(id) {
+            let what = json!({
+                "action": action.name(), "type": "file", "path": path, "bytes": bytes,
+            });
+            self.note(viewer, "copied", what);
+        }
     }
 
     /// Whether this person may bring text along. If not, this tells them.
