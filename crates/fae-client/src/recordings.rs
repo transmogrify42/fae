@@ -136,7 +136,9 @@ impl Recordings {
                     _ => return Err(reason),
                 }
             }
-            RecordingsTold::Found { .. } | RecordingsTold::Apps { .. } => {}
+            RecordingsTold::Found { .. }
+            | RecordingsTold::Apps { .. }
+            | RecordingsTold::Answer { .. } => {}
             RecordingsTold::Opened { .. } | RecordingsTold::Piece { .. } => {
                 if let Some(watching) = &self.watching {
                     watching.player.hear(message);

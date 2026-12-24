@@ -198,7 +198,8 @@ impl Noting<'_> {
                 let middle = usize::midpoint(place.top, place.bottom);
                 if own.contains(&(middle / SIDE)) && touches(place, &ready, across) {
                     let text = reader.read(picture, place)?;
-                    if !text.is_empty() {
+                    // The buttons of windows can look like a letter.
+                    if text.chars().filter(|sign| sign.is_alphanumeric()).count() > 1 {
                         lines.push((place, text));
                     }
                 }

@@ -96,7 +96,9 @@ export type Input =
   | { does: "list recordings" }
   | { does: "delete recording"; id: string }
   /** Empty names mean all recordings and all apps. */
-  | { does: "search recordings"; recording: string; words: string; app: string };
+  | { does: "search recordings"; recording: string; words: string; app: string }
+  | ({ does: "ask about recording" } & Question)
+  | { does: "stop asking" };
 
 /** Whether the desktop is recorded now, and what this person may do about it. */
 export type Recording = {
@@ -137,6 +139,19 @@ export type Watched = {
   isOn: boolean;
   /** It waits for the desktop. */
   isBusy: boolean;
+};
+
+/** For an agent, about a part of a recording. */
+export type Question = {
+  number: number;
+  agent: string;
+  recording: string;
+  /** Both in milliseconds since the recording started. */
+  since: number;
+  until: number;
+  /** What this person's clock said when it started. */
+  clock: string;
+  text: string;
 };
 
 /** Where a search has found something. */
@@ -434,6 +449,8 @@ export type ToPage =
   | { tells: "recording"; recording: Recording }
   | { tells: "recordings"; recordings: Recorded[] }
   | { tells: "found moments"; words: string; moments: Moment[] }
+  /** What an agent says to a question, all of it until now. */
+  | { tells: "answered"; number: number; text: string; isDone: boolean; problem: string }
   /** All that are known by now, and the icons of new ones. */
   | { tells: "watched apps"; stretches: Stretch[]; icons: { app: string; picture: Uint8Array }[] }
   | { tells: "watched peek"; at: number; picture: ImageBitmap }

@@ -759,6 +759,20 @@ pub(super) mod tests {
         assert_eq!(stretches, [(0, "Editor".into()), (7, "Terminal".into())]);
         assert_eq!(recording.apps(1).0.len(), 1);
 
+        // It starts with what was there already.
+        let news = recording.period(Duration::from_secs(6), Duration::from_secs(25));
+        let news: Vec<_> = news
+            .iter()
+            .map(|news| {
+                let app = news.front.as_ref().map(|front| &front.app[..]);
+                (news.at.as_secs(), app, news.lines.join("|"))
+            })
+            .collect();
+        let start = now.join("|");
+        let expected = [(6, Some("Terminal"), start), (20, None, "$ ls".to_owned())];
+        assert_eq!(news, expected);
+        assert_eq!(recording.period(Duration::ZERO, Duration::MAX).len(), 4);
+
         // Without the notes, it can still be watched.
         for file in fs::read_dir(store.folder.join(&id)).unwrap().flatten() {
             if file.path().to_str().unwrap().ends_with("-notes") {

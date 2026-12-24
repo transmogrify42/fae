@@ -33,7 +33,9 @@ pub use files::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, MayUseFiles, PART,
     Pace,
 };
-pub use recordings::{Moment, Recorded, Recording, RecordingsTold, RecordingsWanted, Stretch};
+pub use recordings::{
+    Moment, Question, Recorded, Recording, RecordingsTold, RecordingsWanted, Stretch,
+};
 pub use security_keys::{KeyAction, KeyAnswer, KeyCall, SecurityKey};
 pub use usb::{Outbox, Usb, UsbEvent, UsbStatus, UsbTransfer};
 
@@ -2921,6 +2923,16 @@ mod tests {
                 number: 7,
             }),
             ToServer::Recordings(RecordingsWanted::Delete("1-a")),
+            ToServer::Recordings(RecordingsWanted::StopAsking),
+            ToServer::Recordings(RecordingsWanted::Ask(Question {
+                number: 3,
+                agent: "Ada",
+                recording: "1-a",
+                since: 1000,
+                until: 90_000,
+                clock: "Thursday, 14:05",
+                text: "What happened here?",
+            })),
             ToServer::Recordings(RecordingsWanted::Search {
                 recording: "1-a",
                 words: "late invoice",
@@ -3070,6 +3082,12 @@ mod tests {
                     1000
                 ],
                 icons: vec![("Firefox".into(), vec![3; 900].into()); 9],
+            }),
+            ToClient::Recordings(RecordingsTold::Answer {
+                number: 3,
+                text: "Zoe wrote an invoice at [0:00:31].",
+                is_done: true,
+                problem: "",
             }),
             ToClient::Recordings(RecordingsTold::Problem {
                 recording: "1-a",

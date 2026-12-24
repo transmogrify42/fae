@@ -249,6 +249,22 @@ impl Viewers {
         new
     }
 
+    /// How to start this agent for a question about a recording. Only this person gets the answer.
+    pub fn agent_for_recording(&self, id: u64, name: &str) -> Result<Setup, String> {
+        let mut list = self.list();
+        let agent = list.agents.iter().find(|agent| agent.name == name);
+        let setup = agent.map(|agent| agent.setup.clone());
+        let viewer = list.find_mut(id).ok_or("")?;
+        if !viewer.member.may_ask {
+            self.deny_action(viewer, Action::AskAgent);
+            return Err("You don't have permission to ask agents in this desktop".into());
+        }
+        let setup = setup.ok_or_else(|| format!("{name} isn't here any more"))?;
+        let what = json!({ "agent": name });
+        self.note(viewer, "asked an agent about a recording", what);
+        Ok(setup)
+    }
+
     /// Asks an agent, if this message from someone is for one.
     pub(super) fn ask_agent(&self, list: &mut List, id: u64, message: u64) {
         let Some(entry) = list.written.get(message) else {

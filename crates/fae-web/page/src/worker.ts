@@ -363,7 +363,21 @@ function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServe
       search.recording = input.recording;
       search.words = input.words;
       search.app = input.app;
+      break;
     }
+    case "ask about recording": {
+      const question = message._initRecordings()._initAsk();
+      question.number = input.number;
+      question.agent = input.agent;
+      question.recording = input.recording;
+      question.since = input.since;
+      question.until = input.until;
+      question.clock = input.clock;
+      question.text = input.text;
+      break;
+    }
+    case "stop asking":
+      message._initRecordings().stopAsking = true;
   }
 }
 
@@ -800,6 +814,11 @@ function hearRecordings(told: RecordingsTold): void {
           return { recording, at, app, title, text, place: { x, y, width, height } };
         }),
       });
+      break;
+    }
+    case RecordingsTold.ANSWER: {
+      const { number, text, isDone, problem } = told.answer;
+      tell({ tells: "answered", number, text, isDone, problem });
       break;
     }
     case RecordingsTold.APPS:

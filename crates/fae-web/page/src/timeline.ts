@@ -72,6 +72,7 @@ export class Timeline {
   #bars: HTMLElement;
   #found: HTMLElement;
   #period: HTMLElement;
+  #card: HTMLElement;
   #there: HTMLElement;
   #picture: HTMLCanvasElement;
   #stretches: Stretch[] = [];
@@ -106,6 +107,11 @@ export class Timeline {
     this.#found = find(".found");
     this.#period = find(".period");
     this.#there = find(".there");
+    this.#card = find(".chosen");
+    find(".zoom").addEventListener("click", () => {
+      this.show(this.#chosen);
+      this.choose(undefined);
+    });
     this.#picture = find("canvas");
     this.#bar.addEventListener("input", () => this.onSeek(Number(this.#bar.value)));
     element.addEventListener("pointerdown", (event) => this.#press(event));
@@ -202,8 +208,9 @@ export class Timeline {
     this.#draw();
   }
 
-  get isWhole(): boolean {
-    return this.#part === undefined;
+  /** What someone has chosen, or all of it. */
+  get period(): View {
+    return this.#chosen ?? this.#whole;
   }
 
   zoom(by: number, around = this.#at): void {
@@ -258,7 +265,11 @@ export class Timeline {
         Math.min(100, Math.max(0, this.#share(at))),
       ) as [number, number];
       Object.assign(this.#period.style, { left: `${left}%`, width: `${right - left}%` });
+      this.#card.style.left = `${(left + right) / 2}%`;
+      const { from, to } = this.#chosen;
+      this.#card.querySelector("output")!.textContent = `${this.time(from)} to ${this.time(to)}`;
     }
+    this.#card.hidden = this.#chosen === undefined || this.#grip !== undefined;
     // The rest hardly ever changes.
     const width = this.#element.clientWidth;
     const now = [from, to, width, this.#stretches.length, this.#pictures.size, this.#app].join();
@@ -307,7 +318,7 @@ export class Timeline {
   }
 
   #press(event: PointerEvent): void {
-    if (event.button !== 0) {
+    if (event.button !== 0 || (event.target as HTMLElement).closest(".chosen")) {
       return;
     }
     event.preventDefault();
@@ -348,6 +359,7 @@ export class Timeline {
       this.choose(undefined);
     } else if (grip?.moves === "period") {
       this.choose(this.#chosen);
+      this.#element.classList.remove("shows");
     }
   }
 
@@ -365,12 +377,15 @@ export class Timeline {
 
   /** What was where the mouse is. */
   #showThere({ clientX, pointerType }: PointerEvent, at: number): void {
-    if (pointerType === "touch") {
+    // The buttons for the chosen period are where this would be.
+    const isChosen = this.#chosen && !this.#grip && at >= this.#chosen.from && at <= this.#chosen.to;
+    if (pointerType === "touch" || isChosen) {
+      this.#element.classList.remove("shows");
       return;
     }
     const { left, width } = this.#element.getBoundingClientRect();
     const stretch = this.#stretches.findLast((stretch) => stretch.at <= at);
-    const [name, title, time] = ["strong", "span", "time"].map(
+    const [name, title, time] = ["strong", ":scope > span", "time"].map(
       (part) => this.#there.querySelector<HTMLElement>(part)!,
     ) as [HTMLElement, HTMLElement, HTMLElement];
     name.replaceChildren(...(stretch?.app ? [this.badge(stretch.app), stretch.app] : []));

@@ -211,6 +211,7 @@
       <figure></figure>
       <header>
         <h2 id="player-title"></h2>
+        <button type="button" class="ask" aria-label="Ask an agent" title="Ask an agent" aria-expanded="false" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4.500h12v9h-6l-3.500 3v-3H4z"/></svg></button>
         <button type="button" class="find" aria-label="Search" title="Search" aria-expanded="false" aria-controls="player-search"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.750 14a5.250 5.250 0 1 0 0-10.500a5.250 5.250 0 0 0 0 10.500M12.750 12.750l3.750 3.750"/></svg></button>
         <button type="button" class="close" aria-label="Close" title="Close"></button>
       </header>
@@ -221,6 +222,18 @@
         <ul></ul>
         <p role="status"></p>
       </aside>
+      <aside class="ask" aria-label="Ask an agent" hidden>
+        <h3></h3>
+        <div class="talk" role="log"></div>
+        <div class="ideas">
+          <button type="button">What happened here?</button>
+          <button type="button">List what was done, and when</button>
+        </div>
+        <form>
+          <input name="question" placeholder="Ask about this part" aria-label="Ask about this part" autocomplete="off">
+          <select aria-label="Agent"></select>
+        </form>
+      </aside>
       <footer>
         <button type="button" class="run" aria-label="Play"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="play" d="M6.500 4l9.500 6-9.500 6z"/><path class="pause" d="M6.500 4.500v11M13.500 4.500v11"/></svg></button>
         <output class="at"></output>
@@ -230,6 +243,11 @@
           <div class="bars"></div>
           <div class="found"></div>
           <input type="range" aria-label="Time">
+          <div class="chosen" hidden>
+            <output></output>
+            <button type="button" class="zoom">Zoom in</button>
+            <button type="button" class="ask">Ask an agent</button>
+          </div>
           <div class="there" aria-hidden="true"><canvas></canvas><strong></strong><span></span><time></time></div>
         </div>
         <output class="end"></output>

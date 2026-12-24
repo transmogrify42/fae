@@ -1,10 +1,12 @@
 //! Shows one connection the recordings that it asks for, one after the other. That has its own
 //! thread, because disks are slow.
 
+use super::asking::{self, tell_about};
 use super::recordings::Recording;
 use super::viewers::Viewers;
 use fae_protocol::{Moment, PART, Recorded, RecordingsTold, RecordingsWanted, Stretch, ToClient};
 use std::time::{Duration, UNIX_EPOCH};
+use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
 
@@ -23,6 +25,19 @@ enum Wish {
         app: String,
     },
     Apps(String, u32),
+    Ask(Box<Asked>),
+    StopAsking,
+}
+
+/// A question about a part of a recording.
+struct Asked {
+    number: u32,
+    agent: String,
+    recording: String,
+    since: Duration,
+    until: Duration,
+    clock: String,
+    text: String,
 }
 
 pub struct Watching {
@@ -59,6 +74,16 @@ impl Watching {
                 words: words.into(),
                 app: app.into(),
             },
+            RecordingsWanted::Ask(question) => Wish::Ask(Box::new(Asked {
+                number: question.number,
+                agent: question.agent.into(),
+                recording: question.recording.into(),
+                since: Duration::from_millis(question.since.into()),
+                until: Duration::from_millis(question.until.into()),
+                clock: question.clock.into(),
+                text: question.text.into(),
+            })),
+            RecordingsWanted::StopAsking => Wish::StopAsking,
             RecordingsWanted::Apps { recording, since } => Wish::Apps(recording.into(), since),
         };
         let wishes = self.wishes.get_or_insert_with(|| {
@@ -68,6 +93,7 @@ impl Watching {
                 viewers: self.viewers.clone(),
                 to: self.to.clone(),
                 open: None,
+                questions: None,
             };
             drop(spawn_blocking(move || work.run(waiting)));
             wishes
@@ -82,6 +108,8 @@ struct Work {
     to: mpsc::Sender<Vec<u8>>,
     /// What they watch.
     open: Option<Recording>,
+    /// Goes to whoever talks with the agent. None until they ask something.
+    questions: Option<mpsc::Sender<Option<asking::Question>>>,
 }
 
 impl Work {
@@ -108,6 +136,23 @@ impl Work {
                 } => {
                     let done = self.search(&recording, &words, &app);
                     (recording, done)
+                }
+                Wish::Ask(asked) => {
+                    if let Err(problem) = self.ask(&asked) {
+                        self.tell(&RecordingsTold::Answer {
+                            number: asked.number,
+                            text: "",
+                            is_done: true,
+                            problem: &problem,
+                        });
+                    }
+                    continue;
+                }
+                Wish::StopAsking => {
+                    if let Some(questions) = &self.questions {
+                        let _ = questions.blocking_send(None);
+                    }
+                    continue;
                 }
                 Wish::Apps(id, since) => {
                     let done = self.apps(&id, since);
@@ -213,6 +258,25 @@ impl Work {
             icons: icons.map(|(app, icon)| (app.into(), icon.into())).collect(),
         });
         Ok(())
+    }
+
+    fn ask(&mut self, asked: &Asked) -> Result<(), String> {
+        let recording = self.viewers.recording(self.id, &asked.recording)?;
+        let setup = self.viewers.agent_for_recording(self.id, &asked.agent)?;
+        let question = asking::Question {
+            number: asked.number,
+            agent: asked.agent.clone(),
+            setup,
+            text: asked.text.clone(),
+            about: tell_about(&recording, asked.since, asked.until, &asked.clock),
+        };
+        let questions = self.questions.get_or_insert_with(|| {
+            let (questions, waiting) = mpsc::channel(1);
+            Handle::current().spawn(asking::run(waiting, self.to.clone()));
+            questions
+        });
+        let sent = questions.blocking_send(Some(question));
+        sent.map_err(|_| "The desktop is ending".into())
     }
 
     fn piece(&self, id: &str, number: u32) -> Result<(), String> {

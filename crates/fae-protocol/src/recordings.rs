@@ -41,6 +41,24 @@ pub enum RecordingsWanted<'a> {
         recording: &'a str,
         since: u32,
     },
+    Ask(Question<'a>),
+    /// Whatever was asked doesn't matter any more.
+    StopAsking,
+}
+
+/// For an agent, about a part of a recording. Nobody else gets to know what it says.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Question<'a> {
+    /// The client chooses it.
+    pub number: u32,
+    pub agent: &'a str,
+    pub recording: &'a str,
+    /// Both in milliseconds since the recording started.
+    pub since: u32,
+    pub until: u32,
+    /// What this person's clock said when it started.
+    pub clock: &'a str,
+    pub text: &'a str,
 }
 
 /// What the desktop answers.
@@ -77,6 +95,15 @@ pub enum RecordingsTold<'a> {
         stretches: Vec<Stretch<'a>>,
         /// The name of each app with a PNG file.
         icons: Vec<(Cow<'a, str>, Cow<'a, [u8]>)>,
+    },
+    /// What an agent says to the question with this number.
+    Answer {
+        number: u32,
+        /// All of it until now, in Markdown. Times are like [1:02:09].
+        text: &'a str,
+        is_done: bool,
+        /// Why there is no answer, or empty.
+        problem: &'a str,
     },
 }
 
@@ -182,6 +209,19 @@ impl<'a> RecordingsWanted<'a> {
                     since: piece.get_number(),
                 }
             }
+            Which::Ask(question) => {
+                let question = question?;
+                Self::Ask(Question {
+                    number: question.get_number(),
+                    agent: question.get_agent()?.to_str()?,
+                    recording: question.get_recording()?.to_str()?,
+                    since: question.get_since(),
+                    until: question.get_until(),
+                    clock: question.get_clock()?.to_str()?,
+                    text: question.get_text()?.to_str()?,
+                })
+            }
+            Which::StopAsking(()) => Self::StopAsking,
         }))
     }
 
@@ -210,12 +250,30 @@ impl<'a> RecordingsWanted<'a> {
                 piece.set_recording(recording);
                 piece.set_number(since);
             }
+            Self::Ask(question) => {
+                let mut to = to.init_ask();
+                to.set_number(question.number);
+                to.set_agent(question.agent);
+                to.set_recording(question.recording);
+                to.set_since(question.since);
+                to.set_until(question.until);
+                to.set_clock(question.clock);
+                to.set_text(question.text);
+            }
+            Self::StopAsking => to.set_stop_asking(()),
         }
     }
 
     pub(crate) fn bytes(&self) -> usize {
         match self {
-            Self::List => 0,
+            Self::List | Self::StopAsking => 0,
+            Self::Ask(Question {
+                agent,
+                recording,
+                clock,
+                text,
+                ..
+            }) => agent.len() + recording.len() + clock.len() + text.len(),
             Self::Open(id) | Self::Delete(id) | Self::Piece { recording: id, .. } => id.len(),
             Self::Apps { recording, .. } => recording.len(),
             Self::Search {
@@ -268,6 +326,15 @@ impl<'a> RecordingsTold<'a> {
                 Self::Found {
                     words: found.get_words()?.to_str()?,
                     moments: moments.collect::<Result<_, _>>()?,
+                }
+            }
+            Which::Answer(answer) => {
+                let answer = answer?;
+                Self::Answer {
+                    number: answer.get_number(),
+                    text: answer.get_text()?.to_str()?,
+                    is_done: answer.get_is_done(),
+                    problem: answer.get_problem()?.to_str()?,
                 }
             }
             Which::Apps(apps) => {
@@ -336,6 +403,18 @@ impl<'a> RecordingsTold<'a> {
                     moment.write(to.reborrow().get(index as u32));
                 }
             }
+            Self::Answer {
+                number,
+                text,
+                is_done,
+                problem,
+            } => {
+                let mut to = to.init_answer();
+                to.set_number(*number);
+                to.set_text(text);
+                to.set_is_done(*is_done);
+                to.set_problem(problem);
+            }
             Self::Apps {
                 recording,
                 since,
@@ -370,6 +449,7 @@ impl<'a> RecordingsTold<'a> {
                 recording, data, ..
             } => recording.len() + data.len(),
             Self::Problem { recording, reason } => recording.len() + reason.len(),
+            Self::Answer { text, problem, .. } => text.len() + problem.len(),
             // Each of these has numbers and pointers too, and fills its last words up.
             Self::Found { words, moments } => {
                 let bytes = moments.iter().map(|one| {

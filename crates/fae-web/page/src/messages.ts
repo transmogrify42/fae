@@ -8846,7 +8846,17 @@ export const RecordingsWanted_Which = {
 * Those in front since this piece.
 *
 */
-  APPS: 5
+  APPS: 5,
+  /**
+* The answer is `answer`, again and again while it grows.
+*
+*/
+  ASK: 6,
+  /**
+* Whatever was asked doesn't matter any more.
+*
+*/
+  STOP_ASKING: 7
 } as const;
 export type RecordingsWanted_Which = (typeof RecordingsWanted_Which)[keyof typeof RecordingsWanted_Which];
 export class RecordingsWanted extends $.Struct {
@@ -8856,6 +8866,8 @@ export class RecordingsWanted extends $.Struct {
   static readonly DELETE = RecordingsWanted_Which.DELETE;
   static readonly SEARCH = RecordingsWanted_Which.SEARCH;
   static readonly APPS = RecordingsWanted_Which.APPS;
+  static readonly ASK = RecordingsWanted_Which.ASK;
+  static readonly STOP_ASKING = RecordingsWanted_Which.STOP_ASKING;
   static readonly _capnp = {
     displayName: "RecordingsWanted",
     id: "b8112aa2acd68566",
@@ -8980,10 +8992,111 @@ export class RecordingsWanted extends $.Struct {
     $.utils.setUint16(0, 5, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptAsk(value: $.Orphan<AboutRecording>): void {
+    $.utils.setUint16(0, 6, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownAsk(): $.Orphan<AboutRecording> {
+    return $.utils.disown(this.ask);
+  }
+  /**
+* The answer is `answer`, again and again while it grows.
+*
+*/
+  get ask(): AboutRecording {
+    $.utils.testWhich("ask", $.utils.getUint16(0, this), 6, this);
+    return $.utils.getStruct(0, AboutRecording, this);
+  }
+  _hasAsk(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initAsk(): AboutRecording {
+    $.utils.setUint16(0, 6, this);
+    return $.utils.initStructAt(0, AboutRecording, this);
+  }
+  get _isAsk(): boolean {
+    return $.utils.getUint16(0, this) === 6;
+  }
+  set ask(value: AboutRecording) {
+    $.utils.setUint16(0, 6, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get _isStopAsking(): boolean {
+    return $.utils.getUint16(0, this) === 7;
+  }
+  set stopAsking(_: true) {
+    $.utils.setUint16(0, 7, this);
+  }
   toString(): string { return "RecordingsWanted_" + super.toString(); }
   which(): RecordingsWanted_Which {
     return $.utils.getUint16(0, this) as RecordingsWanted_Which;
   }
+}
+/**
+* A question for an agent, about a part of a recording. Nobody else gets to know what it says.
+*
+*/
+export class AboutRecording extends $.Struct {
+  static readonly _capnp = {
+    displayName: "AboutRecording",
+    id: "a2343d5a1cfadd73",
+    size: new $.ObjectSize(16, 4),
+  };
+  /**
+* The client chooses it.
+*
+*/
+  get number(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  get agent(): string {
+    return $.utils.getText(0, this);
+  }
+  set agent(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get recording(): string {
+    return $.utils.getText(1, this);
+  }
+  set recording(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  /**
+* Both in milliseconds since the recording started.
+*
+*/
+  get since(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set since(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  get until(): number {
+    return $.utils.getUint32(8, this);
+  }
+  set until(value: number) {
+    $.utils.setUint32(8, value, this);
+  }
+  /**
+* What this person's clock said when it started.
+*
+*/
+  get clock(): string {
+    return $.utils.getText(2, this);
+  }
+  set clock(value: string) {
+    $.utils.setText(2, value, this);
+  }
+  get text(): string {
+    return $.utils.getText(3, this);
+  }
+  set text(value: string) {
+    $.utils.setText(3, value, this);
+  }
+  toString(): string { return "AboutRecording_" + super.toString(); }
 }
 export class Search extends $.Struct {
   static readonly _capnp = {
@@ -9042,6 +9155,50 @@ export class WantedPiece extends $.Struct {
     $.utils.setUint32(0, value, this);
   }
   toString(): string { return "WantedPiece_" + super.toString(); }
+}
+export class RecordingsTold_Answer extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Answer",
+    id: "a68c76357bdae3da",
+    size: new $.ObjectSize(8, 2),
+  };
+  /**
+* Of the question.
+*
+*/
+  get number(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* All of it until now, in Markdown. Times are like [1:02:09].
+*
+*/
+  get text(): string {
+    return $.utils.getText(0, this);
+  }
+  set text(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get isDone(): boolean {
+    return $.utils.getBit(32, this);
+  }
+  set isDone(value: boolean) {
+    $.utils.setBit(32, value, this);
+  }
+  /**
+* Why there is no answer, or empty.
+*
+*/
+  get problem(): string {
+    return $.utils.getText(1, this);
+  }
+  set problem(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  toString(): string { return "RecordingsTold_Answer_" + super.toString(); }
 }
 export class RecordingsTold_Found extends $.Struct {
   static readonly _capnp = {
@@ -9490,7 +9647,8 @@ export const RecordingsTold_Which = {
   PIECE: 2,
   PROBLEM: 3,
   FOUND: 4,
-  APPS: 5
+  APPS: 5,
+  ANSWER: 6
 } as const;
 export type RecordingsTold_Which = (typeof RecordingsTold_Which)[keyof typeof RecordingsTold_Which];
 export class RecordingsTold extends $.Struct {
@@ -9500,6 +9658,8 @@ export class RecordingsTold extends $.Struct {
   static readonly PROBLEM = RecordingsTold_Which.PROBLEM;
   static readonly FOUND = RecordingsTold_Which.FOUND;
   static readonly APPS = RecordingsTold_Which.APPS;
+  static readonly ANSWER = RecordingsTold_Which.ANSWER;
+  static readonly Answer = RecordingsTold_Answer;
   static readonly Found = RecordingsTold_Found;
   static readonly Moment = RecordingsTold_Moment;
   static readonly Place = RecordingsTold_Place;
@@ -9668,6 +9828,31 @@ export class RecordingsTold extends $.Struct {
   }
   set apps(value: RecordingsTold_Apps) {
     $.utils.setUint16(0, 5, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptAnswer(value: $.Orphan<RecordingsTold_Answer>): void {
+    $.utils.setUint16(0, 6, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownAnswer(): $.Orphan<RecordingsTold_Answer> {
+    return $.utils.disown(this.answer);
+  }
+  get answer(): RecordingsTold_Answer {
+    $.utils.testWhich("answer", $.utils.getUint16(0, this), 6, this);
+    return $.utils.getStruct(0, RecordingsTold_Answer, this);
+  }
+  _hasAnswer(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initAnswer(): RecordingsTold_Answer {
+    $.utils.setUint16(0, 6, this);
+    return $.utils.initStructAt(0, RecordingsTold_Answer, this);
+  }
+  get _isAnswer(): boolean {
+    return $.utils.getUint16(0, this) === 6;
+  }
+  set answer(value: RecordingsTold_Answer) {
+    $.utils.setUint16(0, 6, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "RecordingsTold_" + super.toString(); }

@@ -87,6 +87,14 @@ pub struct Stretch {
     pub front: Front,
 }
 
+/// What was new then.
+#[derive(Debug, Clone, PartialEq)]
+pub struct News {
+    pub at: Duration,
+    pub front: Option<Front>,
+    pub lines: Vec<String>,
+}
+
 /// Where a search has found something.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Moment {
@@ -173,6 +181,36 @@ impl Recording {
         found.reverse();
         found.truncate(MOST_FOUND);
         found
+    }
+
+    /// All that is known about this part, with each line only the first time. It starts with what
+    /// was there already.
+    pub fn period(&self, since: Duration, until: Duration) -> Vec<News> {
+        let first = self.pieces.iter().rposition(|piece| piece.start <= since);
+        let pieces = &self.pieces[first.unwrap_or_default()..];
+        let pieces = pieces.iter().take_while(|piece| piece.start <= until);
+        let mut known = HashSet::new();
+        let mut last = None;
+        let mut all: Vec<News> = Vec::new();
+        for note in pieces.flat_map(|piece| self.notes(piece.number)) {
+            let at = Duration::from_millis(note.at.into()).max(since);
+            if at > until {
+                break;
+            }
+            let front = note.front.filter(|front| last.as_ref() != Some(front));
+            last = front.clone().or(last);
+            let lines = note.lines.into_iter().map(|line| line.text);
+            let lines: Vec<_> = lines.filter(|line| known.insert(line.clone())).collect();
+            match all.last_mut().filter(|news| news.at == at) {
+                Some(news) => {
+                    news.front = front.or(news.front.take());
+                    news.lines.extend(lines);
+                }
+                None if front.is_some() || !lines.is_empty() => all.push(News { at, front, lines }),
+                None => {}
+            }
+        }
+        all
     }
 
     /// None of them if they are gone, or if there never were any.

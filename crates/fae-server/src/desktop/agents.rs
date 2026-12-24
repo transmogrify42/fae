@@ -303,9 +303,7 @@ impl Agent {
                             talk.reply(&id, cancelled()).await.map_err(fail)?;
                         }
                         Some(method) if !id.is_null() => {
-                            let error = json!({ "code": UNKNOWN, "message": format!("Fae has no {method}") });
-                            let reply = json!({ "jsonrpc": "2.0", "id": id, "error": error });
-                            talk.send(&reply).await.map_err(fail)?;
+                            talk.refuse(&id, method).await.map_err(fail)?;
                         }
                         Some(_) => {}
                     }
@@ -352,7 +350,7 @@ fn cancelled() -> Value {
 }
 
 /// Why an agent couldn't do something, for a person to read.
-fn explain(error: &Value) -> String {
+pub fn explain(error: &Value) -> String {
     let text = error["data"]["details"]
         .as_str()
         .or(error["message"].as_str());
@@ -458,7 +456,7 @@ impl Answered {
 }
 
 /// A running agent.
-struct Talk {
+pub struct Talk {
     to: ChildStdin,
     from: Lines<BufReader<ChildStdout>>,
     next: u64,
@@ -470,7 +468,7 @@ struct Talk {
 }
 
 impl Talk {
-    async fn start(setup: Setup, introduction: String) -> Result<Self, String> {
+    pub async fn start(setup: Setup, introduction: String) -> Result<Self, String> {
         let home = std::env::home_dir().unwrap_or_else(|| "/".into());
         let mut start = Command::new(&setup.command[0]);
         start.args(&setup.command[1..]).current_dir(&home);
@@ -520,7 +518,7 @@ impl Talk {
         Ok(talk)
     }
 
-    async fn receive(&mut self) -> Result<Value, String> {
+    pub async fn receive(&mut self) -> Result<Value, String> {
         loop {
             let line = self
                 .from
@@ -543,7 +541,7 @@ impl Talk {
             .ok_or_else(|| "Its program has ended".into())
     }
 
-    async fn reply(&mut self, id: &Value, result: Value) -> Result<(), String> {
+    pub async fn reply(&mut self, id: &Value, result: Value) -> Result<(), String> {
         self.send(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
             .await
     }
@@ -569,6 +567,20 @@ impl Talk {
                 };
             }
         }
+    }
+
+    /// It wants something that Fae doesn't have.
+    pub async fn refuse(&mut self, id: &Value, method: &str) -> Result<(), String> {
+        let error = json!({ "code": UNKNOWN, "message": format!("Fae has no {method}") });
+        let reply = json!({ "jsonrpc": "2.0", "id": id, "error": error });
+        self.send(&reply).await
+    }
+
+    /// Only this text. Returns the number that the answer has.
+    pub async fn say(&mut self, text: &str) -> Result<Value, String> {
+        let prompt = json!([{ "type": "text", "text": text }]);
+        let params = json!({ "sessionId": self.session, "prompt": prompt });
+        self.request("session/prompt", params).await
     }
 
     async fn prompt(&mut self, asked: Asked) -> Result<Value, String> {

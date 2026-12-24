@@ -232,6 +232,11 @@ what someone types, except where that shows on the screen. You can play it in Fa
 Fae reads the text on the screen while it records, on the desktop's own computer. So you can search a
 recording, or all of them, for something you saw, an app or a window, and the timeline shows which app was in front. An
 administrator can turn reading off with `read-text = false`.
+
+If the desktop has an AI agent, drag over a part of the timeline and choose **Ask an agent** to ask what
+happened in it. The agent gets the names of the apps and windows and the text of that part, but no pictures. Only
+you see the answer, and the agents in the chat don't know about it. Text from your screen goes to whoever
+runs the agent's model, so choose one that you trust with it.
 **Time travel** keeps only the last minutes or hours, so that you can go back and look at something again. It is
 gone when the desktop ends.
 

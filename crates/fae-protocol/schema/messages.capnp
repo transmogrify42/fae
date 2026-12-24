@@ -975,7 +975,20 @@ struct RecordingsWanted {
     delete @3 :Text;           # The answer is `list`.
     search @4 :Search;         # The answer is `found`.
     apps @5 :WantedPiece;      # Those in front since this piece.
+    ask @6 :AboutRecording;    # The answer is `answer`, again and again while it grows.
+    stopAsking @7 :Void;       # Whatever was asked doesn't matter any more.
   }
+}
+
+struct AboutRecording {
+  # A question for an agent, about a part of a recording. Nobody else gets to know what it says.
+  number @0 :UInt32;           # The client chooses it.
+  agent @1 :Text;
+  recording @2 :Text;
+  since @3 :UInt32;            # Both in milliseconds since the recording started.
+  until @4 :UInt32;
+  clock @5 :Text;              # What this person's clock said when it started.
+  text @6 :Text;
 }
 
 struct Search {
@@ -997,6 +1010,14 @@ struct RecordingsTold {
     problem @3 :Problem;
     found @4 :Found;
     apps @5 :Apps;
+    answer @6 :Answer;
+  }
+
+  struct Answer {
+    number @0 :UInt32;         # Of the question.
+    text @1 :Text;             # All of it until now, in Markdown. Times are like [1:02:09].
+    isDone @2 :Bool;
+    problem @3 :Text;          # Why there is no answer, or empty.
   }
 
   struct Found {

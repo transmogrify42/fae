@@ -1,6 +1,7 @@
 // The windows with the recordings, and with one of them while someone watches it.
 
 import type { Input, Moment, Person, Recorded, Recording, Shown, Stretch, ToWorker, Watched } from "./between.ts";
+import { Asking } from "./asking.ts";
 import * as dialog from "./dialog.ts";
 import { size } from "./files.ts";
 import { Overlay } from "./overlay.ts";
@@ -234,15 +235,17 @@ class Player {
   #window = document.querySelector<HTMLDialogElement>("#player")!;
   #run = this.#window.querySelector<HTMLButtonElement>(".run")!;
   #timeline = new Timeline(this.#window.querySelector<HTMLElement>(".timeline")!);
-  #panel = this.#window.querySelector("aside")!;
+  #panel = this.#window.querySelector<HTMLElement>("aside.search")!;
   #search = this.#panel.querySelector("input")!;
   #finder = this.#window.querySelector<HTMLButtonElement>(".find")!;
+  #askers = this.#window.querySelectorAll<HTMLButtonElement>("button.ask");
+  readonly asking: Asking;
   #apps = this.#panel.querySelector<HTMLElement>(".apps")!;
   /** The app that the search is about, or empty for all of them. */
   #app = "";
   #typing: number | undefined;
   #pointing: number | undefined;
-  #speed = this.#window.querySelector("select")!;
+  #speed = this.#window.querySelector<HTMLSelectElement>("footer select")!;
   #figure = this.#window.querySelector("figure")!;
   #canvas: HTMLCanvasElement | undefined;
   #overlay: Overlay | undefined;
@@ -256,6 +259,7 @@ class Player {
   constructor(tell: (message: ToWorker, transfer?: Transferable[]) => void) {
     this.#tell = tell;
     dialog.setUp(this.#window, () => {
+      this.asking.clear();
       this.#tell({ does: "stop watching" });
       this.#canvas?.remove();
       this.#canvas = undefined;
@@ -264,6 +268,23 @@ class Player {
     });
     this.#run.addEventListener("click", () => this.#turn());
     this.#speed.addEventListener("change", () => this.#say(this.#now?.isPlaying ?? false));
+    this.asking = new Asking(this.#window.querySelector<HTMLElement>("aside.ask")!, tell);
+    this.asking.time = (at) => this.#time(at);
+    this.asking.onSeek = (at) => {
+      this.#say(false);
+      this.#go(at);
+    };
+    this.asking.where = () => {
+      const { id, started } = this.#recording!;
+      const part = this.#timeline.period;
+      const clock = new Date(started * 1000).toLocaleString(undefined, { dateStyle: "full", timeStyle: "medium" });
+      return { recording: id, clock, part, name: `${this.#time(part.from)} to ${this.#time(part.to)}` };
+    };
+    for (const button of this.#askers) {
+      const isSwitch = button.ariaExpanded !== null;
+      button.addEventListener("click", () => this.#showAsking(!isSwitch || !this.asking.isOpen));
+    }
+    this.#timeline.onPeriod = () => this.asking.update();
     this.#timeline.time = (at) => this.#time(at);
     this.#timeline.onSeek = (at) => this.#go(at);
     this.#timeline.onPeek = (at) => this.#tell({ does: "peek", at });
@@ -294,6 +315,8 @@ class Player {
     this.#search.value = "";
     this.#panel.querySelector("ul")!.replaceChildren();
     this.#showSearch(false);
+    this.asking.clear();
+    this.#showAsking(false);
     this.#window.querySelector("h2")!.textContent = recording.isMemory
       ? recording.title
       : `${recording.title}, ${when(recording.started)}`;
@@ -364,7 +387,26 @@ class Player {
     this.#timeline.showPicture(at, picture);
   }
 
+  /** Those that someone can ask. */
+  set agents(names: string[]) {
+    this.asking.agents = names;
+    this.#askers.forEach((button) => (button.hidden = names.length === 0));
+    names.length === 0 && this.#showAsking(false);
+  }
+
+  #showAsking(isShown: boolean): void {
+    if (isShown) {
+      this.#showSearch(false);
+      this.asking.open();
+    } else {
+      this.asking.close();
+    }
+    this.#askers[0]!.ariaExpanded = String(isShown);
+    this.#place();
+  }
+
   #showSearch(isShown: boolean): void {
+    isShown && this.asking.isOpen && this.#showAsking(false);
     this.#panel.hidden = !isShown;
     this.#finder.ariaExpanded = String(isShown);
     this.#place();
@@ -473,7 +515,8 @@ class Player {
       return;
     }
     // The search is beside the picture if there is room, so that it doesn't hide what it finds.
-    const taken = this.#panel.hidden || innerWidth < NARROW ? 0 : this.#panel.getBoundingClientRect().right;
+    const beside = this.#window.querySelector("aside:not([hidden])");
+    const taken = !beside || innerWidth < NARROW ? 0 : beside.getBoundingClientRect().right;
     const free = innerWidth - taken;
     const scale = Math.min(free / width, innerHeight / height, 1);
     const [across, down] = [Math.round(width * scale), Math.round(height * scale)];
@@ -521,10 +564,12 @@ class Player {
       this.#showSearch(true);
       return;
     }
-    const isElsewhere = event.target === this.#speed || event.target === this.#search;
-    if (event.key === "Escape" && !this.#panel.hidden) {
+    const target = event.target as HTMLElement;
+    const isElsewhere = target === this.#speed || target.closest("aside") !== null;
+    if (event.key === "Escape" && (!this.#panel.hidden || this.asking.isOpen)) {
       event.preventDefault();
       this.#showSearch(false);
+      this.#showAsking(false);
       this.#run.focus();
     } else if ((event.key === "+" || event.key === "-") && !isElsewhere) {
       this.#timeline.zoom(event.key === "+" ? 0.5 : 2);

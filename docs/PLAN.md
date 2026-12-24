@@ -1814,6 +1814,13 @@ The native clients and the browser get their own screens:
   - Each piece of a recording has a second file with its own key for this. So it goes away with the piece.
   - On Windows and on a Mac there are no icons yet, a Mac doesn't tell the titles of windows, and a desktop with Wayland that was open
     already doesn't tell which app is in front.
+  - People can choose a part of the timeline and ask an agent of the chat about it. Each person has a
+    conversation of their own for that, because the agents in the chat tell everyone what they know. The agent only gets text,
+    at most 120,000 letters, and longer parts lose lines everywhere. It starts in its usual mode and not in the one
+    that the owner has chosen, and whatever it wants to do is refused. So a hostile text on the screen can only change what it says,
+    unless its own settings let it act without asking. Tested with a stand-in and not with a real model.
+  - "Activities" are such a question too: "List what was done, and when". So nothing is sent anywhere
+    until someone asks, instead of labels that are made all the time.
   - Text isn't taken from the apps themselves (AT-SPI) yet.
 - Recording is done, in the page and in the native client. What people say into the microphone of an app is
   in it, mixed with the desktop's sound.
