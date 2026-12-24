@@ -296,7 +296,18 @@ export const ToServer_Which = {
 * Like `openDesktop`, to a gateway.
 *
 */
-  OPEN_DESKTOP_ON: 66
+  OPEN_DESKTOP_ON: 66,
+  /**
+* Between the two parts of the managed service, instead of `signIn`: what an administrator wants
+* to know or do, as JSON.
+*
+*/
+  ASK: 67,
+  /**
+* Instead of hello, from the owner's own programs: a message for everyone who is connected.
+*
+*/
+  ANNOUNCE: 68
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -367,6 +378,8 @@ export class ToServer extends $.Struct {
   static readonly CLOSE_APP = ToServer_Which.CLOSE_APP;
   static readonly MAKE_CODE = ToServer_Which.MAKE_CODE;
   static readonly OPEN_DESKTOP_ON = ToServer_Which.OPEN_DESKTOP_ON;
+  static readonly ASK = ToServer_Which.ASK;
+  static readonly ANNOUNCE = ToServer_Which.ANNOUNCE;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1763,6 +1776,37 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 66, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  /**
+* Between the two parts of the managed service, instead of `signIn`: what an administrator wants
+* to know or do, as JSON.
+*
+*/
+  get ask(): string {
+    $.utils.testWhich("ask", $.utils.getUint16(0, this), 67, this);
+    return $.utils.getText(0, this);
+  }
+  get _isAsk(): boolean {
+    return $.utils.getUint16(0, this) === 67;
+  }
+  set ask(value: string) {
+    $.utils.setUint16(0, 67, this);
+    $.utils.setText(0, value, this);
+  }
+  /**
+* Instead of hello, from the owner's own programs: a message for everyone who is connected.
+*
+*/
+  get announce(): string {
+    $.utils.testWhich("announce", $.utils.getUint16(0, this), 68, this);
+    return $.utils.getText(0, this);
+  }
+  get _isAnnounce(): boolean {
+    return $.utils.getUint16(0, this) === 68;
+  }
+  set announce(value: string) {
+    $.utils.setUint16(0, 68, this);
+    $.utils.setText(0, value, this);
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1946,7 +1990,17 @@ export const ToClient_Which = {
 * Between the two parts of a gateway, before `signedIn`: what lets the person in on each server.
 *
 */
-  NOTES: 44
+  NOTES: 44,
+  /**
+* The answer to `ask`, as JSON, and to a note with an administrator's order.
+*
+*/
+  REPORT: 45,
+  /**
+* From the administrator. It stays until the person has read it.
+*
+*/
+  ANNOUNCEMENT: 46
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1995,6 +2049,8 @@ export class ToClient extends $.Struct {
   static readonly CODE = ToClient_Which.CODE;
   static readonly OPENED_DESKTOP_ON = ToClient_Which.OPENED_DESKTOP_ON;
   static readonly NOTES = ToClient_Which.NOTES;
+  static readonly REPORT = ToClient_Which.REPORT;
+  static readonly ANNOUNCEMENT = ToClient_Which.ANNOUNCEMENT;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -2996,6 +3052,36 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 44, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  /**
+* The answer to `ask`, as JSON, and to a note with an administrator's order.
+*
+*/
+  get report(): string {
+    $.utils.testWhich("report", $.utils.getUint16(0, this), 45, this);
+    return $.utils.getText(0, this);
+  }
+  get _isReport(): boolean {
+    return $.utils.getUint16(0, this) === 45;
+  }
+  set report(value: string) {
+    $.utils.setUint16(0, 45, this);
+    $.utils.setText(0, value, this);
+  }
+  /**
+* From the administrator. It stays until the person has read it.
+*
+*/
+  get announcement(): string {
+    $.utils.testWhich("announcement", $.utils.getUint16(0, this), 46, this);
+    return $.utils.getText(0, this);
+  }
+  get _isAnnouncement(): boolean {
+    return $.utils.getUint16(0, this) === 46;
+  }
+  set announcement(value: string) {
+    $.utils.setUint16(0, 46, this);
+    $.utils.setText(0, value, this);
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
@@ -3673,7 +3759,7 @@ export class Load extends $.Struct {
   static readonly _capnp = {
     displayName: "Load",
     id: "d6b0eca5522942f9",
-    size: new $.ObjectSize(8, 0),
+    size: new $.ObjectSize(16, 0),
   };
   /**
 * How much of its processors, memory or GPU a server uses, whichever is most. One is all.
@@ -3700,6 +3786,16 @@ export class Load extends $.Struct {
   }
   set processors(value: number) {
     $.utils.setUint16(6, value, this);
+  }
+  /**
+* An administrator wants no new desktops there.
+*
+*/
+  get isResting(): boolean {
+    return $.utils.getBit(64, this);
+  }
+  set isResting(value: boolean) {
+    $.utils.setBit(64, value, this);
   }
   toString(): string { return "Load_" + super.toString(); }
 }

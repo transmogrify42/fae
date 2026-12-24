@@ -1570,6 +1570,12 @@ impl App {
                 }
             }
             Event::Blocked(reason) => self.tell(reason),
+            Event::Announcement(text) => {
+                if let Some(shown) = &mut self.shown {
+                    shown.panel.announce(text);
+                    shown.window.request_redraw();
+                }
+            }
             Event::BlockCapture(is_on) => {
                 self.blocks_capture = is_on;
                 let blocked = self.shown.as_ref().map(|shown| {

@@ -3,6 +3,7 @@
 
 use super::accounts::{self, Identity};
 use super::kept::{Kept, make_secret};
+use super::orders::Order;
 use super::{STATE, now};
 use crate::desktop::certificates::hash_of;
 use aws_lc_rs::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
@@ -41,6 +42,9 @@ pub struct Note {
     pub identity: Identity,
     /// Where the person is.
     pub address: IpAddr,
+    /// What they want as an administrator, instead of signing in. The gateway has decided that they
+    /// may.
+    pub order: Option<Order>,
 }
 
 /// A gateway's key.
@@ -84,6 +88,7 @@ impl Key {
         server: Fingerprint,
         identity: &Identity,
         address: IpAddr,
+        order: Option<&Order>,
     ) -> Result<Vec<u8>, String> {
         let note = Note {
             server,
@@ -91,6 +96,7 @@ impl Key {
             number: make_secret()?,
             identity: identity.clone(),
             address,
+            order: order.cloned(),
         };
         let text = serde_json::to_vec(&note).map_err(|reason| reason.to_string())?;
         Ok([self.0.sign(&text).as_ref(), &text].concat())
@@ -217,7 +223,7 @@ mod tests {
             is_managed: true,
         };
         let address = "10.0.0.7".parse().unwrap();
-        let write = |key: &Key| key.write([1; 32], &zoe, address).unwrap();
+        let write = |key: &Key| key.write([1; 32], &zoe, address, None).unwrap();
         let read = |note: &[u8], own, now| trusted.read_once(note, own, now, &used);
 
         let note = write(&key);

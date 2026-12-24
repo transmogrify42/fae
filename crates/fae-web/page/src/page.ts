@@ -79,6 +79,11 @@ const writing = document.querySelector("textarea")!;
 const cover = document.querySelector("main")!;
 const status = document.querySelector("main [role=status]")!;
 const notice = document.querySelector("aside")!;
+const announcement = document.querySelector<HTMLElement>("#announcement")!;
+announcement.querySelector("button")!.addEventListener("click", () => {
+  announcement.hidden = true;
+  writing.focus();
+});
 /** What the administrator wants people to read before they sign in. */
 const banner = document.querySelector("article");
 const form = new Form(document.querySelector("form")!);
@@ -663,12 +668,19 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "blocked":
       say(data.reason);
       break;
+    case "announcement":
+      announcement.querySelector("p")!.textContent = data.text;
+      announcement.hidden = false;
+      break;
     case "question":
       showCover();
       showBanner(true);
       account.answer(data.text, data.isSecret);
       break;
     case "signed in":
+      if (Account.returnsToConsole(data.token)) {
+        break;
+      }
       showCover();
       showBanner(false);
       account.choose(data.desktops, data.missing, data.hasEnded);

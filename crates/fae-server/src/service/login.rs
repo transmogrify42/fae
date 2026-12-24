@@ -1,16 +1,19 @@
 //! The part that runs as root: finds out who someone is, and starts desktops as them.
 
 use super::accounts::Identity;
-use super::gateway::Servers;
+use super::gateway::{Notes, Server, Servers};
 use super::kept::{Kept, make_secret};
+use super::limits::Known;
+use super::load::Meter;
 use super::notes::{self, Trusted};
+use super::orders::{Order, is_resting, program_with};
 use super::pam::Pam;
 use super::person::{Person, password_mark};
 use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people};
 use super::{Ways, load, now, openid, saml};
 use crate::desktop::Account;
 use crate::desktop::audit::{self, Audit};
-use crate::desktop::policies::{Action, Policies, Subject, Verdict};
+use crate::desktop::policies::{Action, Duty, Policies, Subject, Verdict};
 use crate::desktop::{self, Client, Desktop, Grant, Options, Origin, Size};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -21,7 +24,7 @@ use fae_protocol::{
 use openidconnect::url::{Url, form_urlencoded};
 use rustls::pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, Permissions};
@@ -33,7 +36,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::time::timeout;
 
 /// The longest line for the audit log that a desktop can send.
@@ -77,8 +80,11 @@ const TOO_LATE: &str = "Your sign-in expired. Please try again.";
 /// What people read if the reason is none of their business. The log has it.
 const BROKEN: &str = "Sign-in is unavailable. Contact your administrator.";
 
+/// How often to look at what a desktop's programs use.
+const MEASURING: Duration = Duration::from_secs(25);
+
 /// Why a token from before doesn't work.
-const EXPIRED: &str = "Your session has expired. Please sign in again.";
+pub(super) const EXPIRED: &str = "Your session has expired. Please sign in again.";
 
 /// Waits for people who want to sign in, and starts `fae` with these arguments for each. That
 /// calls [`login_one`].
@@ -308,11 +314,6 @@ fn sign_in(
     let origin: IpAddr = address.parse().map_err(|_| "That is no IP address")?;
     let mut origin = Origin::from(origin);
     let mut next = line.borrow_mut().receive()?;
-    if let Ok(Some(ToServer::SamlForm(form))) = next.to_server() {
-        let page = receive_form(form)?;
-        line.borrow_mut().send(&ToClient::SignInAt(&page));
-        return Ok(());
-    }
     let mut chain = Vec::new();
     if let Ok(Some(ToServer::Certificates(certificates))) = next.to_server() {
         chain = certificates
@@ -320,6 +321,19 @@ fn sign_in(
             .map(|one| CertificateDer::from(one.to_vec()))
             .collect();
         next = line.borrow_mut().receive()?;
+    }
+    if let Ok(Some(ToServer::SamlForm(form))) = next.to_server() {
+        let page = receive_form(form)?;
+        line.borrow_mut().send(&ToClient::SignInAt(&page));
+        return Ok(());
+    }
+    if let Ok(Some(ToServer::Ask(question))) = next.to_server() {
+        let question = serde_json::from_str(question).map_err(|reason| reason.to_string())?;
+        let (notes, report) = answer(question, origin, &chain)?;
+        let mut line = line.borrow_mut();
+        line.send(&notes_of(&notes));
+        line.send(&ToClient::Report(&report.to_string()));
+        return Ok(());
     }
     let Ok(Some(ToServer::SignIn(SignIn {
         account,
@@ -373,6 +387,13 @@ fn sign_in(
             })
             .map_err(broken)?;
         origin = note.address.into();
+        if let Some(order) = note.order {
+            let fae = std::env::current_exe().map_err(|reason| reason.to_string())?;
+            let report = order.obey(&note.identity, origin, &fae)?;
+            let mut line = line.borrow_mut();
+            line.send(&ToClient::Report(&report.to_string()));
+            return Ok(());
+        }
         Ok(Proof::Identity(note.identity))
     } else if !response.is_empty() {
         come_back(&ways, &started, response).map(Proof::Identity)
@@ -468,14 +489,10 @@ fn sign_in(
             picture,
             is_managed,
         };
-        let notes = notes_for(&servers, &identity, address.parse().expect("it was"))?;
+        let address = address.parse().expect("it was");
+        let notes = notes_for(&servers.servers, &identity, address, None)?;
         let mut line = line.borrow_mut();
-        line.send(&ToClient::Notes(
-            notes
-                .iter()
-                .map(|(server, note)| Note { server, note })
-                .collect(),
-        ));
+        line.send(&notes_of(&notes));
         line.send(&ToClient::SignedIn {
             token: &token,
             desktops: Vec::new(),
@@ -561,18 +578,172 @@ fn sign_in(
     }
 }
 
-/// What lets someone in on each server.
+/// What lets someone in on each server, or orders something there.
 fn notes_for(
-    servers: &Servers,
+    servers: &[Server],
     identity: &Identity,
     address: IpAddr,
-) -> Result<Vec<(String, Vec<u8>)>, String> {
+    order: Option<&Order>,
+) -> Result<Notes, String> {
     let key = notes::Key::load().map_err(broken)?;
-    let write = |server: &super::gateway::Server| {
-        let note = key.write(server.fingerprint, identity, address)?;
+    let write = |server: &Server| {
+        let note = key.write(server.fingerprint, identity, address, order)?;
         Ok((server.name.clone(), note))
     };
-    servers.servers.iter().map(write).collect()
+    servers.iter().map(write).collect()
+}
+
+fn notes_of(notes: &Notes) -> ToClient<'_> {
+    let notes = notes.iter();
+    ToClient::Notes(notes.map(|(server, note)| Note { server, note }).collect())
+}
+
+/// What an administrator or the service itself wants.
+#[derive(Serialize, Deserialize)]
+pub struct Question {
+    pub from: Asker,
+    pub order: Order,
+    /// None for all.
+    pub server: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub enum Asker {
+    /// Someone with this token.
+    Token(String),
+    /// The part of the service that keeps the history.
+    Service,
+}
+
+/// Returns what lets the other part ask the servers, and what this computer says itself.
+fn answer(
+    question: Question,
+    origin: Origin,
+    chain: &[CertificateDer],
+) -> Result<(Notes, Value), String> {
+    let Question {
+        from,
+        order,
+        server,
+    } = question;
+    let (identity, may_manage) = match from {
+        Asker::Token(token) => administrator(&token, origin, chain, order.duty())?,
+        Asker::Service if order == Order::Status => (
+            Identity {
+                person: ACCOUNT.into(),
+                account: ACCOUNT.into(),
+                groups: Vec::new(),
+                picture: None,
+                is_managed: false,
+            },
+            false,
+        ),
+        Asker::Service => return Err("The service can't do that itself".into()),
+    };
+    let servers = Servers::load().map_err(broken)?;
+    let is_gateway = servers.is_some();
+    if is_gateway && server.is_none() && order.is_for_one() {
+        return Err("Say on which server".into());
+    }
+    let mut notes = Vec::new();
+    let mut own = Value::Null;
+    if let Some(mut servers) = servers.filter(|_| !order.is_for_gateway()) {
+        if let Some(only) = server {
+            servers.servers.retain(|server| server.name == only);
+            if servers.servers.is_empty() {
+                return Err(format!("There is no server {only}"));
+            }
+        }
+        let address = origin.to_string().parse().expect("it is one");
+        notes = notes_for(&servers.servers, &identity, address, Some(&order))?;
+    } else {
+        let fae = std::env::current_exe().map_err(|reason| reason.to_string())?;
+        own = order.obey(&identity, origin, &fae)?;
+    }
+    let report = json!({
+        "you": identity.person,
+        "mayManage": may_manage,
+        "isGateway": is_gateway,
+        "own": own,
+    });
+    Ok((notes, report))
+}
+
+/// Finds out who has this token, and whether the policies make them an administrator. Also returns
+/// whether they may manage.
+fn administrator(
+    token: &str,
+    origin: Origin,
+    chain: &[CertificateDer],
+    duty: Duty,
+) -> Result<(Identity, bool), String> {
+    let ways = Ways::load().map_err(broken)?;
+    let devices = ways.devices.as_ref();
+    let mut is_managed = devices.is_some_and(|devices| devices.vouches_for(chain));
+    let (person, account, groups) = if let Some(program) = program_with(token) {
+        (program.clone(), program, Vec::new())
+    } else {
+        let token = URL_SAFE_NO_PAD.decode(token).map_err(|_| EXPIRED)?;
+        let session = find_session(&tokens()?, &token, ways.has_passwords())?;
+        let here = Person::find(&session.account);
+        let mut groups = here.map_or(Vec::new(), |person| person.account.groups);
+        if let Some(vouched) = &session.vouched {
+            groups.extend(vouched.groups.iter().cloned());
+            is_managed |= vouched.is_managed;
+        }
+        (session.person().to_owned(), session.account, groups)
+    };
+    let who = Grant {
+        name: person.clone(),
+        access: Access::Owner,
+    };
+    let subject = Subject {
+        who: &who,
+        client: Client {
+            origin: Some(origin),
+            is_managed,
+            ..Client::default()
+        },
+        groups: &groups,
+    };
+    let policies = Policies::of_administrator(&person, 0, None)?;
+    let verdict = policies.may_do(&subject, duty);
+    if !verdict.is_allowed {
+        let about = json!({
+            "address": origin.to_string(),
+            "action": duty.name(),
+            "policies": verdict.because,
+        });
+        Audit::in_file(AUDIT.into(), None, &person).write("denied", about);
+        let reason = match duty {
+            Duty::Observe => "You aren't an administrator here. A policy has to permit it.",
+            Duty::Manage => "You may only look here. A policy has to permit more.",
+        };
+        return Err(verdict.message.unwrap_or(reason.into()));
+    }
+    let may_manage = duty == Duty::Manage || policies.may_do(&subject, Duty::Manage).is_allowed;
+    let identity = Identity {
+        person,
+        account,
+        groups,
+        picture: None,
+        is_managed,
+    };
+    Ok((identity, may_manage))
+}
+
+/// Finds out whom a token stands for. Its time starts again if they have signed in with a password.
+fn find_session(tokens: &Kept, token: &[u8], has_passwords: bool) -> Result<Session, String> {
+    let session: Session = tokens.find(token).ok_or(EXPIRED)?;
+    if session.vouched.is_none() {
+        let is_same = password_mark(&session.account) == session.password;
+        let age = Duration::from_secs(now().saturating_sub(session.since));
+        if !has_passwords || !is_same || age > LONGEST_SESSION {
+            return Err(EXPIRED.into());
+        }
+        tokens.renew(token);
+    }
+    Ok(session)
 }
 
 /// Those that people have started on the provider's page.
@@ -719,15 +890,7 @@ fn check(
             (pam, None, None)
         }
         Proof::Token(token) => {
-            let session: Session = tokens.find(token).ok_or(EXPIRED)?;
-            if session.vouched.is_none() {
-                let is_same = password_mark(&session.account) == session.password;
-                let age = Duration::from_secs(now().saturating_sub(session.since));
-                if !has_passwords || !is_same || age > LONGEST_SESSION {
-                    return Err(EXPIRED.into());
-                }
-                tokens.renew(token);
-            }
+            let session = find_session(tokens, token, has_passwords)?;
             if !needs_account && let Some(vouched) = session.vouched {
                 return Ok(elsewhere(session.account, vouched));
             }
@@ -877,7 +1040,10 @@ impl SignedIn<'_> {
         relay: &str,
     ) -> Result<(), String> {
         let policies = Policies::of_administrator(&self.who.name, 0, None)?;
-        let _taken = limits::take(Path::new(STATE), &self.who.name, |mut counts| {
+        if is_resting() {
+            return Err("This server takes no new desktops right now.".into());
+        }
+        let taken = limits::take(Path::new(STATE), &self.who.name, |mut counts| {
             counts.own += elsewhere;
             let verdict = policies.may_start(&self.subject(), counts);
             let reason = "You don't have permission to start another desktop".into();
@@ -909,6 +1075,22 @@ impl SignedIn<'_> {
         let audit = self.audit(Some(desktop.display));
         let about = json!({ "address": self.address(), "program": desktop.program });
         audit.write("started", about);
+        let mut known = Known {
+            display: desktop.display,
+            name: desktop
+                .name
+                .as_ref()
+                .map_or(String::new(), ToString::to_string),
+            owner: self.who.name.clone(),
+            account: self.person.account.name.clone(),
+            program: desktop.program.clone(),
+            since: now(),
+            people: json!([]),
+            used: None,
+        };
+        let mut meter = Meter::new(self.person.uid);
+        let mut measured = Instant::now();
+        taken.describe(&known);
         let connected = self
             .join(&desktop)
             .and_then(|()| self.pass_on(desktop.display, fae, relay));
@@ -921,7 +1103,15 @@ impl SignedIn<'_> {
         let mut line = Vec::new();
         let mut received = audit::Received::default();
         while let Ok(1..) = (&mut lines).take(LONGEST).read_until(b'\n', &mut line) {
-            audit.pass_on(&String::from_utf8_lossy(&line), &mut received);
+            let status = audit.pass_on(&String::from_utf8_lossy(&line), &mut received);
+            if let Some(mut status) = status {
+                known.people = status["people"].take();
+                if measured.elapsed() > MEASURING {
+                    known.used = Some(meter.read());
+                    measured = Instant::now();
+                }
+                taken.describe(&known);
+            }
             line.clear();
         }
         let _ = process.wait();

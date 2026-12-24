@@ -83,6 +83,8 @@ pub enum Event {
     Clipboard(Received),
     /// Something this person tried isn't allowed, and why.
     Blocked(String),
+    /// From the administrator.
+    Announcement(String),
     /// How this person gets the picture, after `ToServer::AskForQuality`.
     Quality(Quality),
     /// Whether other programs may not capture the window. This comes before the first picture.
@@ -513,6 +515,9 @@ impl Session {
                 Ok(Some(ToClient::Blocked(reason))) => {
                     on_event(Event::Blocked(reason.to_owned()));
                 }
+                Ok(Some(ToClient::Announcement(text))) => {
+                    on_event(Event::Announcement(text.to_owned()));
+                }
                 Ok(Some(ToClient::Refused(reason))) => return End::Refused(reason.to_owned()),
                 Ok(Some(ToClient::Ended(reason))) => return End::Final(reason.to_owned()),
                 // A newer server may send things that this version doesn't know.
@@ -525,7 +530,8 @@ impl Session {
                         | ToClient::OpenedDesktop(_)
                         | ToClient::SignInAt(_)
                         | ToClient::SignedIn { .. }
-                        | ToClient::Notes(_),
+                        | ToClient::Notes(_)
+                        | ToClient::Report(_),
                     )
                     | None,
                 ) => {}

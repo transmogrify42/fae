@@ -3,11 +3,12 @@
 //! list of desktops, so there is none that could be wrong.
 
 use super::accounts;
-use fae_network::{Endpoint, From, To, connect};
+use fae_network::{Connected, Endpoint, From, To, connect};
 use fae_protocol::link::{Fingerprint, Place};
-use fae_protocol::{Load, OwnDesktop, SignIn, Spot, ToClient, ToServer, receive, send};
+use fae_protocol::{Load, OwnDesktop, Received, SignIn, Spot, ToClient, ToServer, receive, send};
 use futures_util::future::join_all;
 use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -20,12 +21,18 @@ const FILE: &str = "/etc/fae/servers.toml";
 /// How long a server has to say which desktops someone has. People wait for the slowest.
 const PATIENCE: Duration = Duration::from_secs(4);
 
+/// How long a server has to do what an administrator wants. Apps can need a moment to end.
+const OBEYING: Duration = Duration::from_secs(20);
+
 /// A server only lets a few strangers from one address in at a time, and doesn't know yet that this
 /// is a gateway.
 const AT_ONCE: usize = 6;
 
 /// A desktop that nobody uses yet still needs something. This many keep a processor busy.
 const DESKTOPS_PER_PROCESSOR: f32 = 8.0;
+
+/// The names of servers, and what each gets.
+pub type Notes = Vec<(String, Vec<u8>)>;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,6 +101,41 @@ pub struct Open {
     endpoint: Option<Endpoint>,
 }
 
+/// What a server says to a note.
+struct Answer {
+    server: String,
+    asked: Instant,
+    message: Received,
+    connected: Connected,
+}
+
+impl Open {
+    fn new(answer: Answer) -> Result<Self, String> {
+        let Answer {
+            server,
+            asked,
+            message,
+            connected,
+        } = answer;
+        let Ok(Some(ToClient::SignedIn { desktops, load, .. })) = message.to_client() else {
+            return Err("it has another version of Fae".into());
+        };
+        let named = |desktop: OwnDesktop| OwnDesktop {
+            server: server.clone().into(),
+            ..desktop.into_owned()
+        };
+        Ok(Self {
+            desktops: desktops.into_iter().map(named).collect(),
+            server: server.clone(),
+            load,
+            asked,
+            from: connected.from,
+            to: connected.to,
+            endpoint: connected.endpoint,
+        })
+    }
+}
+
 /// The connection to a desktop.
 pub struct Opened {
     pub server: String,
@@ -142,22 +184,19 @@ fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Gateway {
-    /// Asks the servers that have a note, or only one of them.
-    pub async fn ask(&self, notes: Vec<(String, Vec<u8>)>, only: Option<&str>) -> Answers {
-        let servers = Servers::load().ok().flatten();
-        let servers = servers.map_or(Vec::new(), |servers| servers.servers);
-        let asked = notes.iter().filter_map(|(name, note)| {
-            let server = servers.iter().find(|server| server.name == *name)?;
-            only.is_none_or(|only| only == name)
-                .then_some(async move { (name.clone(), self.ask_one(server, note).await) })
-        });
+    /// Asks the servers that have a note, or only one of them, for someone's desktops.
+    pub async fn ask(&self, notes: Notes, only: Option<&str>) -> Answers {
         let mut answers = Answers {
             open: Vec::new(),
             missing: Vec::new(),
             refused: None,
         };
-        for (name, answer) in join_all(asked).await {
-            match answer {
+        for (name, answer) in self.ask_each(notes, only, PATIENCE).await {
+            let open = answer.and_then(|answer| match answer {
+                Ok(answer) => Open::new(answer).map(Ok),
+                Err(refused) => Ok(Err(refused)),
+            });
+            match open {
                 Ok(Ok(open)) => answers.open.push(open),
                 Ok(Err(reason)) => {
                     log!("{name} doesn't let someone in: {reason}");
@@ -172,8 +211,50 @@ impl Gateway {
         answers
     }
 
-    /// Fails if the server doesn't answer. Otherwise it can still refuse this person.
-    async fn ask_one(&self, server: &Server, note: &[u8]) -> Result<Result<Open, String>, String> {
+    /// Gives an administrator's order to servers. Returns what each says, or the reason why it
+    /// doesn't.
+    pub async fn order(&self, notes: Notes) -> Vec<(String, Result<Value, String>)> {
+        let read = |answer: Answer| match answer.message.to_client() {
+            Ok(Some(ToClient::Report(text))) => {
+                serde_json::from_str(text).map_err(|reason| reason.to_string())
+            }
+            _ => Err("it has another version of Fae".into()),
+        };
+        let answers = self.ask_each(notes, None, OBEYING).await;
+        let answers = answers.into_iter();
+        answers
+            .map(|(name, answer)| {
+                let report = answer.flatten().and_then(read);
+                (name, report)
+            })
+            .collect()
+    }
+
+    /// Fails for those that don't answer. The others can still refuse it.
+    async fn ask_each(
+        &self,
+        notes: Notes,
+        only: Option<&str>,
+        patience: Duration,
+    ) -> Vec<(String, Result<Result<Answer, String>, String>)> {
+        let servers = Servers::load().ok().flatten();
+        let servers = servers.map_or(Vec::new(), |servers| servers.servers);
+        let asked = notes.iter().filter_map(|(name, note)| {
+            let server = servers.iter().find(|server| server.name == *name)?;
+            only.is_none_or(|only| only == name).then_some(async move {
+                let answer = timeout(patience, self.ask_one(server, note)).await;
+                let answer = answer.unwrap_or_else(|_| Err("it takes too long to answer".into()));
+                (name.clone(), answer)
+            })
+        });
+        join_all(asked).await
+    }
+
+    async fn ask_one(
+        &self,
+        server: &Server,
+        note: &[u8],
+    ) -> Result<Result<Answer, String>, String> {
         let turns = {
             let mut turns = lock(&self.turns);
             let turns = turns.entry(server.name.clone());
@@ -181,46 +262,33 @@ impl Gateway {
                 .or_insert_with(|| Arc::new(Semaphore::new(AT_ONCE)))
                 .clone()
         };
-        let ask = async {
-            let _turn = turns.acquire().await;
-            let asked = Instant::now();
-            let mut connected = connect(&server.address, Some(server.fingerprint), None).await?;
-            let sign_in = ToServer::SignIn(SignIn {
-                note,
-                ..SignIn::default()
-            });
-            let lost = |reason: std::io::Error| reason.to_string();
-            send(&mut connected.to, &sign_in.to_bytes())
-                .await
-                .map_err(lost)?;
-            loop {
-                let message = receive(&mut connected.from).await.map_err(lost)?;
-                let message = message.ok_or("it has closed the connection")?;
-                match message.to_client().map_err(|reason| reason.to_string())? {
-                    Some(ToClient::SignedIn { desktops, load, .. }) => {
-                        let named = |desktop: OwnDesktop| OwnDesktop {
-                            server: server.name.clone().into(),
-                            ..desktop.into_owned()
-                        };
-                        let desktops = desktops.into_iter().map(named).collect();
-                        return Ok(Ok(Open {
-                            server: server.name.clone(),
-                            desktops,
-                            load,
-                            asked,
-                            from: connected.from,
-                            to: connected.to,
-                            endpoint: connected.endpoint,
-                        }));
-                    }
-                    Some(ToClient::Refused(reason)) => return Ok(Err(reason.to_owned())),
-                    _ => {}
-                }
-            }
-        };
-        timeout(PATIENCE, ask)
+        let _turn = turns.acquire().await;
+        let asked = Instant::now();
+        let mut connected = connect(&server.address, Some(server.fingerprint), None).await?;
+        let sign_in = ToServer::SignIn(SignIn {
+            note,
+            ..SignIn::default()
+        });
+        let lost = |reason: std::io::Error| reason.to_string();
+        send(&mut connected.to, &sign_in.to_bytes())
             .await
-            .unwrap_or_else(|_| Err("it takes too long to answer".into()))
+            .map_err(lost)?;
+        loop {
+            let message = receive(&mut connected.from).await.map_err(lost)?;
+            let message = message.ok_or("it has closed the connection")?;
+            match message.to_client().map_err(|reason| reason.to_string())? {
+                Some(ToClient::SignedIn { .. } | ToClient::Report(_)) => {
+                    return Ok(Ok(Answer {
+                        server: server.name.clone(),
+                        asked,
+                        message,
+                        connected,
+                    }));
+                }
+                Some(ToClient::Refused(reason)) => return Ok(Err(reason.to_owned())),
+                _ => {}
+            }
+        }
     }
 
     /// Opens the desktop that someone has chosen, or starts one where there is most room.
@@ -255,7 +323,7 @@ impl Gateway {
                         Err(reason) => problem.get_or_insert(reason),
                     };
                 }
-                Err(problem.unwrap_or_else(|| "There is no server for a new desktop.".into()))
+                Err(problem.unwrap_or_else(|| "No server takes new desktops right now.".into()))
             }
             _ => Err("The client didn't choose a desktop".into()),
         }
@@ -265,6 +333,7 @@ impl Gateway {
         let mut started = lock(&self.started);
         // Nobody chooses longer than this.
         started.retain(|(when, _)| when.elapsed() < super::front::SIGNING_IN);
+        open.retain(|one| !one.load.is_resting);
         open.sort_by_cached_key(|one| {
             let since = started
                 .iter()
@@ -324,6 +393,7 @@ mod tests {
             used,
             desktops,
             processors,
+            is_resting: false,
         };
         // An empty one before a busy one, a large one before a small one.
         assert!(share(load(0.1, 0, 8), 0) < share(load(0.6, 0, 8), 0));

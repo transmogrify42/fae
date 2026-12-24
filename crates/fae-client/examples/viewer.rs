@@ -130,6 +130,7 @@ impl Seen {
                 }
                 Event::Shown(shown) => println!("shown: {shown:?}"),
                 Event::Blocked(reason) => println!("blocked: {reason}"),
+                Event::Announcement(text) => println!("message: {text}"),
                 Event::Quality(quality) => println!("{quality:?}"),
                 Event::BlockCapture(is_on) => println!("blocks capture: {is_on}"),
                 Event::Monitors(monitors) => println!("monitors: {monitors:?}"),

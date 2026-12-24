@@ -1616,6 +1616,15 @@ The native clients and the browser get their own screens:
 - Build: history in the admin console: how much desktops are used, connection quality, and CPU,
   GPU and encoder load, for each server and person. It stays on the organization's own
   servers. Fae sends nothing to anyone else.
+- Design: the console at `/console` only uses the management API that other programs get too: JSON over
+  HTTPS, with the token of the person's session or one for a program. The root part asks the policies
+  (`observe` and `manage`, which nobody may do by default) and does it, or signs a note with the order for each
+  server. Desktops tell the service every 10 seconds who is connected and how pictures arrive. The part that the
+  network can reach asks all servers once a minute and writes a line for every 15 minutes into a file for each
+  day, so there is no database that can be lost. Done. Tested in Chromium with a gateway and two servers in
+  namespaces: messages in the browser and the native client, ending a desktop, resting a server, signing out,
+  roles and tokens. The charts were looked at with made-up numbers for ten servers. The GPU's and the encoder's
+  numbers are untested.
 - Test: 200 simulated users sign in within five minutes. Pools place them by
   CPU, memory, GPU and encoder load, and start and stop machines as set.
 - Test: lose a server, the gateway and the database in turn. Desktops on healthy

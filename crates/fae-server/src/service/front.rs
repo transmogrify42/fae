@@ -1,8 +1,9 @@
 //! The part that the network can reach. It encrypts, and passes everything on to where people
 //! sign in.
 
-use super::gateway::{Answers, Gateway, Opened, Servers, text_of};
-use super::{SOCKET, Ways, accounts, certificates};
+use super::api::{self, problem};
+use super::gateway::{Answers, Gateway, Notes, Opened, Servers, text_of};
+use super::{SOCKET, Ways, accounts, certificates, history};
 use crate::desktop::certificates::{Certificates, Files};
 use crate::desktop::network;
 use crate::desktop::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
@@ -11,9 +12,8 @@ use fae_network::{From, To};
 use fae_protocol::{
     Load, Received, SignIn, Spot, ToClient, ToServer, VERSION, receive, receive_first, send,
 };
-use fae_web::{Certificate, Theme};
+use fae_web::{Call, Certificate, Pages, Status, Theme};
 use serde::Deserialize;
-use std::borrow::Cow;
 use std::io;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -88,7 +88,9 @@ pub fn run(settings: Settings) -> Result<(), String> {
             Vec::new()
         });
         let of_people = (!names.is_empty()).then(|| certificates::verifier(names));
-        let remote = Remote::listen(socket, certificates, of_people, Front::default());
+        let front = Front::new(folder.join("history"));
+        tokio::spawn(history::keep(front.gateway.clone(), front.history.clone()));
+        let remote = Remote::listen(socket, certificates, of_people, front);
         let remote = remote.map_err(|reason| format!("Can't accept connections: {reason}"))?;
         let _finish = remote.accept();
         log!("People can sign in on port {port}");
@@ -116,21 +118,23 @@ struct Front {
     /// Attempts without a password.
     others: Arc<Mutex<Guesses>>,
     gateway: Gateway,
+    history: PathBuf,
 }
 
-impl Default for Front {
-    fn default() -> Self {
+impl Front {
+    fn new(history: PathBuf) -> Self {
         let attempts = |limit| Arc::new(Mutex::new(Guesses::of_each(limit)));
         Self {
             guesses: attempts(EACH),
             others: attempts(WITHOUT_PASSWORD),
             gateway: Gateway::default(),
+            history,
         }
     }
 }
 
 impl Host for Front {
-    fn page(&self, person: &Stranger) -> Cow<'static, str> {
+    fn pages(&self, person: &Stranger) -> Pages<'static> {
         // The part that signs people in has it in its log if these are wrong.
         let here = Ways::load().unwrap_or_default();
         let Page { theme } = Page::load().unwrap_or_default();
@@ -149,7 +153,10 @@ impl Host for Front {
             has_kerberos: here.kerberos.is_some(),
             has_passwords: here.has_passwords(),
         };
-        fae_web::service_page(banner().as_deref(), theme, &ways).into()
+        Pages {
+            main: fae_web::service_page(banner().as_deref(), theme, &ways).into(),
+            console: Some(fae_web::CONSOLE),
+        }
     }
 
     async fn receive_form(&self, form: &[u8], person: &Stranger) -> Option<String> {
@@ -173,6 +180,17 @@ impl Host for Front {
         };
         count(&self.others).give_back(person.origin);
         Some(page.into())
+    }
+
+    async fn answer_call(&self, call: &Call, person: &Stranger) -> (Status, String) {
+        if !count(&self.others).take(person.origin) {
+            return problem(Status::TooMany, "Too many attempts. Try again in a minute.");
+        }
+        let answer = api::answer(&self.gateway, &self.history, call, person).await;
+        if !matches!(answer.0, Status::Unknown) {
+            count(&self.others).give_back(person.origin);
+        }
+        answer
     }
 
     async fn serve(
@@ -273,11 +291,6 @@ impl Front {
         }
         let introduce = async {
             let mut login = connect_login(&person).await?;
-            if !person.certificates.is_empty() {
-                let chain = person.certificates.iter().map(AsRef::as_ref);
-                let chain = ToServer::Certificates(chain.collect());
-                send(&mut login, &chain.to_bytes()).await?;
-            }
             send(&mut login, &first.into_bytes()).await?;
             Ok((login, attempts.clone()))
         };
@@ -289,10 +302,15 @@ impl Front {
 }
 
 /// Reaches the part that signs people in.
-async fn connect_login(person: &Stranger) -> io::Result<UnixStream> {
+pub(super) async fn connect_login(person: &Stranger) -> io::Result<UnixStream> {
     let mut login = UnixStream::connect(SOCKET).await?;
     let address = person.origin.to_string();
     send(&mut login, &ToServer::ComesFrom(&address).to_bytes()).await?;
+    if !person.certificates.is_empty() {
+        let chain = person.certificates.iter().map(AsRef::as_ref);
+        let chain = ToServer::Certificates(chain.collect());
+        send(&mut login, &chain.to_bytes()).await?;
+    }
     Ok(login)
 }
 
@@ -427,7 +445,7 @@ async fn pass_on(
 /// the one that they choose. None if that doesn't work, after telling them why.
 async fn bring(
     gateway: &Gateway,
-    notes: Vec<(String, Vec<u8>)>,
+    notes: Notes,
     token: &[u8],
     mut chosen: oneshot::Receiver<Received>,
     to: &AsyncMutex<&mut (impl AsyncWrite + Unpin)>,

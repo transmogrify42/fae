@@ -553,6 +553,9 @@ async function connect(
       case ToClient.BLOCKED:
         tell({ tells: "blocked", reason: message.blocked });
         break;
+      case ToClient.ANNOUNCEMENT:
+        tell({ tells: "announcement", text: message.announcement });
+        break;
       case ToClient.REFUSED:
         return { why: "refused", reason: message.refused };
       case ToClient.ENDED:

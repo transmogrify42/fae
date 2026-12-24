@@ -334,12 +334,15 @@ export type ToPage =
   | { tells: "question"; text: string; isSecret: boolean }
   | {
       tells: "signed in";
+      token: Uint8Array;
       desktops: OwnDesktop[];
       /** The servers that can't be reached. The person could have desktops there too. */
       missing: string[];
       /** The one that the person had isn't there anymore. */
       hasEnded: boolean;
     }
+  /** From the administrator. */
+  | { tells: "announcement"; text: string }
   | { tells: "opened"; token: Uint8Array; spot: Spot }
   | { tells: "sign in at"; address: string }
   /** None hides it. */

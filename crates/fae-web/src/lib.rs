@@ -6,6 +6,7 @@ use fae_protocol::link::{self, Fingerprint, Secret};
 use fae_protocol::web::WebSocket;
 use pulldown_cmark::{Event, Options, Parser};
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::io;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -30,6 +31,15 @@ const PAUSE: Duration = Duration::from_secs(3);
 
 /// The page for a single desktop.
 pub const DESKTOP: &str = include_str!("../built/index.html");
+
+/// Where administrators see all desktops of the managed service.
+pub const CONSOLE: &str = include_str!("../built/console.html");
+
+/// The pages of a desktop or a service.
+pub struct Pages<'a> {
+    pub main: Cow<'a, str>,
+    pub console: Option<&'a str>,
+}
 
 /// The page of the managed service, where people sign in with their account. `banner` is what
 /// they should read before, in Markdown.
@@ -133,11 +143,18 @@ const NOT_FOUND: Answer = Answer {
     body: b"Not found\n",
 };
 
-fn file<'a>(path: &str, page: &'a str, certificate: Option<&'a Fingerprint>) -> Option<Answer<'a>> {
+fn file<'a>(
+    path: &str,
+    pages: &'a Pages,
+    certificate: Option<&'a Fingerprint>,
+) -> Option<Answer<'a>> {
     // What follows the question mark is for the page itself.
     let path = path.split('?').next()?;
     let (kind, body): (_, &[u8]) = match path {
-        "/" => ("text/html", page.as_bytes()),
+        "/" => ("text/html", pages.main.as_bytes()),
+        "/console" => ("text/html", pages.console?.as_bytes()),
+        "/console.css" => ("text/css", include_bytes!("../built/console.css")),
+        "/console.js" => ("text/javascript", include_bytes!("../built/console.js")),
         "/page.css" => ("text/css", include_bytes!("../built/page.css")),
         "/page.js" => ("text/javascript", include_bytes!("../built/page.js")),
         "/speaker.js" => ("text/javascript", include_bytes!("../built/speaker.js")),
@@ -198,6 +215,7 @@ pub fn address(place: &str, secret: &Secret) -> String {
 pub enum Asked<Socket, Stream> {
     Socket(Socket),
     Form(Form<Stream>),
+    Call(Call, Stream),
 }
 
 /// What an organization's SAML provider has made a browser send.
@@ -220,12 +238,58 @@ impl<S: AsyncWrite + Unpin> Form<S> {
     }
 }
 
+/// What the console or another program wants from the service.
+pub struct Call {
+    /// With what follows the question mark.
+    pub path: String,
+    pub token: Option<String>,
+    /// None if it only wants to know something.
+    pub body: Option<Vec<u8>>,
+}
+
+/// How it went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Fine,
+    Wrong,
+    /// Nobody knows who asks.
+    Unknown,
+    NotAllowed,
+    NotFound,
+    TooMany,
+    Broken,
+}
+
+/// Answers a call with JSON, and closes the connection.
+pub async fn answer_call(
+    mut stream: impl AsyncWrite + Unpin,
+    status: Status,
+    text: &str,
+) -> io::Result<()> {
+    let status = match status {
+        Status::Fine => "200 OK",
+        Status::Wrong => "400 Bad Request",
+        Status::Unknown => "401 Unauthorized",
+        Status::NotAllowed => "403 Forbidden",
+        Status::NotFound => "404 Not Found",
+        Status::TooMany => "429 Too Many Requests",
+        Status::Broken => "502 Bad Gateway",
+    };
+    let answer = Answer {
+        status: &format!("{status}\r\nConnection: close"),
+        kind: "application/json",
+        body: text.as_bytes(),
+    };
+    send(&mut stream, answer).await?;
+    stream.shutdown().await
+}
+
 /// Answers requests for files until one asks for something else. None if the browser closes the
 /// connection before. `certificate` is the hash of the one for WebTransport, if the page can use
 /// that.
 pub async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
     mut stream: S,
-    page: &str,
+    pages: &Pages<'_>,
     certificate: Option<&Fingerprint>,
 ) -> io::Result<Option<Asked<WebSocket<impl AsyncRead + AsyncWrite + Unpin + use<S>>, S>>> {
     let mut received = Vec::new();
@@ -254,23 +318,35 @@ pub async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
             let socket = socket.map_err(io::Error::other)?;
             return Ok(Some(Asked::Socket(socket)));
         }
-        if request.method == Some("POST") && request.path == Some("/saml") {
+        let posts = request.method == Some("POST");
+        if posts && request.path == Some("/saml") {
             let size = size_of_form(request.headers).ok_or(io::ErrorKind::InvalidData)?;
-            let mut text = received.split_off(length);
-            while text.len() < size {
-                if stream.read_buf(&mut text).await? == 0 {
-                    return Err(io::ErrorKind::UnexpectedEof.into());
-                }
-            }
-            text.truncate(size);
+            let text = receive_form(&mut stream, received.split_off(length), size).await?;
             return Ok(Some(Asked::Form(Form { stream, text })));
+        }
+        let api = request.path.filter(|path| path.starts_with("/api/"));
+        if let Some(path) = api.filter(|_| posts || request.method == Some("GET")) {
+            let path = path.to_owned();
+            let token = find(request.headers, "authorization");
+            let token = token.and_then(|token| token.strip_prefix("Bearer "));
+            let token = token.map(|token| token.trim().to_owned());
+            let size =
+                posts.then(|| size_of_form(request.headers).ok_or(io::ErrorKind::InvalidData));
+            let body = match size.transpose()? {
+                Some(size) => {
+                    Some(receive_form(&mut stream, received.split_off(length), size).await?)
+                }
+                None => None,
+            };
+            let call = Call { path, token, body };
+            return Ok(Some(Asked::Call(call, stream)));
         }
         let found = request
             .path
             .filter(|_| request.method == Some("GET"))
             .and_then(|path| match path {
                 "/ticket" => Some(ticket(request.headers)),
-                path => file(path, page, certificate),
+                path => file(path, pages, certificate),
             });
         send(&mut stream, found.unwrap_or(NOT_FOUND)).await?;
         received.drain(..length);
@@ -282,11 +358,29 @@ pub async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
     Ok(None)
 }
 
+async fn receive_form(
+    stream: &mut (impl AsyncRead + Unpin),
+    mut text: Vec<u8>,
+    size: usize,
+) -> io::Result<Vec<u8>> {
+    while text.len() < size {
+        if stream.read_buf(&mut text).await? == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+    }
+    text.truncate(size);
+    Ok(text)
+}
+
+fn find<'a>(headers: &[httparse::Header<'a>], name: &str) -> Option<&'a str> {
+    let mut found = headers.iter();
+    let header = found.find(|header| header.name.eq_ignore_ascii_case(name))?;
+    std::str::from_utf8(header.value).ok()
+}
+
 /// None if it doesn't say so, or if it is too large.
 fn size_of_form(headers: &[httparse::Header]) -> Option<usize> {
-    let mut found = headers.iter();
-    let size = found.find(|header| header.name.eq_ignore_ascii_case("content-length"))?;
-    let size: usize = std::str::from_utf8(size.value).ok()?.trim().parse().ok()?;
+    let size: usize = find(headers, "content-length")?.trim().parse().ok()?;
     (size <= LARGEST_FORM).then_some(size)
 }
 
@@ -309,13 +403,9 @@ async fn send(stream: &mut (impl AsyncWrite + Unpin), answer: Answer<'_>) -> io:
 /// Whether a page from another place asks. Browsers say where a page is from, and Fae's own client
 /// doesn't.
 fn is_from_elsewhere(headers: &[httparse::Header]) -> bool {
-    let find = |name: &str| {
-        let mut found = headers.iter();
-        let header = found.find(|header| header.name.eq_ignore_ascii_case(name))?;
-        std::str::from_utf8(header.value).ok()
-    };
-    let origin = find("origin").map(|origin| origin.split_once("://").map(|(_, place)| place));
-    origin.is_some_and(|place| place != find("host"))
+    let origin =
+        find(headers, "origin").map(|origin| origin.split_once("://").map(|(_, place)| place));
+    origin.is_some_and(|place| place != find(headers, "host"))
 }
 
 /// Reads until there is a whole request, and returns its length. None if there are no more.
@@ -349,10 +439,18 @@ mod tests {
     use super::*;
     use tokio::io::duplex;
 
+    fn page() -> Pages<'static> {
+        Pages {
+            main: DESKTOP.into(),
+            console: None,
+        }
+    }
+
     async fn ask(request: &str) -> String {
         let (mut browser, desktop) = duplex(1000);
+        let page = page();
         let mut text = String::new();
-        let (answered, _) = tokio::join!(answer(desktop, DESKTOP, Some(&[b'7'; 32])), async {
+        let (answered, _) = tokio::join!(answer(desktop, &page, Some(&[b'7'; 32])), async {
             browser.write_all(request.as_bytes()).await?;
             browser.shutdown().await?;
             browser.read_to_string(&mut text).await
@@ -420,7 +518,7 @@ mod tests {
             let request = format!("POST /saml HTTP/1.1\r\nContent-Length: {size}\r\n\r\na=1&b");
             browser.write_all(request.as_bytes()).await.unwrap();
             browser.shutdown().await.unwrap();
-            let Ok(Some(Asked::Form(form))) = answer(service, DESKTOP, None).await else {
+            let Ok(Some(Asked::Form(form))) = answer(service, &page(), None).await else {
                 return None;
             };
             assert_eq!(form.text, b"a=1");
@@ -451,9 +549,10 @@ mod tests {
     #[tokio::test]
     async fn clients_get_a_socket() {
         let (client, desktop) = duplex(100);
+        let page = page();
         let (client, desktop) = tokio::join!(
             WebSocket::connect(client, "server:8032"),
-            answer(desktop, DESKTOP, None)
+            answer(desktop, &page, None)
         );
         let (mut client, passing) = client.unwrap().open();
         tokio::spawn(passing);
@@ -478,7 +577,7 @@ mod tests {
                  Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
             );
             browser.write_all(request.as_bytes()).await.unwrap();
-            answer(desktop, DESKTOP, None).await.unwrap().is_some()
+            answer(desktop, &page(), None).await.unwrap().is_some()
         };
         assert!(asks("").await);
         assert!(asks("Origin: https://server:8032\r\n").await);
@@ -491,7 +590,8 @@ mod tests {
     async fn endless_requests_end() {
         let (mut stranger, desktop) = duplex(1000);
         let sending = async move { while stranger.write_all(&[b'a'; 1000]).await.is_ok() {} };
-        let (answered, ()) = tokio::join!(answer(desktop, DESKTOP, None), sending);
+        let page = page();
+        let (answered, ()) = tokio::join!(answer(desktop, &page, None), sending);
         assert!(answered.is_err());
     }
 }

@@ -53,7 +53,7 @@ pub use client::Client;
 pub use fae_protocol::names::{Name, Which};
 pub use fae_protocol::{Access, Kind, Person};
 pub use keys::Grant;
-pub use policies::{Action, Counts, DEFAULT, Policies, SCHEMA, Subject, Verdict, What};
+pub use policies::{Action, Counts, DEFAULT, Duty, Policies, SCHEMA, Subject, Verdict, What};
 pub use serve::serve;
 pub use strangers::Origin;
 pub use system::Local;
@@ -356,6 +356,11 @@ pub fn set_access(
 /// Ends someone's connection to a desktop. Returns who is connected then.
 pub fn remove(which: Option<&Which>, person: u64) -> Result<Vec<Person<'static>>, String> {
     ask(which, ToServer::Remove(person))
+}
+
+/// Shows everyone in a desktop a message from the administrator.
+pub fn announce(which: Option<&Which>, text: &str) -> Result<(), String> {
+    ask(which, ToServer::Announce(text)).map(drop)
 }
 
 fn ask(which: Option<&Which>, message: ToServer) -> Result<Vec<Person<'static>>, String> {

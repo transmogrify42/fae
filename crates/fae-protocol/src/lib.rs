@@ -275,6 +275,11 @@ pub enum ToServer<'a> {
     /// Before hello, from a program on the same computer: the address of the person whose
     /// connection it passes on.
     ComesFrom(&'a str),
+    /// What an administrator wants, as JSON. Only between the two parts of the managed service.
+    Ask(&'a str),
+    /// For everyone who is connected. Instead of hello, from the owner's own programs on the same
+    /// computer.
+    Announce(&'a str),
     /// The certificate whose key the person has, and those that vouch for it. Only between the two
     /// parts of the managed service.
     Certificates(Vec<&'a [u8]>),
@@ -1082,6 +1087,10 @@ pub enum ToClient<'a> {
     },
     /// What lets the person in on each server. Only between the two parts of a gateway.
     Notes(Vec<Note<'a>>),
+    /// To `ToServer::Ask`, as JSON.
+    Report(&'a str),
+    /// From the administrator.
+    Announcement(&'a str),
 }
 
 /// Where a desktop is.
@@ -1130,6 +1139,8 @@ pub struct Load {
     /// Everyone's.
     pub desktops: u16,
     pub processors: u16,
+    /// An administrator wants no new desktops there.
+    pub is_resting: bool,
 }
 
 /// Leads another device to the desktop, once.
@@ -1473,6 +1484,8 @@ impl Received {
                 }
             }
             Which::ComesFrom(address) => ToServer::ComesFrom(address?.to_str()?),
+            Which::Ask(what) => ToServer::Ask(what?.to_str()?),
+            Which::Announce(text) => ToServer::Announce(text?.to_str()?),
             Which::Certificates(chain) => {
                 ToServer::Certificates(chain?.iter().collect::<Result<_, Error>>()?)
             }
@@ -1707,6 +1720,8 @@ impl Received {
             Which::PasswordAnswer(answer) => ToClient::PasswordAnswer(answer?),
             Which::Banner(text) => ToClient::Banner(text?.to_str()?),
             Which::OpenedDesktop(display) => ToClient::OpenedDesktop(display.into()),
+            Which::Report(text) => ToClient::Report(text?.to_str()?),
+            Which::Announcement(text) => ToClient::Announcement(text?.to_str()?),
             Which::OpenedDesktopOn(spot) => ToClient::OpenedDesktop(Spot::read(spot?)?),
             Which::Notes(notes) => {
                 let notes = notes?.iter().map(|note| {
@@ -1855,6 +1870,7 @@ impl Received {
                         used: load.get_used(),
                         desktops: load.get_desktops(),
                         processors: load.get_processors(),
+                        is_resting: load.get_is_resting(),
                     },
                 }
             }
@@ -1889,6 +1905,8 @@ impl ToServer<'_> {
             | Self::Keymap(text)
             | Self::Text(text)
             | Self::Answer(text)
+            | Self::Ask(text)
+            | Self::Announce(text)
             | Self::ComesFrom(text) => text.len(),
             Self::SamlForm(form) => form.len(),
             Self::Say(message) => message.text.len() + message.image.len(),
@@ -1998,6 +2016,8 @@ impl ToServer<'_> {
                 size.set_height(height);
             }
             Self::ComesFrom(address) => message.set_comes_from(address),
+            Self::Ask(what) => message.set_ask(what),
+            Self::Announce(text) => message.set_announce(text),
             Self::Certificates(ref chain) => {
                 let mut list = message.init_certificates(chain.len() as u32);
                 for (index, one) in (0..).zip(chain) {
@@ -2195,6 +2215,8 @@ impl ToClient<'_> {
             | Self::Ended(text)
             | Self::Blocked(text)
             | Self::SignInAt(text)
+            | Self::Report(text)
+            | Self::Announcement(text)
             | Self::Banner(text) => text.len(),
             Self::Picture(picture) => {
                 let strips = picture.strips.iter();
@@ -2303,6 +2325,8 @@ impl ToClient<'_> {
             }
             Self::PasswordAnswer(answer) => message.set_password_answer(answer),
             Self::Banner(text) => message.set_banner(text),
+            Self::Report(text) => message.set_report(text),
+            Self::Announcement(text) => message.set_announcement(text),
             Self::OpenedDesktop(Spot {
                 server: "",
                 display,
@@ -2435,6 +2459,7 @@ impl ToClient<'_> {
                 to.set_used(load.used);
                 to.set_desktops(load.desktops);
                 to.set_processors(load.processors);
+                to.set_is_resting(load.is_resting);
                 let mut names = signed_in.reborrow().init_missing(missing.len() as u32);
                 for (index, name) in (0..).zip(missing) {
                     names.set(index, name);
@@ -2723,6 +2748,8 @@ mod tests {
                 elsewhere: 3,
             },
             ToServer::ComesFrom("10.0.0.7"),
+            ToServer::Ask("{}"),
+            ToServer::Announce("The server restarts at 18:00."),
             ToServer::Certificates(vec![&[5; 9], &[6; 700]]),
             ToServer::Characters(vec![
                 Character {
@@ -2810,6 +2837,8 @@ mod tests {
                 server: "render-1",
                 display: 32,
             }),
+            ToClient::Report("{}"),
+            ToClient::Announcement("The server restarts at 18:00."),
             ToClient::Notes(vec![
                 Note {
                     server: "render-1",
@@ -2968,6 +2997,7 @@ mod tests {
                     used: 0.5,
                     desktops: 12,
                     processors: 64,
+                    is_resting: true,
                 },
             },
             ToClient::People(vec![

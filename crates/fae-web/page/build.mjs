@@ -6,7 +6,7 @@ import { build } from "esbuild";
 
 const license = await readFile("node_modules/capnp-es/LICENSE", "utf8");
 await build({
-  entryPoints: ["index.html", "page.css", "page.ts", "speaker.ts", "worker.ts"].map((name) => `src/${name}`),
+  entryPoints: ["index.html", "console.html", "console.css", "console.ts", "page.css", "page.ts", "speaker.ts", "worker.ts"].map((name) => `src/${name}`),
   bundle: true,
   minify: true,
   format: "esm",

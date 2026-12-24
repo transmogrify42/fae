@@ -44,6 +44,9 @@ const FROM_DESKTOP: Limit = (200_000.0, Duration::from_millis(10));
 /// What a desktop doesn't decide itself.
 const FROM_SERVICE: [&str; 4] = ["signed in", "sign-in refused", "started", "ended"];
 
+/// What a desktop says about itself, for administrators. It isn't written down.
+pub const STATUS: &str = "status";
+
 /// Only the one who writes the log decides these.
 const FIXED: [&str; 4] = ["time", "desktop", "owner", "event"];
 
@@ -105,24 +108,28 @@ impl Audit {
     }
 
     /// Writes a line that a desktop has sent, if it hasn't sent too many. Its owner could have
-    /// changed what it says, but not whose desktop it is about.
-    pub fn pass_on(&self, line: &str, left: &mut Received) {
+    /// changed what it says, but not whose desktop it is about. Returns what it says about itself.
+    pub fn pass_on(&self, line: &str, left: &mut Received) -> Option<Value> {
         if !left.allowance.take(line.len() as f64, FROM_DESKTOP) {
             if !left.is_too_much {
                 self.write("too many events", json!({}));
             }
             left.is_too_much = true;
-            return;
+            return None;
         }
         left.is_too_much = false;
         let Ok(Value::Object(line)) = serde_json::from_str(line) else {
-            return;
+            return None;
         };
+        if line.get("event").is_some_and(|event| event == STATUS) {
+            return Some(Value::Object(line));
+        }
         if let Some(Value::String(event)) = line.get("event").cloned()
             && !FROM_SERVICE.contains(&event.as_str())
         {
             self.write(&event, Value::Object(line));
         }
+        None
     }
 }
 

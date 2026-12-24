@@ -20,6 +20,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+/// How often the managed service hears how its desktops are.
+const REPORTS: Duration = Duration::from_secs(10);
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// Runs the desktop that [`super::start`] describes on standard input. Answers once on
@@ -161,6 +164,15 @@ impl Running {
         let policies = Policies::load(display, name.as_deref())?;
         let viewers = Viewers::new(size, wake, policies, audit);
         portrait::find(viewers.clone());
+        if options.is_managed {
+            let viewers = viewers.clone();
+            std::thread::spawn(move || {
+                loop {
+                    std::thread::sleep(REPORTS);
+                    viewers.report(REPORTS);
+                }
+            });
+        }
         let is_open = open.is_some();
         let mut started = system::start(open, options, display, record, &viewers, events)?;
         let description = Desktop {

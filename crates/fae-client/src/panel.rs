@@ -16,7 +16,7 @@ use crate::session::Remote;
 use crate::settings::{Choices, Parts, Place, Settings};
 use crate::sound;
 use crate::start::Helpers;
-use crate::ui::{Colors, Icon, Layer, Screen, bold, card, ring};
+use crate::ui::{Colors, Icon, Layer, Screen, bold, button, card, ring};
 use crate::window::{Happened, Loaded, Loader};
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
@@ -124,6 +124,8 @@ pub struct Panel {
     was_clicked: bool,
     /// What to say, and until when.
     notice: Option<(String, Instant)>,
+    /// From the administrator. It stays until the person has read it.
+    announcement: Option<String>,
     /// Where it was, for the next frame and the mouse.
     area: Rect,
 }
@@ -196,6 +198,7 @@ impl Panel {
             pointer: Pos2::ZERO,
             was_clicked: false,
             notice: None,
+            announcement: None,
             area: Rect::NOTHING,
         }
     }
@@ -404,6 +407,11 @@ impl Panel {
     }
 
     /// Says something for a moment.
+    pub fn announce(&mut self, text: String) {
+        self.announcement = Some(text);
+        self.is_stale = true;
+    }
+
     pub fn tell(&mut self, notice: String) {
         self.notice = Some((notice, Instant::now() + NOTICE));
         self.is_stale = true;
@@ -512,6 +520,7 @@ impl Panel {
             || self.pen.has_letters()
             || self.files.is_visible()
             || self.notice.is_some()
+            || self.announcement.is_some()
             || self.buttons() > 0
             || self.shape().is_some()
     }
@@ -731,15 +740,23 @@ impl Panel {
             if let Some(notice) = self.connecting.take_notice() {
                 self.tell(notice);
             }
-            if let Some((notice, _)) = &self.notice {
-                let below = if self.shape().is_some() {
+            if self.notice.is_some() || self.announcement.is_some() {
+                let mut below = if self.shape().is_some() {
                     self.area.bottom()
                 } else if self.buttons() > 0 {
                     EDGE + device::SIZE
                 } else {
                     0.0
                 };
-                draw_notice(&context, notice, below + EDGE);
+                below += EDGE;
+                if let Some((notice, _)) = &self.notice {
+                    below += draw_notice(&context, notice, below) + GAP;
+                }
+                if let Some(text) = &self.announcement
+                    && draw_announcement(&context, text, below)
+                {
+                    self.announcement = None;
+                }
             }
         });
         self.pen.follow_keys(&context);
@@ -1015,7 +1032,33 @@ fn draw_line(ui: &Ui, area: Rect, has_news: bool) {
     ui.painter().rect_filled(line, round, color);
 }
 
-fn draw_notice(context: &egui::Context, notice: &str, top: f32) {
+/// Returns whether the person has read it.
+fn draw_announcement(context: &egui::Context, text: &str, top: f32) -> bool {
+    const TITLE: &str = "Message from your administrator";
+    let colors = Colors::of(context);
+    let area = Area::new(Id::unique("announcement")).anchor(Align2::CENTER_TOP, vec2(0.0, top));
+    let shown = area.show(context, |ui| {
+        let frame = card(colors, 18).inner_margin(Margin::same(16));
+        frame
+            .show(ui, |ui| {
+                ui.set_max_width(400.0);
+                ui.label(egui::RichText::new(TITLE).font(bold(15.0)));
+                let response = ui.label(text);
+                let label = format!("{TITLE}: {text}");
+                response.widget_info(|| WidgetInfo::labeled(Role::Alert, true, &label));
+                ui.add_space(8.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                    button(ui, "OK", true, vec2(72.0, 32.0)).clicked()
+                })
+                .inner
+            })
+            .inner
+    });
+    shown.inner
+}
+
+/// Returns how high it is.
+fn draw_notice(context: &egui::Context, notice: &str, top: f32) -> f32 {
     let colors = Colors::of(context);
     Area::new(Id::unique("notice"))
         .anchor(Align2::CENTER_TOP, vec2(0.0, top))
@@ -1027,7 +1070,10 @@ fn draw_notice(context: &egui::Context, notice: &str, top: f32) {
                 let response = ui.label(notice);
                 response.widget_info(|| WidgetInfo::labeled(Role::Alert, true, notice));
             });
-        });
+        })
+        .response
+        .rect
+        .height()
 }
 
 fn labeled_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {

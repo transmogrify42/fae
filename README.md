@@ -353,8 +353,11 @@ fae connect fae://zoe@server/work   # opens one of several
 | `/etc/fae/kerberos.toml` | Signing in with a Kerberos ticket. See below |
 | `/etc/fae/servers.toml` | The servers behind a gateway. See below |
 | `/etc/fae/gateways.toml` | The gateways that this server trusts. See below |
+| `/etc/fae/history.toml` | How long to keep the history: `days = 90`. See below |
 | `/etc/fae/devices.toml` | How Fae knows which computers your organization manages. See below |
 | `/etc/pam.d/fae` | How people sign in with their password, and who may at all |
+| `/etc/fae/tokens/` | The hashes of tokens for programs. See below |
+| `/var/lib/fae/history/` | How desktops were used and how busy servers were, for the console |
 | `/var/log/fae/audit.jsonl` | The audit log, which only root can read and change |
 
 This policy allows ten desktops on the computer. People read the message:
@@ -401,6 +404,60 @@ over UDP or TCP.
 - The clocks of the computers can't differ by more than a minute.
 - A gateway can have desktops itself. Add it to its own list like any other server.
 - `sudo fae service sign-out` belongs on the gateway.
+
+### The console
+
+Administrators see all servers and desktops at `https://server/console`, or at the gateway's address if there
+is one. They can end desktops, show people a message, sign them out, and keep new desktops away from a server,
+for example before an update. The console also shows how much desktops were used, how well connections worked
+and how busy the servers were. It never shows what is on a desktop.
+
+Nobody is an administrator until `/etc/fae/policy.cedar` says so. The file takes the place of the policies
+that Fae comes with, so start with `fae policy default` if you don't have it yet, and add for example:
+
+```cedar
+// Members of this group can do everything in the console.
+permit (
+  principal in Fae::Group::"fae-admins",
+  action in [Fae::Action::"observe", Fae::Action::"manage"],
+  resource
+);
+
+// Others can only look.
+permit (principal in Fae::Group::"support", action == Fae::Action::"observe", resource);
+```
+
+Behind a gateway, only the gateway's policies decide this. What administrators do is in the audit log of the
+computer that did it, as `managed`.
+
+Fae keeps the history for 90 days in `/var/lib/fae/history`. To change that, write `days = 30` to
+`/etc/fae/history.toml`, or `days = 0` for no history. Everything stays on your own computers. You can delete
+the files at any time.
+
+### The management API
+
+Programs can do what the console does. Make a token, and permit in the policies what it may do, by its name:
+
+```sh
+sudo fae service token monitoring
+```
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" https://server/api/status
+curl -H "Authorization: Bearer $TOKEN" "https://server/api/history?days=30"
+curl -H "Authorization: Bearer $TOKEN" https://server/api/orders \
+  -d '{"does": "announce", "text": "The servers restart at 18:00."}'
+```
+
+| Order | What it does |
+| --- | --- |
+| `{"does": "end", "server": "render-1", "display": 3}` | Ends a desktop and its apps |
+| `{"does": "announce", "text": "…"}` | Shows a message on all desktops. With `server`, only there, and with `display`, only on that desktop |
+| `{"does": "rest", "server": "render-1", "rests": true}` | Keeps new desktops away from a server, until `false` |
+| `{"does": "sign-out", "person": "zoe"}` | Makes someone sign in again everywhere |
+
+`server` is only needed behind a gateway. If something fails, the answer isn't 200 and has the reason in
+`problem`. `sudo fae service token monitoring --remove` makes the token worthless.
 
 ### Single sign-on
 

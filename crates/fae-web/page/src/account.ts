@@ -10,6 +10,9 @@ const KEPT = "signed in";
 /** Which sign-in at the provider this tab has started. */
 const LEFT = "signing in";
 
+/** Set while someone signs in for the console. */
+export const TO_CONSOLE = "to console";
+
 type Kept = { token: Uint8Array; spot?: Spot };
 
 export class Account {
@@ -31,6 +34,17 @@ export class Account {
     }
     const { token, spot } = JSON.parse(kept) as { token: number[]; spot?: Spot };
     return { token: Uint8Array.from(token), spot };
+  }
+
+  /** Someone who came from the console to sign in goes back there. Returns whether they do. */
+  static returnsToConsole(token: Uint8Array): boolean {
+    if (sessionStorage.getItem(TO_CONSOLE) === null) {
+      return false;
+    }
+    sessionStorage.removeItem(TO_CONSOLE);
+    sessionStorage.setItem(KEPT, JSON.stringify({ token: [...token] }));
+    location.assign("/console");
+    return true;
   }
 
   static forget(): void {

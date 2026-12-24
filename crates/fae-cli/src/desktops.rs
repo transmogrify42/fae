@@ -142,6 +142,14 @@ pub enum Command {
     },
     #[command(name = SERVE, hide = true)]
     Serve,
+    /// Show everyone in a desktop a message from the administrator. The managed service runs this
+    #[cfg(target_os = "linux")]
+    #[command(name = fae_server::service::ANNOUNCE, hide = true)]
+    Announce {
+        desktop: Which,
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+    },
     #[cfg(target_os = "linux")]
     #[command(name = desktop::GUARD, hide = true)]
     GuardMonitor { display: u32 },
@@ -250,6 +258,10 @@ impl Command {
                 } else {
                     Ok(table(&desktops))
                 }
+            }
+            #[cfg(target_os = "linux")]
+            Self::Announce { desktop, text } => {
+                desktop::announce(Some(&desktop), &text).map(|()| String::new())
             }
             Self::Stop { desktop } => desktop::stop(desktop.as_ref()).map(|desktop| {
                 let title = desktop.title();

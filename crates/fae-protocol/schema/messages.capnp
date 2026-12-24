@@ -117,6 +117,11 @@ struct ToServer {
     # The owner wants to go on with another device. This is where this one has reached the desktop,
     # such as `fae://server:8032`, or empty if that was in another way than over the network.
     openDesktopOn @66 :Spot;   # Like `openDesktop`, to a gateway.
+    ask @67 :Text;
+    # Between the two parts of the managed service, instead of `signIn`: what an administrator wants
+    # to know or do, as JSON.
+    announce @68 :Text;
+    # Instead of hello, from the owner's own programs: a message for everyone who is connected.
   }
 }
 
@@ -180,6 +185,8 @@ struct ToClient {
     openedDesktopOn @43 :Spot; # Like `openedDesktop`, from a gateway.
     notes @44 :List(Note);
     # Between the two parts of a gateway, before `signedIn`: what lets the person in on each server.
+    report @45 :Text;          # The answer to `ask`, as JSON, and to a note with an administrator's order.
+    announcement @46 :Text;    # From the administrator. It stays until the person has read it.
   }
 }
 
@@ -276,6 +283,7 @@ struct Load {
   # How much of its processors, memory or GPU a server uses, whichever is most. One is all.
   desktops @1 :UInt16;         # How many are open, also of others.
   processors @2 :UInt16;
+  isResting @3 :Bool;          # An administrator wants no new desktops there.
 }
 
 struct Desktop {

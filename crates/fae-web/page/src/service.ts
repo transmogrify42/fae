@@ -82,7 +82,7 @@ export class Service {
         } else {
           this.#signIn.spot = undefined;
           const hasEnded = spot !== undefined && !missing.includes(spot.server);
-          this.#tell({ tells: "signed in", desktops, missing, hasEnded });
+          this.#tell({ tells: "signed in", token, desktops, missing, hasEnded });
         }
         return true;
       }

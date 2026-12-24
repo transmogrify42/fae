@@ -66,6 +66,20 @@ namespace Fae {
     },
   };
 
+  // For administrators, in the console and over its API. "observe" shows all desktops, who uses them
+  // and how busy the servers are, but nothing of what is on the desktops. "manage" is for ending
+  // desktops, sending messages to people, signing them out, and keeping new desktops away from a
+  // server. Behind a gateway, only the gateway's policies decide this. Nobody may do it unless a
+  // policy permits it.
+  action "observe", "manage" appliesTo {
+    principal: Person,
+    resource: Computer,
+    context: {
+      address?: ipaddr,
+      managedDevice: Bool,
+    },
+  };
+
   action "clipboardCopyOut", "clipboardPasteIn" appliesTo {
     principal: [Person, Guest],
     resource: Desktop,

@@ -24,3 +24,4 @@ All of the first list ran on December 23, 2026 ([results](results/streaming-t4.m
 12. `fae start :0` with GNOME on Wayland and NVENC: the frame rate and the CPU's load.
 13. Two and three monitors in one desktop: the frame rate below a width of 4096 with NVENC, and above it,
     where the CPU encodes.
+14. The console's GPU and encoder load, for servers and for each person, while two people use the GPU.

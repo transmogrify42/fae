@@ -6,11 +6,10 @@ use super::strangers::{Origin, Place, Places};
 use super::system;
 use super::web_transport::{self, HTTP3};
 use fae_protocol::link::Fingerprint;
-use fae_web::Asked;
+use fae_web::{Asked, Call, Pages, Status};
 use quinn::crypto::rustls::HandshakeData;
 use quinn::{Endpoint, Incoming};
 use rustls::pki_types::CertificateDer;
-use std::borrow::Cow;
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,8 +35,8 @@ pub struct Stranger {
 
 /// What people connect to.
 pub trait Host: Clone + Send + Sync + 'static {
-    /// The page that browsers get.
-    fn page(&self, person: &Stranger) -> Cow<'static, str>;
+    /// The pages that browsers get.
+    fn pages(&self, person: &Stranger) -> Pages<'static>;
 
     /// Serves someone who has to prove that they may connect. Until then they take one of the
     /// places for strangers. If they never do, this returns it, to keep until the connection has
@@ -58,6 +57,15 @@ pub trait Host: Clone + Send + Sync + 'static {
         _person: &Stranger,
     ) -> impl Future<Output = Option<String>> + Send {
         std::future::ready(None)
+    }
+
+    /// What the console or a program gets that wants to know or do something.
+    fn answer_call(
+        &self,
+        _call: &Call,
+        _person: &Stranger,
+    ) -> impl Future<Output = (Status, String)> + Send {
+        std::future::ready((Status::NotFound, "{}".into()))
     }
 }
 
@@ -209,18 +217,27 @@ async fn serve_https<H: Host>(
             origin,
             certificates: chain.map_or(Vec::new(), <[_]>::to_vec),
         };
-        let asked = fae_web::answer(stream, &host.page(&person), certificate.as_ref()).await;
-        match asked.ok()?? {
-            Asked::Socket(socket) => Some((socket, person)),
-            Asked::Form(form) => {
-                let address = host.receive_form(&form.text, &person).await;
-                let _ = form.answer(address.as_deref()).await;
-                None
-            }
-        }
+        let asked = fae_web::answer(stream, &host.pages(&person), certificate.as_ref()).await;
+        Some((asked.ok()??, person))
     };
-    let Ok(Some((socket, person))) = timeout(PATIENCE, connect).await else {
+    let Ok(Some((asked, person))) = timeout(PATIENCE, connect).await else {
         return;
+    };
+    let socket = match asked {
+        Asked::Socket(socket) => socket,
+        Asked::Form(form) => {
+            let answer = async {
+                let address = host.receive_form(&form.text, &person).await;
+                form.answer(address.as_deref()).await
+            };
+            let _ = timeout(PATIENCE, answer).await;
+            return;
+        }
+        Asked::Call(call, stream) => {
+            let (status, text) = host.answer_call(&call, &person).await;
+            let _ = timeout(PATIENCE, fae_web::answer_call(stream, status, &text)).await;
+            return;
+        }
     };
     let (stream, passing) = socket.open();
     let serving = async {
