@@ -609,6 +609,11 @@ async fn listen(
             ToServer::OnBoard(what) => viewers.on_board(id, what),
             ToServer::Files(what) => files.wanted(what),
             ToServer::Listen(wants) => viewers.listen(id, wants),
+            ToServer::Film {
+                number,
+                is_whole,
+                data,
+            } => viewers.film(id, number, is_whole, data),
             ToServer::Speak { number, packet } => viewers.speak(id, number, packet),
             ToServer::Light(light) => viewers.light(id, light),
             ToServer::PointAs(look) => viewers.point_as(id, look),

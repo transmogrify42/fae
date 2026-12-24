@@ -20,8 +20,13 @@
           <button type="button" class="to-files" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.500 5.500a1.500 1.500 0 011.500-1.500h3.600l1.900 2H16a1.500 1.500 0 011.500 1.500v7a1.500 1.500 0 01-1.500 1.500H4a1.500 1.500 0 01-1.500-1.500z"/></svg>Files</button>
         </div>
         <div id="question" role="alert"></div>
-        <div id="recorder" role="alert">
+        <div id="microphone" class="device" role="alert">
           <p><strong></strong> wants to use your microphone</p>
+          <button type="button">Not now</button>
+          <button type="button" class="main">Allow</button>
+        </div>
+        <div id="camera" class="device" role="alert">
+          <p><strong></strong> wants to use your camera</p>
           <button type="button">Not now</button>
           <button type="button" class="main">Allow</button>
         </div>
@@ -93,7 +98,8 @@
           <button type="button" id="done" class="main">Done</button>
         </div>
       </div>
-      <button type="button" id="microphone" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7.500" y="2.500" width="5" height="9.500" rx="2.500"/><path d="M4.500 9.500a5.500 5.500 0 0011 0M10 15v2.500"/><path class="off" d="M3.500 3.500l13 13"/></svg></button>
+      <button type="button" class="device microphone" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7.500" y="2.500" width="5" height="9.500" rx="2.500"/><path d="M4.500 9.500a5.500 5.500 0 0011 0M10 15v2.500"/><path class="off" d="M3.500 3.500l13 13"/></svg></button>
+      <button type="button" class="device camera" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="5.500" width="10" height="9" rx="2"/><path d="M12.500 9l5-3v8l-5-3"/><path class="off" d="M3.500 3.500l13 13"/></svg></button>
     </div>
     <aside role="alert" hidden></aside>
     <ul id="going" aria-label="Files being copied"></ul>

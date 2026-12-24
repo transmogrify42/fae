@@ -2,6 +2,7 @@
 
 use super::account;
 use super::audit::Audit;
+use super::camera::Camera;
 use super::certificates::{Certificates, Files};
 use super::clipboard::Clipboard;
 use super::compositor::{ClientState, Compositor, FRAMES_PER_SECOND};
@@ -190,6 +191,7 @@ struct Running {
     xwayland: Program,
     _sound: Option<Sound>,
     _printing: Option<Printing>,
+    _camera: Option<Camera>,
     _key: Key,
     events: EventLoop<'static, Compositor>,
     clients: DisplayHandle,
@@ -273,6 +275,11 @@ impl Running {
             Ok(printing) => drop(command.env("CUPS_SERVER", printing.server())),
             Err(reason) => log!("Apps can't print on people's own computers: {reason}"),
         }
+        let camera = Camera::start(&record.folder, viewers.clone());
+        match &camera {
+            Ok(camera) => camera.prepare(&mut command),
+            Err(reason) => log!("Apps have no camera: {reason}"),
+        }
         if let Some(node) = nvidia {
             nvidia_apps::prepare(&mut command, &record.folder, &node)?;
         }
@@ -311,6 +318,7 @@ impl Running {
             xwayland,
             _sound: sound.ok(),
             _printing: printing.ok(),
+            _camera: camera.ok(),
             _key: key,
             events,
             clients,

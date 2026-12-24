@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- A city in 3D with a video on it, which never stops moving. It needs maplibre-gl.mjs,
+     maplibre-gl-worker.mjs and maplibre-gl.css of the npm package maplibre-gl next to it, a video
+     v.mp4, and any web server. -->
+<link rel=stylesheet href=maplibre-gl.css><style>html,body,#map{margin:0;height:100%}#n{position:fixed;left:8px;top:8px;z-index:9;font:16px monospace;background:#fff;padding:4px}</style><div id=map></div><div id=n></div>
+<script type=module>
+import * as maplibregl from './maplibre-gl.mjs';
+const S=(k,f)=>({type:'geojson',data:{type:'FeatureCollection',features:f}});const C=[-122.514,37.563];
+const lines=[],blocks=[];let s=7;const r=()=>(s=s*16807%2147483647)/2147483647;
+for(let i=-60;i<=60;i++){for(const v of [0,1]){const c=[];for(let j=-60;j<=60;j+=4){const a=i*.0006+Math.sin(j/9)*.0004,b=j*.0006;c.push(v?[C[0]+a,C[1]+b]:[C[0]+b,C[1]+a])}lines.push({type:'Feature',properties:{w:i%5?1:4},geometry:{type:'LineString',coordinates:c}})}}
+for(let i=0;i<5000;i++){const x=C[0]+(r()-.5)*.07,y=C[1]+(r()-.5)*.07,w=r()*.0003+.0001,h=r()*.0003+.0001;blocks.push({type:'Feature',properties:{h:r()*60,c:['#d9cbb4','#c4d3c0','#cfd2dc'][i%3]},geometry:{type:'Polygon',coordinates:[[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]]]}})}
+const map=window.map=new maplibregl.Map({container:'map',center:C,zoom:15.5,bearing:-96,pitch:45,style:{version:8,sources:{l:S('l',lines),b:S('b',blocks),video:{type:'video',urls:['v.mp4'],coordinates:[[-122.5166,37.5645],[-122.5111,37.5645],[-122.5111,37.5614],[-122.5166,37.5614]]}},layers:[{id:'bg',type:'background',paint:{'background-color':'#eef0ea'}},{id:'l',type:'line',source:'l',paint:{'line-color':'#8a93a3','line-width':['get','w']}},{id:'b',type:'fill-extrusion',source:'b',paint:{'fill-extrusion-color':['get','c'],'fill-extrusion-height':['get','h']}},{id:'video',type:'raster',source:'video'}]}});
+map.on('error',e=>document.title='error '+e.error.message);let n=0,t=performance.now();
+map.on('render',()=>n++);setInterval(()=>{const now=performance.now();document.querySelector('#n').textContent=(n*1000/(now-t)).toFixed(1)+' fps';n=0;t=now},2000);
+map.on('load',()=>{const go=()=>{const q=performance.now()/1000;map.jumpTo({bearing:q*12%360,center:[C[0]+Math.sin(q/3)*.002,C[1]+Math.cos(q/4)*.002],zoom:15.5+Math.sin(q/5)*.7});requestAnimationFrame(go)};go()});
+</script>

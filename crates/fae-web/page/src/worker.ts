@@ -81,6 +81,13 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     hearing.playTo(data.speaker);
   } else if (data.does === "speak") {
     speaking.listenTo(data.from);
+  } else if (data.does === "film") {
+    current?.send((message) => {
+      const picture = message._initFilm();
+      picture.number = BigInt(data.number);
+      picture.isWhole = data.isWhole;
+      picture._initData(data.data.length).copyBuffer(data.data);
+    });
   } else if (data.does === "offer") {
     copies.offer(data.things);
   } else if (isInput(data)) {
@@ -437,6 +444,14 @@ async function connect(
         break;
       case ToClient.WANT_MICROPHONE:
         tell({ tells: "wants the microphone", app: message.wantMicrophone });
+        break;
+      case ToClient.WANT_CAMERA: {
+        const { app, width, height } = message.wantCamera;
+        tell({ tells: "wants the camera", app, width, height });
+        break;
+      }
+      case ToClient.FILMED:
+        tell({ tells: "filmed", number: Number(message.filmed) });
         break;
       case ToClient.TYPING:
         tell({ tells: "typing", people: [...message.typing] });

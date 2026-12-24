@@ -1,6 +1,8 @@
 // The one thing that floats over a desktop. It takes the shape of what there is to do: the faces
 // of who is there, an answer to someone, the list of people, or a pen.
 
+import type { Kind } from "./device.ts";
+
 const CALM = matchMedia("(prefers-reduced-motion: reduce)");
 
 const over = document.querySelector<HTMLElement>("#over")!;
@@ -10,7 +12,7 @@ const island = document.querySelector<HTMLElement>("#island")!;
 const faces = find("#faces");
 
 /** The line is what is left of it when someone hides it. Nobody is watched without a sign. */
-export type Shape = "faces" | "question" | "list" | "pen" | "line" | "alone" | "said" | "chat" | "recorder";
+export type Shape = "faces" | "question" | "list" | "pen" | "line" | "alone" | "said" | "chat" | Kind;
 
 /** Where the browser keeps what this person has chosen. */
 const PLACE = "people";

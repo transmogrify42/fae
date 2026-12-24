@@ -3,6 +3,7 @@
 import { BOARD, type Look, type Person, type Place, type Press, type Proof, type Shown, type SignIn, type ToPage, type ToWorker } from "./between.ts";
 import { Account } from "./account.ts";
 import { Board } from "./board.ts";
+import { Camera } from "./camera.ts";
 import { Chat } from "./chat.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
 import { Files } from "./files.ts";
@@ -107,7 +108,8 @@ function shape(change = (): void => {}): void {
     change();
     // Someone alone only sees it when they look for it.
     const isLookedFor = isActive() && island.isWanted();
-    hanging.hidden = !people.hasOthers && !pen.isUp && !microphone.asks && !isLookedFor;
+    const asking = devices.find((device) => device.asks);
+    hanging.hidden = !people.hasOthers && !pen.isUp && !asking && !isLookedFor;
     if (!people.hasOthers || pen.isUp || (open === "chat" && !chat.isAllowed)) {
       open = undefined;
     }
@@ -116,8 +118,8 @@ function shape(change = (): void => {}): void {
       island.setShape("pen");
     } else if (open) {
       island.setShape(open);
-    } else if (microphone.asks) {
-      island.setShape("recorder");
+    } else if (asking) {
+      island.setShape(asking.kind);
     } else if (!people.hasOthers) {
       island.setShape("alone");
     } else if (people.hasQuestion) {
@@ -239,8 +241,12 @@ const sound = new Sound(tell);
 settings.onSound = (isWanted) => (sound.isWanted = isWanted);
 
 const microphone = new Microphone(tell);
-microphone.onChange = shape;
-microphone.onProblem = say;
+const camera = new Camera(tell);
+const devices = [microphone, camera];
+for (const device of devices) {
+  device.onChange = shape;
+  device.onProblem = say;
+}
 
 function openSettings(): void {
   // The desktop doesn't hear when these go up.
@@ -543,6 +549,12 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "wants the microphone":
       microphone.app = data.app;
       break;
+    case "wants the camera":
+      camera.want(data.app, data);
+      break;
+    case "filmed":
+      camera.hasArrived(data.number);
+      break;
     case "sound":
       sound.isPlaying = data.isPlaying;
       break;
@@ -665,7 +677,7 @@ function say(text: string): void {
 function showCover(): void {
   held.clear();
   settings.close();
-  microphone.app = "";
+  devices.forEach((device) => (device.app = ""));
   chat.clear();
   files.clear();
   board.allow(false);

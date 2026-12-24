@@ -14,6 +14,7 @@ import { initials, isTooLarge, summary } from "../src/people.ts";
 import { convert } from "../src/plain.ts";
 import { FRAME, Playing, RATE } from "../src/playing.ts";
 import { describe } from "../src/quality.ts";
+import { ON_THE_WAY, Rate } from "../src/rate.ts";
 import { fold, hits, outline } from "../src/shapes.ts";
 import { type Planes, codec } from "../src/video.ts";
 
@@ -344,4 +345,20 @@ test("sound waits as long as it must, and keeps its pitch", () => {
   for (let i = first + 1; i < heard.length; i++) {
     assert.ok(Math.abs(heard[i]! - heard[i - 1]!) <= most, `at ${i}`);
   }
+});
+
+test("a slow connection gets less of the camera", () => {
+  const rate = new Rate(0);
+  rate.follow(2, 20_000);
+  assert.equal(rate.share, 1, "it is the best already");
+  rate.follow(ON_THE_WAY, 22_000);
+  assert.equal(rate.share, 0.6);
+  rate.follow(ON_THE_WAY, 22_500);
+  assert.equal(rate.share, 0.6, "too soon");
+  rate.follow(0, 33_000);
+  assert.ok(rate.share > 0.8);
+  for (let now = 40_000; now < 80_000; now += 2000) {
+    rate.follow(ON_THE_WAY, now);
+  }
+  assert.equal(rate.bits(1000), 220);
 });

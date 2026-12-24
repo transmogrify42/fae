@@ -1,14 +1,16 @@
 //! What floats over the desktop. It takes the shape of what there is to do: the faces of who is
 //! there, an answer to someone, the list of people, the chat, what to draw with, or the settings.
 
+use crate::camera;
 use crate::chat::{Chat, News};
 use crate::courier;
+use crate::device::{self, Device, Kind};
 use crate::files::{Done, Files};
-use crate::microphone::{self, Microphone};
 use crate::pen::{Pen, Surface};
 use crate::people::{self, Offer, People, Wish};
 use crate::session::Remote;
 use crate::settings::{Choices, Place, Settings};
+use crate::sound;
 use crate::ui::{Colors, Icon, Layer, Screen, bold, card, ring};
 use crate::window::{Happened, Loaded, Loader};
 use egui::text::{LayoutJob, TextWrapping};
@@ -18,7 +20,10 @@ use egui::{
 };
 use egui_winit::accesskit_winit;
 use fae_protocol::{Fit, Person, Quality, Said, Shown};
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use winit::dpi::PhysicalPosition;
@@ -45,6 +50,9 @@ const NOTICE: Duration = Duration::from_secs(6);
 const STRIP: f32 = 48.0;
 const EDGE: f32 = 8.0;
 
+/// Between it and the buttons next to it.
+const GAP: f32 = 6.0;
+
 const LINE: Vec2 = vec2(36.0, 12.0);
 const WIDTH: f32 = 352.0;
 
@@ -65,8 +73,8 @@ enum Shape {
     Line,
     Faces,
     Question,
-    /// Whether an app may hear this person.
-    Recorder,
+    /// Whether an app may hear or see this person.
+    Device,
     News,
     List,
     Chat,
@@ -81,7 +89,12 @@ pub struct Panel {
     pub people: People,
     pub chat: Chat,
     pub pen: Pen,
-    microphone: Microphone,
+    microphone: Device,
+    camera: Device,
+    /// The size that the app wants from the camera.
+    filmed_size: Rc<Cell<(u16, u16)>>,
+    /// The number of the last picture from the camera that the desktop has.
+    filmed: Arc<AtomicU64>,
     pub choices: Choices,
     open: Option<Open>,
     /// Something has changed since it was drawn.
@@ -110,13 +123,39 @@ impl Panel {
         courier: Sender<courier::Wish>,
         choices: Choices,
     ) -> Self {
+        let loader = Loader::new(proxy.clone(), Arc::clone(window));
+        let failed = |kind| {
+            let loader = loader.clone();
+            move || loader.device_failed(kind)
+        };
+        let microphone = Device::new(Kind::Microphone, {
+            let (remote, failed) = (remote.clone(), failed(Kind::Microphone));
+            move || sound::record(remote.clone(), failed.clone())
+        });
+        let filmed_size = Rc::new(Cell::default());
+        let filmed = Arc::new(AtomicU64::new(camera::NOTHING));
+        let camera = Device::new(Kind::Camera, {
+            let (remote, failed) = (remote.clone(), failed(Kind::Camera));
+            let (size, filmed) = (Rc::clone(&filmed_size), Arc::clone(&filmed));
+            move || {
+                camera::film(
+                    remote.clone(),
+                    size.get(),
+                    Arc::clone(&filmed),
+                    failed.clone(),
+                )
+            }
+        });
         Self {
-            screen: Screen::new(events, display, window, proxy.clone()),
+            screen: Screen::new(events, display, window, proxy),
             pen: Pen::new(remote.clone()),
             files: Files::new(remote.clone(), courier),
-            microphone: Microphone::new(remote.clone()),
+            microphone,
+            camera,
+            filmed_size,
+            filmed,
             remote,
-            loader: Loader::new(proxy, Arc::clone(window)),
+            loader,
             settings: Settings::default(),
             people: People::default(),
             chat: Chat::default(),
@@ -183,13 +222,43 @@ impl Panel {
 
     /// An app in the desktop records. Without a name, none does any more.
     pub fn set_recorder(&mut self, app: String) {
-        self.microphone.set_app(app, &self.loader);
+        self.microphone.set_app(app);
         self.is_stale = true;
     }
 
-    pub fn microphone_failed(&mut self) {
-        self.microphone.has_failed();
-        self.tell("The microphone couldn’t be used".into());
+    /// The same for one that films, and the size that it wants.
+    pub fn set_filmer(&mut self, app: String, size: (u16, u16)) {
+        // That also comes again after the connection was lost.
+        self.filmed.store(camera::NOTHING, Ordering::Relaxed);
+        if self.filmed_size.replace(size) != size && !app.is_empty() {
+            self.camera.restart();
+        }
+        self.camera.set_app(app);
+        self.is_stale = true;
+    }
+
+    /// The desktop has this picture from the camera.
+    pub fn has_filmed(&self, number: u64) {
+        self.filmed.store(number, Ordering::Relaxed);
+    }
+
+    pub fn device_failed(&mut self, kind: Kind) {
+        for device in self.devices() {
+            if device.kind == kind {
+                device.has_failed();
+            }
+        }
+        self.tell(format!("The {} couldn’t be used", kind.name()));
+    }
+
+    fn devices(&mut self) -> [&mut Device; 2] {
+        [&mut self.microphone, &mut self.camera]
+    }
+
+    /// How many buttons there are next to the panel.
+    fn buttons(&self) -> usize {
+        let devices = [&self.microphone, &self.camera];
+        devices.iter().filter(|device| device.has_button()).count()
     }
 
     pub fn set_may_use_board(&mut self, may: bool) {
@@ -327,8 +396,9 @@ impl Panel {
         if self.pen.is_up() {
             return Some(Shape::Pen);
         }
-        if self.microphone.asks() && !matches!(self.open, Some(Open::List | Open::Chat)) {
-            return Some(Shape::Recorder);
+        let asks = self.microphone.asks() || self.camera.asks();
+        if asks && !matches!(self.open, Some(Open::List | Open::Chat)) {
+            return Some(Shape::Device);
         }
         if !self.has_others() {
             return self.is_wanted().then_some(Shape::Alone);
@@ -349,7 +419,7 @@ impl Panel {
             || self.pen.has_letters()
             || self.files.is_visible()
             || self.notice.is_some()
-            || self.microphone.has_button()
+            || self.buttons() > 0
             || self.shape().is_some()
     }
 
@@ -506,9 +576,12 @@ impl Panel {
             if let Some(shape) = self.shape() {
                 self.float(&context, window, shape, &mut next, &mut surface);
             }
-            if self.microphone.has_button() {
-                let place = self.beside(window);
-                self.microphone.draw(&context, place, &self.loader);
+            let mut place = self.beside(window);
+            for device in self.devices() {
+                if device.has_button() {
+                    device.draw(&context, place);
+                    place.x += device::SIZE + GAP;
+                }
             }
             self.pen.draw_note(&context, scale);
             self.files.draw_over(&context);
@@ -529,8 +602,8 @@ impl Panel {
             if let Some((notice, _)) = &self.notice {
                 let below = if self.shape().is_some() {
                     self.area.bottom()
-                } else if self.microphone.has_button() {
-                    EDGE + microphone::SIZE
+                } else if self.buttons() > 0 {
+                    EDGE + device::SIZE
                 } else {
                     0.0
                 };
@@ -599,24 +672,25 @@ impl Panel {
         self.area = area;
     }
 
-    /// Where the button for the microphone is: next to the panel, or in its place.
+    /// Where the first button for a microphone or camera is: next to the panel, or in its place.
     fn beside(&self, window: &Window) -> Pos2 {
-        let gap = 6.0;
         let top = if self.strip() > 0.0 {
-            (STRIP - microphone::SIZE) / 2.0
+            (STRIP - device::SIZE) / 2.0
         } else {
             EDGE
         };
+        let count = self.buttons() as f32;
+        let wide = count * (device::SIZE + GAP) - GAP;
         if self.shape().is_none() {
-            return pos2(self.middle(window) - microphone::SIZE / 2.0, top);
+            return pos2(self.middle(window) - wide / 2.0, top);
         }
-        let right = self.area.right() + gap;
+        let right = self.area.right() + GAP;
         let width = window
             .inner_size()
             .to_logical::<f32>(window.scale_factor())
             .width;
-        let left = self.area.left() - gap - microphone::SIZE;
-        let is_inside = right + microphone::SIZE + EDGE <= width;
+        let left = self.area.left() - GAP - wide;
+        let is_inside = right + wide + EDGE <= width;
         pos2(if is_inside { right } else { left }, top)
     }
 
@@ -668,8 +742,11 @@ impl Panel {
             Shape::Question => {
                 ui.horizontal(|ui| self.people.question(ui, &self.remote));
             }
-            Shape::Recorder => {
-                ui.horizontal(|ui| self.microphone.question(ui, &self.loader));
+            Shape::Device => {
+                let device = self.devices().into_iter().find(|device| device.asks());
+                if let Some(device) = device {
+                    ui.horizontal(|ui| device.question(ui));
+                }
             }
             Shape::News => {
                 let is_board = self.chat.news.as_ref().is_some_and(|news| news.is_board);

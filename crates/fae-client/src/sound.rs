@@ -1,5 +1,6 @@
 //! Plays the desktop's sound, and records for its apps.
 
+use crate::device::{Using, Wanted};
 use crate::session::Remote;
 use fae_protocol::ToServer;
 use fae_sound::{Decoder, Encoder, FRAME, Playing, RATE, Resampler, Sample};
@@ -102,38 +103,22 @@ fn play(packets: &Receiver<Packet>) -> bool {
 /// What the microphone has just heard. It ends when nothing more can come.
 type Heard = Receiver<Vec<Sample>>;
 
-/// Records until it is dropped.
-pub struct Recording(Arc<AtomicBool>);
-
-impl Drop for Recording {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-}
-
 /// Sends what the microphone hears to the desktop.
-pub fn record(remote: Remote, on_problem: impl FnOnce() + Send + 'static) -> Recording {
-    let has_ended = Arc::new(AtomicBool::new(false));
-    let recording = Recording(Arc::clone(&has_ended));
-    std::thread::spawn(move || {
-        if let Err(reason) = send_voice(&remote, &has_ended)
-            && !has_ended.load(Ordering::Relaxed)
-        {
-            eprintln!("Can't record: {reason}");
-            on_problem();
-        }
-    });
-    recording
+pub fn record(remote: Remote, on_problem: impl FnOnce() + Send + 'static) -> Using {
+    let work = move |wanted: &Wanted| {
+        send_voice(&remote, wanted).map_err(|reason| format!("Can't record: {reason}").into())
+    };
+    Using::start(work, on_problem)
 }
 
 /// Only ends with a problem, or when nobody wants it any more.
-fn send_voice(remote: &Remote, has_ended: &AtomicBool) -> Result<(), Box<dyn std::error::Error>> {
+fn send_voice(remote: &Remote, wanted: &Wanted) -> Result<(), Box<dyn std::error::Error>> {
     let mut encoder = Encoder::new()?;
     let (rate, heard, _input) = system::record()?;
     let mut resampler = Resampler::new(f64::from(rate) / f64::from(RATE));
     let mut number = 0;
     while let Ok(sound) = heard.recv() {
-        if has_ended.load(Ordering::Relaxed) {
+        if !wanted.is_wanted() {
             return Ok(());
         }
         resampler.put(sound);

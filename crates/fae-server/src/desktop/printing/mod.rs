@@ -7,7 +7,7 @@ mod ipp;
 mod printer;
 
 use super::account::account;
-use super::sockets::Socket;
+use super::sockets::Served;
 use super::viewers::Viewers;
 use http::{Body, Head};
 use ipp::{Answer, Request};
@@ -19,12 +19,9 @@ use std::io::{self, ErrorKind, Write as _};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::thread::JoinHandle;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{TcpStream, UnixListener, UnixStream};
-use tokio::sync::oneshot;
-use tokio::task::LocalSet;
 
 /// The largest document, in bytes.
 const LARGEST: u64 = 1 << 30;
@@ -49,61 +46,28 @@ mod status {
 }
 
 /// Serves the apps until it is dropped.
-pub struct Printing {
-    socket: Socket,
-    /// Both are None only while this ends.
-    end: Option<oneshot::Sender<()>>,
-    thread: Option<JoinHandle<()>>,
-}
+pub struct Printing(Served);
 
 impl Printing {
     /// `folder` is one that only this person can open.
     pub fn start(folder: &Path, viewers: Viewers) -> io::Result<Self> {
-        let (socket, listener) = Socket::bind(folder, "printing")?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        let (end, ending) = oneshot::channel();
-        let folder = folder.to_owned();
-        let thread = std::thread::Builder::new()
-            .name("printing".into())
-            .spawn(move || {
-                let office = Rc::new(Office {
-                    viewers,
-                    folder,
-                    others: Others::find(),
-                    started: Instant::now(),
-                    jobs: RefCell::default(),
-                });
-                let tasks = LocalSet::new();
-                tasks.spawn_local(async move {
-                    match UnixListener::from_std(listener) {
-                        Ok(listener) => office.accept(listener).await,
-                        Err(reason) => log!("Apps can't print: {reason}"),
-                    }
-                });
-                // This only fails when the desktop ends.
-                let _ = runtime.block_on(tasks.run_until(ending));
-            })?;
-        Ok(Self {
-            socket,
-            end: Some(end),
-            thread: Some(thread),
-        })
+        let kept = folder.to_owned();
+        let serve = |listener| {
+            let office = Office {
+                viewers,
+                folder: kept,
+                others: Others::find(),
+                started: Instant::now(),
+                jobs: RefCell::default(),
+            };
+            Rc::new(office).accept(listener)
+        };
+        Served::start(folder, "printing", serve).map(Self)
     }
 
     /// What apps need in CUPS_SERVER.
     pub fn server(&self) -> &Path {
-        &self.socket.path
-    }
-}
-
-impl Drop for Printing {
-    fn drop(&mut self) {
-        drop(self.end.take());
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        self.0.path()
     }
 }
 

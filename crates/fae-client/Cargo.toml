@@ -22,12 +22,15 @@ fontique = "0.13"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 jiff = "0.2"
 keyring = "4.2"
-openh264 = "0.9"
 pollster = "0.4"
 quinn.workspace = true
 aws-lc-rs.workspace = true
 png.workspace = true
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+oximedia-capture.workspace = true
+oximedia-core.workspace = true
+rusty_h264.workspace = true
+zune-jpeg.workspace = true
 rustls.workspace = true
 tokio = { workspace = true, features = ["net", "process", "macros", "rt-multi-thread", "sync"] }
 tokio-rustls.workspace = true

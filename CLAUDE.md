@@ -11,6 +11,8 @@ is done, tested and left. Read the current phase there first.
 - Every screen is designed with care, and nothing is on it that doesn't earn its place. Native
   clients follow the conventions of their system.
 - Comments and messages use short, plain sentences. Comments say why. No emoji.
+- Prefer crates written in Rust to C and C++. Look for one before adding anything else, and measure
+  it.
 - Other projects may inspire, but never copy their code.
 
 ## Layout

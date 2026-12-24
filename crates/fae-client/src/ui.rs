@@ -470,6 +470,8 @@ pub enum Icon {
     File,
     Microphone,
     MicrophoneOff,
+    Camera,
+    CameraOff,
 }
 
 impl Icon {
@@ -510,6 +512,13 @@ impl Icon {
                 arc(10.0, 10.4, 3.4, 0.07, 0.43);
                 for x in [7.5, 12.5] {
                     painter.circle_filled(at(x, 8.0), 1.1 * scale, stroke.color);
+                }
+            }
+            Self::Camera | Self::CameraOff => {
+                rectangle((2.5, 5.5), (12.5, 14.5), 2.0);
+                line(&[(12.5, 9.0), (17.5, 6.0), (17.5, 14.0), (12.5, 11.0)]);
+                if matches!(self, Self::CameraOff) {
+                    line(&[(3.5, 3.5), (16.5, 16.5)]);
                 }
             }
             Self::Microphone | Self::MicrophoneOff => {

@@ -9,8 +9,7 @@ use fae_protocol::{
     Cursor, Direct, Fit, Person, Picture, Quality, Received, Said, Shown, ToClient, ToServer,
     VERSION, receive, send,
 };
-use openh264::decoder::Decoder;
-use openh264::formats::YUVSource;
+use rusty_h264::{DecodeError, Decoder};
 use std::collections::VecDeque;
 use std::future::pending;
 use std::io;
@@ -54,6 +53,10 @@ pub enum Event {
     MayListen(bool),
     /// The app in the desktop that records. Empty if none does, or this person may not speak.
     WantMicrophone(String),
+    /// The same for the camera, with the size that the app wants.
+    WantCamera(String, (u16, u16)),
+    /// The desktop has this picture of the camera.
+    Filmed(u64),
     /// 10 ms of its sound, as `ToClient::Sound` says it.
     Sound(u64, Vec<u8>),
     /// Something about the clipboard, as `ToClient::Copied` says it.
@@ -319,10 +322,7 @@ impl Session {
         mut from: impl AsyncRead + Unpin,
         on_event: &mut impl FnMut(Event),
     ) -> End {
-        let mut decoders = match Decoders::new() {
-            Ok(decoders) => decoders,
-            Err(reason) => return End::Final(format!("Can't decode video: {reason}")),
-        };
+        let mut decoders = Decoders::new();
         loop {
             let message = {
                 // Kept while waiting, because it may already have part of a message.
@@ -395,6 +395,11 @@ impl Session {
                 Ok(Some(ToClient::WantMicrophone(app))) => {
                     on_event(Event::WantMicrophone(app.to_owned()));
                 }
+                Ok(Some(ToClient::WantCamera(wanted))) => {
+                    let size = (wanted.width, wanted.height);
+                    on_event(Event::WantCamera(wanted.app.to_owned(), size));
+                }
+                Ok(Some(ToClient::Filmed(number))) => on_event(Event::Filmed(number)),
                 Ok(Some(ToClient::Sound { number, packet })) => {
                     on_event(Event::Sound(number, packet.to_vec()));
                 }
@@ -510,17 +515,17 @@ impl Decoded {
 }
 
 impl Decoders {
-    fn new() -> Result<Self, openh264::Error> {
-        Ok(Self {
-            data: Decoder::new()?,
-            color: Decoder::new()?,
+    fn new() -> Self {
+        Self {
+            data: Decoder::new(),
+            color: Decoder::new(),
             average: None,
             details: None,
             coarse: Vec::new(),
             colors: None,
             exact: Exact::default(),
             is_lost: false,
-        })
+        }
     }
 
     /// Fails if something is damaged. None until a whole picture has come after that.
@@ -584,14 +589,14 @@ impl Decoders {
 }
 
 /// Returns None if there is nothing to decode.
-fn decode(decoder: &mut Decoder, data: &[u8]) -> Result<Option<Decoded>, openh264::Error> {
+fn decode(decoder: &mut Decoder, data: &[u8]) -> Result<Option<Decoded>, DecodeError> {
     if data.is_empty() {
         return Ok(None);
     }
     Ok(decoder.decode(data)?.map(|decoded| Decoded {
-        size: decoded.dimensions(),
-        planes: [decoded.y(), decoded.u(), decoded.v()].map(|plane| Arc::new(plane.into())),
-        strides: decoded.strides().into(),
+        size: (decoded.width, decoded.height),
+        strides: [decoded.width, decoded.width / 2, decoded.width / 2],
+        planes: [decoded.y, decoded.u, decoded.v].map(Arc::new),
     }))
 }
 
@@ -668,7 +673,7 @@ mod tests {
     #[test]
     fn after_damage_only_a_whole_picture_counts() {
         let mut encoder = small_encoder();
-        let mut decoders = Decoders::new().unwrap();
+        let mut decoders = Decoders::new();
         let (light, color) = ([90; 64 * 64], [128; 32 * 32]);
         let mut decode = |number, whole, color_is_damaged: bool| {
             let picture = fae_x264::Picture {
@@ -719,7 +724,7 @@ mod tests {
         };
         let data = encoder.show(picture, true, 10_000).unwrap().data;
         for (height, is_right) in [(64, true), (128, false)] {
-            let result = Decoders::new().unwrap().decode(&Picture {
+            let result = Decoders::new().decode(&Picture {
                 number: 0,
                 whole: true,
                 width: 64,

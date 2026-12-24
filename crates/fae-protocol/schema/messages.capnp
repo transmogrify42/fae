@@ -89,6 +89,7 @@ struct ToServer {
     listen @48 :Bool;          # Whether this person wants to hear the desktop. Not until they say so.
     speak @49 :Sound;          # What this person's microphone hears, while `wantMicrophone` names an app.
     copied @50 :Clipboard;     # On this person's computer.
+    film @51 :Filmed;          # What this person's camera sees, while `wantCamera` names an app.
   }
 }
 
@@ -133,6 +134,8 @@ struct ToClient {
     sound @27 :Sound;
     wantMicrophone @28 :Text;  # The app that records now. Empty if none does, or this person may not speak.
     copied @29 :Clipboard;     # In the desktop.
+    wantCamera @30 :WantedCamera;
+    filmed @31 :UInt64;        # The number of the `film` that has just arrived.
   }
 }
 
@@ -530,6 +533,18 @@ struct Folder {
     size @2 :UInt64;
     changed @3 :UInt64;        # In seconds since 1970.
   }
+}
+
+struct WantedCamera {
+  app @0 :Text;                # The one that films now. Empty if none does, or this person may not.
+  width @1 :UInt16;            # The size that suits the app. Others work too.
+  height @2 :UInt16;
+}
+
+struct Filmed {
+  number @0 :UInt64;           # One more than the last.
+  isWhole @1 :Bool;            # It doesn't need the one before. The first one is, and some later.
+  data @2 :Data;               # H.264 with start codes, in 4:2:0.
 }
 
 struct Sound {

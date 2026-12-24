@@ -7,7 +7,7 @@ use crate::desktop::keys::Grant;
 use crate::desktop::policies::{Action, Subject, What, role};
 use crate::desktop::strangers::Origin;
 use fae_protocol::link::Secret;
-use fae_protocol::{Access, FilesTold, Kind, MayUseFiles, Person, ToClient};
+use fae_protocol::{Access, FilesTold, Kind, MayUseFiles, Person, ToClient, WantedCamera};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -42,6 +42,9 @@ pub(super) struct Member {
     pub may_speak: bool,
     /// Whether they have since an app began to record.
     pub has_spoken: bool,
+    pub may_film: bool,
+    /// Whether they have since an app began to film.
+    pub has_filmed: bool,
     pub may_use_files: MayUseFiles,
     /// What they can have of what was copied last.
     pub gets: Vec<Kind>,
@@ -79,6 +82,8 @@ impl Member {
             listens: false,
             may_speak: false,
             has_spoken: false,
+            may_film: false,
+            has_filmed: false,
             may_use_files: MayUseFiles::default(),
             gets: Vec::new(),
             may_ask: false,
@@ -274,6 +279,7 @@ impl Viewers {
             viewers,
             board,
             recorder,
+            camera,
             ..
         } = &mut *list;
         for viewer in viewers {
@@ -308,6 +314,8 @@ impl Viewers {
             let could_listen = std::mem::replace(&mut member.may_listen, may_listen);
             let may_speak = may(Action::Speak);
             let could_speak = std::mem::replace(&mut member.may_speak, may_speak);
+            let may_film = may(Action::Film);
+            let could_film = std::mem::replace(&mut member.may_film, may_film);
             if could_chat != may_chat {
                 viewer.tell(&ToClient::MayChat(may_chat));
             }
@@ -323,6 +331,14 @@ impl Viewers {
             if could_speak != may_speak {
                 let app = if may_speak { recorder.as_str() } else { "" };
                 viewer.tell(&ToClient::WantMicrophone(app));
+            }
+            if could_film != may_film {
+                let wanted = if may_film {
+                    camera.wanted()
+                } else {
+                    WantedCamera::default()
+                };
+                viewer.tell(&ToClient::WantCamera(wanted));
             }
             if could_use_files != may_use_files {
                 viewer.tell(&ToClient::Files(FilesTold::MayUse(may_use_files)));

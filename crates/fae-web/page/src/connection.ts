@@ -71,6 +71,9 @@ type Listener = {
 /** Set when a WebSocket has worked where WebTransport hasn't, so that nobody waits again. */
 const SILENT = "The server isn't responding. Check your connection, then reload this page.";
 
+/** The server takes no more at a time from a WebSocket. */
+const LARGEST = 64 << 10;
+
 let needsSocket = !("WebTransport" in globalThis);
 
 /** After that, a failure says more about the network at that moment. */
@@ -155,7 +158,12 @@ function openSocket(address: string, { onPart, onEnd }: Listener): Promise<Way> 
     socket.onopen = () => {
       clearTimeout(giveUp);
       resolve({
-        send: (message) => socket.readyState === WebSocket.OPEN && socket.send(message),
+        send: (message) => {
+          for (let at = 0; at < message.byteLength; at += LARGEST) {
+            // It does nothing once the connection is closed.
+            socket.send(message.slice(at, at + LARGEST));
+          }
+        },
         close: () => socket.close(),
       });
     };

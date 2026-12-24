@@ -233,7 +233,12 @@ export const ToServer_Which = {
 * On this person's computer.
 *
 */
-  COPIED: 50
+  COPIED: 50,
+  /**
+* What this person's camera sees, while `wantCamera` names an app.
+*
+*/
+  FILM: 51
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -288,6 +293,7 @@ export class ToServer extends $.Struct {
   static readonly LISTEN = ToServer_Which.LISTEN;
   static readonly SPEAK = ToServer_Which.SPEAK;
   static readonly COPIED = ToServer_Which.COPIED;
+  static readonly FILM = ToServer_Which.FILM;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1270,6 +1276,35 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 50, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptFilm(value: $.Orphan<Filmed>): void {
+    $.utils.setUint16(0, 51, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFilm(): $.Orphan<Filmed> {
+    return $.utils.disown(this.film);
+  }
+  /**
+* What this person's camera sees, while `wantCamera` names an app.
+*
+*/
+  get film(): Filmed {
+    $.utils.testWhich("film", $.utils.getUint16(0, this), 51, this);
+    return $.utils.getStruct(0, Filmed, this);
+  }
+  _hasFilm(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFilm(): Filmed {
+    $.utils.setUint16(0, 51, this);
+    return $.utils.initStructAt(0, Filmed, this);
+  }
+  get _isFilm(): boolean {
+    return $.utils.getUint16(0, this) === 51;
+  }
+  set film(value: Filmed) {
+    $.utils.setUint16(0, 51, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1397,7 +1432,13 @@ export const ToClient_Which = {
 * In the desktop.
 *
 */
-  COPIED: 29
+  COPIED: 29,
+  WANT_CAMERA: 30,
+  /**
+* The number of the `film` that has just arrived.
+*
+*/
+  FILMED: 31
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1431,10 +1472,12 @@ export class ToClient extends $.Struct {
   static readonly SOUND = ToClient_Which.SOUND;
   static readonly WANT_MICROPHONE = ToClient_Which.WANT_MICROPHONE;
   static readonly COPIED = ToClient_Which.COPIED;
+  static readonly WANT_CAMERA = ToClient_Which.WANT_CAMERA;
+  static readonly FILMED = ToClient_Which.FILMED;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
-    size: new $.ObjectSize(8, 1),
+    size: new $.ObjectSize(16, 1),
   };
   static _People: $.ListCtor<Person>;
   static _Said: $.ListCtor<Said>;
@@ -2069,6 +2112,46 @@ export class ToClient extends $.Struct {
   set copied(value: Clipboard) {
     $.utils.setUint16(0, 29, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptWantCamera(value: $.Orphan<WantedCamera>): void {
+    $.utils.setUint16(0, 30, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownWantCamera(): $.Orphan<WantedCamera> {
+    return $.utils.disown(this.wantCamera);
+  }
+  get wantCamera(): WantedCamera {
+    $.utils.testWhich("wantCamera", $.utils.getUint16(0, this), 30, this);
+    return $.utils.getStruct(0, WantedCamera, this);
+  }
+  _hasWantCamera(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initWantCamera(): WantedCamera {
+    $.utils.setUint16(0, 30, this);
+    return $.utils.initStructAt(0, WantedCamera, this);
+  }
+  get _isWantCamera(): boolean {
+    return $.utils.getUint16(0, this) === 30;
+  }
+  set wantCamera(value: WantedCamera) {
+    $.utils.setUint16(0, 30, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* The number of the `film` that has just arrived.
+*
+*/
+  get filmed(): bigint {
+    $.utils.testWhich("filmed", $.utils.getUint16(0, this), 31, this);
+    return $.utils.getUint64(8, this);
+  }
+  get _isFilmed(): boolean {
+    return $.utils.getUint16(0, this) === 31;
+  }
+  set filmed(value: bigint) {
+    $.utils.setUint16(0, 31, this);
+    $.utils.setUint64(8, value, this);
   }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
@@ -4836,6 +4919,90 @@ export class Folder extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(2, this));
   }
   toString(): string { return "Folder_" + super.toString(); }
+}
+export class WantedCamera extends $.Struct {
+  static readonly _capnp = {
+    displayName: "WantedCamera",
+    id: "b145383f424abfd2",
+    size: new $.ObjectSize(8, 1),
+  };
+  /**
+* The one that films now. Empty if none does, or this person may not.
+*
+*/
+  get app(): string {
+    return $.utils.getText(0, this);
+  }
+  set app(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The size that suits the app. Others work too.
+*
+*/
+  get width(): number {
+    return $.utils.getUint16(0, this);
+  }
+  set width(value: number) {
+    $.utils.setUint16(0, value, this);
+  }
+  get height(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set height(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  toString(): string { return "WantedCamera_" + super.toString(); }
+}
+export class Filmed extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Filmed",
+    id: "b2e3e7092f7419f8",
+    size: new $.ObjectSize(16, 1),
+  };
+  /**
+* One more than the last.
+*
+*/
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  /**
+* It doesn't need the one before. The first one is, and some later.
+*
+*/
+  get isWhole(): boolean {
+    return $.utils.getBit(64, this);
+  }
+  set isWhole(value: boolean) {
+    $.utils.setBit(64, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  /**
+* H.264 with start codes, in 4:2:0.
+*
+*/
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "Filmed_" + super.toString(); }
 }
 /**
 * 10 ms in stereo at 48 kHz, as one Opus packet.

@@ -14,6 +14,7 @@ serde.workspace = true
 base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 calloop.workspace = true
 cedar-policy = { version = "4.16", default-features = false, features = ["ipaddr"] }
+fae-camera.workspace = true
 fae-kerberos.workspace = true
 fae-protocol.workspace = true
 fae-nvenc.workspace = true
@@ -31,6 +32,7 @@ pulseaudio = "0.3"
 quinn.workspace = true
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 aws-lc-rs.workspace = true
+rusty_h264.workspace = true
 rustls.workspace = true
 rustls-native-certs = "0.8"
 rustls-webpki = { version = "0.103", default-features = false, features = ["std"] }

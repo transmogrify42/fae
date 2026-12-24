@@ -30,7 +30,8 @@ namespace Fae {
     managedDevice: Bool,
   };
 
-  // "listen" is for the desktop's sound, and "speak" is for giving its apps a microphone.
+  // "listen" is for the desktop's sound, and "speak" and "film" are for giving its apps
+  // a microphone and a camera.
   // "print" is for printing from the desktop on the person's own computer. They get all of the
   // document, so whoever may print can also take it along.
   //
@@ -43,7 +44,7 @@ namespace Fae {
   // An agent answers in the chat and works with the owner's account. "askAgent" lets someone ask it,
   // allow what it wants to do, and stop it, but only if they also may "control" and "chat".
   action "join", "control", "draw", "chat", "whiteboard", "askAgent", "captureScreen",
-    "listen", "speak", "print"
+    "listen", "speak", "film", "print"
   appliesTo {
     principal: [Person, Guest],
     resource: Desktop,

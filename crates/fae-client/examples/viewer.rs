@@ -141,6 +141,8 @@ impl Seen {
                 | Event::MayUseBoard(_)
                 | Event::MayListen(_)
                 | Event::WantMicrophone(_)
+                | Event::WantCamera(..)
+                | Event::Filmed(_)
                 | Event::Board(_)
                 | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),

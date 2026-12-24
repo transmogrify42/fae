@@ -526,8 +526,9 @@ SSH tunnel:
   It carries what browsers can't, such as full USB and smart card redirection,
   system keyboard shortcuts and better multi-monitor support.
 - Browser client: WebCodecs decoding in a worker, drawn with WebGPU or WebGL.
-- The first encoder is x264 and the first decoder OpenH264, both built into `fae`, because
+- The first encoder is x264 and the first decoder `rusty_h264`, both built into `fae`, because
   H.264 works everywhere. AV1, H.265 and JPEG XS follow in Phase 11.
+  `rusty_h264` decodes the same pictures as OpenH264, in 4.7 instead of 7.2 ms at 1080p.
 - Messages use Cap'n Proto, for control and video alike. Its libraries for Rust and
   TypeScript read each other's messages, and a 500 KB frame sent in one piece can be
   read without copying it. The TypeScript one, `capnp-es`, is young (0.0.17), so pin its
@@ -1282,6 +1283,33 @@ The native clients and the browser get their own screens:
 - Limits: apps can only send PDF, which GTK and Chrome do. Two-sided printing, copies and the
   printer itself are chosen on the person's own computer. The native client leaves the PDF in the
   computer's temporary folder.
+- Done: the camera, in the browser and in the native client. Programs in the desktop get "Your camera"
+  from a library that Fae gives them through `LD_PRELOAD`, so it needs no root and no kernel module. It
+  asks like the microphone does, and shares its button and its question. Until someone agrees, the
+  picture is black. The policy `film` says who may, by default only the owner, and the audit log says
+  who was seen by which app. The person's computer sends H.264 of at most 1280 x 720 with 2 Mbit/s,
+  and less on slow connections. Encoding is `rusty_h264` in the native client and the browser's own in
+  browsers.
+- Measured on one computer: the native client brings a picture to a program in the desktop 25 ms
+  after the camera had it, 95% within 30 ms. 17 to 20 ms of that are for encoding. All 30 pictures a
+  second arrive. With 800 kbit/s for uploads, noise at 1280 x 720 starts at 2 Mbit/s, and
+  settles at 0.2 Mbit/s and 14 pictures a second after 8 seconds.
+- Tested live: ffmpeg and Chrome in the desktop, two sizes, turning the camera off and on, the
+  microphone at the same time, WebTransport and a WebSocket, Chromium's test camera, and a camera made
+  of Fae's own library for the native client.
+- Not tested: a real camera, unplugging it, macOS and Windows, where the packages also have to say why
+  they need it, Firefox and Safari as the client, phones held upright, and Zoom, Teams and Firefox
+  in the desktop.
+- Limits: programs that look for cameras in `/sys` or through udev, such as OBS Studio and Cheese,
+  don't find it. Neither do 32-bit programs, Flatpak and programs that use PipeWire's cameras. A
+  server where root installs `v4l2loopback` could do that later, as an option.
+- Tested with a film, the first 30 seconds of Big Buck Bunny in 1080p60, on 4 CPUs without a GPU that
+  also ran the client: 59.8 pictures a second at 1280 x 720, and 40 at 1920 x 1080, where the player
+  itself only shows about 43 without Fae. In Chrome, its sound came 27 to 49 ms before the
+  picture in the native client and 14 ms after it in the browser. Without Fae it is 8 ms after.
+- Tested with a map in 3D from MapLibre with a video on it (`scripts/test-map.html`), in Chrome in
+  the desktop: Fae shows all 22 pictures a second that Chrome draws without a GPU at 1280 x 720. At
+  1920 x 1080 there are 11.
 
 ### Phase 8: All hosts and clients
 
@@ -1350,6 +1378,14 @@ The native clients and the browser get their own screens:
   It needs far more bandwidth, for less delay.
 - Build: more effort in the encoder for people with a slow connection, if that is measurably
   better. Until then only the bitrate follows the connection.
+- Measure first, because they are written in Rust: `rusty_h265`, which only decodes, `rusty_av1e` and
+  `rusty_av1d` for AV1, or `rusty-av1-toolkit`, and `oxideav-jpegxs` for JPEG XS.
+- Measure: the encoder of `rusty_h264` against x264 again. Without x264, all of `fae` could be
+  Apache-2.0. In version 1.0, on 1080p with scrolling text, it takes 22 ms for a picture instead of
+  6 on one core, and up to 0.5 s for some. The pictures are 3.8 times as large, for 1.3 dB more. It also
+  can't sharpen only a part of a picture.
+- Measure: Vulkan Video, one interface to encode on GPUs of all three makers, and to decode in the
+  native client, which uses the CPU today. It needs recent drivers, so Rocky Linux 8 may lack them.
 - Test: each format against H.264 on the same recordings, for size, sharpness of text, delay and
   load. A format that isn't better at anything is left out.
 - Test: every earlier GPU test, on real AMD and Intel machines, including RHEL 8.

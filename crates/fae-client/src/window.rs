@@ -5,6 +5,7 @@ use crate::browser;
 use crate::capture;
 use crate::clipboard::{self, Change};
 use crate::courier::{News, Wish as FilesWish, safe_name};
+use crate::device;
 use crate::images;
 use crate::kept;
 use crate::keys;
@@ -89,8 +90,8 @@ pub enum Happened {
     /// In the attempt with this number to find a desktop.
     Start(u64, Step),
     Reader(accesskit_winit::Event),
-    /// The microphone can't be used, or not any more.
-    NoMicrophone,
+    /// This can't be used, or not any more.
+    NoDevice(device::Kind),
     Loaded(Loaded),
     /// In the session with this number.
     Files(u64, News),
@@ -129,9 +130,9 @@ impl Loader {
         });
     }
 
-    pub fn microphone_failed(&self) {
+    pub fn device_failed(&self, kind: device::Kind) {
         // This only fails after the window has closed.
-        let _ = self.proxy.send_event(Happened::NoMicrophone);
+        let _ = self.proxy.send_event(Happened::NoDevice(kind));
     }
 
     /// Lets the person choose files to upload.
@@ -353,11 +354,11 @@ impl ApplicationHandler<Happened> for Program {
                 }
             }
             Happened::Session(..) | Happened::Start(..) | Happened::Files(..) => {}
-            Happened::NoMicrophone => {
+            Happened::NoDevice(kind) => {
                 if let Some(Desktop { app, .. }) = &mut self.desktop
                     && let Some(shown) = &mut app.shown
                 {
-                    shown.panel.microphone_failed();
+                    shown.panel.device_failed(kind);
                     shown.window.request_redraw();
                 }
             }
@@ -1129,6 +1130,7 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::MayUseBoard(may) => panel.set_may_use_board(may),
         Event::MayListen(may) => panel.set_may_listen(may),
         Event::WantMicrophone(app) => panel.set_recorder(app),
+        Event::WantCamera(app, size) => panel.set_filmer(app, size),
         Event::Board(shown) => panel.show_on_board(shown),
         _ => {}
     }
@@ -1244,7 +1246,14 @@ impl App {
             | Event::MayUseBoard(_)
             | Event::MayListen(_)
             | Event::WantMicrophone(_)
+            | Event::WantCamera(..)
             | Event::Board(_) => self.show_in_panel(event),
+            // There is nothing to see.
+            Event::Filmed(number) => {
+                if let Some(shown) = &self.shown {
+                    shown.panel.has_filmed(number);
+                }
+            }
             // Something else has it already.
             Event::Files(_) | Event::Sound(..) => {}
             Event::Clipboard(message) => self.tell_clipboard(Change::Heard(message)),

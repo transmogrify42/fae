@@ -1,11 +1,13 @@
 //! Desktop client for the Fae virtual desktop system.
 
 mod browser;
+mod camera;
 mod capture;
 mod chat;
 mod clipboard;
 mod composer;
 mod courier;
+mod device;
 mod exact;
 mod files;
 pub mod identity;
@@ -17,7 +19,6 @@ mod layout;
 #[cfg(unix)]
 pub mod local;
 mod markdown;
-mod microphone;
 pub mod network;
 mod overlay;
 mod panel;

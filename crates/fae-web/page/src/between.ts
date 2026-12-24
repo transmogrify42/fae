@@ -250,6 +250,8 @@ export type ToWorker =
   | { does: "play to"; speaker: MessagePort }
   /** Where the microphone's comes from. */
   | { does: "speak"; from: MessagePort }
+  /** A picture from the camera. */
+  | { does: "film"; number: number; isWhole: boolean; data: Uint8Array }
   | Choice
   | Input;
 
@@ -266,6 +268,10 @@ export type ToPage =
   | { tells: "may listen"; isAllowed: boolean }
   /** The app in the desktop that records. Empty if none does, or this person may not speak. */
   | { tells: "wants the microphone"; app: string }
+  /** The same for the camera, with the size that the app wants. */
+  | { tells: "wants the camera"; app: string; width: number; height: number }
+  /** The desktop has this picture of the camera. */
+  | { tells: "filmed"; number: number }
   /** Whether the desktop makes any sound now. */
   | { tells: "sound"; isPlaying: boolean }
   | { tells: "typing"; people: bigint[] }

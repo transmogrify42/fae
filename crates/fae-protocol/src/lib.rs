@@ -166,6 +166,13 @@ pub enum ToServer<'a> {
         number: u64,
         packet: &'a [u8],
     },
+    /// What their camera sees, as H.264, only while an app films.
+    Film {
+        number: u64,
+        /// It doesn't need the one before.
+        is_whole: bool,
+        data: &'a [u8],
+    },
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
     /// Removes this person's last drawing.
@@ -807,6 +814,16 @@ pub struct Direct {
     pub certificate: Fingerprint,
 }
 
+/// The camera that an app in the desktop needs.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct WantedCamera<'a> {
+    /// The one that films now. Empty if none does, or this person may not.
+    pub app: &'a str,
+    /// The size that suits it. Others work too.
+    pub width: u16,
+    pub height: u16,
+}
+
 /// A message from the server.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToClient<'a> {
@@ -838,6 +855,9 @@ pub enum ToClient<'a> {
     MayListen(bool),
     /// The app in the desktop that records now. Empty if none does, or this person may not speak.
     WantMicrophone(&'a str),
+    WantCamera(WantedCamera<'a>),
+    /// The number of the [`ToServer::Film`] that has just arrived.
+    Filmed(u64),
     /// 10 ms of it. Numbers count on while there is silence, which isn't sent.
     Sound {
         number: u64,
@@ -1119,6 +1139,14 @@ impl Received {
             Which::OnBoard(what) => ToServer::OnBoard(OnBoard::read(what?)?),
             Which::Files(what) => return Ok(FilesWanted::read(what?)?.map(ToServer::Files)),
             Which::Listen(wants) => ToServer::Listen(wants),
+            Which::Film(filmed) => {
+                let filmed = filmed?;
+                ToServer::Film {
+                    number: filmed.get_number(),
+                    is_whole: filmed.get_is_whole(),
+                    data: filmed.get_data()?,
+                }
+            }
             Which::Speak(sound) => {
                 let sound = sound?;
                 ToServer::Speak {
@@ -1272,6 +1300,15 @@ impl Received {
             Which::Files(what) => return Ok(FilesTold::read(what?)?.map(ToClient::Files)),
             Which::MayListen(may) => ToClient::MayListen(may),
             Which::WantMicrophone(app) => ToClient::WantMicrophone(app?.to_str()?),
+            Which::WantCamera(wanted) => {
+                let wanted = wanted?;
+                ToClient::WantCamera(WantedCamera {
+                    app: wanted.get_app()?.to_str()?,
+                    width: wanted.get_width(),
+                    height: wanted.get_height(),
+                })
+            }
+            Which::Filmed(number) => ToClient::Filmed(number),
             Which::Sound(sound) => {
                 let sound = sound?;
                 ToClient::Sound {
@@ -1383,6 +1420,7 @@ impl ToServer<'_> {
             Self::Files(what) => what.bytes(),
             Self::Copied(what) => what.bytes(),
             Self::Speak { packet, .. } => packet.len(),
+            Self::Film { data, .. } => data.len(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
             Self::SignIn {
@@ -1510,6 +1548,16 @@ impl ToServer<'_> {
             Self::Files(ref what) => what.write(message.init_files()),
             Self::Copied(ref what) => what.write(message.init_copied()),
             Self::Listen(wants) => message.set_listen(wants),
+            Self::Film {
+                number,
+                is_whole,
+                data,
+            } => {
+                let mut filmed = message.init_film();
+                filmed.set_number(number);
+                filmed.set_is_whole(is_whole);
+                filmed.set_data(data);
+            }
             Self::Speak { number, packet } => {
                 let mut sound = message.init_speak();
                 sound.set_number(number);
@@ -1568,12 +1616,14 @@ impl ToClient<'_> {
             Self::Welcome { title, token, .. } => title.len() + token.len(),
             Self::Here
             | Self::OpenedDesktop(_)
+            | Self::Filmed(_)
             | Self::Fit(_)
             | Self::Quality(_)
             | Self::MayChat(_)
             | Self::MayUseBoard(_)
             | Self::MayListen(_)
             | Self::BlockCapture(_) => 0,
+            Self::WantCamera(wanted) => wanted.app.len(),
             Self::Refused(text)
             | Self::WantMicrophone(text)
             | Self::Ended(text)
@@ -1685,6 +1735,13 @@ impl ToClient<'_> {
             Self::Copied(ref what) => what.write(message.init_copied()),
             Self::MayListen(may) => message.set_may_listen(may),
             Self::WantMicrophone(app) => message.set_want_microphone(app),
+            Self::WantCamera(wanted) => {
+                let mut message = message.init_want_camera();
+                message.set_app(wanted.app);
+                message.set_width(wanted.width);
+                message.set_height(wanted.height);
+            }
+            Self::Filmed(number) => message.set_filmed(number),
             Self::Sound { number, packet } => {
                 let mut sound = message.init_sound();
                 sound.set_number(number);
@@ -1873,6 +1930,11 @@ mod tests {
             ToServer::OnBoard(OnBoard::Erase(line().mark())),
             ToServer::OnBoard(OnBoard::Undo),
             ToServer::Listen(true),
+            ToServer::Film {
+                number: 7,
+                is_whole: true,
+                data: &[9; 20_000],
+            },
             ToServer::Speak {
                 number: 1 << 40,
                 packet: &[7; 1000],
@@ -2008,6 +2070,12 @@ mod tests {
             ToClient::MayUseBoard(true),
             ToClient::MayListen(true),
             ToClient::WantMicrophone("Zoë's recorder"),
+            ToClient::WantCamera(WantedCamera {
+                app: "Zoë's camera",
+                width: 1280,
+                height: 720,
+            }),
+            ToClient::Filmed(1 << 40),
             ToClient::Sound {
                 number: 1 << 40,
                 packet: b"abc",

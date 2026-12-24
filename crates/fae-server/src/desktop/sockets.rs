@@ -1,23 +1,79 @@
-//! Sockets that only the desktop's owner can use.
+//! Sockets that only the desktop's owner can use, for what Fae offers to the apps there.
 
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
-use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
+use std::thread::JoinHandle;
+use tokio::net::UnixListener;
+use tokio::sync::oneshot;
+use tokio::task::LocalSet;
 
 /// The longest name that a socket can have.
 const LONGEST: usize = 107;
 
+/// Answers apps on a socket, in a thread of its own, until this is dropped.
+pub struct Served {
+    socket: Socket,
+    /// Both are None only while this ends.
+    end: Option<oneshot::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Served {
+    /// `folder` is one that only this person can open.
+    pub fn start<F: Future<Output = ()> + 'static>(
+        folder: &Path,
+        name: &'static str,
+        serve: impl FnOnce(UnixListener) -> F + Send + 'static,
+    ) -> io::Result<Self> {
+        let (socket, listener) = Socket::bind(folder, name)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let (end, ending) = oneshot::channel();
+        let thread = std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                let tasks = LocalSet::new();
+                tasks.spawn_local(async move {
+                    match UnixListener::from_std(listener) {
+                        Ok(listener) => serve(listener).await,
+                        Err(reason) => log!("Apps can't reach Fae's {name}: {reason}"),
+                    }
+                });
+                // This only fails when the desktop ends.
+                let _ = runtime.block_on(tasks.run_until(ending));
+            })?;
+        Ok(Self {
+            socket,
+            end: Some(end),
+            thread: Some(thread),
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.socket.path
+    }
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        drop(self.end.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 /// Where one is. It is gone when this is dropped.
-pub struct Socket {
-    pub path: PathBuf,
+struct Socket {
+    path: PathBuf,
     /// Only if the desktop's own folder has too long a name.
     folder: Option<PathBuf>,
 }
 
 impl Socket {
-    /// `folder` is one that only this person can open.
-    pub fn bind(folder: &Path, name: &str) -> io::Result<(Self, UnixListener)> {
+    fn bind(folder: &Path, name: &str) -> io::Result<(Self, std::os::unix::net::UnixListener)> {
         let mut socket = Self {
             path: folder.join(name),
             folder: None,
@@ -31,7 +87,7 @@ impl Socket {
             socket.folder = Some(folder);
         }
         let _ = std::fs::remove_file(&socket.path);
-        let listener = UnixListener::bind(&socket.path)?;
+        let listener = std::os::unix::net::UnixListener::bind(&socket.path)?;
         listener.set_nonblocking(true)?;
         Ok((socket, listener))
     }

@@ -8,7 +8,7 @@ mod recording;
 mod stream;
 mod voices;
 
-use super::sockets::Socket;
+use super::sockets::Served;
 use super::viewers::Viewers;
 use app::{App, Facility, Kind, Source};
 use fae_sound::{Encoder, FRAME, RATE, Sample};
@@ -19,12 +19,9 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 use std::rc::Rc;
-use std::thread::JoinHandle;
 use std::time::Duration;
 use stream::Stream;
-use tokio::net::UnixListener;
-use tokio::sync::{Notify, oneshot};
-use tokio::task::LocalSet;
+use tokio::sync::Notify;
 use tokio::time::MissedTickBehavior;
 use voices::Voices;
 
@@ -35,57 +32,23 @@ const TICK: Duration = Duration::from_micros(FRAME as u64 * 1_000_000 / RATE as 
 const HANGS_ON: u32 = 50;
 
 /// Serves the apps until it is dropped.
-pub struct Sound {
-    socket: Socket,
-    /// Both are None only while this ends.
-    end: Option<oneshot::Sender<()>>,
-    thread: Option<JoinHandle<()>>,
-}
+pub struct Sound(Served);
 
 impl Sound {
     /// `folder` is one that only this person can open.
     pub fn start(folder: &Path, viewers: Viewers) -> io::Result<Self> {
-        let (socket, listener) = Socket::bind(folder, "sound")?;
         let encoder = Encoder::new().map_err(io::Error::other)?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        let (end, ending) = oneshot::channel();
-        // Its own thread, because sound can't wait for anything else.
-        let thread = std::thread::Builder::new()
-            .name("sound".into())
-            .spawn(move || {
-                let tasks = LocalSet::new();
-                let mixer = Mixer::default();
-                tasks.spawn_local(mixer.clone().play(viewers, encoder));
-                tasks.spawn_local(async move {
-                    match UnixListener::from_std(listener) {
-                        Ok(listener) => app::accept(listener, mixer).await,
-                        Err(reason) => log!("Apps can't play sound: {reason}"),
-                    }
-                });
-                // This only fails when the desktop ends.
-                let _ = runtime.block_on(tasks.run_until(ending));
-            })?;
-        Ok(Self {
-            socket,
-            end: Some(end),
-            thread: Some(thread),
-        })
+        let serve = |listener| async {
+            let mixer = Mixer::default();
+            tokio::task::spawn_local(mixer.clone().play(viewers, encoder));
+            app::accept(listener, mixer).await;
+        };
+        Served::start(folder, "sound", serve).map(Self)
     }
 
     /// What apps need in PULSE_SERVER.
     pub fn server(&self) -> String {
-        format!("unix:{}", self.socket.path.display())
-    }
-}
-
-impl Drop for Sound {
-    fn drop(&mut self) {
-        drop(self.end.take());
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        format!("unix:{}", self.0.path().display())
     }
 }
 

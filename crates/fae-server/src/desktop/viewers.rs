@@ -3,6 +3,7 @@
 pub mod agents;
 mod chat;
 mod copying;
+mod filming;
 mod fitting;
 mod people;
 mod printing;
@@ -22,6 +23,8 @@ use chat::Written;
 use copying::Copied;
 use fae_protocol::link::Secret;
 use fae_protocol::{Fit, Limit, Look, Picture, Quality, ToClient};
+use filming::Camera;
+pub use filming::Shot;
 use fitting::Window;
 use people::Member;
 use printing::Printed;
@@ -92,6 +95,7 @@ struct List {
     recorder: String,
     /// What the microphones have heard for it.
     voices: Vec<Voice>,
+    camera: Camera,
     copied: Copied,
     printed: VecDeque<Printed>,
     /// How large the desktop may be, once the owner wants it to suit everyone.
@@ -259,6 +263,7 @@ impl Viewers {
             written: Written::default(),
             recorder: String::new(),
             voices: Vec::new(),
+            camera: Camera::default(),
             copied: Copied::default(),
             printed: VecDeque::new(),
             most: None,
@@ -574,9 +579,9 @@ pub(super) mod tests {
     use std::time::Duration;
 
     /// Without what everyone gets first: what they may do, the whiteboard and the list of people.
-    fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
+    pub fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
-        for _ in 0..8 {
+        for _ in 0..9 {
             messages.try_recv().unwrap();
         }
         (joined, messages)

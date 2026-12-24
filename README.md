@@ -149,6 +149,12 @@ forgets your answers when you close the window. By default only the desktop's ow
 browsers, this needs HTTPS and a recent version. The native client doesn't remove echoes, so wear
 headphones in calls there. Programs can also record what the desktop plays.
 
+Your camera works the same way: Fae asks when a program in the desktop starts to film, and a button
+at the top shows whether it sees you. Nothing has to be installed on the server for this. Programs
+load a small library of Fae's, which gives them **Your camera**. It doesn't work for programs that
+list cameras through the kernel or PipeWire, such as OBS Studio and Cheese, for 32-bit programs, and
+in Flatpak. By default only the desktop's owner can film.
+
 Programs in the desktop can print on your own computer. Choose **Your-printer** when you print. A
 browser then shows its own dialog for printing, and the native client opens the document as a PDF, to print from
 there. Nothing has to be installed on the server, and its own printers are still in the list. By
@@ -161,7 +167,7 @@ starts the file over by itself. A file that hasn't arrived whole never shows up,
 there already is replaced unless you say so. Fae's own window asks where to save a file. Whole folders have to be compressed first. On Wayland, dropping files on
 Fae's own window doesn't work yet. Guests can't copy files.
 
-Policies can change who may connect, have control, hear the desktop, speak, draw, use the whiteboard, chat, ask agents, copy out,
+Policies can change who may connect, have control, hear the desktop, speak, film, draw, use the whiteboard, chat, ask agents, copy out,
 paste in, upload and download files, print and capture the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:
