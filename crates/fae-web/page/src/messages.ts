@@ -219,7 +219,13 @@ export const ToServer_Which = {
 * Answers what an agent asks in its message.
 *
 */
-  DECIDE: 44
+  DECIDE: 44,
+  /**
+* A drawing over the desktop: this person's own, or any for the owner.
+*
+*/
+  ERASE: 45,
+  ON_BOARD: 46
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -268,6 +274,8 @@ export class ToServer extends $.Struct {
   static readonly TYPING = ToServer_Which.TYPING;
   static readonly STOP_ANSWER = ToServer_Which.STOP_ANSWER;
   static readonly DECIDE = ToServer_Which.DECIDE;
+  static readonly ERASE = ToServer_Which.ERASE;
+  static readonly ON_BOARD = ToServer_Which.ON_BOARD;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1102,6 +1110,60 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 44, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptErase(value: $.Orphan<Mark>): void {
+    $.utils.setUint16(0, 45, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownErase(): $.Orphan<Mark> {
+    return $.utils.disown(this.erase);
+  }
+  /**
+* A drawing over the desktop: this person's own, or any for the owner.
+*
+*/
+  get erase(): Mark {
+    $.utils.testWhich("erase", $.utils.getUint16(0, this), 45, this);
+    return $.utils.getStruct(0, Mark, this);
+  }
+  _hasErase(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initErase(): Mark {
+    $.utils.setUint16(0, 45, this);
+    return $.utils.initStructAt(0, Mark, this);
+  }
+  get _isErase(): boolean {
+    return $.utils.getUint16(0, this) === 45;
+  }
+  set erase(value: Mark) {
+    $.utils.setUint16(0, 45, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptOnBoard(value: $.Orphan<OnBoard>): void {
+    $.utils.setUint16(0, 46, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownOnBoard(): $.Orphan<OnBoard> {
+    return $.utils.disown(this.onBoard);
+  }
+  get onBoard(): OnBoard {
+    $.utils.testWhich("onBoard", $.utils.getUint16(0, this), 46, this);
+    return $.utils.getStruct(0, OnBoard, this);
+  }
+  _hasOnBoard(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initOnBoard(): OnBoard {
+    $.utils.setUint16(0, 46, this);
+    return $.utils.initStructAt(0, OnBoard, this);
+  }
+  get _isOnBoard(): boolean {
+    return $.utils.getUint16(0, this) === 46;
+  }
+  set onBoard(value: OnBoard) {
+    $.utils.setUint16(0, 46, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1206,7 +1268,17 @@ export const ToClient_Which = {
 * The others who are writing in the chat, whenever that changes.
 *
 */
-  TYPING: 22
+  TYPING: 22,
+  /**
+* The whiteboard. False until this comes, and then `board` follows.
+*
+*/
+  MAY_USE_BOARD: 23,
+  /**
+* What is new on it. There is no light.
+*
+*/
+  BOARD: 24
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1233,6 +1305,8 @@ export class ToClient extends $.Struct {
   static readonly MAY_CHAT = ToClient_Which.MAY_CHAT;
   static readonly SAID = ToClient_Which.SAID;
   static readonly TYPING = ToClient_Which.TYPING;
+  static readonly MAY_USE_BOARD = ToClient_Which.MAY_USE_BOARD;
+  static readonly BOARD = ToClient_Which.BOARD;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1717,6 +1791,50 @@ export class ToClient extends $.Struct {
   }
   set typing(value: $.List<bigint>) {
     $.utils.setUint16(0, 22, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* The whiteboard. False until this comes, and then `board` follows.
+*
+*/
+  get mayUseBoard(): boolean {
+    $.utils.testWhich("mayUseBoard", $.utils.getUint16(0, this), 23, this);
+    return $.utils.getBit(32, this);
+  }
+  get _isMayUseBoard(): boolean {
+    return $.utils.getUint16(0, this) === 23;
+  }
+  set mayUseBoard(value: boolean) {
+    $.utils.setUint16(0, 23, this);
+    $.utils.setBit(32, value, this);
+  }
+  _adoptBoard(value: $.Orphan<Shown>): void {
+    $.utils.setUint16(0, 24, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownBoard(): $.Orphan<Shown> {
+    return $.utils.disown(this.board);
+  }
+  /**
+* What is new on it. There is no light.
+*
+*/
+  get board(): Shown {
+    $.utils.testWhich("board", $.utils.getUint16(0, this), 24, this);
+    return $.utils.getStruct(0, Shown, this);
+  }
+  _hasBoard(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initBoard(): Shown {
+    $.utils.setUint16(0, 24, this);
+    return $.utils.initStructAt(0, Shown, this);
+  }
+  get _isBoard(): boolean {
+    return $.utils.getUint16(0, this) === 24;
+  }
+  set board(value: Shown) {
+    $.utils.setUint16(0, 24, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
@@ -2721,10 +2839,11 @@ export class Shown extends $.Struct {
   static readonly _capnp = {
     displayName: "Shown",
     id: "be305439e5420cd5",
-    size: new $.ObjectSize(0, 5),
+    size: new $.ObjectSize(0, 6),
   };
   static _Lines: $.ListCtor<Line>;
   static _Pointers: $.ListCtor<Pointer>;
+  static _Erased: $.ListCtor<Mark>;
   _adoptCleared(value: $.Orphan<$.List<bigint>>): void {
     $.utils.adopt(value, $.utils.getPointer(0, this));
   }
@@ -2826,6 +2945,28 @@ export class Shown extends $.Struct {
   }
   set light(value: Light) {
     $.utils.copyFrom(value, $.utils.getPointer(4, this));
+  }
+  _adoptErased(value: $.Orphan<$.List<Mark>>): void {
+    $.utils.adopt(value, $.utils.getPointer(5, this));
+  }
+  _disownErased(): $.Orphan<$.List<Mark>> {
+    return $.utils.disown(this.erased);
+  }
+  /**
+* This counts before `lines` too.
+*
+*/
+  get erased(): $.List<Mark> {
+    return $.utils.getList(5, Shown._Erased, this);
+  }
+  _hasErased(): boolean {
+    return !$.utils.isNull($.utils.getPointer(5, this));
+  }
+  _initErased(length: number): $.List<Mark> {
+    return $.utils.initList(5, Shown._Erased, length, this);
+  }
+  set erased(value: $.List<Mark>) {
+    $.utils.copyFrom(value, $.utils.getPointer(5, this));
   }
   toString(): string { return "Shown_" + super.toString(); }
 }
@@ -3452,7 +3593,12 @@ export const Tool = {
   MARKER: 1,
   ARROW: 2,
   RECTANGLE: 3,
-  OVAL: 4
+  OVAL: 4,
+  /**
+* Its first point is the top left of what is written.
+*
+*/
+  TEXT: 5
 } as const;
 export type Tool = (typeof Tool)[keyof typeof Tool];
 export const Look = {
@@ -3469,7 +3615,7 @@ export class Line extends $.Struct {
   static readonly _capnp = {
     displayName: "Line",
     id: "b9d071034293dc4f",
-    size: new $.ObjectSize(16, 1),
+    size: new $.ObjectSize(24, 2),
   };
   static _Points: $.ListCtor<Point>;
   get person(): bigint {
@@ -3516,7 +3662,199 @@ export class Line extends $.Struct {
   set tool(value: Tool) {
     $.utils.setUint16(10, value, this);
   }
+  /**
+* Which one of this person's it is. They choose it, and never use one again. A part that
+* continues a line has the same.
+*
+*/
+  get number(): number {
+    return $.utils.getUint32(12, this);
+  }
+  set number(value: number) {
+    $.utils.setUint32(12, value, this);
+  }
+  /**
+* Only for that tool, and only where it starts.
+*
+*/
+  get text(): string {
+    return $.utils.getText(1, this);
+  }
+  set text(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  /**
+* How high a line of the text is, in pixels like the points.
+*
+*/
+  get size(): number {
+    return $.utils.getUint16(16, this);
+  }
+  set size(value: number) {
+    $.utils.setUint16(16, value, this);
+  }
   toString(): string { return "Line_" + super.toString(); }
+}
+/**
+* One drawing.
+*
+*/
+export class Mark extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Mark",
+    id: "c80f5f282ec659e6",
+    size: new $.ObjectSize(16, 0),
+  };
+  get person(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set person(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  get number(): number {
+    return $.utils.getUint32(8, this);
+  }
+  set number(value: number) {
+    $.utils.setUint32(8, value, this);
+  }
+  toString(): string { return "Mark_" + super.toString(); }
+}
+/**
+* The whiteboard is a white page that everyone shares, 1920 pixels wide and 1080 high. What is
+* on it stays when whoever drew it leaves. The apps in the desktop never see it.
+*
+*/
+export const OnBoard_Which = {
+  DRAW: 0,
+  /**
+* Anyone's.
+*
+*/
+  ERASE: 1,
+  /**
+* This person's last one.
+*
+*/
+  UNDO: 2,
+  /**
+* This person's own, or everything if the desktop's owner asks.
+*
+*/
+  CLEAR: 3,
+  POINT: 4
+} as const;
+export type OnBoard_Which = (typeof OnBoard_Which)[keyof typeof OnBoard_Which];
+/**
+* The whiteboard is a white page that everyone shares, 1920 pixels wide and 1080 high. What is
+* on it stays when whoever drew it leaves. The apps in the desktop never see it.
+*
+*/
+export class OnBoard extends $.Struct {
+  static readonly DRAW = OnBoard_Which.DRAW;
+  static readonly ERASE = OnBoard_Which.ERASE;
+  static readonly UNDO = OnBoard_Which.UNDO;
+  static readonly CLEAR = OnBoard_Which.CLEAR;
+  static readonly POINT = OnBoard_Which.POINT;
+  static readonly _capnp = {
+    displayName: "OnBoard",
+    id: "90670e7998cd0d0d",
+    size: new $.ObjectSize(8, 1),
+  };
+  _adoptDraw(value: $.Orphan<Line>): void {
+    $.utils.setUint16(0, 0, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownDraw(): $.Orphan<Line> {
+    return $.utils.disown(this.draw);
+  }
+  get draw(): Line {
+    $.utils.testWhich("draw", $.utils.getUint16(0, this), 0, this);
+    return $.utils.getStruct(0, Line, this);
+  }
+  _hasDraw(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initDraw(): Line {
+    $.utils.setUint16(0, 0, this);
+    return $.utils.initStructAt(0, Line, this);
+  }
+  get _isDraw(): boolean {
+    return $.utils.getUint16(0, this) === 0;
+  }
+  set draw(value: Line) {
+    $.utils.setUint16(0, 0, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptErase(value: $.Orphan<Mark>): void {
+    $.utils.setUint16(0, 1, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownErase(): $.Orphan<Mark> {
+    return $.utils.disown(this.erase);
+  }
+  /**
+* Anyone's.
+*
+*/
+  get erase(): Mark {
+    $.utils.testWhich("erase", $.utils.getUint16(0, this), 1, this);
+    return $.utils.getStruct(0, Mark, this);
+  }
+  _hasErase(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initErase(): Mark {
+    $.utils.setUint16(0, 1, this);
+    return $.utils.initStructAt(0, Mark, this);
+  }
+  get _isErase(): boolean {
+    return $.utils.getUint16(0, this) === 1;
+  }
+  set erase(value: Mark) {
+    $.utils.setUint16(0, 1, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get _isUndo(): boolean {
+    return $.utils.getUint16(0, this) === 2;
+  }
+  set undo(_: true) {
+    $.utils.setUint16(0, 2, this);
+  }
+  get _isClear(): boolean {
+    return $.utils.getUint16(0, this) === 3;
+  }
+  set clear(_: true) {
+    $.utils.setUint16(0, 3, this);
+  }
+  _adoptPoint(value: $.Orphan<Point>): void {
+    $.utils.setUint16(0, 4, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPoint(): $.Orphan<Point> {
+    return $.utils.disown(this.point);
+  }
+  get point(): Point {
+    $.utils.testWhich("point", $.utils.getUint16(0, this), 4, this);
+    return $.utils.getStruct(0, Point, this);
+  }
+  _hasPoint(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPoint(): Point {
+    $.utils.setUint16(0, 4, this);
+    return $.utils.initStructAt(0, Point, this);
+  }
+  get _isPoint(): boolean {
+    return $.utils.getUint16(0, this) === 4;
+  }
+  set point(value: Point) {
+    $.utils.setUint16(0, 4, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "OnBoard_" + super.toString(); }
+  which(): OnBoard_Which {
+    return $.utils.getUint16(0, this) as OnBoard_Which;
+  }
 }
 export class Pointer extends $.Struct {
   static readonly _capnp = {
@@ -3563,6 +3901,7 @@ SignedIn._Desktops = $.CompositeList(Desktop);
 Picture._Strips = $.CompositeList(Strip);
 Shown._Lines = $.CompositeList(Line);
 Shown._Pointers = $.CompositeList(Pointer);
+Shown._Erased = $.CompositeList(Mark);
 Said._Reactions = $.CompositeList(Reactions);
 Answer._Steps = $.CompositeList(Step);
 Permission._Choices = $.CompositeList(Choice);

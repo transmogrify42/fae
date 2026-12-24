@@ -42,18 +42,20 @@ pub enum Action {
     PasteIn,
     Draw,
     Chat,
+    Whiteboard,
     AskAgent,
     CaptureScreen,
 }
 
 impl Action {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Join,
         Self::Control,
         Self::CopyOut,
         Self::PasteIn,
         Self::Draw,
         Self::Chat,
+        Self::Whiteboard,
         Self::AskAgent,
         Self::CaptureScreen,
     ];
@@ -67,6 +69,7 @@ impl Action {
             Self::PasteIn => "clipboardPasteIn",
             Self::Draw => "draw",
             Self::Chat => "chat",
+            Self::Whiteboard => "whiteboard",
             Self::AskAgent => "askAgent",
             Self::CaptureScreen => "captureScreen",
         }
@@ -505,14 +508,14 @@ mod tests {
     fn without_files_only_owners_use_the_clipboard() {
         let policies = Policies::standard();
         for (access, allowed) in [
-            (Access::Owner, [true; 8]),
+            (Access::Owner, [true; 9]),
             (
                 Access::Control,
-                [true, true, false, false, true, true, true, true],
+                [true, true, false, false, true, true, true, true, true],
             ),
             (
                 Access::Watching,
-                [true, false, false, false, true, true, false, true],
+                [true, false, false, false, true, true, true, false, true],
             ),
         ] {
             assert_eq!(Action::ALL.map(|a| may(&policies, access, a, 5)), allowed);

@@ -49,6 +49,8 @@ export class People {
   #question: HTMLElement;
   #rows: HTMLElement;
   #count: HTMLElement;
+  /** Asks the owner to let this person control the desktop. */
+  #asking: HTMLElement;
   #people: Person[] = [];
   /** What the owner can choose, and what they said no to. */
   #fit: Fit = { width: 0, height: 0, isOn: false };
@@ -73,6 +75,8 @@ export class People {
     this.#question = find("#question");
     this.#rows = find("#list ul");
     this.#count = find("#list h2");
+    this.#asking = find("#list .ask");
+    this.#asking.addEventListener("click", () => this.#tell({ does: "ask for control" }));
     this.#tell = tell;
   }
 
@@ -188,6 +192,9 @@ export class People {
     const focused = document.activeElement?.closest<HTMLElement>("#list li [data-key]");
     const people = this.#people.filter(({ isAgent }) => !isAgent).length;
     this.#count.textContent = people === 1 ? "1 person" : `${people} people`;
+    const mayAsk = ({ isYou, access, asksForControl }: Person): boolean =>
+      isYou && access === "watching" && !asksForControl;
+    this.#asking.hidden = !this.#people.some(mayAsk);
     this.#rows.replaceChildren(...this.#people.map((person) => this.#row(person)));
     if (focused) {
       const again = this.#rows.querySelector<HTMLElement>(`[data-key="${focused.dataset.key}"]`);
@@ -283,9 +290,6 @@ export class People {
     about.append(strong, small);
     row.append(this.#face(person), about);
     if (isYou) {
-      if (access === "watching" && !asksForControl) {
-        row.append(button("Request control", () => this.#tell({ does: "ask for control" })));
-      }
       const gear = button("", () => this.onSettings());
       gear.className = "gear";
       gear.title = gear.ariaLabel = "Settings";

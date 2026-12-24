@@ -30,15 +30,16 @@ namespace Fae {
     managedDevice: Bool,
   };
 
-  // Drawing and chatting are only for the other people. Apps in the desktop never see either.
-  // Without "chat", someone can't read it, and can't write.
+  // "draw" is for drawing over the desktop. The apps there never see that, the whiteboard or the
+  // chat. Without "whiteboard" or "chat", someone can't see what is there either.
   //
   // Without "captureScreen", their client keeps other programs from capturing its window. Clients
   // that can't, such as browsers, can't connect then. This stops what people do by mistake, but not
   // someone with a changed client or a camera.
   // An agent answers in the chat and works with the owner's account. "askAgent" lets someone ask it,
   // allow what it wants to do, and stop it, but only if they also may "control" and "chat".
-  action "join", "control", "draw", "chat", "askAgent", "captureScreen" appliesTo {
+  action "join", "control", "draw", "chat", "whiteboard", "askAgent", "captureScreen"
+  appliesTo {
     principal: [Person, Guest],
     resource: Desktop,
     context: Connection,

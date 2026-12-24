@@ -17,9 +17,10 @@ export type Input =
   | { does: "remove"; person: bigint }
   | { does: "paste"; text: string }
   | { does: "ask for control" }
-  | { does: "clear drawings" }
-  | { does: "undo drawing" }
-  | { does: "draw"; starts: boolean; tool: Tool; points: Place[] }
+  | { does: "draw"; on: Surface; line: Stroke }
+  | { does: "erase"; on: Surface; mark: Mark }
+  | { does: "undo" | "clear"; on: Surface }
+  | { does: "point on the board"; place: Place }
   | { does: "light"; place: Place; radius: number }
   | { does: "point as"; look: Look }
   | { does: "fit everyone"; isOn: boolean }
@@ -84,7 +85,7 @@ export type Said = {
 export type Place = { x: number; y: number };
 
 /** In the order that the schema has. */
-export const TOOLS = ["pen", "marker", "arrow", "rectangle", "oval"] as const;
+export const TOOLS = ["pen", "marker", "arrow", "rectangle", "oval", "text"] as const;
 export type Tool = (typeof TOOLS)[number];
 
 /** How the others see someone's pointer, also in the schema's order. */
@@ -111,8 +112,27 @@ export type Answer = {
   mayDecide: boolean;
 };
 
-/** A part of what someone draws over the desktop. */
-export type Line = { person: bigint; starts: boolean; tool: Tool; points: Place[] };
+/** Where people draw. */
+export type Surface = "desktop" | "board";
+
+/** The size of the whiteboard, as in the protocol. */
+export const BOARD = { width: 1920, height: 1080 };
+
+/** One drawing. */
+export type Mark = { person: bigint; number: number };
+
+/** A part of what someone draws. */
+export type Line = Mark & {
+  starts: boolean;
+  tool: Tool;
+  points: Place[];
+  /** Only for that tool, and how high a line of it is. */
+  text: string;
+  size: number;
+};
+
+/** What this person draws. */
+export type Stroke = Omit<Line, "person">;
 
 /** The largest desktop that nobody has to shrink. All zero if nobody else is there. */
 export type Fit = { width: number; height: number; isOn: boolean };
@@ -125,6 +145,7 @@ export type Shown = {
   cleared: bigint[];
   lines: Line[];
   undone: bigint[];
+  erased: Mark[];
   pointers: { person: bigint; place: Place; look: Look }[];
   light: Light | undefined;
 };
@@ -194,7 +215,8 @@ export type ToPage =
   | { tells: "size"; width: number; height: number }
   | { tells: "color"; isFull: boolean }
   | { tells: "people"; people: Person[] }
-  | { tells: "shown"; shown: Shown }
+  | { tells: "shown"; on: Surface; shown: Shown }
+  | { tells: "may use the board"; isAllowed: boolean }
   | { tells: "fit"; fit: Fit }
   | { tells: "quality"; quality: Quality }
   | { tells: "may chat"; isAllowed: boolean }

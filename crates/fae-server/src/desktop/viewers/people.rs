@@ -37,6 +37,7 @@ pub(super) struct Member {
     pub may_control: bool,
     pub may_draw: bool,
     pub may_chat: bool,
+    pub may_use_board: bool,
     /// Whether they can ask agents in the chat.
     pub may_ask: bool,
     /// How much they have written in the chat lately.
@@ -57,6 +58,7 @@ impl Member {
             may_control: false,
             may_draw: false,
             may_chat: false,
+            may_use_board: false,
             may_ask: false,
             pace: Pace::default(),
             may_capture: false,
@@ -242,7 +244,8 @@ impl Viewers {
         let mut list = self.list();
         let mut has_changed = false;
         let mut sent_away = Vec::new();
-        for viewer in &mut list.viewers {
+        let List { viewers, board, .. } = &mut *list;
+        for viewer in viewers {
             let member = &mut viewer.member;
             let subject = Subject::new(&member.who, member.client);
             let may = |action| self.policies.decide(&subject, action, 0).is_allowed;
@@ -263,8 +266,16 @@ impl Viewers {
             member.denied.clear();
             has_changed |= std::mem::replace(&mut member.may_control, may_control) != may_control;
             let could_chat = std::mem::replace(&mut member.may_chat, may_chat);
+            let may_use_board = may(Action::Whiteboard);
+            let could_use_board = std::mem::replace(&mut member.may_use_board, may_use_board);
             if could_chat != may_chat {
                 viewer.tell(&ToClient::MayChat(may_chat));
+            }
+            if could_use_board != may_use_board {
+                viewer.tell(&ToClient::MayUseBoard(may_use_board));
+                if may_use_board {
+                    viewer.tell(&ToClient::Board(board.all()));
+                }
             }
             if could_capture != may_capture {
                 viewer.tell(&ToClient::BlockCapture(!may_capture));

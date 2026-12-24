@@ -41,6 +41,9 @@ pub enum Event {
     Fit(Fit),
     /// Whether this person may use the chat.
     MayChat(bool),
+    /// Whether this person may use the whiteboard. All of it comes again after this.
+    MayUseBoard(bool),
+    Board(Shown),
     /// New messages in the chat, and those that have changed.
     Said(Vec<Said<'static>>),
     /// The numbers of those who are writing.
@@ -373,6 +376,8 @@ impl Session {
                 }
                 Ok(Some(ToClient::Typing(people))) => on_event(Event::Writing(people)),
                 Ok(Some(ToClient::Shown(shown))) => on_event(Event::Shown(shown)),
+                Ok(Some(ToClient::MayUseBoard(may))) => on_event(Event::MayUseBoard(may)),
+                Ok(Some(ToClient::Board(shown))) => on_event(Event::Board(shown)),
                 Ok(Some(ToClient::Clipboard(text))) => on_event(Event::Copied(text.to_owned())),
                 Ok(Some(ToClient::WantClipboard)) => on_event(Event::ClipboardWanted),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),

@@ -11,6 +11,7 @@ use super::records::Record;
 use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
 use super::strangers::{Origin, Place};
 use super::viewers::Viewers;
+use super::viewers::showing::Surface;
 use super::{Desktop, input::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
@@ -581,9 +582,11 @@ async fn listen(
                     held.pass_on(Input::Pointer { x, y });
                 }
             }
-            ToServer::Draw(line) => viewers.draw(id, line),
-            ToServer::ClearDrawings => viewers.clear_drawings(id),
-            ToServer::UndoDrawing => viewers.undo_drawing(id),
+            ToServer::Draw(line) => viewers.draw(id, Surface::Desktop, line),
+            ToServer::Erase(mark) => viewers.erase(id, Surface::Desktop, mark),
+            ToServer::ClearDrawings => viewers.clear_drawings(id, Surface::Desktop),
+            ToServer::UndoDrawing => viewers.undo_drawing(id, Surface::Desktop),
+            ToServer::OnBoard(what) => viewers.on_board(id, what),
             ToServer::Light(light) => viewers.light(id, light),
             ToServer::PointAs(look) => viewers.point_as(id, look),
             ToServer::Say(message) => viewers.say(id, &message),

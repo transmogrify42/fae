@@ -280,6 +280,9 @@ mod tests {
             starts,
             tool: Tool::Pen,
             points: points.iter().map(|&(x, y)| Point { x, y }).collect(),
+            number: 1,
+            text: String::new(),
+            size: 0,
         };
         let mut overlay = Overlay::default();
         for line in [line(true, &[(0, 0), (99, 0)]), line(false, &[(99, 49)])] {

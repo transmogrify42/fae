@@ -133,12 +133,17 @@ export class Chat {
     if (!news) {
       return false;
     }
-    const text = document.createElement("p");
-    const name = document.createElement("strong");
-    name.textContent = news.name;
-    text.append(name, " ", brief(news));
-    this.#preview.replaceChildren(this.#face(news), text);
+    this.preview(this.#face(news), news.name, brief(news));
     return true;
+  }
+
+  /** Says for a moment what someone has done. */
+  preview(face: HTMLElement, name: string, what: string): void {
+    const text = document.createElement("p");
+    const who = document.createElement("strong");
+    who.textContent = name;
+    text.append(who, " ", what);
+    this.#preview.replaceChildren(face, text);
   }
 
   #face({ person, name, answer }: Said): HTMLElement {

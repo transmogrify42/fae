@@ -23,6 +23,7 @@ pub fn outline(tool: Tool, points: &[Place]) -> Vec<Vec<Place>> {
         return Vec::new();
     };
     match tool {
+        Tool::Text => Vec::new(),
         Tool::Pen | Tool::Marker => vec![smooth(points)],
         Tool::Arrow => {
             let [x, y] = [to[0] - from[0], to[1] - from[1]];

@@ -7,12 +7,14 @@ import {
   type Input,
   LIMITS,
   LOOKS,
+  type Mark,
   type Place,
   type Proof,
   type Said,
   type Shown,
   type State,
   STATES,
+  type Stroke,
   TOOLS,
   type ToPage,
   type ToWorker,
@@ -22,7 +24,9 @@ import {
   Access,
   type Answer as AnswerMessage,
   type Cursor,
+  type Line as LineMessage,
   type Look as LookMessage,
+  type Mark as MarkMessage,
   type Message,
   type Point,
   type Said as SaidMessage,
@@ -129,12 +133,24 @@ function write(input: Input, message: ToServer): void {
     case "ask for control":
       message.askForControl = true;
       break;
-    case "clear drawings":
-      message.clearDrawings = true;
+    case "draw":
+      writeLine(input.line, input.on === "board" ? message._initOnBoard()._initDraw() : message._initDraw());
       break;
-    case "undo drawing":
-      message.undoDrawing = true;
+    case "erase":
+      writeMark(input.mark, input.on === "board" ? message._initOnBoard()._initErase() : message._initErase());
       break;
+    case "undo":
+      input.on === "board" ? (message._initOnBoard().undo = true) : (message.undoDrawing = true);
+      break;
+    case "clear":
+      input.on === "board" ? (message._initOnBoard().clear = true) : (message.clearDrawings = true);
+      break;
+    case "point on the board": {
+      const point = message._initOnBoard()._initPoint();
+      point.x = input.place.x;
+      point.y = input.place.y;
+      break;
+    }
     case "light": {
       const light = message._initLight();
       const place = light._initPlace();
@@ -183,21 +199,28 @@ function write(input: Input, message: ToServer): void {
     case "point as":
       message.pointAs = LOOKS.indexOf(input.look) as LookMessage;
       break;
-    case "draw": {
-      const line = message._initDraw();
-      line.starts = input.starts;
-      line.tool = TOOLS.indexOf(input.tool) as ToolMessage;
-      const points = line._initPoints(input.points.length);
-      input.points.forEach(({ x, y }, i) => {
-        const point = points.get(i);
-        point.x = x;
-        point.y = y;
-      });
-      break;
-    }
     case "paste":
       message.paste = input.text;
   }
+}
+
+function writeLine(line: Stroke, message: LineMessage): void {
+  message.starts = line.starts;
+  message.number = line.number;
+  message.tool = TOOLS.indexOf(line.tool) as ToolMessage;
+  message.text = line.text;
+  message.size = line.size;
+  const points = message._initPoints(line.points.length);
+  line.points.forEach(({ x, y }, i) => {
+    const point = points.get(i);
+    point.x = x;
+    point.y = y;
+  });
+}
+
+function writeMark(mark: Mark, message: MarkMessage): void {
+  message.person = mark.person;
+  message.number = mark.number;
 }
 
 function writeMessage(input: Extract<Input, { does: "say" }>, message: Message): void {
@@ -394,7 +417,13 @@ async function connect(
         break;
       }
       case ToClient.SHOWN:
-        tell({ tells: "shown", shown: readShown(message.shown) });
+        tell({ tells: "shown", on: "desktop", shown: readShown(message.shown) });
+        break;
+      case ToClient.MAY_USE_BOARD:
+        tell({ tells: "may use the board", isAllowed: message.mayUseBoard });
+        break;
+      case ToClient.BOARD:
+        tell({ tells: "shown", on: "board", shown: readShown(message.board) });
         break;
       case ToClient.CLIPBOARD:
         tell({ tells: "copied", text: message.clipboard });
@@ -438,15 +467,19 @@ async function connect(
 }
 
 function readShown(shown: ShownMessage): Shown {
-  const { cleared, undone, lines, pointers } = shown;
+  const { cleared, undone, erased, lines, pointers } = shown;
   const place = ({ x, y }: Point): Place => ({ x, y });
   return {
     cleared: cleared.map((person) => person),
     undone: undone.map((person) => person),
+    erased: erased.map(({ person, number }) => ({ person, number })),
     // Something from a newer version is like the first.
-    lines: lines.map(({ person, starts, tool, points }) => ({
+    lines: lines.map(({ person, number, starts, tool, points, text, size }) => ({
       person,
+      number,
       starts,
+      text,
+      size,
       tool: TOOLS[tool] ?? "pen",
       points: points.map(place),
     })),

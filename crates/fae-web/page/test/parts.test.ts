@@ -11,7 +11,7 @@ import { ToClient } from "../src/messages.ts";
 import { initials, isTooLarge, summary } from "../src/people.ts";
 import { convert } from "../src/plain.ts";
 import { describe } from "../src/quality.ts";
-import { outline } from "../src/shapes.ts";
+import { fold, hits, outline } from "../src/shapes.ts";
 import { type Planes, codec } from "../src/video.ts";
 
 test("messages come back from parts of any size", () => {
@@ -169,6 +169,22 @@ test("shapes go from the first point to the last, and a pen ends at the hand", (
     assert.deepEqual([line[0], line.at(-1)], [points[0], points[count - 1]]);
   }
   assert.deepEqual(outline("pen", []), []);
+});
+
+test("the eraser only hits what is close", () => {
+  const line = [{ x: 0, y: 0 }, { x: 100, y: 0 }];
+  assert.ok(hits([line], { x: 50, y: 10 }));
+  assert.ok(!hits([line], { x: 50, y: 20 }));
+  assert.ok(!hits([line], { x: 120, y: 0 }));
+  assert.ok(hits([[{ x: 5, y: 5 }]], { x: 5, y: 5 }));
+  assert.ok(!hits([], { x: 0, y: 0 }));
+});
+
+test("long texts go on in the next line", () => {
+  const measure = (text: string): number => text.length;
+  assert.equal(fold("one two three", 7, measure), "one two\nthree");
+  assert.equal(fold("abcdefgh ij", 3, measure), "abc\ndef\ngh\nij");
+  assert.equal(fold("a\n\nb", 3, measure), "a\n\nb");
 });
 
 test("only much smaller windows make the desktop too large", () => {

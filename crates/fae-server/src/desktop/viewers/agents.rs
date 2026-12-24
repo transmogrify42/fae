@@ -389,12 +389,11 @@ impl Viewers {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{nobody, nobody_with};
+    use super::super::tests::{nobody, nobody_with, policies};
     use super::*;
     use crate::desktop::agents::{Agents, start};
     use crate::desktop::client::Client;
     use crate::desktop::keys::Grant;
-    use crate::desktop::policies::Policies;
     use fae_protocol::Message;
     use std::sync::Arc;
     use std::time::Duration;
@@ -567,11 +566,9 @@ mod tests {
     fn a_policy_can_forbid_agents() {
         let folder = std::env::temp_dir().join(format!("fae-agents-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let file = folder.join("policy");
         let text = r#"permit (principal, action, resource);
             forbid (principal, action == Fae::Action::"askAgent", resource);"#;
-        std::fs::write(&file, text).unwrap();
-        let viewers = nobody_with(Policies::from_file(file).unwrap());
+        let viewers = nobody_with(policies("agents", text));
         let (owner, _messages) = viewers.join(Grant::owner(), Client::default(), None);
         assert!(!viewers.list().find(owner.id).unwrap().member.may_ask);
 

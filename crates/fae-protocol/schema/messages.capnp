@@ -83,6 +83,8 @@ struct ToServer {
     typing @42 :Void;          # This person is writing in the chat. Sent again while that goes on.
     stopAnswer @43 :UInt64;    # Of an agent, in the message with this number.
     decide @44 :Decision;      # Answers what an agent asks in its message.
+    erase @45 :Mark;           # A drawing over the desktop: this person's own, or any for the owner.
+    onBoard @46 :OnBoard;
   }
 }
 
@@ -120,6 +122,8 @@ struct ToClient {
     # What someone has written in the chat, or what was written before this person came. The same
     # number again means that the message has changed.
     typing @22 :List(UInt64);  # The others who are writing in the chat, whenever that changes.
+    mayUseBoard @23 :Bool;     # The whiteboard. False until this comes, and then `board` follows.
+    board @24 :Shown;          # What is new on it. There is no light.
   }
 }
 
@@ -290,6 +294,7 @@ struct Shown {
   pointers @2 :List(Pointer);
   undone @3 :List(UInt64);     # Whose last drawing is gone. This counts after `cleared`.
   light @4 :Light;             # Only if it has changed.
+  erased @5 :List(Mark);       # This counts before `lines` too.
 }
 
 struct Fit {
@@ -401,6 +406,7 @@ enum Tool {
   arrow @2;
   rectangle @3;
   oval @4;
+  text @5;                     # Its first point is the top left of what is written.
 }
 
 enum Look {
@@ -414,6 +420,29 @@ struct Line {
   starts @1 :Bool;             # Otherwise this continues the person's last one.
   points @2 :List(Point);
   tool @3 :Tool;               # Counts where it starts.
+  number @4 :UInt32;
+  # Which one of this person's it is. They choose it, and never use one again. A part that
+  # continues a line has the same.
+  text @5 :Text;               # Only for that tool, and only where it starts.
+  size @6 :UInt16;             # How high a line of the text is, in pixels like the points.
+}
+
+struct Mark {
+  # One drawing.
+  person @0 :UInt64;
+  number @1 :UInt32;
+}
+
+struct OnBoard {
+  # The whiteboard is a white page that everyone shares, 1920 pixels wide and 1080 high. What is
+  # on it stays when whoever drew it leaves. The apps in the desktop never see it.
+  union {
+    draw @0 :Line;
+    erase @1 :Mark;            # Anyone's.
+    undo @2 :Void;             # This person's last one.
+    clear @3 :Void;            # This person's own, or everything if the desktop's owner asks.
+    point @4 :Point;
+  }
 }
 
 struct Pointer {

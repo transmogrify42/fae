@@ -1,7 +1,8 @@
 // The page with the desktop. A worker does everything but this.
 
-import type { Look, Person, Place, Press, Proof, SignIn, ToPage, ToWorker } from "./between.ts";
+import { BOARD, type Look, type Person, type Place, type Press, type Proof, type Shown, type SignIn, type ToPage, type ToWorker } from "./between.ts";
 import { Account } from "./account.ts";
+import { Board } from "./board.ts";
 import { Chat } from "./chat.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
 import { Form, type Other } from "./form.ts";
@@ -9,10 +10,11 @@ import * as island from "./island.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
 import { Layout } from "./layout.ts";
 import { colorOf, Overlay } from "./overlay.ts";
-import { Pen } from "./pen.ts";
+import { type Paper, Pen } from "./pen.ts";
 import { People } from "./people.ts";
 import { Settings } from "./settings.ts";
 import * as theme from "./theme.ts";
+import { Writer } from "./writer.ts";
 
 /** What the page's address ends with: what lets someone in, and then the hash of the desktop's
  * certificate, which only the browser can check. `fae tunnel` has none. */
@@ -71,21 +73,24 @@ function tell(message: ToWorker, transfer: Transferable[] = []): void {
   worker?.postMessage(message, transfer);
 }
 
-/** Whether there is a desktop, and this event isn't for the list of people over it. */
+/** Whether there is a desktop, and this event isn't for something over it. */
 function isActive(event?: Event): boolean {
-  return cover.hidden === true && !(event && (island.has(event.target)));
+  const isElsewhere = event && (island.has(event.target) || writer.has(event.target));
+  return cover.hidden === true && !isElsewhere;
 }
 
 const clipboard = new Clipboard();
 const account = new Account(form, (text) => (status.textContent = text), tell);
-const overlay = new Overlay();
+const overlay = new Overlay(document.querySelector("figure")!, false);
+const board = new Board();
+const writer = new Writer();
 /** What someone can do about the others is there while there are any. */
 const hanging = document.querySelector<HTMLElement>("#island")!;
 const faces = island.find<HTMLButtonElement>("#faces");
 /** What someone has opened there. */
 let open: "list" | "chat" | undefined;
-/** Until when it shows what someone has just written. */
-let preview: number | undefined;
+/** What it shows for a moment, and until when. */
+let news: { about: "chat" | "board"; timer: number } | undefined;
 /** The part of the window above the desktop that it doesn't get. */
 let strip = 0;
 
@@ -94,21 +99,23 @@ function shape(change = (): void => {}): void {
   island.reshape(() => {
     change();
     // Someone alone only sees it when they look for it.
-    hanging.hidden = !people.hasOthers && !(isActive() && island.isWanted());
+    hanging.hidden = !people.hasOthers && !pen.isUp && !(isActive() && island.isWanted());
     if (!people.hasOthers || pen.isUp || (open === "chat" && !chat.isAllowed)) {
       open = undefined;
     }
     faces.ariaExpanded = String(open === "list");
-    if (!people.hasOthers) {
+    if (pen.isUp) {
+      island.setShape("pen");
+    } else if (!people.hasOthers) {
       island.setShape("alone");
     } else if (open) {
       island.setShape(open);
     } else if (people.hasQuestion) {
       island.setShape("question");
-    } else if (preview !== undefined && !pen.isUp) {
+    } else if (news) {
       island.setShape("said");
     } else {
-      island.setShape(pen.isUp ? "pen" : island.isAway() ? "line" : "faces");
+      island.setShape(island.isAway() ? "line" : "faces");
     }
   });
   open === "chat" ? chat.open() : chat.close();
@@ -118,9 +125,10 @@ function shape(change = (): void => {}): void {
   if (isActive()) {
     showTitle();
   }
-  toChat.textContent = chat.unread > 0 ? `Chat (${chat.unread})` : "Chat";
-  if (strip !== island.strip()) {
-    strip = island.strip();
+  toChat.querySelector("span")!.textContent = chat.unread > 0 ? `Chat (${chat.unread})` : "Chat";
+  const now = people.hasOthers ? island.strip() : 0;
+  if (strip !== now) {
+    strip = now;
     place();
     fitDesktop();
   }
@@ -129,9 +137,16 @@ function shape(change = (): void => {}): void {
 function show(what: typeof open): void {
   if (what !== open) {
     shape(() => (open = what));
-    if (!what && isActive()) {
-      writing.focus();
+    if (!what) {
+      takeKeyboard();
     }
+  }
+}
+
+/** Gives the keyboard back to what is behind the panel. */
+function takeKeyboard(): void {
+  if (isActive()) {
+    board.isOpen ? board.focus() : writing.focus();
   }
 }
 
@@ -154,11 +169,11 @@ hanging.addEventListener("keydown", (event) => {
 /** Whether this is the shortcut that undoes, and there is something of this person's. */
 function undoes(event: KeyboardEvent): boolean {
   const isUndo = event.code === "KeyZ" && (IS_MAC ? event.metaKey : event.ctrlKey);
-  if (!isUndo || !pen.isUp || !overlay.hasLines(people.you)) {
+  if (!isUndo || !pen.isUp || !surface().hasLines(people.you)) {
     return false;
   }
   event.preventDefault();
-  pen.onUndo();
+  paper.undo();
   return true;
 }
 
@@ -176,23 +191,30 @@ const chat = new Chat(
   say,
   () => show(undefined),
 );
-for (const button of [toChat, island.find("#said")]) {
+const said = island.find("#said");
+for (const button of [toChat, said]) {
   button.addEventListener("click", () => {
     // The desktop doesn't hear when these go up.
     letGo();
-    show("chat");
+    button === said && news?.about === "board" ? openBoard() : show("chat");
   });
 }
 
-/** Shows what someone has just written, for a moment. */
-function showSaid(): void {
+/** Shows what someone has just done, for a moment. */
+function showNews(about: "chat" | "board"): void {
   island.showNews(shape);
-  clearTimeout(preview);
-  preview = setTimeout(() => {
-    preview = undefined;
+  stopNews();
+  const timer = setTimeout(() => {
+    stopNews();
     shape();
   }, NOTICE);
+  news = { about, timer };
   shape();
+}
+
+function stopNews(): void {
+  clearTimeout(news?.timer);
+  news = undefined;
 }
 
 const settings = new Settings(IS_MAC ? "Control-Command-F" : "Ctrl+Alt+Enter", tell);
@@ -201,11 +223,7 @@ settings.onResize = () => {
   fitDesktop();
 };
 settings.onFullScreen = () => void switchFullScreen();
-settings.onClose = () => {
-  if (isActive()) {
-    writing.focus();
-  }
-};
+settings.onClose = takeKeyboard;
 
 function openSettings(): void {
   // The desktop doesn't hear when these go up.
@@ -214,27 +232,135 @@ function openSettings(): void {
   settings.open();
 }
 people.onSettings = openSettings;
-document.querySelector("#alone")!.addEventListener("click", openSettings);
+document.querySelector("#alone .settings")!.addEventListener("click", openSettings);
 people.onAnswer = () => shape();
-const pen = new Pen(
-  (starts, tool, points) => {
-    tell({ does: "draw", starts, tool, points });
-    overlay.draw({ person: people.you, starts, tool, points });
+
+/** Where people draw now. */
+function surface(): Overlay {
+  return board.isOpen ? board.overlay : overlay;
+}
+
+const where = (): "board" | "desktop" => (board.isOpen ? "board" : "desktop");
+
+/** How high the letters are that people write, in pixels of the desktop and of the whiteboard. */
+const LETTERS = { desktop: 24, board: 32 };
+
+const paper: Paper = {
+  draw(stroke) {
+    tell({ does: "draw", on: where(), line: stroke });
+    surface().draw({ person: people.you, ...stroke });
   },
-  (light) => {
+  write(place) {
+    // The click only ends the last one.
+    if (writer.finish()) {
+      return;
+    }
+    const [size, area] = board.isOpen
+      ? [BOARD, board.area]
+      : [desktop, canvas.getBoundingClientRect()];
+    const letters = LETTERS[where()];
+    writer.ask(place, size, area, letters, (at, text) => pen.write(at, text, letters));
+  },
+  erase(place) {
+    // On the whiteboard, everyone may erase everything.
+    const isAnyones = board.isOpen || people.isOwner;
+    const mark = surface().find(place, isAnyones ? undefined : people.you);
+    if (mark) {
+      tell({ does: "erase", on: where(), mark });
+      surface().erase(mark);
+    }
+  },
+  light(light) {
     tell({ does: "light", ...light });
     overlay.light({ person: people.you, ...light });
   },
-);
-pen.onUndo = () => {
-  tell({ does: "undo drawing" });
-  shape(() => overlay.undo(people.you));
+  undo() {
+    tell({ does: "undo", on: where() });
+    surface().undo(people.you);
+  },
+  clear() {
+    tell({ does: "clear", on: where() });
+    surface().clear(people.isOwner ? 0n : people.you);
+  },
 };
-pen.onChange = () => shape();
-pen.onClear = () => {
-  tell({ does: "clear drawings" });
-  shape(() => overlay.clear(people.isOwner ? 0n : people.you));
+const pen = new Pen(paper);
+pen.onChange = () => {
+  writer.finish();
+  if (!pen.isUp && board.isOpen) {
+    board.isOpen = false;
+    takeKeyboard();
+  }
+  shape(offerTools);
 };
+writer.onClose = takeKeyboard;
+
+const clearing = {
+  list: island.find("#list .clear"),
+  pen: island.find("#pen .clear"),
+};
+/** Clearing the whiteboard for everyone needs a second click, because nothing brings it back. */
+let isSure: number | undefined;
+
+/** Only offers what there is something for. */
+function offerTools(): void {
+  const { isOwner, you } = people;
+  clearing.list.hidden = !overlay.canClear(isOwner, you);
+  clearing.pen.hidden = !surface().canClear(isOwner, you);
+  clearing.pen.textContent = isSure === undefined ? "Clear" : "Clear everything?";
+  island.find<HTMLButtonElement>("#undo").disabled = !surface().hasLines(you);
+  island.find("#save").hidden = !board.isOpen;
+  document
+    .querySelectorAll<HTMLElement>(".to-board")
+    .forEach((button) => (button.hidden = !board.isAllowed));
+}
+overlay.onChange = board.overlay.onChange = () => shape(offerTools);
+
+clearing.list.addEventListener("click", () => paper.clear());
+clearing.pen.addEventListener("click", () => {
+  const needsSure = board.isOpen && people.isOwner && isSure === undefined;
+  clearTimeout(isSure);
+  isSure = undefined;
+  if (needsSure) {
+    isSure = setTimeout(() => {
+      isSure = undefined;
+      shape(offerTools);
+    }, NOTICE);
+  } else {
+    paper.clear();
+    // It goes out with the drawings.
+    pen.shine();
+  }
+  shape(offerTools);
+});
+island.find("#draw").addEventListener("click", () => pen.take(true));
+document
+  .querySelectorAll(".to-board")
+  .forEach((button) => button.addEventListener("click", openBoard));
+
+function openBoard(): void {
+  letGo();
+  stopNews();
+  board.isOpen = true;
+  pen.take(false);
+  board.focus();
+}
+
+function showDrawings(on: "board" | "desktop", shown: Shown): void {
+  if (on === "desktop") {
+    overlay.show(shown);
+    if (shown.light) {
+      pen.loseLight();
+    }
+    return;
+  }
+  const isNews = board.show(shown);
+  const [line] = shown.lines;
+  const name = line && people.nameOf(line.person);
+  if (isNews && name !== undefined) {
+    chat.preview(people.faceOf(line!.person, name, false), name, "is using the whiteboard");
+    showNews("board");
+  }
+}
 
 function decode(text: string): Uint8Array | undefined {
   try {
@@ -289,7 +415,7 @@ function place(): void {
   canvas.style.height = `${height * scale}px`;
   canvas.style.left = `${Math.floor((innerWidth - width * scale) / 2)}px`;
   canvas.style.top = `${strip + Math.floor((room - height * scale) / 2)}px`;
-  overlay.place(canvas, desktop);
+  overlay.place(canvas.style, desktop);
 }
 
 function fitDesktop(): void {
@@ -301,6 +427,8 @@ function fitDesktop(): void {
 
 let fitting: number | undefined;
 addEventListener("resize", () => {
+  writer.finish();
+  board.place();
   place();
   clearTimeout(fitting);
   fitting = setTimeout(() => {
@@ -330,6 +458,8 @@ function hear({ data }: MessageEvent<ToPage>): void {
       }
       title = `${data.title} - Fae`;
       isLost = false;
+      // It comes again.
+      overlay.clear(0n);
       showTitle();
       fitDesktop();
       void sayLayout();
@@ -374,17 +504,21 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "may chat":
       shape(() => (chat.isAllowed = data.isAllowed));
       break;
+    case "may use the board":
+      board.allow(data.isAllowed);
+      if (!data.isAllowed && board.isOpen) {
+        pen.putDown();
+      }
+      shape(offerTools);
+      break;
     case "typing":
       chat.showTyping(data.people.map((one) => people.nameOf(one)).filter((name) => name !== undefined));
       break;
     case "said":
-      chat.add(data.said) ? showSaid() : shape();
+      chat.add(data.said) ? showNews("chat") : shape();
       break;
     case "shown":
-      shape(() => overlay.show(data.shown));
-      if (data.shown.light) {
-        pen.loseLight();
-      }
+      showDrawings(data.on, data.shown);
       break;
     case "copied":
       void clipboard.copied(data.text);
@@ -429,12 +563,14 @@ function showPeople(all: Person[]): void {
   shape(() => {
     news = people.show(all);
     settings.canResize = people.canResize;
-    hanging.style.setProperty("--mine", colorOf(people.you));
+    document.body.style.setProperty("--mine", colorOf(people.you));
     const [name] = all.find(({ isYou }) => isYou)?.name.split(" ") ?? [];
     document.querySelectorAll("#looks span").forEach((tag) => (tag.textContent = name ?? ""));
     overlay.setPeople(all);
+    board.overlay.setPeople(all);
   });
-  if (!people.hasOthers) {
+  // There is nobody to see it. The whiteboard is also for later.
+  if (!people.hasOthers && !board.isOpen) {
     pen.putDown();
   }
   if (news) {
@@ -472,6 +608,8 @@ function showCover(): void {
   held.clear();
   settings.close();
   chat.clear();
+  board.allow(false);
+  pen.putDown();
   showPeople([]);
   document.title = "Fae";
   cover.classList.remove("quiet");
@@ -633,9 +771,7 @@ addEventListener("blur", letGo);
 // Someone may choose another layout while this window doesn't have the keyboard.
 addEventListener("focus", () => {
   void sayLayout();
-  if (isActive()) {
-    writing.focus();
-  }
+  takeKeyboard();
 });
 
 const layout = new Layout(IS_MAC);
@@ -697,18 +833,25 @@ addEventListener("keydown", (event) => {
   if (!isActive(event) || isComposing(event)) {
     return;
   }
-  const pastes = isPaste(event) && !event.repeat && people.canControl;
-  if (!pastes) {
+  const pastes = isPaste(event) && !event.repeat && people.canControl && !board.isOpen;
+  // On the whiteboard, only Fae's own shortcuts do something, and Tab goes to the tools.
+  if (!pastes && !board.isOpen) {
     event.preventDefault();
   }
-  if (event.key === "Escape" && pen.isUp) {
+  if (event.key === "Escape" && (pen.isUp || open === "list")) {
     pen.putDown();
+    show(undefined);
     return;
   }
   if (undoes(event)) {
     return;
   }
   void clipboard.write();
+  if (board.isOpen && event.key === "Enter" && pen.hasText && !event.ctrlKey) {
+    event.preventDefault();
+    paper.write(board.overlay.free());
+    return;
+  }
   if (isFullScreenShortcut(event)) {
     if (!event.repeat) {
       void switchFullScreen();
@@ -724,6 +867,9 @@ addEventListener("keydown", (event) => {
     pen.putDown();
     show("list");
     faces.closest("div")!.querySelector<HTMLElement>("#list button")?.focus();
+    return;
+  }
+  if (board.isOpen) {
     return;
   }
   const code = KEYS[event.code];
@@ -744,7 +890,7 @@ addEventListener("keydown", (event) => {
 });
 
 addEventListener("paste", (event) => {
-  if (isActive(event) && people.canControl) {
+  if (isActive(event) && people.canControl && !board.isOpen) {
     event.preventDefault();
     const text = clipboard.pasted(event);
     if (text !== undefined) {
@@ -770,12 +916,14 @@ addEventListener("keyup", (event) => {
   }
 });
 
-/** Where that is in the desktop, which keeps it inside. */
+/** Where that is in the desktop, which keeps it inside, or on the whiteboard. */
 function find(event: MouseEvent): Place {
-  const area = canvas.getBoundingClientRect();
+  const [size, area] = board.isOpen
+    ? [BOARD, board.area]
+    : [desktop, canvas.getBoundingClientRect()];
   return {
-    x: Math.floor(((event.clientX - area.left) / area.width) * desktop.width),
-    y: Math.floor(((event.clientY - area.top) / area.height) * desktop.height),
+    x: Math.floor(((event.clientX - area.left) / area.width) * size.width),
+    y: Math.floor(((event.clientY - area.top) / area.height) * size.height),
   };
 }
 
@@ -784,7 +932,11 @@ function point(event: MouseEvent): void {
     return;
   }
   if (pen.isUp) {
-    pen.move(find(event));
+    const place = find(event);
+    pen.move(place);
+    if (board.isOpen && board.has(place)) {
+      tell({ does: "point on the board", place });
+    }
   } else if (people.canControl || people.hasOthers) {
     tell({ does: "point", ...find(event) });
   }
@@ -811,8 +963,9 @@ for (const [name, down] of [["mousedown", true], ["mouseup", false]] as const) {
       show(undefined);
     }
     if (pen.isUp) {
-      if (event.button === 0) {
-        down ? pen.start(find(event)) : pen.stop();
+      const place = find(event);
+      if (event.button === 0 && (!down || !board.isOpen || board.has(place))) {
+        down ? pen.start(place) : pen.stop();
       }
       return;
     }
@@ -837,6 +990,9 @@ addEventListener(
   "wheel",
   (event) => {
     if (!isActive(event)) {
+      return;
+    }
+    if (board.isOpen) {
       return;
     }
     if (pen.isUp && pen.turn(Math.sign(event.deltaY))) {

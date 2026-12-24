@@ -150,6 +150,9 @@ pub enum ToServer<'a> {
     AskForControl,
     /// Over the desktop, for everyone else.
     Draw(Line),
+    /// One over the desktop.
+    Erase(Mark),
+    OnBoard(OnBoard),
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
     /// Removes this person's last drawing.
@@ -248,6 +251,32 @@ pub struct Line {
     pub starts: bool,
     pub tool: Tool,
     pub points: Vec<Point>,
+    /// Which one of the person's it is. A part that continues a line has the same.
+    pub number: u32,
+    /// Only for that tool, and only where it starts.
+    pub text: String,
+    /// How high a line of the text is.
+    pub size: u16,
+}
+
+/// One drawing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mark {
+    pub person: u64,
+    pub number: u32,
+}
+
+/// The size of the whiteboard, in pixels like those of its points.
+pub const BOARD: (u32, u32) = (1920, 1080);
+
+/// What someone does on the whiteboard.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OnBoard {
+    Draw(Line),
+    Erase(Mark),
+    Undo,
+    Clear,
+    Point(Point),
 }
 
 /// The largest desktop that nobody has to shrink. All zero if nobody else is there.
@@ -498,7 +527,7 @@ macro_rules! shared_enum {
 
 shared_enum!(
     /// What someone draws with. The last three go from the first point to the last.
-    Tool { Pen, Marker, Arrow, Rectangle, Oval }
+    Tool { Pen, Marker, Arrow, Rectangle, Oval, Text }
 );
 shared_enum!(
     /// What keeps the picture from being better. The last is what the person allows.
@@ -516,6 +545,7 @@ pub struct Shown {
     pub cleared: Vec<u64>,
     /// Whose last drawing is gone.
     pub undone: Vec<u64>,
+    pub erased: Vec<Mark>,
     pub lines: Vec<Line>,
     pub pointers: Vec<Pointer>,
     /// Only if it has changed.
@@ -529,6 +559,9 @@ impl Line {
             starts: from.get_starts(),
             tool: from.get_tool().into(),
             points: from.get_points()?.iter().map(Point::read).collect(),
+            number: from.get_number(),
+            text: from.get_text()?.to_string()?,
+            size: from.get_size(),
         })
     }
 
@@ -536,6 +569,11 @@ impl Line {
         to.set_person(self.person);
         to.set_starts(self.starts);
         to.set_tool(self.tool.into());
+        to.set_number(self.number);
+        to.set_size(self.size);
+        if !self.text.is_empty() {
+            to.set_text(&self.text);
+        }
         let mut points = to.init_points(self.points.len() as u32);
         for (index, point) in (0..).zip(&self.points) {
             point.write(points.reborrow().get(index));
@@ -544,7 +582,51 @@ impl Line {
 
     /// How much of a message it takes.
     fn bytes(&self) -> usize {
-        self.points.len() * size_of::<Point>() + 40
+        self.points.len() * size_of::<Point>() + self.text.len() + 64
+    }
+
+    pub fn mark(&self) -> Mark {
+        Mark {
+            person: self.person,
+            number: self.number,
+        }
+    }
+}
+
+impl Mark {
+    fn read(from: messages_capnp::mark::Reader) -> Self {
+        Self {
+            person: from.get_person(),
+            number: from.get_number(),
+        }
+    }
+
+    fn write(self, mut to: messages_capnp::mark::Builder) {
+        to.set_person(self.person);
+        to.set_number(self.number);
+    }
+}
+
+impl OnBoard {
+    fn read(from: messages_capnp::on_board::Reader) -> Result<Self, Error> {
+        use messages_capnp::on_board::Which;
+        Ok(match from.which()? {
+            Which::Draw(line) => Self::Draw(Line::read(line?)?),
+            Which::Erase(mark) => Self::Erase(Mark::read(mark?)),
+            Which::Undo(()) => Self::Undo,
+            Which::Clear(()) => Self::Clear,
+            Which::Point(point) => Self::Point(Point::read(point?)),
+        })
+    }
+
+    fn write(&self, mut to: messages_capnp::on_board::Builder) {
+        match self {
+            Self::Draw(line) => line.write(to.init_draw()),
+            Self::Erase(mark) => mark.write(to.init_erase()),
+            Self::Undo => to.set_undo(()),
+            Self::Clear => to.set_clear(()),
+            Self::Point(point) => point.write(to.init_point()),
+        }
     }
 }
 
@@ -602,6 +684,7 @@ impl Shown {
         Ok(Self {
             cleared: from.get_cleared()?.iter().collect(),
             undone: from.get_undone()?.iter().collect(),
+            erased: from.get_erased()?.iter().map(Mark::read).collect(),
             lines: lines.collect::<Result<_, Error>>()?,
             pointers: pointers.collect::<Result<_, Error>>()?,
             light: light.transpose()?,
@@ -616,6 +699,10 @@ impl Shown {
         let mut undone = to.reborrow().init_undone(self.undone.len() as u32);
         for (index, person) in (0..).zip(&self.undone) {
             undone.set(index, *person);
+        }
+        let mut erased = to.reborrow().init_erased(self.erased.len() as u32);
+        for (index, mark) in (0..).zip(&self.erased) {
+            mark.write(erased.reborrow().get(index));
         }
         if let Some(light) = self.light {
             light.write(to.reborrow().init_light());
@@ -632,7 +719,8 @@ impl Shown {
 
     fn bytes(&self) -> usize {
         let lines: usize = self.lines.iter().map(Line::bytes).sum();
-        (self.cleared.len() + self.undone.len()) * 8 + lines + self.pointers.len() * 40 + 40
+        let people = self.cleared.len() + self.undone.len();
+        people * 8 + self.erased.len() * 16 + lines + self.pointers.len() * 40 + 48
     }
 }
 
@@ -732,6 +820,10 @@ pub enum ToClient<'a> {
     Quality(Quality),
     /// Whether this person may read and write the chat.
     MayChat(bool),
+    /// Whether this person may use the whiteboard.
+    MayUseBoard(bool),
+    /// What is new on it.
+    Board(Shown),
     /// What someone has written in the chat, or what was written before this person came. The
     /// same number again means that the message has changed.
     Said(Vec<Said<'a>>),
@@ -1002,6 +1094,8 @@ impl Received {
             Which::Draw(line) => ToServer::Draw(Line::read(line?)?),
             Which::ClearDrawings(()) => ToServer::ClearDrawings,
             Which::UndoDrawing(()) => ToServer::UndoDrawing,
+            Which::Erase(mark) => ToServer::Erase(Mark::read(mark?)),
+            Which::OnBoard(what) => ToServer::OnBoard(OnBoard::read(what?)?),
             Which::Light(light) => ToServer::Light(Light::read(light?)?),
             Which::PointAs(look) => ToServer::PointAs(look.into()),
             Which::FitEveryone(is_on) => ToServer::FitEveryone(is_on),
@@ -1144,6 +1238,8 @@ impl Received {
                 })
             }
             Which::MayChat(may) => ToClient::MayChat(may),
+            Which::MayUseBoard(may) => ToClient::MayUseBoard(may),
+            Which::Board(shown) => ToClient::Board(Shown::read(shown?)?),
             Which::Said(said) => {
                 let said = said?.iter().map(|one| {
                     Ok(Said {
@@ -1247,7 +1343,7 @@ impl ToServer<'_> {
             Self::React { emoji, .. } => emoji.len(),
             Self::Decide { choice, .. } => choice.len(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
-            Self::Draw(line) => line.bytes(),
+            Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
             Self::SignIn {
                 account,
                 token,
@@ -1371,6 +1467,8 @@ impl ToServer<'_> {
             Self::Draw(ref line) => line.write(message.init_draw()),
             Self::ClearDrawings => message.set_clear_drawings(()),
             Self::UndoDrawing => message.set_undo_drawing(()),
+            Self::Erase(mark) => mark.write(message.init_erase()),
+            Self::OnBoard(ref what) => what.write(message.init_on_board()),
             Self::Light(light) => light.write(message.init_light()),
             Self::PointAs(look) => message.set_point_as(look.into()),
             Self::FitEveryone(is_on) => message.set_fit_everyone(is_on),
@@ -1425,6 +1523,7 @@ impl ToClient<'_> {
             | Self::Fit(_)
             | Self::Quality(_)
             | Self::MayChat(_)
+            | Self::MayUseBoard(_)
             | Self::BlockCapture(_) => 0,
             Self::Refused(text)
             | Self::Ended(text)
@@ -1448,7 +1547,7 @@ impl ToClient<'_> {
                 .sum(),
             Self::Said(said) => said.iter().map(Said::bytes).sum(),
             Self::Typing(people) => people.len() * 8,
-            Self::Shown(shown) => shown.bytes(),
+            Self::Shown(shown) | Self::Board(shown) => shown.bytes(),
             Self::Question { text, .. } => text.len(),
             Self::SignedIn { token, desktops } => {
                 let desktops = desktops.iter();
@@ -1534,6 +1633,8 @@ impl ToClient<'_> {
                 to.set_on_gpu(quality.on_gpu);
             }
             Self::MayChat(may) => message.set_may_chat(may),
+            Self::MayUseBoard(may) => message.set_may_use_board(may),
+            Self::Board(ref shown) => shown.write(message.init_board()),
             Self::Said(ref said) => {
                 let mut list = message.init_said(said.len() as u32);
                 for (index, one) in (0..).zip(said) {
@@ -1611,6 +1712,9 @@ mod tests {
             starts: true,
             tool: Tool::Oval,
             points: vec![Point { x: -5, y: 1 << 20 }; 500],
+            number: 7,
+            text: "Zoë".repeat(100),
+            size: 24,
         }
     }
 
@@ -1687,6 +1791,12 @@ mod tests {
             ToServer::UndoDrawing,
             ToServer::Light(light()),
             ToServer::PointAs(Look::Dot),
+            ToServer::Erase(line().mark()),
+            ToServer::OnBoard(OnBoard::Draw(line())),
+            ToServer::OnBoard(OnBoard::Erase(line().mark())),
+            ToServer::OnBoard(OnBoard::Undo),
+            ToServer::OnBoard(OnBoard::Clear),
+            ToServer::OnBoard(OnBoard::Point(Point { x: 1, y: 2 })),
             ToServer::FitEveryone(true),
             ToServer::AskForQuality,
             ToServer::Say(Message {
@@ -1788,6 +1898,11 @@ mod tests {
             ToClient::BlockCapture(true),
             ToClient::Typing(vec![4, 5]),
             ToClient::MayChat(true),
+            ToClient::MayUseBoard(true),
+            ToClient::Board(Shown {
+                lines: vec![line()],
+                ..Shown::default()
+            }),
             ToClient::Said(vec![
                 Said {
                     number: 7,
@@ -1837,6 +1952,7 @@ mod tests {
                 cleared: vec![0; 300],
                 lines: vec![line(); 100],
                 undone: vec![2; 300],
+                erased: vec![line().mark(); 300],
                 pointers: vec![
                     Pointer {
                         person: 7,

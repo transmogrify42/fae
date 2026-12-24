@@ -1034,6 +1034,7 @@ impl App {
                 self.redraw();
             }
             Event::MayChat(_) | Event::Said(_) | Event::Writing(_) => self.show_in_panel(event),
+            Event::MayUseBoard(_) | Event::Board(_) => {}
             Event::Copied(text) => self.tell_clipboard(Change::Copied(text)),
             Event::ClipboardWanted => self.tell_clipboard(Change::Wanted),
             Event::Shown(shown) => {

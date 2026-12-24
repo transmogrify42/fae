@@ -80,7 +80,11 @@ impl Seen {
                         println!("{}: {}", said.name, said.text);
                     }
                 }
-                Event::Fit(_) | Event::MayChat(_) | Event::Writing(_) => {}
+                Event::Fit(_)
+                | Event::MayChat(_)
+                | Event::MayUseBoard(_)
+                | Event::Board(_)
+                | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),
                 Event::Ended(reason) => {
                     println!("ended: {reason}");
@@ -238,6 +242,9 @@ fn main() {
                     person: 0,
                     starts: true,
                     tool,
+                    number: 0,
+                    text: String::new(),
+                    size: 0,
                     points: numbers
                         .chunks(2)
                         .map(|p| Point { x: p[0], y: p[1] })

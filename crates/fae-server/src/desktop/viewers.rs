@@ -4,7 +4,7 @@ pub mod agents;
 mod chat;
 mod fitting;
 mod people;
-mod showing;
+pub mod showing;
 
 use super::Size;
 use super::agents::Setup;
@@ -18,7 +18,7 @@ use agents::Agent;
 use calloop::ping::Ping;
 use chat::Written;
 use fae_protocol::link::Secret;
-use fae_protocol::{Fit, Limit, Look, Picture, Point, Quality, ToClient};
+use fae_protocol::{Fit, Limit, Look, Picture, Quality, ToClient};
 use fitting::Window;
 use people::Member;
 use showing::Drawings;
@@ -74,6 +74,8 @@ struct List {
     /// The number of whoever typed or clicked last. Zero for nobody.
     typist: u64,
     drawings: Drawings,
+    /// On the whiteboard.
+    board: Drawings,
     written: Written,
     /// How large the desktop may be, once the owner wants it to suit everyone.
     most: Option<Window>,
@@ -107,8 +109,6 @@ struct Viewer {
     wants_less_next: bool,
     /// The most that this person allows, in kilobits per second. Zero for no limit.
     limit: u32,
-    /// Where they point, until the others know it.
-    moved_to: Option<Point>,
     /// How the others see their pointer.
     look: Look,
     /// How large theirs is, for a desktop.
@@ -238,6 +238,7 @@ impl Viewers {
             cursor: None,
             typist: 0,
             drawings: Drawings::default(),
+            board: Drawings::default(),
             written: Written::default(),
             most: None,
             portrait: Vec::new(),
@@ -302,7 +303,6 @@ impl Viewers {
             wants_less: false,
             wants_less_next: false,
             limit: 0,
-            moved_to: None,
             look: Look::default(),
             window: None,
             knows_fit: Fit::default(),
@@ -552,10 +552,10 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    /// Without what everyone gets first: whether to block capturing, and the list of people.
+    /// Without what everyone gets first: what they may do, the whiteboard and the list of people.
     fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
-        for _ in 0..3 {
+        for _ in 0..5 {
             messages.try_recv().unwrap();
         }
         (joined, messages)
@@ -582,6 +582,14 @@ mod tests {
 
     pub(super) fn nobody() -> Viewers {
         nobody_with(Policies::standard())
+    }
+
+    pub(super) fn policies(name: &str, text: &str) -> Policies {
+        let file = std::env::temp_dir().join(format!("fae-policy-{name}-{}", std::process::id()));
+        std::fs::write(&file, text).unwrap();
+        let policies = Policies::from_file(file.clone()).unwrap();
+        std::fs::remove_file(file).unwrap();
+        policies
     }
 
     pub(super) fn nobody_with(policies: Policies) -> Viewers {

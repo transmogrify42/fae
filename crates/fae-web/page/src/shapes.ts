@@ -13,6 +13,14 @@ const SPREAD = Math.PI / 6;
 const PARTS = 4;
 const AROUND = 72;
 
+/** How far apart the lines of a text are, and how far below their top the letters stand. Both are
+ * in sizes of the letters, and suit the typeface. */
+export const LINE = 1.3;
+export const BASE = 0.984;
+
+/** How close to a drawing the eraser has to be. */
+const REACH = 12;
+
 /** The lines to draw, each through all its points. */
 export function outline(tool: Tool, points: Place[]): Place[][] {
   const [from, to] = [points[0], points.at(-1)];
@@ -26,9 +34,47 @@ export function outline(tool: Tool, points: Place[]): Place[][] {
       return [[from, { x: to.x, y: from.y }, to, { x: from.x, y: to.y }, from]];
     case "oval":
       return [oval(from, to)];
+    case "text":
+      return [];
     default:
       return [smooth(points)];
   }
+}
+
+/** Whether the eraser hits one of these lines there. */
+export function hits(lines: Place[][], { x, y }: Place): boolean {
+  return lines.some((line) =>
+    line.some((to, i) => {
+      const from = line[Math.max(0, i - 1)]!;
+      const [across, down] = [to.x - from.x, to.y - from.y];
+      const length = across * across + down * down;
+      const along = length > 0 ? ((x - from.x) * across + (y - from.y) * down) / length : 0;
+      const t = Math.min(1, Math.max(0, along));
+      return Math.hypot(from.x + t * across - x, from.y + t * down - y) <= REACH;
+    }),
+  );
+}
+
+/** Breaks a text into lines that aren't wider than this, between words where it can. */
+export function fold(text: string, width: number, measure: (text: string) => number): string {
+  const fit = (line: string): string => {
+    let [done, current] = ["", ""];
+    for (const piece of line.split(/(?<= )/)) {
+      if (current !== "" && measure((current + piece).trimEnd()) > width) {
+        done += `${current.trimEnd()}\n`;
+        current = "";
+      }
+      for (const letter of piece) {
+        if (current !== "" && letter !== " " && measure(current + letter) > width) {
+          done += `${current}\n`;
+          current = "";
+        }
+        current += letter;
+      }
+    }
+    return done + current.trimEnd();
+  };
+  return text.split("\n").map(fit).join("\n");
 }
 
 function arrow(from: Place, to: Place): Place[][] {
