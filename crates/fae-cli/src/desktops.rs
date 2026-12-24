@@ -51,6 +51,10 @@ pub enum Command {
         /// Open no port. Then only this computer and SSH can reach it
         #[arg(long)]
         local: bool,
+        /// Leave the computer's own monitor, keyboard and mouse on while you use an open desktop from
+        /// elsewhere. Otherwise the monitor is dark, and the screen is locked when you leave
+        #[arg(long)]
+        keep_monitor: bool,
         /// Save a picture of the desktop when it ends
         #[arg(long, value_name = "FILE", hide = true)]
         screenshot: Option<PathBuf>,
@@ -128,6 +132,8 @@ pub enum Command {
     },
     #[command(name = SERVE, hide = true)]
     Serve,
+    #[command(name = desktop::GUARD, hide = true)]
+    GuardMonitor { display: u32 },
     /// Fails if windows can be see-through. Fae's scripts for browsers ask this
     #[command(name = desktop::CHECK, hide = true)]
     CheckWindows,
@@ -174,6 +180,7 @@ impl Command {
                 certificate,
                 key,
                 local,
+                keep_monitor,
                 screenshot,
                 command,
             } => {
@@ -202,11 +209,12 @@ impl Command {
                     gpu,
                     port: (!local).then_some(port.map_or(0, NonZeroU16::get)),
                     command,
+                    keeps_monitor: keep_monitor,
                     screenshot,
                     is_managed: false,
                     owner: None,
                 };
-                desktop::start(&options, fae).and_then(|desktop| started(&desktop))
+                desktop::start(&options, fae).and_then(|desktop| started(&desktop, keep_monitor))
             }
             Self::Share {
                 person,
@@ -245,11 +253,13 @@ impl Command {
                 desktop,
                 from,
                 managed,
-            } => relay(desktop.as_ref(), from, managed).map(|()| String::new()),
+            } => relay(desktop.as_ref(), from.or_else(ssh_comes_from), managed)
+                .map(|()| String::new()),
             Self::Serve => {
                 desktop::serve();
                 Ok(String::new())
             }
+            Self::GuardMonitor { display } => desktop::guard(display).map(|()| String::new()),
             Self::CheckWindows => desktop::check_windows().map(|()| String::new()),
         }
     }
@@ -392,6 +402,14 @@ fn relay(desktop: Option<&Which>, from: Option<IpAddr>, is_managed: bool) -> Res
     Ok(())
 }
 
+/// Where the person is, if this runs over SSH.
+fn ssh_comes_from() -> Option<IpAddr> {
+    let connection = std::env::var("SSH_CONNECTION").ok()?;
+    let address = connection.split(' ').next()?;
+    // Some name the network card after it.
+    address.split('%').next()?.parse().ok()
+}
+
 /// Copies until the end. `io::copy` would let the kernel move the data, but that locks a
 /// pipe while it waits for more. The other end then can't read what is already in it.
 fn pass_on(from: &mut impl Read, to: &mut impl io::Write) -> io::Result<()> {
@@ -404,7 +422,7 @@ fn pass_on(from: &mut impl Read, to: &mut impl io::Write) -> io::Result<()> {
     }
 }
 
-fn started(desktop: &Desktop) -> Result<String, String> {
+fn started(desktop: &Desktop, keeps_monitor: bool) -> Result<String, String> {
     let Desktop {
         display,
         program,
@@ -436,8 +454,13 @@ fn started(desktop: &Desktop) -> Result<String, String> {
     };
     let encoding = encoding(desktop).map_or(String::new(), |text| text + "\n");
     if desktop.is_open {
+        let monitor = if keeps_monitor {
+            ""
+        } else {
+            "While you use it from another computer, its own monitor is dark\n"
+        };
         return Ok(format!(
-            "Sharing desktop {title}, which is open already\n{encoding}\
+            "Sharing desktop {title}, which is open already\n{monitor}{encoding}\
              See it with `fae connect {stop}`. Stop sharing it with `fae stop {stop}`\n{link}"
         ));
     }

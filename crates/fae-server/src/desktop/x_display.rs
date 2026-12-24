@@ -28,6 +28,10 @@ impl XDisplay {
         Self { number, secret }
     }
 
+    pub fn number(&self) -> u32 {
+        self.number
+    }
+
     pub fn connect(&self) -> Result<RustConnection, Box<dyn Error>> {
         let (stream, _) = DefaultStream::from_unix_stream(open_socket(self.number)?)?;
         let (kind, secret) = match &self.secret {

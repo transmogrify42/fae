@@ -771,6 +771,7 @@ impl SignedIn<'_> {
             port: Some(0),
             certificate: None,
             command: Vec::new(),
+            keeps_monitor: false,
             screenshot: None,
             is_managed: true,
             owner: self.is_vouched_for.then(|| Account {

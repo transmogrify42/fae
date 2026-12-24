@@ -1457,8 +1457,23 @@ The native clients and the browser get their own screens:
 - Not tested: a real monitor, a real graphics driver, NVENC, GNOME, KDE, touch, pens and several
   monitors.
 - Built: the settings leave out the resolution there, in the browser and in the native client.
-- Left for X11: sound, and hiding the screen and ignoring its keyboard and mouse while someone
-  is connected from elsewhere.
+- Built: sound from there. Fae records what the speakers play from PulseAudio or PipeWire, only
+  while someone listens, and follows when they switch to other speakers. Its parts come up to
+  15 ms late once something plays, so 25 ms wait on the computer.
+- Built: while the owner uses it from another computer, its monitor is dark, and its keyboard and
+  mouse do nothing. Ten seconds after they leave, the screen is locked, and only then does the
+  monitor come back. A small program of its own does this, so it also happens if Fae is killed.
+  `--keep-monitor` turns it off. Guests alone don't make it dark: someone may sit there and be
+  helped. Neither does a connection from the same computer.
+- Tested: the monitor with Xorg's dummy driver, in all these cases. Keys from the display's own
+  keyboard do nothing while the owner is away, and work before and after. The order of locking and
+  light was checked with a stand-in for `loginctl`.
+- Tested: two tones with a change of speakers between them, eight times. One short gap in 16 tones,
+  as with Fae's own desktops in the same debug build.
+- Limits: a browser that comes through `ssh -L` looks like this computer, so the monitor stays on.
+  `fae tunnel` and `fae connect` say where they come from. If no program answers to logind's request, the screen isn't locked, and the log
+  says so. A night light can show the picture for half a second. Microphones aren't offered.
+- Not tested: a real monitor going dark, a real screen lock, and PipeWire.
 
 ### Phase 9: Running many desktops
 

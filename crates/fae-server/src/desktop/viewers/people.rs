@@ -416,6 +416,16 @@ impl Viewers {
         self.list().has_owner()
     }
 
+    /// Whether an owner uses this from another computer.
+    pub fn has_owner_elsewhere(&self) -> bool {
+        let list = self.list();
+        let mut members = list.viewers.iter().map(|viewer| &viewer.member);
+        members.any(|member| {
+            let origin = member.client.origin;
+            member.who.access == Access::Owner && origin.is_some_and(|origin| !origin.is_here)
+        })
+    }
+
     /// Changes what someone may do. Nobody becomes an owner like this, or stops being one.
     /// Returns their token, if this did something and they have one.
     pub fn set_access(&self, id: u64, access: Access) -> Option<Secret> {

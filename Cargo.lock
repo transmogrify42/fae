@@ -2226,6 +2226,7 @@ dependencies = [
  "object",
  "openidconnect",
  "png",
+ "pollster 0.4.0",
  "pulseaudio",
  "quinn",
  "rcgen",

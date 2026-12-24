@@ -7,6 +7,7 @@
 pub(crate) mod account;
 mod agents;
 pub(crate) mod audit;
+mod away;
 mod camera;
 mod cards;
 pub(crate) mod certificates;
@@ -62,6 +63,7 @@ mod x_display;
 
 pub use account::{Account, account};
 pub use agents::{Agents, Setup, file as agents_file};
+pub use away::{COMMAND as GUARD, guard};
 pub use certificates::Files;
 pub use certificates::Files as CertificateFiles;
 pub use client::Client;
@@ -106,6 +108,9 @@ pub struct Options {
     pub certificate: Option<Files>,
     /// What to run in it. Empty means a desktop that is installed here.
     pub command: Vec<OsString>,
+    /// Whether the monitor of an open desktop stays on while its owner uses it from elsewhere.
+    #[serde(default)]
+    pub keeps_monitor: bool,
     /// Where to save a picture of the desktop when it ends.
     pub screenshot: Option<PathBuf>,
     /// Whether the managed service starts it, and reads what is for the audit log from its

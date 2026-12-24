@@ -2,6 +2,7 @@
 //! joins it as an app like all others: it looks at what the X server shows, and asks it to press
 //! keys. So it needs no rights that the person doesn't have.
 
+use super::away::Away;
 use super::connections::Controllers;
 use super::gamepads::Gamepads;
 use super::gpu::{Gpu, Source};
@@ -10,6 +11,7 @@ use super::keymap;
 use super::mouse3d::Mice;
 use super::records::Record;
 use super::screen::{Events, Screen, Started};
+use super::sound::Listening;
 use super::streams::{FRAME, Streams};
 use super::touching::Touch;
 use super::translating::{Here, KEYS, Meaning, StandIns, Theirs};
@@ -120,10 +122,16 @@ impl OpenScreen {
         let gpu = Gpu::open(options.gpu.as_deref(), size)?;
         let screen = Self::new(open.connection, gpu, viewers.clone())?;
         viewers.never_resize();
+        let sound = Listening::start(viewers.clone());
+        if let Err(reason) = &sound {
+            log!("There is no sound: {reason}");
+        }
         let waits = EventLoop::try_new()?;
         screen.listen(&waits, events)?;
         Ok(Started {
             screen: Box::new(Joined {
+                away: (!options.keeps_monitor).then(|| Away::new(open.display.number())),
+                _sound: sound.ok(),
                 events: waits,
                 screen,
             }),
@@ -539,6 +547,9 @@ fn button(code: u16) -> Option<u8> {
 
 /// Together with what wakes it.
 struct Joined {
+    /// None if the monitor stays on.
+    away: Option<Away>,
+    _sound: Option<Listening>,
     events: EventLoop<'static, OpenScreen>,
     screen: OpenScreen,
 }
@@ -550,6 +561,9 @@ impl Screen for Joined {
 
     fn step(&mut self) -> Result<()> {
         let screen = &mut self.screen;
+        if let Some(away) = &mut self.away {
+            away.update(screen.streams.viewers.has_owner_elsewhere());
+        }
         let wait = screen.update().unwrap_or_else(|reason| {
             log!("Could not take a picture: {reason}");
             Duration::from_millis(100)

@@ -7,7 +7,8 @@ use crate::{FRAME, RATE, Resampler, Sample};
 const START: usize = 3 * FRAME;
 const MOST_START: usize = 15 * FRAME;
 
-/// At its lowest, about this much should be left.
+/// At its lowest, about this much should be left if packets come evenly while it is silent and
+/// while it isn't.
 const LEFT: usize = FRAME;
 
 /// Much more than that is thrown away, because catching up would take too long.
@@ -33,6 +34,8 @@ pub struct Playing {
     /// It stopped because nothing came. That is nothing special if the other side was silent.
     has_stopped: bool,
     start: usize,
+    /// About this much should be left at the lowest.
+    reserve: usize,
     /// The least that was left since the last packet. It only counts once the next one is there,
     /// because before silence everything gets played.
     left: usize,
@@ -55,10 +58,21 @@ impl Playing {
             is_playing: false,
             has_stopped: false,
             start: START,
+            reserve: LEFT,
             left: usize::MAX,
             lowest: usize::MAX,
             looked: 0,
             extra: 0,
+        }
+    }
+
+    /// For sound that comes less evenly once there is something to hear. This many samples should
+    /// be left at the lowest.
+    pub fn with_reserve(self, reserve: usize) -> Self {
+        Self {
+            reserve,
+            start: START + reserve - LEFT,
+            ..self
         }
     }
 
@@ -118,15 +132,19 @@ impl Playing {
 
     /// Sound cards aren't exact, and connections get better and worse.
     fn keep_up(&mut self) {
-        if self.lowest > LEFT + MUCH {
-            self.waiting.drain(..self.lowest - LEFT);
+        let reserve = self.reserve;
+        if self.lowest > reserve + MUCH {
+            self.waiting.drain(..self.lowest - reserve);
         }
-        self.extra = self.lowest.saturating_sub(LEFT);
+        self.extra = self.lowest.saturating_sub(reserve);
         // It would have been enough to begin with less.
-        self.start = self.start.saturating_sub(self.extra).max(START);
-        let change = if self.lowest > LEFT + FRAME / 2 {
+        self.start = self
+            .start
+            .saturating_sub(self.extra)
+            .max(START + reserve - LEFT);
+        let change = if self.lowest > reserve + FRAME / 2 {
             CHANGE
-        } else if self.lowest < LEFT / 2 {
+        } else if self.lowest < reserve - LEFT / 2 {
             -CHANGE
         } else {
             0.0

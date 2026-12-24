@@ -29,6 +29,7 @@ object.workspace = true
 miette = { version = "7", default-features = false }
 openidconnect = { version = "4.1", default-features = false }
 png.workspace = true
+pollster = "0.4"
 pulseaudio = "0.3"
 quinn.workspace = true
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
@@ -50,7 +51,7 @@ ua-cryptography-xml-c14n = "0.1.6"
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider"] }
 wayland-scanner.workspace = true
 web-transport-proto = "0.7"
-x11rb = { workspace = true, features = ["damage", "shm", "xfixes", "xtest"] }
+x11rb = { workspace = true, features = ["damage", "randr", "shm", "xfixes", "xinput", "xtest"] }
 x509-parser = { version = "0.18", default-features = false }
 yuv.workspace = true
 
