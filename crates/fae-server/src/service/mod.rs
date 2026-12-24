@@ -29,6 +29,7 @@ mod people;
 mod person;
 mod pools;
 mod power;
+pub mod profiles;
 mod saml;
 mod setup;
 mod signed_xml;

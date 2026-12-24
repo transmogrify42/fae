@@ -102,7 +102,7 @@ fn status(gateway: &Gateway, report: Report) -> Value {
             (Ok(about), _) => about,
             (_, Phase::Off) => json!({ "power": "off" }),
             (_, Phase::TurningOn) => json!({ "power": "turning on" }),
-            (Err(problem), Phase::On) => json!({ "problem": problem }),
+            (Err(problem), Phase::On | Phase::Missing) => json!({ "problem": problem }),
         };
         about["name"] = name.into();
         about
@@ -161,7 +161,9 @@ pub async fn ask(
     let own = &answer["own"];
     let servers = if own.is_null() {
         // Only the service itself looks whether one that should be off is there after all.
-        let is_on = |(name, _): &(String, _)| gateway.power.phase(name) == Phase::On;
+        let is_on = |(name, _): &(String, _)| {
+            matches!(gateway.power.phase(name), Phase::On | Phase::Missing)
+        };
         let (notes, off): (Vec<_>, Vec<_>) = notes
             .into_iter()
             .partition(|note| is_service || is_on(note));

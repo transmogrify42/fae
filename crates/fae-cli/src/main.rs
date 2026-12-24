@@ -4,6 +4,8 @@ mod agent;
 mod desktops;
 mod policy;
 #[cfg(target_os = "linux")]
+mod profile;
+#[cfg(target_os = "linux")]
 mod service;
 
 use clap::{CommandFactory, Parser, Subcommand};
@@ -84,6 +86,10 @@ enum Command {
     #[cfg(target_os = "linux")]
     #[command(subcommand)]
     Service(service::Command),
+    /// Look at the files that follow you between servers, and go back to how they were
+    #[cfg(target_os = "linux")]
+    #[command(subcommand)]
+    Profile(profile::Command),
     #[command(flatten)]
     Desktops(desktops::Command),
 }
@@ -131,6 +137,8 @@ fn main() -> ExitCode {
         Command::Agent(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
         Command::Service(command) => finish(command.run()),
+        #[cfg(target_os = "linux")]
+        Command::Profile(command) => finish(command.run()),
         Command::Desktops(command) => finish(command.run()),
     }
 }

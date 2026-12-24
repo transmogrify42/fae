@@ -1639,6 +1639,15 @@ The native clients and the browser get their own screens:
   runs it as the person, so nobody needs root. Fae's compositor stays outside, and the container gets the X11 socket, the
   desktop's own folder with its sound and devices, the person's home and the GPU. Done. Tested without a GPU:
   two versions of an image and back, nothing left over, sound, and an image that isn't there.
+- Design: roaming profiles are a small tool of our own. We looked at rustic, but its merge brings removed files back,
+  and each person would need a key. Fae copies files when the first desktop starts and after the last one ends,
+  so it can merge three sides: how the home was, how it is, and the newest version. A version is a list of files that
+  are named after their contents, and is only there once all of them are. Everything comes to one place first, so a full
+  disk changes nothing.
+- Design: Kubernetes needs no code of its own. A pod is a server that the gateway turns on and off with `kubectl`, and
+  all pods have one certificate. Pods have no accounts, so servers can make them, with user IDs that come from
+  the names. Tested on one node with Kubernetes 1.34: two people get a pod each, a deleted pod saves the files first,
+  and an idle one goes away. Untested: several nodes, a GPU, and shared storage from a cloud.
 - Test: 200 simulated users sign in within five minutes. Pools place them by
   CPU, memory, GPU and encoder load, and start and stop machines as set.
 - Test: lose a server, the gateway and the database in turn. Desktops on healthy

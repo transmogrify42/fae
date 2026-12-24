@@ -244,10 +244,11 @@ impl Gateway {
     pub async fn ask(&self, mut notes: Notes, only: Option<&str>) -> Answers {
         let all = notes.len();
         notes.retain(|(name, _)| match self.power.phase(name) {
-            Phase::On => true,
+            Phase::On | Phase::Missing => true,
             Phase::TurningOn => only == Some(name),
             Phase::Off => false,
         });
+        let can_turn = super::power::settings().is_some();
         let mut answers = Answers {
             open: Vec::new(),
             missing: Vec::new(),
@@ -259,6 +260,9 @@ impl Gateway {
                 Ok(answer) => Open::new(answer).map(Ok),
                 Err(refused) => Ok(Err(refused)),
             });
+            if open.is_ok() || can_turn {
+                self.power.has_answered(&name, open.is_ok());
+            }
             match open {
                 Ok(Ok(open)) => answers.open.push(open),
                 Ok(Err(reason)) => {
@@ -267,7 +271,12 @@ impl Gateway {
                 }
                 Err(reason) => {
                     log!("Can't ask {name}: {reason}");
-                    answers.missing.push(name);
+                    // It may never have been there.
+                    if self.power.phase(&name) != Phase::Off {
+                        answers.missing.push(name);
+                    }
+                    // Perhaps it can be turned on.
+                    answers.has_off |= can_turn;
                 }
             }
         }

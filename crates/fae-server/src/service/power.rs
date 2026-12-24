@@ -8,9 +8,9 @@ use super::now;
 use super::orders::Order;
 use super::pools::{self, Pool};
 use crate::desktop::remote::Stranger;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -62,9 +62,11 @@ pub enum Phase {
     On,
     TurningOn,
     Off,
+    /// It should be there, but doesn't answer. Turning it on may help.
+    Missing,
 }
 
-/// Which servers the gateway has turned off or on.
+/// Which servers are off or going on.
 #[derive(Clone)]
 pub struct Power {
     /// Remembers which are off when the gateway starts again.
@@ -74,20 +76,29 @@ pub struct Power {
 
 #[derive(Default)]
 struct State {
-    /// Since when, in seconds.
-    off: BTreeMap<String, u64>,
+    kept: Kept,
     turning_on: BTreeMap<String, Instant>,
+    /// Since when servers don't answer that should.
+    missing: BTreeMap<String, Instant>,
     /// Since when servers have no desktops.
     idle: BTreeMap<String, Instant>,
 }
 
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Kept {
+    /// Since when, in seconds.
+    off: BTreeMap<String, u64>,
+    /// Those that have answered before.
+    known: BTreeSet<String>,
+}
+
 impl Power {
     pub fn kept_in(file: PathBuf) -> Self {
-        let off = fs::read(&file)
+        let kept = fs::read(&file)
             .ok()
             .and_then(|text| serde_json::from_slice(&text).ok());
         let state = State {
-            off: off.unwrap_or_default(),
+            kept: kept.unwrap_or_default(),
             ..State::default()
         };
         Self {
@@ -103,10 +114,12 @@ impl Power {
     pub fn phase(&self, server: &str) -> Phase {
         let state = self.state();
         let turning_on = state.turning_on.get(server);
-        if state.off.contains_key(server) {
+        if state.kept.off.contains_key(server) {
             Phase::Off
         } else if turning_on.is_some_and(|since| since.elapsed() < TURNING_ON) {
             Phase::TurningOn
+        } else if state.missing.contains_key(server) {
+            Phase::Missing
         } else {
             Phase::On
         }
@@ -116,12 +129,13 @@ impl Power {
     pub fn turns(&self, server: &str, on: bool) {
         self.change(|state| {
             state.idle.remove(server);
+            state.missing.remove(server);
             if on {
-                state.off.remove(server);
+                state.kept.off.remove(server);
                 state.turning_on.insert(server.into(), Instant::now());
             } else {
                 state.turning_on.remove(server);
-                state.off.insert(server.into(), now());
+                state.kept.off.insert(server.into(), now());
             }
         });
     }
@@ -129,17 +143,39 @@ impl Power {
     /// Notes that it is there.
     pub fn is_there(&self, server: &str) {
         self.change(|state| {
-            state.off.remove(server);
+            state.kept.off.remove(server);
             state.turning_on.remove(server);
+            state.missing.remove(server);
         });
+    }
+
+    /// Notes whether it has answered. One that has been away for long counts as off, such as a machine
+    /// that a cloud has taken back, and so does one that has never been there.
+    pub fn has_answered(&self, server: &str, answered: bool) {
+        if answered {
+            self.change(|state| {
+                state.missing.remove(server);
+                state.kept.known.insert(server.into());
+            });
+        } else if matches!(self.phase(server), Phase::On | Phase::Missing) {
+            self.change(|state| {
+                let since = state.missing.entry(server.into());
+                let is_gone = since.or_insert_with(Instant::now).elapsed() > TURNING_ON;
+                if is_gone || !state.kept.known.contains(server) {
+                    state.missing.remove(server);
+                    // So that it counts as soon as it answers.
+                    state.kept.off.insert(server.into(), 0);
+                }
+            });
+        }
     }
 
     fn change(&self, change: impl FnOnce(&mut State)) {
         let mut state = self.state();
-        let before = state.off.clone();
+        let before = state.kept.clone();
         change(&mut state);
-        if state.off != before {
-            let text = serde_json::to_vec(&state.off).expect("it has only text and numbers");
+        if state.kept != before {
+            let text = serde_json::to_vec(&state.kept).expect("it has only text and numbers");
             if let Err(reason) = fs::write(&self.file, text) {
                 log!("Can't write {}: {reason}", self.file.display());
             }
@@ -164,7 +200,7 @@ pub async fn care(gateway: &Gateway, service: &Stranger, report: &Report) {
     let power = &gateway.power;
     let Some(settings) = settings() else {
         // They are always on now.
-        let off: Vec<_> = power.state().off.keys().cloned().collect();
+        let off: Vec<_> = power.state().kept.off.keys().cloned().collect();
         off.iter().for_each(|server| power.is_there(server));
         return;
     };
@@ -177,8 +213,9 @@ pub async fn care(gateway: &Gateway, service: &Stranger, report: &Report) {
     };
     let mut servers = Vec::new();
     for (name, about) in &report.servers {
+        power.has_answered(name, about.is_ok());
         if about.is_ok() {
-            let off = power.state().off.get(name).copied();
+            let off = power.state().kept.off.get(name).copied();
             if off.is_none_or(|since| since + TURNING_OFF < now()) {
                 power.is_there(name);
             }
@@ -215,6 +252,7 @@ fn desktops_in(about: &Value) -> usize {
 
 /// Fails if it doesn't work, or if someone wants a server that should go off.
 async fn turn(gateway: &Gateway, service: &Stranger, server: &str, on: bool) -> Result<(), String> {
+    let was_missing = gateway.power.phase(server) == Phase::Missing;
     let ask = |order| api::ask(gateway, service, Asker::Service, order, Some(server.into()));
     // Nothing starts there from now on.
     gateway.power.turns(server, on);
@@ -231,7 +269,7 @@ async fn turn(gateway: &Gateway, service: &Stranger, server: &str, on: bool) -> 
     };
     let done = work.await;
     if done.is_err() {
-        if on {
+        if on && !was_missing {
             gateway.power.turns(server, false);
         } else {
             gateway.power.is_there(server);
@@ -263,7 +301,7 @@ pub async fn turn_one_on(
     if let Some(name) = find(Phase::TurningOn) {
         return Ok(Some(name.clone()));
     }
-    let Some(name) = find(Phase::Off) else {
+    let Some(name) = find(Phase::Off).or_else(|| find(Phase::Missing)) else {
         return Ok(None);
     };
     turn(gateway, service, name, true).await?;
@@ -291,7 +329,7 @@ fn decide(servers: &[Seen], pools: &[Pool], ready: usize) -> BTreeMap<String, bo
     };
     for pool in pools {
         let of_pool = servers.iter().filter(|server| pool.has(server.name));
-        for server in of_pool.filter(|server| server.phase == Phase::Off) {
+        for server in of_pool.filter(|server| matches!(server.phase, Phase::Off | Phase::Missing)) {
             if count(pool, &turned) >= ready {
                 break;
             }
@@ -370,6 +408,10 @@ mod tests {
         assert_eq!(phases(&power), [Phase::Off, Phase::TurningOn, Phase::On]);
         let later = Power::kept_in(file.clone());
         assert_eq!(phases(&later), [Phase::Off, Phase::On, Phase::On]);
+        later.has_answered("b", true);
+        later.has_answered("b", false);
+        later.has_answered("c", false);
+        assert_eq!(phases(&later), [Phase::Off, Phase::Missing, Phase::Off]);
         later.is_there("a");
         assert_eq!(Power::kept_in(file.clone()).phase("a"), Phase::On);
         fs::remove_file(file).unwrap();

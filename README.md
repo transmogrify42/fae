@@ -468,6 +468,29 @@ CMD ["dbus-run-session", "startxfce4"]
 
 `fae start --image IMAGE` does the same without the service.
 
+### Files that follow people
+
+If homes are on shared storage, people have their files on every server already. Otherwise Fae can copy them. Write
+`/etc/fae/profiles.toml` on each server:
+
+```toml
+folder = "/srv/profiles"  # shared storage that all servers mount, such as NFS
+# leave-out = [".cache", ".local/share/Trash", ".local/share/containers", ".Xauthority"]
+# versions = 30
+```
+
+- Before someone's first desktop on a server, their home gets what is new. After their last one ends, the shared
+  folder gets what they have changed. In between, nothing goes over the network.
+- `leave-out` has the paths in the home that stay on their server. Your list replaces the usual one above.
+- If someone has changed the same file on two servers, the newer one stays, and the older one is next to it, such as
+  `plan (from server-1).odt`. In folders that start with a dot, where programs keep their settings, only the newer
+  folder stays.
+- `fae profile versions` lists how someone's files were before, and `fae profile back 12` brings version 12 back.
+- If the shared folder can't be reached, people work with the files that their server has, and read that the others
+  aren't there.
+- People need the same user ID on all servers. Root makes a folder for each person in the shared one. If your NFS server
+  doesn't let root do that, make them yourself. Each belongs to its person, with mode 700.
+
 ### Turning servers on and off
 
 A gateway can turn servers off while nobody needs them, and on again. It runs your own command for that, so it
@@ -498,6 +521,72 @@ esac
 The command runs as root. It only has to begin the change, and should fail if it can't. A server that uses more
 than 80% of its processors, memory or GPU counts as full. If no server has room for someone, Fae turns one on
 and tells them that it takes a few minutes. Administrators can also turn servers on and off in the console.
+
+A server that has never answered, or not for ten minutes, counts as off too. So the list can have machines that your
+command makes when they are needed.
+
+### Accounts that Fae makes
+
+With single sign-on, servers don't need accounts in advance. Write `/etc/fae/accounts.toml` on them:
+
+```toml
+create = true
+```
+
+Then people get an account when they first come from your provider or your gateway. It has no password. Its user ID
+comes from the person's name, so it is the same on all servers and fits
+[files that follow people](#files-that-follow-people). Names that Linux doesn't take, such as addresses, need a
+`domain` or `accounts` in the provider's settings.
+
+### In Kubernetes
+
+[`deploy/kubernetes`](deploy/kubernetes) has a gateway that makes a pod for each desktop and removes it when nobody
+uses it. The pods aren't privileged.
+
+1. Copy `fae` into that folder. Put the programs that people need into `Containerfile`, build both images and push them.
+   Write their names in `gateway.yaml` and `pod.yaml`.
+
+2. Make keys and certificates. This prints the key first, and then the fingerprint of your pods:
+
+   ```sh
+   mkdir -p gateway gateway-certificate servers certificate
+   fae() { settings=$1 state=$2; shift 2; podman run --rm --volume "$PWD/$settings:/etc/fae:Z" \
+       --volume "$PWD/$state:/var/lib/fae:Z" registry.example.com/fae-gateway:1 fae service "$@"; }
+   fae gateway gateway-certificate key
+   fae gateway gateway-certificate trust KEY
+   fae servers certificate trust KEY
+   ```
+
+3. Write `gateway/servers.toml`, with as many pods as there can be. They all have the same fingerprint:
+
+   ```toml
+   [power]
+   command = ["sh", "/etc/fae/power.sh"]
+   desktops = 1
+   ready = 2
+
+   [[servers]]
+   name = "desktop-1"
+   address = "fae://desktop-1.desktops:443"
+   fingerprint = "78a387cf115fdae40e72de06e75b97fa31574529d052d53a9be9ea41fdab275f"
+   ```
+
+   The folder `gateway` also needs `pod.yaml`, `power.sh` and the settings of your provider, such as `openid.toml`. The
+   folder `servers` needs `accounts.toml` as above, and `profiles.toml` with `folder = "/srv/profiles"`.
+
+4. Make a volume claim named `fae-profiles` for people's files. Many pods write there, so it needs `ReadWriteMany`.
+   Then start the gateway:
+
+   ```sh
+   kubectl create secret generic fae-gateway --from-file=gateway
+   kubectl create secret generic fae-gateway-certificate --from-file=gateway-certificate
+   kubectl create secret generic fae-certificate --from-file=certificate
+   kubectl create configmap fae-settings --from-file=servers
+   kubectl apply --filename=gateway.yaml
+   ```
+
+When a pod is deleted, its desktops end, and people's files go to the volume first. For NVIDIA GPUs, add
+`nvidia.com/gpu: 1` to the limits in `pod.yaml`.
 
 ### The console
 

@@ -22,7 +22,7 @@ mod files;
 mod input;
 mod keys;
 #[cfg(target_os = "linux")]
-mod linux;
+pub(crate) mod linux;
 mod listening;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -31,7 +31,7 @@ mod packets;
 pub(crate) mod policies;
 mod portrait;
 mod rate;
-mod records;
+pub(crate) mod records;
 pub(crate) mod remote;
 mod screen;
 mod serve;
