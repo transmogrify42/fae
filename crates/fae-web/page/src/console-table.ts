@@ -75,6 +75,7 @@ export class Table<Row> {
       }
     }
     const body = this.#table.tBodies[0]!;
+    const focused = [...body.rows].findIndex((row) => row.contains(document.activeElement));
     const before = this.#shown;
     this.#shown = new Map();
     let next = body.firstElementChild;
@@ -96,6 +97,12 @@ export class Table<Row> {
     }
     for (const old of before.values()) {
       old.remove();
+    }
+    // What was pressed can be gone, and then the keyboard would start at the top of the page again.
+    if (focused >= 0 && !body.contains(document.activeElement)) {
+      const row = body.rows[Math.min(focused, body.rows.length - 1)];
+      row?.setAttribute("tabindex", "-1");
+      row?.focus();
     }
   }
 

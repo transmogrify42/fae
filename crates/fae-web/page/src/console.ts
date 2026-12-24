@@ -301,8 +301,12 @@ function showDesktops(): void {
 
 // What to do.
 
-async function order(what: object): Promise<void> {
+async function tell(what: object): Promise<void> {
   await call("/api/orders", what);
+}
+
+async function order(what: object): Promise<void> {
+  await tell(what);
   await look();
 }
 
@@ -314,6 +318,7 @@ type Question = {
   also?: string;
   button: string;
   isBad?: boolean;
+  /** Gives the orders. */
   act: (text: string, also: boolean) => Promise<void>;
 };
 
@@ -347,7 +352,11 @@ dialog.querySelector("form")!.addEventListener("submit", (event) => {
   go.disabled = true;
   problem.textContent = "";
   asked!.act(text.value, also.checked).then(
-    () => dialog.close(),
+    () => {
+      // First, so that the focus goes back to where it was while that is still there.
+      dialog.close();
+      void look();
+    },
     (reason: unknown) => {
       problem.textContent = (reason as Error).message || "Can\u2019t reach the service.";
       go.disabled = false;
@@ -361,7 +370,7 @@ function message(whom: string, place: object): void {
     about: "It stays on their screen until they close it.",
     isMessage: true,
     button: "Send",
-    act: (text) => order({ does: "announce", ...place, text }),
+    act: (text) => tell({ does: "announce", ...place, text }),
   });
 }
 
@@ -376,9 +385,9 @@ function end(owner: string, what: string, place: object): void {
     isBad: true,
     act: async (_, also) => {
       if (also) {
-        await order({ does: "sign-out", person: owner });
+        await tell({ does: "sign-out", person: owner });
       }
-      await order({ does: "end", ...place });
+      await tell({ does: "end", ...place });
     },
   });
 }
@@ -393,7 +402,7 @@ function turnOff(server: string, desktops: Desktop[]): void {
         : `${count} there will end, and work that isn\u2019t saved is lost.`,
     button: "Turn off",
     isBad: desktops.length > 0,
-    act: () => order({ does: "turn", server, on: false }),
+    act: () => tell({ does: "turn", server, on: false }),
   });
 }
 

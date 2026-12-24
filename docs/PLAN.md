@@ -1668,6 +1668,8 @@ The native clients and the browser get their own screens:
   number, and one gateway key in 64 didn't work in the command that Fae shows.
 - Measured through the gateway, with everything on that machine: a key press takes 13.1 ms to the decoded picture, and
   12.5 ms without the gateway. 3D over a 1920x1080 screen has 46 to 48 frames per second, and 51 without it.
+- Not tested in this phase: a GPU, real history over days, single sign-on through a gateway, several Kubernetes nodes,
+  NFS and a real cloud. The console was tried with only the keyboard in Chromium.
 - Test: 200 simulated users sign in within five minutes. Pools place them by
   CPU, memory, GPU and encoder load, and start and stop machines as set.
 - Test: lose a server, the gateway and the database in turn. Desktops on healthy
