@@ -20,7 +20,7 @@ use super::policies::Action;
 use super::records::{self, Claim, Record};
 use super::screen::{Screen, Started};
 use super::streams::{FRAME, Streams};
-use super::system::This;
+use super::system::{InFront, This};
 use super::viewers::Viewers;
 use super::{Drawing, Options, Size};
 use fae_protocol::{Cursor, Gamepad, Monitor, Mouse3d, ToClient};
