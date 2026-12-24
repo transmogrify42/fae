@@ -12,6 +12,7 @@ pub mod link;
 mod messages_capnp;
 pub mod names;
 pub mod password;
+pub mod saving;
 pub mod web;
 
 pub use files::{
@@ -25,6 +26,7 @@ use capnp::{Error, Word};
 use messages_capnp::{to_client, to_server};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use std::fmt;
 use std::io;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -926,6 +928,12 @@ pub struct Cursor<'a> {
 
 /// A message as it arrived. Reading it borrows its data instead of copying it.
 pub struct Received(capnp::message::Reader<OnePiece>);
+
+impl fmt::Debug for Received {
+    fn fmt(&self, to: &mut fmt::Formatter) -> fmt::Result {
+        to.write_str("Received")
+    }
+}
 
 struct OnePiece(Vec<Word>);
 

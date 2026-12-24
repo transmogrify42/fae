@@ -1,12 +1,13 @@
 //! The window that this starts with: the desktops that someone has opened lately, a field for
 //! an address, and what signing in asks them.
 
+use crate::courier;
 use crate::identity::Identity;
 use crate::kept::{self, Recent};
 use crate::network::Network;
 use crate::picture::Painter;
 use crate::service::{self, Terminal, title};
-use crate::session::{self, Route, Running};
+use crate::session::{self, Event, Route, Running};
 use crate::ssh::Ssh;
 use crate::ssh_questions::Questions;
 use crate::ui::{Colors, Screen, bold, cross, ring};
@@ -44,14 +45,34 @@ pub type FindLocal = fn(Option<&Which>) -> Result<Local, String>;
 const WIDTH: f32 = 400.0;
 
 /// Starts a session, whose events have this number.
-pub type Begin = Box<dyn FnOnce(EventLoopProxy<Happened>, u64) -> io::Result<Running> + Send>;
+pub type Begin = Box<dyn FnOnce(EventLoopProxy<Happened>, u64) -> io::Result<Begun> + Send>;
+
+pub struct Begun {
+    pub running: Running,
+    pub files: Sender<courier::Wish>,
+}
 
 pub fn begin(route: impl Route + Send + 'static) -> Begin {
     Box::new(|proxy, number| {
-        session::start(route, move |event| {
+        let (files, wishes) = channel();
+        let (events, for_files) = (proxy.clone(), files.clone());
+        let running = session::start(route, move |event| {
+            if let Event::Files(message) = event {
+                // They don't wait for the window, because how long they take decides how fast
+                // they go.
+                let _ = for_files.send(courier::Wish::Heard(message));
+                return;
+            }
+            if matches!(event, Event::Connected { .. }) {
+                let _ = for_files.send(courier::Wish::Connected);
+            }
             // This only fails after the window has closed.
-            let _ = proxy.send_event(Happened::Session(number, event));
-        })
+            let _ = events.send_event(Happened::Session(number, event));
+        })?;
+        courier::start(running.remote.clone(), wishes, move |news| {
+            let _ = proxy.send_event(Happened::Files(number, news));
+        });
+        Ok(Begun { running, files })
     })
 }
 

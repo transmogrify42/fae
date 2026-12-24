@@ -3,6 +3,7 @@
 use crate::Options;
 use crate::capture;
 use crate::clipboard::{self, Change};
+use crate::courier::{News, Wish as FilesWish};
 use crate::images;
 use crate::kept;
 use crate::keys;
@@ -13,7 +14,7 @@ use crate::picture::Painter;
 use crate::session::{CursorImage, Event, Remote, Running};
 use crate::settings::Choices;
 use crate::shortcuts::Shortcuts;
-use crate::start::{self, FindLocal, Found, StartWindow, Step, Wish};
+use crate::start::{self, Begun, FindLocal, Found, StartWindow, Step, Wish};
 use crate::ui::Layer;
 use egui::ColorImage;
 use egui_winit::accesskit_winit;
@@ -21,6 +22,7 @@ use fae_protocol::{Access, Person, STILL_DOWN, ToServer};
 use image::{ImageFormat, RgbaImage};
 use std::collections::HashSet;
 use std::io::Cursor;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -86,6 +88,10 @@ pub enum Happened {
     Start(u64, Step),
     Reader(accesskit_winit::Event),
     Loaded(Loaded),
+    /// In the session with this number.
+    Files(u64, News),
+    /// Someone has chosen these files to upload.
+    Upload(Vec<PathBuf>),
 }
 
 /// What another thread has read. None if it isn't an image.
@@ -111,6 +117,18 @@ impl Loader {
         std::thread::spawn(move || {
             // This only fails after the window has closed.
             let _ = proxy.send_event(Happened::Loaded(read()));
+        });
+    }
+
+    /// Lets the person choose files to upload.
+    pub fn pick_uploads(&self) {
+        // macOS wants this on the main thread.
+        let choice = rfd::AsyncFileDialog::new().pick_files();
+        let proxy = self.0.clone();
+        std::thread::spawn(move || {
+            let files = pollster::block_on(choice).unwrap_or_default();
+            let files = files.iter().map(|file| file.path().to_owned());
+            let _ = proxy.send_event(Happened::Upload(files.collect()));
         });
     }
 
@@ -165,10 +183,11 @@ struct Desktop {
 
 impl Program {
     fn begin(&mut self, found: Found) -> Result<(), String> {
-        let running = (found.begin)(self.proxy.clone(), self.number)
+        let Begun { running, files } = (found.begin)(self.proxy.clone(), self.number)
             .map_err(|reason| format!("Can't start a session: {reason}"))?;
         let app = App::new(
             running.remote.clone(),
+            files,
             self.proxy.clone(),
             self.display.clone(),
             self.choices,
@@ -295,7 +314,19 @@ impl ApplicationHandler<Happened> for Program {
                 }
             }
             Happened::Start(number, step) if number == self.number => self.step(events, step),
-            Happened::Session(..) | Happened::Start(..) => {}
+            Happened::Files(number, news) if number == self.number => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop {
+                    app.hear_files(news);
+                }
+            }
+            Happened::Session(..) | Happened::Start(..) | Happened::Files(..) => {}
+            Happened::Upload(files) => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop
+                    && let Some(shown) = &app.shown
+                {
+                    shown.panel.files.upload(files);
+                }
+            }
             Happened::Loaded(loaded) => {
                 if let Some(Desktop { app, .. }) = &mut self.desktop {
                     app.has_loaded(loaded);
@@ -343,6 +374,8 @@ const SETTLED: Duration = Duration::from_millis(150);
 
 struct App {
     remote: Remote,
+    /// Copies files.
+    courier: Sender<FilesWish>,
     clipboard: Sender<Change>,
     /// For a screen reader.
     proxy: EventLoopProxy<Happened>,
@@ -359,6 +392,7 @@ struct App {
     name: String,
     /// What came for the panel before there was a window.
     early: Vec<Event>,
+    early_files: Vec<News>,
     /// Who else is connected, for the title.
     others: String,
     /// Otherwise this person can only watch. The desktop makes sure of it.
@@ -422,11 +456,13 @@ impl Shown {
 impl App {
     fn new(
         remote: Remote,
+        courier: Sender<FilesWish>,
         proxy: EventLoopProxy<Happened>,
         display: OwnedDisplayHandle,
         choices: Choices,
     ) -> Self {
         Self {
+            courier,
             clipboard: clipboard::start(remote.clone()),
             remote,
             proxy,
@@ -439,6 +475,7 @@ impl App {
             shown: None,
             name: String::new(),
             early: Vec::new(),
+            early_files: Vec::new(),
             others: String::new(),
             can_control: true,
             composing: String::new(),
@@ -489,7 +526,12 @@ impl App {
         let display = events.owned_display_handle();
         let proxy = self.proxy.clone();
         let remote = self.remote.clone();
-        let mut panel = Panel::new(events, &display, &window, proxy, remote, self.choices);
+        let courier = self.courier.clone();
+        let choices = self.choices;
+        let mut panel = Panel::new(events, &display, &window, proxy, remote, courier, choices);
+        for news in std::mem::take(&mut self.early_files) {
+            panel.hear_files(news);
+        }
         for event in std::mem::take(&mut self.early) {
             tell_panel(&mut panel, event);
         }
@@ -923,6 +965,24 @@ impl App {
         }
     }
 
+    fn hear_files(&mut self, news: News) {
+        if let Some(shown) = &mut self.shown {
+            shown.panel.hear_files(news);
+            shown.window.request_redraw();
+        } else {
+            self.early_files.push(news);
+        }
+    }
+
+    /// Follows what someone drags over the window.
+    fn drop_file(&mut self, file: Option<PathBuf>, is_dropping: bool) {
+        if let Some(shown) = &mut self.shown {
+            shown.panel.set_dropping(is_dropping);
+            shown.panel.files.upload(file.into_iter().collect());
+            shown.window.request_redraw();
+        }
+    }
+
     /// Gives the panel what it shows. It may come before there is a window.
     fn show_in_panel(&mut self, event: Event) {
         let Some(shown) = &mut self.shown else {
@@ -994,7 +1054,7 @@ fn is_for_panel(panel: &Panel, event: &WindowEvent) -> bool {
     match event {
         WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_) => panel.has_keyboard(),
         WindowEvent::MouseWheel { .. } => panel.has_pointer(),
-        WindowEvent::CursorMoved { .. } => panel.is_settings(),
+        WindowEvent::CursorMoved { .. } => panel.has_window(),
         _ => false,
     }
 }
@@ -1119,6 +1179,8 @@ impl App {
             | Event::Shown(_)
             | Event::MayUseBoard(_)
             | Event::Board(_) => self.show_in_panel(event),
+            // The courier has it already.
+            Event::Files(_) => {}
             Event::Copied(text) => self.tell_clipboard(Change::Copied(text)),
             Event::ClipboardWanted => self.tell_clipboard(Change::Wanted),
             Event::Quality(quality) => {
@@ -1178,6 +1240,9 @@ impl App {
                 }
             }
             WindowEvent::RedrawRequested => self.paint(),
+            WindowEvent::HoveredFile(_) => self.drop_file(None, true),
+            WindowEvent::HoveredFileCancelled => self.drop_file(None, false),
+            WindowEvent::DroppedFile(file) => self.drop_file(Some(file), false),
             WindowEvent::Focused(has_focus) => {
                 self.share_shortcuts(has_focus);
                 if has_focus {

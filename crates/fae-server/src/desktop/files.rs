@@ -3,12 +3,12 @@
 
 use super::policies::Action;
 use super::viewers::Viewers;
+use fae_protocol::saving::{Unfinished, downloads};
 use fae_protocol::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, PART, Pace, ToClient,
 };
 use std::collections::HashMap;
-use std::ffi::OsStr;
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::fs::{self, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -252,19 +252,6 @@ fn seconds(about: &Metadata) -> u64 {
     since.map_or(0, |since| since.as_secs())
 }
 
-/// A file that isn't whole yet. It goes away unless it gets its name.
-struct Unfinished {
-    path: PathBuf,
-    file: File,
-}
-
-impl Drop for Unfinished {
-    fn drop(&mut self) {
-        // It is gone if it got its name.
-        let _ = fs::remove_file(&self.path);
-    }
-}
-
 fn to_desktop(
     person: &Person,
     file: &FileInfo,
@@ -275,7 +262,7 @@ fn to_desktop(
         return Err("This name can't be used on the desktop".into());
     }
     let folder = if file.path.is_empty() {
-        let folder = downloads()?;
+        let folder = downloads().ok_or("You have no home folder")?;
         fs::create_dir_all(&folder).map_err(explain)?;
         folder.canonicalize().map_err(explain)?
     } else {
@@ -295,16 +282,7 @@ fn to_desktop(
         person.id,
         file.number
     );
-    let path = folder.join(hidden);
-    let mut new = OpenOptions::new();
-    let mut unfinished = Unfinished {
-        file: new
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(explain)?,
-        path,
-    };
+    let mut unfinished = Unfinished::new(&folder, &hidden).map_err(explain)?;
     let mut bytes = 0;
     while bytes < file.size {
         let part = match arriving.blocking_recv() {
@@ -324,9 +302,7 @@ fn to_desktop(
         }));
     }
     permission.check()?;
-    // Otherwise it could have its name but not its content if the computer loses power now.
-    unfinished.file.sync_all().map_err(explain)?;
-    let name = give_name(&unfinished.path, &folder, name).map_err(explain)?;
+    let name = unfinished.keep(name).map_err(explain)?;
     person.note(action, &folder.join(&name), bytes);
     person.tell(FilesTold::Done(FileInfo {
         number: file.number,
@@ -335,53 +311,6 @@ fn to_desktop(
         size: bytes,
     }));
     Ok(())
-}
-
-/// Nothing that is there is ever replaced: a second one gets a number.
-fn give_name(from: &Path, folder: &Path, name: &str) -> io::Result<String> {
-    let whole = Path::new(name);
-    let part = |part: Option<&OsStr>| part.and_then(OsStr::to_str).unwrap_or_default().to_owned();
-    let (stem, extension) = (part(whole.file_stem()), part(whole.extension()));
-    for number in 1.. {
-        let name = match number {
-            1 => name.to_owned(),
-            _ if extension.is_empty() => format!("{stem} ({number})"),
-            _ => format!("{stem} ({number}).{extension}"),
-        };
-        let path = folder.join(&name);
-        // Whoever makes it has the name, also if someone else tries at the same moment.
-        match File::create_new(&path) {
-            Ok(_) => {
-                return fs::rename(from, &path)
-                    .map(|()| name)
-                    .inspect_err(|_| drop(fs::remove_file(&path)));
-            }
-            Err(reason) if reason.kind() == ErrorKind::AlreadyExists => {}
-            Err(reason) => return Err(reason),
-        }
-    }
-    unreachable!("there are enough numbers")
-}
-
-/// Where this person's programs put downloads.
-fn downloads() -> Result<PathBuf, String> {
-    let home = std::env::home_dir().ok_or("You have no home folder")?;
-    let settings = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
-    let settings = settings.filter(|folder| folder.is_absolute());
-    let settings = settings.unwrap_or_else(|| home.join(".config"));
-    let text = fs::read_to_string(settings.join("user-dirs.dirs")).unwrap_or_default();
-    Ok(chosen_downloads(&text, &home).unwrap_or_else(|| home.join("Downloads")))
-}
-
-/// What `user-dirs.dirs` says, which looks like a shell script but always has one of two forms.
-fn chosen_downloads(text: &str, home: &Path) -> Option<PathBuf> {
-    let mut lines = text.lines().map(str::trim);
-    let folder = lines.find_map(|line| line.strip_prefix("XDG_DOWNLOAD_DIR=\""))?;
-    let folder = folder.strip_suffix('"')?;
-    match folder.strip_prefix("$HOME/") {
-        Some(inside) => Some(home.join(inside)),
-        None => Some(PathBuf::from(folder)).filter(|folder| folder.is_absolute()),
-    }
 }
 
 fn from_desktop(
@@ -632,16 +561,5 @@ mod tests {
         fs::write(test.folder.join("a"), "1").unwrap();
         let answer = test.get(2, &test.folder.join("a")).await;
         assert_eq!(answer, Err(NOT_FROM.into()));
-    }
-
-    #[test]
-    fn downloads_go_where_the_person_wants_them() {
-        let home = Path::new("/home/a");
-        let read = |text| chosen_downloads(text, home);
-        let german = "# XDG_DOWNLOAD_DIR=\"$HOME/x\"\nXDG_DOWNLOAD_DIR=\"$HOME/Laden\"\n";
-        assert_eq!(read(german), Some("/home/a/Laden".into()));
-        assert_eq!(read("XDG_DOWNLOAD_DIR=\"/data\""), Some("/data".into()));
-        assert_eq!(read("XDG_DOWNLOAD_DIR=\"data\""), None);
-        assert_eq!(read(""), None);
     }
 }

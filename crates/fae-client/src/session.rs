@@ -6,8 +6,8 @@ use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::Fingerprint;
 use fae_protocol::password::Login;
 use fae_protocol::{
-    Cursor, Direct, Fit, Person, Picture, Quality, Said, Shown, ToClient, ToServer, VERSION,
-    receive, send,
+    Cursor, Direct, Fit, Person, Picture, Quality, Received, Said, Shown, ToClient, ToServer,
+    VERSION, receive, send,
 };
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
@@ -48,6 +48,8 @@ pub enum Event {
     Said(Vec<Said<'static>>),
     /// The numbers of those who are writing.
     Writing(Vec<u64>),
+    /// Something about files, as `ToClient::Files` says it.
+    Files(Received),
     /// Text was copied in the desktop.
     Copied(String),
     /// Something in the desktop pastes what this person offered.
@@ -99,6 +101,12 @@ pub struct CursorImage {
 pub struct Remote(UnboundedSender<Vec<u8>>);
 
 impl Remote {
+    #[cfg(test)]
+    pub fn for_tests() -> (Self, UnboundedReceiver<Vec<u8>>) {
+        let (messages, sent) = unbounded_channel();
+        (Self(messages), sent)
+    }
+
     pub fn send(&self, message: ToServer) {
         // This only fails after the session has ended, which has its own event.
         let _ = self.0.send(message.to_bytes());
@@ -331,6 +339,7 @@ impl Session {
                 Ok(None) => return End::Lost("The connection was closed".into()),
                 Err(reason) => return End::Lost(format!("The connection was lost: {reason}")),
             };
+            let mut is_about_files = false;
             match message.to_client() {
                 Ok(Some(ToClient::Welcome {
                     title,
@@ -378,7 +387,7 @@ impl Session {
                 Ok(Some(ToClient::Shown(shown))) => on_event(Event::Shown(shown)),
                 Ok(Some(ToClient::MayUseBoard(may))) => on_event(Event::MayUseBoard(may)),
                 Ok(Some(ToClient::Board(shown))) => on_event(Event::Board(shown)),
-                Ok(Some(ToClient::Files(_))) => {}
+                Ok(Some(ToClient::Files(_))) => is_about_files = true,
                 Ok(Some(ToClient::Clipboard(text))) => on_event(Event::Copied(text.to_owned())),
                 Ok(Some(ToClient::WantClipboard)) => on_event(Event::ClipboardWanted),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
@@ -404,6 +413,9 @@ impl Session {
                 Err(reason) => {
                     return End::Final(format!("The server sent something damaged: {reason}"));
                 }
+            }
+            if is_about_files {
+                on_event(Event::Files(message));
             }
         }
     }

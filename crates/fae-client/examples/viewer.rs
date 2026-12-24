@@ -38,6 +38,7 @@ impl Seen {
             .recv_timeout(until.saturating_duration_since(Instant::now()))
         {
             match event {
+                Event::Files(_) => {}
                 Event::Connected {
                     title,
                     width,

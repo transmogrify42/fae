@@ -1186,6 +1186,34 @@ The native clients and the browser get their own screens:
   people in a shared desktop can't use the folder unless allowed.
 - Test: each feature is blocked when its policy says no.
 - Done when: the client and feature matrix is filled in from real runs.
+- Done: copying files in both directions, in the browser and in the native client. A window shows the
+  desktop's folders, and files that someone drops on the desktop go to its Downloads folder. Uploads
+  and downloads have their own policies, `fileUpload` and `fileDownload`, about the path, type and
+  size. By default only the owner may. They are about where a file really is, so links don't get
+  around them, and are asked again every second while a file is on its way.
+- A file is hidden until it is whole and on the disk, and nothing is ever replaced. After a lost
+  connection, files start over by themselves. Whoever sends watches how long parts take, and keeps
+  so little on the way that nothing else has to wait. Files also have their own queue, behind
+  pictures and everything else.
+- Measured with a browser over a WebSocket through a simulated link, how long the desktop took to
+  answer while a large file was on its way:
+
+  | Link | No file | Download, median and most | Upload, median and most |
+  | --- | --- | --- | --- |
+  | 1 Gbit/s, 4 ms | 6 ms | 6 and 30 ms | 6 and 35 ms |
+  | 100 Mbit/s, 40 ms | 42 ms | 49 and 76 ms | 50 and 78 ms |
+  | 20 Mbit/s, 40 ms | 42 ms | 48 and 86 ms | 59 and 83 ms |
+  | 5 Mbit/s, 80 ms | 83 ms | 82 and 114 ms | not measured |
+
+  The download used 88, 67 and 36% of the last three. With 5 Mbit/s and less, being quick costs
+  half of the speed.
+- Tested live: 41 and 60 MB in both directions and an empty file, compared by checksum, in Chromium
+  and in the native client on X11. In Chromium also stopping a file, and a connection that broke with
+  a file on its way in each direction.
+- Not tested: the dialog that chooses files and dropping them in the native client, because the test
+  computer has neither, macOS and Windows, WebTransport and QUIC with a slow link, and Firefox and
+  Safari. Dropping files on the native client can't work on Wayland yet, because winit has no
+  support for it.
 
 ### Phase 7.5: Calls
 

@@ -195,6 +195,8 @@ export class Files {
         return step;
       }),
     );
+    // A long way shows its end.
+    this.#way.scrollLeft = this.#way.scrollWidth;
     this.#up.disabled = folder.path === "/";
     this.#showRows();
     if (isNew) {

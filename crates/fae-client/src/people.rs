@@ -43,6 +43,7 @@ pub enum Wish {
     Chat,
     Draw,
     Board,
+    Files,
     /// The drawings over the desktop.
     Clear,
 }
@@ -53,6 +54,7 @@ pub struct Offer {
     pub chat: bool,
     pub unread: usize,
     pub board: bool,
+    pub files: bool,
     pub clear: bool,
 }
 
@@ -342,7 +344,8 @@ impl People {
         self.leaving = leaving;
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = GAP;
+            let gap = 6.0;
+            ui.spacing_mut().item_spacing.x = gap;
             let chat = match offer.unread {
                 0 => "Chat".to_owned(),
                 unread => format!("Chat ({unread})"),
@@ -351,10 +354,11 @@ impl People {
                 (true, Icon::Edit, "Draw", Wish::Draw),
                 (offer.board, Icon::Board, "Whiteboard", Wish::Board),
                 (offer.chat, Icon::Chat, &*chat, Wish::Chat),
+                (offer.files, Icon::Folder, "Files", Wish::Files),
             ];
             let tiles = tiles.into_iter().filter(|(may, ..)| *may);
             let count = tiles.clone().count() as f32;
-            let width = (ui.available_width() - GAP * (count - 1.0)) / count;
+            let width = (ui.available_width() - gap * (count - 1.0)) / count;
             for (_, icon, label, what) in tiles {
                 if tile(ui, icon, label, width).clicked() {
                     wish = Some(what);
@@ -483,7 +487,7 @@ fn tile(ui: &mut Ui, icon: Icon, label: &str, width: f32) -> Response {
     icon.paint(ui.painter(), middle, 20.0, stroke);
     let place = pos2(area.center().x, area.bottom() - 18.0);
     let how = Align2::CENTER_CENTER;
-    (ui.painter()).text(place, how, label, bold(14.0), colors.text);
+    (ui.painter()).text(place, how, label, bold(13.0), colors.text);
     ring(ui, &response, 14.0);
     response
 }

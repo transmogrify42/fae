@@ -136,8 +136,15 @@ up to 1 MiB. Your text only goes to the desktop once something there pastes it. 
 paste with Ctrl+V: a menu in the desktop doesn't know yet what you copied elsewhere. Guests
 can't use the clipboard in either direction, also with control.
 
+To copy files, drop them on the desktop's window, which puts them in its Downloads folder, or open
+**Files** next to the whiteboard. It shows the desktop's folders, and can upload and download. Files
+never go ahead of what you type and see, so the desktop stays quick. If the connection drops, Fae
+starts the file over by itself. A file that hasn't arrived whole never shows up, and nothing that is
+there already is replaced. Whole folders have to be compressed first. On Wayland, dropping files on
+Fae's own window doesn't work yet. Guests can't copy files.
+
 Policies can change who may connect, have control, draw, use the whiteboard, chat, ask agents, copy out,
-paste in and capture the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
+paste in, upload and download files and capture the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:
 
@@ -146,10 +153,22 @@ fae policy default                  # what Fae allows without a file, to start f
 fae policy schema                   # everything that policies can be about
 fae policy check my.cedar
 fae policy test Zoë control --role control --address 10.1.2.3
+fae policy test Zoë fileDownload --role owner --path /home/zoe/plan.pdf --bytes 5000
+```
+
+Policies for files can depend on the path, the type and the size. This one keeps large files and
+everything in one folder where they are:
+
+```cedar
+forbid (principal, action == Fae::Action::"fileDownload", resource)
+when {
+  context.sizeBytes > 100000000 ||
+  context has file && context.file.path like "/srv/secret/*"
+};
 ```
 
 Fae notes who connected, who had control, who wrote in the chat, what people allowed agents to do, what was denied and how much text
-was copied, but never any of that text, in `audit.jsonl` in a folder for each computer in `~/.local/state/fae`.
+and which files were copied, but never what is in them, in `audit.jsonl` in a folder for each computer in `~/.local/state/fae`.
 
 Without SSH, use the link that `fae start` prints, or make another with `fae url work`.
 A link lets one person in, once, within a day. If the connection drops, the window comes

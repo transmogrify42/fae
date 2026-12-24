@@ -2,6 +2,8 @@
 //! there, an answer to someone, the list of people, the chat, what to draw with, or the settings.
 
 use crate::chat::{Chat, News};
+use crate::courier;
+use crate::files::{Done, Files};
 use crate::pen::{Pen, Surface};
 use crate::people::{self, Offer, People, Wish};
 use crate::session::Remote;
@@ -15,6 +17,7 @@ use egui::{
 };
 use egui_winit::accesskit_winit;
 use fae_protocol::{Fit, Person, Quality, Said, Shown};
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, WindowEvent};
@@ -49,6 +52,7 @@ enum Open {
     List,
     Chat,
     Settings,
+    Files,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +73,7 @@ pub struct Panel {
     remote: Remote,
     loader: Loader,
     settings: Settings,
+    pub files: Files,
     pub people: People,
     pub chat: Chat,
     pub pen: Pen,
@@ -97,11 +102,13 @@ impl Panel {
         window: &Window,
         proxy: EventLoopProxy<Happened>,
         remote: Remote,
+        courier: Sender<courier::Wish>,
         choices: Choices,
     ) -> Self {
         Self {
             screen: Screen::new(events, display, window, proxy.clone()),
             pen: Pen::new(remote.clone()),
+            files: Files::new(remote.clone(), courier),
             remote,
             loader: Loader::new(proxy),
             settings: Settings::default(),
@@ -194,6 +201,17 @@ impl Panel {
         self.is_stale = true;
     }
 
+    pub fn hear_files(&mut self, news: courier::News) {
+        self.files.hear(news);
+        self.is_stale = true;
+    }
+
+    /// Someone drags files over the window, or doesn't any more.
+    pub fn set_dropping(&mut self, is_dropping: bool) {
+        self.files.is_dropping = is_dropping;
+        self.is_stale = true;
+    }
+
     pub fn set_quality(&mut self, quality: Quality) {
         self.settings.set_quality(quality);
         self.is_stale = true;
@@ -214,8 +232,8 @@ impl Panel {
     // What the person does.
 
     /// Whether the desktop waits for it to close.
-    pub fn is_settings(&self) -> bool {
-        self.open == Some(Open::Settings)
+    pub fn has_window(&self) -> bool {
+        matches!(self.open, Some(Open::Settings | Open::Files))
     }
 
     fn show(&mut self, window: &Window, what: Option<Open>) {
@@ -226,6 +244,7 @@ impl Panel {
             self.chat.close();
         }
         self.open = what;
+        self.files.is_open = what == Some(Open::Files);
         self.was_clicked = what.is_some();
         self.is_stale = true;
         match what {
@@ -233,6 +252,7 @@ impl Panel {
                 self.choices.full_screen = window.fullscreen().is_some();
                 self.settings.open();
             }
+            Some(Open::Files) => self.files.open(),
             Some(Open::Chat) => self.chat.open(),
             Some(Open::List) => {}
             None => self.give_up_keyboard(),
@@ -301,15 +321,16 @@ impl Panel {
 
     /// Whether there is anything to draw.
     pub fn is_visible(&self) -> bool {
-        self.is_settings()
+        self.has_window()
             || self.pen.has_letters()
+            || self.files.is_visible()
             || self.notice.is_some()
             || self.shape().is_some()
     }
 
     /// Whether the mouse is on it, and not on the desktop.
     pub fn has_pointer(&self) -> bool {
-        self.is_settings()
+        self.has_window()
             || self.is_visible()
                 && (self.pointer.y < self.strip()
                     || (self.screen.context.layer_id_at(self.pointer))
@@ -318,7 +339,7 @@ impl Panel {
 
     /// Whether what the person types is for it.
     pub fn has_keyboard(&self) -> bool {
-        self.open.is_some() && self.was_clicked || self.is_settings() || self.pen.has_keyboard()
+        self.open.is_some() && self.was_clicked || self.has_window() || self.pen.has_keyboard()
     }
 
     /// How much of the window it takes away from the desktop.
@@ -401,17 +422,30 @@ impl Panel {
         self.is_near |= is_near;
         let is_over = self.notice.take_if(|(_, until)| *until <= now).is_some();
         self.is_stale |= is_near | is_over | is_due(&mut self.until);
-        self.is_stale |= self.chat.fade() | self.screen.is_due() | self.pen.wait();
-        self.is_settings() && self.settings.asks()
+        self.is_stale |=
+            self.chat.fade() | self.screen.is_due() | self.pen.wait() | self.files.wait();
+        self.open == Some(Open::Settings) && self.settings.asks()
     }
 
     /// When to call `wait` again.
     pub fn next(&self) -> Option<Instant> {
-        let settings = self.settings.next().filter(|_| self.is_settings());
+        let settings = self
+            .settings
+            .next()
+            .filter(|_| self.open == Some(Open::Settings));
         let notice = self.notice.as_ref().map(|(_, until)| *until);
         let screen = self.screen.next();
         let pen = self.pen.next();
-        let times = [self.resting, self.until, settings, notice, screen, pen];
+        let files = self.files.next();
+        let times = [
+            self.resting,
+            self.until,
+            settings,
+            notice,
+            screen,
+            pen,
+            files,
+        ];
         times
             .into_iter()
             .flatten()
@@ -448,7 +482,15 @@ impl Panel {
                 self.float(&context, window, shape, &mut next, &mut surface);
             }
             self.pen.draw_note(&context, scale);
-            if self.is_settings() {
+            self.files.draw_over(&context);
+            if self.open == Some(Open::Files) {
+                match self.files.draw(&context) {
+                    Done::Nothing => {}
+                    Done::Closed => next = None,
+                    Done::Upload => self.loader.pick_uploads(),
+                }
+            }
+            if self.open == Some(Open::Settings) {
                 let can_resize = self.people.can_resize();
                 if !(self.settings).draw(&context, &mut self.choices, can_resize) {
                     next = None;
@@ -473,7 +515,10 @@ impl Panel {
             next = None;
         }
         if next == Some(Open::Chat) && !self.chat.is_allowed || !self.has_others() {
-            next = next.filter(|open| *open == Open::Settings);
+            next = next.filter(|open| matches!(open, Open::Settings | Open::Files));
+        }
+        if !self.files.is_allowed() {
+            next = next.filter(|open| *open != Open::Files);
         }
         self.show(window, next);
         self.is_stale |= next != self.open;
@@ -542,6 +587,11 @@ impl Panel {
                     {
                         *surface = Some(Surface::Board);
                     }
+                    if self.files.is_allowed()
+                        && labeled_button(ui, Icon::Folder, "Files").clicked()
+                    {
+                        *next = Some(Open::Files);
+                    }
                 });
             }
             Shape::Pen => {
@@ -589,6 +639,7 @@ impl Panel {
                         chat: self.chat.is_allowed,
                         unread: self.chat.unread,
                         board: self.pen.may_use_board,
+                        files: self.files.is_allowed(),
                         clear: self.pen.can_clear_desktop(),
                     };
                     let list = &mut self.people;
@@ -599,6 +650,7 @@ impl Panel {
                     }
                     match wish {
                         Some(Wish::Settings) => *next = Some(Open::Settings),
+                        Some(Wish::Files) => *next = Some(Open::Files),
                         Some(Wish::Chat) => *next = Some(Open::Chat),
                         Some(Wish::Draw) => *surface = Some(Surface::Desktop),
                         Some(Wish::Board) => *surface = Some(Surface::Board),
