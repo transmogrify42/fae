@@ -2007,6 +2007,29 @@ The native clients and the browser get their own screens:
   can't sharpen only a part of a picture.
 - Measure: Vulkan Video, one interface to encode on GPUs of all three makers, and to decode in the
   native client, which uses the CPU today. It needs recent drivers, so Rocky Linux 8 may lack them.
+- Results of the formats so far, on 4 cores without a GPU. Four recordings of 3 seconds at 1920x1080 and 60 pictures per second:
+  typing, scrolling text, scrolling a web page, and turning gears. H.264 is x264 with nearly Fae's settings. The others have
+  their settings for the least delay. The table has the data at about the same error, in Mbit/s.
+
+  | Recording | Error | H.264 | AV1 with libaom | AV1 with SVT-AV1 |
+  | --- | --- | --- | --- | --- |
+  | Typing | 54 dB | 0.54 | 0.28 | 0.24 |
+  | Web page | 57 to 59 dB | 0.25 | 0.13 | 0.10 |
+  | Scrolling text | 46 to 47 dB | 5.0 | 1.5 | 2.5 |
+  | Gears | 47 to 49 dB | 5.1 | 2.9 to 4.2 | 4.2 to 6.8 |
+
+  - Time for a picture: H.264 takes 3 to 4 ms, libaom 9 to 17 ms and SVT-AV1 6 to 24 ms, with five to six times the CPU
+    time for libaom. So AV1 can only help where the connection is the limit and not the CPU, or on a GPU.
+  - libaom writes full color (4:4:4) with the same data for text, and up to a quarter more for the gears. SVT-AV1 can't.
+  - Encoding AV1 in Rust is too slow: `rav1e` at its fastest took 32 to 75 ms, and needed as much data as H.264.
+    `rusty_av1e` writes the same bytes and says that it is 10 to 18% faster, so it wasn't built.
+  - Decoding AV1 in Rust is fast. `rusty_av1d` takes 1 to 3 ms with four threads and 1.4 to 7 ms with one.
+  - H.265 on the CPU (x265) needs more data than H.264 for all three recordings with text, and takes twice as long or more. The gears
+    weren't finished. It stays only as a question for GPUs.
+  - JPEG XS is left out. `oxideav-jpegxs` takes about 100 ms to encode a picture and as long to decode it, on one core. A picture is 450
+    to 580 KB without loss, which is more than 200 Mbit/s.
+  - Next: AV1 with libaom for people with a slow connection, if the server has cores to spare. It is C, but nothing in Rust
+    comes near. Then AV1 on GPUs that have it.
 - Test: each format against H.264 on the same recordings, for size, sharpness of text, delay and
   load. A format that isn't better at anything is left out.
 - Test: every earlier GPU test, on real AMD and Intel machines, including RHEL 8.
