@@ -1440,6 +1440,24 @@ The native clients and the browser get their own screens:
   desktop.
 - Done when: each host passes everything its OS allows, with the limits written
   down.
+- Built: `fae start :0` shares an X11 desktop that is open already. Fae joins it as a normal
+  program, so it needs no rights that the person doesn't have. It takes pictures only of what
+  changed and only while someone watches. `fae stop` stops sharing it, and its programs go on.
+- Built: people type with their own keyboard's layout there, and the computer keeps its own. Keys
+  that it doesn't have are lent for a moment, and given back at the end.
+- Tested with Xvfb on the CPU: picture, cursor, typing from an American and a German keyboard,
+  dead keys, AltGr, shortcuts, held keys, text copied both ways, other sizes, and the X server
+  ending.
+- Measured at 1920x1080 on the CPU, on the same machine as the viewer: nothing while nobody
+  watches, 7% of a core while nothing moves, and 38% with a window of 900x700 that always moves.
+  Taking a picture and passing it on takes 1.5 ms, 95% under 11 ms.
+- Not offered there: printing, cameras, cards, security keys, serial ports, USB devices, gamepads
+  and 3D mice. Programs that run already can't be told about them. Fingers and pens are the mouse.
+  Viewers can't change the size.
+- Not tested: a real monitor, a real graphics driver, NVENC, GNOME, KDE, touch, pens and several
+  monitors.
+- Left for X11: sound, hiding the screen and ignoring its keyboard and mouse while someone is
+  connected from elsewhere, and saying in the settings that the size stays.
 
 ### Phase 9: Running many desktops
 

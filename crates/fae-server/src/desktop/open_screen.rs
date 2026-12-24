@@ -6,11 +6,13 @@ use super::connections::Controllers;
 use super::gamepads::Gamepads;
 use super::gpu::{Gpu, Source};
 use super::input::Input;
+use super::keymap;
 use super::mouse3d::Mice;
 use super::records::Record;
 use super::screen::{Events, Screen, Started};
 use super::streams::{FRAME, Streams};
 use super::touching::Touch;
+use super::translating::{Here, KEYS, Meaning, StandIns, Theirs};
 use super::typing::{Step, Typing};
 use super::viewers::Viewers;
 use super::x_display::XDisplay;
@@ -19,6 +21,7 @@ use calloop::generic::Generic;
 use calloop::{EventLoop, Interest, Mode, PostAction};
 use fae_protocol::{Cursor, ToClient};
 use rustix::mm::{MapFlags, ProtFlags, mmap, munmap};
+use smithay::input::keyboard::xkb::Keysym;
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::os::fd::OwnedFd;
@@ -50,9 +53,6 @@ const WHEEL: [[u8; 2]; 2] = [[7, 6], [5, 4]];
 /// How far one step of a wheel is.
 const STEP: i32 = 120;
 
-/// The number that X11 gives a key, which is this much higher than Linux's.
-const KEYS: u16 = 8;
-
 /// The way in.
 pub struct Open {
     display: XDisplay,
@@ -74,6 +74,10 @@ pub struct OpenScreen {
     is_damaged: bool,
     last_frame: Instant,
     typing: Typing,
+    theirs: Theirs,
+    /// None if it has changed.
+    here: Option<Here>,
+    stand_ins: StandIns,
     /// Keys that type something else for a while, and are given back.
     lent: BTreeSet<u8>,
     /// What is left of the last steps of the wheels.
@@ -167,6 +171,9 @@ impl OpenScreen {
             is_damaged: false,
             last_frame: Instant::now(),
             typing: Typing::default(),
+            theirs: Theirs::default(),
+            here: None,
+            stand_ins: StandIns::new(),
             lent: BTreeSet::new(),
             scrolled: [0; 2],
             finger: None,
@@ -228,6 +235,7 @@ impl OpenScreen {
                         log!("Could not change the desktop's size: {reason}");
                     }
                 }
+                Event::MappingNotify(_) => self.here = None,
                 Event::Error(reason) => log!("The X server refused something: {reason:?}"),
                 _ => {}
             }
@@ -247,8 +255,8 @@ impl OpenScreen {
     }
 
     fn draw(&mut self) -> Result<Duration> {
-        let since_last = self.last_frame.elapsed();
-        if self.is_damaged && since_last >= FRAME {
+        let is_wanted = self.is_damaged && self.streams.are_wanted();
+        if is_wanted && self.last_frame.elapsed() >= FRAME {
             self.last_frame = Instant::now();
             self.is_damaged = false;
             self.connection
@@ -260,11 +268,12 @@ impl OpenScreen {
                 .saturating_add_unsigned(changed.extents.height);
             let rows = |y: i16| u16::try_from(y).unwrap_or(0).min(self.whole.1);
             self.look(rows(changed.extents.y), rows(bottom))?;
+            self.streams.drawing.add(self.last_frame.elapsed());
         }
         self.streams.send(&Source::Memory(&self.picture))?;
         // Answers can have brought news along.
         self.hear()?;
-        Ok(if self.is_damaged {
+        Ok(if self.is_damaged && self.streams.are_wanted() {
             FRAME.saturating_sub(self.last_frame.elapsed())
         } else {
             REST
@@ -353,12 +362,12 @@ impl OpenScreen {
             }
             Input::Scroll { x, y } => self.scroll([x, y])?,
             Input::Touch(touch) => self.touch(touch)?,
-            // The keyboard and the monitor belong to whoever sits there. Fae doesn't change them.
-            Input::Resize { .. }
-            | Input::Layout(_)
+            Input::Layout(_)
             | Input::Keymap(_)
             | Input::LayoutInKeymap(_)
-            | Input::Characters(_) => {}
+            | Input::Characters(_) => self.theirs.learn(&input),
+            // The monitor belongs to whoever sits there.
+            Input::Resize { .. } => {}
         }
         self.type_text()?;
         Ok(self.connection.flush()?)
@@ -371,7 +380,47 @@ impl OpenScreen {
         Ok(())
     }
 
-    fn press_key(&self, code: u16, down: bool) -> Result<()> {
+    /// Presses the key that means the same here as this one does to whoever types.
+    fn press_key(&mut self, code: u16, down: bool) -> Result<()> {
+        if self.here.is_none() {
+            let setup = self.connection.setup();
+            let (first, last) = (setup.min_keycode, setup.max_keycode);
+            let keys = self
+                .connection
+                .get_keyboard_mapping(first, last - first + 1)?;
+            let keys = keys.reply()?;
+            self.here = Some(Here {
+                first,
+                symbols_per_key: keys.keysyms_per_keycode,
+                symbols: keys.keysyms,
+            });
+        }
+        let here = self.here.as_ref().expect("it was just looked up");
+        let held = self.connection.query_pointer(self.root)?.reply()?.mask;
+        let meaning = self.theirs.press(code, down, here, held);
+        if !down {
+            return match (self.stand_ins.remove(&code), meaning) {
+                (Some(other), _) => self.pass_on_key(other, false),
+                (None, Meaning::Nothing) => Ok(()),
+                (None, _) => self.pass_on_key(code, false),
+            };
+        }
+        match meaning {
+            Meaning::Nothing => Ok(()),
+            Meaning::Same => self.pass_on_key(code, true),
+            Meaning::Types(character) => {
+                let Some((other, lent)) = self.typing.borrow(character, Instant::now()) else {
+                    // Nobody has this many fingers.
+                    return Ok(());
+                };
+                self.lend_all(&lent)?;
+                self.stand_ins.insert(code, other);
+                self.pass_on_key(other, true)
+            }
+        }
+    }
+
+    fn pass_on_key(&self, code: u16, down: bool) -> Result<()> {
         let kind = if down {
             KEY_PRESS_EVENT
         } else {
@@ -444,26 +493,27 @@ impl OpenScreen {
             return Ok(());
         }
         let batch = self.typing.next(Instant::now());
-        for &(code, character) in &batch.lent {
-            // Everything beyond the first 256 is in Unicode, from here on.
-            let symbol = match u32::from(character) {
-                code @ 0..=0xff => code,
-                code => 0x0100_0000 + code,
-            };
-            let code = (code + KEYS) as u8;
-            self.lend(code, symbol)?;
-            self.lent.insert(code);
-        }
+        self.lend_all(&batch.lent)?;
         for step in batch.steps {
             match step {
                 Step::Press { code, down } => self.press_key(code, down)?,
                 Step::Write(code) => {
-                    self.press_key(code, true)?;
-                    self.press_key(code, false)?;
+                    self.pass_on_key(code, true)?;
+                    self.pass_on_key(code, false)?;
                 }
             }
         }
         Ok(self.connection.flush()?)
+    }
+
+    fn lend_all(&mut self, keys: &[(u16, char)]) -> Result<()> {
+        for &(code, character) in keys {
+            let symbol = keymap::symbol(character.into()).map_or(NONE, Keysym::raw);
+            let code = (code + KEYS) as u8;
+            self.lend(code, symbol)?;
+            self.lent.insert(code);
+        }
+        Ok(())
     }
 
     /// Lets a key type this, whether Shift is down or not.
@@ -516,6 +566,8 @@ impl Screen for Joined {
     }
 
     fn screenshot(&mut self, path: &Path) -> Result<()> {
+        // Nobody may have needed the latest picture.
+        self.screen.look(0, self.screen.whole.1)?;
         let picture = Source::Memory(&self.screen.picture);
         self.screen.streams.gpu.screenshot(&picture, path)
     }

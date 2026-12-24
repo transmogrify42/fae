@@ -18,3 +18,4 @@ All of the first list ran on December 23, 2026 ([results](results/streaming-t4.m
    the score, and the frame rate that arrives.
 9. Blender's Open Data benchmark in Fae and without it. It mostly measures rendering, so this shows
    whether programs lose speed in Fae.
+10. `fae start :0` with an X server on the GPU and NVENC: the picture, the frame rate and the CPU's load.

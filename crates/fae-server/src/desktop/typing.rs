@@ -105,6 +105,13 @@ impl Typing {
         batch
     }
 
+    /// None if all keys are still needed. Otherwise the key, and what has to change for it.
+    pub fn borrow(&mut self, wanted: char, now: Instant) -> Option<(u16, Vec<(u16, char)>)> {
+        let mut lent = Vec::new();
+        let code = self.lend(wanted, now, &mut lent)?;
+        Some((code, lent))
+    }
+
     /// None if all keys are still needed.
     fn lend(&mut self, wanted: char, now: Instant, lent: &mut Vec<(u16, char)>) -> Option<u16> {
         let has_it = |key: &Option<(char, Instant)>| key.is_some_and(|(has, _)| has == wanted);

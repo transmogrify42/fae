@@ -52,6 +52,7 @@ pub(crate) mod strangers;
 mod streams;
 mod timing;
 mod touching;
+mod translating;
 mod typing;
 mod usb_devices;
 mod viewers;

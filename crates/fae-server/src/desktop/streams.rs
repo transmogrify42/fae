@@ -52,6 +52,15 @@ impl Streams {
         }
     }
 
+    /// Whether someone can take a picture now. They wake the desktop when that changes.
+    pub fn are_wanted(&self) -> bool {
+        let groups = [Group::Main, Group::Slow];
+        let mut wanted = groups
+            .map(|group| self.viewers.whole_needed(group))
+            .into_iter();
+        wanted.any(|whole| whole.is_some())
+    }
+
     /// Sends the desktop's picture to the encoders if it changed and someone can take it.
     pub fn send(&mut self, picture: &Source) -> Result<(), Box<dyn Error>> {
         if !self.viewers.have_slow() {
