@@ -53,6 +53,9 @@ namespace Fae {
   //
   // Without "skipWatermark", the person sees their name, the computer and the date all over the
   // picture. They can't watch recordings then, because those have no watermark.
+  // Without "skipHiddenWatermark", the picture has a pattern that they don't see. `fae watermark` finds it
+  // in a picture that someone has passed on, and says whose it was. It makes no difference for those
+  // with the other watermark, and keeps people from recordings as well.
   //
   // For an agent, "join" is for seeing the desktop, and "control" is for using its mouse and keyboard.
   // It only has these while it answers someone, and if the owner has chosen that for it. No other
@@ -62,7 +65,7 @@ namespace Fae {
   // allow what it wants to do, and stop it, but only if they also may "control" and "chat".
   action "join", "control", "draw", "chat", "whiteboard", "askAgent", "captureScreen",
     "listen", "speak", "film", "identify", "connectDevice", "print",
-    "record", "watchRecordings", "skipWatermark"
+    "record", "watchRecordings", "skipWatermark", "skipHiddenWatermark"
   appliesTo {
     principal: [Person, Guest, Agent],
     resource: Desktop,

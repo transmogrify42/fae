@@ -8,7 +8,7 @@ use super::strangers::{Allowance, Limit};
 use super::system::private_file;
 use serde_json::{Map, Value, json};
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -50,11 +50,15 @@ pub const STATUS: &str = "status";
 /// Only the one who writes the log decides these.
 const FIXED: [&str; 4] = ["time", "desktop", "owner", "event"];
 
+/// The log of all desktops of this person on this computer.
+pub fn own_file() -> Result<PathBuf, String> {
+    Ok(records::folder()?.join("audit.jsonl"))
+}
+
 impl Audit {
     /// In the person's own log.
     pub fn new(display: u32) -> Result<Self, String> {
-        let path = records::folder()?.join("audit.jsonl");
-        Ok(Self::in_file(path, Some(display), &account().name))
+        Ok(Self::in_file(own_file()?, Some(display), &account().name))
     }
 
     pub fn in_file(path: PathBuf, desktop: Option<u32>, owner: &str) -> Self {
@@ -146,6 +150,27 @@ impl Default for Received {
             is_too_much: false,
         }
     }
+}
+
+/// Reads a log and the older files that belong to it, the oldest first.
+pub fn lines(path: &Path) -> Result<impl Iterator<Item = Value>, String> {
+    let mut all = Vec::new();
+    for number in (0..=OLD).rev() {
+        let file = if number == 0 {
+            path.into()
+        } else {
+            old(path, number)
+        };
+        match fs::read_to_string(&file) {
+            Ok(text) => all.extend(
+                text.lines()
+                    .filter_map(|line| serde_json::from_str(line).ok()),
+            ),
+            Err(reason) if number > 0 && reason.kind() == ErrorKind::NotFound => {}
+            Err(reason) => return Err(format!("Can't read {}: {reason}", file.display())),
+        }
+    }
+    Ok(all.into_iter())
 }
 
 fn add(path: &Path, line: &str) -> std::io::Result<()> {

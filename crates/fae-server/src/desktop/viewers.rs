@@ -18,6 +18,7 @@ use super::agents::Setup;
 use super::audit::{self, Audit};
 use super::client::Client;
 use super::keys::Grant;
+use super::mark::Watermark;
 use super::policies::{self, Policies};
 use super::rate::{Pace, Rate};
 use super::system::Wake;
@@ -135,7 +136,7 @@ struct List {
     /// Whether a GPU encodes the video.
     is_on_gpu: bool,
     /// The watermark of the main and the slow group.
-    mark: Option<Arc<str>>,
+    mark: Option<Watermark>,
     /// The current cursor, for people who join later.
     cursor: Option<Arc<[u8]>>,
     /// The number of whoever typed or clicked last. Zero for nobody.
@@ -291,7 +292,7 @@ impl List {
     }
 
     /// Of the pictures for this group.
-    fn mark_of(&self, group: Group) -> Option<Arc<str>> {
+    fn mark_of(&self, group: Group) -> Option<Watermark> {
         match group {
             Group::Main | Group::Slow => self.mark.clone(),
             Group::Own(id) => self.find(id).and_then(|viewer| viewer.member.mark.clone()),
@@ -557,7 +558,7 @@ impl Viewers {
     }
 
     /// Who needs a video of their own now, and the watermark in it. The main group is always there.
-    pub fn groups(&self) -> Vec<(Group, Option<Arc<str>>)> {
+    pub fn groups(&self) -> Vec<(Group, Option<Watermark>)> {
         let mut list = self.list();
         list.sort();
         let mut groups = vec![Group::Main];
@@ -587,11 +588,11 @@ impl Viewers {
 
     /// Decides who in the group gets the next picture, which has this watermark. None if nobody can
     /// take one now. Someone whose watermark has just changed waits for a picture that has it.
-    pub fn choose(&self, group: Group, mark: Option<&str>) -> Option<Next> {
+    pub fn choose(&self, group: Group, mark: Option<&Watermark>) -> Option<Next> {
         let now = Instant::now();
         let mut list = self.list();
         for viewer in list.viewers.iter_mut().filter(|v| v.group == group) {
-            viewer.is_next = viewer.is_ready(now) && viewer.member.mark.as_deref() == mark;
+            viewer.is_next = viewer.is_ready(now) && viewer.member.mark.as_ref() == mark;
         }
         let next = |viewer: &&Viewer| viewer.group == group && viewer.is_next;
         let next = || list.viewers.iter().filter(next);
@@ -618,7 +619,7 @@ impl Viewers {
 
     /// Sends a picture with this watermark to those in the group that `choose` chose. The rest of
     /// it needs a whole one next.
-    pub fn send_picture(&self, group: Group, mark: Option<&str>, picture: &Picture) {
+    pub fn send_picture(&self, group: Group, mark: Option<&Watermark>, picture: &Picture) {
         let Picture {
             number,
             whole,
@@ -658,7 +659,7 @@ impl Viewers {
                 return true;
             }
             // The policies may have changed since it was chosen.
-            let is_next = viewer.is_next && viewer.member.mark.as_deref() == mark;
+            let is_next = viewer.is_next && viewer.member.mark.as_ref() == mark;
             if !is_next || (viewer.needs_whole && !whole) {
                 viewer.needs_whole = true;
                 return true;
@@ -975,7 +976,7 @@ pub(super) mod tests {
             let grant = Grant::guest(name, fae_protocol::Access::Watching).unwrap();
             viewers.join(grant, Client::default(), None)
         };
-        let mark = |name: &str| Some(Arc::from(name));
+        let mark = |name: &str| Some(Watermark::Shown(name.into()));
         let (ana, _to_ana) = guest("Ana");
         assert_eq!(viewers.groups(), [(Group::Main, mark("Ana"))]);
         assert!(!viewers.list().viewers[0].member.may_watch_recordings);
@@ -987,16 +988,16 @@ pub(super) mod tests {
         let (_owner, mut to_owner) = join(&viewers);
         let anas = (Group::Own(ana.id), mark("Ana"));
         assert_eq!(viewers.groups(), [(Group::Main, None), anas, bens]);
-        assert_eq!(viewers.choose(Group::Main, Some("Ana")), None);
+        assert_eq!(viewers.choose(Group::Main, mark("Ana").as_ref()), None);
         viewers.choose(Group::Main, None).unwrap();
-        viewers.send_picture(Group::Main, Some("Ana"), &picture(1, true, &[1]));
+        viewers.send_picture(Group::Main, mark("Ana").as_ref(), &picture(1, true, &[1]));
         assert!(to_owner.try_recv().is_err());
         send(&viewers, 2, true);
         assert!(to_owner.try_recv().is_ok());
         assert_eq!(viewers.choose(Group::Own(ben.id), None), None);
         assert!(
             viewers
-                .choose(Group::Own(ben.id), Some("Ben"))
+                .choose(Group::Own(ben.id), mark("Ben").as_ref())
                 .unwrap()
                 .whole
         );

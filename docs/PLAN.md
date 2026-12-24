@@ -1890,9 +1890,24 @@ The native clients and the browser get their own screens:
     computer has no font for a name, boxes stand for its letters.
   - It says who made a photo, but doesn't stop anyone from making one, and someone with patience can paint it over.
     Not tested: on a GPU with NVENC, on Windows and on a Mac.
-  - Evaluate after that: a second watermark that nobody sees, off by default. It changes the brightness by a step or two, in a
-    pattern made from a secret key, the person and the date, and an administrator can read it from a leaked picture.
-    Measure first how often that works for a screenshot, a compressed or smaller one, and a photo of the screen.
+- A second watermark that nobody sees is done, off by default. A policy turns it on with the action `skipHiddenWatermark`, and
+  `fae watermark` says whose picture it was.
+  - It makes half of the pixels darker by one step of 255, in blots of about five pixels. The pattern repeats every 512
+    pixels and comes from a random number that each connection gets. The audit log says whose number it was, so there is no
+    key to keep. Whoever looks for it only has to compare the picture with the patterns in the log.
+  - Research supports this: patterns of slightly brighter and darker areas over the whole screen weren't noticed in a study, and
+    cameras still see them (Gugelmann and others, 2018; Piec and Rauber, 2014). Newer work (ScreenMark, 2024) trains a neural network
+    for it, and isn't needed here because the log already says who can be in question. Only summaries of these papers were read.
+  - Tested with a page of light text, one of dark text, a web page and a photograph, through the real desktop and a browser.
+    Each was found again in a screenshot, a part of it, a JPEG of quality 75, a copy of 70% of the size, and two simulated photos,
+    from the front and from the side: 24 of 24. A mostly empty screen failed at 70% of the size with a JPEG of quality 70.
+    None of 56 pictures without a mark, or with one that isn't in the log, was given to anybody.
+  - The photos are simulated, with the screen's subpixels, blur, moiré, perspective, noise and JPEG. No real photo was tested,
+    and no real person was asked whether they see it. On these screenshots nothing can be seen.
+  - Measured on 4 cores at 1920x1080 while text scrolls by: drawing takes 1.8 ms longer, 56.5 instead of 59 pictures per second,
+    27% more CPU time, and no more data. A still page needs about 10% more data, once. Looking for it takes one or two seconds
+    for each picture.
+  - Someone with the visible one doesn't get this one. An owner who runs their own desktop can read and change their own log.
 - Agents that see and use the desktop are done. An agent only gets this if its owner chose it, with
   `fae agent add --desktop see` or `use`.
   - It works with every agent that speaks the Agent Client Protocol and takes tools over the Model Context Protocol.

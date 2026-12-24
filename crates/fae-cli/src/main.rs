@@ -7,6 +7,7 @@ mod policy;
 mod profile;
 #[cfg(target_os = "linux")]
 mod service;
+mod watermark;
 
 use clap::{CommandFactory, Parser, Subcommand};
 #[cfg(any(target_os = "macos", windows))]
@@ -79,6 +80,8 @@ enum Command {
     /// Check and test the policies that say who may do what
     #[command(subcommand)]
     Policy(policy::Command),
+    /// Find out whose hidden watermark is in a picture that someone has passed on
+    Watermark(watermark::Command),
     /// Set up AI agents that people can talk to in the chat of your desktops
     #[command(subcommand)]
     Agent(agent::Command),
@@ -134,6 +137,7 @@ fn main() -> ExitCode {
         }
         Command::Tunnel { desktop } => finish(tunnel(&desktop).map(|()| String::new())),
         Command::Policy(command) => finish(command.run()),
+        Command::Watermark(command) => finish(command.run()),
         Command::Agent(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
         Command::Service(command) => finish(command.run()),

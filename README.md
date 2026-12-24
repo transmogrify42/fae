@@ -266,7 +266,7 @@ when { context.role == "control" };
 it runs now, and not older ones. Deleting takes both.
 
 Policies can change who may connect, have control, hear the desktop, speak, film, use their smart cards and security keys, connect devices, draw, use the whiteboard, chat, ask agents, copy out,
-paste in, upload and download files, print, capture the screen, record, watch recordings, and see the desktop without a watermark. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
+paste in, upload and download files, print, capture the screen, record, watch recordings, and see the desktop without a watermark or a hidden one. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:
 
@@ -288,6 +288,27 @@ when { context.role != "owner" };
 
 It is part of the video, so it can't be turned off in a client. People who have one can't watch recordings, because
 recordings have none. Each of them needs a video of their own, which takes about one CPU core while much moves.
+
+There is also a watermark that people don't see. It makes half of the picture's pixels darker by one step of 255, in a
+pattern that is different for each connection. It is off unless a policy like this turns it on:
+
+```cedar
+forbid (principal, action == Fae::Action::"skipHiddenWatermark", resource)
+when { context.role != "owner" };
+```
+
+If a screenshot or a photo of the desktop turns up somewhere, `fae watermark` says whose picture it was:
+
+```sh
+fae watermark screenshot.png
+fae watermark photo.jpg --screen 1920x1080 --corners 81,34 1667,2 1633,1044 32,1008
+```
+
+A photo needs the size of the desktop, and the places of its four corners in the photo. The
+answer comes from the audit log. On a managed server that is `--log /var/log/fae/audit.jsonl`, which only
+administrators can read. People on their own desktops can change their own log, so there it only traces guests without control.
+Someone who knows about the pattern can destroy it, for example with strong compression, and a picture without one proves nothing.
+In many places you have to tell people that you do this.
 
 AI agents have a role of their own. They join to see the desktop, and need control to use it. This policy
 keeps all agents away from the mouse and keyboard, and `principal == Fae::Agent::"Claude"` would be about one:

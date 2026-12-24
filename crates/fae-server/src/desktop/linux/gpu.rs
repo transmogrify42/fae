@@ -535,20 +535,23 @@ mod tests {
             log!("Not checked, because nothing can draw here");
             return;
         };
-        let mark = Mark::renew(None, "Zoë", size);
-        let mut expected = colors();
-        let area = (WIDTH as i32, HEIGHT as i32).into();
-        let format = Fourcc::Argb8888;
-        gpu.screen = gpu
-            .renderer
-            .import_memory(&expected, format, area, false)
-            .unwrap();
-        gpu.draw_mark(&mark).unwrap();
-        mark.draw(&mut expected, size);
-        let mut made = vec![0; WIDTH * HEIGHT * 4];
-        gpu.read(&mut made).unwrap();
-        let mut both = made.iter().zip(&expected).enumerate();
-        let differs = both.find(|(i, (gpu, cpu))| i % 4 < 3 && gpu.abs_diff(**cpu) > 2);
-        assert_eq!(differs, None);
+        use crate::desktop::mark::Watermark;
+        for mark in [Watermark::Shown("Zoë".into()), Watermark::Hidden(7)] {
+            let mark = Mark::renew(None, &mark, size);
+            let mut expected = colors();
+            let area = (WIDTH as i32, HEIGHT as i32).into();
+            let format = Fourcc::Argb8888;
+            gpu.screen = gpu
+                .renderer
+                .import_memory(&expected, format, area, false)
+                .unwrap();
+            gpu.draw_mark(&mark).unwrap();
+            mark.draw(&mut expected, size);
+            let mut made = vec![0; WIDTH * HEIGHT * 4];
+            gpu.read(&mut made).unwrap();
+            let mut both = made.iter().zip(&expected).enumerate();
+            let differs = both.find(|(i, (gpu, cpu))| i % 4 < 3 && gpu.abs_diff(**cpu) > 2);
+            assert_eq!(differs, None);
+        }
     }
 }

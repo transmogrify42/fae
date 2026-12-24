@@ -6,7 +6,9 @@ use super::security_keys::OwnKeys;
 use super::{List, Viewer, Viewers, Voice};
 use crate::chat::Pace;
 use crate::desktop::client::Client;
+use crate::desktop::hidden;
 use crate::desktop::keys::Grant;
+use crate::desktop::mark::Watermark;
 use crate::desktop::policies::{Action, Subject, What, role};
 use crate::desktop::strangers::Origin;
 use crate::desktop::system;
@@ -63,7 +65,7 @@ pub(super) struct Member {
     pub may_record: bool,
     pub may_watch_recordings: bool,
     /// Whose name is over the picture that they get. None if there is none.
-    pub mark: Option<Arc<str>>,
+    pub mark: Option<Watermark>,
     /// Whether they ask the owner for control.
     pub asks: bool,
     /// What they tried and may not do. Each is only written down once, until that changes.
@@ -268,11 +270,26 @@ impl Viewers {
         verdict.is_allowed
     }
 
-    /// Whose name has to be over their picture.
-    pub(super) fn mark(&self, member: &Member) -> Option<Arc<str>> {
+    /// The watermark that they get. The hidden one stays the same until they leave.
+    pub(super) fn mark(&self, member: &Member) -> Option<Watermark> {
         let subject = Subject::new(&member.who, member.client);
-        let verdict = self.policies.decide(&subject, Action::SkipWatermark);
-        (!verdict.is_allowed).then(|| member.who.name.as_str().into())
+        let may = |action| self.policies.decide(&subject, action).is_allowed;
+        if !may(Action::SkipWatermark) {
+            return Some(Watermark::Shown(member.who.name.as_str().into()));
+        }
+        if may(Action::SkipHiddenWatermark) {
+            return None;
+        }
+        if let Some(Watermark::Hidden(_)) = member.mark {
+            return member.mark.clone();
+        }
+        let mut number = [0; 8];
+        aws_lc_rs::rand::fill(&mut number).expect("the system has random numbers");
+        let number = u64::from_le_bytes(number);
+        let mut about = member.about();
+        about["watermark"] = format!("{number:016x}").into();
+        self.audit.write(hidden::EVENT, about);
+        Some(Watermark::Hidden(number))
     }
 
     /// Writes down that a stranger couldn't get in.

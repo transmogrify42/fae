@@ -2,7 +2,7 @@
 
 use super::Size;
 use super::encoders::{Encoder, Pixels, Video};
-use super::mark::Mark;
+use super::mark::{Mark, Watermark};
 use super::noting::{APART, Still};
 use super::rate::Budget;
 use super::system::{Gpu, Source};
@@ -26,7 +26,7 @@ struct Frame {
     size: Size,
     pixels: Pixels,
     /// Whose name is over the picture.
-    mark: Option<Arc<str>>,
+    mark: Option<Watermark>,
     /// The encoder for this and the next frames, if the last one doesn't fit anymore.
     encoder: Option<Encoder>,
 }
@@ -144,14 +144,14 @@ impl Encoding {
         self.problem.get().is_some()
     }
 
-    /// Encodes this picture, with the name of `mark` over it. Returns whether it was taken. It is not while
+    /// Encodes this picture, with this watermark. Returns whether it was taken. It is not while
     /// the encoder is still busy with the last one.
     pub fn offer(
         &mut self,
         size: Size,
         gpu: &mut Gpu,
         picture: &Source,
-        mark: Option<Arc<str>>,
+        mark: Option<Watermark>,
         drawing: &mut Timing,
     ) -> Result<bool, Box<dyn Error>> {
         if self.buffer.is_none() {
@@ -172,8 +172,8 @@ impl Encoding {
                 *self.problem.get() = None;
             }
             self.mark = mark
-                .as_deref()
-                .map(|name| Mark::renew(self.mark.take(), name, size));
+                .as_ref()
+                .map(|kind| Mark::renew(self.mark.take(), kind, size));
             buffer.mark = mark;
             let mark = self.mark.as_ref();
             let drawn = drawing.measure(|| gpu.picture(picture, mark, &mut buffer.pixels));
@@ -206,8 +206,8 @@ impl Drop for Work {
 struct Work {
     problem: Problem,
     size: Size,
-    /// Whose name is over the last picture.
-    mark: Option<Arc<str>>,
+    /// What is over the last picture.
+    mark: Option<Watermark>,
     /// None until the first frame.
     encoder: Option<Encoder>,
     /// Nobody has a picture from this encoder yet, so its first one is whole.
@@ -319,7 +319,7 @@ impl Work {
         self.is_finished = false;
         self.sharp_rows = 0;
         self.bytes_per_row = usize::from(self.size.width) / 2;
-        let Some(next) = self.viewers.choose(self.group, self.mark.as_deref()) else {
+        let Some(next) = self.viewers.choose(self.group, self.mark.as_ref()) else {
             return;
         };
         let now = Instant::now();
@@ -334,7 +334,7 @@ impl Work {
     /// Improves the next strip of the last picture, first in the video, and then with the
     /// original pixels.
     fn sharpen(&mut self) {
-        let Some(next) = self.viewers.choose(self.group, self.mark.as_deref()) else {
+        let Some(next) = self.viewers.choose(self.group, self.mark.as_ref()) else {
             return;
         };
         if next.whole || self.is_new {
@@ -404,7 +404,7 @@ impl Work {
             exact: video.exact,
         };
         self.viewers
-            .send_picture(self.group, self.mark.as_deref(), &picture);
+            .send_picture(self.group, self.mark.as_ref(), &picture);
         Some(bytes)
     }
 }

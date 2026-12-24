@@ -88,6 +88,10 @@ permit (
 )
 when { context.role == "owner" };
 
-// Without their name over the picture.
-@id("skip-watermark")
-permit (principal, action == Fae::Action::"skipWatermark", resource);
+// Without their name over the picture, and without a pattern in it that they don't see.
+@id("skip-watermarks")
+permit (
+  principal,
+  action in [Fae::Action::"skipWatermark", Fae::Action::"skipHiddenWatermark"],
+  resource
+);

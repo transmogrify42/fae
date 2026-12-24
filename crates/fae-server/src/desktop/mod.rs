@@ -20,6 +20,7 @@ mod encoders;
 mod encoding;
 mod exact;
 mod files;
+mod hidden;
 mod input;
 mod keys;
 #[cfg(target_os = "linux")]
@@ -53,11 +54,13 @@ mod windows;
 
 pub use account::{Account, account};
 pub use agents::{Agents, Setup, file as agents_file};
+pub use audit::own_file as audit_file;
 pub use certificates::Files;
 pub use certificates::Files as CertificateFiles;
 pub use client::Client;
 pub use fae_protocol::names::{Name, Which};
 pub use fae_protocol::{Access, Kind, Person};
+pub use hidden::{Given, Photo, Picture as Leaked, find as find_watermark};
 pub use keys::Grant;
 pub use policies::{Action, Counts, DEFAULT, Duty, Policies, SCHEMA, Subject, Verdict, What};
 pub use serve::serve;
