@@ -107,6 +107,15 @@ fn run(command: &mut Command) -> String {
     String::from_utf8_lossy(&answer.unwrap_or_default()).into_owned()
 }
 
+/// The folder for what someone has set up themselves.
+pub fn settings() -> Option<PathBuf> {
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
+    Some(config.join("fae"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

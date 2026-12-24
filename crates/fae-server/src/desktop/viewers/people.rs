@@ -1,5 +1,6 @@
 //! Who everyone is to the others, and what each of them may do.
 
+use super::chat::Pace;
 use super::{List, Viewer, Viewers};
 use crate::desktop::client::Client;
 use crate::desktop::keys::Grant;
@@ -35,6 +36,12 @@ pub(super) struct Member {
     /// Whether the policies let them have control, if the owner does.
     pub may_control: bool,
     pub may_draw: bool,
+    pub may_chat: bool,
+    pub may_use_board: bool,
+    /// Whether they can ask agents in the chat.
+    pub may_ask: bool,
+    /// How much they have written in the chat lately.
+    pub pace: Pace,
     pub may_capture: bool,
     /// Whether they ask the owner for control.
     pub asks: bool,
@@ -50,6 +57,10 @@ impl Member {
             token,
             may_control: false,
             may_draw: false,
+            may_chat: false,
+            may_use_board: false,
+            may_ask: false,
+            pace: Pace::default(),
             may_capture: false,
             asks: false,
             denied: HashSet::new(),
@@ -89,7 +100,7 @@ fn denied(action: Action, why: &[String]) -> Value {
 
 impl Viewer {
     /// Whether this is the one with that number, or came with the same token.
-    fn is_same(&self, id: u64, token: Option<Secret>) -> bool {
+    pub(super) fn is_same(&self, id: u64, token: Option<Secret>) -> bool {
         self.id == id || (token.is_some() && self.member.token == token)
     }
 
@@ -101,6 +112,15 @@ impl Viewer {
 
 impl List {
     fn people(&self, you: Option<u64>) -> Vec<Person<'_>> {
+        let agents = self.agents.iter().map(|agent| Person {
+            number: agent.id,
+            name: agent.name.as_str().into(),
+            access: Access::Watching,
+            is_you: false,
+            asks_for_control: false,
+            picture: Cow::default(),
+            is_agent: true,
+        });
         let people = self.viewers.iter().map(|viewer| Person {
             number: viewer.id,
             name: viewer.member.who.name.as_str().into(),
@@ -112,8 +132,9 @@ impl List {
                 Access::Owner => self.portrait.as_slice().into(),
                 _ => Cow::default(),
             },
+            is_agent: false,
         });
-        people.collect()
+        people.chain(agents).collect()
     }
 
     fn stop_asking(&mut self, id: u64, token: Option<Secret>) {
@@ -223,7 +244,8 @@ impl Viewers {
         let mut list = self.list();
         let mut has_changed = false;
         let mut sent_away = Vec::new();
-        for viewer in &mut list.viewers {
+        let List { viewers, board, .. } = &mut *list;
+        for viewer in viewers {
             let member = &mut viewer.member;
             let subject = Subject::new(&member.who, member.client);
             let may = |action| self.policies.decide(&subject, action, 0).is_allowed;
@@ -238,9 +260,23 @@ impl Viewers {
             }
             let could_capture = std::mem::replace(&mut member.may_capture, may_capture);
             let may_control = may(Action::Control);
+            let may_chat = may(Action::Chat);
             member.may_draw = may(Action::Draw);
+            member.may_ask = may_control && may_chat && may(Action::AskAgent);
             member.denied.clear();
             has_changed |= std::mem::replace(&mut member.may_control, may_control) != may_control;
+            let could_chat = std::mem::replace(&mut member.may_chat, may_chat);
+            let may_use_board = may(Action::Whiteboard);
+            let could_use_board = std::mem::replace(&mut member.may_use_board, may_use_board);
+            if could_chat != may_chat {
+                viewer.tell(&ToClient::MayChat(may_chat));
+            }
+            if could_use_board != may_use_board {
+                viewer.tell(&ToClient::MayUseBoard(may_use_board));
+                if may_use_board {
+                    viewer.tell(&ToClient::Board(board.all()));
+                }
+            }
             if could_capture != may_capture {
                 viewer.tell(&ToClient::BlockCapture(!may_capture));
             }
@@ -336,6 +372,9 @@ impl Viewers {
     /// Ends someone's connections, and tells them why. Returns their token, if they have one.
     pub fn remove(&self, id: u64) -> Option<Secret> {
         let mut list = self.list();
+        if list.remove_agent(id) {
+            return None;
+        }
         let token = list.find(id)?.member.token;
         let removed = list
             .viewers
@@ -383,6 +422,11 @@ impl Viewers {
         if let Some(viewer) = self.list().find_mut(id) {
             self.note_denied(viewer, action, why);
         }
+    }
+
+    /// Writes down what someone has done.
+    pub(super) fn note(&self, viewer: &Viewer, event: &str, more: Value) {
+        self.audit.write(event, with(viewer.member.about(), more));
     }
 
     fn note_denied(&self, viewer: &mut Viewer, action: Action, why: &[String]) {
@@ -436,8 +480,7 @@ impl Viewers {
 
     fn note_copied(&self, viewer: &Viewer, action: Action, bytes: usize) {
         let what = json!({ "action": action.name(), "type": "text", "bytes": bytes });
-        self.audit
-            .write("copied", with(viewer.member.about(), what));
+        self.note(viewer, "copied", what);
     }
 
     /// Whether this person may bring text along. If not, this tells them.

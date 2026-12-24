@@ -2,29 +2,42 @@
 
 mod browser;
 mod capture;
+mod chat;
 mod clipboard;
+mod composer;
 mod exact;
 pub mod identity;
+mod images;
+mod kept;
 mod keychain;
 mod keys;
 mod layout;
 #[cfg(unix)]
 pub mod local;
+mod markdown;
 pub mod network;
 mod overlay;
+mod panel;
+mod pen;
+mod people;
 mod picture;
 pub mod service;
 pub mod session;
+mod settings;
 mod shapes;
 mod shortcuts;
 pub mod ssh;
+mod ssh_questions;
+mod start;
 pub mod tunnel;
+mod ui;
 mod window;
 
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Which;
 use identity::{Identity, Proof};
-use std::sync::Arc;
+pub use ssh_questions::answer as answer_ssh;
+pub use start::{FindLocal, Local};
 
 /// What the person wants from every desktop.
 #[derive(Debug, Default, Clone, Copy)]
@@ -35,11 +48,28 @@ pub struct Options {
     pub limit: Option<u32>,
 }
 
+/// Opens a window where someone can choose a desktop, and then shows that one. Must be called on
+/// the program's main thread, like all of these.
+pub fn start(find_local: FindLocal, options: Options) -> Result<(), String> {
+    window::start(find_local, options)
+}
+
+fn show_route(route: impl session::Route + Send + 'static, options: Options) -> Result<(), String> {
+    let found = start::Found {
+        begin: start::begin(route),
+        runtime: None,
+    };
+    window::show(found, options)
+}
+
 /// Shows a desktop on this computer in a window, until the person closes it or the
 /// session ends. Must be called on the program's main thread, like the other two.
-#[cfg(unix)]
-pub fn show(desktop: std::os::unix::net::UnixStream, options: Options) -> Result<(), String> {
-    window::show(local::Local(Some(desktop)), options)
+pub fn show(desktop: Local, options: Options) -> Result<(), String> {
+    let found = start::Found {
+        begin: start::begin_local(desktop),
+        runtime: None,
+    };
+    window::show(found, options)
 }
 
 /// Shows a desktop on another computer. The person's own `ssh` command signs in there, so
@@ -49,18 +79,18 @@ pub fn show_over_ssh(
     desktop: Option<&Which>,
     options: Options,
 ) -> Result<(), String> {
-    window::show(ssh::Ssh::new(computer, desktop), options)
+    show_route(ssh::Ssh::new(computer, desktop, None), options)
 }
 
 /// Shows the desktop that a link leads to. On the computer that used it first, the same link
 /// works again.
 pub fn show_link(link: Link, options: Options) -> Result<(), String> {
-    window::show(network::Network::new(link), options)
+    show_route(network::Network::new(link), options)
 }
 
 /// Shows a desktop that has a password.
 pub fn show_with_password(place: Place, password: String, options: Options) -> Result<(), String> {
-    window::show(network::Network::with_password(place, password), options)
+    show_route(network::Network::with_password(place, password), options)
 }
 
 /// Signs in to the managed service on another computer in the terminal, and then shows a desktop
@@ -74,14 +104,6 @@ pub fn show_from_service(
     terminal: &mut impl service::Terminal,
     options: Options,
 ) -> Result<(), String> {
-    // The connection belongs to this runtime, also after it is handed to the session.
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(1)
-        .enable_all()
-        .build()
-        .map_err(|reason| format!("Can't connect: {reason}"))?;
-    let device = device.map(Arc::new);
-    let sign_in = service::sign_in(place, account, desktop, proof, device, terminal);
-    let service = runtime.block_on(sign_in)?;
-    window::show(service, options)
+    let found = start::sign_in(place, account, desktop, proof, device, terminal)?;
+    window::show(found, options)
 }

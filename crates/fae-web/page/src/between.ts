@@ -17,12 +17,33 @@ export type Input =
   | { does: "remove"; person: bigint }
   | { does: "paste"; text: string }
   | { does: "ask for control" }
-  | { does: "clear drawings" }
-  | { does: "undo drawing" }
-  | { does: "draw"; starts: boolean; tool: Tool; points: Place[] }
+  | { does: "draw"; on: Surface; line: Stroke }
+  | { does: "erase"; on: Surface; mark: Mark }
+  | { does: "undo" | "clear"; on: Surface }
+  | { does: "point on the board"; place: Place }
   | { does: "light"; place: Place; radius: number }
   | { does: "point as"; look: Look }
-  | { does: "fit everyone"; isOn: boolean };
+  | { does: "fit everyone"; isOn: boolean }
+  /** In kilobits per second. Zero for none. */
+  | { does: "limit"; rate: number }
+  | { does: "use less data"; isOn: boolean }
+  | { does: "ask for quality" }
+  /** In the chat. */
+  | {
+      does: "say";
+      text: string;
+      /** Zero for none, like the next one. */
+      replyTo: bigint;
+      changes: bigint;
+      image: Uint8Array;
+    }
+  | { does: "react"; message: bigint; emoji: string; isOn: boolean }
+  /** Deletes it. */
+  | { does: "unsay"; message: bigint }
+  | { does: "type in the chat" }
+  /** Of an agent. */
+  | { does: "stop answer"; message: bigint }
+  | { does: "decide"; message: bigint; choice: string };
 
 /** Someone who is connected. */
 export type Person = {
@@ -31,23 +52,87 @@ export type Person = {
   access: "watching" | "control" | "owner";
   isYou: boolean;
   asksForControl: boolean;
+  /** A program that people can talk to in the chat. */
+  isAgent: boolean;
   /** A JPEG. Empty if there is none. */
   picture: Uint8Array;
+};
+
+/** What someone has written there. */
+export type Said = {
+  /** Later ones are higher. */
+  number: bigint;
+  person: bigint;
+  name: string;
+  text: string;
+  /** In seconds since 1970. */
+  time: number;
+  isYou: boolean;
+  /** Zero for none. */
+  replyTo: bigint;
+  hasChanged: boolean;
+  /** Deleted. The rest is empty. */
+  isGone: boolean;
+  reactions: { emoji: string; names: string[]; isYours: boolean }[];
+  /** Empty if the page has it already, or it is too old. */
+  image: Uint8Array;
+  hasImage: boolean;
+  /** Not there if a person wrote it. */
+  answer?: Answer;
 };
 
 /** In pixels of the desktop. */
 export type Place = { x: number; y: number };
 
 /** In the order that the schema has. */
-export const TOOLS = ["pen", "marker", "arrow", "rectangle", "oval"] as const;
+export const TOOLS = ["pen", "marker", "arrow", "rectangle", "oval", "text"] as const;
 export type Tool = (typeof TOOLS)[number];
 
 /** How the others see someone's pointer, also in the schema's order. */
 export const LOOKS = ["name", "arrow", "dot"] as const;
 export type Look = (typeof LOOKS)[number];
 
-/** A part of what someone draws over the desktop. */
-export type Line = { person: bigint; starts: boolean; tool: Tool; points: Place[] };
+/** How far an agent is, in the schema's order. */
+export const STATES = ["working", "done", "failed", "stopped"] as const;
+export type State = (typeof STATES)[number];
+
+/** More about a message from an agent. It changes while the agent works. */
+export type Answer = {
+  state: State;
+  /** What it has done, or is doing. */
+  steps: { title: string; state: State }[];
+  /** What it wants to do, once someone allows it. */
+  permission?: {
+    title: string;
+    /** Such as the whole command. Empty for those who can't decide. */
+    detail: string;
+    choices: { id: string; name: string; isYes: boolean }[];
+  };
+  /** Whether this person can stop it and answer it. */
+  mayDecide: boolean;
+};
+
+/** Where people draw. */
+export type Surface = "desktop" | "board";
+
+/** The size of the whiteboard, as in the protocol. */
+export const BOARD = { width: 1920, height: 1080 };
+
+/** One drawing. */
+export type Mark = { person: bigint; number: number };
+
+/** A part of what someone draws. */
+export type Line = Mark & {
+  starts: boolean;
+  tool: Tool;
+  points: Place[];
+  /** Only for that tool, and how high a line of it is. */
+  text: string;
+  size: number;
+};
+
+/** What this person draws. */
+export type Stroke = Omit<Line, "person">;
 
 /** The largest desktop that nobody has to shrink. All zero if nobody else is there. */
 export type Fit = { width: number; height: number; isOn: boolean };
@@ -60,8 +145,23 @@ export type Shown = {
   cleared: bigint[];
   lines: Line[];
   undone: bigint[];
+  erased: Mark[];
   pointers: { person: bigint; place: Place; look: Look }[];
   light: Light | undefined;
+};
+
+/** In the schema's order. */
+export const LIMITS = ["nothing", "connection", "person"] as const;
+
+/** How the picture has arrived since the last time that the page asked. */
+export type Quality = {
+  /** How long the desktop took to answer, in milliseconds. */
+  delay: number;
+  framesPerSecond: number;
+  kilobitsPerSecond: number;
+  /** What keeps it from being better. */
+  limit: (typeof LIMITS)[number];
+  isOnGpu: boolean;
 };
 
 export type Proof = Uint8Array | string;
@@ -115,8 +215,13 @@ export type ToPage =
   | { tells: "size"; width: number; height: number }
   | { tells: "color"; isFull: boolean }
   | { tells: "people"; people: Person[] }
-  | { tells: "shown"; shown: Shown }
+  | { tells: "shown"; on: Surface; shown: Shown }
+  | { tells: "may use the board"; isAllowed: boolean }
   | { tells: "fit"; fit: Fit }
+  | { tells: "quality"; quality: Quality }
+  | { tells: "may chat"; isAllowed: boolean }
+  | { tells: "typing"; people: bigint[] }
+  | { tells: "said"; said: Said[] }
   /** In the desktop. */
   | { tells: "copied"; text: string }
   /** Something this person tried isn't allowed. */

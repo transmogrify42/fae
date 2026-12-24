@@ -10,7 +10,7 @@ each under its own license:
 | nvidia-vaapi-driver | `crates/fae-vaapi/nvidia-vaapi-driver` | MIT |
 | EGL, KHR, DRM and FFmpeg's NVIDIA headers | `crates/fae-vaapi/headers` | Apache-2.0 and MIT |
 | Photos of a foxglove and seven landscapes from Pexels, changed | `crates/fae-web/pictures` | Pexels License |
-| Atkinson Hyperlegible Next, a typeface | `crates/fae-web/fonts` | OFL-1.1 |
+| Atkinson Hyperlegible Next and Mono, typefaces | `crates/fae-web/fonts`, `crates/fae-client/fonts` | OFL-1.1 |
 | NVIDIA's encoder interface | `crates/fae-nvenc/src/sys` | MIT |
 
 The `fae` program contains x264, so the program as a whole is distributed under the GPL,

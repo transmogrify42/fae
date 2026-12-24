@@ -1,5 +1,6 @@
 //! Talks to the people who connect to a desktop.
 
+use super::agents::{self, Watched};
 use super::certificates::Certificates;
 use super::client::Client;
 use super::clipboard::Clipboard;
@@ -10,6 +11,7 @@ use super::records::Record;
 use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
 use super::strangers::{Origin, Place};
 use super::viewers::Viewers;
+use super::viewers::showing::Surface;
 use super::{Desktop, input::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
@@ -36,7 +38,7 @@ use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 use tokio_util::task::TaskTracker;
 
-/// How often to look for changes to the policies.
+/// How often to look for changes to the policies and the agents.
 const LOOK: Duration = Duration::from_secs(2);
 
 /// How long keys and buttons stay down without word from the client.
@@ -138,7 +140,7 @@ impl Connections {
                 runtime.block_on(async {
                     let listener =
                         UnixListener::from_std(listener).expect("the runtime is running");
-                    tokio::spawn(watch_policies(shared.viewers.clone()));
+                    tokio::spawn(watch_settings(shared.viewers.clone()));
                     tokio::spawn(shared.viewers.clone().keep_showing());
                     let local = TaskTracker::new();
                     tokio::spawn(accept_local(listener, shared, local.clone()));
@@ -172,10 +174,13 @@ impl Drop for Connections {
     }
 }
 
-/// Applies changes to the policies while people are connected.
-async fn watch_policies(viewers: Viewers) {
+/// Applies changes to the policies and the agents while people are connected.
+async fn watch_settings(viewers: Viewers) {
+    let mut agents = Watched::new(agents::file());
     loop {
         tokio::time::sleep(LOOK).await;
+        viewers.update_typing();
+        agents.update(&viewers);
         let looking = viewers.clone();
         // The files can be on another computer that is slow or gone.
         let changed = tokio::task::spawn_blocking(move || looking.update_policies()).await;
@@ -577,11 +582,23 @@ async fn listen(
                     held.pass_on(Input::Pointer { x, y });
                 }
             }
-            ToServer::Draw(line) => viewers.draw(id, line),
-            ToServer::ClearDrawings => viewers.clear_drawings(id),
-            ToServer::UndoDrawing => viewers.undo_drawing(id),
+            ToServer::Draw(line) => viewers.draw(id, Surface::Desktop, line),
+            ToServer::Erase(mark) => viewers.erase(id, Surface::Desktop, mark),
+            ToServer::ClearDrawings => viewers.clear_drawings(id, Surface::Desktop),
+            ToServer::UndoDrawing => viewers.undo_drawing(id, Surface::Desktop),
+            ToServer::OnBoard(what) => viewers.on_board(id, what),
             ToServer::Light(light) => viewers.light(id, light),
             ToServer::PointAs(look) => viewers.point_as(id, look),
+            ToServer::Say(message) => viewers.say(id, &message),
+            ToServer::React {
+                message,
+                emoji,
+                is_on,
+            } => viewers.react(id, message, emoji, is_on),
+            ToServer::Unsay(message) => viewers.unsay(id, message),
+            ToServer::Typing => viewers.types_in_chat(id),
+            ToServer::StopAnswer(message) => viewers.stop_answering(id, message),
+            ToServer::Decide { message, choice } => viewers.decide(id, message, choice),
             ToServer::FitEveryone(is_on) => {
                 if viewers.is_owner(id) {
                     viewers.fit_everyone(is_on);
@@ -618,6 +635,7 @@ async fn listen(
                 }
             }
             ToServer::AreYouThere => viewers.answer(id),
+            ToServer::AskForQuality => viewers.tell_quality(id),
             // These have no meaning now, or were looked at before.
             ToServer::Hello { .. }
             | ToServer::PasswordProof(_)

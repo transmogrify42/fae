@@ -76,6 +76,15 @@ struct ToServer {
     samlForm @37 :Data;
     # Between the two parts of the managed service, after `comesFrom`: what a browser has brought
     # from the organization's SAML provider. The answer is `signInAt`, for that browser.
+    askForQuality @38 :Void;   # The answer is `quality`.
+    say @39 :Message;          # In the chat, for everyone who may use it.
+    react @40 :Reaction;       # To a message in the chat.
+    unsay @41 :UInt64;         # Deletes the message with this number. The owner can delete any.
+    typing @42 :Void;          # This person is writing in the chat. Sent again while that goes on.
+    stopAnswer @43 :UInt64;    # Of an agent, in the message with this number.
+    decide @44 :Decision;      # Answers what an agent asks in its message.
+    erase @45 :Mark;           # A drawing over the desktop: this person's own, or any for the owner.
+    onBoard @46 :OnBoard;
   }
 }
 
@@ -107,6 +116,14 @@ struct ToClient {
     blockCapture @18 :Bool;
     # Whether other programs may not capture the window. Comes before the first picture, and
     # whenever it changes.
+    quality @19 :Quality;
+    mayChat @20 :Bool;         # At the start if this person may, and whenever it changes.
+    said @21 :List(Said);
+    # What someone has written in the chat, or what was written before this person came. The same
+    # number again means that the message has changed.
+    typing @22 :List(UInt64);  # The others who are writing in the chat, whenever that changes.
+    mayUseBoard @23 :Bool;     # The whiteboard. False until this comes, and then `board` follows.
+    board @24 :Shown;          # What is new on it. There is no light.
   }
 }
 
@@ -181,6 +198,7 @@ struct Person {
   isYou @3 :Bool;
   asksForControl @4 :Bool;
   picture @5 :Data;            # Of the person, as a small square JPEG. Empty if there is none.
+  isAgent @6 :Bool;            # A program that people can talk to in the chat.
 }
 
 struct Change {
@@ -276,6 +294,7 @@ struct Shown {
   pointers @2 :List(Pointer);
   undone @3 :List(UInt64);     # Whose last drawing is gone. This counts after `cleared`.
   light @4 :Light;             # Only if it has changed.
+  erased @5 :List(Mark);       # This counts before `lines` too.
 }
 
 struct Fit {
@@ -283,6 +302,94 @@ struct Fit {
   width @0 :UInt16;
   height @1 :UInt16;
   isOn @2 :Bool;               # When this changes, clients send `resize` again.
+}
+
+struct Quality {
+  # How this person gets the picture at the moment.
+  kilobitsPerSecond @0 :UInt32; # The most that the video takes now.
+  limit @1 :Limit;
+  onGpu @2 :Bool;              # Whether a GPU encodes it.
+}
+
+enum Limit {
+  # What keeps the picture from being better.
+  nothing @0;
+  connection @1;
+  person @2;                   # What they said with `limit`.
+}
+
+struct Message {
+  text @0 :Text;               # Can have some Markdown. It is never HTML.
+  replyTo @1 :UInt64;          # The number of the message that this answers. Zero for none.
+  changes @2 :UInt64;          # The number of this person's message that this replaces. Zero for none.
+  image @3 :Data;              # A PNG, JPEG or WebP file. Empty if there is none.
+}
+
+struct Reaction {
+  message @0 :UInt64;
+  emoji @1 :Text;
+  isOn @2 :Bool;
+}
+
+struct Said {
+  number @0 :UInt64;           # Later ones are higher.
+  person @1 :UInt64;           # They may be gone.
+  name @2 :Text;
+  text @3 :Text;
+  time @4 :UInt64;             # In seconds since 1970.
+  isYou @5 :Bool;
+  replyTo @6 :UInt64;
+  hasChanged @7 :Bool;
+  isGone @8 :Bool;             # Deleted. The rest is empty.
+  reactions @9 :List(Reactions);
+  image @10 :Data;
+  hasImage @11 :Bool;          # If `image` is empty, the client has it already, or it is too old.
+  answer @12 :Answer;          # Not there if a person wrote it.
+}
+
+struct Decision {
+  message @0 :UInt64;
+  choice @1 :Text;             # The `id` of one of the choices.
+}
+
+struct Answer {
+  # From an agent. The message changes while it works.
+  state @0 :State;
+  steps @1 :List(Step);        # What it has done, or is doing.
+  permission @2 :Permission;   # Not there if it doesn't ask for one now.
+  mayDecide @3 :Bool;          # Whether this person can stop it and answer the question.
+
+  enum State {
+    working @0;
+    done @1;
+    failed @2;
+    stopped @3;
+  }
+}
+
+struct Step {
+  title @0 :Text;
+  state @1 :Answer.State;
+}
+
+struct Permission {
+  # What the agent wants to do. Someone has to allow it first.
+  title @0 :Text;
+  detail @1 :Text;             # Such as the whole command. Only for those who may decide.
+  choices @2 :List(Choice);
+}
+
+struct Choice {
+  id @0 :Text;
+  name @1 :Text;
+  isYes @2 :Bool;
+}
+
+struct Reactions {
+  # Everyone who reacted to a message in the same way.
+  emoji @0 :Text;
+  names @1 :List(Text);
+  isYours @2 :Bool;            # Whether this person is one of them.
 }
 
 struct Light {
@@ -299,6 +406,7 @@ enum Tool {
   arrow @2;
   rectangle @3;
   oval @4;
+  text @5;                     # Its first point is the top left of what is written.
 }
 
 enum Look {
@@ -312,6 +420,29 @@ struct Line {
   starts @1 :Bool;             # Otherwise this continues the person's last one.
   points @2 :List(Point);
   tool @3 :Tool;               # Counts where it starts.
+  number @4 :UInt32;
+  # Which one of this person's it is. They choose it, and never use one again. A part that
+  # continues a line has the same.
+  text @5 :Text;               # Only for that tool, and only where it starts.
+  size @6 :UInt16;             # How high a line of the text is, in pixels like the points.
+}
+
+struct Mark {
+  # One drawing.
+  person @0 :UInt64;
+  number @1 :UInt32;
+}
+
+struct OnBoard {
+  # The whiteboard is a white page that everyone shares, 1920 pixels wide and 1080 high. What is
+  # on it stays when whoever drew it leaves. The apps in the desktop never see it.
+  union {
+    draw @0 :Line;
+    erase @1 :Mark;            # Anyone's.
+    undo @2 :Void;             # This person's last one.
+    clear @3 :Void;            # This person's own, or everything if the desktop's owner asks.
+    point @4 :Point;
+  }
 }
 
 struct Pointer {

@@ -49,6 +49,8 @@ export class People {
   #question: HTMLElement;
   #rows: HTMLElement;
   #count: HTMLElement;
+  /** Asks the owner to let this person control the desktop. */
+  #asking: HTMLElement;
   #people: Person[] = [];
   /** What the owner can choose, and what they said no to. */
   #fit: Fit = { width: 0, height: 0, isOn: false };
@@ -61,6 +63,8 @@ export class People {
   #tell: (change: Change) => void;
   /** Otherwise this person can only watch. The desktop makes sure of it. */
   canControl = true;
+  /** Has the gear in the row of this person. */
+  onSettings = (): void => {};
   /** A question has gone without telling the desktop. */
   onAnswer = (): void => {};
   /** Your own number. */
@@ -71,7 +75,15 @@ export class People {
     this.#question = find("#question");
     this.#rows = find("#list ul");
     this.#count = find("#list h2");
+    this.#asking = find("#list .ask");
+    this.#asking.addEventListener("click", () => this.#tell({ does: "ask for control" }));
     this.#tell = tell;
+  }
+
+  /** Guests don't decide how large the owner's windows are. The desktop makes sure of it. */
+  get canResize(): boolean {
+    const hasOwner = this.#people.some(({ access }) => access === "owner");
+    return this.isOwner || (this.canControl && !hasOwner);
   }
 
   get isOwner(): boolean {
@@ -81,6 +93,20 @@ export class People {
   /** Whether someone else is there. */
   get hasOthers(): boolean {
     return this.#people.length > 1;
+  }
+
+  /** Of the others, once each. */
+  get names(): string[] {
+    const others = this.#people.filter(({ isYou }) => !isYou);
+    return [...new Set(others.map(({ name }) => name))];
+  }
+
+  get yourName(): string | undefined {
+    return this.#people.find(({ isYou }) => isYou)?.name;
+  }
+
+  nameOf(number: bigint): string | undefined {
+    return this.#people.find((one) => one.number === number)?.name;
   }
 
   get numbers(): Set<bigint> {
@@ -164,7 +190,11 @@ export class People {
 
     // The one that has the keyboard is a new one in a moment.
     const focused = document.activeElement?.closest<HTMLElement>("#list li [data-key]");
-    this.#count.textContent = `${this.#people.length} people`;
+    const people = this.#people.filter(({ isAgent }) => !isAgent).length;
+    this.#count.textContent = people === 1 ? "1 person" : `${people} people`;
+    const mayAsk = ({ isYou, access, asksForControl }: Person): boolean =>
+      isYou && access === "watching" && !asksForControl;
+    this.#asking.hidden = !this.#people.some(mayAsk);
     this.#rows.replaceChildren(...this.#people.map((person) => this.#row(person)));
     if (focused) {
       const again = this.#rows.querySelector<HTMLElement>(`[data-key="${focused.dataset.key}"]`);
@@ -173,8 +203,10 @@ export class People {
   }
 
   /** Their picture, or their initials. */
-  #face({ number, name, picture }: Person): HTMLElement {
+  #face(person: Pick<Person, "number" | "name" | "picture" | "isAgent">): HTMLElement {
+    const { number, name, picture, isAgent } = person;
     const face = document.createElement("i");
+    face.classList.toggle("agent", isAgent);
     face.style.setProperty("--color", colorOf(number));
     face.ariaHidden = "true";
     if (picture.length === 0) {
@@ -192,6 +224,12 @@ export class People {
     image.alt = "";
     face.append(image);
     return face;
+  }
+
+  /** Of someone who may be gone. */
+  faceOf(number: bigint, name: string, isAgent: boolean): HTMLElement {
+    const person = this.#people.find((one) => one.number === number);
+    return this.#face(person ?? { number, name, picture: new Uint8Array(), isAgent });
   }
 
   #ask(person: Person): HTMLElement[] {
@@ -223,7 +261,7 @@ export class People {
   }
 
   #row(person: Person): HTMLElement {
-    const { number, name, access, isYou, asksForControl } = person;
+    const { number, name, access, isYou, asksForControl, isAgent } = person;
     const row = document.createElement("li");
     const about = document.createElement("p");
     if (this.#leaving === number) {
@@ -243,7 +281,7 @@ export class People {
     const strong = document.createElement("strong");
     strong.textContent = name;
     const small = document.createElement("small");
-    small.textContent = asksForControl ? "Requesting control" : MAY[access];
+    small.textContent = isAgent ? "Agent" : asksForControl ? "Requesting control" : MAY[access];
     if (isYou) {
       const you = document.createElement("span");
       you.textContent = " (you)";
@@ -252,9 +290,12 @@ export class People {
     about.append(strong, small);
     row.append(this.#face(person), about);
     if (isYou) {
-      if (access === "watching" && !asksForControl) {
-        row.append(button("Request control", () => this.#tell({ does: "ask for control" })));
-      }
+      const gear = button("", () => this.onSettings());
+      gear.className = "gear";
+      gear.title = gear.ariaLabel = "Settings";
+      gear.dataset.key = "gear";
+      gear.append(document.querySelector("#alone svg")!.cloneNode(true));
+      row.append(gear);
       return row;
     }
     if (!this.isOwner) {
@@ -265,7 +306,7 @@ export class People {
     remove.title = remove.ariaLabel = `Remove ${name}`;
     remove.dataset.key = `${number}`;
     row.append(remove);
-    if (access !== "owner") {
+    if (access !== "owner" && !isAgent) {
       const has = access === "control";
       const control = button("", () => this.#tell({ does: "allow", person: number, control: !has }));
       control.className = "switch";

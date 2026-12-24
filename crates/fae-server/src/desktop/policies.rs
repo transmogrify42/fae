@@ -3,7 +3,7 @@
 //! There can be two files. The administrator's takes the place of what Fae comes with. The
 //! owner's can only forbid more. Something is allowed if both allow it.
 
-use super::account::account;
+use super::account::{account, settings};
 use super::client::Client;
 use super::keys::Grant;
 use cedar_policy::{
@@ -41,16 +41,22 @@ pub enum Action {
     CopyOut,
     PasteIn,
     Draw,
+    Chat,
+    Whiteboard,
+    AskAgent,
     CaptureScreen,
 }
 
 impl Action {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::Join,
         Self::Control,
         Self::CopyOut,
         Self::PasteIn,
         Self::Draw,
+        Self::Chat,
+        Self::Whiteboard,
+        Self::AskAgent,
         Self::CaptureScreen,
     ];
 
@@ -62,6 +68,9 @@ impl Action {
             Self::CopyOut => "clipboardCopyOut",
             Self::PasteIn => "clipboardPasteIn",
             Self::Draw => "draw",
+            Self::Chat => "chat",
+            Self::Whiteboard => "whiteboard",
+            Self::AskAgent => "askAgent",
             Self::CaptureScreen => "captureScreen",
         }
     }
@@ -197,11 +206,7 @@ pub struct Policies {
 impl Policies {
     /// Reads the administrator's file and the owner's. Either may be missing.
     pub fn load(display: u32, name: Option<&str>) -> Result<Self, String> {
-        let config = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")));
-        let owner = config.map(|config| config.join("fae/policy.cedar"));
+        let owner = settings().map(|folder| folder.join("policy.cedar"));
         let account = &account().name;
         Self::from_files(Some(ADMINISTRATOR.into()), owner, account, display, name)
     }
@@ -503,9 +508,15 @@ mod tests {
     fn without_files_only_owners_use_the_clipboard() {
         let policies = Policies::standard();
         for (access, allowed) in [
-            (Access::Owner, [true, true, true, true, true, true]),
-            (Access::Control, [true, true, false, false, true, true]),
-            (Access::Watching, [true, false, false, false, true, true]),
+            (Access::Owner, [true; 9]),
+            (
+                Access::Control,
+                [true, true, false, false, true, true, true, true, true],
+            ),
+            (
+                Access::Watching,
+                [true, false, false, false, true, true, true, false, true],
+            ),
         ] {
             assert_eq!(Action::ALL.map(|a| may(&policies, access, a, 5)), allowed);
         }

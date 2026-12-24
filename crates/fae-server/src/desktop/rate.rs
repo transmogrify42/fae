@@ -19,6 +19,8 @@ const START: u32 = 5_000;
 const LOWEST: u32 = 1_000;
 /// More than this makes hardly any difference to the eye.
 const HIGHEST: u32 = 50_000;
+/// With this much, most work looks as good as it can.
+const PLENTY: u32 = 15_000;
 
 pub struct Rate {
     pub kilobits_per_second: u32,
@@ -51,6 +53,11 @@ impl Rate {
     /// that was lost once and sent again is not: that takes one more round trip.
     pub fn is_late(&self, took: Duration) -> bool {
         took > self.fastest * 2 + LATE
+    }
+
+    /// Whether the connection has shown that it can't carry a picture as good as others get.
+    pub fn is_low(&self) -> bool {
+        self.limit.is_some() && self.kilobits_per_second < PLENTY
     }
 
     /// Notes that a picture was confirmed.

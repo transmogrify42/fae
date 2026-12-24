@@ -72,8 +72,19 @@ impl Seen {
                 }
                 Event::Shown(shown) => println!("shown: {shown:?}"),
                 Event::Blocked(reason) => println!("blocked: {reason}"),
+                Event::Quality(quality) => println!("{quality:?}"),
                 Event::BlockCapture(is_on) => println!("blocks capture: {is_on}"),
                 Event::OnlySsh => println!("only over SSH"),
+                Event::Said(all) => {
+                    for said in all {
+                        println!("{}: {}", said.name, said.text);
+                    }
+                }
+                Event::Fit(_)
+                | Event::MayChat(_)
+                | Event::MayUseBoard(_)
+                | Event::Board(_)
+                | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),
                 Event::Ended(reason) => {
                     println!("ended: {reason}");
@@ -117,7 +128,7 @@ fn main() {
         let password = std::env::var("PASSWORD").expect("the password in PASSWORD");
         session::start(Network::with_password(place, password), on_event)
     } else if let Ok(Address::OverSsh { computer, desktop }) = place.parse() {
-        session::start(Ssh::new(&computer, desktop.as_ref()), on_event)
+        session::start(Ssh::new(&computer, desktop.as_ref(), None), on_event)
     } else if let Ok(Address::Service {
         account,
         place,
@@ -231,6 +242,9 @@ fn main() {
                     person: 0,
                     starts: true,
                     tool,
+                    number: 0,
+                    text: String::new(),
+                    size: 0,
                     points: numbers
                         .chunks(2)
                         .map(|p| Point { x: p[0], y: p[1] })

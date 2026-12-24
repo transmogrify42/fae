@@ -1,19 +1,24 @@
 //! Everyone who is connected to a desktop, and what each of them may be sent next.
 
+pub mod agents;
+mod chat;
 mod fitting;
 mod people;
-mod showing;
+pub mod showing;
 
 use super::Size;
+use super::agents::Setup;
 use super::audit::Audit;
 use super::client::Client;
 use super::keys::Grant;
 use super::policies::Policies;
 use super::rate::Rate;
 use super::timing::Timing;
+use agents::Agent;
 use calloop::ping::Ping;
+use chat::Written;
 use fae_protocol::link::Secret;
-use fae_protocol::{Fit, Look, Picture, Point, ToClient};
+use fae_protocol::{Fit, Limit, Look, Picture, Quality, ToClient};
 use fitting::Window;
 use people::Member;
 use showing::Drawings;
@@ -53,17 +58,25 @@ pub struct Viewers {
 }
 
 struct List {
+    agents: Vec<Agent>,
+    /// Those that the owner doesn't want in this desktop, with how they start.
+    removed_agents: Vec<(String, Setup)>,
     /// The desktop's size.
     size: Size,
     next: u64,
     /// The last picture's number. The groups share these, because people can change theirs.
     number: u64,
     viewers: Vec<Viewer>,
+    /// Whether a GPU encodes the video.
+    is_on_gpu: bool,
     /// The current cursor, for people who join later.
     cursor: Option<Arc<[u8]>>,
     /// The number of whoever typed or clicked last. Zero for nobody.
     typist: u64,
     drawings: Drawings,
+    /// On the whiteboard.
+    board: Drawings,
+    written: Written,
     /// How large the desktop may be, once the owner wants it to suit everyone.
     most: Option<Window>,
     /// Of the owner. Empty if there is none.
@@ -96,8 +109,6 @@ struct Viewer {
     wants_less_next: bool,
     /// The most that this person allows, in kilobits per second. Zero for no limit.
     limit: u32,
-    /// Where they point, until the others know it.
-    moved_to: Option<Point>,
     /// How the others see their pointer.
     look: Look,
     /// How large theirs is, for a desktop.
@@ -216,14 +227,19 @@ impl Viewers {
     /// `wake` is used when someone may be able to take a picture again.
     pub fn new(size: Size, wake: Ping, policies: Policies, audit: Audit) -> Self {
         let list = Arc::new(Mutex::new(List {
+            agents: Vec::new(),
+            removed_agents: Vec::new(),
             size,
             // Zero is nobody.
             next: 1,
             number: 0,
             viewers: Vec::new(),
+            is_on_gpu: false,
             cursor: None,
             typist: 0,
             drawings: Drawings::default(),
+            board: Drawings::default(),
+            written: Written::default(),
             most: None,
             portrait: Vec::new(),
         }));
@@ -287,7 +303,6 @@ impl Viewers {
             wants_less: false,
             wants_less_next: false,
             limit: 0,
-            moved_to: None,
             look: Look::default(),
             window: None,
             knows_fit: Fit::default(),
@@ -299,6 +314,11 @@ impl Viewers {
         if !self.apply_policies() {
             self.list().announce();
         }
+        let list = self.list();
+        if let Some(viewer) = list.find(id) {
+            list.written.catch_up(viewer);
+        }
+        drop(list);
         self.wake();
         let viewers = self.clone();
         (Joined { id, viewers }, to_send)
@@ -484,6 +504,34 @@ impl Viewers {
         }
     }
 
+    /// Tells someone how they get the picture.
+    pub fn tell_quality(&self, id: u64) {
+        let list = self.list();
+        if let Some(viewer) = list.find(id) {
+            let rate = viewer.kilobits_per_second();
+            let limit = if viewer.limit > 0 && rate == viewer.limit {
+                Limit::Person
+            } else if viewer.rate.is_low() {
+                Limit::Connection
+            } else {
+                Limit::Nothing
+            };
+            let quality = Quality {
+                kilobits_per_second: rate,
+                limit,
+                // The video for slow connections never does.
+                on_gpu: list.is_on_gpu && viewer.group == Group::Main,
+            };
+            let _ = viewer
+                .messages
+                .try_send(ToClient::Quality(quality).to_bytes().into());
+        }
+    }
+
+    pub fn encodes_on_gpu(&self, is_on_gpu: bool) {
+        self.list().is_on_gpu = is_on_gpu;
+    }
+
     pub fn limit(&self, id: u64, kilobits_per_second: u32) {
         let mut list = self.list();
         if let Some(viewer) = list.find_mut(id) {
@@ -504,10 +552,10 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    /// Without what everyone gets first: whether to block capturing, and the list of people.
+    /// Without what everyone gets first: what they may do, the whiteboard and the list of people.
     fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
-        for _ in 0..2 {
+        for _ in 0..5 {
             messages.try_recv().unwrap();
         }
         (joined, messages)
@@ -532,8 +580,16 @@ mod tests {
         }
     }
 
-    fn nobody() -> Viewers {
+    pub(super) fn nobody() -> Viewers {
         nobody_with(Policies::standard())
+    }
+
+    pub(super) fn policies(name: &str, text: &str) -> Policies {
+        let file = std::env::temp_dir().join(format!("fae-policy-{name}-{}", std::process::id()));
+        std::fs::write(&file, text).unwrap();
+        let policies = Policies::from_file(file.clone()).unwrap();
+        std::fs::remove_file(file).unwrap();
+        policies
     }
 
     pub(super) fn nobody_with(policies: Policies) -> Viewers {
@@ -634,6 +690,26 @@ mod tests {
         drop(other);
         assert!(!viewers.have_slow());
         assert_eq!(rate(Group::Main), 2_000);
+    }
+
+    #[test]
+    fn people_hear_what_lowers_the_quality() {
+        let viewers = nobody();
+        let (someone, mut messages) = join(&viewers);
+        viewers.encodes_on_gpu(true);
+        let mut hears = |kilobits_per_second, limit| {
+            viewers.tell_quality(someone.id);
+            let quality = Quality {
+                kilobits_per_second,
+                limit,
+                on_gpu: true,
+            };
+            let expected = ToClient::Quality(quality).to_bytes();
+            assert_eq!(*messages.try_recv().unwrap(), *expected);
+        };
+        hears(5_000, Limit::Nothing);
+        viewers.limit(someone.id, 2_000);
+        hears(2_000, Limit::Person);
     }
 
     #[tokio::test]

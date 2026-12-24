@@ -1002,7 +1002,7 @@ All phases are in the first release. Each ends only when its tests pass.
   Everyone sees where the others point, and can draw over the desktop for them. Apps never get any
   of that. Policies can turn drawing off. In the browser there are buttons for all of it. Fae's
   own window shows pointers, drawings and who asks. Its buttons, and names next to the pointers,
-  come with the screens after this phase.
+  came with Phase 6.5.
 - Tested: four people in one desktop, two in Chrome, one in Fae's window and one without a window.
   Drawings line up at different window sizes and after the desktop's size changes, go away when
   cleared, and nothing of them was typed or clicked in the desktop. Pointers and drawings go out
@@ -1023,7 +1023,6 @@ All phases are in the first release. Each ends only when its tests pass.
   desktop starts with the foxglove. Panels over a desktop look the same in all, and are solid.
 - The typeface is Atkinson Hyperlegible Next, where a 1 can't be taken for an l. It is a part of the
   program. Letters it lacks, such as Cyrillic ones, come from the computer's own typefaces.
-- Before the release: name the photos' authors and pages in `THIRD-PARTY.md`.
 - The capsule with the others can be dragged along the top, or moved with the arrow keys. In its
   panel people choose between Float, Dock (a strip above the desktop, so that it covers nothing) and
   Hide. A thin line stays then, so that nobody is watched without a sign. Pointing at the line,
@@ -1091,24 +1090,85 @@ All phases are in the first release. Each ends only when its tests pass.
 - Done when: all pass in both clients, and an independent security review is
   complete.
 
-After Phase 6, and before Phase 7, the native clients and the browser get their own screens:
+### Phase 6.5: Settings, start window, chat and whiteboard
+
+The native clients and the browser get their own screens:
 
 - Build: one small panel, opened from the desktop's window, for settings and quality. It has
   the few choices that matter, such as less data, a limit for the connection, full screen and
   the keyboard, and a list of resolutions. Without a choice there, the desktop follows the window
-  as it does now. The panel with the people stays small, so none of this goes there. Next to it is what is happening now: delay, frames per second, encoder, color mode
-  and what limits quality. It follows each system's own style.
+  as it does now. The panel with the people stays small, so none of this goes there. Next to it
+  is what is happening now: delay, frames per second, encoder, color mode and what limits
+  quality. It follows each system's own style.
+  Done in the browser and the native client, where egui draws it over the desktop, so that it
+  works in full screen too. egui made `fae` 9 MB larger, 65 MB in all, and needs wgpu 30 instead
+  of 31. The browser remembers the choices. The native client keeps them in
+  its settings folder. Not tested: a real screen reader, and the native window on macOS, Windows
+  and Wayland.
+- Later: once Phase 7 brings settings for folders, sound, printing and devices, one page gets
+  too long. Then they get a list of sections on the left, like the settings of macOS.
 - Build: a small gear opens it, in the panel with the people, to the right of the person's own
   name. That panel only shows while others are connected, so someone alone needs a way too.
+  Done: someone alone sees a Settings button for a few seconds after connecting,
+  and again when the mouse rests at the top edge. Ctrl+Alt+Comma opens it too, or Ctrl+Cmd+Comma
+  on a Mac. The browser has nothing to choose about the keyboard, because only full screen
+  changes which keys reach the desktop.
 - Build: a start window, so that nobody needs a terminal. It lists recent desktops and takes
   an address. Command-line options stay.
+  Done: `fae` alone opens it. It asks for passwords, shows the fingerprint of a new computer
+  and the number for signing in with the browser, and lets people choose between several
+  desktops. `ssh` asks its questions there too. If a session ends with an error, the window comes
+  back and says why. Not there: certificates, smart cards and Kerberos, which still need
+  `fae connect`. Something to click, such as an entry in the applications menu or an app for
+  macOS, comes with the packages in Phase 12. Tested live on X11 with addresses on this computer,
+  over SSH and with the managed service. Not tested: macOS, Windows, Wayland, a real screen
+  reader, and signing in with the browser from this window.
 - Build: chat for the people in a desktop, next to the list of who is there. Someone who joins
-  later sees what was written before only if the owner allows it.
+  later sees what was written before.
+  Done, with a preview when someone writes and a count of what is unread. The policies call it
+  `chat`. The desktop keeps the last 500 messages in memory, so they are gone when it ends.
+- Build: the panel with the people in the native client, so that it does what the browser does.
+  Done: the list, control, requests, one size that fits everyone, Float, Dock and Hide, and the
+  chat with its agents. Ctrl+Alt+Period opens it, or Ctrl+Cmd+Period on a Mac. It draws only when
+  something changes, so an open chat uses 0% of the CPU while nothing happens. The chat made `fae`
+  4 MB larger, 69 MB in all. Not tested: a real
+  screen reader, input methods in the chat, and the window on macOS, Windows and Wayland.
+- Build: the rest of what people expect from a chat, chosen from what Mattermost and Slack have.
+  It stays a chat for the people in one desktop, so that nobody needs another program next to it.
+  It has formatting (bold, italic, code, lists, quotes and links), replies that quote a message,
+  reactions, mentions, changing and deleting one's own messages, images that are pasted or
+  dropped, and who is writing. The owner can delete any message. Other files come with file
+  transfer in Phase 7. It doesn't get channels, direct messages, scheduled messages or a search
+  over many desktops. Done in the browser and the native client.
+- Build: AI agents in the chat. An owner adds one, and it is in the list of people with a mark
+  that says it is an agent. It gets a message when someone mentions it, with what was written
+  before. People see that it works on something, its answer appears while it is written, and
+  whoever asked can stop it. Before it does something that needs a yes, a card says what, and only
+  the person who asked, or the owner, can answer. Fae isn't tied to one provider: an agent is any
+  program that speaks the open Agent Client Protocol, as many do already, and it keeps its own keys.
+  Policies call asking one `askAgent`. Agents as their own kind of principal, seeing the screen and
+  using the desktop come in Phase 10.
+  Done in the browser, the native client and with `fae agent`. Whoever asks also needs control of the desktop, because an
+  agent works with the owner's account. When it asks for a yes is up to the agent, so the owner can
+  choose its mode. Tested with a small program that speaks the protocol. Claude's own agent starts and
+  opens a session, but hasn't answered yet, because that needs an account.
+- Test: only those who may can ask an agent, and it stops at once. Text from the chat that tries
+  to trick it can't answer its questions.
 - Build: a whiteboard, an empty page to draw and write on together, on the drawing that is there
   already. It can be saved as a picture.
+  Done in the browser and the native client, with a pen, a highlighter, arrows, shapes, text and
+  an eraser. The same tools work over the desktop, in both. The policies call it `whiteboard`.
+  Everyone who may use it can erase anything on it, but only the owner can clear all of it, with a
+  second click. It stays in memory until the desktop ends. The native client also has everyone's
+  name next to their pointer now, and lets people choose how their own looks.
+  Measured in Fae's window: an open whiteboard uses 0% of the CPU while nothing happens. While
+  someone draws, Fae takes 7% of a core. Without a GPU, the rendering takes one to two cores more.
+  Tested live on X11 with one person in Fae's window and one in Chromium, in light and dark mode.
+  Not tested: the dialog that asks where to save the picture in the native client, because the
+  test computer has none, a screen reader, touch, and the window on macOS, Windows and Wayland.
 - Test: everything in both works by keyboard and with a screen reader, in light and dark mode.
 - Test: chat and the whiteboard have their own policies, and neither reaches the apps in the
-  desktop. Text in the chat can't be markup.
+  desktop. Text in the chat can't be HTML.
 
 ### Phase 7: Data and devices
 
@@ -1127,7 +1187,9 @@ After Phase 6, and before Phase 7, the native clients and the browser get their 
 - Test: each feature is blocked when its policy says no.
 - Done when: the client and feature matrix is filled in from real runs.
 
-After Phase 7, which brings the microphone and camera, and before Phase 8:
+### Phase 7.5: Calls
+
+Phase 7 brings the microphone and camera that this needs.
 
 - Build: calls between the people in a desktop, with voice, and video for those who want it.
   Nobody's microphone or camera is on before they turn it on.
@@ -1176,7 +1238,8 @@ After Phase 7, which brings the microphone and camera, and before Phase 8:
 ### Phase 10: Recording, time travel and AI agents
 
 - Build: recording; time travel (off by default) to scroll back and search
-  on-screen text; watermarks; AI agents as named participants; extension SDK.
+  on-screen text; watermarks; agents that see the screen and use the desktop, beyond the chat of
+  Phase 6.5; extension SDK.
 - Test: nothing is recorded until it is turned on, and everyone connected sees
   that it is on. Policy decides who can record, watch and search.
 - Test: recordings are encrypted, expire on time, and deleted ones can't be

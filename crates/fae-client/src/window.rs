@@ -3,91 +3,364 @@
 use crate::Options;
 use crate::capture;
 use crate::clipboard::{self, Change};
+use crate::images;
+use crate::kept;
 use crate::keys;
 use crate::layout::{Known, Layout};
-use crate::overlay::Overlay;
+use crate::panel::Panel;
+use crate::pen::Pen;
 use crate::picture::Painter;
-use crate::session::{self, CursorImage, Event, Remote, Route};
+use crate::session::{CursorImage, Event, Remote, Running};
+use crate::settings::Choices;
 use crate::shortcuts::Shortcuts;
+use crate::start::{self, FindLocal, Found, StartWindow, Step, Wish};
+use crate::ui::Layer;
+use egui::ColorImage;
+use egui_winit::accesskit_winit;
 use fae_protocol::{Access, Person, STILL_DOWN, ToServer};
+use image::{ImageFormat, RgbaImage};
 use std::collections::HashSet;
+use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
+use tokio::runtime::Runtime;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{ElementState, Ime, KeyEvent, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{
+    ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle,
+};
 use winit::keyboard::PhysicalKey;
-use winit::window::{CustomCursor, Fullscreen, Window, WindowId};
+use winit::window::{CursorIcon, CustomCursor, Fullscreen, UserAttentionType, Window, WindowId};
 
-/// Shows the desktop that `route` leads to, until the person closes the window or the
+/// Shows the desktop that `found` leads to, until the person closes the window or the
 /// session ends. Must be called on the program's main thread.
-pub fn show(route: impl Route + Send + 'static, options: Options) -> Result<(), String> {
+pub fn show(found: Found, options: Options) -> Result<(), String> {
+    run(Some(found), None, options)
+}
+
+/// Lets someone choose a desktop in a window, and shows it.
+pub fn start(find_local: FindLocal, options: Options) -> Result<(), String> {
+    run(None, Some(find_local), options)
+}
+
+fn run(
+    found: Option<Found>,
+    find_local: Option<FindLocal>,
+    options: Options,
+) -> Result<(), String> {
     let events = EventLoop::with_user_event()
         .build()
         .map_err(|reason| format!("Can't open a window: {reason}"))?;
-    let proxy = events.create_proxy();
-    let session = session::start(route, move |event| {
-        // This only fails after the window has closed.
-        let _ = proxy.send_event(event);
-    })
-    .map_err(|reason| format!("Can't start a session: {reason}"))?;
-    let mut app = App {
-        remote: session.remote.clone(),
-        clipboard: clipboard::start(session.remote.clone()),
-        notice: None,
-        options,
-        only_ssh: false,
-        full_color: true,
-        layout: Layout::watch(events.owned_display_handle()),
-        sent_layout: None,
-        shown: None,
-        title: String::new(),
-        others: String::new(),
-        asking: HashSet::new(),
-        overlay: Overlay::default(),
-        can_control: true,
-        composing: String::new(),
-        fit_at: None,
-        desktop: (0, 0),
-        held: HashSet::new(),
-        confirm_at: Instant::now(),
-        scrolled: (0.0, 0.0),
-        pointer: PhysicalPosition::default(),
-        blocks_capture: false,
+    let kept = kept::choices();
+    let mut program = Program {
+        proxy: events.create_proxy(),
+        display: events.owned_display_handle(),
+        choices: Choices {
+            limit: options.limit.unwrap_or(kept.limit),
+            less_data: options.less_data || kept.less_data,
+            ..kept
+        },
+        find_local,
+        address: String::new(),
+        start: None,
+        desktop: None,
+        number: 0,
         result: Ok(()),
     };
-    let ran = events.run_app(&mut app);
-    session.leave();
+    if let Some(found) = found {
+        program.begin(found)?;
+    }
+    let ran = events.run_app(&mut program);
+    program.leave();
     ran.map_err(|reason| format!("The window failed: {reason}"))?;
-    app.result
+    program.result
+}
+
+/// What can happen apart from the windows' own events.
+pub enum Happened {
+    /// In the session with this number.
+    Session(u64, Event),
+    /// In the attempt with this number to find a desktop.
+    Start(u64, Step),
+    Reader(accesskit_winit::Event),
+    Loaded(Loaded),
+}
+
+/// What another thread has read. None if it isn't an image.
+pub enum Loaded {
+    /// The one in the message with this number, small and large.
+    Small(u64, Option<ColorImage>),
+    Large(u64, Option<ColorImage>),
+    /// The file that someone wants to send.
+    Attached(Option<Vec<u8>>),
+}
+
+/// Reads images on other threads, because that can take a while.
+#[derive(Clone)]
+pub struct Loader(EventLoopProxy<Happened>);
+
+impl Loader {
+    pub fn new(proxy: EventLoopProxy<Happened>) -> Self {
+        Self(proxy)
+    }
+
+    pub fn load(&self, read: impl FnOnce() -> Loaded + Send + 'static) {
+        let proxy = self.0.clone();
+        std::thread::spawn(move || {
+            // This only fails after the window has closed.
+            let _ = proxy.send_event(Happened::Loaded(read()));
+        });
+    }
+
+    /// Lets the person choose an image.
+    pub fn pick(&self) {
+        // macOS wants this on the main thread.
+        let choice = rfd::AsyncFileDialog::new()
+            .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+            .pick_file();
+        let proxy = self.0.clone();
+        std::thread::spawn(move || {
+            pollster::block_on(async {
+                if let Some(file) = choice.await {
+                    let image = images::shrink(&file.read().await);
+                    let _ = proxy.send_event(Happened::Loaded(Loaded::Attached(image)));
+                }
+            });
+        });
+    }
+}
+
+impl From<accesskit_winit::Event> for Happened {
+    fn from(event: accesskit_winit::Event) -> Self {
+        Self::Reader(event)
+    }
+}
+
+/// Goes from the start window to a desktop.
+struct Program {
+    proxy: EventLoopProxy<Happened>,
+    display: OwnedDisplayHandle,
+    /// From the settings, or from the command line.
+    choices: Choices,
+    /// None without a start window.
+    find_local: Option<FindLocal>,
+    /// What the person has typed there.
+    address: String,
+    /// It stays until the desktop shows.
+    start: Option<StartWindow>,
+    desktop: Option<Desktop>,
+    /// Counts attempts. What comes late from an old one doesn't matter.
+    number: u64,
+    result: Result<(), String>,
+}
+
+struct Desktop {
+    app: App,
+    running: Running,
+    /// The connection belongs to it, if it is older than the session.
+    _runtime: Option<Runtime>,
+}
+
+impl Program {
+    fn begin(&mut self, found: Found) -> Result<(), String> {
+        let running = (found.begin)(self.proxy.clone(), self.number)
+            .map_err(|reason| format!("Can't start a session: {reason}"))?;
+        let app = App::new(
+            running.remote.clone(),
+            self.proxy.clone(),
+            self.display.clone(),
+            self.choices,
+        );
+        self.desktop = Some(Desktop {
+            app,
+            running,
+            _runtime: found.runtime,
+        });
+        Ok(())
+    }
+
+    /// Ends the session, if there is one.
+    fn leave(&mut self) {
+        self.number += 1;
+        if let Some(desktop) = self.desktop.take() {
+            desktop.running.leave();
+        }
+    }
+
+    fn finish(&mut self, events: &ActiveEventLoop, result: Result<(), String>) {
+        self.result = result;
+        events.exit();
+    }
+
+    /// Shows the start window, and what went wrong.
+    fn choose_again(&mut self, events: &ActiveEventLoop, problem: Option<String>) {
+        self.leave();
+        if let Some(start) = &mut self.start {
+            start.go_back(problem);
+            return;
+        }
+        match StartWindow::open(events, self.proxy.clone(), self.address.clone(), problem) {
+            Ok(start) => self.start = Some(start),
+            Err(reason) => self.finish(events, Err(reason)),
+        }
+    }
+
+    fn do_wish(&mut self, events: &ActiveEventLoop, wish: Wish) {
+        let (Wish::Connect(address), Some(find_local)) = (wish, self.find_local) else {
+            return self.choose_again(events, None);
+        };
+        self.leave();
+        self.address = address;
+        match self.address.parse() {
+            Ok(address) => {
+                let answers = start::find(address, find_local, self.number, self.proxy.clone());
+                if let Some(start) = &mut self.start {
+                    start.wait_for(answers);
+                }
+            }
+            Err(reason) => {
+                let reason: String = reason;
+                let problem = format!("Fae doesn't understand this address: {reason}");
+                self.choose_again(events, Some(problem));
+            }
+        }
+    }
+
+    fn step(&mut self, events: &ActiveEventLoop, step: Step) {
+        let found = match step {
+            Step::Asks(question) => {
+                if let Some(start) = &mut self.start {
+                    start.ask(question);
+                }
+                return;
+            }
+            Step::Found(found) => found,
+        };
+        if let Err(reason) = found.and_then(|found| self.begin(found)) {
+            self.choose_again(events, Some(reason));
+        }
+    }
+
+    /// Does what has to follow after something has happened in the desktop's window.
+    fn follow(&mut self, events: &ActiveEventLoop) {
+        let Some(Desktop { app, .. }) = &mut self.desktop else {
+            return;
+        };
+        if app.shown.is_some()
+            && let Some(start) = self.start.take()
+        {
+            start.address().clone_into(&mut self.address);
+            kept::remember(&self.address, &app.name);
+        }
+        if app.choices != self.choices {
+            self.choices = app.choices;
+            kept::keep_choices(&self.choices);
+        }
+        match app.result.take() {
+            None => {}
+            Some(Err(reason)) if self.find_local.is_some() => {
+                self.choose_again(events, Some(reason));
+            }
+            Some(result) => self.finish(events, result),
+        }
+    }
+}
+
+impl ApplicationHandler<Happened> for Program {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        if self.desktop.is_none() && self.start.is_none() {
+            self.choose_again(events, None);
+        }
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        let mut next = None;
+        if let Some(start) = &mut self.start {
+            start.wait();
+            next = start.next();
+        }
+        if let Some(desktop) = &mut self.desktop {
+            next = next.into_iter().chain(desktop.app.wait()).min();
+        }
+        events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+
+    fn user_event(&mut self, events: &ActiveEventLoop, event: Happened) {
+        match event {
+            Happened::Session(number, event) if number == self.number => {
+                if let Some(desktop) = &mut self.desktop {
+                    desktop.app.happen(events, event);
+                }
+            }
+            Happened::Start(number, step) if number == self.number => self.step(events, step),
+            Happened::Session(..) | Happened::Start(..) => {}
+            Happened::Loaded(loaded) => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop {
+                    app.has_loaded(loaded);
+                }
+            }
+            Happened::Reader(event) => {
+                if let Some(start) = &mut self.start
+                    && start.id() == event.window_id
+                {
+                    start.read(event.window_event);
+                } else if let Some(shown) =
+                    (self.desktop.as_mut()).and_then(|desktop| desktop.app.shown.as_mut())
+                {
+                    shown.panel.read(event.window_event);
+                    shown.window.request_redraw();
+                }
+            }
+        }
+        self.follow(events);
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if let Some(start) = &mut self.start
+            && start.id() == id
+        {
+            if matches!(event, WindowEvent::CloseRequested | WindowEvent::Destroyed) {
+                self.finish(events, Ok(()));
+            } else if let Some(wish) = start.hear(&event) {
+                self.do_wish(events, wish);
+            }
+            return;
+        }
+        if let Some(desktop) = &mut self.desktop
+            && desktop.app.has_window(id)
+        {
+            desktop.app.hear(event);
+        }
+        self.follow(events);
+    }
 }
 
 /// How long the window must keep its size before the desktop gets it. While someone drags
 /// an edge, the picture is only scaled.
 const SETTLED: Duration = Duration::from_millis(150);
 
-/// How long the title says what isn't allowed.
-const NOTICE: Duration = Duration::from_secs(6);
-
 struct App {
     remote: Remote,
     clipboard: Sender<Change>,
-    /// What isn't allowed, and until when to show it.
-    notice: Option<(String, Instant)>,
-    options: Options,
+    /// For a screen reader.
+    proxy: EventLoopProxy<Happened>,
+    /// What this person has chosen in the settings, or when starting this.
+    choices: Choices,
+    /// What the desktop's cursor looks like. None if it is hidden.
+    cursor: Option<CustomCursor>,
     layout: Layout,
     /// The keyboard layout that the desktop knows about.
     sent_layout: Option<Known>,
     /// The window opens once there is a desktop to show.
     shown: Option<Shown>,
-    title: String,
+    /// What the desktop calls itself.
+    name: String,
+    /// What came for the panel before there was a window.
+    early: Vec<Event>,
     /// Who else is connected, for the title.
     others: String,
-    /// The numbers of those who ask for control, if this person can give it.
-    asking: HashSet<u64>,
-    overlay: Overlay,
     /// Otherwise this person can only watch. The desktop makes sure of it.
     can_control: bool,
     /// What someone is writing with an input method, until it is done.
@@ -101,6 +374,8 @@ struct App {
     desktop: (u32, u32),
     /// The keys and mouse buttons that are down.
     held: HashSet<Held>,
+    /// The keys that are down, also those that the desktop doesn't get.
+    down: HashSet<u16>,
     /// When to tell the desktop again that they are.
     confirm_at: Instant,
     /// Scrolling that is too small to send yet.
@@ -109,7 +384,8 @@ struct App {
     pointer: PhysicalPosition<f64>,
     /// Whether other programs may not capture the window.
     blocks_capture: bool,
-    result: Result<(), String>,
+    /// Set once it is over.
+    result: Option<Result<(), String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -132,9 +408,58 @@ struct Shown {
     shortcuts: Shortcuts,
     window: Arc<Window>,
     painter: Painter,
+    panel: Panel,
+    /// What the panel looks like now.
+    layer: Option<Layer>,
+}
+
+impl Shown {
+    fn is_full_screen(&self) -> bool {
+        self.window.fullscreen().is_some()
+    }
 }
 
 impl App {
+    fn new(
+        remote: Remote,
+        proxy: EventLoopProxy<Happened>,
+        display: OwnedDisplayHandle,
+        choices: Choices,
+    ) -> Self {
+        Self {
+            clipboard: clipboard::start(remote.clone()),
+            remote,
+            proxy,
+            choices,
+            cursor: None,
+            only_ssh: false,
+            full_color: true,
+            layout: Layout::watch(display),
+            sent_layout: None,
+            shown: None,
+            name: String::new(),
+            early: Vec::new(),
+            others: String::new(),
+            can_control: true,
+            composing: String::new(),
+            fit_at: None,
+            desktop: (0, 0),
+            held: HashSet::new(),
+            down: HashSet::new(),
+            confirm_at: Instant::now(),
+            scrolled: (0.0, 0.0),
+            pointer: PhysicalPosition::default(),
+            blocks_capture: false,
+            result: None,
+        }
+    }
+
+    fn has_window(&self, id: WindowId) -> bool {
+        self.shown
+            .as_ref()
+            .is_some_and(|shown| shown.window.id() == id)
+    }
+
     fn open(&mut self, events: &ActiveEventLoop) -> Result<(), String> {
         let mut size: LogicalSize<f64> = self.desktop.into();
         let monitor = events
@@ -151,7 +476,9 @@ impl App {
         let options = Window::default_attributes()
             .with_title(self.full_title())
             .with_inner_size(size)
-            .with_min_inner_size(LogicalSize::new(320, 200));
+            .with_min_inner_size(LogicalSize::new(320, 200))
+            // Screen readers have to know it before it shows.
+            .with_visible(false);
         let window = events
             .create_window(options)
             .map_err(|reason| format!("Can't open a window: {reason}"))?;
@@ -159,11 +486,22 @@ impl App {
         window.set_ime_allowed(true);
         capture::block(&window, self.blocks_capture)?;
         let window = Arc::new(window);
-        let painter = Painter::new(Arc::clone(&window), events.owned_display_handle())?;
+        let display = events.owned_display_handle();
+        let proxy = self.proxy.clone();
+        let remote = self.remote.clone();
+        let mut panel = Panel::new(events, &display, &window, proxy, remote, self.choices);
+        for event in std::mem::take(&mut self.early) {
+            tell_panel(&mut panel, event);
+        }
+        panel.set_desktop(self.desktop);
+        let painter = Painter::new(Arc::clone(&window), display)?;
+        window.set_visible(true);
         self.shown = Some(Shown {
             shortcuts: Shortcuts::default(),
             window,
             painter,
+            panel,
+            layer: None,
         });
         self.fit_at = Some(Instant::now() + SETTLED);
         Ok(())
@@ -171,10 +509,11 @@ impl App {
 
     /// Also says what is worse than usual.
     fn full_title(&self) -> String {
-        if let Some((notice, _)) = &self.notice {
-            return format!("{notice} - {}", self.title);
+        let mut title = format!("{} - Fae", self.name);
+        let unread = (self.shown.as_ref()).map_or(0, |shown| shown.panel.chat.unread);
+        if unread > 0 {
+            title = format!("({unread}) {title}");
         }
-        let mut title = self.title.clone();
         if !self.composing.is_empty() {
             title = format!("{} - {title}", self.composing);
         }
@@ -197,24 +536,25 @@ impl App {
         }
     }
 
-    fn finish(&mut self, events: &ActiveEventLoop, result: Result<(), String>) {
-        self.result = result;
+    fn finish(&mut self, result: Result<(), String>) {
+        self.result = Some(result);
         self.share_shortcuts(false);
-        events.exit();
     }
 
     /// Gives the desktop the window's size, in units that this computer's own apps use, so
     /// that text is as large as it is in those.
-    fn fit_desktop(&mut self) {
+    fn fit_desktop(&self) {
         let Some(shown) = &self.shown else { return };
         let window = &shown.window;
-        let size: LogicalSize<u16> = window.inner_size().to_logical(window.scale_factor());
+        let size: LogicalSize<f32> = window.inner_size().to_logical(window.scale_factor());
+        let size = (
+            size.width as u16,
+            (size.height - shown.panel.strip()) as u16,
+        );
+        let (width, height) = self.choices.size.unwrap_or(size);
         // Some systems do this to a window that is minimized.
-        if size.width > 0 && size.height > 0 {
-            self.remote.send(ToServer::Resize {
-                width: size.width,
-                height: size.height,
-            });
+        if width > 0 && height > 0 {
+            self.remote.send(ToServer::Resize { width, height });
         }
     }
 
@@ -247,42 +587,228 @@ impl App {
         let Some(code) = keys::key(code) else {
             return;
         };
-        if down && self.is_full_screen_shortcut(code) {
+        self.send_layout();
+        self.press(Held::Key(code), down);
+    }
+
+    /// Does what the shortcuts of the window do, and returns whether this is one. They work
+    /// wherever the keyboard is.
+    fn is_shortcut(&mut self, event: &KeyEvent) -> bool {
+        let PhysicalKey::Code(code) = event.physical_key else {
+            return false;
+        };
+        let Some(code) = keys::key(code) else {
+            return false;
+        };
+        if event.state == ElementState::Released {
+            self.down.remove(&code);
+            return false;
+        }
+        self.down.insert(code);
+        if self.is_full_screen_shortcut(code) {
             if !event.repeat {
                 self.switch_full_screen();
             }
-            return;
+        } else if self.is_settings_shortcut(code) {
+            self.open_settings();
+        } else if self.is_people_shortcut(code) {
+            self.open_people();
+        } else {
+            return self.is_for_pen(code);
         }
-        self.send_layout();
-        self.press(Held::Key(code), down);
+        true
+    }
+
+    /// While someone draws over the desktop, it gets all keys but these.
+    fn is_for_pen(&mut self, code: u16) -> bool {
+        let command: &[u16] = if cfg!(target_os = "macos") {
+            &[keys::LEFT_SUPER, keys::RIGHT_SUPER]
+        } else {
+            &[keys::LEFT_CONTROL, keys::RIGHT_CONTROL]
+        };
+        let undoes = code == keys::Z && command.iter().any(|key| self.down.contains(key));
+        let Some(shown) = &mut self.shown else {
+            return false;
+        };
+        let pen = &mut shown.panel.pen;
+        if !pen.is_up() || pen.has_keyboard() {
+            return false;
+        }
+        let is_used = if code == keys::ESCAPE {
+            pen.put_down();
+            self.show_cursor();
+            true
+        } else {
+            undoes && pen.undo()
+        };
+        if is_used && let Some(shown) = &mut self.shown {
+            shown.panel.change();
+            shown.window.request_redraw();
+        }
+        is_used
+    }
+
+    /// Gives the pen what the mouse does, if someone has it. Returns whether they do.
+    fn draw(&mut self, act: impl FnOnce(&mut Pen) -> bool) -> bool {
+        let Some(shown) = &mut self.shown else {
+            return false;
+        };
+        if !shown.panel.pen.is_up() {
+            return false;
+        }
+        if act(&mut shown.panel.pen) {
+            shown.panel.change();
+            shown.window.request_redraw();
+        }
+        true
     }
 
     /// Control, Command and F on a Mac, as in its own apps. Elsewhere Control, Alt and Enter,
     /// because apps in the desktop use F11 themselves.
     fn is_full_screen_shortcut(&self, code: u16) -> bool {
-        let holds = |keys: &[u16]| keys.iter().any(|key| self.held.contains(&Held::Key(*key)));
-        let (command, last): (&[u16], &[u16]) = if cfg!(target_os = "macos") {
-            (&[keys::LEFT_SUPER, keys::RIGHT_SUPER], &[keys::F])
+        let last: &[u16] = if cfg!(target_os = "macos") {
+            &[keys::F]
+        } else {
+            &[keys::ENTER, keys::KEYPAD_ENTER]
+        };
+        self.holds_shortcut_keys() && last.contains(&code)
+    }
+
+    /// Many programs open their settings with Control and a comma, so those in the desktop
+    /// keep that.
+    fn is_settings_shortcut(&self, code: u16) -> bool {
+        self.holds_shortcut_keys() && code == keys::COMMA
+    }
+
+    /// The key next to it opens the list of people, and Tab goes on from there.
+    fn is_people_shortcut(&self, code: u16) -> bool {
+        self.holds_shortcut_keys() && code == keys::PERIOD
+    }
+
+    fn holds_shortcut_keys(&self) -> bool {
+        let holds = |keys: &[u16]| keys.iter().any(|key| self.down.contains(key));
+        let command: &[u16] = if cfg!(target_os = "macos") {
+            &[keys::LEFT_SUPER, keys::RIGHT_SUPER]
         } else {
             // The right one is often AltGr, which types characters.
-            (&[keys::LEFT_ALT], &[keys::ENTER, keys::KEYPAD_ENTER])
+            &[keys::LEFT_ALT]
         };
-        holds(&[keys::LEFT_CONTROL, keys::RIGHT_CONTROL]) && holds(command) && last.contains(&code)
+        holds(&[keys::LEFT_CONTROL, keys::RIGHT_CONTROL]) && holds(command)
+    }
+
+    fn open_settings(&mut self) {
+        self.let_go();
+        if let Some(shown) = &mut self.shown {
+            shown.panel.open_settings(&shown.window);
+            shown.window.request_redraw();
+        }
+    }
+
+    fn open_people(&mut self) {
+        if let Some(shown) = &mut self.shown
+            && shown.panel.open_people(&shown.window)
+        {
+            shown.window.request_redraw();
+            self.let_go();
+        }
+    }
+
+    /// Draws everything, and then does what this person has chosen in the settings.
+    fn paint(&mut self) {
+        let Some(shown) = &mut self.shown else { return };
+        let had_pointer = shown.panel.has_pointer();
+        let had_strip = shown.panel.strip();
+        let had_pen = shown.panel.pen.is_up();
+        let scale = shown.window.scale_factor() as f32;
+        let window: (u32, u32) = shown.window.inner_size().into();
+        shown.panel.pen.place(shown.painter.area(), window, scale);
+        if !shown.panel.is_visible() {
+            shown.layer = None;
+        } else if shown.panel.is_stale() {
+            shown.layer = Some(shown.panel.draw(&shown.window));
+        }
+        let strip = shown.panel.strip();
+        shown.painter.top = (f64::from(strip) * shown.window.scale_factor()).round() as u32;
+        if std::mem::take(&mut shown.panel.pen.wants_picture)
+            && let Some(picture) = shown.painter.save(shown.panel.pen.board())
+        {
+            keep_picture(picture);
+        }
+        let layer = shown.layer.as_mut();
+        if shown
+            .painter
+            .paint(&shown.window, Some(&shown.panel.pen), layer)
+            || shown.panel.is_stale()
+        {
+            shown.window.request_redraw();
+        }
+        if strip != had_strip {
+            self.fit_at = Some(Instant::now());
+        }
+        let changes_cursor = had_pointer || had_pen != shown.panel.pen.is_up();
+        if shown.panel.has_keyboard() {
+            // It may just have opened, and then the desktop doesn't hear when these go up.
+            self.let_go();
+        }
+        if changes_cursor {
+            self.show_cursor();
+        }
+        self.follow_choices();
+    }
+
+    fn follow_choices(&mut self) {
+        let Some(shown) = &mut self.shown else { return };
+        let new = shown.panel.choices;
+        if new.size != self.choices.size {
+            shown.panel.people.stop_fitting(&self.remote);
+        }
+        let is_full_screen = shown.is_full_screen();
+        let old = std::mem::replace(&mut self.choices, new);
+        if new.size != old.size {
+            self.fit_desktop();
+        }
+        if new.full_screen != old.full_screen && new.full_screen != is_full_screen {
+            self.switch_full_screen();
+        }
+        if new.limit != old.limit {
+            self.remote.send(ToServer::Limit(new.limit));
+        }
+        if new.less_data != old.less_data {
+            self.remote.send(ToServer::LessData(new.less_data));
+        }
+        if new.look != old.look {
+            self.remote.send(ToServer::PointAs(new.look));
+        }
+    }
+
+    fn show_cursor(&self) {
+        let Some(shown) = &self.shown else { return };
+        if shown.panel.has_pointer() {
+            return;
+        }
+        if shown.panel.pen.is_up() {
+            shown.window.set_cursor_visible(true);
+            shown.window.set_cursor(CursorIcon::Crosshair);
+            return;
+        }
+        shown.window.set_cursor_visible(self.cursor.is_some());
+        if let Some(cursor) = &self.cursor {
+            shown.window.set_cursor(cursor.clone());
+        }
     }
 
     /// In full screen, the desktop gets all of this computer's shortcuts, as if the person
     /// sat in front of it.
     fn share_shortcuts(&mut self, has_focus: bool) {
         if let Some(shown) = &mut self.shown {
-            let wanted = has_focus && shown.window.fullscreen().is_some();
+            let wanted = has_focus && shown.is_full_screen();
             shown.shortcuts.take(&shown.window, wanted);
         }
     }
 
     fn switch_full_screen(&self) {
         let Some(shown) = &self.shown else { return };
-        let is_full = shown.window.fullscreen().is_some();
-        let wanted = (!is_full).then_some(Fullscreen::Borderless(None));
+        let wanted = (!shown.is_full_screen()).then_some(Fullscreen::Borderless(None));
         shown.window.set_fullscreen(wanted);
     }
 
@@ -382,7 +908,33 @@ impl App {
 
     /// Says something for a moment.
     fn tell(&mut self, notice: String) {
-        self.notice = Some((notice, Instant::now() + NOTICE));
+        if let Some(shown) = &mut self.shown {
+            shown.panel.tell(notice);
+            shown.window.request_redraw();
+        }
+    }
+
+    fn has_loaded(&mut self, loaded: Loaded) {
+        if matches!(loaded, Loaded::Attached(None)) {
+            self.tell("Only images work in the chat so far".into());
+        } else if let Some(shown) = &mut self.shown {
+            shown.panel.has_loaded(loaded);
+            shown.window.request_redraw();
+        }
+    }
+
+    /// Gives the panel what it shows. It may come before there is a window.
+    fn show_in_panel(&mut self, event: Event) {
+        let Some(shown) = &mut self.shown else {
+            self.early.push(event);
+            return;
+        };
+        let wants_attention = tell_panel(&mut shown.panel, event);
+        shown.window.request_redraw();
+        if wants_attention && !shown.window.has_focus() {
+            let how = UserAttentionType::Informational;
+            shown.window.request_user_attention(Some(how));
+        }
         self.show_title();
     }
 
@@ -395,18 +947,6 @@ impl App {
     fn set_people(&mut self, people: &[Person]) {
         let you = people.iter().find(|person| person.is_you);
         self.can_control = you.is_none_or(|you| you.access > Access::Watching);
-        let is_owner = you.is_some_and(|you| you.access == Access::Owner);
-        let asking = people
-            .iter()
-            .filter(|person| is_owner && person.asks_for_control);
-        let new = asking
-            .clone()
-            .find(|person| !self.asking.contains(&person.number));
-        if let Some(person) = new {
-            self.tell(format!("{} is requesting control", person.name));
-        }
-        self.asking = asking.map(|person| person.number).collect();
-        self.overlay.keep(people);
         if !self.can_control {
             self.held.clear();
         }
@@ -421,22 +961,69 @@ impl App {
         self.show_title();
     }
 
-    fn set_cursor(&self, events: &ActiveEventLoop, cursor: CursorImage) {
-        let Some(shown) = &self.shown else { return };
+    fn set_cursor(&mut self, events: &ActiveEventLoop, cursor: CursorImage) {
         let (width, height) = (cursor.width, cursor.height);
-        shown.window.set_cursor_visible(width > 0);
         let (x, y) = cursor.hotspot;
-        // It fails for an empty one, which was hidden above.
-        if let Ok(source) = CustomCursor::from_rgba(cursor.pixels, width, height, x, y) {
-            shown.window.set_cursor(events.create_custom_cursor(source));
-        }
+        // It fails for an empty one, which is hidden.
+        let source = CustomCursor::from_rgba(cursor.pixels, width, height, x, y).ok();
+        self.cursor = source.map(|source| events.create_custom_cursor(source));
+        self.show_cursor();
     }
 }
 
-impl ApplicationHandler<Event> for App {
-    fn resumed(&mut self, _: &ActiveEventLoop) {}
+/// Asks where to keep it, and writes it there.
+fn keep_picture(picture: RgbaImage) {
+    // macOS wants this on the main thread.
+    let choice = rfd::AsyncFileDialog::new()
+        .set_file_name("Whiteboard.png")
+        .add_filter("PNG image", &["png"])
+        .save_file();
+    std::thread::spawn(move || {
+        pollster::block_on(async {
+            if let Some(file) = choice.await {
+                let mut data = Cursor::new(Vec::new());
+                let _ = picture.write_to(&mut data, ImageFormat::Png);
+                let _ = file.write(data.get_ref()).await;
+            }
+        });
+    });
+}
 
-    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+/// Whether the desktop doesn't get it.
+fn is_for_panel(panel: &Panel, event: &WindowEvent) -> bool {
+    match event {
+        WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_) => panel.has_keyboard(),
+        WindowEvent::MouseWheel { .. } => panel.has_pointer(),
+        WindowEvent::CursorMoved { .. } => panel.is_settings(),
+        _ => false,
+    }
+}
+
+/// Returns whether that is something to look at.
+fn tell_panel(panel: &mut Panel, event: Event) -> bool {
+    match event {
+        Event::People(people) => panel.set_people(people),
+        Event::MayChat(may) => panel.set_may_chat(may),
+        Event::Said(said) => return panel.add_said(said),
+        Event::Writing(writing) => panel.set_writing(writing),
+        Event::Shown(shown) => panel.show_drawings(shown),
+        Event::MayUseBoard(may) => panel.set_may_use_board(may),
+        Event::Board(shown) => panel.show_on_board(shown),
+        _ => {}
+    }
+    false
+}
+
+impl App {
+    fn set_desktop(&mut self, size: (u32, u32)) {
+        self.desktop = size;
+        if let Some(shown) = &mut self.shown {
+            shown.panel.set_desktop(size);
+        }
+    }
+
+    /// Does what is due, and returns when to call this again.
+    fn wait(&mut self) -> Option<Instant> {
         if self.fit_at.is_some_and(|time| time <= Instant::now()) {
             self.fit_at = None;
             self.fit_desktop();
@@ -447,53 +1034,49 @@ impl ApplicationHandler<Event> for App {
                 self.remote.send(what.message(true));
             }
         }
-        if self
-            .notice
-            .as_ref()
-            .is_some_and(|(_, until)| *until <= Instant::now())
-        {
-            self.notice = None;
-            self.show_title();
-        }
         let confirm_at = (!self.held.is_empty()).then_some(self.confirm_at);
-        let notice_until = self.notice.as_ref().map(|(_, until)| *until);
-        if self.overlay.fade() {
+        let (mut draws, mut asks, mut panel_next) = (false, false, None);
+        if let Some(shown) = &mut self.shown {
+            asks = shown.panel.wait();
+            draws = shown.panel.is_stale();
+            panel_next = shown.panel.next();
+        }
+        if draws {
             self.redraw();
         }
-        let next = [
-            self.fit_at,
-            confirm_at,
-            notice_until,
-            self.overlay.next_fade(),
-        ];
-        let next = next.into_iter().flatten().min();
-        events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+        if asks {
+            self.remote.send(ToServer::AskForQuality);
+        }
+        let next = [panel_next, self.fit_at, confirm_at];
+        next.into_iter().flatten().min()
     }
 
-    fn user_event(&mut self, events: &ActiveEventLoop, event: Event) {
+    fn happen(&mut self, events: &ActiveEventLoop, event: Event) {
         match event {
             Event::Connected {
                 title,
                 width,
                 height,
             } => {
-                self.title = format!("{title} - Fae");
+                self.name = title;
                 self.only_ssh = false;
                 self.sent_layout = None;
                 self.send_layout();
                 self.tell_clipboard(Change::Connected);
-                if let Some(limit) = self.options.limit {
-                    self.remote.send(ToServer::Limit(limit));
+                if self.choices.limit > 0 {
+                    self.remote.send(ToServer::Limit(self.choices.limit));
                 }
-                if self.options.less_data {
+                if self.choices.less_data {
                     self.remote.send(ToServer::LessData(true));
                 }
-                self.desktop = (width.into(), height.into());
-                if let Some(shown) = &self.shown {
-                    shown.window.set_title(&self.full_title());
+                self.remote.send(ToServer::PointAs(self.choices.look));
+                self.set_desktop((width.into(), height.into()));
+                if let Some(shown) = &mut self.shown {
+                    shown.panel.pen.start_over();
+                    self.show_title();
                     self.fit_at = Some(Instant::now());
                 } else if let Err(reason) = self.open(events) {
-                    self.finish(events, Err(reason));
+                    self.finish(Err(reason));
                 }
             }
             Event::OnlySsh => {
@@ -507,23 +1090,42 @@ impl ApplicationHandler<Event> for App {
                 }
             }
             Event::Frame(frame) => {
-                self.desktop = (frame.width, frame.height);
+                self.set_desktop((frame.width, frame.height));
                 if self.full_color != frame.full_color {
                     self.full_color = frame.full_color;
                     self.show_title();
                 }
                 if let Some(shown) = &mut self.shown {
+                    shown.panel.count(frame.bytes, frame.full_color);
                     shown.painter.set(&frame);
                     shown.window.request_redraw();
                 }
             }
             Event::Cursor(cursor) => self.set_cursor(events, cursor),
-            Event::People(people) => self.set_people(&people),
+            Event::People(people) => {
+                self.set_people(&people);
+                self.show_in_panel(Event::People(people));
+            }
+            Event::Fit(fit) => {
+                let shown = self.shown.as_mut();
+                if shown.is_some_and(|shown| shown.panel.set_fit(fit)) {
+                    self.fit_desktop();
+                }
+                self.redraw();
+            }
+            Event::MayChat(_)
+            | Event::Said(_)
+            | Event::Writing(_)
+            | Event::Shown(_)
+            | Event::MayUseBoard(_)
+            | Event::Board(_) => self.show_in_panel(event),
             Event::Copied(text) => self.tell_clipboard(Change::Copied(text)),
             Event::ClipboardWanted => self.tell_clipboard(Change::Wanted),
-            Event::Shown(shown) => {
-                self.overlay.add(shown);
-                self.redraw();
+            Event::Quality(quality) => {
+                if let Some(shown) = &mut self.shown {
+                    shown.panel.set_quality(quality);
+                    shown.window.request_redraw();
+                }
             }
             Event::Blocked(reason) => self.tell(reason),
             Event::BlockCapture(is_on) => {
@@ -533,32 +1135,49 @@ impl ApplicationHandler<Event> for App {
                     .as_ref()
                     .map(|shown| capture::block(&shown.window, is_on));
                 if let Some(Err(reason)) = blocked {
-                    self.finish(events, Err(reason));
+                    self.finish(Err(reason));
                 }
             }
-            Event::Ended(reason) => self.finish(events, Err(reason)),
+            Event::Ended(reason) => self.finish(Err(reason)),
         }
     }
 
-    fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+    fn hear(&mut self, event: WindowEvent) {
+        match &event {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if self.is_shortcut(event) => return,
+            WindowEvent::Focused(_) => self.down.clear(),
+            _ => {}
+        }
+        if let Some(shown) = &mut self.shown {
+            let had_pointer = shown.panel.has_pointer();
+            shown.panel.hear(&shown.window, &event);
+            if shown.panel.is_stale() {
+                shown.window.request_redraw();
+            }
+            if had_pointer != shown.panel.has_pointer() {
+                self.show_cursor();
+            }
+        }
+        if (self.shown.as_ref()).is_some_and(|shown| is_for_panel(&shown.panel, &event)) {
+            return;
+        }
         match event {
-            WindowEvent::CloseRequested | WindowEvent::Destroyed => self.finish(events, Ok(())),
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => self.finish(Ok(())),
             WindowEvent::Resized(size) => {
                 if let Some(shown) = &mut self.shown {
                     shown.painter.resize(size);
                     shown.window.request_redraw();
                     self.fit_at = Some(Instant::now() + SETTLED);
+                    shown.panel.people.stop_fitting(&self.remote);
                     let has_focus = shown.window.has_focus();
                     self.share_shortcuts(has_focus);
                 }
             }
-            WindowEvent::RedrawRequested => {
-                if let Some(shown) = &mut self.shown
-                    && shown.painter.paint(&shown.window, &self.overlay)
-                {
-                    shown.window.request_redraw();
-                }
-            }
+            WindowEvent::RedrawRequested => self.paint(),
             WindowEvent::Focused(has_focus) => {
                 self.share_shortcuts(has_focus);
                 if has_focus {
@@ -574,15 +1193,43 @@ impl ApplicationHandler<Event> for App {
             } => self.key(&event),
             WindowEvent::CursorMoved { position, .. } => {
                 self.pointer = position;
-                self.point(position);
+                let place = [position.x as f32, position.y as f32];
+                if !self.draw(|pen| pen.moved(place)) {
+                    self.point(position);
+                }
             }
             WindowEvent::Ime(event) => self.compose(event),
             WindowEvent::MouseInput { state, button, .. } => {
-                let down = state == ElementState::Pressed;
+                // What starts there isn't for the desktop, but what ends there is.
+                let is_on_panel =
+                    (self.shown.as_ref()).is_some_and(|shown| shown.panel.has_pointer());
+                let down = state == ElementState::Pressed && !is_on_panel;
+                let place = [self.pointer.x as f32, self.pointer.y as f32];
+                let is_drawn = self.draw(|pen| {
+                    match (button, down) {
+                        (MouseButton::Left, true) => pen.press(place),
+                        (MouseButton::Left, false) => pen.release(),
+                        _ => {}
+                    }
+                    true
+                });
+                let down = down && !is_drawn;
                 self.press(Held::Button(keys::button(button)), down);
                 self.write_here();
             }
-            WindowEvent::MouseWheel { delta, .. } => self.scroll(delta),
+            WindowEvent::MouseWheel { delta, .. } => {
+                let steps = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(by) => by.y as f32 / 15.0,
+                };
+                let turns = |pen: &mut Pen| {
+                    pen.turn(steps);
+                    true
+                };
+                if !self.draw(turns) {
+                    self.scroll(delta);
+                }
+            }
             _ => {}
         }
     }

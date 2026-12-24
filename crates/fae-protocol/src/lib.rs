@@ -150,6 +150,9 @@ pub enum ToServer<'a> {
     AskForControl,
     /// Over the desktop, for everyone else.
     Draw(Line),
+    /// One over the desktop.
+    Erase(Mark),
+    OnBoard(OnBoard),
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
     /// Removes this person's last drawing.
@@ -159,6 +162,26 @@ pub enum ToServer<'a> {
     PointAs(Look),
     /// Whether the desktop has to suit everyone's window. Only the owner decides this.
     FitEveryone(bool),
+    /// Asks for `ToClient::Quality`.
+    AskForQuality,
+    /// In the chat.
+    Say(Message<'a>),
+    /// To the message with this number.
+    React {
+        message: u64,
+        emoji: &'a str,
+        is_on: bool,
+    },
+    /// Deletes the message with this number.
+    Unsay(u64),
+    Typing,
+    /// Of an agent, in the message with this number.
+    StopAnswer(u64),
+    /// Answers what an agent asks in this message, with the `id` of a choice.
+    Decide {
+        message: u64,
+        choice: &'a str,
+    },
     /// Only from the managed service, before `ComesFrom`: the person's computer is managed.
     ManagedDevice,
     /// Between the two parts of the managed service, after `ComesFrom`: what a browser has
@@ -208,6 +231,8 @@ pub struct Person<'a> {
     pub is_you: bool,
     pub asks_for_control: bool,
     pub picture: Cow<'a, [u8]>,
+    /// A program that people can talk to in the chat.
+    pub is_agent: bool,
 }
 
 /// In pixels from the top left of the desktop.
@@ -226,6 +251,32 @@ pub struct Line {
     pub starts: bool,
     pub tool: Tool,
     pub points: Vec<Point>,
+    /// Which one of the person's it is. A part that continues a line has the same.
+    pub number: u32,
+    /// Only for that tool, and only where it starts.
+    pub text: String,
+    /// How high a line of the text is.
+    pub size: u16,
+}
+
+/// One drawing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mark {
+    pub person: u64,
+    pub number: u32,
+}
+
+/// The size of the whiteboard, in pixels like those of its points.
+pub const BOARD: (u32, u32) = (1920, 1080);
+
+/// What someone does on the whiteboard.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OnBoard {
+    Draw(Line),
+    Erase(Mark),
+    Undo,
+    Clear,
+    Point(Point),
 }
 
 /// The largest desktop that nobody has to shrink. All zero if nobody else is there.
@@ -235,6 +286,194 @@ pub struct Fit {
     pub height: u16,
     /// Whether the desktop is at most as large as this was then.
     pub is_on: bool,
+}
+
+/// How someone gets the picture at the moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quality {
+    /// The most that the video takes now.
+    pub kilobits_per_second: u32,
+    pub limit: Limit,
+    /// Whether a GPU encodes it.
+    pub on_gpu: bool,
+}
+
+/// What someone writes in the chat. Zero is for no other message.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Message<'a> {
+    pub text: &'a str,
+    pub reply_to: u64,
+    /// The person's message that this replaces.
+    pub changes: u64,
+    /// A PNG, JPEG or WebP file. Empty if there is none.
+    pub image: &'a [u8],
+}
+
+/// Everyone who reacted to a message in the same way.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reactions<'a> {
+    pub emoji: Cow<'a, str>,
+    pub names: Vec<Cow<'a, str>>,
+    pub is_yours: bool,
+}
+
+/// What someone has written in the chat.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Said<'a> {
+    /// Later ones are higher.
+    pub number: u64,
+    pub person: u64,
+    pub name: Cow<'a, str>,
+    pub text: Cow<'a, str>,
+    /// In seconds since 1970.
+    pub time: u64,
+    pub is_you: bool,
+    pub reply_to: u64,
+    pub has_changed: bool,
+    /// Deleted. The rest is empty.
+    pub is_gone: bool,
+    pub reactions: Vec<Reactions<'a>>,
+    pub image: Cow<'a, [u8]>,
+    /// If `image` is empty, the client has it already, or it is too old.
+    pub has_image: bool,
+    /// None if a person wrote it.
+    pub answer: Option<Answer<'a>>,
+}
+
+/// More about a message from an agent. It changes while the agent works.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer<'a> {
+    pub state: AnswerState,
+    /// What it has done, or is doing.
+    pub steps: Vec<(Cow<'a, str>, AnswerState)>,
+    pub permission: Option<Permission<'a>>,
+    /// Whether this person can stop it and answer the question.
+    pub may_decide: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnswerState {
+    Working,
+    Done,
+    Failed,
+    Stopped,
+}
+
+/// What an agent wants to do. Someone has to allow it first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Permission<'a> {
+    pub title: Cow<'a, str>,
+    /// Such as the whole command. Only for those who may decide.
+    pub detail: Cow<'a, str>,
+    pub choices: Vec<Choice<'a>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choice<'a> {
+    pub id: Cow<'a, str>,
+    pub name: Cow<'a, str>,
+    pub is_yes: bool,
+}
+
+impl From<Result<messages_capnp::answer::State, capnp::NotInSchema>> for AnswerState {
+    fn from(state: Result<messages_capnp::answer::State, capnp::NotInSchema>) -> Self {
+        use messages_capnp::answer::State;
+        match state {
+            Ok(State::Working) => Self::Working,
+            Ok(State::Done) => Self::Done,
+            Ok(State::Failed) => Self::Failed,
+            // Whatever is new, nothing goes on.
+            Ok(State::Stopped) | Err(_) => Self::Stopped,
+        }
+    }
+}
+
+impl From<AnswerState> for messages_capnp::answer::State {
+    fn from(state: AnswerState) -> Self {
+        match state {
+            AnswerState::Working => Self::Working,
+            AnswerState::Done => Self::Done,
+            AnswerState::Failed => Self::Failed,
+            AnswerState::Stopped => Self::Stopped,
+        }
+    }
+}
+
+impl<'a> Answer<'a> {
+    fn bytes(&self) -> usize {
+        let steps = self.steps.iter().map(|(title, _)| title.len() + 32);
+        let permission = self.permission.iter().map(|permission| {
+            let choices = permission.choices.iter();
+            let choices = choices.map(|one| one.id.len() + one.name.len() + 48);
+            permission.title.len() + permission.detail.len() + 64 + choices.sum::<usize>()
+        });
+        steps.sum::<usize>() + permission.sum::<usize>() + 48
+    }
+
+    fn read(from: messages_capnp::answer::Reader<'a>) -> Result<Self, Error> {
+        let steps = from.get_steps()?.iter().map(|one| {
+            let title = one.get_title()?.to_str()?;
+            Ok((title.into(), one.get_state().into()))
+        });
+        let permission = if from.has_permission() {
+            let permission = from.get_permission()?;
+            let choices = permission.get_choices()?.iter().map(|one| {
+                Ok(Choice {
+                    id: one.get_id()?.to_str()?.into(),
+                    name: one.get_name()?.to_str()?.into(),
+                    is_yes: one.get_is_yes(),
+                })
+            });
+            Some(Permission {
+                title: permission.get_title()?.to_str()?.into(),
+                detail: permission.get_detail()?.to_str()?.into(),
+                choices: choices.collect::<Result<_, Error>>()?,
+            })
+        } else {
+            None
+        };
+        Ok(Self {
+            state: from.get_state().into(),
+            steps: steps.collect::<Result<_, Error>>()?,
+            permission,
+            may_decide: from.get_may_decide(),
+        })
+    }
+
+    fn write(&self, mut to: messages_capnp::answer::Builder) {
+        to.set_state(self.state.into());
+        to.set_may_decide(self.may_decide);
+        if let Some(permission) = &self.permission {
+            let mut to = to.reborrow().init_permission();
+            to.set_title(&*permission.title);
+            to.set_detail(&*permission.detail);
+            let mut choices = to.init_choices(permission.choices.len() as u32);
+            for (index, one) in (0..).zip(&permission.choices) {
+                let mut to = choices.reborrow().get(index);
+                to.set_id(&*one.id);
+                to.set_name(&*one.name);
+                to.set_is_yes(one.is_yes);
+            }
+        }
+        let mut steps = to.init_steps(self.steps.len() as u32);
+        for (index, (title, state)) in (0..).zip(&self.steps) {
+            let mut to = steps.reborrow().get(index);
+            to.set_title(&**title);
+            to.set_state((*state).into());
+        }
+    }
+}
+
+impl Said<'_> {
+    fn bytes(&self) -> usize {
+        let reactions = self.reactions.iter().map(|one| {
+            let names = one.names.iter().map(|name| name.len() + 24);
+            one.emoji.len() + 48 + names.sum::<usize>()
+        });
+        let answer = self.answer.as_ref().map_or(0, Answer::bytes);
+        let text = self.name.len() + self.text.len();
+        text + self.image.len() + reactions.sum::<usize>() + answer + 120
+    }
 }
 
 /// Everything but a circle is darker.
@@ -288,7 +527,11 @@ macro_rules! shared_enum {
 
 shared_enum!(
     /// What someone draws with. The last three go from the first point to the last.
-    Tool { Pen, Marker, Arrow, Rectangle, Oval }
+    Tool { Pen, Marker, Arrow, Rectangle, Oval, Text }
+);
+shared_enum!(
+    /// What keeps the picture from being better. The last is what the person allows.
+    Limit { Nothing, Connection, Person }
 );
 shared_enum!(
     /// How others see someone's pointer.
@@ -302,6 +545,7 @@ pub struct Shown {
     pub cleared: Vec<u64>,
     /// Whose last drawing is gone.
     pub undone: Vec<u64>,
+    pub erased: Vec<Mark>,
     pub lines: Vec<Line>,
     pub pointers: Vec<Pointer>,
     /// Only if it has changed.
@@ -315,6 +559,9 @@ impl Line {
             starts: from.get_starts(),
             tool: from.get_tool().into(),
             points: from.get_points()?.iter().map(Point::read).collect(),
+            number: from.get_number(),
+            text: from.get_text()?.to_string()?,
+            size: from.get_size(),
         })
     }
 
@@ -322,6 +569,11 @@ impl Line {
         to.set_person(self.person);
         to.set_starts(self.starts);
         to.set_tool(self.tool.into());
+        to.set_number(self.number);
+        to.set_size(self.size);
+        if !self.text.is_empty() {
+            to.set_text(&self.text);
+        }
         let mut points = to.init_points(self.points.len() as u32);
         for (index, point) in (0..).zip(&self.points) {
             point.write(points.reborrow().get(index));
@@ -330,7 +582,51 @@ impl Line {
 
     /// How much of a message it takes.
     fn bytes(&self) -> usize {
-        self.points.len() * size_of::<Point>() + 40
+        self.points.len() * size_of::<Point>() + self.text.len() + 64
+    }
+
+    pub fn mark(&self) -> Mark {
+        Mark {
+            person: self.person,
+            number: self.number,
+        }
+    }
+}
+
+impl Mark {
+    fn read(from: messages_capnp::mark::Reader) -> Self {
+        Self {
+            person: from.get_person(),
+            number: from.get_number(),
+        }
+    }
+
+    fn write(self, mut to: messages_capnp::mark::Builder) {
+        to.set_person(self.person);
+        to.set_number(self.number);
+    }
+}
+
+impl OnBoard {
+    fn read(from: messages_capnp::on_board::Reader) -> Result<Self, Error> {
+        use messages_capnp::on_board::Which;
+        Ok(match from.which()? {
+            Which::Draw(line) => Self::Draw(Line::read(line?)?),
+            Which::Erase(mark) => Self::Erase(Mark::read(mark?)),
+            Which::Undo(()) => Self::Undo,
+            Which::Clear(()) => Self::Clear,
+            Which::Point(point) => Self::Point(Point::read(point?)),
+        })
+    }
+
+    fn write(&self, mut to: messages_capnp::on_board::Builder) {
+        match self {
+            Self::Draw(line) => line.write(to.init_draw()),
+            Self::Erase(mark) => mark.write(to.init_erase()),
+            Self::Undo => to.set_undo(()),
+            Self::Clear => to.set_clear(()),
+            Self::Point(point) => point.write(to.init_point()),
+        }
     }
 }
 
@@ -388,6 +684,7 @@ impl Shown {
         Ok(Self {
             cleared: from.get_cleared()?.iter().collect(),
             undone: from.get_undone()?.iter().collect(),
+            erased: from.get_erased()?.iter().map(Mark::read).collect(),
             lines: lines.collect::<Result<_, Error>>()?,
             pointers: pointers.collect::<Result<_, Error>>()?,
             light: light.transpose()?,
@@ -402,6 +699,10 @@ impl Shown {
         let mut undone = to.reborrow().init_undone(self.undone.len() as u32);
         for (index, person) in (0..).zip(&self.undone) {
             undone.set(index, *person);
+        }
+        let mut erased = to.reborrow().init_erased(self.erased.len() as u32);
+        for (index, mark) in (0..).zip(&self.erased) {
+            mark.write(erased.reborrow().get(index));
         }
         if let Some(light) = self.light {
             light.write(to.reborrow().init_light());
@@ -418,7 +719,8 @@ impl Shown {
 
     fn bytes(&self) -> usize {
         let lines: usize = self.lines.iter().map(Line::bytes).sum();
-        (self.cleared.len() + self.undone.len()) * 8 + lines + self.pointers.len() * 40 + 40
+        let people = self.cleared.len() + self.undone.len();
+        people * 8 + self.erased.len() * 16 + lines + self.pointers.len() * 40 + 48
     }
 }
 
@@ -431,8 +733,53 @@ impl Person<'_> {
             is_you: self.is_you,
             asks_for_control: self.asks_for_control,
             picture: self.picture.into_owned().into(),
+            is_agent: self.is_agent,
         }
     }
+}
+
+impl Said<'_> {
+    pub fn into_owned(self) -> Said<'static> {
+        let reactions = self.reactions.into_iter().map(|one| Reactions {
+            emoji: own(one.emoji),
+            names: one.names.into_iter().map(own).collect(),
+            is_yours: one.is_yours,
+        });
+        Said {
+            name: own(self.name),
+            text: own(self.text),
+            reactions: reactions.collect(),
+            image: self.image.into_owned().into(),
+            answer: self.answer.map(Answer::into_owned),
+            ..self
+        }
+    }
+}
+
+impl Answer<'_> {
+    fn into_owned(self) -> Answer<'static> {
+        let steps = self.steps.into_iter();
+        let permission = self.permission.map(|permission| Permission {
+            title: own(permission.title),
+            detail: own(permission.detail),
+            choices: (permission.choices.into_iter())
+                .map(|choice| Choice {
+                    id: own(choice.id),
+                    name: own(choice.name),
+                    is_yes: choice.is_yes,
+                })
+                .collect(),
+        });
+        Answer {
+            steps: steps.map(|(title, state)| (own(title), state)).collect(),
+            permission,
+            ..self
+        }
+    }
+}
+
+fn own(text: Cow<str>) -> Cow<'static, str> {
+    text.into_owned().into()
 }
 
 /// The schema says what these mean.
@@ -470,6 +817,18 @@ pub enum ToClient<'a> {
     PasswordAnswer(&'a [u8]),
     /// The answer to `ToServer::AreYouThere`.
     Here,
+    Quality(Quality),
+    /// Whether this person may read and write the chat.
+    MayChat(bool),
+    /// Whether this person may use the whiteboard.
+    MayUseBoard(bool),
+    /// What is new on it.
+    Board(Shown),
+    /// What someone has written in the chat, or what was written before this person came. The
+    /// same number again means that the message has changed.
+    Said(Vec<Said<'a>>),
+    /// The others who are writing in the chat.
+    Typing(Vec<u64>),
     /// Everyone who is connected.
     People(Vec<Person<'a>>),
     /// What was copied in the desktop.
@@ -735,9 +1094,39 @@ impl Received {
             Which::Draw(line) => ToServer::Draw(Line::read(line?)?),
             Which::ClearDrawings(()) => ToServer::ClearDrawings,
             Which::UndoDrawing(()) => ToServer::UndoDrawing,
+            Which::Erase(mark) => ToServer::Erase(Mark::read(mark?)),
+            Which::OnBoard(what) => ToServer::OnBoard(OnBoard::read(what?)?),
             Which::Light(light) => ToServer::Light(Light::read(light?)?),
             Which::PointAs(look) => ToServer::PointAs(look.into()),
             Which::FitEveryone(is_on) => ToServer::FitEveryone(is_on),
+            Which::AskForQuality(()) => ToServer::AskForQuality,
+            Which::Say(message) => {
+                let message = message?;
+                ToServer::Say(Message {
+                    text: message.get_text()?.to_str()?,
+                    reply_to: message.get_reply_to(),
+                    changes: message.get_changes(),
+                    image: message.get_image()?,
+                })
+            }
+            Which::React(reaction) => {
+                let reaction = reaction?;
+                ToServer::React {
+                    message: reaction.get_message(),
+                    emoji: reaction.get_emoji()?.to_str()?,
+                    is_on: reaction.get_is_on(),
+                }
+            }
+            Which::Unsay(number) => ToServer::Unsay(number),
+            Which::Typing(()) => ToServer::Typing,
+            Which::StopAnswer(number) => ToServer::StopAnswer(number),
+            Which::Decide(decision) => {
+                let decision = decision?;
+                ToServer::Decide {
+                    message: decision.get_message(),
+                    choice: decision.get_choice()?.to_str()?,
+                }
+            }
             Which::ManagedDevice(()) => ToServer::ManagedDevice,
             Which::SamlForm(form) => ToServer::SamlForm(form?),
             Which::Resize(size) => {
@@ -830,6 +1219,7 @@ impl Received {
                         is_you: person.get_is_you(),
                         asks_for_control: person.get_asks_for_control(),
                         picture: person.get_picture()?.into(),
+                        is_agent: person.get_is_agent(),
                     })
                 });
                 ToClient::People(people.collect::<Result<_, Error>>()?)
@@ -839,6 +1229,51 @@ impl Received {
             Which::OpenedDesktop(display) => ToClient::OpenedDesktop(display),
             Which::SignInAt(address) => ToClient::SignInAt(address?.to_str()?),
             Which::Shown(shown) => ToClient::Shown(Shown::read(shown?)?),
+            Which::Quality(quality) => {
+                let quality = quality?;
+                ToClient::Quality(Quality {
+                    kilobits_per_second: quality.get_kilobits_per_second(),
+                    limit: quality.get_limit().into(),
+                    on_gpu: quality.get_on_gpu(),
+                })
+            }
+            Which::MayChat(may) => ToClient::MayChat(may),
+            Which::MayUseBoard(may) => ToClient::MayUseBoard(may),
+            Which::Board(shown) => ToClient::Board(Shown::read(shown?)?),
+            Which::Said(said) => {
+                let said = said?.iter().map(|one| {
+                    Ok(Said {
+                        number: one.get_number(),
+                        person: one.get_person(),
+                        name: one.get_name()?.to_str()?.into(),
+                        text: one.get_text()?.to_str()?.into(),
+                        time: one.get_time(),
+                        is_you: one.get_is_you(),
+                        reply_to: one.get_reply_to(),
+                        has_changed: one.get_has_changed(),
+                        is_gone: one.get_is_gone(),
+                        reactions: (one.get_reactions()?.iter())
+                            .map(|one| {
+                                let names = one.get_names()?;
+                                let names = names.iter().map(|name| Ok(name?.to_str()?.into()));
+                                Ok(Reactions {
+                                    emoji: one.get_emoji()?.to_str()?.into(),
+                                    names: names.collect::<Result<_, Error>>()?,
+                                    is_yours: one.get_is_yours(),
+                                })
+                            })
+                            .collect::<Result<_, Error>>()?,
+                        image: one.get_image()?.into(),
+                        has_image: one.get_has_image(),
+                        answer: match one.has_answer() {
+                            true => Some(Answer::read(one.get_answer()?)?),
+                            false => None,
+                        },
+                    })
+                });
+                ToClient::Said(said.collect::<Result<_, Error>>()?)
+            }
+            Which::Typing(people) => ToClient::Typing(people?.iter().collect()),
             Which::BlockCapture(is_on) => ToClient::BlockCapture(is_on),
             Which::Fit(fit) => {
                 let fit = fit?;
@@ -904,8 +1339,11 @@ impl ToServer<'_> {
             | Self::Answer(text)
             | Self::ComesFrom(text) => text.len(),
             Self::SamlForm(form) => form.len(),
+            Self::Say(message) => message.text.len() + message.image.len(),
+            Self::React { emoji, .. } => emoji.len(),
+            Self::Decide { choice, .. } => choice.len(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
-            Self::Draw(line) => line.bytes(),
+            Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
             Self::SignIn {
                 account,
                 token,
@@ -1029,9 +1467,40 @@ impl ToServer<'_> {
             Self::Draw(ref line) => line.write(message.init_draw()),
             Self::ClearDrawings => message.set_clear_drawings(()),
             Self::UndoDrawing => message.set_undo_drawing(()),
+            Self::Erase(mark) => mark.write(message.init_erase()),
+            Self::OnBoard(ref what) => what.write(message.init_on_board()),
             Self::Light(light) => light.write(message.init_light()),
             Self::PointAs(look) => message.set_point_as(look.into()),
             Self::FitEveryone(is_on) => message.set_fit_everyone(is_on),
+            Self::AskForQuality => message.set_ask_for_quality(()),
+            Self::Say(said) => {
+                let mut to = message.init_say();
+                to.set_text(said.text);
+                to.set_reply_to(said.reply_to);
+                to.set_changes(said.changes);
+                to.set_image(said.image);
+            }
+            Self::React {
+                message: number,
+                emoji,
+                is_on,
+            } => {
+                let mut to = message.init_react();
+                to.set_message(number);
+                to.set_emoji(emoji);
+                to.set_is_on(is_on);
+            }
+            Self::Unsay(number) => message.set_unsay(number),
+            Self::Typing => message.set_typing(()),
+            Self::StopAnswer(number) => message.set_stop_answer(number),
+            Self::Decide {
+                message: number,
+                choice,
+            } => {
+                let mut to = message.init_decide();
+                to.set_message(number);
+                to.set_choice(choice);
+            }
             Self::ManagedDevice => message.set_managed_device(()),
             Self::SamlForm(form) => message.set_saml_form(form),
             Self::Resize { width, height } => {
@@ -1052,6 +1521,9 @@ impl ToClient<'_> {
             | Self::WantClipboard
             | Self::OpenedDesktop(_)
             | Self::Fit(_)
+            | Self::Quality(_)
+            | Self::MayChat(_)
+            | Self::MayUseBoard(_)
             | Self::BlockCapture(_) => 0,
             Self::Refused(text)
             | Self::Ended(text)
@@ -1073,7 +1545,9 @@ impl ToClient<'_> {
                 .iter()
                 .map(|person| person.name.len() + person.picture.len() + 64)
                 .sum(),
-            Self::Shown(shown) => shown.bytes(),
+            Self::Said(said) => said.iter().map(Said::bytes).sum(),
+            Self::Typing(people) => people.len() * 8,
+            Self::Shown(shown) | Self::Board(shown) => shown.bytes(),
             Self::Question { text, .. } => text.len(),
             Self::SignedIn { token, desktops } => {
                 let desktops = desktops.iter();
@@ -1144,6 +1618,7 @@ impl ToClient<'_> {
                     to.set_is_you(person.is_you);
                     to.set_asks_for_control(person.asks_for_control);
                     to.set_picture(&person.picture);
+                    to.set_is_agent(person.is_agent);
                 }
             }
             Self::PasswordAnswer(answer) => message.set_password_answer(answer),
@@ -1151,6 +1626,51 @@ impl ToClient<'_> {
             Self::OpenedDesktop(display) => message.set_opened_desktop(display),
             Self::SignInAt(address) => message.set_sign_in_at(address),
             Self::Shown(ref shown) => shown.write(message.init_shown()),
+            Self::Quality(quality) => {
+                let mut to = message.init_quality();
+                to.set_kilobits_per_second(quality.kilobits_per_second);
+                to.set_limit(quality.limit.into());
+                to.set_on_gpu(quality.on_gpu);
+            }
+            Self::MayChat(may) => message.set_may_chat(may),
+            Self::MayUseBoard(may) => message.set_may_use_board(may),
+            Self::Board(ref shown) => shown.write(message.init_board()),
+            Self::Said(ref said) => {
+                let mut list = message.init_said(said.len() as u32);
+                for (index, one) in (0..).zip(said) {
+                    let mut to = list.reborrow().get(index);
+                    to.set_number(one.number);
+                    to.set_person(one.person);
+                    to.set_name(&*one.name);
+                    to.set_text(&*one.text);
+                    to.set_time(one.time);
+                    to.set_is_you(one.is_you);
+                    to.set_reply_to(one.reply_to);
+                    to.set_has_changed(one.has_changed);
+                    to.set_is_gone(one.is_gone);
+                    to.set_image(&one.image);
+                    to.set_has_image(one.has_image);
+                    if let Some(answer) = &one.answer {
+                        answer.write(to.reborrow().init_answer());
+                    }
+                    let mut reactions = to.init_reactions(one.reactions.len() as u32);
+                    for (index, one) in (0..).zip(&one.reactions) {
+                        let mut to = reactions.reborrow().get(index);
+                        to.set_emoji(&*one.emoji);
+                        to.set_is_yours(one.is_yours);
+                        let mut names = to.init_names(one.names.len() as u32);
+                        for (index, name) in (0..).zip(&one.names) {
+                            names.set(index, &**name);
+                        }
+                    }
+                }
+            }
+            Self::Typing(ref people) => {
+                let mut list = message.init_typing(people.len() as u32);
+                for (index, person) in (0..).zip(people) {
+                    list.set(index, *person);
+                }
+            }
             Self::BlockCapture(is_on) => message.set_block_capture(is_on),
             Self::Fit(fit) => {
                 let mut to = message.init_fit();
@@ -1192,6 +1712,9 @@ mod tests {
             starts: true,
             tool: Tool::Oval,
             points: vec![Point { x: -5, y: 1 << 20 }; 500],
+            number: 7,
+            text: "Zoë".repeat(100),
+            size: 24,
         }
     }
 
@@ -1268,7 +1791,32 @@ mod tests {
             ToServer::UndoDrawing,
             ToServer::Light(light()),
             ToServer::PointAs(Look::Dot),
+            ToServer::Erase(line().mark()),
+            ToServer::OnBoard(OnBoard::Draw(line())),
+            ToServer::OnBoard(OnBoard::Erase(line().mark())),
+            ToServer::OnBoard(OnBoard::Undo),
+            ToServer::OnBoard(OnBoard::Clear),
+            ToServer::OnBoard(OnBoard::Point(Point { x: 1, y: 2 })),
             ToServer::FitEveryone(true),
+            ToServer::AskForQuality,
+            ToServer::Say(Message {
+                text: "Look at this",
+                reply_to: 3,
+                changes: 4,
+                image: &[7; 5000],
+            }),
+            ToServer::React {
+                message: 3,
+                emoji: "\u{1f44d}",
+                is_on: true,
+            },
+            ToServer::Unsay(5),
+            ToServer::Typing,
+            ToServer::StopAnswer(7),
+            ToServer::Decide {
+                message: 7,
+                choice: "allow",
+            },
             ToServer::ManagedDevice,
             ToServer::SamlForm(b"RelayState=a&SAMLResponse=b"),
             ToServer::OpenDesktop(32),
@@ -1348,6 +1896,53 @@ mod tests {
             ToClient::OpenedDesktop(32),
             ToClient::SignInAt("https://id.example.com/"),
             ToClient::BlockCapture(true),
+            ToClient::Typing(vec![4, 5]),
+            ToClient::MayChat(true),
+            ToClient::MayUseBoard(true),
+            ToClient::Board(Shown {
+                lines: vec![line()],
+                ..Shown::default()
+            }),
+            ToClient::Said(vec![
+                Said {
+                    number: 7,
+                    person: 2,
+                    name: "Zoë".into(),
+                    text: "one\ntwo".into(),
+                    time: 1_800_000_000,
+                    is_you: true,
+                    reply_to: 6,
+                    has_changed: true,
+                    is_gone: false,
+                    reactions: vec![Reactions {
+                        emoji: "\u{1f44d}".into(),
+                        names: vec!["Zoë".into(), "Bo".into()],
+                        is_yours: true,
+                    }],
+                    image: vec![1; 100].into(),
+                    has_image: true,
+                    answer: Some(Answer {
+                        state: AnswerState::Working,
+                        steps: vec![("Read a.csv".into(), AnswerState::Done)],
+                        permission: Some(Permission {
+                            title: "Delete a.csv".into(),
+                            detail: "rm a.csv".into(),
+                            choices: vec![Choice {
+                                id: "yes".into(),
+                                name: "Allow".into(),
+                                is_yes: true,
+                            }],
+                        }),
+                        may_decide: true,
+                    }),
+                };
+                100
+            ]),
+            ToClient::Quality(Quality {
+                kilobits_per_second: 5000,
+                limit: Limit::Person,
+                on_gpu: true,
+            }),
             ToClient::Fit(Fit {
                 width: 1280,
                 height: 720,
@@ -1357,6 +1952,7 @@ mod tests {
                 cleared: vec![0; 300],
                 lines: vec![line(); 100],
                 undone: vec![2; 300],
+                erased: vec![line().mark(); 300],
                 pointers: vec![
                     Pointer {
                         person: 7,
@@ -1391,6 +1987,7 @@ mod tests {
                     is_you: true,
                     asks_for_control: true,
                     picture: [5; 5001].as_slice().into(),
+                    is_agent: true,
                 };
                 100
             ]),

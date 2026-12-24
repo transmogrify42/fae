@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Message } from "capnp-es";
 import { chosen, runs } from "../src/blocks.ts";
+import { begins, whoWrites } from "../src/chat.ts";
+import { started } from "../src/composer.ts";
 import { Joiner } from "../src/connection.ts";
+import { parse, plain } from "../src/markdown.ts";
 import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
 import { initials, isTooLarge, summary } from "../src/people.ts";
 import { convert } from "../src/plain.ts";
-import { outline } from "../src/shapes.ts";
+import { describe } from "../src/quality.ts";
+import { fold, hits, outline } from "../src/shapes.ts";
 import { type Planes, codec } from "../src/video.ts";
 
 test("messages come back from parts of any size", () => {
@@ -167,9 +171,104 @@ test("shapes go from the first point to the last, and a pen ends at the hand", (
   assert.deepEqual(outline("pen", []), []);
 });
 
+test("the eraser only hits what is close", () => {
+  const line = [{ x: 0, y: 0 }, { x: 100, y: 0 }];
+  assert.ok(hits([line], { x: 50, y: 10 }));
+  assert.ok(!hits([line], { x: 50, y: 20 }));
+  assert.ok(!hits([line], { x: 120, y: 0 }));
+  assert.ok(hits([[{ x: 5, y: 5 }]], { x: 5, y: 5 }));
+  assert.ok(!hits([], { x: 0, y: 0 }));
+});
+
+test("long texts go on in the next line", () => {
+  const measure = (text: string): number => text.length;
+  assert.equal(fold("one two three", 7, measure), "one two\nthree");
+  assert.equal(fold("abcdefgh ij", 3, measure), "abc\ndef\ngh\nij");
+  assert.equal(fold("a\n\nb", 3, measure), "a\n\nb");
+});
+
 test("only much smaller windows make the desktop too large", () => {
   const desktop = { width: 1920, height: 1000 };
   assert(isTooLarge(desktop, { width: 1280, height: 1000 }));
   assert(!isTooLarge(desktop, { width: 1900, height: 960 }));
   assert(!isTooLarge(desktop, { width: 0, height: 0 }));
+});
+
+test("the settings say what lowers the quality", () => {
+  const quality = {
+    delay: 12.4,
+    framesPerSecond: 59.7,
+    kilobitsPerSecond: 12_345,
+    limit: "nothing",
+    isOnGpu: true,
+  } as const;
+  assert.deepEqual(describe(quality, false, true), [
+    "Full quality",
+    "12 ms",
+    "60 per second",
+    "12.3 Mbit/s",
+    "GPU",
+  ]);
+  const state = (limit: "nothing" | "connection" | "person", isLess: boolean, isFull: boolean) =>
+    describe({ ...quality, limit }, isLess, isFull)[0];
+  assert.equal(state("nothing", false, false), "Reduced color");
+  assert.equal(state("nothing", true, false), "Using less data");
+  assert.equal(state("connection", true, false), "Your connection is lowering the quality");
+  assert.equal(state("person", true, false), "Your speed limit is lowering the quality");
+});
+
+test("messages of one person are together for a while", () => {
+  const said = (person: number, time: number) => ({
+    number: 1n,
+    person: BigInt(person),
+    name: "Zoë",
+    text: "Hello",
+    time,
+    isYou: false,
+    replyTo: 0n,
+    hasChanged: false,
+    isGone: false,
+    reactions: [],
+    image: new Uint8Array(),
+    hasImage: false,
+  });
+  assert.equal(begins(undefined, said(1, 0)), true);
+  assert.equal(begins(said(1, 0), said(1, 10)), false);
+  assert.equal(begins(said(1, 0), said(2, 10)), true);
+  assert.equal(begins(said(1, 0), said(1, 1000)), true);
+  assert.equal(whoWrites(["Zoë", "Bo"]), "Zoë and Bo are writing");
+});
+
+test("messages can have a little Markdown and nothing else", () => {
+  const show = (text: string) =>
+    parse(text, ["Zoë", "Zoë Müller"]).map((block) =>
+      block.kind === "pre"
+        ? `pre[${block.text}]`
+        : `${block.kind}[${("items" in block ? block.items : [block.pieces])
+            .map((pieces) => pieces.map((p) => (p.kind === "text" ? p.text : `<${p.kind}:${p.text}>`)).join(""))
+            .join("|")}]`,
+    );
+  assert.deepEqual(show("**a** *b* _c_ ~~d~~ `*e*`"), [
+    "p[<strong:a> <em:b> <em:c> <s:d> <code:*e*>]",
+  ]);
+  assert.deepEqual(show("2 * 3 * 4 some_long_name <b>x</b>"), ["p[2 * 3 * 4 some_long_name <b>x</b>]"]);
+  assert.deepEqual(show("See https://a.example/x_y_z. javascript:alert(1)"), [
+    "p[See <link:https://a.example/x_y_z>. javascript:alert(1)]",
+  ]);
+  assert.deepEqual(show("one\n- a\n- **b**\n1. c\n> d\n> e\n```\n- f\n```\ng"), [
+    "p[one]",
+    "ul[a|<strong:b>]",
+    "ol[c]",
+    "blockquote[d\ne]",
+    "pre[- f]",
+    "p[g]",
+  ]);
+  assert.deepEqual(show("@Zoë Müller, @Zoë and me@Zoë @Zoës"), [
+    "p[<mention:@Zoë Müller>, <mention:@Zoë> and me@Zoë @Zoës]",
+  ]);
+  assert.deepEqual(show("a\nb\n\n\nc"), ["p[a\nb]", "p[c]"]);
+  assert.deepEqual(show("```\nno end"), ["pre[no end]"]);
+  assert.equal(plain("**a**\n- b\n- c"), "a b, c");
+  assert.equal(started("Hello @Zo"), "Zo");
+  assert.equal(started("mail@example"), undefined);
 });

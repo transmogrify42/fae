@@ -64,10 +64,17 @@ fae connect work  # shows it in a window; closing that leaves the desktop runnin
 fae stop work     # or its number
 ```
 
+`fae` alone opens a window where you can type an address or choose a desktop that you have opened
+lately.
+
 On a slow connection, `fae connect --less-data` leaves out some color detail and the original
 pixels of still pictures. The window's title then says "reduced color".
 `--limit 5` keeps the picture to 5 megabits per second. Others who watch the same desktop
 aren't affected by either.
+
+These choices and a list of resolutions are also in the settings. Rest the mouse at the top edge
+of the desktop and choose **Settings**, or press Ctrl+Alt+Comma. On a Mac it is Ctrl+Cmd+Comma.
+In the browser, while others are connected, the gear next to your name opens them.
 
 Ctrl+Alt+Enter switches to full screen and back. On a Mac it is Ctrl+Cmd+F. In full screen on
 Linux, shortcuts such as Alt+Tab go to the desktop instead of your own computer.
@@ -95,10 +102,31 @@ fae people work                     # who is connected, and what they may do
 fae people work --control Zoë       # or --watch, or --remove
 ```
 
-Everyone sees where the others point. The faces at the top of the browser's page show who is there.
-Click them to ask for control, to give it, or to draw over the desktop for the others.
+Everyone sees where the others point. The faces at the top show who is there. Click them to
+ask for control, to give it, to chat, or to draw over the desktop for the others.
+Ctrl+Alt+Period opens the same list, or Ctrl+Cmd+Period on a Mac.
 A spotlight shows everyone where to look. If the desktop is too large for someone's window, Fae
 asks you whether to resize it to fit everyone.
+
+The chat is only for the people who are connected, and is gone when the desktop ends. Whoever joins later
+sees what was written before. Messages can have a little Markdown, and you can paste images.
+
+The whiteboard is an empty page to draw and write on together. You can save it as a picture. It stays until
+the desktop ends, and the apps in the desktop don't see it. If you are alone, rest the mouse at the top
+edge to find it.
+
+You can also talk to AI agents in the chat, such as Claude. Any program that speaks the
+[Agent Client Protocol](https://agentclientprotocol.com) works. Set one up once, and it is in the chat of
+all your desktops:
+
+```sh
+fae agent add Claude --mode default -- npx -y @agentclientprotocol/claude-agent-acp
+```
+
+Write `@Claude` to ask it something. It starts then, and gets what was written in the chat, but doesn't
+see the desktop. It works with your account and your files, and with its own sign-in or key. In this mode
+it asks before it changes something, and whoever asked it answers, or you. Guests can only ask it if they
+have control of the desktop.
 
 Your picture there is the one from your sign-in provider, or else the one that your account has on
 the login screen, such as `~/.face`. Guests have their initials.
@@ -108,8 +136,8 @@ up to 1 MiB. Your text only goes to the desktop once something there pastes it. 
 paste with Ctrl+V: a menu in the desktop doesn't know yet what you copied elsewhere. Guests
 can't use the clipboard in either direction, also with control.
 
-Policies can change who may connect, have control, draw, copy out, paste in and capture the screen. They are written in
-[Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
+Policies can change who may connect, have control, draw, use the whiteboard, chat, ask agents, copy out,
+paste in and capture the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:
 
@@ -120,8 +148,8 @@ fae policy check my.cedar
 fae policy test Zoë control --role control --address 10.1.2.3
 ```
 
-Fae notes who connected, who had control, what was denied and how much text was copied, but
-never the text, in `audit.jsonl` in a folder for each computer in `~/.local/state/fae`.
+Fae notes who connected, who had control, who wrote in the chat, what people allowed agents to do, what was denied and how much text
+was copied, but never any of that text, in `audit.jsonl` in a folder for each computer in `~/.local/state/fae`.
 
 Without SSH, use the link that `fae start` prints, or make another with `fae url work`.
 A link lets one person in, once, within a day. If the connection drops, the window comes

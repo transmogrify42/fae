@@ -7,6 +7,7 @@
 
 use crate::network::{From, Network, To};
 use crate::session::{Proof, Route};
+use crate::ssh_questions::Questions;
 use fae_protocol::Direct;
 use fae_protocol::link::Place;
 use fae_protocol::names::Which;
@@ -18,6 +19,8 @@ use tokio::task::JoinHandle;
 pub struct Ssh {
     computer: String,
     command: Command,
+    /// Without them, it asks in the terminal.
+    questions: Option<Questions>,
     /// Trying the desktop's own port.
     trying: Option<JoinHandle<Option<Better>>>,
     /// The direct way, once it has worked.
@@ -33,10 +36,11 @@ struct Better {
 }
 
 impl Ssh {
-    pub fn new(computer: &str, desktop: Option<&Which>) -> Self {
+    pub fn new(computer: &str, desktop: Option<&Which>, questions: Option<Questions>) -> Self {
         Self {
             computer: computer.into(),
             command: relay(computer, desktop),
+            questions,
             trying: None,
             direct: None,
             ready: None,
@@ -69,8 +73,14 @@ impl Route for Ssh {
         if let Some(direct) = &mut self.direct {
             return direct.open().await;
         }
+        if let Some(questions) = &mut self.questions {
+            questions.prepare(&mut self.command).await?;
+        }
         let ssh = self.command.spawn();
         let mut ssh = ssh.map_err(|reason| format!("Can't run ssh: {reason}"))?;
+        if let (Some(questions), Some(errors)) = (&mut self.questions, ssh.stderr.take()) {
+            questions.listen_to(errors);
+        }
         let from = ssh.stdout.take().expect("the output is piped");
         let to = ssh.stdin.take().expect("the input is piped");
         Ok((Box::new(from), Box::new(to)))
@@ -99,6 +109,13 @@ impl Route for Ssh {
         self.direct = Some(better.network);
         self.ready = Some(better.connection);
         Some(better.token)
+    }
+
+    async fn explain(&mut self, reason: String) -> String {
+        match &mut self.questions {
+            Some(questions) => questions.last_words().await.unwrap_or(reason),
+            None => reason,
+        }
     }
 
     async fn close(&mut self) {

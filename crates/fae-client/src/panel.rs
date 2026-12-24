@@ -1,0 +1,730 @@
+//! What floats over the desktop. It takes the shape of what there is to do: the faces of who is
+//! there, an answer to someone, the list of people, the chat, what to draw with, or the settings.
+
+use crate::chat::{Chat, News};
+use crate::pen::{Pen, Surface};
+use crate::people::{self, Offer, People, Wish};
+use crate::session::Remote;
+use crate::settings::{Choices, Place, Settings};
+use crate::ui::{Colors, Icon, Layer, Screen, bold, card, ring};
+use crate::window::{Happened, Loaded, Loader};
+use egui::text::{LayoutJob, TextWrapping};
+use egui::{
+    Align2, Area, FontId, Frame, Id, Margin, Order, Pos2, Rect, Response, Role, Sense, Stroke, Ui,
+    Vec2, WidgetInfo, pos2, vec2,
+};
+use egui_winit::accesskit_winit;
+use fae_protocol::{Fit, Person, Quality, Said, Shown};
+use std::time::{Duration, Instant};
+use winit::dpi::PhysicalPosition;
+use winit::event::{ElementState, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoopProxy, OwnedDisplayHandle};
+use winit::window::{CursorIcon, Window};
+
+/// How long it shows itself after connecting and when someone joins, so that people know where it
+/// is.
+const HELLO: Duration = Duration::from_secs(4);
+
+/// How long the mouse has to rest at the top edge before it comes out, so that it isn't in the way
+/// of someone who only passes.
+const REST: Duration = Duration::from_millis(400);
+
+/// How far from it that can be, and how far down the mouse is gone again.
+const REACH: f32 = 100.0;
+const GONE: f32 = 90.0;
+
+/// How long it says something.
+const NOTICE: Duration = Duration::from_secs(6);
+
+/// How high the strip is that it can be in, and how far it stays from the edges.
+const STRIP: f32 = 48.0;
+const EDGE: f32 = 8.0;
+
+const LINE: Vec2 = vec2(36.0, 12.0);
+const WIDTH: f32 = 352.0;
+
+/// What someone has opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Open {
+    List,
+    Chat,
+    Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// The buttons for someone who is alone.
+    Alone,
+    Pen,
+    Line,
+    Faces,
+    Question,
+    News,
+    List,
+    Chat,
+}
+
+pub struct Panel {
+    screen: Screen,
+    remote: Remote,
+    loader: Loader,
+    settings: Settings,
+    pub people: People,
+    pub chat: Chat,
+    pub pen: Pen,
+    pub choices: Choices,
+    open: Option<Open>,
+    /// Something has changed since it was drawn.
+    is_stale: bool,
+    /// It shows until then, even if nobody looks for it.
+    until: Option<Instant>,
+    is_near: bool,
+    resting: Option<Instant>,
+    pointer: Pos2,
+    /// Whether the last click was here. Then the keyboard is too.
+    was_clicked: bool,
+    /// What to say, and until when.
+    notice: Option<(String, Instant)>,
+    /// Where it was, for the next frame and the mouse.
+    area: Rect,
+}
+
+impl Panel {
+    /// `window` must not be visible yet.
+    pub fn new(
+        events: &ActiveEventLoop,
+        display: &OwnedDisplayHandle,
+        window: &Window,
+        proxy: EventLoopProxy<Happened>,
+        remote: Remote,
+        choices: Choices,
+    ) -> Self {
+        Self {
+            screen: Screen::new(events, display, window, proxy.clone()),
+            pen: Pen::new(remote.clone()),
+            remote,
+            loader: Loader::new(proxy),
+            settings: Settings::default(),
+            people: People::default(),
+            chat: Chat::default(),
+            choices,
+            open: None,
+            is_stale: true,
+            until: Some(Instant::now() + HELLO),
+            is_near: false,
+            resting: None,
+            pointer: Pos2::ZERO,
+            was_clicked: false,
+            notice: None,
+            area: Rect::NOTHING,
+        }
+    }
+
+    // What the desktop tells.
+
+    pub fn set_people(&mut self, people: Vec<Person<'static>>) {
+        let count = self.people.others().count();
+        self.pen.set_people(&people);
+        let news = self.people.set(&self.screen.context, people);
+        if self.people.others().count() > count {
+            self.until = Some(Instant::now() + HELLO);
+        }
+        if let Some(news) = news {
+            self.tell(news.into());
+        }
+        self.chat.set_people(&self.people);
+        self.is_stale = true;
+    }
+
+    /// Returns whether the desktop needs another size now.
+    pub fn set_fit(&mut self, fit: Fit) -> bool {
+        self.is_stale = true;
+        self.people.set_fit(fit)
+    }
+
+    pub fn set_desktop(&mut self, size: (u32, u32)) {
+        self.is_stale |= self.people.desktop != size;
+        self.people.desktop = size;
+        self.pen.set_desktop(size);
+    }
+
+    pub fn set_may_chat(&mut self, may: bool) {
+        self.chat.is_allowed = may;
+        self.is_stale = true;
+    }
+
+    /// Returns whether someone has written something new.
+    pub fn add_said(&mut self, said: Vec<Said<'static>>) -> bool {
+        self.is_stale = true;
+        self.chat.add(said, &self.people)
+    }
+
+    pub fn set_writing(&mut self, writing: Vec<u64>) {
+        self.chat.set_writing(writing);
+        self.is_stale = true;
+    }
+
+    pub fn set_may_use_board(&mut self, may: bool) {
+        self.pen.set_may_use_board(may);
+        self.is_stale = true;
+    }
+
+    /// Something that it shows is different.
+    pub fn change(&mut self) {
+        self.is_stale = true;
+    }
+
+    /// What others show over the desktop.
+    pub fn show_drawings(&mut self, shown: Shown) {
+        self.pen.show(shown);
+        self.is_stale = true;
+    }
+
+    pub fn show_on_board(&mut self, shown: Shown) {
+        if let Some(person) = self.pen.show_on_board(shown)
+            && let Some(name) = self.people.name_of(person)
+        {
+            self.chat.news = Some(News::board(person, name));
+        }
+        self.is_stale = true;
+    }
+
+    pub fn has_loaded(&mut self, loaded: Loaded) {
+        self.chat.has_loaded(&self.screen.context, loaded);
+        self.is_stale = true;
+    }
+
+    pub fn set_quality(&mut self, quality: Quality) {
+        self.settings.set_quality(quality);
+        self.is_stale = true;
+    }
+
+    /// Another frame has come.
+    pub fn count(&mut self, bytes: usize, full_color: bool) {
+        self.settings.full_color = full_color;
+        self.settings.count(bytes);
+    }
+
+    /// Says something for a moment.
+    pub fn tell(&mut self, notice: String) {
+        self.notice = Some((notice, Instant::now() + NOTICE));
+        self.is_stale = true;
+    }
+
+    // What the person does.
+
+    /// Whether the desktop waits for it to close.
+    pub fn is_settings(&self) -> bool {
+        self.open == Some(Open::Settings)
+    }
+
+    fn show(&mut self, window: &Window, what: Option<Open>) {
+        if what == self.open {
+            return;
+        }
+        if self.open == Some(Open::Chat) {
+            self.chat.close();
+        }
+        self.open = what;
+        self.was_clicked = what.is_some();
+        self.is_stale = true;
+        match what {
+            Some(Open::Settings) => {
+                self.choices.full_screen = window.fullscreen().is_some();
+                self.settings.open();
+            }
+            Some(Open::Chat) => self.chat.open(),
+            Some(Open::List) => {}
+            None => self.give_up_keyboard(),
+        }
+        if what.is_some() {
+            window.set_cursor_visible(true);
+            window.set_cursor(CursorIcon::Default);
+        }
+    }
+
+    pub fn open_settings(&mut self, window: &Window) {
+        self.show(window, Some(Open::Settings));
+    }
+
+    fn draw_on(&mut self, window: &Window, surface: Surface) {
+        self.show(window, None);
+        self.chat.news = None;
+        self.pen.take(surface);
+        self.is_stale = true;
+    }
+
+    /// Returns whether there is something to show.
+    pub fn open_people(&mut self, window: &Window) -> bool {
+        let has_others = self.has_others();
+        if has_others {
+            self.pen.put_down();
+            self.show(window, Some(Open::List));
+        }
+        has_others
+    }
+
+    fn give_up_keyboard(&mut self) {
+        self.was_clicked = false;
+        self.screen.context.memory_mut(|memory| {
+            if let Some(focused) = memory.focused() {
+                memory.surrender_focus(focused);
+            }
+        });
+    }
+
+    fn has_others(&self) -> bool {
+        self.people.others().next().is_some()
+    }
+
+    /// Whether someone looks for it, or it has something new.
+    fn is_wanted(&self) -> bool {
+        self.is_near || self.until.is_some() || self.screen.is_read
+    }
+
+    fn shape(&self) -> Option<Shape> {
+        if self.pen.is_up() {
+            return Some(Shape::Pen);
+        }
+        if !self.has_others() {
+            return self.is_wanted().then_some(Shape::Alone);
+        }
+        Some(match self.open {
+            Some(Open::List) => Shape::List,
+            Some(Open::Chat) => Shape::Chat,
+            _ if self.people.has_question() => Shape::Question,
+            _ if self.chat.news.is_some() => Shape::News,
+            _ if self.choices.place == Place::Hide && !self.is_wanted() => Shape::Line,
+            _ => Shape::Faces,
+        })
+    }
+
+    /// Whether there is anything to draw.
+    pub fn is_visible(&self) -> bool {
+        self.is_settings()
+            || self.pen.has_letters()
+            || self.notice.is_some()
+            || self.shape().is_some()
+    }
+
+    /// Whether the mouse is on it, and not on the desktop.
+    pub fn has_pointer(&self) -> bool {
+        self.is_settings()
+            || self.is_visible()
+                && (self.pointer.y < self.strip()
+                    || (self.screen.context.layer_id_at(self.pointer))
+                        .is_some_and(|layer| layer.order != Order::Background))
+    }
+
+    /// Whether what the person types is for it.
+    pub fn has_keyboard(&self) -> bool {
+        self.open.is_some() && self.was_clicked || self.is_settings() || self.pen.has_keyboard()
+    }
+
+    /// How much of the window it takes away from the desktop.
+    pub fn strip(&self) -> f32 {
+        // For someone alone it comes and goes, and the desktop shouldn't change its size with that.
+        if self.choices.place == Place::Dock && self.has_others() {
+            STRIP
+        } else {
+            0.0
+        }
+    }
+
+    pub fn hear(&mut self, window: &Window, event: &WindowEvent) {
+        let was_visible = self.is_visible();
+        let had_pointer = self.has_pointer();
+        match event {
+            WindowEvent::CursorMoved { position, .. } => self.moved(window, *position),
+            WindowEvent::CursorLeft { .. } => (self.is_near, self.resting) = (false, None),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            } => self.pressed(window),
+            _ => {}
+        }
+        let is_for_desktop = match event {
+            WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_) => !self.has_keyboard(),
+            WindowEvent::CursorMoved { .. } => {
+                let is_held = self.screen.context.input(|input| input.pointer.any_down());
+                !had_pointer && !self.has_pointer() && !is_held
+            }
+            // It hears that someone clicks elsewhere, but not what they scroll there.
+            WindowEvent::MouseWheel { .. } => !self.has_pointer(),
+            _ => false,
+        };
+        let draws = !is_for_desktop && self.screen.hear(window, event);
+        if self.is_visible() {
+            self.is_stale |= draws;
+        } else {
+            // Nobody else looks at them.
+            self.screen.ignore();
+        }
+        self.is_stale |= was_visible != self.is_visible();
+    }
+
+    fn pressed(&mut self, window: &Window) {
+        self.was_clicked = self.has_pointer();
+        if !self.was_clicked {
+            self.give_up_keyboard();
+            if self.open == Some(Open::List) {
+                self.show(window, None);
+            }
+        }
+    }
+
+    fn moved(&mut self, window: &Window, position: PhysicalPosition<f64>) {
+        let place = position.to_logical::<f32>(window.scale_factor());
+        self.pointer = pos2(place.x, place.y);
+        let far = (place.x - self.middle(window)).abs() - self.area.width().max(LINE.x) / 2.0;
+        let is_there = far < REACH;
+        if place.y > 1.0 || !is_there {
+            self.resting = None;
+        } else if !self.is_near {
+            self.resting.get_or_insert_with(|| Instant::now() + REST);
+        }
+        self.is_near &= is_there && place.y < GONE;
+    }
+
+    /// Where its middle is, from the left. It always stays inside.
+    fn middle(&self, window: &Window) -> f32 {
+        let size = window.inner_size().to_logical::<f32>(window.scale_factor());
+        let free = (size.width - self.area.width().max(0.0) - 2.0 * EDGE).max(0.0);
+        size.width / 2.0 + self.choices.side * free / 2.0
+    }
+
+    /// Does what is due. Returns whether to ask the desktop how the picture arrives.
+    pub fn wait(&mut self) -> bool {
+        let now = Instant::now();
+        let is_due = |time: &mut Option<Instant>| time.take_if(|time| *time <= now).is_some();
+        let is_near = is_due(&mut self.resting);
+        self.is_near |= is_near;
+        let is_over = self.notice.take_if(|(_, until)| *until <= now).is_some();
+        self.is_stale |= is_near | is_over | is_due(&mut self.until);
+        self.is_stale |= self.chat.fade() | self.screen.is_due() | self.pen.wait();
+        self.is_settings() && self.settings.asks()
+    }
+
+    /// When to call `wait` again.
+    pub fn next(&self) -> Option<Instant> {
+        let settings = self.settings.next().filter(|_| self.is_settings());
+        let notice = self.notice.as_ref().map(|(_, until)| *until);
+        let screen = self.screen.next();
+        let pen = self.pen.next();
+        let times = [self.resting, self.until, settings, notice, screen, pen];
+        times
+            .into_iter()
+            .flatten()
+            .chain(self.chat.next_fade())
+            .min()
+    }
+
+    pub fn read(&mut self, event: accesskit_winit::WindowEvent) {
+        self.screen.read(event);
+        self.is_stale = true;
+    }
+
+    /// Whether it has to be drawn again.
+    pub fn is_stale(&self) -> bool {
+        self.is_stale
+    }
+
+    /// Lays everything out, and changes the choices to what this person does with it.
+    pub fn draw(&mut self, window: &Window) -> Layer {
+        self.is_stale = false;
+        let input = self.screen.start(window);
+        let context = self.screen.context.clone();
+        let mut next = self.open;
+        let mut surface = None;
+        let scale = window.scale_factor() as f32;
+        self.pen.flush(&context);
+        let output = context.run_ui(input, |ui| {
+            let context = ui.ctx().clone();
+            self.pen.paint(&context, &self.people, scale);
+            if self.strip() > 0.0 && !self.pen.is_on_board() {
+                draw_strip(ui);
+            }
+            if let Some(shape) = self.shape() {
+                self.float(&context, window, shape, &mut next, &mut surface);
+            }
+            self.pen.draw_note(&context, scale);
+            if self.is_settings() {
+                let can_resize = self.people.can_resize();
+                if !(self.settings).draw(&context, &mut self.choices, can_resize) {
+                    next = None;
+                }
+            }
+            if let Some((notice, _)) = &self.notice {
+                let below = if self.shape().is_some() {
+                    self.area.bottom()
+                } else {
+                    0.0
+                };
+                draw_notice(&context, notice, below + EDGE);
+            }
+        });
+        self.pen.follow_keys(&context);
+        if let Some(surface) = surface {
+            next = None;
+            self.draw_on(window, surface);
+        }
+        let escapes = context.input(|input| input.key_pressed(egui::Key::Escape));
+        if escapes && next == Some(Open::List) {
+            next = None;
+        }
+        if next == Some(Open::Chat) && !self.chat.is_allowed || !self.has_others() {
+            next = next.filter(|open| *open == Open::Settings);
+        }
+        self.show(window, next);
+        self.is_stale |= next != self.open;
+        self.screen.finish(window, output)
+    }
+
+    fn float(
+        &mut self,
+        context: &egui::Context,
+        window: &Window,
+        shape: Shape,
+        next: &mut Option<Open>,
+        surface: &mut Option<Surface>,
+    ) {
+        let colors = Colors::of(context);
+        let is_large = matches!(shape, Shape::List | Shape::Chat);
+        let is_docked = self.strip() > 0.0;
+        // It comes out of the edge, so there is no gap where the mouse would lose it.
+        let is_at_edge = self.choices.place == Place::Hide && self.has_others();
+        let top = match shape {
+            Shape::Line => 0.0,
+            _ if is_at_edge => 0.0,
+            _ if is_docked && !is_large => (STRIP - people::BUTTON) / 2.0,
+            _ => EDGE,
+        };
+        let mut frame = card(colors, if is_large { 22 } else { 18 });
+        if is_at_edge {
+            (frame.corner_radius.nw, frame.corner_radius.ne) = (0, 0);
+        }
+        if shape == Shape::Line {
+            frame = Frame::NONE;
+        }
+        let most = context.content_rect().height() - top - EDGE;
+        let area = Area::new(Id::unique("panel"))
+            .pivot(Align2::CENTER_TOP)
+            .fixed_pos(pos2(self.middle(window), top))
+            .constrain(false);
+        let shown = area.show(context, |ui| {
+            frame.show(ui, |ui| self.fill(ui, shape, most, next, surface));
+        });
+        let area = shown.response.rect;
+        if (area.width() - self.area.width()).abs() > 0.5 {
+            // Its place depends on that.
+            context.request_discard("the panel has another width");
+        }
+        self.area = area;
+    }
+
+    fn fill(
+        &mut self,
+        ui: &mut Ui,
+        shape: Shape,
+        most: f32,
+        next: &mut Option<Open>,
+        surface: &mut Option<Surface>,
+    ) {
+        match shape {
+            Shape::Alone => {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    if labeled_button(ui, Icon::Gear, "Settings").clicked() {
+                        *next = Some(Open::Settings);
+                    }
+                    if self.pen.may_use_board
+                        && labeled_button(ui, Icon::Board, "Whiteboard").clicked()
+                    {
+                        *surface = Some(Surface::Board);
+                    }
+                });
+            }
+            Shape::Pen => {
+                ui.horizontal(|ui| self.pen.bar(ui));
+            }
+            Shape::Line => {
+                let (area, response) = ui.allocate_exact_size(LINE, Sense::click());
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "People"));
+                draw_line(ui, area, self.chat.unread > 0);
+                if response.clicked() {
+                    *next = Some(Open::List);
+                }
+            }
+            Shape::Faces => {
+                let response = self.people.faces(ui, self.chat.unread);
+                self.follow_drag(ui, &response);
+                if response.clicked() {
+                    *next = Some(Open::List);
+                }
+            }
+            Shape::Question => {
+                ui.horizontal(|ui| self.people.question(ui, &self.remote));
+            }
+            Shape::News => {
+                let is_board = self.chat.news.as_ref().is_some_and(|news| news.is_board);
+                if self.draw_news(ui).clicked() {
+                    if is_board {
+                        *surface = Some(Surface::Board);
+                    } else {
+                        *next = Some(Open::Chat);
+                    }
+                }
+            }
+            Shape::List => {
+                let margin = Margin {
+                    left: 18,
+                    right: 18,
+                    top: 8,
+                    bottom: 16,
+                };
+                Frame::new().inner_margin(margin).show(ui, |ui| {
+                    ui.set_width(WIDTH - 36.0);
+                    let had = self.choices.place;
+                    let offer = Offer {
+                        chat: self.chat.is_allowed,
+                        unread: self.chat.unread,
+                        board: self.pen.may_use_board,
+                        clear: self.pen.can_clear_desktop(),
+                    };
+                    let list = &mut self.people;
+                    let wish = list.list(ui, &self.remote, &mut self.choices, offer);
+                    if self.choices.place != had && self.choices.place == Place::Hide {
+                        // Someone who hides it wants to see that.
+                        *next = None;
+                    }
+                    match wish {
+                        Some(Wish::Settings) => *next = Some(Open::Settings),
+                        Some(Wish::Chat) => *next = Some(Open::Chat),
+                        Some(Wish::Draw) => *surface = Some(Surface::Desktop),
+                        Some(Wish::Board) => *surface = Some(Surface::Board),
+                        Some(Wish::Clear) => self.pen.clear(),
+                        None => {}
+                    }
+                });
+            }
+            Shape::Chat => {
+                let is_read = self.screen.is_read;
+                let chat = &mut self.chat;
+                let most = most.min(544.0);
+                if chat.draw(ui, most, &self.people, &self.remote, &self.loader, is_read) {
+                    *next = None;
+                }
+            }
+        }
+    }
+
+    /// People can move it to the side.
+    fn follow_drag(&mut self, ui: &Ui, response: &Response) {
+        let free = ui.ctx().content_rect().width() - self.area.width() - 2.0 * EDGE;
+        if response.dragged() && free > 0.0 {
+            let side = self.choices.side + 2.0 * response.drag_delta().x / free;
+            self.choices.side = side.clamp(-1.0, 1.0);
+        }
+    }
+
+    /// What someone has just written.
+    fn draw_news(&self, ui: &mut Ui) -> Response {
+        let Some(news) = &self.chat.news else {
+            return ui.allocate_response(Vec2::ZERO, Sense::click());
+        };
+        let colors = Colors::of(ui.ctx());
+        let line = |text: &str, font: FontId, width: f32| {
+            let mut job = LayoutJob::simple_singleline(text.to_owned(), font, colors.text);
+            job.wrap = TextWrapping::truncate_at_width(width);
+            ui.painter().layout_job(job)
+        };
+        let name = line(&news.name, bold(15.0), 160.0);
+        let text = line(
+            &news.text,
+            FontId::proportional(15.0),
+            280.0 - name.size().x / 2.0,
+        );
+        // The face, the name and the text, and what is between them.
+        let size = vec2(
+            42.0 + name.size().x + 6.0 + text.size().x + 16.0,
+            people::BUTTON,
+        );
+        let (area, response) = ui.allocate_exact_size(size, Sense::click());
+        response.widget_info(|| {
+            let label = format!("{}: {}", news.name, news.text);
+            WidgetInfo::labeled(Role::Button, true, label)
+        });
+        let picture = Rect::from_min_size(area.min + Vec2::splat(4.0), Vec2::splat(28.0));
+        let face = self.people.face(news.person, &news.name, news.is_agent);
+        face.paint(ui.painter(), picture);
+        let mut place = pos2(area.left() + 42.0, area.center().y - name.size().y / 2.0);
+        let width = name.size().x;
+        ui.painter().galley(place, name, colors.text);
+        place.x += width + 6.0;
+        ui.painter().galley(place, text, colors.text);
+        ring(ui, &response, people::BUTTON / 2.0);
+        response
+    }
+}
+
+fn draw_strip(ui: &Ui) {
+    let context = ui.ctx();
+    let mut area = context.content_rect();
+    area.max.y = area.top() + STRIP;
+    let painter = context.layer_painter(egui::LayerId::background());
+    let colors = Colors::of(context);
+    painter.rect_filled(area, 0.0, colors.panel.lerp_to_gamma(colors.fill_more, 0.6));
+}
+
+/// Dark on bright desktops, with a bright edge on dark ones.
+fn draw_line(ui: &Ui, area: Rect, has_news: bool) {
+    let mut line = area.with_max_y(area.top() + 4.0);
+    let round = egui::CornerRadius {
+        nw: 0,
+        ne: 0,
+        sw: 4,
+        se: 4,
+    };
+    let bright = egui::Color32::from_white_alpha(217);
+    ui.painter().rect_filled(line.expand(1.0), round, bright);
+    line.min.y -= 1.0;
+    let color = if has_news {
+        egui::Color32::from_rgb(0x2f, 0x80, 0xff)
+    } else {
+        egui::Color32::from_rgb(0x1d, 0x1d, 0x1f)
+    };
+    ui.painter().rect_filled(line, round, color);
+}
+
+fn draw_notice(context: &egui::Context, notice: &str, top: f32) {
+    let colors = Colors::of(context);
+    Area::new(Id::unique("notice"))
+        .anchor(Align2::CENTER_TOP, vec2(0.0, top))
+        .interactable(false)
+        .show(context, |ui| {
+            let frame = card(colors, 18).inner_margin(Margin::symmetric(16, 8));
+            frame.show(ui, |ui| {
+                ui.set_max_width(480.0);
+                let response = ui.label(notice);
+                response.widget_info(|| WidgetInfo::labeled(Role::Alert, true, notice));
+            });
+        });
+}
+
+fn labeled_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
+    let colors = Colors::of(ui.ctx());
+    let galley = (ui.painter()).layout_no_wrap(label.to_owned(), bold(15.0), colors.text);
+    let size = vec2(galley.size().x + 56.0, people::BUTTON);
+    let (area, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.rect_filled(area, 18.0, colors.fill);
+    }
+    let middle = pos2(area.left() + 23.0, area.center().y);
+    icon.paint(painter, middle, 20.0, Stroke::new(1.5, colors.text));
+    let place = pos2(area.left() + 40.0, area.center().y - galley.size().y / 2.0);
+    painter.galley(place, galley, colors.text);
+    ring(ui, &response, 18.0);
+    response
+}

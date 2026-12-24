@@ -8,7 +8,7 @@ const island = document.querySelector<HTMLElement>("#island")!;
 const faces = find("#faces");
 
 /** The line is what is left of it when someone hides it. Nobody is watched without a sign. */
-export type Shape = "faces" | "question" | "list" | "pen" | "line";
+export type Shape = "faces" | "question" | "list" | "pen" | "line" | "alone" | "said" | "chat";
 
 /** Where the browser keeps what this person has chosen. */
 const PLACE = "people";
@@ -23,7 +23,16 @@ const STEP = 0.05;
 /** How long it shows itself when someone joins. */
 const NEWS = 4000;
 
+/** How long the mouse has to rest at the top edge before a hidden panel comes out, so that it
+ * isn't in the way of someone who only passes. */
+const REST = 400;
+
+/** How far that can be from the panel, in pixels, and how far away the mouse is gone again. */
+const REACH = 100;
+const GONE = 90;
+
 let isNear = false;
+let resting: number | undefined;
 let news: number | undefined;
 
 /** Lets people choose where it is, and tells when it may need another shape. */
@@ -45,6 +54,25 @@ export function setUp(onChange: (hasChosen: boolean) => void): void {
       onChange(false);
     });
   }
+  addEventListener("pointermove", ({ clientX, clientY }) => {
+    // While it is hidden, it has no width and no place of its own.
+    const half = island.offsetWidth / 2;
+    const middle = half + side() * (over.clientWidth - 2 * half);
+    const isThere = Math.abs(clientX - middle) < half + REACH;
+    if (clientY > 1 || !isThere) {
+      clearTimeout(resting);
+      resting = undefined;
+    } else if (!isNear) {
+      resting ??= setTimeout(() => {
+        isNear = true;
+        onChange(false);
+      }, REST);
+    }
+    if (isNear && (clientY > GONE || !isThere)) {
+      isNear = false;
+      onChange(false);
+    }
+  });
   faces.addEventListener("focus", () => onChange(false));
   faces.addEventListener("blur", () => onChange(false));
   move(Number(localStorage.getItem(SIDE) ?? 0.5));
@@ -58,8 +86,11 @@ function move(side: number): void {
   localStorage.setItem(SIDE, String(inside));
 }
 
+function side(): number {
+  return Number(island.style.getPropertyValue("--side"));
+}
+
 function followDrags(): void {
-  const side = (): number => Number(island.style.getPropertyValue("--side"));
   let from: { x: number; side: number } | undefined;
   let hasMoved = false;
   faces.addEventListener("pointerdown", (event) => {
@@ -91,10 +122,14 @@ export function isHidden(): boolean {
   return over.dataset.place === "hide";
 }
 
+/** Whether someone has looked for it, or it has something new. */
+export function isWanted(): boolean {
+  return isNear || news !== undefined || island.querySelector(":focus-visible") !== null;
+}
+
 /** Whether only the line should show. */
 export function isAway(): boolean {
-  const isWanted = isNear || news !== undefined || faces.matches(":focus-visible");
-  return isHidden() && !isWanted;
+  return isHidden() && !isWanted();
 }
 
 /** Shows it for a moment even if it is hidden. */
@@ -108,7 +143,9 @@ export function showNews(onChange: () => void): void {
 
 /** How much of the window it takes away from the desktop. */
 export function strip(): number {
-  const isDocked = over.dataset.place === "dock" && !island.hidden;
+  // For someone alone it comes and goes, and the desktop shouldn't change its size with that.
+  const isAlone = island.hidden || island.dataset.shape === "alone";
+  const isDocked = over.dataset.place === "dock" && !isAlone;
   return isDocked ? 3 * parseFloat(getComputedStyle(document.documentElement).fontSize) : 0;
 }
 

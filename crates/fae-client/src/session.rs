@@ -6,7 +6,8 @@ use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::Fingerprint;
 use fae_protocol::password::Login;
 use fae_protocol::{
-    Cursor, Direct, Person, Picture, Shown, ToClient, ToServer, VERSION, receive, send,
+    Cursor, Direct, Fit, Person, Picture, Quality, Said, Shown, ToClient, ToServer, VERSION,
+    receive, send,
 };
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
@@ -36,12 +37,25 @@ pub enum Event {
     People(Vec<Person<'static>>),
     /// What the others point at and draw.
     Shown(Shown),
+    /// What suits everyone's window.
+    Fit(Fit),
+    /// Whether this person may use the chat.
+    MayChat(bool),
+    /// Whether this person may use the whiteboard. All of it comes again after this.
+    MayUseBoard(bool),
+    Board(Shown),
+    /// New messages in the chat, and those that have changed.
+    Said(Vec<Said<'static>>),
+    /// The numbers of those who are writing.
+    Writing(Vec<u64>),
     /// Text was copied in the desktop.
     Copied(String),
     /// Something in the desktop pastes what this person offered.
     ClipboardWanted,
     /// Something this person tried isn't allowed, and why.
     Blocked(String),
+    /// How this person gets the picture, after `ToServer::AskForQuality`.
+    Quality(Quality),
     /// Whether other programs may not capture the window. This comes before the first picture.
     BlockCapture(bool),
     /// The desktop can only be reached over SSH, which is slower when data gets lost.
@@ -67,6 +81,8 @@ pub struct Frame {
     /// Original pixels for rows of blocks, which cover the others. One that hasn't changed is
     /// the same as in the last frame.
     pub exact: Vec<Option<Row>>,
+    /// How much of the connection it took.
+    pub bytes: usize,
 }
 
 /// The mouse cursor, as RGBA rows. Color is not multiplied by alpha. Empty when hidden.
@@ -123,6 +139,11 @@ pub trait Route {
     /// and start again.
     fn improved(&mut self) -> impl Future<Output = Option<Vec<u8>>> {
         pending()
+    }
+
+    /// Says better why the connection was lost, if this knows more.
+    fn explain(&mut self, reason: String) -> impl Future<Output = String> {
+        async { reason }
     }
 
     /// Ends the last connection, and makes sure that the other side knows.
@@ -240,7 +261,8 @@ impl Session {
                 End::Refused(_) if self.proofs.len() > 1 => {
                     self.proofs.pop_front();
                 }
-                End::Final(reason) | End::Refused(reason) | End::Lost(reason) => return reason,
+                End::Lost(reason) => return route.explain(reason).await,
+                End::Final(reason) | End::Refused(reason) => return reason,
             }
         }
     }
@@ -345,10 +367,21 @@ impl Session {
                     let people = people.into_iter().map(Person::into_owned);
                     on_event(Event::People(people.collect()));
                 }
+                Ok(Some(ToClient::Fit(fit))) => on_event(Event::Fit(fit)),
+                Ok(Some(ToClient::MayChat(may))) => on_event(Event::MayChat(may)),
+                Ok(Some(ToClient::Said(said))) => {
+                    on_event(Event::Said(
+                        said.into_iter().map(Said::into_owned).collect(),
+                    ));
+                }
+                Ok(Some(ToClient::Typing(people))) => on_event(Event::Writing(people)),
                 Ok(Some(ToClient::Shown(shown))) => on_event(Event::Shown(shown)),
+                Ok(Some(ToClient::MayUseBoard(may))) => on_event(Event::MayUseBoard(may)),
+                Ok(Some(ToClient::Board(shown))) => on_event(Event::Board(shown)),
                 Ok(Some(ToClient::Clipboard(text))) => on_event(Event::Copied(text.to_owned())),
                 Ok(Some(ToClient::WantClipboard)) => on_event(Event::ClipboardWanted),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
+                Ok(Some(ToClient::Quality(quality))) => on_event(Event::Quality(quality)),
                 Ok(Some(ToClient::Blocked(reason))) => {
                     on_event(Event::Blocked(reason.to_owned()));
                 }
@@ -362,8 +395,6 @@ impl Session {
                         | ToClient::Question { .. }
                         | ToClient::Banner(_)
                         | ToClient::OpenedDesktop(_)
-                        // There is nothing to choose it with yet.
-                        | ToClient::Fit(_)
                         | ToClient::SignInAt(_)
                         | ToClient::SignedIn { .. },
                     )
@@ -522,6 +553,7 @@ impl Decoders {
             let details = details.filter(|details| details.size == average.size);
             Frame {
                 exact,
+                bytes: picture.data.len() + picture.color.len(),
                 ..join(average, details, &self.coarse, &mut self.colors)
             }
         }))
@@ -572,6 +604,7 @@ fn join(
         strides: strides.map(|stride| stride as u32),
         full_color: details.is_some(),
         exact: Vec::new(),
+        bytes: 0,
     }
 }
 

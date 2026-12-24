@@ -2,12 +2,19 @@
 // for the other.
 
 import {
+  type Answer,
   type Choice,
   type Input,
+  LIMITS,
   LOOKS,
+  type Mark,
   type Place,
   type Proof,
+  type Said,
   type Shown,
+  type State,
+  STATES,
+  type Stroke,
   TOOLS,
   type ToPage,
   type ToWorker,
@@ -15,9 +22,14 @@ import {
 import { Connection } from "./connection.ts";
 import {
   Access,
+  type Answer as AnswerMessage,
   type Cursor,
+  type Line as LineMessage,
   type Look as LookMessage,
+  type Mark as MarkMessage,
+  type Message,
   type Point,
+  type Said as SaidMessage,
   type Shown as ShownMessage,
   ToClient,
   type ToServer,
@@ -44,6 +56,9 @@ type Final = {
 
 let current: Connection | undefined;
 
+/** When the page last asked how the picture arrives. */
+let asked = 0;
+
 /** None if this is a single desktop. */
 let service: Service | undefined;
 
@@ -58,6 +73,9 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       (reason: Error) => tell({ tells: "ended", reason: reason.message, isRefused: false }),
     );
   } else if (isInput(data)) {
+    if (data.does === "ask for quality") {
+      asked = performance.now();
+    }
     current?.send((message) => write(data, message));
   } else {
     service?.hear(data);
@@ -115,12 +133,24 @@ function write(input: Input, message: ToServer): void {
     case "ask for control":
       message.askForControl = true;
       break;
-    case "clear drawings":
-      message.clearDrawings = true;
+    case "draw":
+      writeLine(input.line, input.on === "board" ? message._initOnBoard()._initDraw() : message._initDraw());
       break;
-    case "undo drawing":
-      message.undoDrawing = true;
+    case "erase":
+      writeMark(input.mark, input.on === "board" ? message._initOnBoard()._initErase() : message._initErase());
       break;
+    case "undo":
+      input.on === "board" ? (message._initOnBoard().undo = true) : (message.undoDrawing = true);
+      break;
+    case "clear":
+      input.on === "board" ? (message._initOnBoard().clear = true) : (message.clearDrawings = true);
+      break;
+    case "point on the board": {
+      const point = message._initOnBoard()._initPoint();
+      point.x = input.place.x;
+      point.y = input.place.y;
+      break;
+    }
     case "light": {
       const light = message._initLight();
       const place = light._initPlace();
@@ -132,24 +162,115 @@ function write(input: Input, message: ToServer): void {
     case "fit everyone":
       message.fitEveryone = input.isOn;
       break;
+    case "limit":
+      message.limit = input.rate;
+      break;
+    case "use less data":
+      message.lessData = input.isOn;
+      break;
+    case "ask for quality":
+      message.askForQuality = true;
+      break;
+    case "say":
+      writeMessage(input, message._initSay());
+      break;
+    case "react": {
+      const reaction = message._initReact();
+      reaction.message = input.message;
+      reaction.emoji = input.emoji;
+      reaction.isOn = input.isOn;
+      break;
+    }
+    case "unsay":
+      message.unsay = input.message;
+      break;
+    case "stop answer":
+      message.stopAnswer = input.message;
+      break;
+    case "decide": {
+      const decision = message._initDecide();
+      decision.message = input.message;
+      decision.choice = input.choice;
+      break;
+    }
+    case "type in the chat":
+      message.typing = true;
+      break;
     case "point as":
       message.pointAs = LOOKS.indexOf(input.look) as LookMessage;
       break;
-    case "draw": {
-      const line = message._initDraw();
-      line.starts = input.starts;
-      line.tool = TOOLS.indexOf(input.tool) as ToolMessage;
-      const points = line._initPoints(input.points.length);
-      input.points.forEach(({ x, y }, i) => {
-        const point = points.get(i);
-        point.x = x;
-        point.y = y;
-      });
-      break;
-    }
     case "paste":
       message.paste = input.text;
   }
+}
+
+function writeLine(line: Stroke, message: LineMessage): void {
+  message.starts = line.starts;
+  message.number = line.number;
+  message.tool = TOOLS.indexOf(line.tool) as ToolMessage;
+  message.text = line.text;
+  message.size = line.size;
+  const points = message._initPoints(line.points.length);
+  line.points.forEach(({ x, y }, i) => {
+    const point = points.get(i);
+    point.x = x;
+    point.y = y;
+  });
+}
+
+function writeMark(mark: Mark, message: MarkMessage): void {
+  message.person = mark.person;
+  message.number = mark.number;
+}
+
+function writeMessage(input: Extract<Input, { does: "say" }>, message: Message): void {
+  message.text = input.text;
+  message.replyTo = input.replyTo;
+  message.changes = input.changes;
+  message._initImage(input.image.length).copyBuffer(input.image);
+}
+
+function readSaid(said: SaidMessage): Said {
+  const { number, person, name, text, time, isYou, replyTo, hasChanged, isGone, hasImage } = said;
+  return {
+    number,
+    person,
+    name,
+    text,
+    time: Number(time),
+    isYou,
+    replyTo,
+    hasChanged,
+    isGone,
+    reactions: said.reactions.map(({ emoji, names, isYours }) => ({
+      emoji,
+      names: [...names],
+      isYours,
+    })),
+    // The message itself is gone after this.
+    image: said.image.toUint8Array().slice(),
+    hasImage,
+    ...(said._hasAnswer() ? { answer: readAnswer(said.answer) } : {}),
+  };
+}
+
+function readAnswer(answer: AnswerMessage): Answer {
+  const { state, steps, mayDecide } = answer;
+  // Whatever is new, nothing goes on.
+  const read = (state: number): State => STATES[state] ?? "stopped";
+  const allowed = answer._hasPermission() ? answer.permission : undefined;
+  return {
+    state: read(state),
+    steps: steps.map(({ title, state }) => ({ title, state: read(state) })),
+    ...(allowed && {
+      permission: {
+        title: allowed.title,
+        detail: allowed.detail,
+        choices: allowed.choices.map(({ id, name, isYes }) => ({ id, name, isYes })),
+      },
+    }),
+    mayDecide,
+  };
 }
 
 /** Returns why it ended. */
@@ -194,6 +315,8 @@ async function connect(
   const pictures = new Pictures(painter);
   let size = "";
   let hasColor: boolean | undefined;
+  /** Since the page last asked. */
+  let since = { at: performance.now(), frames: 0, bytes: 0 };
 
   function sayHello(): void {
     connection.send((message) => {
@@ -231,6 +354,7 @@ async function connect(
         });
         // Only now, so that the desktop doesn't send more than this can decode.
         connection.send((message) => (message.received = picture.number));
+        since.frames += Number(isShown);
         if (isShown && size !== `${picture.width} ${picture.height}`) {
           size = `${picture.width} ${picture.height}`;
           tell({ tells: "size", width: picture.width, height: picture.height });
@@ -247,13 +371,14 @@ async function connect(
       case ToClient.PEOPLE:
         tell({
           tells: "people",
-          people: message.people.map(({ number, name, access, isYou, asksForControl, picture }) => ({
+          people: message.people.map(({ number, name, access, isYou, asksForControl, picture, isAgent }) => ({
             number,
             name,
             access:
               access === Access.OWNER ? "owner" : access === Access.CONTROL ? "control" : "watching",
             isYou,
             asksForControl,
+            isAgent,
             // The message itself is gone after this.
             picture: picture.toUint8Array().slice(),
           })),
@@ -264,8 +389,41 @@ async function connect(
         tell({ tells: "fit", fit: { width, height, isOn } });
         break;
       }
+      case ToClient.MAY_CHAT:
+        tell({ tells: "may chat", isAllowed: message.mayChat });
+        break;
+      case ToClient.TYPING:
+        tell({ tells: "typing", people: [...message.typing] });
+        break;
+      case ToClient.SAID:
+        tell({ tells: "said", said: message.said.map(readSaid) });
+        break;
+      case ToClient.QUALITY: {
+        const now = performance.now();
+        const { limit, onGpu } = message.quality;
+        const { received } = connection;
+        const seconds = (now - since.at) / 1000;
+        tell({
+          tells: "quality",
+          quality: {
+            delay: now - asked,
+            framesPerSecond: since.frames / seconds,
+            kilobitsPerSecond: ((received - since.bytes) * 8) / 1000 / seconds,
+            limit: LIMITS[limit] ?? "nothing",
+            isOnGpu: onGpu,
+          },
+        });
+        since = { at: now, frames: 0, bytes: received };
+        break;
+      }
       case ToClient.SHOWN:
-        tell({ tells: "shown", shown: readShown(message.shown) });
+        tell({ tells: "shown", on: "desktop", shown: readShown(message.shown) });
+        break;
+      case ToClient.MAY_USE_BOARD:
+        tell({ tells: "may use the board", isAllowed: message.mayUseBoard });
+        break;
+      case ToClient.BOARD:
+        tell({ tells: "shown", on: "board", shown: readShown(message.board) });
         break;
       case ToClient.CLIPBOARD:
         tell({ tells: "copied", text: message.clipboard });
@@ -309,15 +467,19 @@ async function connect(
 }
 
 function readShown(shown: ShownMessage): Shown {
-  const { cleared, undone, lines, pointers } = shown;
+  const { cleared, undone, erased, lines, pointers } = shown;
   const place = ({ x, y }: Point): Place => ({ x, y });
   return {
     cleared: cleared.map((person) => person),
     undone: undone.map((person) => person),
+    erased: erased.map(({ person, number }) => ({ person, number })),
     // Something from a newer version is like the first.
-    lines: lines.map(({ person, starts, tool, points }) => ({
+    lines: lines.map(({ person, number, starts, tool, points, text, size }) => ({
       person,
+      number,
       starts,
+      text,
+      size,
       tool: TOOLS[tool] ?? "pen",
       points: points.map(place),
     })),
