@@ -417,10 +417,11 @@ async function connect(
 
   async function handle(message: ToClient): Promise<End | undefined> {
     if (service?.handle(message)) {
-      if (message.which() === ToClient.OPENED_DESKTOP) {
+      const which = message.which();
+      if (which === ToClient.OPENED_DESKTOP || which === ToClient.OPENED_DESKTOP_ON) {
         sayHello();
       }
-      return undefined;
+      return service.isAway ? { why: "lost" } : undefined;
     }
     switch (message.which()) {
       case ToClient.WELCOME: {

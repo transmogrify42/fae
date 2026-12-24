@@ -1,11 +1,13 @@
 //! The part that runs as root: finds out who someone is, and starts desktops as them.
 
 use super::accounts::Identity;
+use super::gateway::Servers;
 use super::kept::{Kept, make_secret};
+use super::notes::{self, Trusted};
 use super::pam::Pam;
 use super::person::{Person, password_mark};
 use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people};
-use super::{Ways, openid, saml};
+use super::{Ways, load, now, openid, saml};
 use crate::desktop::Account;
 use crate::desktop::audit::{self, Audit};
 use crate::desktop::policies::{Action, Policies, Subject, Verdict};
@@ -13,12 +15,15 @@ use crate::desktop::{self, Client, Desktop, Grant, Options, Origin, Size};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use fae_protocol::names::Name;
-use fae_protocol::{Access, OwnDesktop, Received, ToClient, ToServer, receive_first, send};
+use fae_protocol::{
+    Access, Load, Note, OwnDesktop, Received, SignIn, Spot, ToClient, ToServer, receive_first, send,
+};
 use openidconnect::url::{Url, form_urlencoded};
 use rustls::pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::cell::RefCell;
+use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, Permissions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::IpAddr;
@@ -28,7 +33,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use tokio::time::timeout;
 
 /// The longest line for the audit log that a desktop can send.
@@ -77,7 +82,7 @@ const EXPIRED: &str = "Your session has expired. Please sign in again.";
 
 /// Waits for people who want to sign in, and starts `fae` with these arguments for each. That
 /// calls [`login_one`].
-pub fn login(arguments: &[&str]) -> Result<(), String> {
+pub fn login(arguments: &[&OsStr]) -> Result<(), String> {
     if !rustix::process::geteuid().is_root() {
         return Err("Only root can sign other people in".into());
     }
@@ -140,15 +145,15 @@ pub fn login(arguments: &[&str]) -> Result<(), String> {
 
 /// Signs one person in, whose connection is standard input, and brings them to a desktop. If it
 /// starts one, this returns when that ends. `serve` and `relay` are the arguments with which
-/// `fae` runs a desktop, or passes on a connection to one.
-pub fn login_one(serve: &str, relay: &str) -> Result<(), String> {
+/// `fae` runs a desktop, or passes on a connection to one. `folder` has the service's certificate.
+pub fn login_one(serve: &str, relay: &str, folder: &Path) -> Result<(), String> {
     let stream = rustix::stdio::stdin().try_clone_to_owned();
     let stream = stream.map_err(|reason| format!("There is nobody to sign in: {reason}"))?;
     // Programs that this starts must not get it by accident.
     let nothing = fs::File::open("/dev/null").map_err(|reason| reason.to_string())?;
     rustix::stdio::dup2_stdin(&nothing).map_err(|reason| reason.to_string())?;
     let line = Rc::new(RefCell::new(Line::new(stream.into())?));
-    let result = sign_in(&line, serve, relay);
+    let result = sign_in(&line, serve, relay, folder);
     if let Err(reason) = &result {
         log!("Someone couldn't sign in or open a desktop: {reason}");
         line.borrow_mut().send(&ToClient::Refused(reason));
@@ -233,7 +238,7 @@ struct SignedIn<'a> {
 #[derive(Serialize, Deserialize)]
 struct Session {
     account: String,
-    /// Another account could get the same name later.
+    /// Another account could get the same name later. Zero if a gateway has no such account.
     uid: u32,
     /// When it was made, in seconds.
     since: u64,
@@ -269,12 +274,6 @@ fn tokens() -> Result<Kept, String> {
     Kept::new(Path::new(STATE).join("tokens"), LIFETIME)
 }
 
-/// In seconds.
-fn now() -> u64 {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    now.map_or(0, |now| now.as_secs())
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 struct Vouched {
     person: String,
@@ -296,13 +295,18 @@ enum Proof<'a> {
     Identity(Identity),
 }
 
-fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), String> {
+fn sign_in(
+    line: &Rc<RefCell<Line>>,
+    serve: &str,
+    relay: &str,
+    folder: &Path,
+) -> Result<(), String> {
     let first = line.borrow_mut().receive()?;
     let Ok(Some(ToServer::ComesFrom(address))) = first.to_server() else {
         return Err("The service didn't say where this person is".into());
     };
     let origin: IpAddr = address.parse().map_err(|_| "That is no IP address")?;
-    let origin = Origin::from(origin);
+    let mut origin = Origin::from(origin);
     let mut next = line.borrow_mut().receive()?;
     if let Ok(Some(ToServer::SamlForm(form))) = next.to_server() {
         let page = receive_form(form)?;
@@ -317,7 +321,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
             .collect();
         next = line.borrow_mut().receive()?;
     }
-    let Ok(Some(ToServer::SignIn {
+    let Ok(Some(ToServer::SignIn(SignIn {
         account,
         token,
         return_to,
@@ -325,20 +329,27 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         uses_certificate,
         ticket,
         client_port,
+        note,
         ..
-    })) = next.to_server()
+    }))) = next.to_server()
     else {
         return Err("The client didn't sign in".into());
     };
     let ways = Ways::load().map_err(broken)?;
     let has_passwords = ways.has_passwords();
     let has_proof = uses_certificate
-        || [token, ticket].iter().any(|proof| !proof.is_empty())
+        || [token, ticket, note].iter().any(|proof| !proof.is_empty())
         || !response.is_empty();
     let has_managed_certificate = ways
         .devices
         .as_ref()
         .is_some_and(|devices| devices.vouches_for(&chain));
+    // A gateway can have desktops itself. Then it writes a note for them too.
+    let servers = if note.is_empty() {
+        Servers::load().map_err(broken)?
+    } else {
+        None
+    };
     let started = sign_ins()?;
     if !has_proof && ways.leads_away(account, return_to) {
         let page = leave(&ways, &started, return_to, client_port)?;
@@ -354,6 +365,15 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     let tokens = tokens()?;
     let proof = if !token.is_empty() {
         Ok(Proof::Token(token))
+    } else if !note.is_empty() {
+        let note = Trusted::load()
+            .and_then(|trusted| {
+                let trusted = trusted.ok_or("This server is behind no gateway")?;
+                trusted.read(note, notes::own_fingerprint(folder)?)
+            })
+            .map_err(broken)?;
+        origin = note.address.into();
+        Ok(Proof::Identity(note.identity))
     } else if !response.is_empty() {
         come_back(&ways, &started, response).map(Proof::Identity)
     } else if uses_certificate {
@@ -385,21 +405,31 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         Ok(Proof::Identity(identity)) => identity.person.clone(),
         _ => Person::find(&account).map_or(String::new(), |person| person.account.name),
     };
-    let checked = proof.and_then(|proof| check(line, &tokens, proof, origin, has_passwords));
-    let (pam, person, vouched) = checked.inspect_err(|reason| {
+    let needs_account = servers.is_none();
+    let checked =
+        proof.and_then(|proof| check(line, &tokens, proof, origin, has_passwords, needs_account));
+    let Checked {
+        account,
+        uid,
+        here,
+        vouched,
+    } = checked.inspect_err(|reason| {
         let audit = Audit::in_file(AUDIT.into(), None, &name);
         let about = json!({ "address": origin.to_string(), "reason": reason });
         audit.write("sign-in refused", about);
     })?;
-    let token = if token.is_empty() {
+    let token = if !note.is_empty() {
+        // They come back through the gateway, which has one for them.
+        Vec::new()
+    } else if token.is_empty() {
         let token = make_secret()?;
         let session = Session {
-            account: person.account.name.clone(),
-            uid: person.uid,
+            account: account.name.clone(),
+            uid,
             since: now(),
             password: vouched
                 .is_none()
-                .then(|| password_mark(&person.account.name))
+                .then(|| password_mark(&account.name))
                 .flatten(),
             vouched: vouched.clone(),
         };
@@ -409,7 +439,6 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     } else {
         token.to_vec()
     };
-    let account = &person.account;
     let mut groups = account.groups.clone();
     let picture = vouched.as_ref().and_then(|vouched| vouched.picture.clone());
     let is_vouched_for = vouched.is_some();
@@ -425,10 +454,38 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
     };
     let about = json!({
         "address": origin.to_string(),
+        "gateway": (!note.is_empty()).then_some(address),
         "account": (name != account.name).then_some(&account.name),
         "managed": is_managed,
     });
     Audit::in_file(AUDIT.into(), None, &name).write("signed in", about);
+
+    if let Some(servers) = servers {
+        let identity = Identity {
+            person: name,
+            groups,
+            account: account.name,
+            picture,
+            is_managed,
+        };
+        let notes = notes_for(&servers, &identity, address.parse().expect("it was"))?;
+        let mut line = line.borrow_mut();
+        line.send(&ToClient::Notes(
+            notes
+                .iter()
+                .map(|(server, note)| Note { server, note })
+                .collect(),
+        ));
+        line.send(&ToClient::SignedIn {
+            token: &token,
+            desktops: Vec::new(),
+            missing: Vec::new(),
+            load: Load::default(),
+        });
+        // The other part goes on from here.
+        return Ok(());
+    }
+    let (pam, person) = here.ok_or_else(|| no_account(&account.name))?;
 
     let fae = std::env::current_exe().map_err(|reason| reason.to_string())?;
     let mut desktops = list(&person, &fae)?;
@@ -443,12 +500,24 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
             .map_or(String::new(), ToString::to_string)
             .into(),
         program: desktop.program.as_str().into(),
+        server: "".into(),
     });
     line.borrow_mut().send(&ToClient::SignedIn {
         token: &token,
         desktops: offered.collect(),
+        missing: Vec::new(),
+        load: if note.is_empty() {
+            Load::default()
+        } else {
+            load::now()
+        },
     });
-    let choice = line.borrow_mut().receive()?;
+    let choice = match line.borrow_mut().receive() {
+        Ok(choice) => choice,
+        // The person has chosen a desktop on another server.
+        Err(_) if !note.is_empty() => return Ok(()),
+        Err(reason) => return Err(reason),
+    };
     let signed_in = SignedIn {
         pam,
         person,
@@ -467,7 +536,7 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
         line,
     };
     match choice.to_server() {
-        Ok(Some(ToServer::OpenDesktop(display))) => {
+        Ok(Some(ToServer::OpenDesktop(Spot { display, .. }))) => {
             let desktop = desktops.iter().find(|desktop| desktop.display == display);
             let desktop = desktop.ok_or_else(|| format!("Desktop {display} was closed"))?;
             signed_in.join(desktop)?;
@@ -477,16 +546,33 @@ fn sign_in(line: &Rc<RefCell<Line>>, serve: &str, relay: &str) -> Result<(), Str
             width,
             height,
             name,
+            elsewhere,
         })) => {
             let name = match name {
                 "" => None,
                 name => Some(name.parse()?),
             };
             let size = Size::nearest(width.into(), height.into());
-            signed_in.start(size, name, &fae, serve, relay)
+            // Anyone else could say anything.
+            let elsewhere = if note.is_empty() { 0 } else { elsewhere };
+            signed_in.start(size, name, elsewhere.into(), &fae, serve, relay)
         }
         _ => Err("The client didn't choose a desktop".into()),
     }
+}
+
+/// What lets someone in on each server.
+fn notes_for(
+    servers: &Servers,
+    identity: &Identity,
+    address: IpAddr,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let key = notes::Key::load().map_err(broken)?;
+    let write = |server: &super::gateway::Server| {
+        let note = key.write(server.fingerprint, identity, address)?;
+        Ok((server.name.clone(), note))
+    };
+    servers.servers.iter().map(write).collect()
 }
 
 /// Those that people have started on the provider's page.
@@ -588,14 +674,35 @@ fn broken(reason: String) -> String {
     BROKEN.into()
 }
 
-/// Finds out who someone is, and whether they may use this computer now.
+/// Someone who may use this computer now.
+struct Checked {
+    account: Account,
+    uid: u32,
+    /// None if they have no account here, and don't need one.
+    here: Option<(Pam, Person)>,
+    vouched: Option<Vouched>,
+}
+
+/// Finds out who someone is, and whether they may use this computer now. The accounts of those that
+/// others vouch for only have to be on the servers, if this is a gateway.
 fn check(
     line: &Rc<RefCell<Line>>,
     tokens: &Kept,
     proof: Proof,
     origin: Origin,
     has_passwords: bool,
-) -> Result<(Pam, Person, Option<Vouched>), String> {
+    needs_account: bool,
+) -> Result<Checked, String> {
+    let elsewhere = |name: String, vouched| Checked {
+        account: Account {
+            name,
+            groups: Vec::new(),
+            picture: None,
+        },
+        uid: 0,
+        here: None,
+        vouched: Some(vouched),
+    };
     let asking = Rc::clone(line);
     let ask = Box::new(move |text: &str, is_secret| asking.borrow_mut().ask(text, is_secret));
     let start = |account: &str| Pam::start(account, Some(&origin.to_string()), ask);
@@ -621,19 +728,25 @@ fn check(
                 }
                 tokens.renew(token);
             }
+            if !needs_account && let Some(vouched) = session.vouched {
+                return Ok(elsewhere(session.account, vouched));
+            }
             (start(&session.account)?, Some(session.uid), session.vouched)
         }
         Proof::Identity(identity) => {
-            // PAM would only say that something is wrong.
-            Person::find(&identity.account)
-                .filter(|person| person.uid == 0 || person.uid >= FIRST_PERSON)
-                .ok_or_else(|| no_account(&identity.account))?;
             let vouched = Vouched {
                 person: identity.person,
                 groups: identity.groups,
                 picture: identity.picture,
                 is_managed: identity.is_managed,
             };
+            if !needs_account {
+                return Ok(elsewhere(identity.account, vouched));
+            }
+            // PAM would only say that something is wrong.
+            Person::find(&identity.account)
+                .filter(|person| person.uid == 0 || person.uid >= FIRST_PERSON)
+                .ok_or_else(|| no_account(&identity.account))?;
             (start(&identity.account)?, None, Some(vouched))
         }
     };
@@ -647,7 +760,12 @@ fn check(
     if uid.is_some_and(|uid| uid != person.uid) {
         return Err(EXPIRED.into());
     }
-    Ok((pam, person, vouched))
+    Ok(Checked {
+        account: person.account.clone(),
+        uid: person.uid,
+        here: Some((pam, person)),
+        vouched,
+    })
 }
 
 fn no_account(name: &str) -> String {
@@ -744,7 +862,7 @@ impl SignedIn<'_> {
     fn opened(&self, connection: &OwnedFd, display: u32) -> Result<(), String> {
         let connection = connection.try_clone().map(fs::File::from);
         connection
-            .and_then(|mut to| to.write_all(&ToClient::OpenedDesktop(display).to_bytes()))
+            .and_then(|mut to| to.write_all(&ToClient::OpenedDesktop(display.into()).to_bytes()))
             .map_err(|reason| format!("The connection has ended: {reason}"))
     }
 
@@ -753,12 +871,14 @@ impl SignedIn<'_> {
         mut self,
         size: Size,
         name: Option<Name>,
+        elsewhere: usize,
         fae: &Path,
         serve: &str,
         relay: &str,
     ) -> Result<(), String> {
         let policies = Policies::of_administrator(&self.who.name, 0, None)?;
-        let _taken = limits::take(Path::new(STATE), &self.who.name, |counts| {
+        let _taken = limits::take(Path::new(STATE), &self.who.name, |mut counts| {
+            counts.own += elsewhere;
             let verdict = policies.may_start(&self.subject(), counts);
             let reason = "You don't have permission to start another desktop".into();
             self.obey(verdict, None, "start", reason)

@@ -1,6 +1,6 @@
 // Signing in to the managed service, which can give people several desktops. For the page.
 
-import type { OwnDesktop, ToWorker } from "./between.ts";
+import type { OwnDesktop, Spot, ToWorker } from "./between.ts";
 import type { Form } from "./form.ts";
 
 /** What brings someone back after the page is loaded again. It is gone with the tab, because
@@ -10,13 +10,12 @@ const KEPT = "signed in";
 /** Which sign-in at the provider this tab has started. */
 const LEFT = "signing in";
 
-type Kept = { token: Uint8Array; display?: number };
+type Kept = { token: Uint8Array; spot?: Spot };
 
 export class Account {
   #form: Form;
   #say: (status: string) => void;
   #tell: (message: ToWorker) => void;
-  #token = new Uint8Array();
 
   constructor(form: Form, say: (status: string) => void, tell: (message: ToWorker) => void) {
     this.#form = form;
@@ -30,8 +29,8 @@ export class Account {
     if (kept === null) {
       return undefined;
     }
-    const { token, display } = JSON.parse(kept) as { token: number[]; display?: number };
-    return { token: Uint8Array.from(token), display };
+    const { token, spot } = JSON.parse(kept) as { token: number[]; spot?: Spot };
+    return { token: Uint8Array.from(token), spot };
   }
 
   static forget(): void {
@@ -81,8 +80,8 @@ export class Account {
   }
 
   /** The person has this desktop now. */
-  opened(display: number): void {
-    sessionStorage.setItem(KEPT, JSON.stringify({ token: [...this.#token], display }));
+  opened(token: Uint8Array, spot: Spot): void {
+    sessionStorage.setItem(KEPT, JSON.stringify({ token: [...token], spot }));
   }
 
   /** Asks what the server wants to know. */
@@ -96,21 +95,26 @@ export class Account {
   }
 
   /** Opens the only desktop, or starts the first one. Asks if there are several, or if the one
-   * that the person had has ended. They may have wanted that. */
-  choose(token: Uint8Array, desktops: OwnDesktop[], hasEnded: boolean): void {
-    this.#token = new Uint8Array(token);
-    if (desktops.length === 0 && !hasEnded) {
+   * that the person had has ended. They may have wanted that. Also asks if it isn't sure that they
+   * have none, because a server is missing. */
+  choose(desktops: OwnDesktop[], missing: string[], hasEnded: boolean): void {
+    if (desktops.length === 0 && missing.length === 0 && !hasEnded) {
       this.#start();
-    } else if (desktops.length === 1 && !hasEnded) {
+    } else if (desktops.length === 1 && missing.length === 0 && !hasEnded) {
       this.#open(desktops[0]!);
     } else {
-      const what = desktops.length > 0 ? " Choose a desktop." : "";
-      this.#say(hasEnded ? `Your desktop has closed.${what}` : what.trim());
+      const away = missing.join(", ");
+      const what = [
+        hasEnded && "Your desktop has closed.",
+        away && `Can\u2019t reach ${away} right now. Your desktops there aren\u2019t in the list.`,
+        desktops.length > 0 && "Choose a desktop.",
+      ];
+      this.#say(what.filter(Boolean).join(" "));
       this.#form.choose(
         [
-          ...desktops.map(({ display, name, program }) => ({
+          ...desktops.map(({ server, display, name, program }) => ({
             text: name || `Desktop ${display}`,
-            about: program,
+            about: server ? `${program} on ${server}` : program,
           })),
           { text: "New desktop", about: "" },
         ],
@@ -119,9 +123,9 @@ export class Account {
     }
   }
 
-  #open({ display }: OwnDesktop): void {
+  #open({ server, display }: OwnDesktop): void {
     this.#say("Opening your desktop\u2026");
-    this.#tell({ does: "open", display });
+    this.#tell({ does: "open", spot: { server, display } });
   }
 
   #start(): void {

@@ -351,6 +351,8 @@ fae connect fae://zoe@server/work   # opens one of several
 | `/etc/fae/saml.toml` | The same with a SAML provider. See below |
 | `/etc/fae/certificates.toml` | Signing in with a certificate or a smart card. See below |
 | `/etc/fae/kerberos.toml` | Signing in with a Kerberos ticket. See below |
+| `/etc/fae/servers.toml` | The servers behind a gateway. See below |
+| `/etc/fae/gateways.toml` | The gateways that this server trusts. See below |
 | `/etc/fae/devices.toml` | How Fae knows which computers your organization manages. See below |
 | `/etc/pam.d/fae` | How people sign in with their password, and who may at all |
 | `/var/log/fae/audit.jsonl` | The audit log, which only root can read and change |
@@ -362,6 +364,43 @@ This policy allows ten desktops on the computer. People read the message:
 forbid (principal, action == Fae::Action::"start", resource)
 when { context.desktopsOnComputer >= 10 };
 ```
+
+### Several servers
+
+People can have one address for the desktops on all your servers. The computer behind that address is the
+gateway. Every computer runs the same service.
+
+On the gateway:
+
+```sh
+sudo fae service setup
+sudo fae service key                # prints a command for the servers
+```
+
+On each server, run `sudo fae service setup` and then that command. It prints what the gateway needs in
+`/etc/fae/servers.toml`:
+
+```toml
+[[servers]]
+name = "render-1"                   # what people see
+address = "fae://render-1:443"
+fingerprint = "78a387cf115fdae40e72de06e75b97fa31574529d052d53a9be9ea41fdab275f"
+```
+
+People sign in at the gateway, see their desktops on all servers, and start new ones where there is most
+room: Fae compares processors, memory, NVIDIA GPUs and how many desktops there are. Their connection goes
+through the gateway, so only the gateway has to be open to them. Servers need port 443 open to the gateway,
+over UDP or TCP.
+
+- Set up single sign-on, the banner and the page on the gateway only. The policies are on the servers, which
+  also need the accounts. `context.ownDesktops` counts someone's desktops on all servers that answer.
+- A server trusts its gateway to say who people are, except root. Only root can read the gateway's key,
+  `/etc/fae/gateway.key`. To stop trusting it, remove its key from `/etc/fae/gateways.toml` on the server.
+- Desktops keep running when the gateway or the service on a server restarts, and clients come back by
+  themselves. If a server is away, people read which one, and can use the others.
+- The clocks of the computers can't differ by more than a minute.
+- A gateway can have desktops itself. Add it to its own list like any other server.
+- `sudo fae service sign-out` belongs on the gateway.
 
 ### Single sign-on
 

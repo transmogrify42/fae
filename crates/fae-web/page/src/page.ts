@@ -671,13 +671,13 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "signed in":
       showCover();
       showBanner(false);
-      account.choose(data.token, data.desktops, data.hasEnded);
+      account.choose(data.desktops, data.missing, data.hasEnded);
       break;
     case "sign in at":
       Account.leaveFor(data.address);
       break;
     case "opened":
-      account.opened(data.display);
+      account.opened(data.token, data.spot);
       break;
     case "cursor":
       showCursor(data.image, data.x, data.y);

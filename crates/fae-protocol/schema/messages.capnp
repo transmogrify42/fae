@@ -116,6 +116,7 @@ struct ToServer {
     makeCode @65 :Text;
     # The owner wants to go on with another device. This is where this one has reached the desktop,
     # such as `fae://server:8032`, or empty if that was in another way than over the network.
+    openDesktopOn @66 :Spot;   # Like `openDesktop`, to a gateway.
   }
 }
 
@@ -176,7 +177,20 @@ struct ToClient {
     app @41 :App;
     # Only from a desktop that shows one app and nothing else, at the start and whenever this changes.
     code @42 :Code;            # The answer to `makeCode`.
+    openedDesktopOn @43 :Spot; # Like `openedDesktop`, from a gateway.
+    notes @44 :List(Note);
+    # Between the two parts of a gateway, before `signedIn`: what lets the person in on each server.
   }
+}
+
+struct Spot {
+  server @0 :Text;             # What the gateway calls it.
+  display @1 :UInt32;
+}
+
+struct Note {
+  server @0 :Text;             # What the gateway calls it.
+  note @1 :Data;               # For `signIn`.
 }
 
 struct Code {
@@ -241,6 +255,7 @@ struct SignIn {
   clientPort @7 :UInt16;
   # Where Fae's own client waits for the browser, on the person's computer. The page there sends it
   # on after asking them. Zero for browsers.
+  note @8 :Data;               # From a gateway that the server trusts, which has signed them in.
 }
 
 struct Question {
@@ -251,17 +266,29 @@ struct Question {
 struct SignedIn {
   token @0 :Data;              # For coming back without signing in, for a while.
   desktops @1 :List(Desktop);  # This person's own.
+  missing @2 :List(Text);
+  # The servers that a gateway can't reach now. The person could have desktops there too.
+  load @3 :Load;               # Only for gateways.
+}
+
+struct Load {
+  used @0 :Float32;
+  # How much of its processors, memory or GPU a server uses, whichever is most. One is all.
+  desktops @1 :UInt16;         # How many are open, also of others.
+  processors @2 :UInt16;
 }
 
 struct Desktop {
   display @0 :UInt32;
   name @1 :Text;               # Empty if it has none.
   program @2 :Text;            # What it runs, such as `Xfce Session`.
+  server @3 :Text;             # Where it is, if a gateway says it.
 }
 
 struct NewDesktop {
   size @0 :Extent;
   name @1 :Text;               # Empty for none.
+  elsewhere @2 :UInt16;        # How many desktops this person has on other servers. From a gateway.
 }
 
 enum Access {

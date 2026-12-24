@@ -17,6 +17,7 @@ is done, tested and left. Read the current phase there first.
 
 ## Layout
 - `crates/fae-protocol`: messages, links and passwords. Anything may depend on it.
+- `crates/fae-network`: reaching a computer that runs Fae, for clients and gateways.
 - `crates/fae-server`: the desktop: compositor, encoding and connections.
 - `crates/fae-client`: the native client for Linux, macOS and Windows.
 - `crates/fae-web`: the page for browsers, in TypeScript, and what serves it.

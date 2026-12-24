@@ -149,12 +149,41 @@ impl Remote {
 }
 
 /// A way to reach a desktop.
+/// Why there is no connection.
+#[derive(Debug, PartialEq)]
+pub enum Problem {
+    /// It can work later.
+    Lost(String),
+    /// The other side doesn't want it.
+    Refused(String),
+}
+
+impl From<String> for Problem {
+    fn from(reason: String) -> Self {
+        Self::Lost(reason)
+    }
+}
+
+impl From<&str> for Problem {
+    fn from(reason: &str) -> Self {
+        Self::Lost(reason.into())
+    }
+}
+
+impl From<Problem> for String {
+    fn from(problem: Problem) -> Self {
+        match problem {
+            Problem::Lost(reason) | Problem::Refused(reason) => reason,
+        }
+    }
+}
+
 pub trait Route {
     type From: AsyncRead + Unpin;
     type To: AsyncWrite + Unpin + Send + 'static;
 
     /// Makes a new connection.
-    fn open(&mut self) -> impl Future<Output = Result<(Self::From, Self::To), String>>;
+    fn open(&mut self) -> impl Future<Output = Result<(Self::From, Self::To), Problem>>;
 
     /// What may prove that this person can connect. The server accepts any one of them. An
     /// empty secret is for routes that already prove it.
@@ -305,7 +334,8 @@ impl Session {
         loop {
             let end = match route.open().await {
                 Ok((from, to)) => self.use_connection(route, from, to, on_event).await,
-                Err(reason) => End::Lost(reason),
+                Err(Problem::Lost(reason)) => End::Lost(reason),
+                Err(Problem::Refused(reason)) => End::Final(reason),
             };
             match end {
                 End::Lost(_) if self.can_come_back => {
@@ -494,7 +524,8 @@ impl Session {
                         | ToClient::Banner(_)
                         | ToClient::OpenedDesktop(_)
                         | ToClient::SignInAt(_)
-                        | ToClient::SignedIn { .. },
+                        | ToClient::SignedIn { .. }
+                        | ToClient::Notes(_),
                     )
                     | None,
                 ) => {}

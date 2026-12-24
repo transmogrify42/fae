@@ -19,6 +19,17 @@ impl Drop for Taken {
     }
 }
 
+/// How many desktops there are.
+pub fn count(folder: &Path, account: &str) -> Result<Counts, String> {
+    let folder = folder.join("desktops");
+    fs::create_dir_all(&folder).map_err(problem)?;
+    count_in(&folder, account)
+}
+
+fn problem(reason: std::io::Error) -> String {
+    format!("Can't count the desktops: {reason}")
+}
+
 /// Takes a place for a desktop of this account, if `is_allowed` says so. Only one can ask at a
 /// time, so that two can't both take the last place.
 pub fn take(
@@ -26,17 +37,28 @@ pub fn take(
     account: &str,
     is_allowed: impl FnOnce(Counts) -> Result<(), String>,
 ) -> Result<Taken, String> {
-    let problem = |reason: std::io::Error| format!("Can't count the desktops: {reason}");
     let folder = folder.join("desktops");
     fs::create_dir_all(&folder).map_err(problem)?;
     let turn = open(&folder.join("turn")).map_err(problem)?;
     turn.lock().map_err(problem)?;
+    is_allowed(count_in(&folder, account)?)?;
 
+    let mut number = [0; 8];
+    rustix::rand::getrandom(&mut number, rustix::rand::GetRandomFlags::empty())
+        .map_err(|reason| problem(reason.into()))?;
+    let file = folder.join(format!("{:016x}.desktop", u64::from_ne_bytes(number)));
+    let mut lock = open(&file).map_err(problem)?;
+    lock.lock().map_err(problem)?;
+    lock.write_all(account.as_bytes()).map_err(problem)?;
+    Ok(Taken { file, _lock: lock })
+}
+
+fn count_in(folder: &Path, account: &str) -> Result<Counts, String> {
     let mut counts = Counts {
         on_computer: 0,
         own: 0,
     };
-    for file in fs::read_dir(&folder).map_err(problem)?.flatten() {
+    for file in fs::read_dir(folder).map_err(problem)?.flatten() {
         let path = file.path();
         if path.extension().is_none_or(|kind| kind != "desktop") {
             continue;
@@ -53,16 +75,7 @@ pub fn take(
             let _ = fs::remove_file(path);
         }
     }
-    is_allowed(counts)?;
-
-    let mut number = [0; 8];
-    rustix::rand::getrandom(&mut number, rustix::rand::GetRandomFlags::empty())
-        .map_err(|reason| problem(reason.into()))?;
-    let file = folder.join(format!("{:016x}.desktop", u64::from_ne_bytes(number)));
-    let mut lock = open(&file).map_err(problem)?;
-    lock.lock().map_err(problem)?;
-    lock.write_all(account.as_bytes()).map_err(problem)?;
-    Ok(Taken { file, _lock: lock })
+    Ok(counts)
 }
 
 fn open(file: &Path) -> std::io::Result<File> {

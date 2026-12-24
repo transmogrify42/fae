@@ -1,6 +1,8 @@
 //! Installs the managed service on a computer with systemd.
 
 use super::ACCOUNT;
+use super::gateway::text_of;
+use super::notes::{Key, Trusted, own_fingerprint};
 use super::person::Person;
 use std::fmt::Write;
 use std::fs;
@@ -131,6 +133,30 @@ pub fn remove() -> Result<String, String> {
     done += "Desktops that are open keep running. These stay too: the account fae, /etc/pam.d/fae, \
              /etc/fae, /var/lib/fae and /var/log/fae\n";
     Ok(done)
+}
+
+/// Says what servers know this computer by, if it is a gateway. Makes a key the first time.
+pub fn key() -> Result<String, String> {
+    only_root()?;
+    let key = Key::load()?.public();
+    Ok(format!(
+        "To let this gateway sign people in on a server, run this there:\n\n  \
+         sudo fae service trust {key}\n"
+    ))
+}
+
+/// Lets a gateway sign people in here. Returns what the gateway has to know.
+pub fn trust(key: &str, port: u16, folder: &Path) -> Result<String, String> {
+    only_root()?;
+    let fingerprint = text_of(&own_fingerprint(folder)?);
+    Trusted::add(key)?;
+    let computer = rustix::system::uname();
+    let computer = computer.nodename().to_string_lossy();
+    Ok(format!(
+        "That gateway can sign people in here now. Add this to /etc/fae/servers.toml on it:\n\n\
+         [[servers]]\nname = \"{computer}\"\naddress = \"fae://{computer}:{port}\"\n\
+         fingerprint = \"{fingerprint}\"\n"
+    ))
 }
 
 fn only_root() -> Result<(), String> {

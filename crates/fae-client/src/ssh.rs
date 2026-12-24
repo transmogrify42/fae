@@ -5,9 +5,10 @@
 //! tries the desktop's own port, which copes better with a bad network and can come back
 //! after an interruption. If the port can't be reached, SSH stays.
 
-use crate::network::{From, Network, To};
-use crate::session::{Proof, Route};
+use crate::network::Network;
+use crate::session::{Problem, Proof, Route};
 use crate::ssh_questions::Questions;
+use fae_network::{From, To};
 use fae_protocol::Direct;
 use fae_protocol::link::Place;
 use fae_protocol::names::Which;
@@ -82,7 +83,7 @@ impl Route for Ssh {
     type To = To;
     const WANTS_DIRECT: bool = true;
 
-    async fn open(&mut self) -> Result<(From, To), String> {
+    async fn open(&mut self) -> Result<(From, To), Problem> {
         if let Some(ready) = self.ready.take() {
             return Ok(ready);
         }

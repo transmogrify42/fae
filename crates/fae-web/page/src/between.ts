@@ -243,7 +243,10 @@ export type Quality = {
 export type Proof = Uint8Array | string;
 
 /** One that the managed service has. */
-export type OwnDesktop = { display: number; name: string; program: string };
+export type OwnDesktop = Spot & { name: string; program: string };
+
+/** Where a desktop is. The server is empty without a gateway. */
+export type Spot = { server: string; display: number };
 
 /** How someone signs in to the managed service. */
 export type SignIn = {
@@ -260,13 +263,13 @@ export type SignIn = {
   /** From Kerberos. */
   ticket?: Uint8Array;
   /** The desktop to open without asking, if it is still there. */
-  display?: number;
+  spot?: Spot;
 };
 
 /** For the managed service: an answer to its question, and the desktop to open or start. */
 export type Choice =
   | { does: "answer"; text: string }
-  | { does: "open"; display: number }
+  | { does: "open"; spot: Spot }
   | { does: "begin"; width: number; height: number };
 
 export type ToWorker =
@@ -331,12 +334,13 @@ export type ToPage =
   | { tells: "question"; text: string; isSecret: boolean }
   | {
       tells: "signed in";
-      token: Uint8Array;
       desktops: OwnDesktop[];
+      /** The servers that can't be reached. The person could have desktops there too. */
+      missing: string[];
       /** The one that the person had isn't there anymore. */
       hasEnded: boolean;
     }
-  | { tells: "opened"; display: number }
+  | { tells: "opened"; token: Uint8Array; spot: Spot }
   | { tells: "sign in at"; address: string }
   /** None hides it. */
   | { tells: "cursor"; image: Blob | undefined; x: number; y: number }

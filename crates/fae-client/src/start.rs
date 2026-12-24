@@ -7,7 +7,7 @@ use crate::identity::Identity;
 use crate::kept::{self, Recent};
 use crate::network::Network;
 use crate::picture::Painter;
-use crate::service::{self, Terminal, title};
+use crate::service::{self, Terminal, about_missing, details, title};
 use crate::session::{self, Event, Route, Running};
 use crate::sound;
 use crate::ssh::Ssh;
@@ -124,14 +124,15 @@ pub enum Question {
         page: String,
         number: String,
     },
-    Pick(Vec<OwnDesktop<'static>>),
+    /// The second is for the servers that are missing.
+    Pick(Vec<OwnDesktop<'static>>, Option<String>),
 }
 
 pub enum Answer {
     Text(String),
     Yes,
-    /// None for a new one.
-    Desktop(Option<u32>),
+    /// Its place in the list. None for a new one.
+    Desktop(Option<usize>),
 }
 
 /// What happens while this looks for a desktop.
@@ -194,11 +195,15 @@ impl Terminal for Asker {
         });
     }
 
-    fn pick(&mut self, desktops: &[OwnDesktop]) -> Result<Option<u32>, String> {
+    fn pick(
+        &mut self,
+        desktops: &[OwnDesktop],
+        missing: &[String],
+    ) -> Result<Option<usize>, String> {
         let desktops = desktops.iter().cloned().map(OwnDesktop::into_owned);
-        self.say(Question::Pick(desktops.collect()));
+        self.say(Question::Pick(desktops.collect(), about_missing(missing)));
         match self.answer()? {
-            Answer::Desktop(display) => Ok(display),
+            Answer::Desktop(index) => Ok(index),
             _ => Err("Nobody has chosen a desktop".into()),
         }
     }
@@ -627,16 +632,20 @@ impl Content {
                     crate::browser::open(page);
                 }
             }
-            Question::Pick(desktops) => {
+            Question::Pick(desktops, about) => {
                 heading(ui, "Choose a desktop");
                 ui.add_space(8.0);
                 self.show_place(ui);
+                if let Some(about) = about {
+                    ui.add_space(12.0);
+                    ui.add(Label::new(about).wrap());
+                }
                 ui.add_space(20.0);
                 let height = ui.available_height() - 110.0;
                 ScrollArea::vertical().max_height(height).show(ui, |ui| {
-                    for desktop in desktops {
-                        if line(ui, &title(desktop), &desktop.program, false).0 {
-                            answer = Some(Answer::Desktop(Some(desktop.display)));
+                    for (index, desktop) in desktops.iter().enumerate() {
+                        if line(ui, &title(desktop), &details(desktop), false).0 {
+                            answer = Some(Answer::Desktop(Some(index)));
                             // Next time this leads to the same one.
                             let server = self.address.trim_end_matches('/');
                             self.address = format!("{server}/{}", title(desktop));

@@ -1604,6 +1604,15 @@ The native clients and the browser get their own screens:
   one desktop.
 - Build: gateway, session management API, web admin console, desktop pools,
   templates, roaming profiles, containers and Kubernetes, per-user limits.
+- Design: a gateway is the same `fae service` as on every server, with a list of the servers in
+  `/etc/fae/servers.toml`. It signs people in. For each server it signs a note that says who they are.
+  The note works once, for a minute, and only at that server. Servers know the gateway's public key from
+  `/etc/fae/gateways.toml`, and still ask PAM and their own policies. Only root has the
+  gateway's key, so the part that the network can reach can't make up people. Servers don't need the
+  gateway to keep their desktops running, and what desktops there are is always asked from the servers.
+  Done, in the browser and the native client. Tested with a gateway and two servers in namespaces on one
+  machine: desktops with the same number on both, one server that doesn't answer, and restarting the
+  gateway and a server's service under a connected client. The GPU's part of the load is untested.
 - Build: history in the admin console: how much desktops are used, connection quality, and CPU,
   GPU and encoder load, for each server and person. It stays on the organization's own
   servers. Fae sends nothing to anyone else.

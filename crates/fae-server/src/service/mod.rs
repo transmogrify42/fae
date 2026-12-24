@@ -13,10 +13,13 @@ mod authorities;
 mod certificates;
 mod devices;
 mod front;
+mod gateway;
 mod kept;
 mod kerberos;
 mod limits;
+mod load;
 mod login;
+mod notes;
 mod openid;
 mod pam;
 mod people;
@@ -26,10 +29,11 @@ mod setup;
 mod signed_xml;
 
 use authorities::Authorities;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use front::{Settings, run};
 pub use login::{login, login_one, sign_out};
-pub use setup::{remove, setup};
+pub use setup::{key, remove, setup, trust};
 
 /// The account of the part that the network can reach.
 pub const ACCOUNT: &str = "fae";
@@ -41,6 +45,12 @@ const SOCKET: &str = "/run/fae/login";
 const STATE: &str = "/run/fae/private";
 
 const AUDIT: &str = "/var/log/fae/audit.jsonl";
+
+/// In seconds.
+fn now() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |now| now.as_secs())
+}
 
 /// How people can sign in, apart from passwords, and which computers are managed.
 #[derive(Default)]
