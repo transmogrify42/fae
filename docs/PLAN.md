@@ -1322,6 +1322,19 @@ The native clients and the browser get their own screens:
 - Left: the native client treats a pen as a mouse, or on Windows as a finger. winit, which makes its
   window, tells pens apart from version 0.31, which is a beta now. Until then, pressure needs the
   browser.
+- Done: gamepads, in the browser and in the native client. The library that gives programs a camera
+  also gives them gamepads, and is now the crate `fae-devices`. Each one that someone has looks like a
+  wired Xbox 360 gamepad to games, comes and goes while they run, and vibrates. It needs the same
+  permission as the keyboard. While the window doesn't have someone's attention, nothing on their
+  gamepad counts. The native client reads them with `gilrs`,
+  which would make `fae` need libudev, so `fae-udev` loads that only when it is there.
+- Tested live: a program with SDL in the desktop, started before the gamepad came, all buttons,
+  sticks and triggers, vibration, two gamepads, and unplugging one. The browser had made-up gamepads,
+  and the native client ran in another desktop with Fae's own.
+- Not tested: a real gamepad, a real game, Wine, macOS and Windows.
+- Limits: programs that find gamepads through udev, such as Chrome, Firefox and Steam, don't see them.
+  Neither do 32-bit programs, Flatpak and programs that only know `/dev/input/js0`. Where an
+  administrator lets people use `/dev/uinput`, Fae could make real ones later, as an option.
 
 ### Phase 8: All hosts and clients
 

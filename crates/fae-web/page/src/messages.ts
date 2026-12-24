@@ -244,7 +244,12 @@ export const ToServer_Which = {
 * Both come again several times a second while they touch or are near, like keys.
 *
 */
-  STYLUS: 53
+  STYLUS: 53,
+  /**
+* So does this while anything on it is pressed.
+*
+*/
+  GAMEPAD: 54
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -302,6 +307,7 @@ export class ToServer extends $.Struct {
   static readonly FILM = ToServer_Which.FILM;
   static readonly FINGER = ToServer_Which.FINGER;
   static readonly STYLUS = ToServer_Which.STYLUS;
+  static readonly GAMEPAD = ToServer_Which.GAMEPAD;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1367,6 +1373,35 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 53, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptGamepad(value: $.Orphan<Gamepad>): void {
+    $.utils.setUint16(0, 54, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownGamepad(): $.Orphan<Gamepad> {
+    return $.utils.disown(this.gamepad);
+  }
+  /**
+* So does this while anything on it is pressed.
+*
+*/
+  get gamepad(): Gamepad {
+    $.utils.testWhich("gamepad", $.utils.getUint16(0, this), 54, this);
+    return $.utils.getStruct(0, Gamepad, this);
+  }
+  _hasGamepad(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initGamepad(): Gamepad {
+    $.utils.setUint16(0, 54, this);
+    return $.utils.initStructAt(0, Gamepad, this);
+  }
+  get _isGamepad(): boolean {
+    return $.utils.getUint16(0, this) === 54;
+  }
+  set gamepad(value: Gamepad) {
+    $.utils.setUint16(0, 54, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1500,7 +1535,8 @@ export const ToClient_Which = {
 * The number of the `film` that has just arrived.
 *
 */
-  FILMED: 31
+  FILMED: 31,
+  SHAKE: 32
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1536,6 +1572,7 @@ export class ToClient extends $.Struct {
   static readonly COPIED = ToClient_Which.COPIED;
   static readonly WANT_CAMERA = ToClient_Which.WANT_CAMERA;
   static readonly FILMED = ToClient_Which.FILMED;
+  static readonly SHAKE = ToClient_Which.SHAKE;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -2214,6 +2251,31 @@ export class ToClient extends $.Struct {
   set filmed(value: bigint) {
     $.utils.setUint16(0, 31, this);
     $.utils.setUint64(8, value, this);
+  }
+  _adoptShake(value: $.Orphan<Shake>): void {
+    $.utils.setUint16(0, 32, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownShake(): $.Orphan<Shake> {
+    return $.utils.disown(this.shake);
+  }
+  get shake(): Shake {
+    $.utils.testWhich("shake", $.utils.getUint16(0, this), 32, this);
+    return $.utils.getStruct(0, Shake, this);
+  }
+  _hasShake(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initShake(): Shake {
+    $.utils.setUint16(0, 32, this);
+    return $.utils.initStructAt(0, Shake, this);
+  }
+  get _isShake(): boolean {
+    return $.utils.getUint16(0, this) === 32;
+  }
+  set shake(value: Shake) {
+    $.utils.setUint16(0, 32, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
@@ -5016,6 +5078,138 @@ export class WantedCamera extends $.Struct {
   }
   toString(): string { return "WantedCamera_" + super.toString(); }
 }
+/**
+* One of this person's gamepads, all of it each time.
+*
+*/
+export class Gamepad extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Gamepad",
+    id: "e26740f23172c67d",
+    size: new $.ObjectSize(16, 0),
+  };
+  /**
+* It stays the same while they have it.
+*
+*/
+  get number(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  /**
+* If not, it is gone, and the rest means nothing.
+*
+*/
+  get isThere(): boolean {
+    return $.utils.getBit(8, this);
+  }
+  set isThere(value: boolean) {
+    $.utils.setBit(8, value, this);
+  }
+  /**
+* A bit for each, in the order of the web's "standard gamepad", from the lowest: the right four, down,
+* right, left and up; the bumpers, the triggers, back and start, the two sticks; the cross, up,
+* down, left and right; and the one in the middle.
+*
+*/
+  get buttons(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set buttons(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  /**
+* To the right.
+*
+*/
+  get leftX(): number {
+    return $.utils.getInt16(2, this);
+  }
+  set leftX(value: number) {
+    $.utils.setInt16(2, value, this);
+  }
+  /**
+* Down.
+*
+*/
+  get leftY(): number {
+    return $.utils.getInt16(8, this);
+  }
+  set leftY(value: number) {
+    $.utils.setInt16(8, value, this);
+  }
+  get rightX(): number {
+    return $.utils.getInt16(10, this);
+  }
+  set rightX(value: number) {
+    $.utils.setInt16(10, value, this);
+  }
+  get rightY(): number {
+    return $.utils.getInt16(12, this);
+  }
+  set rightY(value: number) {
+    $.utils.setInt16(12, value, this);
+  }
+  /**
+* How far they are pressed.
+*
+*/
+  get leftTrigger(): number {
+    return $.utils.getUint8(14, this);
+  }
+  set leftTrigger(value: number) {
+    $.utils.setUint8(14, value, this);
+  }
+  get rightTrigger(): number {
+    return $.utils.getUint8(15, this);
+  }
+  set rightTrigger(value: number) {
+    $.utils.setUint8(15, value, this);
+  }
+  toString(): string { return "Gamepad_" + super.toString(); }
+}
+/**
+* A game wants to shake one of this person's gamepads. Each of these takes the place of the last.
+*
+*/
+export class Shake extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Shake",
+    id: "e9ee63e936ddbd51",
+    size: new $.ObjectSize(8, 0),
+  };
+  get number(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  /**
+* How strong the motor with slow vibrations is.
+*
+*/
+  get slow(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set slow(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  get fast(): number {
+    return $.utils.getUint16(4, this);
+  }
+  set fast(value: number) {
+    $.utils.setUint16(4, value, this);
+  }
+  get millis(): number {
+    return $.utils.getUint16(6, this);
+  }
+  set millis(value: number) {
+    $.utils.setUint16(6, value, this);
+  }
+  toString(): string { return "Shake_" + super.toString(); }
+}
 export class Finger extends $.Struct {
   static readonly _capnp = {
     displayName: "Finger",
@@ -5149,7 +5343,8 @@ export class Stylus extends $.Struct {
     $.utils.setBit(114, value, this);
   }
   /**
-* The lowest bit is the one nearest to the tip, then the next.
+* The lowest bit is the one that opens menus, like the right mouse button. The next is like the
+* middle one.
 *
 */
   get buttons(): number {

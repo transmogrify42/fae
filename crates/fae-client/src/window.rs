@@ -7,6 +7,7 @@ use crate::clipboard::{self, Change};
 use crate::courier::{News, Wish as FilesWish, safe_name};
 use crate::device;
 use crate::fingers::Fingers;
+use crate::gamepads;
 use crate::images;
 use crate::kept;
 use crate::keys;
@@ -461,6 +462,7 @@ struct App {
     /// The keys and mouse buttons that are down.
     held: HashSet<Held>,
     fingers: Fingers,
+    gamepads: Sender<gamepads::Change>,
     /// One that does what the mouse does, because it isn't for programs in the desktop.
     as_mouse: Option<u64>,
     /// The keys that are down, also those that the desktop doesn't get.
@@ -519,6 +521,7 @@ impl App {
         Self {
             courier,
             clipboard: clipboard::start(remote.clone()),
+            gamepads: gamepads::start(remote.clone()),
             remote,
             proxy,
             choices,
@@ -1071,6 +1074,17 @@ impl App {
         }
     }
 
+    fn tell_gamepads(&self, change: gamepads::Change) {
+        // This only fails if this computer can't have any.
+        let _ = self.gamepads.send(change);
+    }
+
+    /// Gamepads are for this window only while someone looks at it.
+    fn play(&self) {
+        let has_focus = (self.shown.as_ref()).is_some_and(|shown| shown.window.has_focus());
+        self.tell_gamepads(gamepads::Change::Plays(has_focus && self.can_control));
+    }
+
     fn tell_clipboard(&self, change: Change) {
         // This only fails if this computer has no clipboard.
         let _ = self.clipboard.send(change);
@@ -1140,7 +1154,9 @@ impl App {
         self.can_control = you.is_none_or(|you| you.access > Access::Watching);
         if !self.can_control {
             self.held.clear();
+            self.fingers.clear();
         }
+        self.play();
         let others = people.iter().filter(|person| !person.is_you);
         let others: Vec<&str> = others.map(|person| &*person.name).collect();
         self.others = match others[..] {
@@ -1266,6 +1282,8 @@ impl App {
                 self.sent_layout = None;
                 self.send_layout();
                 self.tell_clipboard(Change::Connected);
+                self.tell_gamepads(gamepads::Change::Connected);
+                self.play();
                 if self.choices.limit > 0 {
                     self.remote.send(ToServer::Limit(self.choices.limit));
                 }
@@ -1329,6 +1347,7 @@ impl App {
             | Event::WantCamera(..)
             | Event::Board(_) => self.show_in_panel(event),
             // There is nothing to see.
+            Event::Shake(shake) => self.tell_gamepads(gamepads::Change::Shake(shake)),
             Event::Filmed(number) => {
                 if let Some(shown) = &self.shown {
                     shown.panel.has_filmed(number);
@@ -1402,6 +1421,7 @@ impl App {
             WindowEvent::DroppedFile(file) => self.drop_file(Some(file), false),
             WindowEvent::Focused(has_focus) => {
                 self.share_shortcuts(has_focus);
+                self.play();
                 if has_focus {
                     self.tell_clipboard(Change::Returned);
                 } else {

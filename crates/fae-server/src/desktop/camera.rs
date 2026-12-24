@@ -4,12 +4,11 @@
 
 use super::sockets::Served;
 use super::viewers::{Shot, Viewers};
-use fae_camera::{WISH, Wish};
+use fae_devices::{WISH, Wish};
 use rusty_h264::{Decoder, YuvFrame};
 use std::cell::RefCell;
-use std::ffi::OsString;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::rc::Rc;
 use std::time::Duration;
@@ -30,16 +29,11 @@ const BLACK: Duration = Duration::from_millis(100);
 /// Films until it is dropped.
 pub struct Camera {
     served: Served,
-    library: PathBuf,
 }
 
 impl Camera {
     /// `folder` is one that only this person can open.
     pub fn start(folder: &Path, viewers: Viewers) -> io::Result<Self> {
-        let library = folder.join("camera.so");
-        // An app from the last desktop with this number could still use the old file.
-        let _ = std::fs::remove_file(&library);
-        std::fs::write(&library, fae_camera::LIBRARY)?;
         let serve = |listener| async {
             let (shots, arriving) = mpsc::channel(WAITING);
             let (shown, seen) = watch::channel(None);
@@ -54,28 +48,15 @@ impl Camera {
         };
         Ok(Self {
             served: Served::start(folder, "camera", serve)?,
-            library,
         })
     }
 
-    /// Gives it to the apps that `command` starts.
+    /// Tells the apps that `command` starts about it.
     pub fn prepare(&self, command: &mut Command) {
         let is_free = |number: &u32| !Path::new(&format!("/dev/video{number}")).exists();
         let number = (0..).find(is_free).unwrap_or_default();
-        command.env(
-            fae_camera::VARIABLE,
-            fae_camera::variable(number, self.served.path()),
-        );
-        let mut libraries = OsString::from(&self.library);
-        if let Some(others) = std::env::var_os("LD_PRELOAD") {
-            libraries.push(":");
-            libraries.push(others);
-        }
-        command.env("LD_PRELOAD", libraries);
-        // Programs that were built to find mistakes in memory refuse to start otherwise.
-        if std::env::var_os("ASAN_OPTIONS").is_none() {
-            command.env("ASAN_OPTIONS", "verify_asan_link_order=0");
-        }
+        let variable = fae_devices::camera(number, self.served.path());
+        command.env(fae_devices::CAMERA, variable);
     }
 }
 

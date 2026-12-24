@@ -1,46 +1,12 @@
-// Programs in the desktop load this before the C library. For the one device that FAE_CAMERA
-// names, it answers like the kernel's driver for cameras does, and the pictures come from Fae's
-// socket. Everything else goes on to the C library.
-//
-// The device is really the socket, so programs can wait for a picture with `poll` or `select`.
+// Answers like the kernel's driver for cameras does, for the one device that FAE_CAMERA names. The
+// pictures come from Fae's socket. The device is really that socket, so programs can wait for a
+// picture with `poll` or `select`.
 
-#define _GNU_SOURCE
-#include <dirent.h>
-#include <dlfcn.h>
-#include <errno.h>
-#include <fcntl.h>
+#include "devices.h"
 #include <linux/videodev2.h>
 #include <poll.h>
-#include <sched.h>
-#include <stdarg.h>
-#include <stdatomic.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/mman.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/syscall.h>
-#include <sys/sysmacros.h>
-#include <sys/un.h>
-#include <time.h>
-#include <unistd.h>
 
-#define PUBLIC __attribute__((visibility("default")))
-
-// Calls the function with this name that would have been called without this library.
-#define NEXT(name, ...)                                                                         \
-    ({                                                                                          \
-        static __typeof__(&name) next;                                                          \
-        if (!next)                                                                              \
-            next = (__typeof__(&name))dlsym(RTLD_NEXT, #name);                                  \
-        next(__VA_ARGS__);                                                                      \
-    })
-
-// The kernel's number for cameras.
-enum { VIDEO = 81, DEVICES = 16, BUFFERS = 32, RATE = 30 };
+enum { DEVICES = 16, BUFFERS = 32, RATE = 30 };
 
 static const struct {
     uint16_t width, height;
@@ -50,8 +16,6 @@ static const struct {
     uint32_t format;
     const char *name;
 } FORMATS[] = {{V4L2_PIX_FMT_YUYV, "YUYV 4:2:2"}, {V4L2_PIX_FMT_YUV420, "Planar YUV 4:2:0"}};
-
-#define COUNT(list) (sizeof(list) / sizeof *(list))
 
 enum state { FREE, QUEUED, FILLED, IDLE };
 
@@ -96,10 +60,10 @@ static void leave(void) {
 
 // The device's path and the socket's, or empty if there is no camera.
 static char own_path[32];
-static int own_number;
+static int own_number = -1;
 static struct sockaddr_un address = {.sun_family = AF_UNIX};
 
-__attribute__((constructor)) static void prepare(void) {
+void prepare_camera(void) {
     const char *text = getenv("FAE_CAMERA");
     char *end = NULL;
     long number = text ? strtol(text, &end, 10) : 0;
@@ -110,25 +74,12 @@ __attribute__((constructor)) static void prepare(void) {
     snprintf(own_path, sizeof own_path, "/dev/video%ld", number);
 }
 
-static bool is_own(const char *path) {
-    // The headers promise that paths are never null, but Rust programs try the C library with that.
-    // This makes the compiler forget the promise.
-    __asm__("" : "+r"(path));
-    return path && path[0] == '/' && own_path[0] && strcmp(path, own_path) == 0;
+bool is_camera(const char *path) {
+    return own_path[0] && strcmp(path, own_path) == 0;
 }
 
-static int fail(int reason) {
-    errno = reason;
-    return -1;
-}
-
-static int connect_socket(void) {
-    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd >= 0 && connect(fd, (struct sockaddr *)&address, sizeof address) < 0) {
-        syscall(SYS_close, fd);
-        return fail(ENODEV);
-    }
-    return fd;
+int camera_number(void) {
+    return own_number;
 }
 
 static ino_t socket_of(int fd) {
@@ -166,14 +117,10 @@ static bool is_open(ino_t socket) {
     return found;
 }
 
-static int open_device(int flags) {
-    int fd = connect_socket();
+int open_camera(int flags) {
+    int fd = connect_to(&address, flags);
     if (fd < 0)
         return fd;
-    if (flags & O_NONBLOCK)
-        fcntl(fd, F_SETFL, O_NONBLOCK);
-    if (!(flags & O_CLOEXEC))
-        fcntl(fd, F_SETFD, 0);
     enter();
     struct device *found = NULL;
     for (size_t i = 0; i < DEVICES; i++) {
@@ -451,7 +398,7 @@ static int stop(int fd, struct device *device) {
     if (!device->is_filming)
         return 0;
     device->is_filming = false;
-    int fresh = connect_socket();
+    int fresh = connect_to(&address, O_CLOEXEC);
     if (fresh < 0)
         return fresh;
     fcntl(fresh, F_SETFL, fcntl(fd, F_GETFL) & O_NONBLOCK);
@@ -603,238 +550,25 @@ static int control(int fd, struct device *device, uint32_t request, void *about)
     }
 }
 
-PUBLIC int ioctl(int fd, unsigned long request, ...) {
-    va_list rest;
-    va_start(rest, request);
-    void *about = va_arg(rest, void *);
-    va_end(rest);
+bool control_camera(int fd, uint32_t request, void *about, int *result) {
     struct device *device = find(fd);
     if (!device)
-        return NEXT(ioctl, fd, request, about);
-    // Some programs keep it in a number with a sign.
-    int result = control(fd, device, (uint32_t)request, about);
+        return false;
+    *result = control(fd, device, request, about);
     leave();
-    return result;
+    return true;
 }
 
-// Memory allocators call this before anything else works, so it can't look for the next one.
-static void *map(void *place, size_t length, int access, int flags, int fd, off64_t offset) {
-    struct device *device = flags & MAP_ANONYMOUS ? NULL : find(fd);
-    if (device) {
-        fd = device->file;
-        leave();
-    }
-    return (void *)syscall(SYS_mmap, place, length, access, flags, fd, offset);
-}
-
-PUBLIC void *mmap(void *place, size_t length, int access, int flags, int fd, off_t offset) {
-    return map(place, length, access, flags, fd, offset);
-}
-
-PUBLIC void *mmap64(void *place, size_t length, int access, int flags, int fd, off64_t offset) {
-    return map(place, length, access, flags, fd, offset);
-}
-
-#define OPEN(name, ...)                                                                         \
-    mode_t mode = 0;                                                                            \
-    if (flags & O_CREAT || (flags & O_TMPFILE) == O_TMPFILE) {                                  \
-        va_list rest;                                                                           \
-        va_start(rest, flags);                                                                  \
-        mode = va_arg(rest, mode_t);                                                            \
-        va_end(rest);                                                                           \
-    }                                                                                           \
-    return is_own(path) ? open_device(flags) : NEXT(name, __VA_ARGS__, mode)
-
-PUBLIC int open(const char *path, int flags, ...) {
-    OPEN(open, path, flags);
-}
-
-PUBLIC int open64(const char *path, int flags, ...) {
-    OPEN(open64, path, flags);
-}
-
-PUBLIC int openat(int folder, const char *path, int flags, ...) {
-    OPEN(openat, folder, path, flags);
-}
-
-PUBLIC int openat64(int folder, const char *path, int flags, ...) {
-    OPEN(openat64, folder, path, flags);
-}
-
-// Programs call these when they were built with extra checks.
-int __open_2(const char *path, int flags);
-int __open64_2(const char *path, int flags);
-
-PUBLIC int __open_2(const char *path, int flags) {
-    return is_own(path) ? open_device(flags) : NEXT(__open_2, path, flags);
-}
-
-PUBLIC int __open64_2(const char *path, int flags) {
-    return is_own(path) ? open_device(flags) : NEXT(__open64_2, path, flags);
-}
-
-// A device that is always there stands in for the camera.
-static const char *stand_in(const char *path) {
-    return is_own(path) ? "/dev/null" : path;
-}
-
-PUBLIC int access(const char *path, int how) {
-    return NEXT(access, stand_in(path), how);
-}
-
-PUBLIC int faccessat(int folder, const char *path, int how, int flags) {
-    return NEXT(faccessat, folder, stand_in(path), how, flags);
-}
-
-#define STAT(name, ...)                                                                         \
-    int result = NEXT(name, __VA_ARGS__);                                                       \
-    if (result == 0 && is_own(path))                                                            \
-        about->st_rdev = makedev(VIDEO, own_number);                                            \
-    return result
-
-PUBLIC int stat(const char *path, struct stat *about) {
-    STAT(stat, stand_in(path), about);
-}
-
-PUBLIC int stat64(const char *path, struct stat64 *about) {
-    STAT(stat64, stand_in(path), about);
-}
-
-PUBLIC int lstat(const char *path, struct stat *about) {
-    STAT(lstat, stand_in(path), about);
-}
-
-PUBLIC int lstat64(const char *path, struct stat64 *about) {
-    STAT(lstat64, stand_in(path), about);
-}
-
-PUBLIC int fstatat(int folder, const char *path, struct stat *about, int flags) {
-    STAT(fstatat, folder, stand_in(path), about, flags);
-}
-
-PUBLIC int fstatat64(int folder, const char *path, struct stat64 *about, int flags) {
-    STAT(fstatat64, folder, stand_in(path), about, flags);
-}
-
-PUBLIC int statx(int folder, const char *restrict path, int flags, unsigned int mask,
-                 struct statx *restrict about) {
-    int result = NEXT(statx, folder, stand_in(path), flags, mask, about);
-    if (result == 0 && is_own(path)) {
-        about->stx_rdev_major = VIDEO;
-        about->stx_rdev_minor = own_number;
-    }
-    return result;
-}
-
-// The names that these had in the C library before 2.33.
-int __xstat(int version, const char *path, struct stat *about);
-int __xstat64(int version, const char *path, struct stat64 *about);
-int __lxstat(int version, const char *path, struct stat *about);
-int __lxstat64(int version, const char *path, struct stat64 *about);
-int __fxstatat(int version, int folder, const char *path, struct stat *about, int flags);
-int __fxstatat64(int version, int folder, const char *path, struct stat64 *about, int flags);
-
-PUBLIC int __xstat(int version, const char *path, struct stat *about) {
-    STAT(__xstat, version, stand_in(path), about);
-}
-
-PUBLIC int __xstat64(int version, const char *path, struct stat64 *about) {
-    STAT(__xstat64, version, stand_in(path), about);
-}
-
-PUBLIC int __lxstat(int version, const char *path, struct stat *about) {
-    STAT(__lxstat, version, stand_in(path), about);
-}
-
-PUBLIC int __lxstat64(int version, const char *path, struct stat64 *about) {
-    STAT(__lxstat64, version, stand_in(path), about);
-}
-
-PUBLIC int __fxstatat(int version, int folder, const char *path, struct stat *about, int flags) {
-    STAT(__fxstatat, version, folder, stand_in(path), about, flags);
-}
-
-PUBLIC int __fxstatat64(int version, int folder, const char *path, struct stat64 *about, int flags) {
-    STAT(__fxstatat64, version, folder, stand_in(path), about, flags);
-}
-
-// Lists the camera at the end of /dev, for one reader at a time.
-static _Atomic(DIR *) listed;
-static atomic_bool is_listed;
-
-PUBLIC DIR *opendir(const char *path) {
-    DIR *folder = NEXT(opendir, path);
-    if (folder && own_path[0] && (strcmp(path, "/dev") == 0 || strcmp(path, "/dev/") == 0)) {
-        atomic_store(&listed, folder);
-        atomic_store(&is_listed, false);
-    }
-    return folder;
-}
-
-PUBLIC int closedir(DIR *folder) {
-    atomic_compare_exchange_strong(&listed, &(DIR *){folder}, NULL);
-    return NEXT(closedir, folder);
-}
-
-PUBLIC void rewinddir(DIR *folder) {
-    if (folder == atomic_load(&listed))
-        atomic_store(&is_listed, false);
-    NEXT(rewinddir, folder);
-}
-
-#define READ(name, type)                                                                        \
-    int before = errno;                                                                         \
-    struct type *entry = NEXT(name, folder);                                                    \
-    if (entry || errno != before || folder != atomic_load(&listed) ||                           \
-        atomic_exchange(&is_listed, true))                                                      \
-        return entry;                                                                           \
-    static struct type own = {.d_ino = 1, .d_reclen = sizeof own, .d_type = DT_CHR};            \
-    snprintf(own.d_name, sizeof own.d_name, "video%d", own_number);                             \
-    return &own
-
-PUBLIC struct dirent *readdir(DIR *folder) {
-    READ(readdir, dirent);
-}
-
-PUBLIC struct dirent64 *readdir64(DIR *folder) {
-    READ(readdir64, dirent64);
-}
-
-// Many programs use cameras through libv4l2, which asks the kernel without the C library.
-int v4l2_open(const char *path, int flags, ...);
-int v4l2_fd_open(int fd, int flags);
-int v4l2_ioctl(int fd, unsigned long request, ...);
-void *v4l2_mmap(void *place, size_t length, int access, int flags, int fd, int64_t offset);
-
-PUBLIC int v4l2_open(const char *path, int flags, ...) {
-    OPEN(v4l2_open, path, flags);
-}
-
-PUBLIC int v4l2_fd_open(int fd, int flags) {
-    if (find(fd)) {
-        leave();
-        return fd;
-    }
-    return NEXT(v4l2_fd_open, fd, flags);
-}
-
-PUBLIC int v4l2_ioctl(int fd, unsigned long request, ...) {
-    va_list rest;
-    va_start(rest, request);
-    void *about = va_arg(rest, void *);
-    va_end(rest);
+bool map_camera(int fd, int *file) {
     struct device *device = find(fd);
     if (!device)
-        return NEXT(v4l2_ioctl, fd, request, about);
-    int result = control(fd, device, (uint32_t)request, about);
+        return false;
+    *file = device->file;
     leave();
-    return result;
+    return true;
 }
 
-PUBLIC void *v4l2_mmap(void *place, size_t length, int access, int flags, int fd, int64_t offset) {
-    struct device *device = find(fd);
-    if (!device)
-        return NEXT(v4l2_mmap, place, length, access, flags, fd, offset);
-    leave();
-    return map(place, length, access, flags, fd, offset);
+bool is_open_camera(int fd) {
+    int file;
+    return map_camera(fd, &file);
 }

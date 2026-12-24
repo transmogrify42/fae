@@ -17,6 +17,7 @@ import { describe } from "../src/quality.ts";
 import { ON_THE_WAY, Rate } from "../src/rate.ts";
 import { fold, hits, outline } from "../src/shapes.ts";
 import { Fingers, stylus } from "../src/touch.ts";
+import { read } from "../src/gamepads.ts";
 import { type Planes, codec } from "../src/video.ts";
 
 test("messages come back from parts of any size", () => {
@@ -384,4 +385,13 @@ test("a pen has two ends and two buttons", () => {
   assert.deepEqual(about(0), [true, false, false, 0]);
   assert.deepEqual(about(1 | 2), [true, true, false, 1]);
   assert.deepEqual(about(32 | 4), [true, true, true, 2]);
+});
+
+test("a gamepad's state has a bit for each button", () => {
+  const buttons = Array.from({ length: 17 }, (_, at) => ({
+    pressed: at === 0 || at === 16,
+    value: at === 7 ? 0.5 : 0,
+  }));
+  const { buttons: pressed, axes, triggers } = read({ axes: [-1, 0.5, 1.2], buttons });
+  assert.deepEqual([pressed, axes, triggers], [0x10001, [-32767, 16384, 32767, 0], [0, 128]]);
 });

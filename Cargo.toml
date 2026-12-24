@@ -15,7 +15,7 @@ fae-kerberos = { path = "crates/fae-kerberos" }
 fae-protocol = { path = "crates/fae-protocol" }
 fae-nvenc = { path = "crates/fae-nvenc" }
 fae-web = { path = "crates/fae-web" }
-fae-camera = { path = "crates/fae-camera" }
+fae-devices = { path = "crates/fae-devices" }
 fae-x264 = { path = "crates/fae-x264" }
 fae-vaapi = { path = "crates/fae-vaapi" }
 fae-sound = { path = "crates/fae-sound" }
@@ -25,6 +25,7 @@ clap = { version = "4.6", features = ["derive", "env"] }
 libloading = "0.9"
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+gilrs = "0.11"
 oximedia-capture = "0.2"
 oximedia-core = "0.2"
 png = "0.18"
@@ -49,3 +50,6 @@ tokio-util = { version = "0.7", features = ["rt"] }
 wayland-scanner = "0.31"
 yuv = "0.8"
 zune-jpeg = "0.5"
+
+[patch.crates-io]
+libudev-sys = { path = "crates/fae-udev" }

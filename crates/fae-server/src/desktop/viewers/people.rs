@@ -460,6 +460,13 @@ impl Viewers {
         std::mem::replace(&mut self.list().typist, id) != id
     }
 
+    /// Says something to this person alone.
+    pub fn tell(&self, id: u64, message: &ToClient) {
+        if let Some(viewer) = self.list().find(id) {
+            viewer.tell(message);
+        }
+    }
+
     /// Whether nobody else has typed since this person did, if anyone ever has.
     pub fn is_typist(&self, id: u64) -> bool {
         [0, id].contains(&self.list().typist)

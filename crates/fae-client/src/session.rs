@@ -6,8 +6,8 @@ use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::Fingerprint;
 use fae_protocol::password::Login;
 use fae_protocol::{
-    Cursor, Direct, Fit, Person, Picture, Quality, Received, Said, Shown, ToClient, ToServer,
-    VERSION, receive, send,
+    Cursor, Direct, Fit, Person, Picture, Quality, Received, Said, Shake, Shown, ToClient,
+    ToServer, VERSION, receive, send,
 };
 use rusty_h264::{DecodeError, Decoder};
 use std::collections::VecDeque;
@@ -57,6 +57,8 @@ pub enum Event {
     WantCamera(String, (u16, u16)),
     /// The desktop has this picture of the camera.
     Filmed(u64),
+    /// A game wants to shake a gamepad.
+    Shake(Shake),
     /// 10 ms of its sound, as `ToClient::Sound` says it.
     Sound(u64, Vec<u8>),
     /// Something about the clipboard, as `ToClient::Copied` says it.
@@ -400,6 +402,7 @@ impl Session {
                     on_event(Event::WantCamera(wanted.app.to_owned(), size));
                 }
                 Ok(Some(ToClient::Filmed(number))) => on_event(Event::Filmed(number)),
+                Ok(Some(ToClient::Shake(shake))) => on_event(Event::Shake(shake)),
                 Ok(Some(ToClient::Sound { number, packet })) => {
                     on_event(Event::Sound(number, packet.to_vec()));
                 }

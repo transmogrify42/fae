@@ -73,6 +73,28 @@ pub struct Stylus {
     pub buttons: u8,
 }
 
+/// What is pressed on a gamepad.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Gamepad {
+    /// A bit for each, in the order of the web's "standard gamepad", from the lowest.
+    pub buttons: u32,
+    /// To the right and down.
+    pub left: (i16, i16),
+    pub right: (i16, i16),
+    /// How far they are pressed.
+    pub triggers: (u8, u8),
+}
+
+/// How a game wants to shake one of someone's gamepads.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Shake {
+    pub number: u8,
+    /// How strong the motor with slow vibrations is, and the other one.
+    pub slow: u16,
+    pub fast: u16,
+    pub millis: u16,
+}
+
 /// A message from a client.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToServer<'a> {
@@ -206,6 +228,12 @@ pub enum ToServer<'a> {
         stylus: Stylus,
         /// If not, it is gone, and the rest means nothing.
         is_near: bool,
+    },
+    Gamepad {
+        /// It stays the same while this person has it.
+        number: u8,
+        /// None if it is gone.
+        now: Option<Gamepad>,
     },
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
@@ -892,6 +920,7 @@ pub enum ToClient<'a> {
     WantCamera(WantedCamera<'a>),
     /// The number of the [`ToServer::Film`] that has just arrived.
     Filmed(u64),
+    Shake(Shake),
     /// 10 ms of it. Numbers count on while there is silence, which isn't sent.
     Sound {
         number: u64,
@@ -1190,6 +1219,19 @@ impl Received {
                     is_down: finger.get_is_down(),
                 }
             }
+            Which::Gamepad(gamepad) => {
+                let gamepad = gamepad?;
+                let now = Gamepad {
+                    buttons: gamepad.get_buttons(),
+                    left: (gamepad.get_left_x(), gamepad.get_left_y()),
+                    right: (gamepad.get_right_x(), gamepad.get_right_y()),
+                    triggers: (gamepad.get_left_trigger(), gamepad.get_right_trigger()),
+                };
+                ToServer::Gamepad {
+                    number: gamepad.get_number(),
+                    now: gamepad.get_is_there().then_some(now),
+                }
+            }
             Which::Stylus(stylus) => {
                 let stylus = stylus?;
                 ToServer::Stylus {
@@ -1369,6 +1411,15 @@ impl Received {
                 })
             }
             Which::Filmed(number) => ToClient::Filmed(number),
+            Which::Shake(shake) => {
+                let shake = shake?;
+                ToClient::Shake(Shake {
+                    number: shake.get_number(),
+                    slow: shake.get_slow(),
+                    fast: shake.get_fast(),
+                    millis: shake.get_millis(),
+                })
+            }
             Which::Sound(sound) => {
                 let sound = sound?;
                 ToClient::Sound {
@@ -1630,6 +1681,20 @@ impl ToServer<'_> {
                 finger.set_y(y);
                 finger.set_is_down(is_down);
             }
+            Self::Gamepad { number, ref now } => {
+                let mut to = message.init_gamepad();
+                to.set_number(number);
+                if let Some(now) = now {
+                    to.set_is_there(true);
+                    to.set_buttons(now.buttons);
+                    to.set_left_x(now.left.0);
+                    to.set_left_y(now.left.1);
+                    to.set_right_x(now.right.0);
+                    to.set_right_y(now.right.1);
+                    to.set_left_trigger(now.triggers.0);
+                    to.set_right_trigger(now.triggers.1);
+                }
+            }
             Self::Stylus {
                 ref stylus,
                 is_near,
@@ -1705,6 +1770,7 @@ impl ToClient<'_> {
             Self::Here
             | Self::OpenedDesktop(_)
             | Self::Filmed(_)
+            | Self::Shake(_)
             | Self::Fit(_)
             | Self::Quality(_)
             | Self::MayChat(_)
@@ -1830,6 +1896,13 @@ impl ToClient<'_> {
                 message.set_height(wanted.height);
             }
             Self::Filmed(number) => message.set_filmed(number),
+            Self::Shake(ref shake) => {
+                let mut to = message.init_shake();
+                to.set_number(shake.number);
+                to.set_slow(shake.slow);
+                to.set_fast(shake.fast);
+                to.set_millis(shake.millis);
+            }
             Self::Sound { number, packet } => {
                 let mut sound = message.init_sound();
                 sound.set_number(number);
@@ -2024,6 +2097,19 @@ mod tests {
                 y: -5,
                 is_down: true,
             },
+            ToServer::Gamepad {
+                number: 1,
+                now: Some(Gamepad {
+                    buttons: 1 << 16 | 1,
+                    left: (i16::MIN, 2),
+                    right: (3, i16::MAX),
+                    triggers: (4, 255),
+                }),
+            },
+            ToServer::Gamepad {
+                number: 1,
+                now: None,
+            },
             ToServer::Stylus {
                 stylus: Stylus {
                     x: 9,
@@ -2182,6 +2268,12 @@ mod tests {
                 app: "Zoë's camera",
                 width: 1280,
                 height: 720,
+            }),
+            ToClient::Shake(Shake {
+                number: 1,
+                slow: 2,
+                fast: 65_535,
+                millis: 300,
             }),
             ToClient::Filmed(1 << 40),
             ToClient::Sound {

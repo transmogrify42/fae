@@ -151,6 +151,15 @@ function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServe
       finger.isDown = input.down;
       break;
     }
+    case "play": {
+      const pad = message._initGamepad();
+      pad.number = input.number;
+      pad.isThere = input.isThere;
+      pad.buttons = input.buttons;
+      [pad.leftX, pad.leftY, pad.rightX, pad.rightY] = input.axes;
+      [pad.leftTrigger, pad.rightTrigger] = input.triggers;
+      break;
+    }
     case "stylus": {
       const stylus = message._initStylus();
       stylus.x = part(input.x);
@@ -480,6 +489,11 @@ async function connect(
       case ToClient.FILMED:
         tell({ tells: "filmed", number: Number(message.filmed) });
         break;
+      case ToClient.SHAKE: {
+        const { number, slow, fast, millis } = message.shake;
+        tell({ tells: "shake", number, slow, fast, millis });
+        break;
+      }
       case ToClient.TYPING:
         tell({ tells: "typing", people: [...message.typing] });
         break;

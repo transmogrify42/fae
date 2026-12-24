@@ -155,6 +155,11 @@ load a small library of Fae's, which gives them **Your camera**. It doesn't work
 list cameras through the kernel or PipeWire, such as OBS Studio and Cheese, for 32-bit programs, and
 in Flatpak. By default only the desktop's owner can film.
 
+Gamepads work in games that use SDL, which most do, and in Wine through it, with vibration. Plug one
+in, press a button, and it is there, also in the middle of a game. Everyone who may control the desktop
+can bring one, up to 16 in all. Nothing has to be installed on the server for this either. Browsers and
+Steam in the desktop don't see them yet.
+
 Touch screens and pens work as what they are, with several fingers and with a pen's pressure and
 tilt. In the native client, a pen is only a mouse so far. Pull down from the middle of the top edge to
 get Fae's panel with a finger.

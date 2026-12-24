@@ -21,6 +21,7 @@ import { Chat } from "./chat.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
 import { Files } from "./files.ts";
 import { Form, type Other } from "./form.ts";
+import { Gamepads } from "./gamepads.ts";
 import * as island from "./island.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
 import { Layout } from "./layout.ts";
@@ -518,6 +519,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       pointAs();
       settings.sayAll();
       sound.sayAll();
+      gamepads.startOver();
       island.showNews(shape);
       break;
     case "size":
@@ -565,6 +567,9 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "wants the camera":
       camera.want(data.app, data);
+      break;
+    case "shake":
+      gamepads.shake(data);
       break;
     case "filmed":
       camera.hasArrived(data.number);
@@ -859,7 +864,12 @@ writing.addEventListener("input", (event) => {
   }
 });
 
-setInterval(() => held.forEach((input) => tell(input)), STILL_DOWN);
+const gamepads = new Gamepads(tell, () => cover.hidden && people.canControl && document.hasFocus());
+
+setInterval(() => {
+  held.forEach((input) => tell(input));
+  gamepads.confirm();
+}, STILL_DOWN);
 addEventListener("blur", letGo);
 // Someone may choose another layout while this window doesn't have the keyboard.
 addEventListener("focus", () => {

@@ -5,6 +5,7 @@ use super::certificates::Certificates;
 use super::client::Client;
 use super::clipboard;
 use super::files::Files;
+use super::gamepads::Gamepads;
 use super::keys::{Grant, Keys, Password};
 use super::network::Port;
 use super::policies::Action;
@@ -18,8 +19,8 @@ use super::{Desktop, input::Input};
 use calloop::channel::Sender;
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{
-    Access, Character, Clipboard, Direct, Person, Point, Received, STILL_DOWN, ToClient, ToServer,
-    VERSION, receive, receive_first, receive_from_client, send,
+    Access, Character, Clipboard, Direct, Gamepad, Person, Point, Received, STILL_DOWN, ToClient,
+    ToServer, VERSION, receive, receive_first, receive_from_client, send,
 };
 use fae_web::DESKTOP;
 use std::borrow::Cow;
@@ -53,6 +54,7 @@ struct Shared {
     viewers: Viewers,
     input: Sender<Input>,
     clipboard: clipboard::Clipboard,
+    gamepads: Gamepads,
     keys: Arc<Keys>,
     /// None if the desktop isn't open to the network.
     door: Option<Door>,
@@ -102,6 +104,7 @@ impl Connections {
         viewers: Viewers,
         input: Sender<Input>,
         clipboard: clipboard::Clipboard,
+        gamepads: Gamepads,
     ) -> Result<Self, String> {
         let problem = |reason: io::Error| format!("Can't accept connections: {reason}");
         let keys = Keys::new(record.clone());
@@ -115,6 +118,7 @@ impl Connections {
             viewers,
             input,
             clipboard,
+            gamepads,
             keys: keys.into(),
             door,
         };
@@ -554,7 +558,7 @@ async fn listen(
         let message = {
             let mut next = pin!(receive_from_client(from));
             loop {
-                if held.pressed.is_empty() {
+                if held.pressed.is_empty() && held.playing.is_empty() {
                     break next.await?;
                 }
                 match timeout_at(confirmed + LET_GO, &mut next).await {
@@ -633,6 +637,10 @@ async fn listen(
                 }
                 let touch = Input::Touch(Touch::Stylus(Some(stylus)));
                 held.press(Pressed::Stylus, is_near.then_some(touch));
+                confirmed = Instant::now();
+            }
+            ToServer::Gamepad { number, now } => {
+                held.play(number, now);
                 confirmed = Instant::now();
             }
             ToServer::Draw(line) => viewers.draw(id, Surface::Desktop, line),
@@ -759,11 +767,14 @@ const MOST_CHARACTERS: usize = 1000;
 struct Held {
     id: u64,
     pressed: HashSet<Pressed>,
+    /// The numbers of their gamepads with something pressed.
+    playing: HashSet<u8>,
     /// What they said about their keyboard. It counts whenever they type, because someone else
     /// may have another one.
     layout: Vec<Input>,
     viewers: Viewers,
     input: Sender<Input>,
+    gamepads: Gamepads,
 }
 
 impl Held {
@@ -771,9 +782,11 @@ impl Held {
         Self {
             id,
             pressed: HashSet::new(),
+            playing: HashSet::new(),
             layout: Vec::new(),
             viewers: shared.viewers.clone(),
             input: shared.input.clone(),
+            gamepads: shared.gamepads.clone(),
         }
     }
 
@@ -787,6 +800,7 @@ impl Held {
         let is_allowed = self.may_control();
         if !is_allowed {
             self.let_go();
+            self.gamepads.remove(self.id, None);
             self.viewers.deny_control(self.id);
         }
         is_allowed
@@ -816,6 +830,25 @@ impl Held {
     fn let_go(&mut self) {
         for what in std::mem::take(&mut self.pressed) {
             let _ = self.input.send(what.end(self.id));
+        }
+        for number in std::mem::take(&mut self.playing) {
+            self.gamepads.set(self.id, number, Gamepad::default());
+        }
+    }
+
+    /// What is pressed on one of their gamepads, or none if it is gone.
+    fn play(&mut self, number: u8, now: Option<Gamepad>) {
+        if !self.is_allowed() {
+            return;
+        }
+        if now.as_ref().is_some_and(|now| *now != Gamepad::default()) {
+            self.playing.insert(number);
+        } else {
+            self.playing.remove(&number);
+        }
+        match now {
+            Some(now) => self.gamepads.set(self.id, number, now),
+            None => self.gamepads.remove(self.id, Some(number)),
         }
     }
 
@@ -880,5 +913,6 @@ impl Held {
 impl Drop for Held {
     fn drop(&mut self) {
         self.let_go();
+        self.gamepads.remove(self.id, None);
     }
 }

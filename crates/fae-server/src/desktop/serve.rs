@@ -7,7 +7,9 @@ use super::certificates::{Certificates, Files};
 use super::clipboard::Clipboard;
 use super::compositor::{ClientState, Compositor, FRAMES_PER_SECOND};
 use super::connections::Connections;
+use super::devices;
 use super::encoding::Encoding;
+use super::gamepads::{Gamepads, Offered};
 use super::gpu::Gpu;
 use super::network::{self, Port};
 use super::policies::Policies;
@@ -192,6 +194,7 @@ struct Running {
     _sound: Option<Sound>,
     _printing: Option<Printing>,
     _camera: Option<Camera>,
+    _gamepads: Option<Offered>,
     _key: Key,
     events: EventLoop<'static, Compositor>,
     clients: DisplayHandle,
@@ -280,6 +283,15 @@ impl Running {
             Ok(camera) => camera.prepare(&mut command),
             Err(reason) => log!("Apps have no camera: {reason}"),
         }
+        let gamepads = Gamepads::new(&record.folder);
+        let offered = gamepads.offer(&record.folder, viewers.clone());
+        match &offered {
+            Ok(offered) => offered.prepare(&mut command),
+            Err(reason) => log!("Apps have no gamepads: {reason}"),
+        }
+        if let Err(reason) = devices::prepare(&mut command, &record.folder) {
+            log!("Apps have no camera and no gamepads: {reason}");
+        }
         if let Some(node) = nvidia {
             nvidia_apps::prepare(&mut command, &record.folder, &node)?;
         }
@@ -310,8 +322,15 @@ impl Running {
             pid: rustix::process::getpid().as_raw_nonzero().get(),
         };
         let clipboard = Clipboard::start(display, key.secret, viewers.clone())?;
-        let connections =
-            Connections::start(record, &description, network, viewers, input, clipboard)?;
+        let connections = Connections::start(
+            record,
+            &description,
+            network,
+            viewers,
+            input,
+            clipboard,
+            gamepads,
+        )?;
         let running = Self {
             connections: Some(connections),
             desktop,
@@ -319,6 +338,7 @@ impl Running {
             _sound: sound.ok(),
             _printing: printing.ok(),
             _camera: camera.ok(),
+            _gamepads: offered.ok(),
             _key: key,
             events,
             clients,

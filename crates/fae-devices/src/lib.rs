@@ -1,0 +1,232 @@
+//! Devices for programs on Linux that need no kernel module and no root. Programs load [`LIBRARY`]
+//! with LD_PRELOAD. When they open one of the devices, they talk to a socket of Fae's instead, and
+//! everything else works as before.
+
+#![cfg(target_os = "linux")]
+
+use std::ffi::OsString;
+use std::path::Path;
+
+/// The library's contents.
+pub const LIBRARY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/devices.so"));
+
+/// The variable with the number of the camera and its socket.
+pub const CAMERA: &str = "FAE_CAMERA";
+
+/// The variable with the folder of the gamepads and their socket.
+pub const GAMEPADS: &str = "FAE_GAMEPADS";
+
+/// The size of `Wish` in bytes.
+pub const WISH: usize = 4;
+
+/// The largest picture that a program can ask for.
+pub const LARGEST: (u16, u16) = (1920, 1080);
+
+/// What a program sends when it starts to film: how large the pictures should be. It connects again
+/// when it stops.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Wish {
+    pub width: u16,
+    pub height: u16,
+}
+
+impl Wish {
+    /// None if no picture can have this size.
+    pub fn read(bytes: [u8; WISH]) -> Option<Self> {
+        let [a, b, c, d] = bytes;
+        let (width, height) = (u16::from_ne_bytes([a, b]), u16::from_ne_bytes([c, d]));
+        let is_right = |side, most| side >= 16 && side <= most && side % 2 == 0;
+        (is_right(width, LARGEST.0) && is_right(height, LARGEST.1))
+            .then_some(Self { width, height })
+    }
+
+    /// How large each picture is in bytes: all of Y, U and V, one after the other, in 4:2:0.
+    pub fn bytes(self) -> usize {
+        usize::from(self.width) * usize::from(self.height) * 3 / 2
+    }
+}
+
+/// What programs need in [`CAMERA`].
+pub fn camera(device: u32, socket: &Path) -> OsString {
+    join(device.to_string().into(), socket)
+}
+
+/// What programs need in [`GAMEPADS`]. For each gamepad, the folder has a file that is called
+/// like the device: `event` and a number.
+pub fn gamepads(folder: &Path, socket: &Path) -> OsString {
+    join(folder.into(), socket)
+}
+
+fn join(mut text: OsString, socket: &Path) -> OsString {
+    text.push(":");
+    text.push(socket);
+    text
+}
+
+/// What goes through the socket of a gamepad, in both directions, like the kernel's
+/// `input_event`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Event {
+    /// Programs only see when it happened. For [`SHAKES`], this is how long, in milliseconds.
+    pub micros: u64,
+    pub kind: u16,
+    pub code: u16,
+    pub value: i32,
+}
+
+/// The first event from a program. The code is the gamepad's number.
+pub const IS: u16 = 0x101;
+
+/// A program has prepared a way to shake the gamepad. The code is its number, and the value has
+/// the strengths of the slow motor in the upper half, and of the fast one in the lower.
+pub const SHAKES: u16 = 0x102;
+
+/// The size of [`Event`] in bytes.
+pub const EVENT: usize = 24;
+
+const SECOND: u64 = 1_000_000;
+
+impl Event {
+    pub fn read(bytes: [u8; EVENT]) -> Self {
+        let long = |at: usize| u64::from_ne_bytes(std::array::from_fn(|i| bytes[at + i]));
+        let short = |at: usize| u16::from_ne_bytes([bytes[at], bytes[at + 1]]);
+        Self {
+            micros: long(0).wrapping_mul(SECOND).wrapping_add(long(8)),
+            kind: short(16),
+            code: short(18),
+            value: i32::from_ne_bytes(std::array::from_fn(|i| bytes[20 + i])),
+        }
+    }
+
+    pub fn write(self, to: &mut Vec<u8>) {
+        to.extend((self.micros / SECOND).to_ne_bytes());
+        to.extend((self.micros % SECOND).to_ne_bytes());
+        to.extend(self.kind.to_ne_bytes());
+        to.extend(self.code.to_ne_bytes());
+        to.extend(self.value.to_ne_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::File;
+    use std::io::{Read, Write};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    use std::os::unix::net::UnixListener;
+    use std::process::Command;
+    use std::{env, fs};
+
+    /// Numbers that no computer has.
+    const VIDEO: u32 = 57;
+    const PAD: u16 = 257;
+
+    /// This runs itself again, with the library.
+    #[test]
+    fn programs_find_devices() {
+        if env::var_os(CAMERA).is_some() {
+            find_camera();
+            find_gamepad();
+            return;
+        }
+        let folder = env::temp_dir().join(format!("fae-devices-{}", std::process::id()));
+        let names = folder.join("input");
+        fs::create_dir_all(&names).unwrap();
+        fs::write(names.join(format!("event{PAD}")), "").unwrap();
+        let (library, socket) = (folder.join("devices.so"), folder.join("camera"));
+        fs::write(&library, LIBRARY).unwrap();
+        let _camera = UnixListener::bind(&socket).unwrap();
+        let pads = folder.join("gamepads");
+        let listener = UnixListener::bind(&pads).unwrap();
+        std::thread::spawn(move || serve_gamepad(&listener));
+        let output = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "tests::programs_find_devices"])
+            .env("LD_PRELOAD", &library)
+            .env(CAMERA, camera(VIDEO, &socket))
+            .env(GAMEPADS, gamepads(&names, &pads))
+            .output()
+            .unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    fn find_camera() {
+        let path = format!("/dev/video{VIDEO}");
+        let about = fs::metadata(&path).unwrap();
+        assert!(about.file_type().is_char_device());
+        assert_eq!(about.rdev(), libc::makedev(81, VIDEO));
+        let mut devices = fs::read_dir("/dev").unwrap();
+        assert!(devices.any(|device| device.unwrap().path() == Path::new(&path)));
+
+        // The kernel calls this VIDIOC_QUERYCAP. The name is after the driver's, in 32 bytes.
+        let about: [u8; 104] = ask(&File::open(&path).unwrap(), 0x8068_5600);
+        assert!(about[16..].starts_with(b"Your camera\0"));
+    }
+
+    fn find_gamepad() {
+        let path = format!("/dev/input/event{PAD}");
+        assert!(fs::metadata(&path).unwrap().file_type().is_char_device());
+        assert!(fs::metadata("/dev/input/event258").is_err());
+        let devices = fs::read_dir("/dev/input").unwrap();
+        let names: Vec<_> = devices.map(|one| one.unwrap().file_name()).collect();
+        assert_eq!(names, [format!("event{PAD}").as_str()]);
+
+        let options = &mut File::options();
+        let mut pad = options.read(true).write(true).open(&path).unwrap();
+        // EVIOCGNAME, and EVIOCGBIT for the axes.
+        assert!(ask::<64>(&pad, 0x8040_4506).starts_with(b"Your gamepad\0"));
+        assert_eq!(ask::<8>(&pad, 0x8008_4523), [0x3f, 0, 3, 0, 0, 0, 0, 0]);
+        let press = PRESS;
+        let mut bytes = [0; EVENT];
+        pad.read_exact(&mut bytes).unwrap();
+        assert_eq!(Event::read(bytes), press);
+        // EVIOCSFF, with 300 ms of both motors.
+        let mut effect = [0_u16; 24];
+        (effect[0], effect[1], effect[5]) = (0x50, u16::MAX, 300);
+        (effect[8], effect[9]) = (0xc000, 0x4000);
+        // SAFETY: it reads and writes this one, which is as large as the kernel's `ff_effect`.
+        let result = unsafe { libc::ioctl(pad.as_raw_fd(), 0x4030_4580, effect.as_mut_ptr()) };
+        assert_eq!((result, effect[1]), (0, 0));
+        // It comes back.
+        pad.read_exact(&mut bytes).unwrap();
+        let shakes = Event {
+            micros: 300,
+            kind: SHAKES,
+            code: 0,
+            value: 0xc000_4000_u32 as i32,
+        };
+        assert_eq!(Event::read(bytes), shakes);
+        pad.write_all(&bytes).unwrap();
+    }
+
+    const PRESS: Event = Event {
+        micros: 7_000_001,
+        kind: 1,
+        code: 0x130,
+        value: 1,
+    };
+
+    fn serve_gamepad(listener: &UnixListener) {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut bytes = [0; EVENT];
+        stream.read_exact(&mut bytes).unwrap();
+        let first = Event::read(bytes);
+        assert_eq!((first.kind, first.code), (IS, PAD));
+        let mut press = Vec::new();
+        PRESS.write(&mut press);
+        stream.write_all(&press).unwrap();
+        stream.read_exact(&mut bytes).unwrap();
+        stream.write_all(&bytes).unwrap();
+        // It stays open until the program ends.
+        let _ = stream.read(&mut bytes);
+    }
+
+    fn ask<const LENGTH: usize>(device: &File, what: u32) -> [u8; LENGTH] {
+        let mut about = [0; LENGTH];
+        // SAFETY: it writes as much as this has room for.
+        let result = unsafe { libc::ioctl(device.as_raw_fd(), what as _, about.as_mut_ptr()) };
+        assert!(result >= 0);
+        about
+    }
+}

@@ -11,6 +11,7 @@ mod device;
 mod exact;
 mod files;
 mod fingers;
+mod gamepads;
 pub mod identity;
 mod images;
 mod kept;

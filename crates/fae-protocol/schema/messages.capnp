@@ -93,6 +93,8 @@ struct ToServer {
     finger @52 :Finger;
     stylus @53 :Stylus;
     # Both come again several times a second while they touch or are near, like keys.
+    gamepad @54 :Gamepad;
+    # So does this while anything on it is pressed.
   }
 }
 
@@ -139,6 +141,7 @@ struct ToClient {
     copied @29 :Clipboard;     # In the desktop.
     wantCamera @30 :WantedCamera;
     filmed @31 :UInt64;        # The number of the `film` that has just arrived.
+    shake @32 :Shake;
   }
 }
 
@@ -542,6 +545,30 @@ struct WantedCamera {
   app @0 :Text;                # The one that films now. Empty if none does, or this person may not.
   width @1 :UInt16;            # The size that suits the app. Others work too.
   height @2 :UInt16;
+}
+
+struct Gamepad {
+  # One of this person's gamepads, all of it each time.
+  number @0 :UInt8;            # It stays the same while they have it.
+  isThere @1 :Bool;            # If not, it is gone, and the rest means nothing.
+  buttons @2 :UInt32;
+  # A bit for each, in the order of the web's "standard gamepad", from the lowest: the right four, down,
+  # right, left and up; the bumpers, the triggers, back and start, the two sticks; the cross, up,
+  # down, left and right; and the one in the middle.
+  leftX @3 :Int16;             # To the right.
+  leftY @4 :Int16;             # Down.
+  rightX @5 :Int16;
+  rightY @6 :Int16;
+  leftTrigger @7 :UInt8;       # How far they are pressed.
+  rightTrigger @8 :UInt8;
+}
+
+struct Shake {
+  # A game wants to shake one of this person's gamepads. Each of these takes the place of the last.
+  number @0 :UInt8;
+  slow @1 :UInt16;             # How strong the motor with slow vibrations is.
+  fast @2 :UInt16;
+  millis @3 :UInt16;
 }
 
 struct Finger {

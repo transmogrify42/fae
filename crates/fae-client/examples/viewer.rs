@@ -143,6 +143,7 @@ impl Seen {
                 | Event::WantMicrophone(_)
                 | Event::WantCamera(..)
                 | Event::Filmed(_)
+                | Event::Shake(_)
                 | Event::Board(_)
                 | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),

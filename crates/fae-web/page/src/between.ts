@@ -25,12 +25,25 @@ export type Stylus = {
 };
 
 /** The schema says what these mean. */
+export type Pad = {
+  does: "play";
+  number: number;
+  isThere: boolean;
+  buttons: number;
+  /** The left stick to the right and down, and then the right one. */
+  axes: [number, number, number, number];
+  triggers: [number, number];
+};
+
+export type Shake = { number: number; slow: number; fast: number; millis: number };
+
 export type Character = { code: number; level: number; character: number };
 
 export type Input =
   | Press
   | Finger
   | Stylus
+  | Pad
   | { does: "learn"; characters: Character[] }
   | { does: "write"; text: string }
   | { does: "point" | "scroll"; x: number; y: number }
@@ -295,6 +308,7 @@ export type ToPage =
   | { tells: "wants the camera"; app: string; width: number; height: number }
   /** The desktop has this picture of the camera. */
   | { tells: "filmed"; number: number }
+  | ({ tells: "shake" } & Shake)
   /** Whether the desktop makes any sound now. */
   | { tells: "sound"; isPlaying: boolean }
   | { tells: "typing"; people: bigint[] }
