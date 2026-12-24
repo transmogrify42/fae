@@ -8,7 +8,7 @@ use fae_protocol::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, PART, Pace, ToClient,
 };
 use std::collections::HashMap;
-use std::fs::{self, Metadata, OpenOptions};
+use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -82,6 +82,7 @@ impl Files {
             }
             FilesWanted::Send(file) => self.copy(file, to_desktop),
             FilesWanted::Get(file) => self.copy(file, from_desktop),
+            FilesWanted::GetPrinted(file) => self.copy(file, from_printer),
             FilesWanted::Part(FilePart { number, data }) => {
                 self.pass_on(number, Arrived::Part(data.to_owned()));
             }
@@ -196,13 +197,14 @@ impl<'a> Permission<'a> {
 
 fn explain(reason: io::Error) -> String {
     match reason.kind() {
-        ErrorKind::NotFound => "This isn't there any more".into(),
+        ErrorKind::NotFound => GONE.into(),
         ErrorKind::PermissionDenied => "Your account can't open this".into(),
         ErrorKind::StorageFull | ErrorKind::QuotaExceeded => NO_ROOM.into(),
         _ => reason.to_string(),
     }
 }
 
+const GONE: &str = "This isn't there any more";
 const NO_ROOM: &str = "There isn't enough room on the desktop's computer";
 
 /// The home folder if `path` is empty.
@@ -316,7 +318,7 @@ fn to_desktop(
 fn from_desktop(
     person: &Person,
     wanted: &FileInfo,
-    mut arriving: mpsc::Receiver<Arrived>,
+    arriving: mpsc::Receiver<Arrived>,
 ) -> Result<(), String> {
     if !wanted.path.starts_with('/') {
         return Err("This isn't a whole path".into());
@@ -325,26 +327,59 @@ fn from_desktop(
     // Opening a pipe would wait for someone at its other end.
     let flags = rustix::fs::OFlags::NONBLOCK.bits() as i32;
     let opened = options.read(true).custom_flags(flags).open(&*wanted.path);
-    let mut file = opened.map_err(explain)?;
+    let file = opened.map_err(explain)?;
     let about = file.metadata().map_err(explain)?;
     if !about.is_file() {
         return Err("This isn't a file".into());
     }
     // Where it really is, so that a link can't get around the policies.
     let path = fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).map_err(explain)?;
-    let (number, size) = (wanted.number, about.len());
     let action = Action::FileDownload;
-    let mut permission = Permission::ask(person, action, path.clone(), size)?;
+    let permission = Permission::ask(person, action, path.clone(), about.len())?;
     let name = Path::new(&*wanted.path).file_name().unwrap_or_default();
+    let name = name.to_string_lossy();
+    send(wanted.number, &name, file, permission, arriving, || {
+        person.note(action, &path, about.len());
+    })
+}
+
+/// What someone has printed. The path only says which that is.
+fn from_printer(
+    person: &Person,
+    wanted: &FileInfo,
+    arriving: mpsc::Receiver<Arrived>,
+) -> Result<(), String> {
+    let (path, name) = person.viewers.printed(&wanted.path).ok_or(GONE)?;
+    let file = File::open(&path).map_err(explain)?;
+    let size = file.metadata().map_err(explain)?.len();
+    let permission = Permission::ask(person, Action::Print, path, size)?;
+    send(wanted.number, &name, file, permission, arriving, || {
+        person.viewers.forget_printed(&wanted.path);
+    })
+}
+
+/// Sends a file that is open. `is_done` comes before the last part.
+fn send(
+    number: u64,
+    name: &str,
+    mut file: File,
+    mut permission: Permission,
+    mut arriving: mpsc::Receiver<Arrived>,
+    is_done: impl FnOnce(),
+) -> Result<(), String> {
+    let person = permission.person;
+    let about = file.metadata().map_err(explain)?;
+    let size = about.len();
     person.tell(FilesTold::Opened(FileInfo {
         number,
-        path: path.to_string_lossy(),
-        name: name.to_string_lossy(),
+        path: permission.path.to_string_lossy(),
+        name: name.into(),
         size,
     }));
     let mut pace = Pace::default();
     let mut part = vec![0; PART];
     let mut sent = 0;
+    let mut is_done = Some(is_done);
     while sent < size {
         while !pace.has_room() {
             match arriving.blocking_recv() {
@@ -366,7 +401,9 @@ fn from_desktop(
             if now.len() != size || now.modified().ok() != about.modified().ok() {
                 return Err(HAS_CHANGED.into());
             }
-            person.note(action, &path, size);
+            if let Some(is_done) = is_done.take() {
+                is_done();
+            }
         }
         pace.sent(count, Instant::now());
         let data = &part[..count];

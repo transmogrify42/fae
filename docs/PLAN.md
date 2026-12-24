@@ -527,8 +527,7 @@ SSH tunnel:
   system keyboard shortcuts and better multi-monitor support.
 - Browser client: WebCodecs decoding in a worker, drawn with WebGPU or WebGL.
 - The first encoder is x264 and the first decoder OpenH264, both built into `fae`, because
-  H.264 works everywhere. Later options to try: AV1, whose tools for screen content suit
-  text and flat color, x265 for slow connections, and JPEG XS for wired local networks.
+  H.264 works everywhere. AV1, H.265 and JPEG XS follow in Phase 11.
 - Messages use Cap'n Proto, for control and video alike. Its libraries for Rust and
   TypeScript read each other's messages, and a 500 KB frame sent in one piece can be
   read without copying it. The TypeScript one, `capnp-es`, is young (0.0.17), so pin its
@@ -1245,7 +1244,7 @@ The native clients and the browser get their own screens:
 - Measured on one computer: the native client brings a beep to a recording app 46 ms after it came out
   of the microphone, between 42 and 50 ms.
 - Tested live: a tone in PulseAudio's recorder and in Chrome in the desktop, turning the microphone
-  off and on while recording, and Chromium's own test microphone in the browser client.
+  off and on while recording, a tone that the desktop plays, and Chromium's own test microphone in the browser client.
 - Not tested: a real microphone and voice, echoes, unplugging it, macOS and Windows, where the
   packages also have to say why they need it, Firefox and Safari, and the delay in browsers. The
   native client doesn't remove echoes. Browsers do that themselves.
@@ -1268,6 +1267,21 @@ The native clients and the browser get their own screens:
   look, and pasting the same twice.
 - Not tested: LibreOffice, Firefox and other apps in the desktop, Firefox and Safari as the client,
   and macOS and Windows.
+- Done: printing on the person's own computer. Fae answers its desktop's apps like CUPS does, on a
+  socket of its own, so it needs no root and no packages. There is one more printer, "Your-printer".
+  The server's own printers stay in the list, because Fae passes on everything that isn't about its
+  own. A document goes to whoever typed last, or else to the owner. The browser opens its dialog for
+  printing, and the native client opens the PDF in the person's own program. The policy `print` says
+  who may, by default only the owner, and the audit log has each document's name and size.
+- Tested live: `lp` and `lpstat`, GTK's dialog and Chrome's in the desktop, without a CUPS on the
+  server and `lp` also next to one with a printer of its own, in Chromium and in the native client on X11,
+  and a document of 100 MB in Chromium.
+- Not tested: paper from a real printer, macOS and Windows, Firefox and Safari, whose dialogs work
+  differently, LibreOffice and Qt apps, and a CUPS on another server that wants a
+  password. In the tests Chromium loaded the document for printing, but had no dialog to show.
+- Limits: apps can only send PDF, which GTK and Chrome do. Two-sided printing, copies and the
+  printer itself are chosen on the person's own computer. The native client leaves the PDF in the
+  computer's temporary folder.
 
 ### Phase 8: All hosts and clients
 
@@ -1325,10 +1339,19 @@ The native clients and the browser get their own screens:
 - Done when: all pass, and a privacy and security review has no serious open
   findings.
 
-### Phase 11: AMD and Intel GPUs
+### Phase 11: AMD and Intel GPUs, and more formats
 
 - Build: whatever `fae probe`, the desktop, the encoders, Chrome, containers and pools
   need on AMD and Intel.
+- Build: AV1 and H.265, on the GPU where it can and otherwise on the CPU, for clients that can
+  decode them. AV1's tools for screen content suit text and flat color, and both help on slow
+  connections.
+- Build: JPEG XS for wired local networks, in the native client, because browsers can't decode it.
+  It needs far more bandwidth, for less delay.
+- Build: more effort in the encoder for people with a slow connection, if that is measurably
+  better. Until then only the bitrate follows the connection.
+- Test: each format against H.264 on the same recordings, for size, sharpness of text, delay and
+  load. A format that isn't better at anything is left out.
 - Test: every earlier GPU test, on real AMD and Intel machines, including RHEL 8.
 - Test: a computer with GPUs from two vendors uses the one the user picks.
 - Done when: both match NVIDIA, or a gap is documented as impossible on that hardware,

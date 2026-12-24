@@ -5,6 +5,7 @@ mod chat;
 mod copying;
 mod fitting;
 mod people;
+mod printing;
 pub mod showing;
 
 use super::Size;
@@ -23,6 +24,7 @@ use fae_protocol::link::Secret;
 use fae_protocol::{Fit, Limit, Look, Picture, Quality, ToClient};
 use fitting::Window;
 use people::Member;
+use printing::Printed;
 use showing::Drawings;
 use std::cell::LazyCell;
 use std::collections::VecDeque;
@@ -91,6 +93,7 @@ struct List {
     /// What the microphones have heard for it.
     voices: Vec<Voice>,
     copied: Copied,
+    printed: VecDeque<Printed>,
     /// How large the desktop may be, once the owner wants it to suit everyone.
     most: Option<Window>,
     /// Of the owner. Empty if there is none.
@@ -257,6 +260,7 @@ impl Viewers {
             recorder: String::new(),
             voices: Vec::new(),
             copied: Copied::default(),
+            printed: VecDeque::new(),
             most: None,
             portrait: Vec::new(),
         }));

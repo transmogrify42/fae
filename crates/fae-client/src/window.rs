@@ -1,6 +1,7 @@
 //! The window that shows a desktop.
 
 use crate::Options;
+use crate::browser;
 use crate::capture;
 use crate::clipboard::{self, Change};
 use crate::courier::{News, Wish as FilesWish, safe_name};
@@ -1016,6 +1017,9 @@ impl App {
     }
 
     fn hear_files(&mut self, news: News) {
+        if let News::Printed(file) = &news {
+            browser::open_file(file);
+        }
         if let Some(shown) = &mut self.shown {
             shown.panel.hear_files(news);
             shown.window.request_redraw();

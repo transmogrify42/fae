@@ -19,6 +19,8 @@ pub enum FilesWanted<'a> {
     Part(FilePart<'a>),
     /// From the desktop.
     Get(FileInfo<'a>),
+    /// What `Printed` said, with the same path.
+    GetPrinted(FileInfo<'a>),
     Received(FileProgress),
     Stop(u64),
 }
@@ -32,6 +34,8 @@ pub enum FilesTold<'a> {
     Opened(FileInfo<'a>),
     Part(FilePart<'a>),
     Received(FileProgress),
+    /// This person has printed something, as PDF. The path is only to find it again.
+    Printed(FileInfo<'a>),
     /// A whole file has arrived in the desktop. This is where it is.
     Done(FileInfo<'a>),
     Stopped {
@@ -205,6 +209,7 @@ impl<'a> FilesWanted<'a> {
             Which::Send(file) => Self::Send(FileInfo::read(file?)?),
             Which::Part(part) => Self::Part(FilePart::read(part?)?),
             Which::Get(file) => Self::Get(FileInfo::read(file?)?),
+            Which::GetPrinted(file) => Self::GetPrinted(FileInfo::read(file?)?),
             Which::Received(progress) => Self::Received(FileProgress::read(progress?)),
             Which::Stop(number) => Self::Stop(number),
         }))
@@ -216,6 +221,7 @@ impl<'a> FilesWanted<'a> {
             Self::Send(file) => file.write(to.init_send()),
             Self::Part(part) => part.write(to.init_part()),
             Self::Get(file) => file.write(to.init_get()),
+            Self::GetPrinted(file) => file.write(to.init_get_printed()),
             Self::Received(progress) => progress.write(to.init_received()),
             Self::Stop(number) => to.set_stop(*number),
         }
@@ -224,7 +230,7 @@ impl<'a> FilesWanted<'a> {
     pub(crate) fn bytes(&self) -> usize {
         match self {
             Self::List(folder) => folder.len(),
-            Self::Send(file) | Self::Get(file) => file.bytes(),
+            Self::Send(file) | Self::Get(file) | Self::GetPrinted(file) => file.bytes(),
             Self::Part(part) => part.data.len(),
             Self::Received(_) | Self::Stop(_) => 0,
         }
@@ -251,6 +257,7 @@ impl<'a> FilesTold<'a> {
             Which::Part(part) => Self::Part(FilePart::read(part?)?),
             Which::Received(progress) => Self::Received(FileProgress::read(progress?)),
             Which::Done(file) => Self::Done(FileInfo::read(file?)?),
+            Which::Printed(file) => Self::Printed(FileInfo::read(file?)?),
             Which::Stopped(stopped) => {
                 let stopped = stopped?;
                 Self::Stopped {
@@ -273,6 +280,7 @@ impl<'a> FilesTold<'a> {
             Self::Part(part) => part.write(to.init_part()),
             Self::Received(progress) => progress.write(to.init_received()),
             Self::Done(file) => file.write(to.init_done()),
+            Self::Printed(file) => file.write(to.init_printed()),
             Self::Stopped { number, reason } => {
                 let mut to = to.init_stopped();
                 to.set_number(*number);
@@ -287,7 +295,7 @@ impl<'a> FilesTold<'a> {
                 let entries = folder.entries.iter().map(|entry| entry.name.len() + 48);
                 folder.path.len() + folder.problem.len() + entries.sum::<usize>()
             }
-            Self::Opened(file) | Self::Done(file) => file.bytes(),
+            Self::Opened(file) | Self::Done(file) | Self::Printed(file) => file.bytes(),
             Self::Part(part) => part.data.len(),
             Self::Stopped { reason, .. } => reason.len(),
             Self::MayUse(_) | Self::Received(_) => 0,

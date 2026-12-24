@@ -119,13 +119,14 @@ export class Courier {
     this.#begin();
   }
 
-  #add(name: string, size: number, path: string, file?: File): void {
+  #add(name: string, size: number, path: string, file?: File, isPrint = false): void {
     const key = ++this.#keys;
     const about: Transfer = {
       key,
       name,
       size,
       isUpload: file !== undefined,
+      isPrint,
       bytes: 0,
       state: "waiting",
       text: "",
@@ -146,7 +147,11 @@ export class Courier {
       job.about.state = "going";
       this.#say(job);
       this.#send((message) => {
-        const file = job.file ? message._initSend() : message._initGet();
+        const file = job.file
+          ? message._initSend()
+          : job.about.isPrint
+            ? message._initGetPrinted()
+            : message._initGet();
         file.number = number;
         file.path = job.path;
         file.name = job.about.name;
@@ -197,6 +202,12 @@ export class Courier {
         if (job) {
           this.#finish(job, "failed", reason);
         }
+        return true;
+      }
+      case FilesTold.PRINTED: {
+        const { path, name, size } = told.printed;
+        this.#add(name, Number(size), path, undefined, true);
+        this.#begin();
         return true;
       }
       default:
@@ -292,8 +303,9 @@ export class Courier {
     const { about, blobs, parts } = job;
     if (about.bytes === about.size) {
       // Browsers add an ending to the name if they don't know what it is.
-      const file = new Blob([...blobs, ...parts], { type: "application/octet-stream" });
-      this.#tell({ tells: "downloaded", name: about.name, file });
+      const type = about.isPrint ? "application/pdf" : "application/octet-stream";
+      const file = new Blob([...blobs, ...parts], { type });
+      this.#tell({ tells: about.isPrint ? "printed" : "downloaded", name: about.name, file });
       this.#finish(job, "done", "");
     }
   }

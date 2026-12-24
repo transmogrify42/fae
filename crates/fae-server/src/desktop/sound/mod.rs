@@ -8,6 +8,7 @@ mod recording;
 mod stream;
 mod voices;
 
+use super::sockets::Socket;
 use super::viewers::Viewers;
 use app::{App, Facility, Kind, Source};
 use fae_sound::{Encoder, FRAME, RATE, Sample};
@@ -16,8 +17,7 @@ use recording::Recording;
 use std::cell::{RefCell, RefMut};
 use std::collections::BTreeMap;
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -34,36 +34,18 @@ const TICK: Duration = Duration::from_micros(FRAME as u64 * 1_000_000 / RATE as 
 /// After this many silent packets, nothing is sent until there is sound again.
 const HANGS_ON: u32 = 50;
 
-/// The longest name that a socket can have.
-const LONGEST: usize = 107;
-
 /// Serves the apps until it is dropped.
 pub struct Sound {
-    /// What apps need in PULSE_SERVER.
-    pub server: String,
+    socket: Socket,
     /// Both are None only while this ends.
     end: Option<oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
-    /// Only if the desktop's own folder has too long a name.
-    folder: Option<PathBuf>,
 }
 
 impl Sound {
     /// `folder` is one that only this person can open.
     pub fn start(folder: &Path, viewers: Viewers) -> io::Result<Self> {
-        let mut path = folder.join("sound");
-        let mut own_folder = None;
-        if path.as_os_str().len() > LONGEST {
-            let name = format!("fae-sound-{}", std::process::id());
-            let folder = std::env::temp_dir().join(name);
-            // This fails if someone else has made it.
-            std::fs::DirBuilder::new().mode(0o700).create(&folder)?;
-            path = folder.join("sound");
-            own_folder = Some(folder);
-        }
-        let _ = std::fs::remove_file(&path);
-        let listener = std::os::unix::net::UnixListener::bind(&path)?;
-        listener.set_nonblocking(true)?;
+        let (socket, listener) = Socket::bind(folder, "sound")?;
         let encoder = Encoder::new().map_err(io::Error::other)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -86,11 +68,15 @@ impl Sound {
                 let _ = runtime.block_on(tasks.run_until(ending));
             })?;
         Ok(Self {
-            server: format!("unix:{}", path.display()),
+            socket,
             end: Some(end),
             thread: Some(thread),
-            folder: own_folder,
         })
+    }
+
+    /// What apps need in PULSE_SERVER.
+    pub fn server(&self) -> String {
+        format!("unix:{}", self.socket.path.display())
     }
 }
 
@@ -99,9 +85,6 @@ impl Drop for Sound {
         drop(self.end.take());
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
-        }
-        if let Some(folder) = &self.folder {
-            let _ = std::fs::remove_dir_all(folder);
         }
     }
 }

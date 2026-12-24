@@ -149,6 +149,11 @@ forgets your answers when you close the window. By default only the desktop's ow
 browsers, this needs HTTPS and a recent version. The native client doesn't remove echoes, so wear
 headphones in calls there. Programs can also record what the desktop plays.
 
+Programs in the desktop can print on your own computer. Choose **Your-printer** when you print. A
+browser then shows its own dialog for printing, and the native client opens the document as a PDF, to print from
+there. Nothing has to be installed on the server, and its own printers are still in the list. By
+default only the desktop's owner can print, because printing takes the document out of the desktop.
+
 To copy files, drop them on the desktop's window, which puts them in its Downloads folder, or open
 **Files** next to the whiteboard. It shows the desktop's folders, and can upload and download. Files
 never go ahead of what you type and see, so the desktop stays quick. If the connection drops, Fae
@@ -157,7 +162,7 @@ there already is replaced unless you say so. Fae's own window asks where to save
 Fae's own window doesn't work yet. Guests can't copy files.
 
 Policies can change who may connect, have control, hear the desktop, speak, draw, use the whiteboard, chat, ask agents, copy out,
-paste in, upload and download files and capture the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
+paste in, upload and download files, print and capture the screen. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:
 

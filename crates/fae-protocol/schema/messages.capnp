@@ -472,6 +472,8 @@ struct FilesWanted {
     get @3 :File;              # From the desktop. Name and size don't count.
     received @4 :FileProgress;
     stop @5 :UInt64;           # Either direction.
+    getPrinted @6 :File;
+    # The same as `get`, for what `printed` said. Its path is only to find it again.
   }
 }
 
@@ -484,6 +486,7 @@ struct FilesTold {
     received @4 :FileProgress;
     done @5 :File;             # A whole file has arrived in the desktop, with the name it has there.
     stopped @6 :FileStopped;
+    printed @7 :File;          # This person has printed something, as PDF. There is no number.
   }
 }
 

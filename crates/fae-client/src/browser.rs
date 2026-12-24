@@ -1,7 +1,9 @@
 //! Signs in with the person's own browser. The provider's page sends it back to a small server
 //! here, which only this computer can reach.
 
+use std::ffi::OsStr;
 use std::net::Ipv4Addr;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -114,6 +116,15 @@ pub fn open(page: &str) {
     else {
         return;
     };
+    start(page.as_str());
+}
+
+/// Opens a file in the program that the person has for it.
+pub fn open_file(file: &Path) {
+    start(file);
+}
+
+fn start(what: impl AsRef<OsStr>) {
     let mut command = if cfg!(target_os = "macos") {
         Command::new("open")
     } else if cfg!(windows) {
@@ -124,7 +135,7 @@ pub fn open(page: &str) {
         Command::new("xdg-open")
     };
     let nothing = Stdio::null;
-    let command = command.arg(page.as_str()).stdin(nothing());
+    let command = command.arg(what).stdin(nothing());
     if let Ok(mut child) = command.stdout(nothing()).stderr(nothing()).spawn() {
         std::thread::spawn(move || child.wait());
     }

@@ -22,7 +22,7 @@ const MOST_HEADERS: usize = 64;
 /// The page can only load and reach what comes from the same desktop, and no other page can
 /// show it as a part of its own.
 const RULES: &str = "default-src 'none'; script-src 'self'; worker-src 'self'; \
-    style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; font-src 'self'; base-uri 'none'; \
+    style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; frame-src blob:; font-src 'self'; base-uri 'none'; \
     form-action 'none'; frame-ancestors 'none'";
 
 /// How long a connection stays open for another request. Strangers can only have a few.

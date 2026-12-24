@@ -11,6 +11,7 @@ use super::gpu::Gpu;
 use super::network::{self, Port};
 use super::policies::Policies;
 use super::portrait;
+use super::printing::Printing;
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
 use super::sessions::Session;
@@ -188,6 +189,7 @@ struct Running {
     desktop: Program,
     xwayland: Program,
     _sound: Option<Sound>,
+    _printing: Option<Printing>,
     _key: Key,
     events: EventLoop<'static, Compositor>,
     clients: DisplayHandle,
@@ -263,8 +265,13 @@ impl Running {
         prepare_program(&mut command, display, &key.file);
         let sound = Sound::start(&record.folder, viewers.clone());
         match &sound {
-            Ok(sound) => drop(command.env("PULSE_SERVER", &sound.server)),
+            Ok(sound) => drop(command.env("PULSE_SERVER", sound.server())),
             Err(reason) => log!("This desktop has no sound: {reason}"),
+        }
+        let printing = Printing::start(&record.folder, viewers.clone());
+        match &printing {
+            Ok(printing) => drop(command.env("CUPS_SERVER", printing.server())),
+            Err(reason) => log!("Apps can't print on people's own computers: {reason}"),
         }
         if let Some(node) = nvidia {
             nvidia_apps::prepare(&mut command, &record.folder, &node)?;
@@ -303,6 +310,7 @@ impl Running {
             desktop,
             xwayland,
             _sound: sound.ok(),
+            _printing: printing.ok(),
             _key: key,
             events,
             clients,

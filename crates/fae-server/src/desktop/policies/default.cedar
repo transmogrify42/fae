@@ -43,6 +43,11 @@ permit (principal, action == Fae::Action::"listen", resource);
 permit (principal, action == Fae::Action::"speak", resource)
 when { context.role == "owner" };
 
+// It takes documents out of the desktop, like files.
+@id("print")
+permit (principal, action == Fae::Action::"print", resource)
+when { context.role == "owner" };
+
 @id("chat")
 permit (principal, action == Fae::Action::"chat", resource);
 

@@ -107,6 +107,8 @@ impl Files {
                 self.folder = Some(folder);
                 self.sort();
             }
+            // The window opens it.
+            News::Printed(_) => {}
             News::Transfer(transfer) => {
                 let is_done = matches!(transfer.state, State::Done(_));
                 let until = is_done.then(|| Instant::now() + DONE);
@@ -453,6 +455,7 @@ impl Files {
                 size(transfer.bytes),
                 size(transfer.size)
             ),
+            State::Done(_) if transfer.is_print => "Ready to print".into(),
             State::Done(folder) if transfer.is_upload => {
                 format!("Uploaded to {}", self.name_of(folder))
             }

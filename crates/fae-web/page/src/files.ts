@@ -327,13 +327,16 @@ export class Files {
     }
   }
 
-  #describe({ state, isUpload, bytes, size: all, text }: Transfer): string {
+  #describe({ state, isUpload, isPrint, bytes, size: all, text }: Transfer): string {
     switch (state) {
       case "waiting":
         return "Waiting";
       case "going":
         return `${isUpload ? "Uploading" : "Downloading"}, ${size(bytes)} of ${size(all)}`;
       case "done":
+        if (isPrint) {
+          return "Ready to print";
+        }
         return isUpload ? `Uploaded to ${this.#nameOf(text)}` : "Downloaded";
       case "failed":
         return text;

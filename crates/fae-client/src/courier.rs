@@ -11,7 +11,7 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How many files are on their way at once. The others wait.
 const AT_ONCE: usize = 4;
@@ -45,6 +45,8 @@ pub enum News {
     MayUse(MayUseFiles),
     Folder(Folder<'static>),
     Transfer(Transfer),
+    /// A document that was printed in the desktop is here.
+    Printed(PathBuf),
 }
 
 /// A file on its way.
@@ -53,6 +55,8 @@ pub struct Transfer {
     pub key: u64,
     pub name: String,
     pub is_upload: bool,
+    /// Something that was printed in the desktop.
+    pub is_print: bool,
     pub size: u64,
     pub bytes: u64,
     pub state: State,
@@ -121,7 +125,7 @@ impl Courier {
                     }
                 }
                 Wish::Download { path, size, to } => {
-                    self.add(false, size, to, path);
+                    self.add(false, false, size, to, path);
                 }
                 Wish::Stop(key) => {
                     let place = self.jobs.iter().position(|job| job.about.key == key);
@@ -161,14 +165,21 @@ impl Courier {
             Err(_) => Some(UNREADABLE),
         };
         let size = about.map_or(0, |about| about.len());
-        self.add(true, size, file, folder.to_owned());
+        self.add(true, false, size, file, folder.to_owned());
         if let Some(problem) = problem {
             let place = self.jobs.len() - 1;
             self.finish(place, State::Failed(problem.into()));
         }
     }
 
-    fn add(&mut self, is_upload: bool, size: u64, here: PathBuf, path: String) {
+    fn add_print(&mut self, file: &FileInfo) {
+        match place_for(&file.name) {
+            Ok(here) => self.add(false, true, file.size, here, file.path.to_string()),
+            Err(reason) => eprintln!("Can't keep what was printed: {reason}"),
+        }
+    }
+
+    fn add(&mut self, is_upload: bool, is_print: bool, size: u64, here: PathBuf, path: String) {
         let name = here.file_name().unwrap_or_default();
         let name = name.to_string_lossy().into_owned();
         self.keys += 1;
@@ -176,6 +187,7 @@ impl Courier {
             key: self.keys,
             name,
             is_upload,
+            is_print,
             size,
             bytes: 0,
             state: State::Waiting,
@@ -223,6 +235,8 @@ impl Courier {
             };
             self.ask(if is_upload {
                 FilesWanted::Send(file)
+            } else if self.jobs[place].about.is_print {
+                FilesWanted::GetPrinted(file)
             } else {
                 FilesWanted::Get(file)
             });
@@ -233,6 +247,7 @@ impl Courier {
     fn hear(&mut self, told: FilesTold) {
         match told {
             FilesTold::MayUse(may) => (self.tell)(News::MayUse(may)),
+            FilesTold::Printed(file) => self.add_print(&file),
             FilesTold::Folder(folder) => (self.tell)(News::Folder(folder.into_owned())),
             FilesTold::Opened(file) => self.go_on(file.number, |job, _| job.open(&file)),
             FilesTold::Part(part) => self.go_on(part.number, |job, remote| job.keep(part, remote)),
@@ -277,7 +292,12 @@ impl Courier {
     }
 
     fn finish(&mut self, place: usize, state: State) {
-        let mut about = self.jobs.remove(place).about;
+        let Job {
+            mut about, here, ..
+        } = self.jobs.remove(place);
+        if about.is_print && matches!(state, State::Done(_)) {
+            (self.tell)(News::Printed(here));
+        }
         about.state = state;
         (self.tell)(News::Transfer(about));
     }
@@ -349,6 +369,19 @@ impl Job {
         unfinished.replace(name).map_err(problem)?;
         Ok(Some(State::Done(folder)))
     }
+}
+
+/// Where to keep something that was printed. Only this person can open the folder.
+fn place_for(name: &str) -> std::io::Result<PathBuf> {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    let folder = format!("fae-print-{}", since.unwrap_or_default().as_nanos());
+    let folder = std::env::temp_dir().join(folder);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700).create(&folder)?;
+    // The temporary folder is the person's own there.
+    #[cfg(not(unix))]
+    fs::create_dir(&folder)?;
+    Ok(folder.join(safe_name(name, cfg!(windows))))
 }
 
 /// The desktop suggests the name, but not where the file goes.

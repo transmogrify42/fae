@@ -2572,6 +2572,16 @@ main fieldset {
   }
 }
 
+/* Browsers don't print what isn't shown at all. */
+.printed {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 [hidden],
 [role="status"]:empty {
   display: none;

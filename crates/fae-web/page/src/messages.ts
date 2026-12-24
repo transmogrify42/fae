@@ -4155,7 +4155,12 @@ export const FilesWanted_Which = {
 * Either direction.
 *
 */
-  STOP: 5
+  STOP: 5,
+  /**
+* The same as `get`, for what `printed` said. Its path is only to find it again.
+*
+*/
+  GET_PRINTED: 6
 } as const;
 export type FilesWanted_Which = (typeof FilesWanted_Which)[keyof typeof FilesWanted_Which];
 /**
@@ -4170,6 +4175,7 @@ export class FilesWanted extends $.Struct {
   static readonly GET = FilesWanted_Which.GET;
   static readonly RECEIVED = FilesWanted_Which.RECEIVED;
   static readonly STOP = FilesWanted_Which.STOP;
+  static readonly GET_PRINTED = FilesWanted_Which.GET_PRINTED;
   static readonly _capnp = {
     displayName: "FilesWanted",
     id: "d9408ecc3e63646d",
@@ -4314,6 +4320,35 @@ export class FilesWanted extends $.Struct {
     $.utils.setUint16(0, 5, this);
     $.utils.setUint64(8, value, this);
   }
+  _adoptGetPrinted(value: $.Orphan<File>): void {
+    $.utils.setUint16(0, 6, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownGetPrinted(): $.Orphan<File> {
+    return $.utils.disown(this.getPrinted);
+  }
+  /**
+* The same as `get`, for what `printed` said. Its path is only to find it again.
+*
+*/
+  get getPrinted(): File {
+    $.utils.testWhich("getPrinted", $.utils.getUint16(0, this), 6, this);
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasGetPrinted(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initGetPrinted(): File {
+    $.utils.setUint16(0, 6, this);
+    return $.utils.initStructAt(0, File, this);
+  }
+  get _isGetPrinted(): boolean {
+    return $.utils.getUint16(0, this) === 6;
+  }
+  set getPrinted(value: File) {
+    $.utils.setUint16(0, 6, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "FilesWanted_" + super.toString(); }
   which(): FilesWanted_Which {
     return $.utils.getUint16(0, this) as FilesWanted_Which;
@@ -4338,7 +4373,12 @@ export const FilesTold_Which = {
 *
 */
   DONE: 5,
-  STOPPED: 6
+  STOPPED: 6,
+  /**
+* This person has printed something, as PDF. There is no number.
+*
+*/
+  PRINTED: 7
 } as const;
 export type FilesTold_Which = (typeof FilesTold_Which)[keyof typeof FilesTold_Which];
 export class FilesTold extends $.Struct {
@@ -4349,6 +4389,7 @@ export class FilesTold extends $.Struct {
   static readonly RECEIVED = FilesTold_Which.RECEIVED;
   static readonly DONE = FilesTold_Which.DONE;
   static readonly STOPPED = FilesTold_Which.STOPPED;
+  static readonly PRINTED = FilesTold_Which.PRINTED;
   static readonly _capnp = {
     displayName: "FilesTold",
     id: "b8bc66d4ba10e295",
@@ -4539,6 +4580,35 @@ export class FilesTold extends $.Struct {
   }
   set stopped(value: FileStopped) {
     $.utils.setUint16(0, 6, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptPrinted(value: $.Orphan<File>): void {
+    $.utils.setUint16(0, 7, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPrinted(): $.Orphan<File> {
+    return $.utils.disown(this.printed);
+  }
+  /**
+* This person has printed something, as PDF. There is no number.
+*
+*/
+  get printed(): File {
+    $.utils.testWhich("printed", $.utils.getUint16(0, this), 7, this);
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasPrinted(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPrinted(): File {
+    $.utils.setUint16(0, 7, this);
+    return $.utils.initStructAt(0, File, this);
+  }
+  get _isPrinted(): boolean {
+    return $.utils.getUint16(0, this) === 7;
+  }
+  set printed(value: File) {
+    $.utils.setUint16(0, 7, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "FilesTold_" + super.toString(); }

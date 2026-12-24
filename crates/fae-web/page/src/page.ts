@@ -13,7 +13,7 @@ import { Layout } from "./layout.ts";
 import { colorOf, Overlay } from "./overlay.ts";
 import { type Paper, Pen } from "./pen.ts";
 import { People } from "./people.ts";
-import { save } from "./save.ts";
+import { print, save } from "./save.ts";
 import { Settings } from "./settings.ts";
 import { Microphone } from "./microphone.ts";
 import { Sound } from "./sound.ts";
@@ -565,6 +565,9 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "downloaded":
       save(data.name, data.file);
+      break;
+    case "printed":
+      print(data.file);
       break;
     case "typing":
       chat.showTyping(data.people.map((one) => people.nameOf(one)).filter((name) => name !== undefined));

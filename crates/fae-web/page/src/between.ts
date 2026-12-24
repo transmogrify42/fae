@@ -58,6 +58,8 @@ export type Transfer = {
   key: number;
   name: string;
   isUpload: boolean;
+  /** Something that was printed in the desktop. */
+  isPrint: boolean;
   /** Both in bytes. */
   size: number;
   bytes: number;
@@ -273,7 +275,8 @@ export type ToPage =
   | { tells: "may copy files"; canSend: boolean; canGet: boolean }
   | { tells: "folder"; folder: Folder }
   | { tells: "copying"; transfer: Transfer }
-  | { tells: "downloaded"; name: string; file: Blob }
+  /** From the desktop, or something that was printed there. */
+  | { tells: "downloaded" | "printed"; name: string; file: Blob }
   /** Something this person tried isn't allowed. */
   | { tells: "blocked"; reason: string }
   /** The next three are from the managed service. */
