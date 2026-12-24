@@ -1,6 +1,7 @@
 //! Who everyone is to the others, and what each of them may do.
 
 use super::chat::Pace;
+use super::identifying::OwnCards;
 use super::{List, Viewer, Viewers, Voice};
 use crate::desktop::client::Client;
 use crate::desktop::keys::Grant;
@@ -45,6 +46,7 @@ pub(super) struct Member {
     pub may_film: bool,
     /// Whether they have since an app began to film.
     pub has_filmed: bool,
+    pub cards: OwnCards,
     pub may_use_files: MayUseFiles,
     /// What they can have of what was copied last.
     pub gets: Vec<Kind>,
@@ -84,6 +86,7 @@ impl Member {
             has_spoken: false,
             may_film: false,
             has_filmed: false,
+            cards: OwnCards::default(),
             may_use_files: MayUseFiles::default(),
             gets: Vec::new(),
             may_ask: false,
@@ -185,6 +188,8 @@ impl List {
             viewer.tell(&ToClient::People(self.people(Some(viewer.id))));
         }
         self.offer_fit();
+        // Someone may have left with their readers.
+        self.cards.changed.send_replace(());
     }
 }
 
@@ -280,6 +285,7 @@ impl Viewers {
             board,
             recorder,
             camera,
+            cards,
             ..
         } = &mut *list;
         for viewer in viewers {
@@ -316,6 +322,14 @@ impl Viewers {
             let could_speak = std::mem::replace(&mut member.may_speak, may_speak);
             let may_film = may(Action::Film);
             let could_film = std::mem::replace(&mut member.may_film, may_film);
+            let may_identify = may(Action::Identify);
+            if member.cards.may_offer != may_identify {
+                member.cards.set_may_offer(may_identify);
+                if cards.are_wanted() {
+                    viewer.tell(&ToClient::WantCards(may_identify));
+                    cards.changed.send_replace(());
+                }
+            }
             if could_chat != may_chat {
                 viewer.tell(&ToClient::MayChat(may_chat));
             }

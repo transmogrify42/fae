@@ -1335,6 +1335,22 @@ The native clients and the browser get their own screens:
 - Limits: programs that find gamepads through udev, such as Chrome, Firefox and Steam, don't see them.
   Neither do 32-bit programs, Flatpak and programs that only know `/dev/input/js0`. Where an
   administrator lets people use `/dev/uinput`, Fae could make real ones later, as an option.
+- Done: smart cards, in the native client. Programs look for `pcscd`, which needs root, at a socket
+  whose place they take from `PCSCLITE_CSOCK_NAME`. Fae answers there, and the native client asks the
+  PC/SC of the person's computer: a part of Windows and macOS, and pcsc-lite on Linux, which is
+  loaded when it is there. It asks like the camera does, for each program, when that wants to use a
+  card. The names of the readers, and what a card says about itself first, need no answer. The policy
+  `identify` says who may, by default only the owner, and the audit log says which program asked. When
+  the person turns it off or closes the window, the card is reset, so that it forgets the PIN.
+- Tested live with a virtual reader and a made-up PIV card: a program in the desktop signs with
+  OpenSC and the PIN, and the signature is right. That takes 1.3 seconds, as without Fae. Refusing,
+  turning it off in the middle, taking the card out and putting it back, and pcsc-lite 1.9.5 from
+  Rocky Linux 8, 2.0.3 from Ubuntu and 2.5.5. Red Hat's has room for more readers than the others and
+  doesn't say so, so Fae looks at the library that the program has loaded.
+- Not tested: a real reader or card, macOS and Windows, readers with a keypad, and browsers in the
+  desktop.
+- Limits: browsers don't let pages use smart cards. Readers on the server don't show up in the
+  desktop, and programs in Flatpak don't see Fae's.
 
 ### Phase 8: All hosts and clients
 

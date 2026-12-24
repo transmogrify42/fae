@@ -655,6 +655,8 @@ async fn listen(
                 is_whole,
                 data,
             } => viewers.film(id, number, is_whole, data),
+            ToServer::CardReaders(readers) => viewers.set_readers(id, &readers),
+            ToServer::CardAnswer(answer) => viewers.card_answered(id, &answer),
             ToServer::Speak { number, packet } => viewers.speak(id, number, packet),
             ToServer::Light(light) => viewers.light(id, light),
             ToServer::PointAs(look) => viewers.point_as(id, look),

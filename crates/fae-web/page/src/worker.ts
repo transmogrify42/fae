@@ -494,6 +494,12 @@ async function connect(
         tell({ tells: "shake", number, slow, fast, millis });
         break;
       }
+      case ToClient.WANT_CARDS:
+        // Browsers don't let pages use smart cards. The desktop shouldn't wait for them.
+        if (message.wantCards) {
+          connection.send((answer) => answer._initCardReaders(0));
+        }
+        break;
       case ToClient.TYPING:
         tell({ tells: "typing", people: [...message.typing] });
         break;

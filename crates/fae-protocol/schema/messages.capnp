@@ -95,6 +95,9 @@ struct ToServer {
     # Both come again several times a second while they touch or are near, like keys.
     gamepad @54 :Gamepad;
     # So does this while anything on it is pressed.
+    cardReaders @55 :List(CardReader);
+    # All of this person's, again after each change, once `wantCards` is true.
+    cardAnswer @56 :CardAnswer;
   }
 }
 
@@ -142,6 +145,8 @@ struct ToClient {
     wantCamera @30 :WantedCamera;
     filmed @31 :UInt64;        # The number of the `film` that has just arrived.
     shake @32 :Shake;
+    wantCards @33 :Bool;       # Whether apps look for smart cards, and this person may offer theirs.
+    cardCall @34 :CardCall;    # Each gets one answer, and those for one card come one after the other.
   }
 }
 
@@ -545,6 +550,55 @@ struct WantedCamera {
   app @0 :Text;                # The one that films now. Empty if none does, or this person may not.
   width @1 :UInt16;            # The size that suits the app. Others work too.
   height @2 :UInt16;
+}
+
+# Names, codes and numbers for smart cards are those of PC/SC on Linux.
+
+struct CardReader {
+  name @0 :Text;
+  state @1 :UInt32;            # What is so has a low bit. Above 16 bits is the number of changes.
+  about @2 :Data;              # What the card says about itself first, its ATR. Empty without one.
+}
+
+struct CardCall {
+  card @0 :UInt32;             # The desktop chooses it with `connect`, and it counts until `disconnect`.
+  union {
+    connect :group {
+      reader @1 :Text;
+      app @2 :Text;            # The one that wants to use it.
+      sharing @3 :UInt32;
+      protocols @4 :UInt32;
+    }
+    reconnect :group {
+      sharing @5 :UInt32;
+      protocols @6 :UInt32;
+      start @7 :UInt32;
+    }
+    disconnect @8 :UInt32;     # What to do with it.
+    begin @9 :Void;            # Nobody else uses it until `end`.
+    end @10 :UInt32;           # What to do with it.
+    status @11 :Void;
+    transmit :group {
+      protocol @12 :UInt32;
+      data @13 :Data;
+    }
+    control :group {
+      code @14 :UInt32;
+      data @15 :Data;
+    }
+    attribute @16 :UInt32;
+    setAttribute :group {
+      attribute @17 :UInt32;
+      data @18 :Data;
+    }
+  }
+}
+
+struct CardAnswer {
+  card @0 :UInt32;
+  result @1 :UInt32;           # Zero if it worked.
+  protocol @2 :UInt32;         # For `connect`, `reconnect` and `transmit`.
+  data @3 :Data;
 }
 
 struct Gamepad {

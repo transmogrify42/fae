@@ -2,7 +2,7 @@
 //! instead of a device, so this needs neither root nor a kernel module. What it shows comes from
 //! someone's own camera, and is black until they agree.
 
-use super::sockets::Served;
+use super::sockets::{Served, name_of};
 use super::viewers::{Shot, Viewers};
 use fae_devices::{WISH, Wish};
 use rusty_h264::{Decoder, YuvFrame};
@@ -162,18 +162,6 @@ async fn develop(mut arriving: mpsc::Receiver<Shot>, shown: watch::Sender<Option
             Err(_) => now = None,
         }
     }
-}
-
-/// The program's name, as people know it.
-fn name_of(stream: &UnixStream) -> Option<String> {
-    let process = stream.peer_cred().ok()?.pid()?;
-    let program = std::fs::read_link(format!("/proc/{process}/exe")).ok()?;
-    let name = program.file_name()?.to_str()?;
-    // After an update.
-    let name = name.trim_end_matches(" (deleted)");
-    let mut letters = name.chars();
-    let first = letters.next()?;
-    Some(first.to_uppercase().chain(letters).collect())
 }
 
 /// Y, U and V one after the other, in 4:2:0.

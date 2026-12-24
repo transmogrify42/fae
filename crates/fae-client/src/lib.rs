@@ -3,6 +3,7 @@
 mod browser;
 mod camera;
 mod capture;
+mod cards;
 mod chat;
 mod clipboard;
 mod composer;
@@ -24,6 +25,7 @@ mod markdown;
 pub mod network;
 mod overlay;
 mod panel;
+mod pcsc;
 mod pen;
 mod people;
 mod picture;

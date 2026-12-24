@@ -1,4 +1,4 @@
-//! Lets apps in the desktop use this person's microphone and camera: only while one needs it, and
+//! Lets apps in the desktop use this person's microphone, camera and smart cards: only while one needs it, and
 //! only after a yes.
 
 use crate::ui::{Colors, Icon, bold, button, card, ring};
@@ -14,6 +14,7 @@ pub const SIZE: f32 = 36.0;
 pub enum Kind {
     Microphone,
     Camera,
+    Card,
 }
 
 impl Kind {
@@ -21,6 +22,7 @@ impl Kind {
         match self {
             Self::Microphone => "microphone",
             Self::Camera => "camera",
+            Self::Card => "smart card",
         }
     }
 
@@ -30,6 +32,8 @@ impl Kind {
             (Self::Microphone, false) => Icon::MicrophoneOff,
             (Self::Camera, true) => Icon::Camera,
             (Self::Camera, false) => Icon::CameraOff,
+            (Self::Card, true) => Icon::Card,
+            (Self::Card, false) => Icon::CardOff,
         }
     }
 }
@@ -42,6 +46,11 @@ pub struct Using(Arc<AtomicBool>);
 pub struct Wanted(Arc<AtomicBool>);
 
 impl Using {
+    /// For something that does its work elsewhere.
+    pub fn nothing() -> Self {
+        Self(Arc::new(AtomicBool::new(true)))
+    }
+
     /// Calls `work` in a thread, and `on_problem` if that ends too early.
     pub fn start(
         work: impl FnOnce(&Wanted) -> Result<(), Box<dyn std::error::Error>> + Send + 'static,
@@ -98,6 +107,17 @@ impl Device {
     pub fn set_app(&mut self, app: String) {
         self.app = app;
         self.update();
+    }
+
+    /// None before this person has said.
+    pub fn answer_for(&self, app: &str) -> Option<bool> {
+        self.answers.get(app).copied()
+    }
+
+    /// No app needs it any more. Those that may not use it can ask again later.
+    pub fn forget(&mut self) {
+        self.answers.retain(|_, answer| *answer);
+        self.set_app(String::new());
     }
 
     /// Something about how to use it has changed.

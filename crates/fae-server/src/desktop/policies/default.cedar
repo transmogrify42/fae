@@ -48,6 +48,11 @@ when { context.role == "owner" };
 permit (principal, action == Fae::Action::"film", resource)
 when { context.role == "owner" };
 
+// The apps are the owner's here too.
+@id("identify")
+permit (principal, action == Fae::Action::"identify", resource)
+when { context.role == "owner" };
+
 // It takes documents out of the desktop, like files.
 @id("print")
 permit (principal, action == Fae::Action::"print", resource)

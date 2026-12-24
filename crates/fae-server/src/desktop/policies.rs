@@ -53,12 +53,14 @@ pub enum Action {
     Print,
     /// Let apps use their camera.
     Film,
+    /// Let apps use their smart cards.
+    Identify,
     AskAgent,
     CaptureScreen,
 }
 
 impl Action {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Join,
         Self::Control,
         Self::CopyOut,
@@ -72,6 +74,7 @@ impl Action {
         Self::Speak,
         Self::Print,
         Self::Film,
+        Self::Identify,
         Self::AskAgent,
         Self::CaptureScreen,
     ];
@@ -92,6 +95,7 @@ impl Action {
             Self::Speak => "speak",
             Self::Print => "print",
             Self::Film => "film",
+            Self::Identify => "identify",
             Self::AskAgent => "askAgent",
             Self::CaptureScreen => "captureScreen",
         }
@@ -578,19 +582,19 @@ mod tests {
     fn without_a_policy_only_owners_copy_text_and_files() {
         let policies = Policies::standard();
         for (access, allowed) in [
-            (Access::Owner, [true; 15]),
+            (Access::Owner, [true; 16]),
             (
                 Access::Control,
                 [
                     true, true, false, false, false, false, true, true, true, true, false, false,
-                    false, true, true,
+                    false, false, true, true,
                 ],
             ),
             (
                 Access::Watching,
                 [
                     true, false, false, false, false, false, true, true, true, true, false, false,
-                    false, false, true,
+                    false, false, false, true,
                 ],
             ),
         ] {

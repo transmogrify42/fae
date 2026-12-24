@@ -8,6 +8,7 @@ pub(crate) mod account;
 mod agents;
 pub(crate) mod audit;
 mod camera;
+mod cards;
 pub(crate) mod certificates;
 mod client;
 mod clipboard;

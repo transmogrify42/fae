@@ -3,6 +3,7 @@
 use super::account;
 use super::audit::Audit;
 use super::camera::Camera;
+use super::cards::Cards;
 use super::certificates::{Certificates, Files};
 use super::clipboard::Clipboard;
 use super::compositor::{ClientState, Compositor, FRAMES_PER_SECOND};
@@ -194,6 +195,7 @@ struct Running {
     _sound: Option<Sound>,
     _printing: Option<Printing>,
     _camera: Option<Camera>,
+    _cards: Option<Cards>,
     _gamepads: Option<Offered>,
     _key: Key,
     events: EventLoop<'static, Compositor>,
@@ -283,6 +285,11 @@ impl Running {
             Ok(camera) => camera.prepare(&mut command),
             Err(reason) => log!("Apps have no camera: {reason}"),
         }
+        let cards = Cards::start(&record.folder, viewers.clone());
+        match &cards {
+            Ok(cards) => cards.prepare(&mut command),
+            Err(reason) => log!("Apps have no smart cards: {reason}"),
+        }
         let gamepads = Gamepads::new(&record.folder);
         let offered = gamepads.offer(&record.folder, viewers.clone());
         match &offered {
@@ -338,6 +345,7 @@ impl Running {
             _sound: sound.ok(),
             _printing: printing.ok(),
             _camera: camera.ok(),
+            _cards: cards.ok(),
             _gamepads: offered.ok(),
             _key: key,
             events,

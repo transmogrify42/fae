@@ -25,6 +25,7 @@ fae-x264.workspace = true
 flate2 = "1"
 image.workspace = true
 libloading.workspace = true
+object.workspace = true
 miette = { version = "7", default-features = false }
 openidconnect = { version = "4.1", default-features = false }
 png.workspace = true

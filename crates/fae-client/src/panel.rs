@@ -2,6 +2,7 @@
 //! there, an answer to someone, the list of people, the chat, what to draw with, or the settings.
 
 use crate::camera;
+use crate::cards::Cards;
 use crate::chat::{Chat, News};
 use crate::courier;
 use crate::device::{self, Device, Kind};
@@ -19,7 +20,7 @@ use egui::{
     Vec2, WidgetInfo, pos2, vec2,
 };
 use egui_winit::accesskit_winit;
-use fae_protocol::{Fit, Person, Quality, Said, Shown};
+use fae_protocol::{Fit, Person, Quality, Received, Said, Shown};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -99,6 +100,7 @@ pub struct Panel {
     filmed_size: Rc<Cell<(u16, u16)>>,
     /// The number of the last picture from the camera that the desktop has.
     filmed: Arc<AtomicU64>,
+    cards: Cards,
     pub choices: Choices,
     open: Option<Open>,
     /// Something has changed since it was drawn.
@@ -160,6 +162,10 @@ impl Panel {
             camera,
             filmed_size,
             filmed,
+            cards: Cards::new(remote.clone(), {
+                let loader = loader.clone();
+                move || loader.cards_are_gone()
+            }),
             remote,
             loader,
             settings: Settings::default(),
@@ -249,6 +255,23 @@ impl Panel {
         self.filmed.store(number, Ordering::Relaxed);
     }
 
+    pub fn set_wants_cards(&mut self, are_wanted: bool) {
+        self.cards.set_wanted(are_wanted);
+        self.is_stale = true;
+    }
+
+    /// An app does something with a smart card.
+    pub fn call_card(&mut self, message: Received) {
+        self.cards.call(message);
+        self.is_stale = true;
+    }
+
+    /// No reader has one any more.
+    pub fn cards_are_gone(&mut self) {
+        self.cards.are_gone();
+        self.is_stale = true;
+    }
+
     pub fn device_failed(&mut self, kind: Kind) {
         for device in self.devices() {
             if device.kind == kind {
@@ -258,13 +281,17 @@ impl Panel {
         self.tell(format!("The {} couldn’t be used", kind.name()));
     }
 
-    fn devices(&mut self) -> [&mut Device; 2] {
-        [&mut self.microphone, &mut self.camera]
+    fn devices(&mut self) -> [&mut Device; 3] {
+        [
+            &mut self.microphone,
+            &mut self.camera,
+            &mut self.cards.device,
+        ]
     }
 
     /// How many buttons there are next to the panel.
     fn buttons(&self) -> usize {
-        let devices = [&self.microphone, &self.camera];
+        let devices = [&self.microphone, &self.camera, &self.cards.device];
         devices.iter().filter(|device| device.has_button()).count()
     }
 
@@ -403,7 +430,7 @@ impl Panel {
         if self.pen.is_up() {
             return Some(Shape::Pen);
         }
-        let asks = self.microphone.asks() || self.camera.asks();
+        let asks = self.microphone.asks() || self.camera.asks() || self.cards.device.asks();
         if asks && !matches!(self.open, Some(Open::List | Open::Chat)) {
             return Some(Shape::Device);
         }
@@ -643,6 +670,7 @@ impl Panel {
             }
         });
         self.pen.follow_keys(&context);
+        self.cards.update();
         if let Some(surface) = surface {
             next = None;
             self.draw_on(window, surface);
@@ -704,7 +732,7 @@ impl Panel {
         self.area = area;
     }
 
-    /// Where the first button for a microphone or camera is: next to the panel, or in its place.
+    /// Where the first button for a microphone, camera or smart card is: next to the panel, or in its place.
     fn beside(&self, window: &Window) -> Pos2 {
         let top = if self.strip() > 0.0 {
             (STRIP - device::SIZE) / 2.0

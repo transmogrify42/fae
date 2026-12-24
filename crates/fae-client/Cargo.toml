@@ -28,6 +28,7 @@ aws-lc-rs.workspace = true
 png.workspace = true
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 gilrs.workspace = true
+libloading.workspace = true
 oximedia-capture.workspace = true
 oximedia-core.workspace = true
 rusty_h264.workspace = true

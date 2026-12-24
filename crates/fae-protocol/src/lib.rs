@@ -4,6 +4,7 @@
 //! Anyone can build a compatible client with this crate, so don't add GPL or LGPL code or
 //! dependencies to it.
 
+mod cards;
 pub mod color;
 mod copies;
 mod files;
@@ -16,6 +17,7 @@ pub mod password;
 pub mod saving;
 pub mod web;
 
+pub use cards::{CardAction, CardAnswer, CardCall, CardReader};
 pub use copies::{Clipboard, CopiedPart, Gathering, Kind};
 pub use files::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, MayUseFiles, PART,
@@ -235,6 +237,9 @@ pub enum ToServer<'a> {
         /// None if it is gone.
         now: Option<Gamepad>,
     },
+    /// All of this person's, after [`ToClient::WantCards`] and after each change.
+    CardReaders(Vec<CardReader<'a>>),
+    CardAnswer(CardAnswer<'a>),
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
     /// Removes this person's last drawing.
@@ -921,6 +926,10 @@ pub enum ToClient<'a> {
     /// The number of the [`ToServer::Film`] that has just arrived.
     Filmed(u64),
     Shake(Shake),
+    /// Whether apps look for smart cards, and this person may offer theirs.
+    WantCards(bool),
+    /// Those for one card come one after the other.
+    CardCall(CardCall<'a>),
     /// 10 ms of it. Numbers count on while there is silence, which isn't sent.
     Sound {
         number: u64,
@@ -1219,6 +1228,11 @@ impl Received {
                     is_down: finger.get_is_down(),
                 }
             }
+            Which::CardReaders(readers) => {
+                let readers = readers?.iter().map(CardReader::read);
+                ToServer::CardReaders(readers.collect::<Result<_, Error>>()?)
+            }
+            Which::CardAnswer(answer) => ToServer::CardAnswer(CardAnswer::read(answer?)?),
             Which::Gamepad(gamepad) => {
                 let gamepad = gamepad?;
                 let now = Gamepad {
@@ -1411,6 +1425,8 @@ impl Received {
                 })
             }
             Which::Filmed(number) => ToClient::Filmed(number),
+            Which::WantCards(want) => ToClient::WantCards(want),
+            Which::CardCall(call) => return Ok(CardCall::read(call?)?.map(ToClient::CardCall)),
             Which::Shake(shake) => {
                 let shake = shake?;
                 ToClient::Shake(Shake {
@@ -1532,6 +1548,8 @@ impl ToServer<'_> {
             Self::Copied(what) => what.bytes(),
             Self::Speak { packet, .. } => packet.len(),
             Self::Film { data, .. } => data.len(),
+            Self::CardReaders(readers) => readers.iter().map(CardReader::bytes).sum(),
+            Self::CardAnswer(answer) => answer.data.len(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
             Self::SignIn {
@@ -1681,6 +1699,13 @@ impl ToServer<'_> {
                 finger.set_y(y);
                 finger.set_is_down(is_down);
             }
+            Self::CardReaders(ref readers) => {
+                let mut list = message.init_card_readers(readers.len() as u32);
+                for (index, reader) in (0..).zip(readers) {
+                    reader.write(list.reborrow().get(index));
+                }
+            }
+            Self::CardAnswer(ref answer) => answer.write(message.init_card_answer()),
             Self::Gamepad { number, ref now } => {
                 let mut to = message.init_gamepad();
                 to.set_number(number);
@@ -1771,6 +1796,7 @@ impl ToClient<'_> {
             | Self::OpenedDesktop(_)
             | Self::Filmed(_)
             | Self::Shake(_)
+            | Self::WantCards(_)
             | Self::Fit(_)
             | Self::Quality(_)
             | Self::MayChat(_)
@@ -1778,6 +1804,7 @@ impl ToClient<'_> {
             | Self::MayListen(_)
             | Self::BlockCapture(_) => 0,
             Self::WantCamera(wanted) => wanted.app.len(),
+            Self::CardCall(call) => call.bytes(),
             Self::Refused(text)
             | Self::WantMicrophone(text)
             | Self::Ended(text)
@@ -1896,6 +1923,8 @@ impl ToClient<'_> {
                 message.set_height(wanted.height);
             }
             Self::Filmed(number) => message.set_filmed(number),
+            Self::WantCards(want) => message.set_want_cards(want),
+            Self::CardCall(ref call) => call.write(message.init_card_call()),
             Self::Shake(ref shake) => {
                 let mut to = message.init_shake();
                 to.set_number(shake.number);
@@ -2097,6 +2126,20 @@ mod tests {
                 y: -5,
                 is_down: true,
             },
+            ToServer::CardReaders(vec![
+                CardReader {
+                    name: "Zoë's reader",
+                    state: 3 << 16 | 0x20,
+                    about: &[0x3b, 0x80],
+                };
+                2
+            ]),
+            ToServer::CardAnswer(CardAnswer {
+                card: 7,
+                result: 0,
+                protocol: 2,
+                data: b"abc",
+            }),
             ToServer::Gamepad {
                 number: 1,
                 now: Some(Gamepad {
@@ -2276,6 +2319,7 @@ mod tests {
                 millis: 300,
             }),
             ToClient::Filmed(1 << 40),
+            ToClient::WantCards(true),
             ToClient::Sound {
                 number: 1 << 40,
                 packet: b"abc",

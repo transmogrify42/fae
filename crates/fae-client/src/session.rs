@@ -55,6 +55,9 @@ pub enum Event {
     WantMicrophone(String),
     /// The same for the camera, with the size that the app wants.
     WantCamera(String, (u16, u16)),
+    /// Whether apps look for smart cards.
+    WantCards(bool),
+    CardCall(Received),
     /// The desktop has this picture of the camera.
     Filmed(u64),
     /// A game wants to shake a gamepad.
@@ -407,6 +410,8 @@ impl Session {
                     on_event(Event::Sound(number, packet.to_vec()));
                 }
                 Ok(Some(ToClient::Files(_))) => passes_on = Some(Event::Files),
+                Ok(Some(ToClient::WantCards(want))) => on_event(Event::WantCards(want)),
+                Ok(Some(ToClient::CardCall(_))) => passes_on = Some(Event::CardCall),
                 Ok(Some(ToClient::Copied(_))) => passes_on = Some(Event::Clipboard),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
                 Ok(Some(ToClient::Quality(quality))) => on_event(Event::Quality(quality)),

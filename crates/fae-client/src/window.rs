@@ -96,6 +96,8 @@ pub enum Happened {
     Reader(accesskit_winit::Event),
     /// This can't be used, or not any more.
     NoDevice(device::Kind),
+    /// No reader has a smart card any more.
+    NoCards,
     Loaded(Loaded),
     /// In the session with this number.
     Files(u64, News),
@@ -137,6 +139,11 @@ impl Loader {
     pub fn device_failed(&self, kind: device::Kind) {
         // This only fails after the window has closed.
         let _ = self.proxy.send_event(Happened::NoDevice(kind));
+    }
+
+    pub fn cards_are_gone(&self) {
+        // This only fails after the window has closed.
+        let _ = self.proxy.send_event(Happened::NoCards);
     }
 
     /// Lets the person choose files to upload.
@@ -363,6 +370,14 @@ impl ApplicationHandler<Happened> for Program {
                     && let Some(shown) = &mut app.shown
                 {
                     shown.panel.device_failed(kind);
+                    shown.window.request_redraw();
+                }
+            }
+            Happened::NoCards => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop
+                    && let Some(shown) = &mut app.shown
+                {
+                    shown.panel.cards_are_gone();
                     shown.window.request_redraw();
                 }
             }
@@ -1223,6 +1238,8 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::MayListen(may) => panel.set_may_listen(may),
         Event::WantMicrophone(app) => panel.set_recorder(app),
         Event::WantCamera(app, size) => panel.set_filmer(app, size),
+        Event::WantCards(are_wanted) => panel.set_wants_cards(are_wanted),
+        Event::CardCall(message) => panel.call_card(message),
         Event::Board(shown) => panel.show_on_board(shown),
         _ => {}
     }
@@ -1345,6 +1362,8 @@ impl App {
             | Event::MayListen(_)
             | Event::WantMicrophone(_)
             | Event::WantCamera(..)
+            | Event::WantCards(_)
+            | Event::CardCall(_)
             | Event::Board(_) => self.show_in_panel(event),
             // There is nothing to see.
             Event::Shake(shake) => self.tell_gamepads(gamepads::Change::Shake(shake)),

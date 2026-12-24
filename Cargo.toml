@@ -23,6 +23,7 @@ fae-server = { path = "crates/fae-server", version = "0.0.0" }
 calloop = "0.14"
 clap = { version = "4.6", features = ["derive", "env"] }
 libloading = "0.9"
+object = { version = "0.39", default-features = false, features = ["elf", "read_core", "std"] }
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 gilrs = "0.11"

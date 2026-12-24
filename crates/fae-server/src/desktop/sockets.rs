@@ -4,7 +4,7 @@ use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
-use tokio::net::UnixListener;
+use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::oneshot;
 use tokio::task::LocalSet;
 
@@ -100,4 +100,16 @@ impl Drop for Socket {
             let _ = std::fs::remove_dir(folder);
         }
     }
+}
+
+/// The program's name, as people know it.
+pub fn name_of(stream: &UnixStream) -> Option<String> {
+    let process = stream.peer_cred().ok()?.pid()?;
+    let program = std::fs::read_link(format!("/proc/{process}/exe")).ok()?;
+    let name = program.file_name()?.to_str()?;
+    // After an update.
+    let name = name.trim_end_matches(" (deleted)");
+    let mut letters = name.chars();
+    let first = letters.next()?;
+    Some(first.to_uppercase().chain(letters).collect())
 }

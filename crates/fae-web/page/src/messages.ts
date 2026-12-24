@@ -249,7 +249,13 @@ export const ToServer_Which = {
 * So does this while anything on it is pressed.
 *
 */
-  GAMEPAD: 54
+  GAMEPAD: 54,
+  /**
+* All of this person's, again after each change, once `wantCards` is true.
+*
+*/
+  CARD_READERS: 55,
+  CARD_ANSWER: 56
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -308,12 +314,15 @@ export class ToServer extends $.Struct {
   static readonly FINGER = ToServer_Which.FINGER;
   static readonly STYLUS = ToServer_Which.STYLUS;
   static readonly GAMEPAD = ToServer_Which.GAMEPAD;
+  static readonly CARD_READERS = ToServer_Which.CARD_READERS;
+  static readonly CARD_ANSWER = ToServer_Which.CARD_ANSWER;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
     size: new $.ObjectSize(16, 1),
   };
   static _Characters: $.ListCtor<Character>;
+  static _CardReaders: $.ListCtor<CardReader>;
   _adoptHello(value: $.Orphan<Hello>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -1402,6 +1411,60 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 54, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptCardReaders(value: $.Orphan<$.List<CardReader>>): void {
+    $.utils.setUint16(0, 55, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCardReaders(): $.Orphan<$.List<CardReader>> {
+    return $.utils.disown(this.cardReaders);
+  }
+  /**
+* All of this person's, again after each change, once `wantCards` is true.
+*
+*/
+  get cardReaders(): $.List<CardReader> {
+    $.utils.testWhich("cardReaders", $.utils.getUint16(0, this), 55, this);
+    return $.utils.getList(0, ToServer._CardReaders, this);
+  }
+  _hasCardReaders(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCardReaders(length: number): $.List<CardReader> {
+    $.utils.setUint16(0, 55, this);
+    return $.utils.initList(0, ToServer._CardReaders, length, this);
+  }
+  get _isCardReaders(): boolean {
+    return $.utils.getUint16(0, this) === 55;
+  }
+  set cardReaders(value: $.List<CardReader>) {
+    $.utils.setUint16(0, 55, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptCardAnswer(value: $.Orphan<CardAnswer>): void {
+    $.utils.setUint16(0, 56, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCardAnswer(): $.Orphan<CardAnswer> {
+    return $.utils.disown(this.cardAnswer);
+  }
+  get cardAnswer(): CardAnswer {
+    $.utils.testWhich("cardAnswer", $.utils.getUint16(0, this), 56, this);
+    return $.utils.getStruct(0, CardAnswer, this);
+  }
+  _hasCardAnswer(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCardAnswer(): CardAnswer {
+    $.utils.setUint16(0, 56, this);
+    return $.utils.initStructAt(0, CardAnswer, this);
+  }
+  get _isCardAnswer(): boolean {
+    return $.utils.getUint16(0, this) === 56;
+  }
+  set cardAnswer(value: CardAnswer) {
+    $.utils.setUint16(0, 56, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1536,7 +1599,17 @@ export const ToClient_Which = {
 *
 */
   FILMED: 31,
-  SHAKE: 32
+  SHAKE: 32,
+  /**
+* Whether apps look for smart cards, and this person may offer theirs.
+*
+*/
+  WANT_CARDS: 33,
+  /**
+* Each gets one answer, and those for one card come one after the other.
+*
+*/
+  CARD_CALL: 34
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1573,6 +1646,8 @@ export class ToClient extends $.Struct {
   static readonly WANT_CAMERA = ToClient_Which.WANT_CAMERA;
   static readonly FILMED = ToClient_Which.FILMED;
   static readonly SHAKE = ToClient_Which.SHAKE;
+  static readonly WANT_CARDS = ToClient_Which.WANT_CARDS;
+  static readonly CARD_CALL = ToClient_Which.CARD_CALL;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -2275,6 +2350,50 @@ export class ToClient extends $.Struct {
   }
   set shake(value: Shake) {
     $.utils.setUint16(0, 32, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Whether apps look for smart cards, and this person may offer theirs.
+*
+*/
+  get wantCards(): boolean {
+    $.utils.testWhich("wantCards", $.utils.getUint16(0, this), 33, this);
+    return $.utils.getBit(32, this);
+  }
+  get _isWantCards(): boolean {
+    return $.utils.getUint16(0, this) === 33;
+  }
+  set wantCards(value: boolean) {
+    $.utils.setUint16(0, 33, this);
+    $.utils.setBit(32, value, this);
+  }
+  _adoptCardCall(value: $.Orphan<CardCall>): void {
+    $.utils.setUint16(0, 34, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCardCall(): $.Orphan<CardCall> {
+    return $.utils.disown(this.cardCall);
+  }
+  /**
+* Each gets one answer, and those for one card come one after the other.
+*
+*/
+  get cardCall(): CardCall {
+    $.utils.testWhich("cardCall", $.utils.getUint16(0, this), 34, this);
+    return $.utils.getStruct(0, CardCall, this);
+  }
+  _hasCardCall(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCardCall(): CardCall {
+    $.utils.setUint16(0, 34, this);
+    return $.utils.initStructAt(0, CardCall, this);
+  }
+  get _isCardCall(): boolean {
+    return $.utils.getUint16(0, this) === 34;
+  }
+  set cardCall(value: CardCall) {
+    $.utils.setUint16(0, 34, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
@@ -5078,6 +5197,441 @@ export class WantedCamera extends $.Struct {
   }
   toString(): string { return "WantedCamera_" + super.toString(); }
 }
+export class CardReader extends $.Struct {
+  static readonly _capnp = {
+    displayName: "CardReader",
+    id: "9eea7fe2306206b9",
+    size: new $.ObjectSize(8, 2),
+  };
+  get name(): string {
+    return $.utils.getText(0, this);
+  }
+  set name(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* What is so has a low bit. Above 16 bits is the number of changes.
+*
+*/
+  get state(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set state(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  _adoptAbout(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownAbout(): $.Orphan<$.Data> {
+    return $.utils.disown(this.about);
+  }
+  /**
+* What the card says about itself first, its ATR. Empty without one.
+*
+*/
+  get about(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasAbout(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initAbout(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set about(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "CardReader_" + super.toString(); }
+}
+export class CardCall_Connect extends $.Struct {
+  static readonly _capnp = {
+    displayName: "connect",
+    id: "c75353fde96a3d72",
+    size: new $.ObjectSize(24, 2),
+  };
+  get reader(): string {
+    return $.utils.getText(0, this);
+  }
+  set reader(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The one that wants to use it.
+*
+*/
+  get app(): string {
+    return $.utils.getText(1, this);
+  }
+  set app(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  get sharing(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set sharing(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  get protocols(): number {
+    return $.utils.getUint32(8, this);
+  }
+  set protocols(value: number) {
+    $.utils.setUint32(8, value, this);
+  }
+  toString(): string { return "CardCall_Connect_" + super.toString(); }
+}
+export class CardCall_Reconnect extends $.Struct {
+  static readonly _capnp = {
+    displayName: "reconnect",
+    id: "8fb2b9fac597d8c4",
+    size: new $.ObjectSize(24, 2),
+  };
+  get sharing(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set sharing(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  get protocols(): number {
+    return $.utils.getUint32(8, this);
+  }
+  set protocols(value: number) {
+    $.utils.setUint32(8, value, this);
+  }
+  get start(): number {
+    return $.utils.getUint32(16, this);
+  }
+  set start(value: number) {
+    $.utils.setUint32(16, value, this);
+  }
+  toString(): string { return "CardCall_Reconnect_" + super.toString(); }
+}
+export class CardCall_Transmit extends $.Struct {
+  static readonly _capnp = {
+    displayName: "transmit",
+    id: "db5df763589592dd",
+    size: new $.ObjectSize(24, 2),
+  };
+  get protocol(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set protocol(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "CardCall_Transmit_" + super.toString(); }
+}
+export class CardCall_Control extends $.Struct {
+  static readonly _capnp = {
+    displayName: "control",
+    id: "c73abdb8d9b53fff",
+    size: new $.ObjectSize(24, 2),
+  };
+  get code(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set code(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "CardCall_Control_" + super.toString(); }
+}
+export class CardCall_SetAttribute extends $.Struct {
+  static readonly _capnp = {
+    displayName: "setAttribute",
+    id: "dcb6e08eff3b4f25",
+    size: new $.ObjectSize(24, 2),
+  };
+  get attribute(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set attribute(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "CardCall_SetAttribute_" + super.toString(); }
+}
+export const CardCall_Which = {
+  CONNECT: 0,
+  RECONNECT: 1,
+  /**
+* What to do with it.
+*
+*/
+  DISCONNECT: 2,
+  /**
+* Nobody else uses it until `end`.
+*
+*/
+  BEGIN: 3,
+  /**
+* What to do with it.
+*
+*/
+  END: 4,
+  STATUS: 5,
+  TRANSMIT: 6,
+  CONTROL: 7,
+  ATTRIBUTE: 8,
+  SET_ATTRIBUTE: 9
+} as const;
+export type CardCall_Which = (typeof CardCall_Which)[keyof typeof CardCall_Which];
+export class CardCall extends $.Struct {
+  static readonly CONNECT = CardCall_Which.CONNECT;
+  static readonly RECONNECT = CardCall_Which.RECONNECT;
+  static readonly DISCONNECT = CardCall_Which.DISCONNECT;
+  static readonly BEGIN = CardCall_Which.BEGIN;
+  static readonly END = CardCall_Which.END;
+  static readonly STATUS = CardCall_Which.STATUS;
+  static readonly TRANSMIT = CardCall_Which.TRANSMIT;
+  static readonly CONTROL = CardCall_Which.CONTROL;
+  static readonly ATTRIBUTE = CardCall_Which.ATTRIBUTE;
+  static readonly SET_ATTRIBUTE = CardCall_Which.SET_ATTRIBUTE;
+  static readonly _capnp = {
+    displayName: "CardCall",
+    id: "849cbe92e5a93392",
+    size: new $.ObjectSize(24, 2),
+  };
+  /**
+* The desktop chooses it with `connect`, and it counts until `disconnect`.
+*
+*/
+  get card(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set card(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  get connect(): CardCall_Connect {
+    $.utils.testWhich("connect", $.utils.getUint16(12, this), 0, this);
+    return $.utils.getAs(CardCall_Connect, this);
+  }
+  _initConnect(): CardCall_Connect {
+    $.utils.setUint16(12, 0, this);
+    return $.utils.getAs(CardCall_Connect, this);
+  }
+  get _isConnect(): boolean {
+    return $.utils.getUint16(12, this) === 0;
+  }
+  set connect(_: true) {
+    $.utils.setUint16(12, 0, this);
+  }
+  get reconnect(): CardCall_Reconnect {
+    $.utils.testWhich("reconnect", $.utils.getUint16(12, this), 1, this);
+    return $.utils.getAs(CardCall_Reconnect, this);
+  }
+  _initReconnect(): CardCall_Reconnect {
+    $.utils.setUint16(12, 1, this);
+    return $.utils.getAs(CardCall_Reconnect, this);
+  }
+  get _isReconnect(): boolean {
+    return $.utils.getUint16(12, this) === 1;
+  }
+  set reconnect(_: true) {
+    $.utils.setUint16(12, 1, this);
+  }
+  /**
+* What to do with it.
+*
+*/
+  get disconnect(): number {
+    $.utils.testWhich("disconnect", $.utils.getUint16(12, this), 2, this);
+    return $.utils.getUint32(4, this);
+  }
+  get _isDisconnect(): boolean {
+    return $.utils.getUint16(12, this) === 2;
+  }
+  set disconnect(value: number) {
+    $.utils.setUint16(12, 2, this);
+    $.utils.setUint32(4, value, this);
+  }
+  get _isBegin(): boolean {
+    return $.utils.getUint16(12, this) === 3;
+  }
+  set begin(_: true) {
+    $.utils.setUint16(12, 3, this);
+  }
+  /**
+* What to do with it.
+*
+*/
+  get end(): number {
+    $.utils.testWhich("end", $.utils.getUint16(12, this), 4, this);
+    return $.utils.getUint32(4, this);
+  }
+  get _isEnd(): boolean {
+    return $.utils.getUint16(12, this) === 4;
+  }
+  set end(value: number) {
+    $.utils.setUint16(12, 4, this);
+    $.utils.setUint32(4, value, this);
+  }
+  get _isStatus(): boolean {
+    return $.utils.getUint16(12, this) === 5;
+  }
+  set status(_: true) {
+    $.utils.setUint16(12, 5, this);
+  }
+  get transmit(): CardCall_Transmit {
+    $.utils.testWhich("transmit", $.utils.getUint16(12, this), 6, this);
+    return $.utils.getAs(CardCall_Transmit, this);
+  }
+  _initTransmit(): CardCall_Transmit {
+    $.utils.setUint16(12, 6, this);
+    return $.utils.getAs(CardCall_Transmit, this);
+  }
+  get _isTransmit(): boolean {
+    return $.utils.getUint16(12, this) === 6;
+  }
+  set transmit(_: true) {
+    $.utils.setUint16(12, 6, this);
+  }
+  get control(): CardCall_Control {
+    $.utils.testWhich("control", $.utils.getUint16(12, this), 7, this);
+    return $.utils.getAs(CardCall_Control, this);
+  }
+  _initControl(): CardCall_Control {
+    $.utils.setUint16(12, 7, this);
+    return $.utils.getAs(CardCall_Control, this);
+  }
+  get _isControl(): boolean {
+    return $.utils.getUint16(12, this) === 7;
+  }
+  set control(_: true) {
+    $.utils.setUint16(12, 7, this);
+  }
+  get attribute(): number {
+    $.utils.testWhich("attribute", $.utils.getUint16(12, this), 8, this);
+    return $.utils.getUint32(4, this);
+  }
+  get _isAttribute(): boolean {
+    return $.utils.getUint16(12, this) === 8;
+  }
+  set attribute(value: number) {
+    $.utils.setUint16(12, 8, this);
+    $.utils.setUint32(4, value, this);
+  }
+  get setAttribute(): CardCall_SetAttribute {
+    $.utils.testWhich("setAttribute", $.utils.getUint16(12, this), 9, this);
+    return $.utils.getAs(CardCall_SetAttribute, this);
+  }
+  _initSetAttribute(): CardCall_SetAttribute {
+    $.utils.setUint16(12, 9, this);
+    return $.utils.getAs(CardCall_SetAttribute, this);
+  }
+  get _isSetAttribute(): boolean {
+    return $.utils.getUint16(12, this) === 9;
+  }
+  set setAttribute(_: true) {
+    $.utils.setUint16(12, 9, this);
+  }
+  toString(): string { return "CardCall_" + super.toString(); }
+  which(): CardCall_Which {
+    return $.utils.getUint16(12, this) as CardCall_Which;
+  }
+}
+export class CardAnswer extends $.Struct {
+  static readonly _capnp = {
+    displayName: "CardAnswer",
+    id: "d8e9636056e339a1",
+    size: new $.ObjectSize(16, 1),
+  };
+  get card(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set card(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* Zero if it worked.
+*
+*/
+  get result(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set result(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  /**
+* For `connect`, `reconnect` and `transmit`.
+*
+*/
+  get protocol(): number {
+    return $.utils.getUint32(8, this);
+  }
+  set protocol(value: number) {
+    $.utils.setUint32(8, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  get data(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "CardAnswer_" + super.toString(); }
+}
 /**
 * One of this person's gamepads, all of it each time.
 *
@@ -5688,6 +6242,7 @@ export const CopiedKind = {
 } as const;
 export type CopiedKind = (typeof CopiedKind)[keyof typeof CopiedKind];
 ToServer._Characters = $.CompositeList(Character);
+ToServer._CardReaders = $.CompositeList(CardReader);
 ToClient._People = $.CompositeList(Person);
 ToClient._Said = $.CompositeList(Said);
 SignedIn._Desktops = $.CompositeList(Desktop);

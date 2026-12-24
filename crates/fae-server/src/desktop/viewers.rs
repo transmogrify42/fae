@@ -5,6 +5,7 @@ mod chat;
 mod copying;
 mod filming;
 mod fitting;
+mod identifying;
 mod people;
 mod printing;
 pub mod showing;
@@ -26,6 +27,8 @@ use fae_protocol::{Fit, Limit, Look, Picture, Quality, ToClient};
 use filming::Camera;
 pub use filming::Shot;
 use fitting::Window;
+use identifying::Cards;
+pub use identifying::{Answer, Reader};
 use people::Member;
 use printing::Printed;
 use showing::Drawings;
@@ -96,6 +99,7 @@ struct List {
     /// What the microphones have heard for it.
     voices: Vec<Voice>,
     camera: Camera,
+    cards: Cards,
     copied: Copied,
     printed: VecDeque<Printed>,
     /// How large the desktop may be, once the owner wants it to suit everyone.
@@ -264,6 +268,7 @@ impl Viewers {
             recorder: String::new(),
             voices: Vec::new(),
             camera: Camera::default(),
+            cards: Cards::default(),
             copied: Copied::default(),
             printed: VecDeque::new(),
             most: None,
