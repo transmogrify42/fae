@@ -63,6 +63,8 @@ pub struct Composer {
     chosen: usize,
     told: Option<Instant>,
     wants_keyboard: bool,
+    /// Someone has pressed Enter.
+    is_done: bool,
     /// Of the text, in the last frame.
     height: f32,
 }
@@ -151,7 +153,7 @@ impl Composer {
         let has_keyboard = ui.memory(|memory| memory.has_focus(field));
         let mut closes = false;
         if has_keyboard {
-            closes = self.keys(ui, field, last, remote);
+            closes = self.keys(ui, field, last);
         }
         self.show_about(ui);
         let size = vec2(
@@ -173,6 +175,10 @@ impl Composer {
         ui.scope_builder(UiBuilder::new().max_rect(place), |ui| {
             self.field(ui, field);
         });
+        // Only now, because the last letter can come in the same frame.
+        if std::mem::take(&mut self.is_done) {
+            self.send(remote);
+        }
         ui.scope_builder(button(row.right() - 36.0), |ui| {
             let (area, send) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
             send.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Send"));
@@ -208,7 +214,7 @@ impl Composer {
     }
 
     /// Takes the keys that do more here than in other fields.
-    fn keys(&mut self, ui: &mut Ui, field: Id, last: Option<&Said>, remote: &Remote) -> bool {
+    fn keys(&mut self, ui: &mut Ui, field: Id, last: Option<&Said>) -> bool {
         let pressed = |key| pressed(ui, key);
         if !self.offered.is_empty() {
             let count = self.offered.len();
@@ -222,7 +228,7 @@ impl Composer {
                 self.offered.clear();
             }
         } else if pressed(Key::Enter) {
-            self.send(remote);
+            self.is_done = true;
         } else if pressed(Key::Escape) {
             return !self.stop();
         } else if self.text.is_empty()

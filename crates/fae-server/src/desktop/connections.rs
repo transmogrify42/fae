@@ -726,6 +726,8 @@ async fn listen(
             | ToServer::AskForPeople
             | ToServer::Ask(_)
             | ToServer::Announce(_)
+            | ToServer::JoinRooms(_)
+            | ToServer::InRoom(_)
             | ToServer::SignIn { .. }
             | ToServer::Answer(_)
             | ToServer::OpenDesktop(_)

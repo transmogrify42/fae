@@ -95,6 +95,15 @@ impl<H: Host> Remote<H> {
         })
     }
 
+    /// What ends all connections over QUIC. Without a word from here, clients would only notice after a while.
+    pub fn farewell(&self) -> impl Future<Output = ()> + use<H> {
+        let quic = self.quic.clone();
+        async move {
+            quic.close(0u32.into(), b"");
+            let _ = timeout(FAREWELL, quic.wait_idle()).await;
+        }
+    }
+
     /// Lets people in from now on. The result waits until all connections have ended.
     pub fn accept(self) -> impl Future<Output = ()> {
         let Self {

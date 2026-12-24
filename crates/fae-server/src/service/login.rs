@@ -10,6 +10,7 @@ use super::orders::{ANNOUNCE, Order, is_resting, program_with};
 use super::pam::Pam;
 use super::person::{self, Person, password_mark};
 use super::pools::{self, Pool};
+use super::rooms::Member;
 use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people, profiles};
 use super::{Ways, load, now, openid, saml};
 use crate::desktop::Account;
@@ -335,6 +336,16 @@ fn sign_in(
         let mut line = line.borrow_mut();
         line.send(&notes_of(&notes));
         line.send(&ToClient::Report(&report.to_string()));
+        return Ok(());
+    }
+    if let Ok(Some(ToServer::JoinRooms(token))) = next.to_server() {
+        let (session, groups) = session_with_groups(token, &Ways::load().map_err(broken)?)?;
+        let member = serde_json::to_string(&Member {
+            person: session.person().into(),
+            groups,
+        });
+        let member = member.expect("it has only text");
+        line.borrow_mut().send(&ToClient::Report(&member));
         return Ok(());
     }
     let Ok(Some(ToServer::SignIn(SignIn {
@@ -749,13 +760,8 @@ fn administrator(
         (program.clone(), program, Vec::new())
     } else {
         let token = URL_SAFE_NO_PAD.decode(token).map_err(|_| EXPIRED)?;
-        let session = find_session(&tokens()?, &token, ways.has_passwords())?;
-        let here = Person::find(&session.account);
-        let mut groups = here.map_or(Vec::new(), |person| person.account.groups);
-        if let Some(vouched) = &session.vouched {
-            groups.extend(vouched.groups.iter().cloned());
-            is_managed |= vouched.is_managed;
-        }
+        let (session, groups) = session_with_groups(&token, &ways)?;
+        is_managed |= session.vouched.as_ref().is_some_and(|one| one.is_managed);
         (session.person().to_owned(), session.account, groups)
     };
     let who = Grant {
@@ -795,6 +801,17 @@ fn administrator(
         is_managed,
     };
     Ok((identity, may_manage))
+}
+
+/// Finds out whom a token stands for, and in which groups they are, here and at their provider.
+fn session_with_groups(token: &[u8], ways: &Ways) -> Result<(Session, Vec<String>), String> {
+    let session = find_session(&tokens()?, token, ways.has_passwords())?;
+    let here = Person::find(&session.account);
+    let mut groups = here.map_or(Vec::new(), |person| person.account.groups);
+    if let Some(vouched) = &session.vouched {
+        groups.extend(vouched.groups.iter().cloned());
+    }
+    Ok((session, groups))
 }
 
 /// Finds out whom a token stands for. Its time starts again if they have signed in with a password.

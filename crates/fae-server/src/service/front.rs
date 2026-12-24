@@ -4,6 +4,7 @@
 use super::api::{self, problem};
 use super::gateway::{Answers, Failed, Gateway, Notes, Open, Opened, Servers, text_of};
 use super::power::{self, Power};
+use super::rooms::Rooms;
 use super::{SOCKET, Ways, accounts, certificates, history};
 use crate::desktop::certificates::{Certificates, Files};
 use crate::desktop::network;
@@ -23,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::UnixStream;
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 use tokio::time::{Instant, timeout, timeout_at};
 
@@ -97,17 +99,18 @@ pub fn run(settings: Settings) -> Result<(), String> {
             Vec::new()
         });
         let of_people = (!names.is_empty()).then(|| certificates::verifier(names));
-        let front = Front::new(
-            folder.join("history"),
-            Power::kept_in(folder.join("off.json")),
-        );
+        let front = Front::new(&folder, Power::kept_in(folder.join("off.json")));
         tokio::spawn(history::keep(front.gateway.clone(), front.history.clone()));
         let remote = Remote::listen(socket, certificates, of_people, front);
         let remote = remote.map_err(|reason| format!("Can't accept connections: {reason}"))?;
+        let farewell = remote.farewell();
         let _finish = remote.accept();
         log!("People can sign in on port {port}");
         log!("Fae's own client shows this fingerprint the first time: {fingerprint}");
-        std::future::pending().await
+        let mut ends = signal(SignalKind::terminate()).map_err(|reason| reason.to_string())?;
+        ends.recv().await;
+        farewell.await;
+        Ok(())
     })
 }
 
@@ -131,16 +134,18 @@ struct Front {
     others: Arc<Mutex<Guesses>>,
     gateway: Gateway,
     history: PathBuf,
+    rooms: Rooms,
 }
 
 impl Front {
-    fn new(history: PathBuf, power: Power) -> Self {
+    fn new(folder: &Path, power: Power) -> Self {
         let attempts = |limit| Arc::new(Mutex::new(Guesses::of_each(limit)));
         Self {
             guesses: attempts(EACH),
             others: attempts(WITHOUT_PASSWORD),
             gateway: Gateway::new(power),
-            history,
+            history: folder.join("history"),
+            rooms: Rooms::kept_in(folder.join("rooms")),
         }
     }
 }
@@ -213,7 +218,26 @@ impl Host for Front {
         place: Place,
     ) -> Option<Place> {
         let origin = person.origin;
-        let (login, attempts) = match timeout(PATIENCE, self.introduce(from, to, &person)).await {
+        let first = match timeout(PATIENCE, receive_first(from)).await {
+            Ok(Ok(Some(first))) => first,
+            _ => return Some(place),
+        };
+        if let Ok(Some(ToServer::JoinRooms(token))) = first.to_server() {
+            if !count(&self.others).take(origin) {
+                return Some(place);
+            }
+            let not_a_guess = || {
+                count(&self.others).give_back(origin);
+                drop(place);
+            };
+            // It fails when they have gone.
+            let _ = self
+                .rooms
+                .serve(from, to, &person, token, not_a_guess)
+                .await;
+            return None;
+        }
+        let (login, attempts) = match timeout(PATIENCE, self.introduce(first, to, &person)).await {
             Ok(Ok(introduced)) => introduced,
             Ok(Err(reason)) => {
                 let refused = ToClient::Refused(&reason).to_bytes();
@@ -244,14 +268,10 @@ impl Front {
     /// Starts signing someone in.
     async fn introduce(
         &self,
-        from: &mut (impl AsyncRead + Unpin),
+        first: Received,
         to: &mut (impl AsyncWrite + Unpin),
         person: &Stranger,
     ) -> Result<(UnixStream, Attempts), String> {
-        let first = receive_first(from)
-            .await
-            .map_err(|reason| reason.to_string())?
-            .ok_or("Nothing was sent")?;
         let ways = Ways::load().unwrap_or_default();
         let (wants_banner, has_password) = match first.to_server() {
             Ok(Some(ToServer::SignIn(SignIn {

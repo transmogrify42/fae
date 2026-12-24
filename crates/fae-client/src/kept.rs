@@ -134,6 +134,27 @@ pub fn remember_cards(computer: &str, new: &[u8]) {
     );
 }
 
+/// Until when this person has read a room of a service, in seconds since 1970. None if they have never
+/// been there.
+pub fn read_until(service: &str, room: &str) -> Option<u64> {
+    let all = read("rooms")?;
+    let end = format!("\t{service}\t{room}");
+    all.lines()
+        .find_map(|line| line.strip_suffix(&end)?.parse().ok())
+}
+
+pub fn remember_read(service: &str, room: &str, time: u64) {
+    let all = read("rooms").unwrap_or_default();
+    let end = format!("\t{service}\t{room}");
+    let others = all.lines().filter(|line| !line.ends_with(&end));
+    let first = format!("{time}{end}");
+    let lines = std::iter::once(first.as_str()).chain(others).take(200);
+    write(
+        "rooms",
+        &lines.map(|line| format!("{line}\n")).collect::<String>(),
+    );
+}
+
 pub fn choices() -> Choices {
     read("choices").map_or_else(Choices::default, |text| parse_choices(&text))
 }

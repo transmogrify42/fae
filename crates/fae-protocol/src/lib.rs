@@ -282,6 +282,11 @@ pub enum ToServer<'a> {
     /// For everyone who is connected. Instead of hello, from the owner's own programs on the same
     /// computer.
     Announce(&'a str),
+    /// Instead of `SignIn`: the token of someone who has signed in, to chat in the rooms of their
+    /// teams.
+    JoinRooms(&'a [u8]),
+    /// `Say`, `React`, `Unsay` or `Typing`.
+    InRoom(InRoom<'a>),
     /// The certificate whose key the person has, and those that vouch for it. Only between the two
     /// parts of the managed service.
     Certificates(Vec<&'a [u8]>),
@@ -1097,6 +1102,35 @@ pub enum ToClient<'a> {
     Announcement(&'a str),
     /// Why a new desktop takes longer than usual.
     Waiting(&'a str),
+    /// What the rooms are called. What was written there follows.
+    Rooms(Vec<&'a str>),
+    /// `Said`, `Typing`, `People` or `Blocked`.
+    InRoom(InRoom<'a>),
+}
+
+/// A message in one room. [`Received::read`] reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InRoom<'a> {
+    pub room: &'a str,
+    pub message: &'a [u8],
+}
+
+impl<'a> InRoom<'a> {
+    fn new(from: messages_capnp::in_room::Reader<'a>) -> Result<Self, Error> {
+        Ok(Self {
+            room: from.get_room()?.to_str()?,
+            message: from.get_message()?,
+        })
+    }
+
+    fn write(self, mut to: messages_capnp::in_room::Builder) {
+        to.set_room(self.room);
+        to.set_message(self.message);
+    }
+
+    fn bytes(self) -> usize {
+        self.room.len() + self.message.len()
+    }
 }
 
 /// Where a desktop is.
@@ -1366,10 +1400,7 @@ async fn receive_up_to(
     let mut words = Word::allocate_zeroed_vec(size);
     from.read_exact(Word::words_to_bytes_mut(&mut words))
         .await?;
-    let mut limits = ReaderOptions::new();
-    limits.traversal_limit_in_words(Some(LARGEST / size_of::<Word>()));
-    let reader = capnp::message::Reader::new(OnePiece(words), limits);
-    Ok(Some(Received(reader)))
+    Ok(Some(Received::new(words)))
 }
 
 /// Sends bytes from `to_bytes`.
@@ -1379,6 +1410,25 @@ pub async fn send(to: &mut (impl AsyncWrite + Unpin), message: &[u8]) -> io::Res
 }
 
 impl Received {
+    fn new(words: Vec<Word>) -> Self {
+        let mut limits = ReaderOptions::new();
+        limits.traversal_limit_in_words(Some(LARGEST / size_of::<Word>()));
+        Self(capnp::message::Reader::new(OnePiece(words), limits))
+    }
+
+    /// Reads one that came inside another. None if it isn't one.
+    pub fn read(bytes: &[u8]) -> Option<Self> {
+        let (start, rest) = bytes.split_first_chunk::<8>()?;
+        let size = u32::try_from(rest.len() / size_of::<Word>()).ok()?;
+        let is_whole = start[..4] == [0; 4] && start[4..] == size.to_le_bytes();
+        if size == 0 || !is_whole || rest.len() % size_of::<Word>() != 0 {
+            return None;
+        }
+        let mut words = Word::allocate_zeroed_vec(size as usize);
+        Word::words_to_bytes_mut(&mut words).copy_from_slice(rest);
+        Some(Self::new(words))
+    }
+
     /// The message as it arrived, for passing it on.
     pub fn into_bytes(self) -> Vec<u8> {
         let OnePiece(words) = self.0.into_segments();
@@ -1493,6 +1543,8 @@ impl Received {
             Which::ComesFrom(address) => ToServer::ComesFrom(address?.to_str()?),
             Which::Ask(what) => ToServer::Ask(what?.to_str()?),
             Which::Announce(text) => ToServer::Announce(text?.to_str()?),
+            Which::JoinRooms(token) => ToServer::JoinRooms(token?),
+            Which::InRoom(what) => ToServer::InRoom(InRoom::new(what?)?),
             Which::Certificates(chain) => {
                 ToServer::Certificates(chain?.iter().collect::<Result<_, Error>>()?)
             }
@@ -1730,6 +1782,13 @@ impl Received {
             Which::Report(text) => ToClient::Report(text?.to_str()?),
             Which::Announcement(text) => ToClient::Announcement(text?.to_str()?),
             Which::Waiting(text) => ToClient::Waiting(text?.to_str()?),
+            Which::Rooms(rooms) => ToClient::Rooms(
+                rooms?
+                    .iter()
+                    .map(|name| Ok(name?.to_str()?))
+                    .collect::<Result<_, Error>>()?,
+            ),
+            Which::InRoom(what) => ToClient::InRoom(InRoom::new(what?)?),
             Which::OpenedDesktopOn(spot) => ToClient::OpenedDesktop(Spot::read(spot?)?),
             Which::Notes(notes) => {
                 let notes = notes?.iter().map(|note| {
@@ -1920,7 +1979,8 @@ impl ToServer<'_> {
             | Self::Ask(text)
             | Self::Announce(text)
             | Self::ComesFrom(text) => text.len(),
-            Self::SamlForm(form) => form.len(),
+            Self::SamlForm(bytes) | Self::JoinRooms(bytes) => bytes.len(),
+            Self::InRoom(what) => what.bytes(),
             Self::Say(message) => message.text.len() + message.image.len(),
             Self::React { emoji, .. } => emoji.len(),
             Self::Decide { choice, .. } => choice.len(),
@@ -2032,6 +2092,8 @@ impl ToServer<'_> {
             Self::ComesFrom(address) => message.set_comes_from(address),
             Self::Ask(what) => message.set_ask(what),
             Self::Announce(text) => message.set_announce(text),
+            Self::JoinRooms(token) => message.set_join_rooms(token),
+            Self::InRoom(what) => what.write(message.init_in_room()),
             Self::Certificates(ref chain) => {
                 let mut list = message.init_certificates(chain.len() as u32);
                 for (index, one) in (0..).zip(chain) {
@@ -2249,6 +2311,8 @@ impl ToClient<'_> {
                 .sum(),
             Self::Said(said) => said.iter().map(Said::bytes).sum(),
             Self::Typing(people) => people.len() * 8,
+            Self::Rooms(rooms) => rooms.iter().map(|name| name.len() + 16).sum(),
+            Self::InRoom(what) => what.bytes(),
             Self::Shown(shown) | Self::Board(shown) => shown.bytes(),
             Self::Question { text, .. } => text.len(),
             Self::OpenedDesktop(spot) => spot.server.len(),
@@ -2344,6 +2408,13 @@ impl ToClient<'_> {
             Self::Report(text) => message.set_report(text),
             Self::Announcement(text) => message.set_announcement(text),
             Self::Waiting(text) => message.set_waiting(text),
+            Self::Rooms(ref rooms) => {
+                let mut names = message.init_rooms(rooms.len() as u32);
+                for (index, name) in (0..).zip(rooms) {
+                    names.set(index, name);
+                }
+            }
+            Self::InRoom(what) => what.write(message.init_in_room()),
             Self::OpenedDesktop(Spot {
                 server: "",
                 display,
@@ -2773,6 +2844,11 @@ mod tests {
             ToServer::ComesFrom("10.0.0.7"),
             ToServer::Ask("{}"),
             ToServer::Announce("The server restarts at 18:00."),
+            ToServer::JoinRooms(b"token"),
+            ToServer::InRoom(InRoom {
+                room: "Animation",
+                message: &[1; 1000],
+            }),
             ToServer::Certificates(vec![&[5; 9], &[6; 700]]),
             ToServer::Characters(vec![
                 Character {
@@ -2863,6 +2939,11 @@ mod tests {
             ToClient::Report("{}"),
             ToClient::Announcement("The server restarts at 18:00."),
             ToClient::Waiting("Another server is starting."),
+            ToClient::Rooms(vec!["Animation"; 30]),
+            ToClient::InRoom(InRoom {
+                room: "Animation",
+                message: &[1; 1000],
+            }),
             ToClient::Notes(vec![
                 Note {
                     server: "render-1",

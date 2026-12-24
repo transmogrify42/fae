@@ -3,6 +3,7 @@
 use crate::browser::{self, Browser};
 use crate::identity::{Identity, Proof};
 use crate::kept;
+use crate::rooms::Rooms;
 use crate::session::{Problem, Route};
 use fae_network::{Connected, Endpoint, From, To, close, connect};
 use fae_protocol::link::{Fingerprint, Place};
@@ -291,7 +292,7 @@ pub async fn sign_in(
     })
 }
 
-fn shown(identity: Option<&Arc<Identity>>) -> Option<Arc<dyn ResolvesClientCert>> {
+pub fn shown(identity: Option<&Arc<Identity>>) -> Option<Arc<dyn ResolvesClientCert>> {
     identity.map(|identity| Arc::clone(identity) as _)
 }
 
@@ -402,6 +403,15 @@ impl Route for Service {
         };
         line.open(&ToServer::OpenDesktop(spot), |_| {}).await?;
         Ok((line.from, line.to))
+    }
+
+    fn rooms(&self) -> Option<Rooms> {
+        Some(Rooms {
+            place: self.place.clone(),
+            certificate: self.certificate,
+            token: self.token.clone(),
+            device: self.device.clone(),
+        })
     }
 
     /// The token is the service's, so the desktop needs none.

@@ -525,6 +525,28 @@ and tells them that it takes a few minutes. Administrators can also turn servers
 A server that has never answered, or not for ten minutes, counts as off too. So the list can have machines that your
 command makes when they are needed.
 
+### Chat rooms for teams
+
+People in a desktop can always chat with each other, and that chat ends with the desktop. A room for a team stays. Write
+`/etc/fae/rooms.toml` where people sign in, which is the gateway if you have one:
+
+```toml
+[[rooms]]
+name = "Everyone"
+
+[[rooms]]
+name = "Animation"
+groups = ["animators"]
+people = ["ana"]
+```
+
+- A room without `groups` and `people` is for everyone who can sign in. Groups come from the system and from your
+  sign-in provider.
+- Everyone finds their rooms in the chat of any desktop, also when they are alone there.
+- A room keeps its last 500 messages in `/var/lib/fae/rooms`. The desktops and the servers behind a gateway never see
+  them. They aren't encrypted there, so an administrator can read them.
+- A change to this file counts within five minutes, or when someone opens a desktop.
+
 ### Accounts that Fae makes
 
 With single sign-on, servers don't need accounts in advance. Write `/etc/fae/accounts.toml` on them:

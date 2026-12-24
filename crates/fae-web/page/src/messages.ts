@@ -307,7 +307,18 @@ export const ToServer_Which = {
 * Instead of hello, from the owner's own programs: a message for everyone who is connected.
 *
 */
-  ANNOUNCE: 68
+  ANNOUNCE: 68,
+  /**
+* Instead of `signIn`: the token of someone who has signed in, to chat in the rooms of their teams.
+* The answer is `rooms`.
+*
+*/
+  JOIN_ROOMS: 69,
+  /**
+* `say`, `react`, `unsay` or `typing`.
+*
+*/
+  IN_ROOM: 70
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -380,6 +391,8 @@ export class ToServer extends $.Struct {
   static readonly OPEN_DESKTOP_ON = ToServer_Which.OPEN_DESKTOP_ON;
   static readonly ASK = ToServer_Which.ASK;
   static readonly ANNOUNCE = ToServer_Which.ANNOUNCE;
+  static readonly JOIN_ROOMS = ToServer_Which.JOIN_ROOMS;
+  static readonly IN_ROOM = ToServer_Which.IN_ROOM;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1807,6 +1820,65 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 68, this);
     $.utils.setText(0, value, this);
   }
+  _adoptJoinRooms(value: $.Orphan<$.Data>): void {
+    $.utils.setUint16(0, 69, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownJoinRooms(): $.Orphan<$.Data> {
+    return $.utils.disown(this.joinRooms);
+  }
+  /**
+* Instead of `signIn`: the token of someone who has signed in, to chat in the rooms of their teams.
+* The answer is `rooms`.
+*
+*/
+  get joinRooms(): $.Data {
+    $.utils.testWhich("joinRooms", $.utils.getUint16(0, this), 69, this);
+    return $.utils.getData(0, this);
+  }
+  _hasJoinRooms(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initJoinRooms(length: number): $.Data {
+    $.utils.setUint16(0, 69, this);
+    return $.utils.initData(0, length, this);
+  }
+  get _isJoinRooms(): boolean {
+    return $.utils.getUint16(0, this) === 69;
+  }
+  set joinRooms(value: $.Data) {
+    $.utils.setUint16(0, 69, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptInRoom(value: $.Orphan<InRoom>): void {
+    $.utils.setUint16(0, 70, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownInRoom(): $.Orphan<InRoom> {
+    return $.utils.disown(this.inRoom);
+  }
+  /**
+* `say`, `react`, `unsay` or `typing`.
+*
+*/
+  get inRoom(): InRoom {
+    $.utils.testWhich("inRoom", $.utils.getUint16(0, this), 70, this);
+    return $.utils.getStruct(0, InRoom, this);
+  }
+  _hasInRoom(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initInRoom(): InRoom {
+    $.utils.setUint16(0, 70, this);
+    return $.utils.initStructAt(0, InRoom, this);
+  }
+  get _isInRoom(): boolean {
+    return $.utils.getUint16(0, this) === 70;
+  }
+  set inRoom(value: InRoom) {
+    $.utils.setUint16(0, 70, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -2005,7 +2077,17 @@ export const ToClient_Which = {
 * Why a new desktop takes longer than usual.
 *
 */
-  WAITING: 47
+  WAITING: 47,
+  /**
+* What the rooms are called. What was written there follows.
+*
+*/
+  ROOMS: 48,
+  /**
+* `said`, `typing`, `people` or `blocked`.
+*
+*/
+  IN_ROOM: 49
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -2057,6 +2139,8 @@ export class ToClient extends $.Struct {
   static readonly REPORT = ToClient_Which.REPORT;
   static readonly ANNOUNCEMENT = ToClient_Which.ANNOUNCEMENT;
   static readonly WAITING = ToClient_Which.WAITING;
+  static readonly ROOMS = ToClient_Which.ROOMS;
+  static readonly IN_ROOM = ToClient_Which.IN_ROOM;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -3103,10 +3187,104 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 47, this);
     $.utils.setText(0, value, this);
   }
+  _adoptRooms(value: $.Orphan<$.List<string>>): void {
+    $.utils.setUint16(0, 48, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownRooms(): $.Orphan<$.List<string>> {
+    return $.utils.disown(this.rooms);
+  }
+  /**
+* What the rooms are called. What was written there follows.
+*
+*/
+  get rooms(): $.List<string> {
+    $.utils.testWhich("rooms", $.utils.getUint16(0, this), 48, this);
+    return $.utils.getList(0, $.TextList, this);
+  }
+  _hasRooms(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initRooms(length: number): $.List<string> {
+    $.utils.setUint16(0, 48, this);
+    return $.utils.initList(0, $.TextList, length, this);
+  }
+  get _isRooms(): boolean {
+    return $.utils.getUint16(0, this) === 48;
+  }
+  set rooms(value: $.List<string>) {
+    $.utils.setUint16(0, 48, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptInRoom(value: $.Orphan<InRoom>): void {
+    $.utils.setUint16(0, 49, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownInRoom(): $.Orphan<InRoom> {
+    return $.utils.disown(this.inRoom);
+  }
+  /**
+* `said`, `typing`, `people` or `blocked`.
+*
+*/
+  get inRoom(): InRoom {
+    $.utils.testWhich("inRoom", $.utils.getUint16(0, this), 49, this);
+    return $.utils.getStruct(0, InRoom, this);
+  }
+  _hasInRoom(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initInRoom(): InRoom {
+    $.utils.setUint16(0, 49, this);
+    return $.utils.initStructAt(0, InRoom, this);
+  }
+  get _isInRoom(): boolean {
+    return $.utils.getUint16(0, this) === 49;
+  }
+  set inRoom(value: InRoom) {
+    $.utils.setUint16(0, 49, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
   }
+}
+export class InRoom extends $.Struct {
+  static readonly _capnp = {
+    displayName: "InRoom",
+    id: "a786782ba40c0b50",
+    size: new $.ObjectSize(0, 2),
+  };
+  get room(): string {
+    return $.utils.getText(0, this);
+  }
+  set room(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  _adoptMessage(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownMessage(): $.Orphan<$.Data> {
+    return $.utils.disown(this.message);
+  }
+  /**
+* Another message, as it would be on its own.
+*
+*/
+  get message(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasMessage(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initMessage(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set message(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "InRoom_" + super.toString(); }
 }
 export class Spot extends $.Struct {
   static readonly _capnp = {

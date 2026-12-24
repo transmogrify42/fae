@@ -20,6 +20,11 @@ export class Service {
     this.#tell = tell;
   }
 
+  /** What proves who this is, once they have signed in. */
+  get token(): Uint8Array {
+    return this.#signIn.token;
+  }
+
   /** Starts on a new connection. */
   begin(send: Send): void {
     this.#send = send;

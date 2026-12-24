@@ -1604,6 +1604,13 @@ The native clients and the browser get their own screens:
   one desktop.
 - Build: gateway, session management API, web admin console, desktop pools,
   templates, roaming profiles, containers and Kubernetes, per-user limits.
+- Design: rooms belong to the service that people sign in to, and are in `/etc/fae/rooms.toml`. Clients open a second
+  connection there with the person's token, because whoever owns a desktop, or runs a server behind a gateway, could read
+  or change what goes through it. The root part says who someone is and in which groups, and the part that the network
+  can reach keeps the rooms: a file for each, with a line for every change. The chat panel shows a list of rooms once
+  there are any. What people write while the connection is lost waits for it. Done. Tested in Chromium and the native client
+  on Linux with a gateway: two people, news from another room, and a restart of the gateway. Not tested: images in rooms
+  live, and the native client on Windows and macOS.
 - Design: a gateway is the same `fae service` as on every server, with a list of the servers in
   `/etc/fae/servers.toml`. It signs people in. For each server it signs a note that says who they are.
   The note works once, for a minute, and only at that server. Servers know the gateway's public key from
@@ -1643,7 +1650,8 @@ The native clients and the browser get their own screens:
   and each person would need a key. Fae copies files when the first desktop starts and after the last one ends,
   so it can merge three sides: how the home was, how it is, and the newest version. A version is a list of files that
   are named after their contents, and is only there once all of them are. Everything comes to one place first, so a full
-  disk changes nothing.
+  disk changes nothing. With 20,000 files and 1.2 GB on a local disk, the first save takes 2.3 s, a new server gets them in
+  1.8 s, and 0.3 s are enough if nothing has changed. Untested over NFS.
 - Design: Kubernetes needs no code of its own. A pod is a server that the gateway turns on and off with `kubectl`, and
   all pods have one certificate. Pods have no accounts, so servers can make them, with user IDs that come from
   the names. Tested on one node with Kubernetes 1.34: two people get a pod each, a deleted pod saves the files first,

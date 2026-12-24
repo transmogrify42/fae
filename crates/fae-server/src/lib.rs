@@ -16,6 +16,7 @@ macro_rules! log {
     }};
 }
 
+mod chat;
 pub mod desktop;
 pub mod probe;
 #[cfg(target_os = "linux")]

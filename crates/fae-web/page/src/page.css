@@ -522,7 +522,7 @@ button.device,
   }
 }
 
-#island > #alone :is(.settings, .to-board, .to-files) {
+#island > #alone :is(.settings, .to-board, .to-chat, .to-files) {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1016,6 +1016,65 @@ dialog .close,
     align-items: center;
     justify-content: space-between;
     padding: 0.875rem 0.875rem 0.5rem 1.125rem;
+  }
+
+  /* It reads like the title that it replaces. */
+  select {
+    max-width: 16rem;
+    /* The arrow follows the name, also if another one is longer. */
+    field-sizing: content;
+    margin: -0.25rem 0 -0.25rem -0.5rem;
+    padding: 0.25rem 1.625rem 0.25rem 0.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
+    appearance: none;
+    background: none;
+    border: 0;
+    border-radius: 0.5rem;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--fill);
+    }
+
+    option {
+      color: CanvasText;
+      background: Canvas;
+    }
+  }
+
+  span:has(> select:not([hidden])) {
+    position: relative;
+
+    /* The arrow of the list. */
+    &::before {
+      content: "";
+      position: absolute;
+      top: 0.4375rem;
+      right: 0.6875rem;
+      width: 0.3125rem;
+      height: 0.3125rem;
+      border: solid var(--dim);
+      border-width: 0 1.5px 1.5px 0;
+      rotate: 45deg;
+      pointer-events: none;
+    }
+
+    /* Something is new in another room. */
+    &.news::after {
+      content: "";
+      position: absolute;
+      top: 0.4375rem;
+      left: 100%;
+      width: 0.5rem;
+      height: 0.5rem;
+      margin-left: 0.25rem;
+      background: #2f80ff;
+      border-radius: 50%;
+    }
   }
 
   h2 {

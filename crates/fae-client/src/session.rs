@@ -3,15 +3,17 @@
 use crate::capture;
 use crate::exact::{Exact, Row};
 use crate::kept;
+use crate::rooms::Rooms;
 use crate::wake::Sleeper;
 use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::{Fingerprint, Place};
 use fae_protocol::password::Login;
 use fae_protocol::{
-    App, Code, Cursor, Direct, Fit, Monitor, Person, Picture, Quality, Received, Said, Shake,
-    Shown, ToClient, ToServer, VERSION, receive, send,
+    App, Code, Cursor, Direct, Fit, InRoom, Monitor, Person, Picture, Quality, Received, Said,
+    Shake, Shown, ToClient, ToServer, VERSION, receive, send,
 };
 use rusty_h264::{DecodeError, Decoder};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::future::pending;
 use std::io;
@@ -55,6 +57,11 @@ pub enum Event {
     Said(Vec<Said<'static>>),
     /// The numbers of those who are writing.
     Writing(Vec<u64>),
+    /// The rooms where this person can chat besides the desktop, of which service, and how to write
+    /// there. What was written there follows, also after the connection to them was lost.
+    Rooms(String, Vec<String>, Remote),
+    /// `People`, `Said`, `Writing` or `Blocked` in one of them.
+    InRoom(String, Box<Event>),
     /// Something about files, as `ToClient::Files` says it.
     Files(Received),
     /// Whether this person may hear the desktop.
@@ -134,20 +141,54 @@ pub struct CursorImage {
 }
 
 /// Sends what the person does to the desktop.
-#[derive(Clone)]
-pub struct Remote(UnboundedSender<Vec<u8>>);
+#[derive(Debug, Clone)]
+pub struct Remote {
+    messages: UnboundedSender<Vec<u8>>,
+    /// None for the desktop.
+    room: Option<Arc<str>>,
+}
 
 impl Remote {
-    #[cfg(test)]
-    pub fn for_tests() -> (Self, UnboundedReceiver<Vec<u8>>) {
+    pub fn new() -> (Self, UnboundedReceiver<Vec<u8>>) {
         let (messages, sent) = unbounded_channel();
-        (Self(messages), sent)
+        let room = None;
+        (Self { messages, room }, sent)
+    }
+
+    /// Sends what someone writes in this room.
+    pub fn in_room(&self, name: &str) -> Self {
+        Self {
+            messages: self.messages.clone(),
+            room: Some(name.into()),
+        }
     }
 
     pub fn send(&self, message: ToServer) {
+        let message = message.to_bytes();
+        let message = match &self.room {
+            Some(room) => ToServer::InRoom(InRoom {
+                room,
+                message: &message,
+            })
+            .to_bytes(),
+            None => message,
+        };
         // This only fails after the session has ended, which has its own event.
-        let _ = self.0.send(message.to_bytes());
+        let _ = self.messages.send(message);
     }
+}
+
+/// What people do in a chat.
+pub fn read_chat(message: ToClient) -> Option<Event> {
+    Some(match message {
+        ToClient::People(people) => {
+            Event::People(people.into_iter().map(Person::into_owned).collect())
+        }
+        ToClient::Said(said) => Event::Said(said.into_iter().map(Said::into_owned).collect()),
+        ToClient::Typing(people) => Event::Writing(people),
+        ToClient::Blocked(reason) => Event::Blocked(reason.to_owned()),
+        _ => return None,
+    })
 }
 
 /// A way to reach a desktop.
@@ -225,6 +266,11 @@ pub trait Route {
         pending()
     }
 
+    /// Where this person's team can chat, if there is such a place.
+    fn rooms(&self) -> Option<Rooms> {
+        None
+    }
+
     /// Says better why the connection was lost, if this knows more.
     fn explain(&mut self, reason: String) -> impl Future<Output = String> {
         async { reason }
@@ -266,10 +312,9 @@ impl Running {
 /// is lost, and tries that until it works.
 pub fn start(
     mut route: impl Route + Send + 'static,
-    mut on_event: impl FnMut(Event) + Send + 'static,
+    on_event: impl FnMut(Event) + Send + 'static,
 ) -> io::Result<Running> {
-    let (messages, to_send) = unbounded_channel();
-    let remote = Remote(messages);
+    let (remote, to_send) = Remote::new();
     let mut session = Session {
         remote: remote.clone(),
         to_send: Arc::new(Mutex::new(to_send)),
@@ -287,9 +332,20 @@ pub fn start(
     let thread = std::thread::Builder::new()
         .name("session".into())
         .spawn(move || {
+            let on_event = RefCell::new(on_event);
+            let on_event = &|event| on_event.borrow_mut()(event);
             runtime.block_on(async {
+                let rooms = route.rooms();
+                let follow_rooms = async {
+                    if let Some(rooms) = rooms {
+                        rooms.follow(on_event).await;
+                    }
+                    pending().await
+                };
+                let mut tell = on_event;
                 let reason = tokio::select! {
-                    reason = session.run(&mut route, &mut on_event) => Some(reason),
+                    reason = session.run(&mut route, &mut tell) => Some(reason),
+                    () = follow_rooms => None,
                     () = leaving.notified() => None,
                 };
                 route.close().await;
@@ -469,18 +525,18 @@ impl Session {
                 Ok(Some(ToClient::Cursor(cursor))) => {
                     on_event(Event::Cursor(read_cursor(&cursor)));
                 }
-                Ok(Some(ToClient::People(people))) => {
-                    let people = people.into_iter().map(Person::into_owned);
-                    on_event(Event::People(people.collect()));
-                }
                 Ok(Some(ToClient::Fit(fit))) => on_event(Event::Fit(fit)),
                 Ok(Some(ToClient::MayChat(may))) => on_event(Event::MayChat(may)),
-                Ok(Some(ToClient::Said(said))) => {
-                    on_event(Event::Said(
-                        said.into_iter().map(Said::into_owned).collect(),
-                    ));
+                Ok(Some(
+                    what @ (ToClient::People(_)
+                    | ToClient::Said(_)
+                    | ToClient::Typing(_)
+                    | ToClient::Blocked(_)),
+                )) => {
+                    if let Some(event) = read_chat(what) {
+                        on_event(event);
+                    }
                 }
-                Ok(Some(ToClient::Typing(people))) => on_event(Event::Writing(people)),
                 Ok(Some(ToClient::Shown(shown))) => on_event(Event::Shown(shown)),
                 Ok(Some(ToClient::MayUseBoard(may))) => on_event(Event::MayUseBoard(may)),
                 Ok(Some(ToClient::Board(shown))) => on_event(Event::Board(shown)),
@@ -512,9 +568,6 @@ impl Session {
                 Ok(Some(ToClient::App(app))) => on_event(Event::App(app.into_owned())),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
                 Ok(Some(ToClient::Quality(quality))) => on_event(Event::Quality(quality)),
-                Ok(Some(ToClient::Blocked(reason))) => {
-                    on_event(Event::Blocked(reason.to_owned()));
-                }
                 Ok(Some(ToClient::Announcement(text))) => {
                     on_event(Event::Announcement(text.to_owned()));
                 }
@@ -532,7 +585,9 @@ impl Session {
                         | ToClient::SignedIn { .. }
                         | ToClient::Notes(_)
                         | ToClient::Report(_)
-                        | ToClient::Waiting(_),
+                        | ToClient::Waiting(_)
+                        | ToClient::Rooms(_)
+                        | ToClient::InRoom(_),
                     )
                     | None,
                 ) => {}

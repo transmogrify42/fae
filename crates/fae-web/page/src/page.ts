@@ -135,10 +135,12 @@ function shape(change = (): void => {}): void {
     // Someone alone only sees it when they look for it.
     const isLookedFor = isActive() && island.isWanted();
     const asking = devices.find((device) => device.asks);
-    hanging.hidden = !people.hasOthers && !pen.isUp && !asking && !isLookedFor;
-    if (!people.hasOthers || pen.isUp || (open === "chat" && !chat.isAllowed)) {
+    chat.hasOthers = people.hasOthers;
+    const isNeeded = open === "chat" ? chat.isUseful : people.hasOthers;
+    if (!isNeeded || pen.isUp) {
       open = undefined;
     }
+    hanging.hidden = !people.hasOthers && !open && !news && !pen.isUp && !asking && !isLookedFor;
     faces.ariaExpanded = String(open === "list");
     if (pen.isUp) {
       island.setShape("pen");
@@ -146,12 +148,12 @@ function shape(change = (): void => {}): void {
       island.setShape(open);
     } else if (asking) {
       island.setShape(asking.kind);
-    } else if (!people.hasOthers) {
-      island.setShape("alone");
     } else if (people.hasQuestion) {
       island.setShape("question");
     } else if (news) {
       island.setShape("said");
+    } else if (!people.hasOthers) {
+      island.setShape("alone");
     } else {
       island.setShape(island.isAway() ? "line" : "faces");
     }
@@ -159,11 +161,13 @@ function shape(change = (): void => {}): void {
   open === "chat" ? chat.open() : chat.close();
   // Its style shows the number.
   chat.unread > 0 ? (faces.dataset.unread = String(chat.unread)) : delete faces.dataset.unread;
-  toChat.hidden = !chat.isAllowed;
+  for (const button of toChat) {
+    button.hidden = !chat.isUseful;
+    button.querySelector("span")!.textContent = chat.unread > 0 ? `Chat (${chat.unread})` : "Chat";
+  }
   if (isActive()) {
     showTitle();
   }
-  toChat.querySelector("span")!.textContent = chat.unread > 0 ? `Chat (${chat.unread})` : "Chat";
   offerKeys();
   const now = people.hasOthers ? island.strip() : 0;
   if (strip !== now) {
@@ -217,12 +221,13 @@ function undoes(event: KeyboardEvent): boolean {
 }
 
 const people = new People(island.find, tell);
-const toChat = island.find("#to-chat");
+const toChat = document.querySelectorAll<HTMLButtonElement>(".to-chat");
 const chat = new Chat(
   island.find,
   {
     face: (person, name, isAgent) => people.faceOf(person, name, isAgent),
     names: () => people.names,
+    nameOf: (person) => people.nameOf(person),
     you: () => people.yourName,
     isOwner: () => people.isOwner,
   },
@@ -231,7 +236,7 @@ const chat = new Chat(
   () => show(undefined),
 );
 const said = island.find("#said");
-for (const button of [toChat, said]) {
+for (const button of [...toChat, said]) {
   button.addEventListener("click", () => {
     // The desktop doesn't hear when these go up.
     letGo();
@@ -653,11 +658,17 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "printed":
       print(data.file);
       break;
+    case "rooms":
+      shape(() => chat.setRooms(data.names));
+      break;
+    case "people in a room":
+      chat.setPeople(data.room, data.people);
+      break;
     case "typing":
-      chat.showTyping(data.people.map((one) => people.nameOf(one)).filter((name) => name !== undefined));
+      chat.showTyping(data.room, data.people);
       break;
     case "said":
-      chat.add(data.said) ? showNews("chat") : shape();
+      chat.add(data.room, data.said) ? showNews("chat") : shape();
       break;
     case "shown":
       showDrawings(data.on, data.shown);

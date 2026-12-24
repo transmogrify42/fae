@@ -165,6 +165,8 @@ impl Seen {
                 | Event::MayConnect(_)
                 | Event::AtDevice(_)
                 | Event::Board(_)
+                | Event::Rooms(..)
+                | Event::InRoom(..)
                 | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),
                 Event::Ended(reason) => {

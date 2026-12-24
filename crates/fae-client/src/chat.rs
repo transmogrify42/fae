@@ -1,4 +1,5 @@
-//! What the people in a desktop write to each other. The apps there never see it.
+//! What the people in one place write to each other: in a desktop, whose apps never see it, or in a
+//! room of their team.
 
 use crate::browser;
 use crate::composer::Composer;
@@ -130,19 +131,22 @@ enum Do {
 
 /// What to show in the pill when someone writes.
 pub struct News {
+    /// Where. Empty for the desktop.
+    pub room: String,
     pub person: u64,
     pub name: String,
     pub text: String,
     pub is_agent: bool,
     /// It is about the whiteboard, and not a message.
     pub is_board: bool,
-    until: Instant,
+    pub until: Instant,
 }
 
 impl News {
     /// Someone has begun to draw on the whiteboard.
     pub fn board(person: u64, name: &str) -> Self {
         Self {
+            room: String::new(),
             person,
             name: name.to_owned(),
             text: "is using the whiteboard".into(),
@@ -155,9 +159,11 @@ impl News {
 
 #[derive(Default)]
 pub struct Chat {
-    pub is_allowed: bool,
+    /// Empty for the desktop.
+    pub name: String,
     pub unread: usize,
-    pub news: Option<News>,
+    /// What is older than this isn't new, in seconds since 1970.
+    read_until: u64,
     is_open: bool,
     /// In the order of their numbers.
     all: Vec<Shown>,
@@ -178,9 +184,32 @@ pub struct Chat {
 }
 
 impl Chat {
-    /// Returns whether someone else has written something that this person hasn't seen.
-    pub fn add(&mut self, more: Vec<Said<'static>>, people: &People) -> bool {
-        let mut has_news = false;
+    /// A room, after its service has said again what is there. What someone has begun to write stays.
+    pub fn of_room(name: String, read_until: u64, old: Option<&mut Self>) -> Self {
+        let old = old.map(std::mem::take).unwrap_or_default();
+        Self {
+            name,
+            read_until,
+            is_open: old.is_open,
+            goes_to_end: true,
+            composer: old.composer,
+            ..Self::default()
+        }
+    }
+
+    /// Someone has read all of it. Returns when the last one was written, if there are any.
+    pub fn see(&mut self) -> Option<u64> {
+        self.unread = 0;
+        let last = self.all.last()?.said.time;
+        (last > self.read_until).then(|| {
+            self.read_until = last;
+            last
+        })
+    }
+
+    /// Returns the last thing that someone else has written and this person hasn't seen.
+    pub fn add(&mut self, more: Vec<Said<'static>>, people: &People) -> Option<News> {
+        let mut news = None;
         let last = more.last().map(|said| said.number);
         for said in more {
             let old = self.all.iter().find(|one| one.said.number == said.number);
@@ -188,9 +217,10 @@ impl Chat {
             if is_news && said.is_you && Some(said.number) == last {
                 self.goes_to_end = true;
             }
-            if is_news && !said.is_you && !self.is_open {
+            if is_news && !said.is_you && !self.is_open && said.time > self.read_until {
                 self.unread += 1;
-                self.news = Some(News {
+                news = Some(News {
+                    room: self.name.clone(),
                     person: said.person,
                     name: said.name.to_string(),
                     text: brief(&said),
@@ -198,11 +228,10 @@ impl Chat {
                     is_board: false,
                     until: Instant::now() + NOTICE,
                 });
-                has_news = true;
             }
             self.put(said, people);
         }
-        has_news
+        news
     }
 
     /// Adds, changes or removes one.
@@ -264,8 +293,6 @@ impl Chat {
 
     pub fn open(&mut self) {
         self.is_open = true;
-        self.unread = 0;
-        self.news = None;
         self.goes_to_end = true;
         self.composer.focus();
     }
@@ -276,21 +303,11 @@ impl Chat {
         self.looking = None;
     }
 
-    /// Forgets a new message after a while. Returns whether that changes something.
-    pub fn fade(&mut self) -> bool {
-        let now = Instant::now();
-        self.news.take_if(|news| news.until <= now).is_some()
-    }
-
-    pub fn next_fade(&self) -> Option<Instant> {
-        self.news.as_ref().map(|news| news.until)
-    }
-
     pub fn has_loaded(&mut self, context: &egui::Context, loaded: Loaded) {
         let texture =
             |image: ColorImage| context.load_texture("image", image, TextureOptions::LINEAR);
         match loaded {
-            Loaded::Small(number, image) => {
+            Loaded::Small(_, number, image) => {
                 let shown = self.all.iter_mut().find(|one| one.said.number == number);
                 if let Some(shown) = shown {
                     shown.height = None;
@@ -298,7 +315,7 @@ impl Chat {
                         image.map_or(Picture::Broken, |one| Picture::Here(texture(one)));
                 }
             }
-            Loaded::Large(number, image) => {
+            Loaded::Large(_, number, image) => {
                 if let Some((looking, large)) = &mut self.looking
                     && *looking == number
                 {
@@ -314,9 +331,11 @@ impl Chat {
     }
 
     /// Returns whether to close it.
+    #[expect(clippy::too_many_arguments, reason = "They only pass through here")]
     pub fn draw(
         &mut self,
         ui: &mut Ui,
+        title: impl FnOnce(&mut Ui),
         most: f32,
         people: &People,
         remote: &Remote,
@@ -336,7 +355,7 @@ impl Chat {
         };
         let head = margin(18, 12, 12, 6).show(ui, |ui| {
             row(ui, 28.0, |ui| {
-                ui.label(RichText::new("Chat").font(bold(15.0)));
+                title(ui);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     cross(ui, "Close", true).clicked()
                 })
@@ -438,6 +457,11 @@ impl Chat {
                     continue;
                 }
             }
+            if matches!(shown.picture, Picture::Waiting) {
+                shown.picture = Picture::Loading;
+                let (name, file) = (self.name.clone(), shown.said.image.clone());
+                loader.load(move || Loaded::Small(name, number, images::show(&file, SMALL)));
+            }
             let reply = shown.said.reply_to;
             let quoted = before.iter().find(|one| one.said.number == reply);
             let quoted = quoted.map(|one| &one.said);
@@ -453,14 +477,7 @@ impl Chat {
                         ui.add_space(if index == 0 { 0.0 } else { 10.0 });
                     }
                     let mut act = |what| done.push((number, what));
-                    draw_message(
-                        ui,
-                        shown,
-                        has_head.then_some(face),
-                        quoted,
-                        loader,
-                        &mut act,
-                    );
+                    draw_message(ui, shown, has_head.then_some(face), quoted, &mut act);
                     ui.add_space(4.0);
                 });
                 ui.min_rect()
@@ -667,8 +684,9 @@ impl Chat {
             Do::GoTo(other) => self.goes_to = Some(other),
             Do::Look => {
                 self.looking = Some((number, None));
+                let name = self.name.clone();
                 let file = shown.said.image.clone();
-                loader.load(move || Loaded::Large(number, images::show(&file, LARGE)));
+                loader.load(move || Loaded::Large(name, number, images::show(&file, LARGE)));
             }
             // The keyboard was on something that goes away now.
             Do::Stop => {
@@ -750,7 +768,6 @@ fn draw_message(
     shown: &mut Shown,
     face: Option<Face>,
     quoted: Option<&Said>,
-    loader: &Loader,
     act: &mut impl FnMut(Do),
 ) {
     let colors = Colors::of(ui.ctx());
@@ -818,7 +835,7 @@ fn draw_message(
                 ui.set_max_width(most - 24.0);
                 ui.visuals_mut().override_text_color = Some(ink.text);
                 ui.style_mut().interaction.selectable_labels = true;
-                draw_content(ui, shown, ink, quoted, loader, act);
+                draw_content(ui, shown, ink, quoted, act);
             })
             .response
             .rect
@@ -838,7 +855,6 @@ fn draw_content(
     shown: &mut Shown,
     ink: Ink,
     quoted: Option<&Said>,
-    loader: &Loader,
     act: &mut impl FnMut(Do),
 ) {
     let mut is_first = true;
@@ -856,7 +872,7 @@ fn draw_content(
     }
     if !matches!(shown.picture, Picture::None) {
         next(ui);
-        if draw_picture(ui, shown, ink, loader) {
+        if draw_picture(ui, shown, ink) {
             act(Do::Look);
         }
     }
@@ -911,12 +927,7 @@ fn draw_quote(ui: &mut Ui, ink: Ink, quoted: Option<&Said>) -> bool {
 }
 
 /// Returns whether to show it larger.
-fn draw_picture(ui: &mut Ui, shown: &mut Shown, ink: Ink, loader: &Loader) -> bool {
-    if matches!(shown.picture, Picture::Waiting) {
-        shown.picture = Picture::Loading;
-        let (number, file) = (shown.said.number, shown.said.image.clone());
-        loader.load(move || Loaded::Small(number, images::show(&file, SMALL)));
-    }
+fn draw_picture(ui: &mut Ui, shown: &Shown, ink: Ink) -> bool {
     match &shown.picture {
         Picture::Here(image) => {
             let most = vec2(ui.available_width(), HIGHEST_IMAGE);

@@ -455,7 +455,7 @@ impl Viewers {
         }
         let list = self.list();
         if let Some(viewer) = list.find(id) {
-            list.written.catch_up(viewer);
+            chat::catch_up(&list.written, viewer);
         }
         drop(list);
         self.wake();
