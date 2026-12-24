@@ -3,21 +3,20 @@
 use super::agents::{self, Watched};
 use super::certificates::Certificates;
 use super::client::Client;
-use super::clipboard;
 use super::files::Files;
-use super::gamepads::Gamepads;
+use super::input::{Input, Touch};
 use super::keys::{Grant, Keys, Password};
-use super::mouse3d::Mice;
 use super::network::Port;
 use super::policies::Action;
 use super::records::Record;
 use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
 use super::strangers::{Origin, Place};
-use super::touching::Touch;
+use super::system::{
+    self, Clipboard as OwnClipboard, Door, Gamepads, Inputs, Local, LocalTask, Mice,
+};
 use super::viewers::showing::Surface;
 use super::viewers::{Room, Viewers};
-use super::{Desktop, Network, code, input::Input};
-use calloop::channel::Sender;
+use super::{Desktop, Network, code};
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{
     Access, Character, Clipboard, Code, Direct, Gamepad, Mouse3d, Person, Point, Received,
@@ -29,15 +28,11 @@ use std::collections::HashSet;
 use std::io;
 use std::mem::discriminant;
 use std::net::IpAddr;
-use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, timeout, timeout_at};
 use tokio_util::task::TaskTracker;
@@ -60,8 +55,8 @@ pub struct Controllers {
 struct Shared {
     title: Arc<str>,
     viewers: Viewers,
-    input: Sender<Input>,
-    clipboard: clipboard::Clipboard,
+    input: Inputs<Input>,
+    clipboard: OwnClipboard,
     controllers: Controllers,
     keys: Arc<Keys>,
     /// None if the desktop isn't open to the network.
@@ -102,8 +97,8 @@ impl Connections {
         desktop: &Desktop,
         network: Option<(Port, Arc<Certificates>)>,
         viewers: Viewers,
-        input: Sender<Input>,
-        clipboard: clipboard::Clipboard,
+        input: Inputs<Input>,
+        clipboard: OwnClipboard,
         controllers: Controllers,
     ) -> Result<Self, String> {
         let problem = |reason: io::Error| format!("Can't accept connections: {reason}");
@@ -118,34 +113,30 @@ impl Connections {
             keys: keys.into(),
             door: desktop.network.clone(),
         };
-        let _ = std::fs::remove_file(record.folder.join("socket"));
-        let short = ShortPath::new(record)?;
-        let listener = std::os::unix::net::UnixListener::bind(short.path()).map_err(problem)?;
-        listener.set_nonblocking(true).map_err(problem)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(problem)?;
-        let remote = {
+        let (door, remote) = {
             let _running = runtime.enter();
-            network
+            let door = Door::open(record).map_err(problem)?;
+            let remote = network
                 .map(|(port, certificates)| {
                     Remote::listen(port, certificates, None, shared.clone())
                 })
                 .transpose()
-                .map_err(|reason| format!("Can't accept connections: {reason}"))?
+                .map_err(|reason| format!("Can't accept connections: {reason}"))?;
+            (door, remote)
         };
         let (end, ending) = oneshot::channel();
         let thread = std::thread::Builder::new()
             .name("connections".into())
             .spawn(move || {
                 runtime.block_on(async {
-                    let listener =
-                        UnixListener::from_std(listener).expect("the runtime is running");
                     tokio::spawn(watch_settings(shared.viewers.clone()));
                     tokio::spawn(shared.viewers.clone().keep_showing());
                     let local = TaskTracker::new();
-                    tokio::spawn(accept_local(listener, shared, local.clone()));
+                    tokio::spawn(accept_local(door, shared, local.clone()));
                     let remote = remote.map(Remote::accept);
                     let _ = ending.await;
                     local.close();
@@ -192,10 +183,10 @@ async fn watch_settings(viewers: Viewers) {
     }
 }
 
-async fn accept_local(listener: UnixListener, shared: Shared, running: TaskTracker) {
+async fn accept_local(door: Door, shared: Shared, running: TaskTracker) {
     loop {
-        match listener.accept().await {
-            Ok((stream, _)) => {
+        match door.next().await {
+            Ok(stream) => {
                 let (mut from, mut to) = stream.into_split();
                 let shared = shared.clone();
                 running.spawn(async move {
@@ -240,9 +231,9 @@ impl Host for Shared {
 /// Asks a desktop on this computer who is connected, or for a change to that.
 pub async fn ask(record: &Record, message: ToServer<'_>) -> Result<Vec<Person<'static>>, String> {
     let lost = |reason: io::Error| format!("The desktop didn't answer: {reason}");
-    let desktop = connect_local(record)?;
+    let desktop = connect(record)?;
     desktop.set_nonblocking(true).map_err(lost)?;
-    let mut desktop = tokio::net::UnixStream::from_std(desktop).map_err(lost)?;
+    let mut desktop = LocalTask::from_std(desktop).map_err(lost)?;
     send(&mut desktop, &message.to_bytes())
         .await
         .map_err(lost)?;
@@ -259,27 +250,8 @@ pub async fn ask(record: &Record, message: ToServer<'_>) -> Result<Vec<Person<'s
 }
 
 /// Connects to one of this person's desktops on this computer.
-pub fn connect_local(record: &Record) -> Result<UnixStream, String> {
-    let short = ShortPath::new(record)?;
-    let connected = UnixStream::connect(short.path());
-    connected.map_err(|reason| format!("Can't connect to the desktop: {reason}"))
-}
-
-/// A way to name the socket that always fits. Sockets can't have names longer than 107
-/// bytes, and a home folder with a computer's full name in it can pass that.
-struct ShortPath(std::fs::File);
-
-impl ShortPath {
-    fn new(record: &Record) -> Result<Self, String> {
-        let folder = std::fs::File::open(&record.folder);
-        folder
-            .map(Self)
-            .map_err(|reason| format!("Can't open {}: {reason}", record.folder.display()))
-    }
-
-    fn path(&self) -> PathBuf {
-        format!("/proc/self/fd/{}/socket", self.0.as_raw_fd()).into()
-    }
+pub fn connect(record: &Record) -> Result<Local, String> {
+    system::connect(record).map_err(|reason| format!("Can't connect to the desktop: {reason}"))
 }
 
 /// What an owner decides about someone else.
@@ -809,7 +781,7 @@ struct Held {
     /// may have another one.
     layout: Vec<Input>,
     viewers: Viewers,
-    input: Sender<Input>,
+    input: Inputs<Input>,
     controllers: Controllers,
 }
 

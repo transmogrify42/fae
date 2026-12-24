@@ -5,10 +5,10 @@
 use super::account::account;
 use super::records;
 use super::strangers::{Allowance, Limit};
+use super::system::private_file;
 use serde_json::{Map, Value, json};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -155,9 +155,7 @@ fn add(path: &Path, line: &str) -> std::io::Result<()> {
 }
 
 fn open(path: &Path) -> std::io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.append(true).create(true).mode(0o600);
-    options.open(path)
+    private_file().append(true).create(true).open(path)
 }
 
 fn old(path: &Path, number: usize) -> PathBuf {

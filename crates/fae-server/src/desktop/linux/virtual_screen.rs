@@ -1,8 +1,10 @@
 //! A desktop of its own, with no monitor. Xwayland shows its programs, and Fae draws that.
 
+use super::Events;
 use super::app::{self, App};
 use super::camera::Camera;
 use super::cards::Cards;
+use super::clipboard::Clipboard;
 use super::compositor::{ClientState, Compositor};
 use super::connections::Controllers;
 use super::devices;
@@ -15,7 +17,7 @@ use super::nvidia_apps;
 use super::printing::Printing;
 use super::programs::{self, Program};
 use super::records::Record;
-use super::screen::{Events, Screen, Started};
+use super::screen::{Screen, Started};
 use super::security_keys::SecurityKeys;
 use super::serial_ports::SerialPorts;
 use super::sessions::Session;
@@ -229,7 +231,7 @@ impl VirtualScreen {
         Ok(Started {
             screen: Box::new(screen),
             program,
-            way_in,
+            clipboard: Clipboard::start(way_in, viewers.clone())?,
             controllers: Controllers { gamepads, mice },
             hides_monitor: false,
         })

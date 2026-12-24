@@ -2,18 +2,19 @@
 //! joins it as an app like all others: it looks at what the X server shows, and asks it to press
 //! keys. So it needs no rights that the person doesn't have.
 
+use super::Events;
 use super::away::Away;
+use super::clipboard::Clipboard;
 use super::connections::Controllers;
 use super::gamepads::Gamepads;
 use super::gpu::{Gpu, Source};
-use super::input::Input;
+use super::input::{Input, Touch};
 use super::keymap;
 use super::mouse3d::Mice;
 use super::records::Record;
-use super::screen::{Events, Screen, Started};
+use super::screen::{Screen, Started};
 use super::sound::Listening;
 use super::streams::{FRAME, Streams};
-use super::touching::Touch;
 use super::translating::{Here, KEYS, Meaning, StandIns, Theirs};
 use super::typing::{Step, Typing};
 use super::viewers::Viewers;
@@ -132,7 +133,7 @@ impl OpenScreen {
                 screen,
             }),
             program: open.display.desktop(),
-            way_in: open.display,
+            clipboard: Clipboard::start(open.display, viewers.clone())?,
             // Programs that run already can't be told about these.
             controllers: Controllers {
                 gamepads: Gamepads::new(&record.folder),

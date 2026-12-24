@@ -45,7 +45,7 @@ serde_json.workspace = true
 signal-hook.workspace = true
 smithay.workspace = true
 time = { version = "0.3", features = ["formatting", "parsing"] }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 tokio-rustls.workspace = true
 tokio-util.workspace = true
 toml = { version = "1", default-features = false, features = ["display", "parse", "serde"] }

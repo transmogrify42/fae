@@ -174,10 +174,10 @@ mod tests {
     #[test]
     fn no_layout_needs_the_borrowed_keys() {
         for layout in ["us", "de", "fr", "jp", "kr", "br", "ru"] {
-            let keymap = super::super::keymap::with_layout(layout).unwrap();
+            let keymap = crate::desktop::linux::keymap::with_layout(layout).unwrap();
             for code in SPARE {
                 assert!(
-                    super::super::keymap::is_unused(&keymap, code),
+                    crate::desktop::linux::keymap::is_unused(&keymap, code),
                     "{layout} {code}"
                 );
             }

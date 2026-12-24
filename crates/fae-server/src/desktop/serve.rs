@@ -3,22 +3,16 @@
 use super::account;
 use super::audit::Audit;
 use super::certificates::{Certificates, Files};
-use super::clipboard::Clipboard;
 use super::connections::Connections;
 use super::network::{self, Port};
-use super::open_screen::{self, OpenScreen};
 use super::policies::Policies;
 use super::portrait;
-use super::programs;
 use super::records::{Claim, Record};
-use super::screen::{Events, Screen};
+use super::screen::Screen;
+use super::system::{self, Open};
 use super::viewers::Viewers;
-use super::virtual_screen::VirtualScreen;
-use super::wayland_screen::{self, WaylandScreen, is_wayland};
-use super::x_display::{XDisplay, open_socket};
-use super::{Desktop, Drawing, Network, Options, Size};
+use super::{Desktop, Drawing, Network, Options};
 use fae_protocol::ToClient;
-use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use std::error::Error;
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
@@ -34,7 +28,7 @@ pub fn serve() {
     let result = prepare().and_then(|(mut running, record, mut desktop, screenshot)| {
         answer(Ok(&desktop));
         // The answer was the last thing `start` was waiting for.
-        rustix::stdio::dup2_stdout(rustix::stdio::stderr())?;
+        system::send_output_to_errors()?;
         running.until_it_ends(&record, &mut desktop)?;
         if let Some(path) = screenshot {
             running.screen.screenshot(&path)?;
@@ -58,13 +52,13 @@ fn prepare() -> Result<(Running, Record, Desktop, Option<PathBuf>)> {
     if let Some(owner) = &options.owner {
         account::runs_for(owner.clone());
     }
-    programs::check()?;
+    system::check()?;
     let mut claims = Vec::new();
     if let Some(name) = &options.name {
         let claim = Record::new(name)?.claim()?;
         claims.push(claim.ok_or_else(|| format!("You already have a desktop called {name}"))?);
     }
-    let (display, record, claim) = choose_display(options.display)?;
+    let (display, record, claim) = system::choose_display(options.display)?;
     // Before anything runs, so that a port that is taken is no surprise later.
     let network = options
         .port
@@ -72,13 +66,12 @@ fn prepare() -> Result<(Running, Record, Desktop, Option<PathBuf>)> {
     let network = network.transpose()?;
     claims.push(claim);
     let audit = if options.is_managed {
-        let service = rustix::stdio::stderr().try_clone_to_owned()?;
-        Audit::to_service(service.into(), display)
+        Audit::to_service(system::errors()?, display)
     } else {
         Audit::new(display)?
     };
     let log = record.folder.join("log");
-    rustix::stdio::dup2_stderr(record.create("log")?)?;
+    system::send_errors_to(record.create("log")?)?;
 
     let (mut running, mut desktop) =
         Running::start(&options, display, &record, claims, network, audit)
@@ -100,29 +93,6 @@ fn prepare() -> Result<(Running, Record, Desktop, Option<PathBuf>)> {
         .clone_from(&running.screen.streams().gpu.on_cpu_because);
     record.save(&desktop)?;
     Ok((running, record, desktop, options.screenshot))
-}
-
-/// Takes the display number asked for, or the first free one from 1. Zero is left for the
-/// computer's own screen.
-fn choose_display(wanted: Option<u32>) -> Result<(u32, Record, Claim)> {
-    let socket = |display| PathBuf::from(format!("/tmp/.X11-unix/X{display}"));
-    if let Some(display) = wanted {
-        let record = Record::new(display)?;
-        let claim = record.claim()?;
-        let claim = claim.ok_or_else(|| format!("Fae already has desktop :{display}"))?;
-        return Ok((display, record, claim));
-    }
-    for display in 1..1000 {
-        let lock = PathBuf::from(format!("/tmp/.X{display}-lock"));
-        if socket(display).exists() || lock.exists() {
-            continue;
-        }
-        let record = Record::new(display)?;
-        if let Some(claim) = record.claim()? {
-            return Ok((display, record, claim));
-        }
-    }
-    Err("Every display number up to 999 is taken".into())
 }
 
 fn open_network(
@@ -147,40 +117,13 @@ fn open_network(
 }
 
 fn describe((socket, certificates): &(Port, Arc<Certificates>)) -> Result<Network> {
-    let computer = rustix::system::uname();
-    let computer = computer.nodename().to_string_lossy();
+    let computer = system::computer();
     let name = certificates.name(&computer);
     Ok(Network {
-        computer: name.unwrap_or_else(|| computer.into_owned()),
+        computer: name.unwrap_or(computer),
         port: socket.udp.local_addr()?.port(),
         fingerprint: certificates.fingerprint(),
     })
-}
-
-/// The way into a desktop that is open already.
-enum Open {
-    X11(Box<open_screen::Open>),
-    Wayland(Box<wayland_screen::Open>),
-}
-
-impl Open {
-    fn find(display: u32, record: &Record) -> Result<Self> {
-        let (display, connection) = XDisplay::find(display).map_err(|reason| {
-            format!("Display :{display} is open, but Fae can't use it: {reason}")
-        })?;
-        Ok(if is_wayland(&connection) {
-            Self::Wayland(Box::new(WaylandScreen::find(display, connection, record)?))
-        } else {
-            Self::X11(Box::new(OpenScreen::find(display, connection)))
-        })
-    }
-
-    fn size(&self) -> Size {
-        match self {
-            Self::X11(open) => OpenScreen::size(open),
-            Self::Wayland(open) => WaylandScreen::size(open),
-        }
-    }
 }
 
 /// A desktop and everything that belongs to it. The fields stop in this order.
@@ -203,39 +146,23 @@ impl Running {
         audit: Audit,
     ) -> Result<(Self, Desktop)> {
         // Someone may have started this one otherwise, like the one on the computer's monitor.
-        let open = open_socket(display)
-            .is_ok()
-            .then(|| Open::find(display, record))
-            .transpose()?;
-        // Until here, Ctrl+C ends it. From now on it keeps running when the terminal closes. This
-        // only fails if it is already so.
-        let _ = rustix::process::setsid();
-        // Blocking these instead would also block them in the person's programs.
+        let open = Open::find(display, record)?;
+        // Until here, Ctrl+C ends it. From now on it keeps running when the terminal closes.
         let stopping = Arc::new(AtomicBool::new(false));
-        for signal in [SIGTERM, SIGINT, SIGHUP] {
-            signal_hook::flag::register(signal, Arc::clone(&stopping))?;
-        }
+        system::run_in_background(&stopping)?;
         if open.is_some() && !options.command.is_empty() {
             return Err(
                 format!("Display :{display} is open already, so nothing can start in it").into(),
             );
         }
         let size = open.as_ref().map_or(options.size, Open::size);
-        let (wake, woken) = calloop::ping::make_ping()?;
-        let (input, inputs) = calloop::channel::channel();
-        let events = Events { woken, inputs };
+        let (wake, input, events) = system::events()?;
         let name = options.name.as_ref().map(ToString::to_string);
         let policies = Policies::load(display, name.as_deref())?;
         let viewers = Viewers::new(size, wake, policies, audit);
         portrait::find(viewers.clone());
         let is_open = open.is_some();
-        let mut started = match open {
-            Some(Open::X11(open)) => OpenScreen::start(*open, options, record, &viewers, events)?,
-            Some(Open::Wayland(open)) => {
-                WaylandScreen::start(*open, options, record, &viewers, events)?
-            }
-            None => VirtualScreen::start(options, display, record, &viewers, events)?,
-        };
+        let mut started = system::start(open, options, display, record, &viewers, events)?;
         let description = Desktop {
             display,
             name: options.name.clone(),
@@ -249,16 +176,15 @@ impl Running {
             hides_monitor: started.hides_monitor,
             network: network.as_ref().map(describe).transpose()?,
             owner: options.owner.as_ref().map(|owner| owner.name.clone()),
-            pid: rustix::process::getpid().as_raw_nonzero().get(),
+            pid: std::process::id(),
         };
-        let clipboard = Clipboard::start(started.way_in, viewers.clone())?;
         let connections = Connections::start(
             record,
             &description,
             network,
             viewers,
             input,
-            clipboard,
+            started.clipboard,
             started.controllers,
         )?;
         let running = Self {

@@ -4,10 +4,9 @@
 //! cleaned up while it runs. A desktop locks a file there for as long as it runs. The
 //! system lets go of the lock when the process ends, however it ends.
 
-use super::Desktop;
+use super::{Desktop, system};
 use std::fmt::Display;
-use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::path::PathBuf;
 
 /// A folder for one desktop, or for a name in use.
@@ -28,12 +27,8 @@ impl Record {
     /// Takes this number or name, unless another of this person's desktops has it.
     pub fn claim(&self) -> Result<Option<Claim>, String> {
         let problem = |reason| format!("Can't write in {}: {reason}", self.folder.display());
-        let mut folders = DirBuilder::new();
-        folders.recursive(true).mode(0o700);
-        folders.create(&self.folder).map_err(problem)?;
-        let lock = private_file()
-            .open(self.folder.join("lock"))
-            .map_err(problem)?;
+        system::make_private_folder(&self.folder).map_err(problem)?;
+        let lock = writable().open(self.folder.join("lock")).map_err(problem)?;
         match lock.try_lock() {
             Ok(()) => {
                 // What is left from the last one would mislead whoever looks.
@@ -55,7 +50,7 @@ impl Record {
     /// Creates a file that only this person can read, replacing any older one.
     pub fn create(&self, name: &str) -> Result<File, String> {
         let path = self.folder.join(name);
-        private_file()
+        writable()
             .truncate(true)
             .open(&path)
             .map_err(|reason| format!("Can't write {}: {reason}", path.display()))
@@ -72,9 +67,17 @@ impl Record {
     }
 }
 
-fn private_file() -> OpenOptions {
-    let mut options = OpenOptions::new();
-    options.write(true).create(true).mode(0o600);
+/// Takes this number, or fails if another of this person's desktops has it.
+pub fn take(display: u32) -> Result<(Record, Claim), String> {
+    let record = Record::new(display)?;
+    let claim = record.claim()?;
+    let claim = claim.ok_or_else(|| format!("Fae already has desktop :{display}"))?;
+    Ok((record, claim))
+}
+
+fn writable() -> OpenOptions {
+    let mut options = system::private_file();
+    options.write(true).create(true);
     options
 }
 
@@ -104,8 +107,5 @@ pub fn folder() -> Result<PathBuf, String> {
     let state = absolute("XDG_STATE_HOME")
         .or_else(|| Some(absolute("HOME")?.join(".local/state")))
         .ok_or("$HOME is not set, so Fae has nowhere to keep track of desktops")?;
-    let computer = rustix::system::uname();
-    Ok(state
-        .join("fae")
-        .join(computer.nodename().to_string_lossy().as_ref()))
+    Ok(state.join("fae").join(system::computer()))
 }

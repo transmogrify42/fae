@@ -1,0 +1,163 @@
+//! Desktops on Linux: virtual ones, and those that are open already with X11 or Wayland.
+
+mod app;
+mod away;
+mod camera;
+mod cards;
+mod clipboard;
+mod compositor;
+mod devices;
+mod drm;
+mod gamepads;
+mod gnome;
+mod gpu;
+mod keyboard;
+mod keymap;
+mod monitors;
+mod mouse3d;
+mod nvidia;
+mod nvidia_apps;
+mod offered;
+mod open_screen;
+mod outputs;
+mod pipewire;
+mod pods;
+mod portal;
+mod printing;
+mod programs;
+mod security_keys;
+mod serial_ports;
+mod sessions;
+mod shader;
+mod sharing;
+mod sockets;
+mod sound;
+mod touching;
+mod translating;
+mod typing;
+mod usb_devices;
+mod virtual_screen;
+mod wayland_screen;
+mod windows;
+mod x_display;
+
+pub use super::unix::*;
+pub use away::{COMMAND as GUARD, guard};
+pub use calloop::channel::Sender as Inputs;
+pub use calloop::ping::Ping as Wake;
+pub use clipboard::Clipboard;
+pub use gamepads::Gamepads;
+pub use gpu::{Gpu, Source};
+pub use mouse3d::Mice;
+pub use nvidia::OnNvidia as OnGpu;
+pub use nvidia_apps::{CHECK, check_windows};
+pub use programs::check;
+
+// The modules here use these as if they were next to them.
+use super::{
+    Drawing, Options, Size, account, connections, converting, encoders, input, records, screen,
+    streams, tell, viewers,
+};
+
+use calloop::channel::Channel;
+use calloop::ping::PingSource;
+use input::Input;
+use open_screen::OpenScreen;
+use records::{Claim, Record};
+use screen::Started;
+use std::error::Error;
+use std::path::PathBuf;
+use tokio::net::TcpStream;
+use viewers::Viewers;
+use virtual_screen::VirtualScreen;
+use wayland_screen::{WaylandScreen, is_wayland};
+use x_display::{XDisplay, open_socket};
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+/// What a screen has to listen to.
+pub struct Events {
+    /// Someone may be able to take a picture now.
+    pub woken: PingSource,
+    pub inputs: Channel<Input>,
+}
+
+/// Makes what wakes a screen, what people do there, and what the screen gets of both.
+pub fn events() -> Result<(Wake, Inputs<Input>, Events)> {
+    let (wake, woken) = calloop::ping::make_ping()?;
+    let (input, inputs) = calloop::channel::channel();
+    Ok((wake, input, Events { woken, inputs }))
+}
+
+/// Takes the display number asked for, or the first free one from 1. Zero is left for the
+/// computer's own screen.
+pub fn choose_display(wanted: Option<u32>) -> Result<(u32, Record, Claim)> {
+    let socket = |display| PathBuf::from(format!("/tmp/.X11-unix/X{display}"));
+    if let Some(display) = wanted {
+        let (record, claim) = records::take(display)?;
+        return Ok((display, record, claim));
+    }
+    for display in 1..1000 {
+        let lock = PathBuf::from(format!("/tmp/.X{display}-lock"));
+        if socket(display).exists() || lock.exists() {
+            continue;
+        }
+        let record = Record::new(display)?;
+        if let Some(claim) = record.claim()? {
+            return Ok((display, record, claim));
+        }
+    }
+    Err("Every display number up to 999 is taken".into())
+}
+
+/// The way into a desktop that is open already.
+pub enum Open {
+    X11(Box<open_screen::Open>),
+    Wayland(Box<wayland_screen::Open>),
+}
+
+impl Open {
+    /// None if there is no desktop on this display yet.
+    pub fn find(display: u32, record: &Record) -> Result<Option<Self>> {
+        if open_socket(display).is_err() {
+            return Ok(None);
+        }
+        let (display, connection) = XDisplay::find(display).map_err(|reason| {
+            format!("Display :{display} is open, but Fae can't use it: {reason}")
+        })?;
+        Ok(Some(if is_wayland(&connection) {
+            Self::Wayland(Box::new(WaylandScreen::find(display, connection, record)?))
+        } else {
+            Self::X11(Box::new(OpenScreen::find(display, connection)))
+        }))
+    }
+
+    pub fn size(&self) -> Size {
+        match self {
+            Self::X11(open) => OpenScreen::size(open),
+            Self::Wayland(open) => WaylandScreen::size(open),
+        }
+    }
+}
+
+/// Shows the desktop that is open, or starts one.
+pub fn start(
+    open: Option<Open>,
+    options: &Options,
+    display: u32,
+    record: &Record,
+    viewers: &Viewers,
+    events: Events,
+) -> Result<Started> {
+    match open {
+        Some(Open::X11(open)) => OpenScreen::start(*open, options, record, viewers, events),
+        Some(Open::Wayland(open)) => WaylandScreen::start(*open, options, record, viewers, events),
+        None => VirtualScreen::start(options, display, record, viewers, events),
+    }
+}
+
+/// What Linux usually does hardly moves anything where data often gets lost. This only works if
+/// the system has something better and lets everyone use it.
+pub fn speed_up(stream: &TcpStream) {
+    let _ = rustix::net::sockopt::set_tcp_congestion(stream, "bbr");
+}

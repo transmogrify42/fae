@@ -7,6 +7,7 @@
 //! For WebTransport, browsers accept one that nobody else vouches for if the page knows its
 //! hash, and if it is valid for less than two weeks. The page asks the desktop for it.
 
+use super::system::private_file;
 use super::web_transport::HTTP3;
 use aws_lc_rs::digest::{SHA256, digest};
 use fae_protocol::link::Fingerprint;
@@ -17,9 +18,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use serde::{Deserialize, Serialize};
-use std::fs::OpenOptions;
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -130,9 +129,11 @@ impl Certificates {
             _ => {
                 let (own, key) = make_with_key(|_| {})?;
                 let write = |file: &Path, bytes: &[u8]| {
-                    let mut options = OpenOptions::new();
-                    options.write(true).create(true).truncate(true).mode(0o600);
+                    let mut options = private_file();
                     let written = options
+                        .write(true)
+                        .create(true)
+                        .truncate(true)
                         .open(file)
                         .and_then(|mut file| file.write_all(bytes));
                     written.map_err(|reason| format!("Can't write {}: {reason}", file.display()))

@@ -2,6 +2,7 @@
 //! `/etc/passwd` doesn't have.
 
 use super::certificates::hash_of;
+use super::system;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::process::Command;
@@ -22,14 +23,14 @@ static ACCOUNT: OnceLock<Account> = OnceLock::new();
 pub fn account() -> &'static Account {
     ACCOUNT.get_or_init(|| Account {
         name: own_name(),
-        groups: id(&["-Gnz"]),
+        groups: system::groups(),
         picture: None,
     })
 }
 
 /// The name of the account itself, whoever uses it.
 pub fn own_name() -> String {
-    id(&["-un"]).pop().unwrap_or_else(|| "owner".into())
+    system::person().unwrap_or_else(|| "owner".into())
 }
 
 /// Says who runs this program, if several people share its account. This has to come before

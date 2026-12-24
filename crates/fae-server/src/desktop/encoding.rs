@@ -2,8 +2,8 @@
 
 use super::Size;
 use super::encoders::{Encoder, Pixels, Video};
-use super::gpu::{Gpu, Source};
 use super::rate::Budget;
+use super::system::{Gpu, Source};
 use super::timing::Timing;
 use super::viewers::{Group, Viewers};
 use fae_protocol::Picture;
@@ -227,7 +227,7 @@ impl Work {
                         self.size = frame.size;
                         self.is_new = true;
                         if self.group == Group::Main {
-                            let is_on_gpu = matches!(frame.pixels, Pixels::OnNvidia(_));
+                            let is_on_gpu = matches!(frame.pixels, Pixels::OnGpu(_));
                             self.viewers.encodes_on_gpu(is_on_gpu);
                         }
                     }

@@ -1,19 +1,20 @@
 //! A Wayland desktop that someone has open already. Programs can't look at others there, so this
 //! asks the desktop itself, which gives its picture out through PipeWire.
 
+use super::Events;
+use super::clipboard::Clipboard;
 use super::connections::Controllers;
 use super::gamepads::Gamepads;
 use super::gpu::{Gpu, Source};
-use super::input::Input;
+use super::input::{Input, Touch};
 use super::keymap;
 use super::mouse3d::Mice;
 use super::pipewire::Stream;
 use super::records::Record;
-use super::screen::{Events, Screen, Started};
+use super::screen::{Screen, Started};
 use super::sharing::{self, Picture, Problem, Session, Spot, Way};
 use super::sound::Listening;
 use super::streams::{FRAME, Streams};
-use super::touching::Touch;
 use super::translating::Theirs;
 use super::viewers::Viewers;
 use super::x_display::{XDisplay, programs_on};
@@ -287,7 +288,7 @@ impl WaylandScreen {
                 screen,
             }),
             program: open.display.desktop(),
-            way_in: open.display,
+            clipboard: Clipboard::start(open.display, viewers.clone())?,
             // Programs that run already can't be told about these.
             controllers: Controllers {
                 gamepads: Gamepads::new(&record.folder),

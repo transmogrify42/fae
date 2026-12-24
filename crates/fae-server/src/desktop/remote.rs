@@ -3,6 +3,7 @@
 use super::certificates::{Certificates, hash};
 use super::network::{self, OfPeople, Port};
 use super::strangers::{Origin, Place, Places};
+use super::system;
 use super::web_transport::{self, HTTP3};
 use fae_protocol::link::Fingerprint;
 use fae_web::Asked;
@@ -201,9 +202,7 @@ async fn serve_https<H: Host>(
     let connect = async {
         // Otherwise the end of a message can wait for the client to confirm its start.
         stream.set_nodelay(true).ok()?;
-        // What Linux usually does hardly moves anything where data often gets lost. This only
-        // works if the system has it and lets everyone use it.
-        let _ = rustix::net::sockopt::set_tcp_congestion(&stream, "bbr");
+        system::speed_up(&stream);
         let stream = tls.accept(stream).await.ok()?;
         let chain = stream.get_ref().1.peer_certificates();
         let person = Stranger {

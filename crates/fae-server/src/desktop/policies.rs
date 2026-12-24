@@ -6,6 +6,7 @@
 use super::account::{account, settings};
 use super::client::Client;
 use super::keys::Grant;
+use super::system::{self, POLICY};
 use cedar_policy::{
     Authorizer, Context, Decision, Entities, Entity, EntityUid, ParseError, ParseErrors, Policy,
     PolicyId, PolicySet, Request, RestrictedExpression, Schema, ValidationMode, Validator,
@@ -21,9 +22,6 @@ use std::sync::{LazyLock, RwLock};
 
 pub const SCHEMA: &str = include_str!("policies/schema.cedarschema");
 pub const DEFAULT: &str = include_str!("policies/default.cedar");
-
-/// The administrator's policies.
-const ADMINISTRATOR: &str = "/etc/fae/policy.cedar";
 
 static CHECKED_SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     let (schema, _) = Schema::from_cedarschema_str(SCHEMA).expect("a test checks it");
@@ -256,12 +254,12 @@ impl Policies {
     pub fn load(display: u32, name: Option<&str>) -> Result<Self, String> {
         let owner = settings().map(|folder| folder.join("policy.cedar"));
         let account = &account().name;
-        Self::from_files(Some(ADMINISTRATOR.into()), owner, account, display, name)
+        Self::from_files(Some(POLICY.into()), owner, account, display, name)
     }
 
     /// Reads only the administrator's file, about someone else's desktop.
     pub fn of_administrator(owner: &str, display: u32, name: Option<&str>) -> Result<Self, String> {
-        Self::from_files(Some(ADMINISTRATOR.into()), None, owner, display, name)
+        Self::from_files(Some(POLICY.into()), None, owner, display, name)
     }
 
     /// The same, with this file in place of the administrator's.
@@ -359,8 +357,7 @@ impl Policies {
 
     /// Whether someone may start another desktop with the managed service.
     pub fn may_start(&self, subject: &Subject, counts: Counts) -> Verdict {
-        let computer = rustix::system::uname();
-        let computer = id("Computer", &computer.nodename().to_string_lossy());
+        let computer = id("Computer", &system::computer());
         let computer = Entity::new_no_attrs(computer, HashSet::new());
         let context = json!({
             "desktopsOnComputer": counts.on_computer,

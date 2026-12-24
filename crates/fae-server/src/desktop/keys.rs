@@ -259,8 +259,7 @@ impl Keys {
 
     fn make(&self, kind: &str, grant: &Grant) -> Result<Secret, String> {
         let mut secret = Secret::default();
-        rustix::rand::getrandom(&mut secret, rustix::rand::GetRandomFlags::empty())
-            .map_err(|reason| format!("Can't make a secret: {reason}"))?;
+        aws_lc_rs::rand::fill(&mut secret).map_err(|_| "Can't make a secret")?;
         self.write(&name(kind, &secret), grant)?;
         Ok(secret)
     }

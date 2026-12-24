@@ -24,7 +24,7 @@ const TEXT: f32 = 15.0;
 const MARGIN: f32 = 14.0;
 
 /// The same as in Fae's own clients.
-const FONT: &[u8] = include_bytes!("../../../../fae-client/fonts/atkinson.ttf");
+const FONT: &[u8] = include_bytes!("../../../../../fae-client/fonts/atkinson.ttf");
 const BAR: [u8; 3] = [0xfb, 0xfb, 0xfd];
 const FILL: [u8; 3] = [0xdf, 0xdf, 0xe1];
 const EDGE: [u8; 3] = [0xc4, 0xc4, 0xc8];

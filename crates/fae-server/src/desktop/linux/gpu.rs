@@ -116,7 +116,8 @@ impl Gpu {
         })
     }
 
-    pub fn resize(&mut self, size: Size<i32, Physical>) -> Result<(), Box<dyn Error>> {
+    pub fn resize(&mut self, size: super::Size) -> Result<(), Box<dyn Error>> {
+        let size: Size<i32, Physical> = (size.width.into(), size.height.into()).into();
         let area = (size.w, size.h).into();
         self.screen = self.renderer.create_buffer(Fourcc::Argb8888, area)?;
         self.size = size;
@@ -132,7 +133,7 @@ impl Gpu {
                     log!("The GPU encodes the video");
                     self.on_cpu_because = None;
                     let encoder = Encoder::new(size, frames_per_second, data)?;
-                    return Ok((Pixels::OnNvidia(pixels), encoder));
+                    return Ok((Pixels::OnGpu(pixels), encoder));
                 }
                 // It may work again for the next size.
                 Err(reason) => self.on_cpu_because = Some(reason),
@@ -162,7 +163,7 @@ impl Gpu {
     pub fn picture(&mut self, source: &Source, pixels: &mut Pixels) -> Result<(), Box<dyn Error>> {
         match pixels {
             Pixels::InMemory(pixels) => self.copy(source, pixels),
-            Pixels::OnNvidia(pixels) => {
+            Pixels::OnGpu(pixels) => {
                 if let Source::Memory(memory) = source {
                     let area = (self.size.w, self.size.h).into();
                     let renderer = &mut self.renderer;

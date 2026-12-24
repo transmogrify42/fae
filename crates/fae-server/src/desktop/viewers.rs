@@ -19,9 +19,9 @@ use super::client::Client;
 use super::keys::Grant;
 use super::policies::Policies;
 use super::rate::Rate;
+use super::system::Wake;
 use super::timing::Timing;
 use agents::Agent;
-use calloop::ping::Ping;
 use chat::Written;
 use connecting::Devices;
 pub use connecting::{Connected, Kind, News, PortNews};
@@ -69,7 +69,7 @@ pub struct Viewers {
     list: Arc<Mutex<List>>,
     policies: Arc<Policies>,
     audit: Arc<Audit>,
-    wake: Ping,
+    wake: Wake,
     /// Someone shows the others something new.
     shows: Arc<Notify>,
 }
@@ -267,7 +267,7 @@ impl Drop for Joined {
 
 impl Viewers {
     /// `wake` is used when someone may be able to take a picture again.
-    pub fn new(size: Size, wake: Ping, policies: Policies, audit: Audit) -> Self {
+    pub fn new(size: Size, wake: Wake, policies: Policies, audit: Audit) -> Self {
         let list = Arc::new(Mutex::new(List {
             agents: Vec::new(),
             removed_agents: Vec::new(),
@@ -723,7 +723,7 @@ pub(super) mod tests {
 
     pub(in crate::desktop) fn nobody_with(policies: Policies) -> Viewers {
         let size = "640x480".parse().unwrap();
-        let wake = calloop::ping::make_ping().unwrap().0;
+        let wake = crate::desktop::system::events().unwrap().0;
         let audit = Audit::in_file("/dev/null".into(), None, "jdf");
         Viewers::new(size, wake, policies, audit)
     }

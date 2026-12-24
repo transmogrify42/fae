@@ -2,7 +2,7 @@
 
 use super::Size;
 use super::encoding::Encoding;
-use super::gpu::{Gpu, Source};
+use super::system::{Gpu, Source};
 use super::timing::Timing;
 use super::viewers::{Group, Viewers};
 use std::error::Error;
@@ -40,8 +40,7 @@ impl Streams {
     }
 
     pub fn resize(&mut self, size: Size) -> Result<(), Box<dyn Error>> {
-        self.gpu
-            .resize((size.width.into(), size.height.into()).into())?;
+        self.gpu.resize(size)?;
         self.viewers.set_size(size);
         Ok(())
     }

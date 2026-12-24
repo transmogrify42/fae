@@ -6,98 +6,64 @@
 
 pub(crate) mod account;
 mod agents;
-mod app;
 pub(crate) mod audit;
-mod away;
-mod camera;
-mod cards;
 pub(crate) mod certificates;
 mod client;
-mod clipboard;
 mod code;
-mod compositor;
 mod connections;
 mod converting;
 mod details;
-mod devices;
-mod drm;
 mod encoders;
 mod encoding;
 mod exact;
 mod files;
-mod gamepads;
-mod gnome;
-mod gpu;
 mod input;
-mod keymap;
 mod keys;
-mod monitors;
-mod mouse3d;
+#[cfg(target_os = "linux")]
+mod linux;
 pub(crate) mod network;
-mod nvidia;
-mod nvidia_apps;
-mod offered;
-mod open_screen;
-mod outputs;
-mod pipewire;
-mod pods;
 pub(crate) mod policies;
-mod portal;
 mod portrait;
-mod printing;
-mod programs;
 mod rate;
 mod records;
 pub(crate) mod remote;
 mod screen;
-mod security_keys;
-mod serial_ports;
 mod serve;
-mod sessions;
-mod shader;
-mod sharing;
-mod sockets;
-mod sound;
 pub(crate) mod strangers;
 mod streams;
 mod timing;
-mod touching;
-mod translating;
-mod typing;
-mod usb_devices;
+#[cfg(unix)]
+mod unix;
 mod viewers;
-mod virtual_screen;
-mod wayland_screen;
 mod web_transport;
-mod windows;
-mod x_display;
 
 pub use account::{Account, account};
 pub use agents::{Agents, Setup, file as agents_file};
-pub use away::{COMMAND as GUARD, guard};
 pub use certificates::Files;
 pub use certificates::Files as CertificateFiles;
 pub use client::Client;
 pub use fae_protocol::names::{Name, Which};
 pub use fae_protocol::{Access, Kind, Person};
 pub use keys::Grant;
-pub use nvidia_apps::{CHECK, check_windows};
 pub use policies::{Action, Counts, DEFAULT, Policies, SCHEMA, Subject, Verdict, What};
 pub use serve::serve;
 pub use strangers::Origin;
+pub use system::Local;
+#[cfg(target_os = "linux")]
+pub use system::{CHECK, GUARD, check_windows, guard};
 
 use audit::Audit;
 use fae_protocol::ToServer;
 use fae_protocol::link::{Fingerprint, Link, Place};
 use keys::Keys;
+#[cfg(target_os = "linux")]
+use linux as system;
 use records::Record;
-use rustix::process::{Pid, Signal, kill_process};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::IpAddr;
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::str::FromStr;
@@ -206,7 +172,7 @@ pub struct Desktop {
     /// The person's name, if others can use the same account.
     #[serde(default)]
     pub owner: Option<String>,
-    pid: i32,
+    pid: u32,
 }
 
 impl Desktop {
@@ -315,11 +281,7 @@ fn find(which: Option<&Which>) -> Result<Desktop, String> {
 
 /// Says where a connection to one of this person's desktops comes from, and whether the computer
 /// there is managed.
-pub fn introduce(
-    desktop: &mut UnixStream,
-    address: IpAddr,
-    is_managed: bool,
-) -> std::io::Result<()> {
+pub fn introduce(desktop: &mut Local, address: IpAddr, is_managed: bool) -> std::io::Result<()> {
     if is_managed {
         desktop.write_all(&ToServer::ManagedDevice.to_bytes())?;
     }
@@ -327,9 +289,9 @@ pub fn introduce(
 }
 
 /// Connects to a desktop, or the only one if `which` is not given.
-pub fn connect(which: Option<&Which>) -> Result<UnixStream, String> {
+pub fn connect(which: Option<&Which>) -> Result<Local, String> {
     let desktop = find(which)?;
-    connections::connect_local(&Record::new(desktop.display)?)
+    connections::connect(&Record::new(desktop.display)?)
 }
 
 /// Makes a link to a desktop that lets one person in, once. Uses the only desktop if
@@ -406,10 +368,9 @@ fn find_door(which: Option<&Which>) -> Result<(u32, Network, Keys), String> {
 /// Ends a desktop, or the only one if `which` is not given.
 pub fn stop(which: Option<&Which>) -> Result<Desktop, String> {
     let desktop = find(which)?;
-    let pid = Pid::from_raw(desktop.pid).ok_or("The desktop's record is damaged")?;
-    kill_process(pid, Signal::TERM)
-        .map_err(|reason| format!("Can't stop desktop :{}: {reason}", desktop.display))?;
     let record = Record::new(desktop.display)?;
+    system::ask_to_end(desktop.pid, &record)
+        .map_err(|reason| format!("Can't stop desktop :{}: {reason}", desktop.display))?;
     let started = Instant::now();
     while record.is_running() {
         if started.elapsed() > Duration::from_secs(15) {

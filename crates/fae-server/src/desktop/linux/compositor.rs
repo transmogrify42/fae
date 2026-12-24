@@ -2,7 +2,7 @@
 
 use super::drm;
 use super::gpu::{Image, Source};
-use super::input::Keys;
+use super::keyboard::Keys;
 use super::monitors::{Monitors, Wish};
 use super::outputs::Outputs;
 use super::streams::{FRAME, Streams};

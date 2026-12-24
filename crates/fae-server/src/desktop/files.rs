@@ -2,16 +2,15 @@
 //! own thread, so that a slow disk holds up nothing else.
 
 use super::policies::Action;
+use super::system;
 use super::viewers::Viewers;
 use fae_protocol::saving::{Unfinished, downloads};
 use fae_protocol::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, PART, Pace, ToClient,
 };
 use std::collections::HashMap;
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -272,10 +271,7 @@ fn to_desktop(
     };
     let action = Action::FileUpload;
     let mut permission = Permission::ask(person, action, folder.join(name), file.size)?;
-    if rustix::fs::statvfs(&folder).is_ok_and(|disk| {
-        // Some file systems don't say.
-        disk.f_blocks > 0 && disk.f_bavail.saturating_mul(disk.f_frsize) < file.size
-    }) {
+    if !system::has_room(&folder, file.size) {
         return Err(NO_ROOM.into());
     }
     let hidden = format!(
@@ -323,17 +319,12 @@ fn from_desktop(
     if !wanted.path.starts_with('/') {
         return Err("This isn't a whole path".into());
     }
-    let mut options = OpenOptions::new();
-    // Opening a pipe would wait for someone at its other end.
-    let flags = rustix::fs::OFlags::NONBLOCK.bits() as i32;
-    let opened = options.read(true).custom_flags(flags).open(&*wanted.path);
-    let file = opened.map_err(explain)?;
+    // Where it really is, so that a link can't get around the policies.
+    let (file, path) = system::open_to_read(&wanted.path).map_err(explain)?;
     let about = file.metadata().map_err(explain)?;
     if !about.is_file() {
         return Err("This isn't a file".into());
     }
-    // Where it really is, so that a link can't get around the policies.
-    let path = fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).map_err(explain)?;
     let action = Action::FileDownload;
     let permission = Permission::ask(person, action, path.clone(), about.len())?;
     let name = Path::new(&*wanted.path).file_name().unwrap_or_default();
