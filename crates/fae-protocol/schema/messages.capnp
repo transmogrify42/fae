@@ -86,6 +86,7 @@ struct ToServer {
     erase @45 :Mark;           # A drawing over the desktop: this person's own, or any for the owner.
     onBoard @46 :OnBoard;
     files @47 :FilesWanted;
+    listen @48 :Bool;          # Whether this person wants to hear the desktop. Not until they say so.
   }
 }
 
@@ -126,6 +127,8 @@ struct ToClient {
     mayUseBoard @23 :Bool;     # The whiteboard. False until this comes, and then `board` follows.
     board @24 :Shown;          # What is new on it. There is no light.
     files @25 :FilesTold;
+    mayListen @26 :Bool;       # To the desktop's sound. False until this comes.
+    sound @27 :Sound;
   }
 }
 
@@ -520,4 +523,11 @@ struct Folder {
     size @2 :UInt64;
     changed @3 :UInt64;        # In seconds since 1970.
   }
+}
+
+struct Sound {
+  # 10 ms in stereo at 48 kHz, as one Opus packet.
+  number @0 :UInt64;
+  # One more than the last, also for those that aren't sent because nothing can be heard in them.
+  packet @1 :Data;
 }

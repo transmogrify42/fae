@@ -50,6 +50,10 @@ pub enum Event {
     Writing(Vec<u64>),
     /// Something about files, as `ToClient::Files` says it.
     Files(Received),
+    /// Whether this person may hear the desktop.
+    MayListen(bool),
+    /// 10 ms of its sound, as `ToClient::Sound` says it.
+    Sound(u64, Vec<u8>),
     /// Text was copied in the desktop.
     Copied(String),
     /// Something in the desktop pastes what this person offered.
@@ -387,6 +391,10 @@ impl Session {
                 Ok(Some(ToClient::Shown(shown))) => on_event(Event::Shown(shown)),
                 Ok(Some(ToClient::MayUseBoard(may))) => on_event(Event::MayUseBoard(may)),
                 Ok(Some(ToClient::Board(shown))) => on_event(Event::Board(shown)),
+                Ok(Some(ToClient::MayListen(may))) => on_event(Event::MayListen(may)),
+                Ok(Some(ToClient::Sound { number, packet })) => {
+                    on_event(Event::Sound(number, packet.to_vec()));
+                }
                 Ok(Some(ToClient::Files(_))) => is_about_files = true,
                 Ok(Some(ToClient::Clipboard(text))) => on_event(Event::Copied(text.to_owned())),
                 Ok(Some(ToClient::WantClipboard)) => on_event(Event::ClipboardWanted),

@@ -18,6 +18,7 @@ fae-kerberos.workspace = true
 fae-protocol.workspace = true
 fae-nvenc.workspace = true
 fae-vaapi.workspace = true
+fae-sound.workspace = true
 fae-web.workspace = true
 fae-x264.workspace = true
 flate2 = "1"
@@ -26,6 +27,7 @@ libloading.workspace = true
 miette = { version = "7", default-features = false }
 openidconnect = { version = "4.1", default-features = false }
 png.workspace = true
+pulseaudio = "0.3"
 quinn.workspace = true
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 aws-lc-rs.workspace = true

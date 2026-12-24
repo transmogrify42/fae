@@ -14,6 +14,7 @@ use super::portrait;
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
 use super::sessions::Session;
+use super::sound::Sound;
 use super::viewers::{Group, Viewers};
 use super::{Desktop, Drawing, Network, Options, nvidia_apps};
 use calloop::channel::Event;
@@ -186,6 +187,7 @@ struct Running {
     connections: Option<Connections>,
     desktop: Program,
     xwayland: Program,
+    _sound: Option<Sound>,
     _key: Key,
     events: EventLoop<'static, Compositor>,
     clients: DisplayHandle,
@@ -259,6 +261,11 @@ impl Running {
         let ready = when_ready(&mut xwayland);
         let (program, mut command) = choose_program(&options.command)?;
         prepare_program(&mut command, display, &key.file);
+        let sound = Sound::start(&record.folder, viewers.clone());
+        match &sound {
+            Ok(sound) => drop(command.env("PULSE_SERVER", &sound.server)),
+            Err(reason) => log!("This desktop has no sound: {reason}"),
+        }
         if let Some(node) = nvidia {
             nvidia_apps::prepare(&mut command, &record.folder, &node)?;
         }
@@ -295,6 +302,7 @@ impl Running {
             connections: Some(connections),
             desktop,
             xwayland,
+            _sound: sound.ok(),
             _key: key,
             events,
             clients,

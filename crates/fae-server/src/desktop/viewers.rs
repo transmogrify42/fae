@@ -555,7 +555,7 @@ pub(super) mod tests {
     /// Without what everyone gets first: what they may do, the whiteboard and the list of people.
     fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
-        for _ in 0..6 {
+        for _ in 0..7 {
             messages.try_recv().unwrap();
         }
         (joined, messages)

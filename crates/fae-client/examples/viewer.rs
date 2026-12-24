@@ -81,9 +81,13 @@ impl Seen {
                         println!("{}: {}", said.name, said.text);
                     }
                 }
+                Event::Sound(number, packet) => {
+                    println!("sound {number}: {} bytes", packet.len());
+                }
                 Event::Fit(_)
                 | Event::MayChat(_)
                 | Event::MayUseBoard(_)
+                | Event::MayListen(_)
                 | Event::Board(_)
                 | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),
@@ -276,6 +280,7 @@ fn main() {
             // Without having been asked.
             ["answer", text] => remote.send(ToServer::Clipboard(text)),
             ["text", text] => remote.send(ToServer::Text(text)),
+            ["listen"] => remote.send(ToServer::Listen(true)),
             ["less"] => remote.send(ToServer::LessData(true)),
             ["size"] => {
                 let frame = seen.last.as_ref().expect("a frame");

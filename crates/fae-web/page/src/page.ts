@@ -15,6 +15,7 @@ import { type Paper, Pen } from "./pen.ts";
 import { People } from "./people.ts";
 import { save } from "./save.ts";
 import { Settings } from "./settings.ts";
+import { Sound } from "./sound.ts";
 import * as theme from "./theme.ts";
 import { Writer } from "./writer.ts";
 
@@ -229,6 +230,9 @@ settings.onResize = () => {
 };
 settings.onFullScreen = () => void switchFullScreen();
 settings.onClose = takeKeyboard;
+
+const sound = new Sound(tell);
+settings.onSound = (isWanted) => (sound.isWanted = isWanted);
 
 function openSettings(): void {
   // The desktop doesn't hear when these go up.
@@ -485,6 +489,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       void sayLayout();
       pointAs();
       settings.sayAll();
+      sound.sayAll();
       island.showNews(shape);
       break;
     case "size":
@@ -523,6 +528,12 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "may chat":
       shape(() => (chat.isAllowed = data.isAllowed));
+      break;
+    case "may listen":
+      settings.mayListen = data.isAllowed;
+      break;
+    case "sound":
+      sound.isPlaying = data.isPlaying;
       break;
     case "may use the board":
       board.allow(data.isAllowed);

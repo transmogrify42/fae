@@ -34,6 +34,10 @@ when { context.role == "owner" };
 @id("draw")
 permit (principal, action == Fae::Action::"draw", resource);
 
+// People who watch together also listen together.
+@id("listen")
+permit (principal, action == Fae::Action::"listen", resource);
+
 @id("chat")
 permit (principal, action == Fae::Action::"chat", resource);
 

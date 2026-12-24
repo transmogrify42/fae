@@ -162,6 +162,8 @@ pub enum ToServer<'a> {
     Erase(Mark),
     OnBoard(OnBoard),
     Files(FilesWanted<'a>),
+    /// Whether this person wants to hear the desktop.
+    Listen(bool),
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
     /// Removes this person's last drawing.
@@ -834,6 +836,12 @@ pub enum ToClient<'a> {
     /// What is new on it.
     Board(Shown),
     Files(FilesTold<'a>),
+    MayListen(bool),
+    /// 10 ms of it. Numbers count on while there is silence, which isn't sent.
+    Sound {
+        number: u64,
+        packet: &'a [u8],
+    },
     /// What someone has written in the chat, or what was written before this person came. The
     /// same number again means that the message has changed.
     Said(Vec<Said<'a>>),
@@ -1113,6 +1121,7 @@ impl Received {
             Which::Erase(mark) => ToServer::Erase(Mark::read(mark?)),
             Which::OnBoard(what) => ToServer::OnBoard(OnBoard::read(what?)?),
             Which::Files(what) => return Ok(FilesWanted::read(what?)?.map(ToServer::Files)),
+            Which::Listen(wants) => ToServer::Listen(wants),
             Which::Light(light) => ToServer::Light(Light::read(light?)?),
             Which::PointAs(look) => ToServer::PointAs(look.into()),
             Which::FitEveryone(is_on) => ToServer::FitEveryone(is_on),
@@ -1257,6 +1266,14 @@ impl Received {
             Which::MayChat(may) => ToClient::MayChat(may),
             Which::MayUseBoard(may) => ToClient::MayUseBoard(may),
             Which::Files(what) => return Ok(FilesTold::read(what?)?.map(ToClient::Files)),
+            Which::MayListen(may) => ToClient::MayListen(may),
+            Which::Sound(sound) => {
+                let sound = sound?;
+                ToClient::Sound {
+                    number: sound.get_number(),
+                    packet: sound.get_packet()?,
+                }
+            }
             Which::Board(shown) => ToClient::Board(Shown::read(shown?)?),
             Which::Said(said) => {
                 let said = said?.iter().map(|one| {
@@ -1489,6 +1506,7 @@ impl ToServer<'_> {
             Self::Erase(mark) => mark.write(message.init_erase()),
             Self::OnBoard(ref what) => what.write(message.init_on_board()),
             Self::Files(ref what) => what.write(message.init_files()),
+            Self::Listen(wants) => message.set_listen(wants),
             Self::Light(light) => light.write(message.init_light()),
             Self::PointAs(look) => message.set_point_as(look.into()),
             Self::FitEveryone(is_on) => message.set_fit_everyone(is_on),
@@ -1536,6 +1554,7 @@ impl ToServer<'_> {
 impl ToClient<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
+            Self::Sound { packet, .. } => packet.len(),
             Self::Files(what) => what.bytes(),
             Self::Welcome { title, token, .. } => title.len() + token.len(),
             Self::Here
@@ -1545,6 +1564,7 @@ impl ToClient<'_> {
             | Self::Quality(_)
             | Self::MayChat(_)
             | Self::MayUseBoard(_)
+            | Self::MayListen(_)
             | Self::BlockCapture(_) => 0,
             Self::Refused(text)
             | Self::Ended(text)
@@ -1656,6 +1676,12 @@ impl ToClient<'_> {
             Self::MayChat(may) => message.set_may_chat(may),
             Self::MayUseBoard(may) => message.set_may_use_board(may),
             Self::Files(ref what) => what.write(message.init_files()),
+            Self::MayListen(may) => message.set_may_listen(may),
+            Self::Sound { number, packet } => {
+                let mut sound = message.init_sound();
+                sound.set_number(number);
+                sound.set_packet(packet);
+            }
             Self::Board(ref shown) => shown.write(message.init_board()),
             Self::Said(ref said) => {
                 let mut list = message.init_said(said.len() as u32);
@@ -1826,6 +1852,7 @@ mod tests {
             ToServer::OnBoard(OnBoard::Draw(line())),
             ToServer::OnBoard(OnBoard::Erase(line().mark())),
             ToServer::OnBoard(OnBoard::Undo),
+            ToServer::Listen(true),
             ToServer::OnBoard(OnBoard::Clear),
             ToServer::OnBoard(OnBoard::Point(Point { x: 1, y: 2 })),
             ToServer::Files(FilesWanted::List("/home")),
@@ -1942,6 +1969,11 @@ mod tests {
             ToClient::Typing(vec![4, 5]),
             ToClient::MayChat(true),
             ToClient::MayUseBoard(true),
+            ToClient::MayListen(true),
+            ToClient::Sound {
+                number: 1 << 40,
+                packet: b"abc",
+            },
             ToClient::Files(FilesTold::MayUse(MayUseFiles {
                 send: true,
                 get: false,

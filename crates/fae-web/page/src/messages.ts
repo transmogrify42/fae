@@ -226,7 +226,12 @@ export const ToServer_Which = {
 */
   ERASE: 45,
   ON_BOARD: 46,
-  FILES: 47
+  FILES: 47,
+  /**
+* Whether this person wants to hear the desktop. Not until they say so.
+*
+*/
+  LISTEN: 48
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -278,6 +283,7 @@ export class ToServer extends $.Struct {
   static readonly ERASE = ToServer_Which.ERASE;
   static readonly ON_BOARD = ToServer_Which.ON_BOARD;
   static readonly FILES = ToServer_Which.FILES;
+  static readonly LISTEN = ToServer_Which.LISTEN;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1191,6 +1197,21 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 47, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  /**
+* Whether this person wants to hear the desktop. Not until they say so.
+*
+*/
+  get listen(): boolean {
+    $.utils.testWhich("listen", $.utils.getUint16(0, this), 48, this);
+    return $.utils.getBit(64, this);
+  }
+  get _isListen(): boolean {
+    return $.utils.getUint16(0, this) === 48;
+  }
+  set listen(value: boolean) {
+    $.utils.setUint16(0, 48, this);
+    $.utils.setBit(64, value, this);
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1306,7 +1327,13 @@ export const ToClient_Which = {
 *
 */
   BOARD: 24,
-  FILES: 25
+  FILES: 25,
+  /**
+* To the desktop's sound. False until this comes.
+*
+*/
+  MAY_LISTEN: 26,
+  SOUND: 27
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1336,6 +1363,8 @@ export class ToClient extends $.Struct {
   static readonly MAY_USE_BOARD = ToClient_Which.MAY_USE_BOARD;
   static readonly BOARD = ToClient_Which.BOARD;
   static readonly FILES = ToClient_Which.FILES;
+  static readonly MAY_LISTEN = ToClient_Which.MAY_LISTEN;
+  static readonly SOUND = ToClient_Which.SOUND;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -1889,6 +1918,46 @@ export class ToClient extends $.Struct {
   }
   set files(value: FilesTold) {
     $.utils.setUint16(0, 25, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* To the desktop's sound. False until this comes.
+*
+*/
+  get mayListen(): boolean {
+    $.utils.testWhich("mayListen", $.utils.getUint16(0, this), 26, this);
+    return $.utils.getBit(32, this);
+  }
+  get _isMayListen(): boolean {
+    return $.utils.getUint16(0, this) === 26;
+  }
+  set mayListen(value: boolean) {
+    $.utils.setUint16(0, 26, this);
+    $.utils.setBit(32, value, this);
+  }
+  _adoptSound(value: $.Orphan<Sound>): void {
+    $.utils.setUint16(0, 27, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSound(): $.Orphan<Sound> {
+    return $.utils.disown(this.sound);
+  }
+  get sound(): Sound {
+    $.utils.testWhich("sound", $.utils.getUint16(0, this), 27, this);
+    return $.utils.getStruct(0, Sound, this);
+  }
+  _hasSound(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSound(): Sound {
+    $.utils.setUint16(0, 27, this);
+    return $.utils.initStructAt(0, Sound, this);
+  }
+  get _isSound(): boolean {
+    return $.utils.getUint16(0, this) === 27;
+  }
+  set sound(value: Sound) {
+    $.utils.setUint16(0, 27, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
@@ -4587,6 +4656,46 @@ export class Folder extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(2, this));
   }
   toString(): string { return "Folder_" + super.toString(); }
+}
+/**
+* 10 ms in stereo at 48 kHz, as one Opus packet.
+*
+*/
+export class Sound extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Sound",
+    id: "ff6b571a0c32c4cc",
+    size: new $.ObjectSize(8, 1),
+  };
+  /**
+* One more than the last, also for those that aren't sent because nothing can be heard in them.
+*
+*/
+  get number(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set number(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  _adoptPacket(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPacket(): $.Orphan<$.Data> {
+    return $.utils.disown(this.packet);
+  }
+  get packet(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasPacket(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPacket(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set packet(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "Sound_" + super.toString(); }
 }
 ToServer._Characters = $.CompositeList(Character);
 ToClient._People = $.CompositeList(Person);

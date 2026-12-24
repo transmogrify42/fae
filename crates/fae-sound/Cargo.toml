@@ -1,0 +1,10 @@
+[package]
+name = "fae-sound"
+description = "Encodes, resamples and plays the Fae virtual desktop system's sound"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rusty-opus = "1.2"

@@ -602,6 +602,7 @@ async fn listen(
             ToServer::UndoDrawing => viewers.undo_drawing(id, Surface::Desktop),
             ToServer::OnBoard(what) => viewers.on_board(id, what),
             ToServer::Files(what) => files.wanted(what),
+            ToServer::Listen(wants) => viewers.listen(id, wants),
             ToServer::Light(light) => viewers.light(id, light),
             ToServer::PointAs(look) => viewers.point_as(id, look),
             ToServer::Say(message) => viewers.say(id, &message),

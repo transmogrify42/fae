@@ -140,6 +140,7 @@ fn file<'a>(path: &str, page: &'a str, certificate: Option<&'a Fingerprint>) -> 
         "/" => ("text/html", page.as_bytes()),
         "/page.css" => ("text/css", include_bytes!("../built/page.css")),
         "/page.js" => ("text/javascript", include_bytes!("../built/page.js")),
+        "/speaker.js" => ("text/javascript", include_bytes!("../built/speaker.js")),
         "/worker.js" => ("text/javascript", include_bytes!("../built/worker.js")),
         "/atkinson.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson.woff2")),
         "/atkinson-ext.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson-ext.woff2")),

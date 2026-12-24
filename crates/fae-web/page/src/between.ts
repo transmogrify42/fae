@@ -27,6 +27,7 @@ export type Input =
   /** In kilobits per second. Zero for none. */
   | { does: "limit"; rate: number }
   | { does: "use less data"; isOn: boolean }
+  | { does: "listen"; isOn: boolean }
   | { does: "ask for quality" }
   /** In the chat. */
   | {
@@ -242,6 +243,8 @@ export type ToWorker =
       /** Whether to connect again by itself. */
       comesBack: boolean;
     }
+  /** Where the desktop's sound goes. */
+  | { does: "play to"; speaker: MessagePort }
   | Choice
   | Input;
 
@@ -255,6 +258,9 @@ export type ToPage =
   | { tells: "fit"; fit: Fit }
   | { tells: "quality"; quality: Quality }
   | { tells: "may chat"; isAllowed: boolean }
+  | { tells: "may listen"; isAllowed: boolean }
+  /** Whether the desktop makes any sound now. */
+  | { tells: "sound"; isPlaying: boolean }
   | { tells: "typing"; people: bigint[] }
   | { tells: "said"; said: Said[] }
   /** In the desktop. */

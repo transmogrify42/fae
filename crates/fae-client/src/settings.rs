@@ -41,6 +41,8 @@ pub struct Choices {
     /// In kilobits per second. Zero for none.
     pub limit: u32,
     pub less_data: bool,
+    /// Doesn't want to hear the desktop.
+    pub is_muted: bool,
     pub full_screen: bool,
     pub place: Place,
     /// How far the panel is from the middle, from -1 at the left to 1 at the right.
@@ -72,6 +74,7 @@ struct Count {
 #[derive(Default)]
 pub struct Settings {
     pub full_color: bool,
+    pub may_listen: bool,
     less_data: bool,
     asked: Option<Instant>,
     count: Count,
@@ -167,6 +170,12 @@ impl Settings {
                 }
                 let full = &mut choices.full_screen;
                 switch(ui, "Full screen", FULL_SCREEN_KEYS, full);
+                if self.may_listen {
+                    let mut plays = !choices.is_muted;
+                    let about = "Hear what the desktop plays";
+                    switch(ui, "Sound", about, &mut plays);
+                    choices.is_muted = !plays;
+                }
                 ui.add_space(20.0);
                 let name = |limit: u32| match limit {
                     0 => "None".to_owned(),

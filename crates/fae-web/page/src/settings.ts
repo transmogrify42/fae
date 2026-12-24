@@ -3,6 +3,7 @@
 import type { Input, Quality } from "./between.ts";
 import * as dialog from "./dialog.ts";
 import { describe } from "./quality.ts";
+import { CAN_PLAY } from "./sound.ts";
 
 type Size = { width: number; height: number };
 
@@ -23,7 +24,15 @@ const SIZES = [
 const LOOK = 1000;
 
 /** Where the browser keeps what this person has chosen. */
-const KEPT = { resolution: "resolution", limit: "limit", less: "less data" };
+const KEPT = { resolution: "resolution", limit: "limit", less: "less data", muted: "muted" };
+
+function keep(name: string, isTrue: boolean): void {
+  if (isTrue) {
+    localStorage.setItem(name, "yes");
+  } else {
+    localStorage.removeItem(name);
+  }
+}
 
 export class Settings {
   #window = document.querySelector<HTMLDialogElement>("#settings")!;
@@ -32,6 +41,7 @@ export class Settings {
   #resolution = this.#find<HTMLSelectElement>("resolution");
   #limit = this.#find<HTMLSelectElement>("limit");
   #less = this.#find<HTMLInputElement>("less");
+  #sound = this.#find<HTMLInputElement>("sound");
   #full = this.#find<HTMLInputElement>("full");
   #tell: (input: Input) => void;
   #looking: number | undefined;
@@ -39,6 +49,8 @@ export class Settings {
   /** The desktop needs another size. */
   onResize = (): void => {};
   onFullScreen = (): void => {};
+  /** Whether the person hears the desktop. */
+  onSound = (_isWanted: boolean): void => {};
   onClose = (): void => {};
 
   constructor(fullScreenKeys: string, tell: (input: Input) => void) {
@@ -55,6 +67,8 @@ export class Settings {
     }
     this.#less.checked = localStorage.getItem(KEPT.less) !== null;
 
+    this.#sound.checked = localStorage.getItem(KEPT.muted) === null;
+
     this.#resolution.addEventListener("change", () => {
       localStorage.setItem(KEPT.resolution, this.#resolution.value);
       this.onResize();
@@ -64,12 +78,12 @@ export class Settings {
       this.#sayLimits();
     });
     this.#less.addEventListener("change", () => {
-      if (this.#less.checked) {
-        localStorage.setItem(KEPT.less, "yes");
-      } else {
-        localStorage.removeItem(KEPT.less);
-      }
+      keep(KEPT.less, this.#less.checked);
       this.#sayLimits();
+    });
+    this.#sound.addEventListener("change", () => {
+      keep(KEPT.muted, !this.#sound.checked);
+      this.onSound(this.#sound.checked);
     });
     this.#full.addEventListener("change", () => this.onFullScreen());
     document.addEventListener("fullscreenchange", () => this.#showFullScreen());
@@ -96,6 +110,12 @@ export class Settings {
   /** Not everyone may change the desktop's size. */
   set canResize(can: boolean) {
     this.#window.querySelector<HTMLElement>("#resolutions")!.hidden = !can;
+  }
+
+  /** Policies can say no, and old browsers can't do it. */
+  set mayListen(may: boolean) {
+    this.#window.querySelector<HTMLElement>("#sound")!.hidden = !(may && CAN_PLAY);
+    this.onSound(may && CAN_PLAY && this.#sound.checked);
   }
 
   open(): void {

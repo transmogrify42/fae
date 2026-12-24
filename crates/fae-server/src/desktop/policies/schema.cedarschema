@@ -30,6 +30,8 @@ namespace Fae {
     managedDevice: Bool,
   };
 
+  // "listen" is for the desktop's sound.
+  //
   // "draw" is for drawing over the desktop. The apps there never see that, the whiteboard or the
   // chat. Without "whiteboard" or "chat", someone can't see what is there either.
   //
@@ -38,7 +40,8 @@ namespace Fae {
   // someone with a changed client or a camera.
   // An agent answers in the chat and works with the owner's account. "askAgent" lets someone ask it,
   // allow what it wants to do, and stop it, but only if they also may "control" and "chat".
-  action "join", "control", "draw", "chat", "whiteboard", "askAgent", "captureScreen"
+  action "join", "control", "draw", "chat", "whiteboard", "askAgent", "captureScreen",
+    "listen"
   appliesTo {
     principal: [Person, Guest],
     resource: Desktop,

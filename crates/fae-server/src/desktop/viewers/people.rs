@@ -38,6 +38,9 @@ pub(super) struct Member {
     pub may_draw: bool,
     pub may_chat: bool,
     pub may_use_board: bool,
+    pub may_listen: bool,
+    /// Whether they want to.
+    pub listens: bool,
     pub may_use_files: MayUseFiles,
     /// Whether they can ask agents in the chat.
     pub may_ask: bool,
@@ -50,6 +53,9 @@ pub(super) struct Member {
     pub denied: HashSet<Action>,
 }
 
+/// No sound is sent while this many messages wait for a connection.
+const SOUNDS_WAITING: usize = 32;
+
 impl Member {
     pub fn new(who: Grant, client: Client, token: Option<Secret>) -> Self {
         Self {
@@ -60,6 +66,8 @@ impl Member {
             may_draw: false,
             may_chat: false,
             may_use_board: false,
+            may_listen: false,
+            listens: false,
             may_use_files: MayUseFiles::default(),
             may_ask: false,
             pace: Pace::default(),
@@ -104,6 +112,10 @@ impl Viewer {
     /// Whether this is the one with that number, or came with the same token.
     pub(super) fn is_same(&self, id: u64, token: Option<Secret>) -> bool {
         self.id == id || (token.is_some() && self.member.token == token)
+    }
+
+    fn hears(&self) -> bool {
+        self.member.may_listen && self.member.listens
     }
 
     pub(super) fn tell(&self, message: &ToClient) {
@@ -275,6 +287,8 @@ impl Viewers {
                 get: may(Action::FileDownload),
             };
             let could_use_files = std::mem::replace(&mut member.may_use_files, may_use_files);
+            let may_listen = may(Action::Listen);
+            let could_listen = std::mem::replace(&mut member.may_listen, may_listen);
             if could_chat != may_chat {
                 viewer.tell(&ToClient::MayChat(may_chat));
             }
@@ -283,6 +297,9 @@ impl Viewers {
                 if may_use_board {
                     viewer.tell(&ToClient::Board(board.all()));
                 }
+            }
+            if could_listen != may_listen {
+                viewer.tell(&ToClient::MayListen(may_listen));
             }
             if could_use_files != may_use_files {
                 viewer.tell(&ToClient::Files(FilesTold::MayUse(may_use_files)));
@@ -491,6 +508,27 @@ impl Viewers {
     fn note_copied(&self, viewer: &Viewer, action: Action, bytes: usize) {
         let what = json!({ "action": action.name(), "type": "text", "bytes": bytes });
         self.note(viewer, "copied", what);
+    }
+
+    pub fn listen(&self, id: u64, wants: bool) {
+        if let Some(viewer) = self.list().find_mut(id) {
+            viewer.member.listens = wants;
+        }
+    }
+
+    pub fn has_listeners(&self) -> bool {
+        self.list().viewers.iter().any(Viewer::hears)
+    }
+
+    /// Lets everyone who listens hear the next 10 ms of the desktop.
+    pub fn play(&self, number: u64, packet: &[u8]) {
+        let sound = Arc::from(ToClient::Sound { number, packet }.to_bytes());
+        for viewer in self.list().viewers.iter().filter(|viewer| viewer.hears()) {
+            // Nobody needs old sound, and it must not take the place of anything else.
+            if viewer.messages.max_capacity() - viewer.messages.capacity() < SOUNDS_WAITING {
+                let _ = viewer.messages.try_send(Arc::clone(&sound));
+            }
+        }
     }
 
     /// Whether someone may copy this file.

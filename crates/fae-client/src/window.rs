@@ -850,6 +850,9 @@ impl App {
         if new.less_data != old.less_data {
             self.remote.send(ToServer::LessData(new.less_data));
         }
+        if new.is_muted != old.is_muted {
+            self.remote.send(ToServer::Listen(!new.is_muted));
+        }
         if new.look != old.look {
             self.remote.send(ToServer::PointAs(new.look));
         }
@@ -1105,6 +1108,7 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::Writing(writing) => panel.set_writing(writing),
         Event::Shown(shown) => panel.show_drawings(shown),
         Event::MayUseBoard(may) => panel.set_may_use_board(may),
+        Event::MayListen(may) => panel.set_may_listen(may),
         Event::Board(shown) => panel.show_on_board(shown),
         _ => {}
     }
@@ -1166,6 +1170,9 @@ impl App {
                 if self.choices.less_data {
                     self.remote.send(ToServer::LessData(true));
                 }
+                if !self.choices.is_muted {
+                    self.remote.send(ToServer::Listen(true));
+                }
                 self.remote.send(ToServer::PointAs(self.choices.look));
                 self.set_desktop((width.into(), height.into()));
                 if let Some(shown) = &mut self.shown {
@@ -1215,9 +1222,10 @@ impl App {
             | Event::Writing(_)
             | Event::Shown(_)
             | Event::MayUseBoard(_)
+            | Event::MayListen(_)
             | Event::Board(_) => self.show_in_panel(event),
-            // The courier has it already.
-            Event::Files(_) => {}
+            // Something else has it already.
+            Event::Files(_) | Event::Sound(..) => {}
             Event::Copied(text) => self.tell_clipboard(Change::Copied(text)),
             Event::ClipboardWanted => self.tell_clipboard(Change::Wanted),
             Event::Quality(quality) => {

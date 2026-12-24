@@ -12,6 +12,7 @@ import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
 import { initials, isTooLarge, summary } from "../src/people.ts";
 import { convert } from "../src/plain.ts";
+import { FRAME, Playing, RATE } from "../src/playing.ts";
 import { describe } from "../src/quality.ts";
 import { fold, hits, outline } from "../src/shapes.ts";
 import { type Planes, codec } from "../src/video.ts";
@@ -313,4 +314,34 @@ test("folders are easy to find, and the way back is too", () => {
   assert.deepEqual(steps("/home/anna", "/home/ann").map(({ path }) => path), ["/", "/home", "/home/anna"]);
   assert.deepEqual(steps("/", undefined), [{ name: "Computer", path: "/" }]);
   assert.equal(size(1_234_567), new Intl.NumberFormat(undefined, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 }).format(1.2));
+});
+
+test("sound waits as long as it must, and keeps its pitch", () => {
+  const playing = new Playing();
+  const tone = (at: number) => Math.sin((at * 2 * Math.PI * 440) / RATE);
+  /** Its clock is a little faster than the other one, which nobody may notice. */
+  const heard: number[] = [];
+  let sent = 0;
+  const left = new Float32Array(128);
+  const right = new Float32Array(128);
+  for (let played = 0; played < 60 * RATE; played += 128) {
+    for (; sent * FRAME < played * 1.0005; sent++) {
+      const packet = new Float32Array(2 * FRAME);
+      for (let i = 0; i < FRAME; i++) {
+        packet[2 * i] = tone(sent * FRAME + i);
+        packet[2 * i + 1] = -packet[2 * i]!;
+      }
+      playing.put(sent, packet);
+    }
+    playing.take(left, right);
+    assert.ok(left.every((sample, i) => sample + right[i]! === 0));
+    heard.push(...left);
+  }
+  const first = heard.findIndex((sample) => sample !== 0);
+  assert.ok(first < 5 * FRAME);
+  // A jump would be far larger than what a tone changes from one sample to the next.
+  const most = 1.01 * tone(1);
+  for (let i = first + 1; i < heard.length; i++) {
+    assert.ok(Math.abs(heard[i]! - heard[i - 1]!) <= most, `at ${i}`);
+  }
 });

@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 fae-kerberos.workspace = true
 fae-protocol.workspace = true
+fae-sound.workspace = true
 fae-web.workspace = true
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 cryptoki = "0.12"
@@ -35,7 +36,11 @@ wgpu = "30"
 winit = "0.30"
 x509-parser = { version = "0.18", default-features = false }
 
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+cpal = "0.18"
+
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+pulseaudio = "0.3"
 wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "unstable"] }

@@ -172,6 +172,10 @@ impl Panel {
         self.is_stale = true;
     }
 
+    pub fn set_may_listen(&mut self, may: bool) {
+        self.settings.may_listen = may;
+    }
+
     pub fn set_may_use_board(&mut self, may: bool) {
         self.pen.set_may_use_board(may);
         self.is_stale = true;

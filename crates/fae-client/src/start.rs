@@ -8,6 +8,7 @@ use crate::network::Network;
 use crate::picture::Painter;
 use crate::service::{self, Terminal, title};
 use crate::session::{self, Event, Route, Running};
+use crate::sound;
 use crate::ssh::Ssh;
 use crate::ssh_questions::Questions;
 use crate::ui::{Colors, Screen, bold, cross, ring};
@@ -56,13 +57,20 @@ pub fn begin(route: impl Route + Send + 'static) -> Begin {
     Box::new(|proxy, number| {
         let (files, wishes) = channel();
         let (events, for_files) = (proxy.clone(), files.clone());
+        let sound = sound::start()?;
         let running = session::start(route, move |event| {
-            if let Event::Files(message) = event {
-                // They don't wait for the window, because how long they take decides how fast
-                // they go.
-                let _ = for_files.send(courier::Wish::Heard(message));
-                return;
-            }
+            // Neither waits for the window. How long files take decides how fast they go.
+            let event = match event {
+                Event::Files(message) => {
+                    let _ = for_files.send(courier::Wish::Heard(message));
+                    return;
+                }
+                Event::Sound(number, packet) => {
+                    let _ = sound.send((number, packet));
+                    return;
+                }
+                event => event,
+            };
             if matches!(event, Event::Connected { .. }) {
                 let _ = for_files.send(courier::Wish::Connected);
             }

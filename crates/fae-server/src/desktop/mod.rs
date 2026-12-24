@@ -35,6 +35,7 @@ pub(crate) mod remote;
 mod serve;
 mod sessions;
 mod shader;
+mod sound;
 pub(crate) mod strangers;
 mod timing;
 mod typing;

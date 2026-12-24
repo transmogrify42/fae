@@ -37,6 +37,7 @@ import {
   type ToServer,
   type Tool as ToolMessage,
 } from "./messages.ts";
+import { Hearing } from "./hearing.ts";
 import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
 import { Service } from "./service.ts";
@@ -74,6 +75,8 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       ({ reason, why }) => tell({ tells: "ended", reason, isRefused: why === "refused" }),
       (reason: Error) => tell({ tells: "ended", reason: reason.message, isRefused: false }),
     );
+  } else if (data.does === "play to") {
+    hearing.playTo(data.speaker);
   } else if (isInput(data)) {
     if (data.does === "ask for quality") {
       asked = performance.now();
@@ -85,6 +88,8 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     service?.hear(data);
   }
 };
+
+const hearing = new Hearing((isPlaying) => tell({ tells: "sound", isPlaying }));
 
 const courier = new Courier(tell, (write) => {
   current?.send((message) => write(message._initFiles()));
@@ -179,6 +184,9 @@ function write(input: Exclude<Input, Wish>, message: ToServer): void {
       break;
     case "use less data":
       message.lessData = input.isOn;
+      break;
+    case "listen":
+      message.listen = input.isOn;
       break;
     case "ask for quality":
       message.askForQuality = true;
@@ -408,6 +416,9 @@ async function connect(
       case ToClient.MAY_CHAT:
         tell({ tells: "may chat", isAllowed: message.mayChat });
         break;
+      case ToClient.MAY_LISTEN:
+        tell({ tells: "may listen", isAllowed: message.mayListen });
+        break;
       case ToClient.TYPING:
         tell({ tells: "typing", people: [...message.typing] });
         break;
@@ -465,9 +476,14 @@ async function connect(
     showsCertificate,
     () => (service ? service.begin((write) => connection.send(write)) : sayHello()),
     (message) => {
-      // Files don't wait for pictures, because how long they take decides how fast they go.
+      // Neither of these waits for pictures. How long files take decides how fast they go.
       if (message.which() === ToClient.FILES) {
         hearFiles(message.files);
+        return;
+      }
+      if (message.which() === ToClient.SOUND) {
+        const { number, packet } = message.sound;
+        hearing.hear(Number(number), packet.toUint8Array());
         return;
       }
       last = last
