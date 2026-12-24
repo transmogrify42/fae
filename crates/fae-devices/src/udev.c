@@ -210,7 +210,7 @@ static void give_node(struct udev_device *device, const char *node) {
     add_text(&device->properties, "MINOR", "%u", minor(device->number));
 }
 
-enum kind { GAMEPAD, CAMERA, KEY };
+enum kind { GAMEPAD, CAMERA, KEY, SERIAL };
 
 // The parts of each kind of device: "%1$d" is the number of the device, and "%2$d" the one in the name
 // of a part, if that is another.
@@ -225,14 +225,20 @@ static const struct part {
     {KEY, PLACE "key%1$d", "usb", NULL},
     {KEY, PLACE "key%1$d/hid", "hid", NULL},
     {KEY, PLACE "key%1$d/hid/hidraw%1$d", "hidraw", "/dev/hidraw%1$d"},
+    {SERIAL, PLACE "serial%1$d", "usb", NULL},
+    {SERIAL, PLACE "serial%1$d/ttyUSB%1$d", "tty", "/dev/ttyUSB%1$d"},
     {CAMERA, PLACE "camera%1$d", "usb", NULL},
     {CAMERA, PLACE "camera%1$d/video%1$d", "video4linux", "/dev/video%1$d"},
 };
 
+static struct offered *const OFFERED[] = {
+    [GAMEPAD] = &gamepads, [KEY] = &keys, [SERIAL] = &serial_ports};
+
 static struct udev_device *make_part(struct udev *udev, const struct part *part, int number,
                                      const char *path) {
     struct about (*const ABOUT[])(void) = {about_gamepad, about_camera, about_key};
-    struct about about = ABOUT[part->kind]();
+    struct about about =
+        part->kind == SERIAL ? about_serial_port(number) : ABOUT[part->kind]();
     bool is_usb = strcmp(part->subsystem, "usb") == 0;
     struct udev_device *device = start(udev, path, part->subsystem, is_usb ? "usb_device" : NULL);
     if (!device)
@@ -273,6 +279,10 @@ static struct udev_device *make_part(struct udev *udev, const struct part *part,
         add(attributes, "name", about.name);
         add(attributes, "index", "0");
         break;
+    case SERIAL:
+        add(properties, "ID_MODEL", about.name);
+        add(properties, "ID_MODEL_ENC", about.name);
+        break;
     case KEY:
         if (part->node)
             break;
@@ -304,7 +314,7 @@ static struct list own_paths(void) {
     for (size_t i = 0; i < COUNT(PARTS); i++) {
         int numbers[MOST] = {camera_number()}, count = camera_number() >= 0;
         if (PARTS[i].kind != CAMERA)
-            count = list_offered(PARTS[i].kind == KEY ? &keys : &gamepads, numbers);
+            count = list_offered(OFFERED[PARTS[i].kind], numbers);
         for (int each = 0; each < count; each++)
             add_text(&paths, NULL, PARTS[i].path, numbers[each], js_number(numbers[each]));
     }
@@ -650,10 +660,10 @@ PUBLIC struct udev_monitor *udev_monitor_new_from_netlink(struct udev *udev, con
         .more = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK),
         .known = own_paths(),
     };
-    const char *const FOLDERS[] = {gamepads.folder, keys.folder};
-    for (size_t i = 0; i < COUNT(FOLDERS); i++)
-        if (FOLDERS[i][0])
-            inotify_add_watch(monitor->folders, FOLDERS[i], IN_CREATE | IN_DELETE);
+    const uint32_t CHANGES = IN_CREATE | IN_MOVED_TO | IN_DELETE;
+    for (size_t i = 0; i < COUNT(OFFERED); i++)
+        if (OFFERED[i] && OFFERED[i]->folder[0])
+            inotify_add_watch(monitor->folders, OFFERED[i]->folder, CHANGES);
     int files[] = {REAL(udev_monitor_get_fd, real), monitor->folders, monitor->more};
     for (size_t i = 0; i < COUNT(files); i++)
         epoll_ctl(monitor->all, EPOLL_CTL_ADD, files[i], &(struct epoll_event){.events = EPOLLIN});

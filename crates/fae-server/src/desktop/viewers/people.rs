@@ -1,6 +1,7 @@
 //! Who everyone is to the others, and what each of them may do.
 
 use super::chat::Pace;
+use super::connecting::OwnDevices;
 use super::identifying::OwnCards;
 use super::security_keys::OwnKeys;
 use super::{List, Viewer, Viewers, Voice};
@@ -49,6 +50,7 @@ pub(super) struct Member {
     pub has_filmed: bool,
     pub cards: OwnCards,
     pub keys: OwnKeys,
+    pub devices: OwnDevices,
     pub may_use_files: MayUseFiles,
     /// What they can have of what was copied last.
     pub gets: Vec<Kind>,
@@ -90,6 +92,7 @@ impl Member {
             has_filmed: false,
             cards: OwnCards::default(),
             keys: OwnKeys::default(),
+            devices: OwnDevices::default(),
             may_use_files: MayUseFiles::default(),
             gets: Vec::new(),
             may_ask: false,
@@ -191,9 +194,10 @@ impl List {
             viewer.tell(&ToClient::People(self.people(Some(viewer.id))));
         }
         self.offer_fit();
-        // Someone may have left with their readers and security keys.
+        // Someone may have left with their readers, security keys and devices.
         self.cards.changed.send_replace(());
         self.keys.changed.send_replace(());
+        self.devices.changed.send_replace(());
     }
 }
 
@@ -291,6 +295,7 @@ impl Viewers {
             camera,
             cards,
             keys,
+            devices,
             ..
         } = &mut *list;
         for viewer in viewers {
@@ -327,6 +332,12 @@ impl Viewers {
             let could_speak = std::mem::replace(&mut member.may_speak, may_speak);
             let may_film = may(Action::Film);
             let could_film = std::mem::replace(&mut member.may_film, may_film);
+            let may_connect = may(Action::ConnectDevice);
+            let could_connect = member.devices.may_connect;
+            if could_connect != may_connect {
+                member.devices.set_may_connect(may_connect);
+                devices.changed.send_replace(());
+            }
             let may_identify = may(Action::Identify);
             if member.cards.may_offer != may_identify {
                 member.keys.set_may_offer(may_identify);
@@ -337,6 +348,9 @@ impl Viewers {
                     viewer.tell(&ToClient::WantCards(may_identify));
                     cards.changed.send_replace(());
                 }
+            }
+            if could_connect != may_connect {
+                viewer.tell(&ToClient::MayConnect(may_connect));
             }
             if could_chat != may_chat {
                 viewer.tell(&ToClient::MayChat(may_chat));

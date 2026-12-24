@@ -2,6 +2,7 @@
 
 pub mod agents;
 mod chat;
+mod connecting;
 mod copying;
 mod filming;
 mod fitting;
@@ -22,6 +23,8 @@ use super::timing::Timing;
 use agents::Agent;
 use calloop::ping::Ping;
 use chat::Written;
+use connecting::Devices;
+pub use connecting::{Connected, PortNews};
 use copying::Copied;
 use fae_protocol::link::Secret;
 use fae_protocol::{Fit, Limit, Look, Picture, Quality, ToClient};
@@ -104,6 +107,7 @@ struct List {
     camera: Camera,
     cards: Cards,
     keys: Keys,
+    devices: Devices,
     copied: Copied,
     printed: VecDeque<Printed>,
     /// How large the desktop may be, once the owner wants it to suit everyone.
@@ -274,6 +278,7 @@ impl Viewers {
             camera: Camera::default(),
             cards: Cards::default(),
             keys: Keys::default(),
+            devices: Devices::default(),
             copied: Copied::default(),
             printed: VecDeque::new(),
             most: None,
@@ -591,7 +596,7 @@ pub(super) mod tests {
     /// Without what everyone gets first: what they may do, the whiteboard and the list of people.
     pub fn join(viewers: &Viewers) -> (Joined, mpsc::Receiver<Arc<[u8]>>) {
         let (joined, mut messages) = viewers.join(Grant::owner(), Client::default(), None);
-        for _ in 0..10 {
+        for _ in 0..11 {
             messages.try_recv().unwrap();
         }
         (joined, messages)

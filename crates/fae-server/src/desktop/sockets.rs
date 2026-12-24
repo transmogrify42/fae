@@ -131,3 +131,14 @@ pub fn name_of(stream: &UnixStream) -> Option<String> {
     let first = letters.next()?;
     Some(first.to_uppercase().chain(letters).collect())
 }
+
+/// What an app has sent at once, on a socket that keeps that apart. Zero bytes if the app has gone.
+pub async fn receive(stream: &UnixStream, into: &mut [u8]) -> io::Result<usize> {
+    loop {
+        stream.readable().await?;
+        match stream.try_read(into) {
+            Err(reason) if reason.kind() == io::ErrorKind::WouldBlock => {}
+            result => return result,
+        }
+    }
+}

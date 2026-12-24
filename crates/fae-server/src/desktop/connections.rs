@@ -659,6 +659,8 @@ async fn listen(
             ToServer::CardAnswer(answer) => viewers.card_answered(id, &answer),
             ToServer::SecurityKeys(keys) => viewers.set_keys(id, keys),
             ToServer::KeyAnswer(answer) => viewers.key_answered(id, &answer),
+            ToServer::Devices(devices) => viewers.set_devices(id, &devices),
+            ToServer::Serial(serial) => viewers.port_tells(id, &serial),
             ToServer::Speak { number, packet } => viewers.speak(id, number, packet),
             ToServer::Light(light) => viewers.light(id, light),
             ToServer::PointAs(look) => viewers.point_as(id, look),

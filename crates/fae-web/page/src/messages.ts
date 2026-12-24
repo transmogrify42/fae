@@ -261,7 +261,14 @@ export const ToServer_Which = {
 *
 */
   SECURITY_KEYS: 57,
-  KEY_ANSWER: 58
+  KEY_ANSWER: 58,
+  /**
+* All that this person connects to the desktop, again after each change, once `mayConnect` is
+* true.
+*
+*/
+  DEVICES: 59,
+  SERIAL: 60
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -324,6 +331,8 @@ export class ToServer extends $.Struct {
   static readonly CARD_ANSWER = ToServer_Which.CARD_ANSWER;
   static readonly SECURITY_KEYS = ToServer_Which.SECURITY_KEYS;
   static readonly KEY_ANSWER = ToServer_Which.KEY_ANSWER;
+  static readonly DEVICES = ToServer_Which.DEVICES;
+  static readonly SERIAL = ToServer_Which.SERIAL;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -332,6 +341,7 @@ export class ToServer extends $.Struct {
   static _Characters: $.ListCtor<Character>;
   static _CardReaders: $.ListCtor<CardReader>;
   static _SecurityKeys: $.ListCtor<SecurityKey>;
+  static _Devices: $.ListCtor<Device>;
   _adoptHello(value: $.Orphan<Hello>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -1528,6 +1538,61 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 58, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptDevices(value: $.Orphan<$.List<Device>>): void {
+    $.utils.setUint16(0, 59, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownDevices(): $.Orphan<$.List<Device>> {
+    return $.utils.disown(this.devices);
+  }
+  /**
+* All that this person connects to the desktop, again after each change, once `mayConnect` is
+* true.
+*
+*/
+  get devices(): $.List<Device> {
+    $.utils.testWhich("devices", $.utils.getUint16(0, this), 59, this);
+    return $.utils.getList(0, ToServer._Devices, this);
+  }
+  _hasDevices(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initDevices(length: number): $.List<Device> {
+    $.utils.setUint16(0, 59, this);
+    return $.utils.initList(0, ToServer._Devices, length, this);
+  }
+  get _isDevices(): boolean {
+    return $.utils.getUint16(0, this) === 59;
+  }
+  set devices(value: $.List<Device>) {
+    $.utils.setUint16(0, 59, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptSerial(value: $.Orphan<Serial>): void {
+    $.utils.setUint16(0, 60, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSerial(): $.Orphan<Serial> {
+    return $.utils.disown(this.serial);
+  }
+  get serial(): Serial {
+    $.utils.testWhich("serial", $.utils.getUint16(0, this), 60, this);
+    return $.utils.getStruct(0, Serial, this);
+  }
+  _hasSerial(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSerial(): Serial {
+    $.utils.setUint16(0, 60, this);
+    return $.utils.initStructAt(0, Serial, this);
+  }
+  get _isSerial(): boolean {
+    return $.utils.getUint16(0, this) === 60;
+  }
+  set serial(value: Serial) {
+    $.utils.setUint16(0, 60, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -1678,7 +1743,13 @@ export const ToClient_Which = {
 *
 */
   WANT_KEYS: 35,
-  KEY_CALL: 36
+  KEY_CALL: 36,
+  /**
+* Whether this person may connect devices to the desktop.
+*
+*/
+  MAY_CONNECT: 37,
+  SERIAL: 38
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -1719,6 +1790,8 @@ export class ToClient extends $.Struct {
   static readonly CARD_CALL = ToClient_Which.CARD_CALL;
   static readonly WANT_KEYS = ToClient_Which.WANT_KEYS;
   static readonly KEY_CALL = ToClient_Which.KEY_CALL;
+  static readonly MAY_CONNECT = ToClient_Which.MAY_CONNECT;
+  static readonly SERIAL = ToClient_Which.SERIAL;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -2505,6 +2578,46 @@ export class ToClient extends $.Struct {
   }
   set keyCall(value: KeyCall) {
     $.utils.setUint16(0, 36, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Whether this person may connect devices to the desktop.
+*
+*/
+  get mayConnect(): boolean {
+    $.utils.testWhich("mayConnect", $.utils.getUint16(0, this), 37, this);
+    return $.utils.getBit(32, this);
+  }
+  get _isMayConnect(): boolean {
+    return $.utils.getUint16(0, this) === 37;
+  }
+  set mayConnect(value: boolean) {
+    $.utils.setUint16(0, 37, this);
+    $.utils.setBit(32, value, this);
+  }
+  _adoptSerial(value: $.Orphan<Serial>): void {
+    $.utils.setUint16(0, 38, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSerial(): $.Orphan<Serial> {
+    return $.utils.disown(this.serial);
+  }
+  get serial(): Serial {
+    $.utils.testWhich("serial", $.utils.getUint16(0, this), 38, this);
+    return $.utils.getStruct(0, Serial, this);
+  }
+  _hasSerial(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSerial(): Serial {
+    $.utils.setUint16(0, 38, this);
+    return $.utils.initStructAt(0, Serial, this);
+  }
+  get _isSerial(): boolean {
+    return $.utils.getUint16(0, this) === 38;
+  }
+  set serial(value: Serial) {
+    $.utils.setUint16(0, 38, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
@@ -5938,6 +6051,389 @@ export class KeyAnswer extends $.Struct {
   toString(): string { return "KeyAnswer_" + super.toString(); }
 }
 /**
+* One of the person's own computer, which programs in the desktop can use like their own.
+*
+*/
+export const Device_Which = {
+  SERIAL_PORT: 0,
+  /**
+* Programs talk to it themselves.
+*
+*/
+  USB: 1
+} as const;
+export type Device_Which = (typeof Device_Which)[keyof typeof Device_Which];
+/**
+* One of the person's own computer, which programs in the desktop can use like their own.
+*
+*/
+export class Device extends $.Struct {
+  static readonly SERIAL_PORT = Device_Which.SERIAL_PORT;
+  static readonly USB = Device_Which.USB;
+  static readonly _capnp = {
+    displayName: "Device",
+    id: "f4b376dbd7345141",
+    size: new $.ObjectSize(8, 2),
+  };
+  /**
+* It stays the same while the device is connected.
+*
+*/
+  get number(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  get name(): string {
+    return $.utils.getText(0, this);
+  }
+  set name(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  /**
+* The numbers from USB, or zero.
+*
+*/
+  get vendor(): number {
+    return $.utils.getUint16(2, this);
+  }
+  set vendor(value: number) {
+    $.utils.setUint16(2, value, this);
+  }
+  get product(): number {
+    return $.utils.getUint16(4, this);
+  }
+  set product(value: number) {
+    $.utils.setUint16(4, value, this);
+  }
+  get _isSerialPort(): boolean {
+    return $.utils.getUint16(6, this) === 0;
+  }
+  set serialPort(_: true) {
+    $.utils.setUint16(6, 0, this);
+  }
+  _adoptUsb(value: $.Orphan<UsbDevice>): void {
+    $.utils.setUint16(6, 1, this);
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownUsb(): $.Orphan<UsbDevice> {
+    return $.utils.disown(this.usb);
+  }
+  /**
+* Programs talk to it themselves.
+*
+*/
+  get usb(): UsbDevice {
+    $.utils.testWhich("usb", $.utils.getUint16(6, this), 1, this);
+    return $.utils.getStruct(1, UsbDevice, this);
+  }
+  _hasUsb(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initUsb(): UsbDevice {
+    $.utils.setUint16(6, 1, this);
+    return $.utils.initStructAt(1, UsbDevice, this);
+  }
+  get _isUsb(): boolean {
+    return $.utils.getUint16(6, this) === 1;
+  }
+  set usb(value: UsbDevice) {
+    $.utils.setUint16(6, 1, this);
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "Device_" + super.toString(); }
+  which(): Device_Which {
+    return $.utils.getUint16(6, this) as Device_Which;
+  }
+}
+export class UsbDevice extends $.Struct {
+  static readonly _capnp = {
+    displayName: "UsbDevice",
+    id: "b47d975b32df2da1",
+    size: new $.ObjectSize(8, 3),
+  };
+  _adoptDescriptors(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownDescriptors(): $.Orphan<$.Data> {
+    return $.utils.disown(this.descriptors);
+  }
+  /**
+* That of the device, and then those of all its configurations.
+*
+*/
+  get descriptors(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasDescriptors(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initDescriptors(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set descriptors(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* The one that it is in, or zero.
+*
+*/
+  get configuration(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set configuration(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  /**
+* In kilobits per second.
+*
+*/
+  get speed(): number {
+    return $.utils.getUint32(4, this);
+  }
+  set speed(value: number) {
+    $.utils.setUint32(4, value, this);
+  }
+  get manufacturer(): string {
+    return $.utils.getText(1, this);
+  }
+  set manufacturer(value: string) {
+    $.utils.setText(1, value, this);
+  }
+  get serialNumber(): string {
+    return $.utils.getText(2, this);
+  }
+  set serialNumber(value: string) {
+    $.utils.setText(2, value, this);
+  }
+  toString(): string { return "UsbDevice_" + super.toString(); }
+}
+/**
+* What happens at a serial port. The person's client does it in this order.
+*
+*/
+export const Serial_Which = {
+  /**
+* To the client, also when the settings change. `lines` is the answer.
+*
+*/
+  OPEN: 0,
+  /**
+* To the client. To the desktop, it says that this can't be opened.
+*
+*/
+  CLOSE: 1,
+  /**
+* In both directions.
+*
+*/
+  DATA: 2,
+  /**
+* To the desktop: how many bytes the port has sent since the last time.
+*
+*/
+  TAKEN: 3,
+  /**
+* Those that are on. To the client: DTR and RTS, from the lowest bit, and a break. To the desktop:
+* CTS, DSR, RI and CD.
+*
+*/
+  LINES: 4
+} as const;
+export type Serial_Which = (typeof Serial_Which)[keyof typeof Serial_Which];
+/**
+* What happens at a serial port. The person's client does it in this order.
+*
+*/
+export class Serial extends $.Struct {
+  static readonly OPEN = Serial_Which.OPEN;
+  static readonly CLOSE = Serial_Which.CLOSE;
+  static readonly DATA = Serial_Which.DATA;
+  static readonly TAKEN = Serial_Which.TAKEN;
+  static readonly LINES = Serial_Which.LINES;
+  static readonly _capnp = {
+    displayName: "Serial",
+    id: "f0d4878b61adda86",
+    size: new $.ObjectSize(8, 1),
+  };
+  get device(): number {
+    return $.utils.getUint8(0, this);
+  }
+  set device(value: number) {
+    $.utils.setUint8(0, value, this);
+  }
+  _adoptOpen(value: $.Orphan<SerialSettings>): void {
+    $.utils.setUint16(2, 0, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownOpen(): $.Orphan<SerialSettings> {
+    return $.utils.disown(this.open);
+  }
+  /**
+* To the client, also when the settings change. `lines` is the answer.
+*
+*/
+  get open(): SerialSettings {
+    $.utils.testWhich("open", $.utils.getUint16(2, this), 0, this);
+    return $.utils.getStruct(0, SerialSettings, this);
+  }
+  _hasOpen(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initOpen(): SerialSettings {
+    $.utils.setUint16(2, 0, this);
+    return $.utils.initStructAt(0, SerialSettings, this);
+  }
+  get _isOpen(): boolean {
+    return $.utils.getUint16(2, this) === 0;
+  }
+  set open(value: SerialSettings) {
+    $.utils.setUint16(2, 0, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  get _isClose(): boolean {
+    return $.utils.getUint16(2, this) === 1;
+  }
+  set close(_: true) {
+    $.utils.setUint16(2, 1, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.setUint16(2, 2, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  /**
+* In both directions.
+*
+*/
+  get data(): $.Data {
+    $.utils.testWhich("data", $.utils.getUint16(2, this), 2, this);
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    $.utils.setUint16(2, 2, this);
+    return $.utils.initData(0, length, this);
+  }
+  get _isData(): boolean {
+    return $.utils.getUint16(2, this) === 2;
+  }
+  set data(value: $.Data) {
+    $.utils.setUint16(2, 2, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* To the desktop: how many bytes the port has sent since the last time.
+*
+*/
+  get taken(): number {
+    $.utils.testWhich("taken", $.utils.getUint16(2, this), 3, this);
+    return $.utils.getUint32(4, this);
+  }
+  get _isTaken(): boolean {
+    return $.utils.getUint16(2, this) === 3;
+  }
+  set taken(value: number) {
+    $.utils.setUint16(2, 3, this);
+    $.utils.setUint32(4, value, this);
+  }
+  /**
+* Those that are on. To the client: DTR and RTS, from the lowest bit, and a break. To the desktop:
+* CTS, DSR, RI and CD.
+*
+*/
+  get lines(): number {
+    $.utils.testWhich("lines", $.utils.getUint16(2, this), 4, this);
+    return $.utils.getUint8(4, this);
+  }
+  get _isLines(): boolean {
+    return $.utils.getUint16(2, this) === 4;
+  }
+  set lines(value: number) {
+    $.utils.setUint16(2, 4, this);
+    $.utils.setUint8(4, value, this);
+  }
+  toString(): string { return "Serial_" + super.toString(); }
+  which(): Serial_Which {
+    return $.utils.getUint16(2, this) as Serial_Which;
+  }
+}
+export class SerialSettings extends $.Struct {
+  static readonly _capnp = {
+    displayName: "SerialSettings",
+    id: "9aec851ed6868511",
+    size: new $.ObjectSize(16, 0),
+  };
+  /**
+* In bits per second.
+*
+*/
+  get speed(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set speed(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* In each character, from 5 to 8.
+*
+*/
+  get bits(): number {
+    return $.utils.getUint8(4, this);
+  }
+  set bits(value: number) {
+    $.utils.setUint8(4, value, this);
+  }
+  /**
+* 1 or 2.
+*
+*/
+  get stopBits(): number {
+    return $.utils.getUint8(5, this);
+  }
+  set stopBits(value: number) {
+    $.utils.setUint8(5, value, this);
+  }
+  get parity(): Parity {
+    return $.utils.getUint16(6, this) as Parity;
+  }
+  set parity(value: Parity) {
+    $.utils.setUint16(6, value, this);
+  }
+  get flow(): FlowControl {
+    return $.utils.getUint16(8, this) as FlowControl;
+  }
+  set flow(value: FlowControl) {
+    $.utils.setUint16(8, value, this);
+  }
+  toString(): string { return "SerialSettings_" + super.toString(); }
+}
+export const Parity = {
+  NONE: 0,
+  ODD: 1,
+  EVEN: 2
+} as const;
+export type Parity = (typeof Parity)[keyof typeof Parity];
+export const FlowControl = {
+  NONE: 0,
+  /**
+* With the characters XON and XOFF.
+*
+*/
+  SOFTWARE: 1,
+  /**
+* With RTS and CTS.
+*
+*/
+  HARDWARE: 2
+} as const;
+export type FlowControl = (typeof FlowControl)[keyof typeof FlowControl];
+/**
 * One of this person's gamepads, all of it each time.
 *
 */
@@ -6549,6 +7045,7 @@ export type CopiedKind = (typeof CopiedKind)[keyof typeof CopiedKind];
 ToServer._Characters = $.CompositeList(Character);
 ToServer._CardReaders = $.CompositeList(CardReader);
 ToServer._SecurityKeys = $.CompositeList(SecurityKey);
+ToServer._Devices = $.CompositeList(Device);
 ToClient._People = $.CompositeList(Person);
 ToClient._Said = $.CompositeList(Said);
 SignedIn._Desktops = $.CompositeList(Desktop);

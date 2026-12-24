@@ -61,6 +61,9 @@ pub enum Event {
     /// Whether this person may offer their security keys.
     WantKeys(bool),
     KeyCall(Received),
+    /// Whether this person may connect devices to the desktop.
+    MayConnect(bool),
+    Serial(Received),
     /// The desktop has this picture of the camera.
     Filmed(u64),
     /// A game wants to shake a gamepad.
@@ -417,6 +420,8 @@ impl Session {
                 Ok(Some(ToClient::CardCall(_))) => passes_on = Some(Event::CardCall),
                 Ok(Some(ToClient::WantKeys(want))) => on_event(Event::WantKeys(want)),
                 Ok(Some(ToClient::KeyCall(_))) => passes_on = Some(Event::KeyCall),
+                Ok(Some(ToClient::MayConnect(may))) => on_event(Event::MayConnect(may)),
+                Ok(Some(ToClient::Serial(_))) => passes_on = Some(Event::Serial),
                 Ok(Some(ToClient::Copied(_))) => passes_on = Some(Event::Clipboard),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
                 Ok(Some(ToClient::Quality(quality))) => on_event(Event::Quality(quality)),

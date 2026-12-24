@@ -4,6 +4,7 @@
 use crate::camera;
 use crate::cards::Cards;
 use crate::chat::{Chat, News};
+use crate::connecting::Connecting;
 use crate::courier;
 use crate::device::{self, Device, Kind};
 use crate::files::{Done, Files};
@@ -103,6 +104,7 @@ pub struct Panel {
     filmed: Arc<AtomicU64>,
     cards: Cards,
     keys: SecurityKeys,
+    connecting: Connecting,
     pub choices: Choices,
     open: Option<Open>,
     /// Something has changed since it was drawn.
@@ -169,6 +171,10 @@ impl Panel {
                 move || loader.cards_are_gone()
             }),
             keys: SecurityKeys::new(remote.clone()),
+            connecting: Connecting::new(remote.clone(), {
+                let loader = loader.clone();
+                move |number| loader.is_unplugged(number)
+            }),
             remote,
             loader,
             settings: Settings::default(),
@@ -286,6 +292,21 @@ impl Panel {
         self.is_stale = true;
     }
 
+    pub fn set_may_connect(&mut self, may: bool) {
+        self.connecting.set_may_connect(may);
+        self.is_stale = true;
+    }
+
+    /// A program does something with a serial port.
+    pub fn at_port(&mut self, message: &Received) {
+        self.connecting.at_port(message);
+    }
+
+    pub fn is_unplugged(&mut self, device: u8) {
+        self.connecting.is_gone(device);
+        self.is_stale = true;
+    }
+
     pub fn device_failed(&mut self, kind: Kind) {
         for device in self.devices_mut() {
             if device.kind == kind {
@@ -399,6 +420,7 @@ impl Panel {
             Some(Open::Settings) => {
                 self.choices.full_screen = window.fullscreen().is_some();
                 self.settings.open();
+                self.connecting.look();
             }
             Some(Open::Files) => self.files.open(),
             Some(Open::Chat) => self.chat.open(),
@@ -602,7 +624,12 @@ impl Panel {
         self.is_stale |= is_near | is_over | is_due(&mut self.until);
         self.is_stale |=
             self.chat.fade() | self.screen.is_due() | self.pen.wait() | self.files.wait();
-        self.open == Some(Open::Settings) && self.settings.asks()
+        let asks = self.open == Some(Open::Settings) && self.settings.asks();
+        // Someone may plug in a device while they look there.
+        if asks && self.connecting.look() {
+            self.is_stale = true;
+        }
+        asks
     }
 
     /// When to call `wait` again.
@@ -678,7 +705,8 @@ impl Panel {
             }
             if self.open == Some(Open::Settings) {
                 let can_resize = self.people.can_resize();
-                if !(self.settings).draw(&context, &mut self.choices, can_resize) {
+                let devices = &mut self.connecting;
+                if !(self.settings).draw(&context, &mut self.choices, can_resize, devices) {
                     next = None;
                 }
             }

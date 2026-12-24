@@ -1370,6 +1370,21 @@ The native clients and the browser get their own screens:
   macOS, Windows, and Firefox in the desktop.
 - Limits: Windows lets only administrators talk to security keys. Browsers don't let pages do it at
   all. 32-bit programs, and those in Flatpak or Snap, don't see the key.
+- Done: serial ports, in the native client. Behind each is a terminal that the kernel makes for
+  everyone, so data goes through it as fast as through any other. `fae-devices` shows it as
+  `/dev/ttyUSB500` and on, and tells the desktop what terminals don't have: speeds, parity, breaks, and
+  lines such as DTR, which restarts an Arduino. The client uses `serial2`, which is written in Rust.
+  The person turns a port on in the settings, so nothing asks later, and the policy `connectDevice`
+  says who may, by default only the owner.
+- Done: the native client's settings have pages, General, Connection and Devices, with their names at
+  the side, or at the top of small windows.
+- Tested live with a made-up device on the client's computer: a program with pySerial finds the port,
+  opens it with 115200 8E2, and gets an answer after 1.3 ms. 400 KB come back whole in 3.05 seconds,
+  against 3.01 without Fae, because the made-up device takes that long. Breaks, another speed, `stty`,
+  and unplugging it in the middle.
+- Not tested: a real device, the lines that aren't data on real hardware, macOS and Windows.
+- Limits: browsers as clients could do it with Web Serial, but don't yet. Programs that don't use the C
+  library, 32-bit ones, and those in Flatpak or Snap don't see the port.
 
 ### Phase 8: All hosts and clients
 

@@ -4,14 +4,15 @@
 #include "devices.h"
 #include <sys/inotify.h>
 
-// The kernel's numbers for cameras, for keyboards, mice and the like, and for
-// what programs talk to in its own language.
-enum { VIDEO = 81, INPUT = 13, HIDRAW = 240 };
+// The kernel's numbers for cameras, for keyboards, mice and the like, for what programs talk to in
+// its own language, and for serial ports.
+enum { VIDEO = 81, INPUT = 13, HIDRAW = 240, SERIAL = 188 };
 
 __attribute__((constructor)) static void prepare(void) {
     prepare_camera();
     prepare_gamepads();
     prepare_keys();
+    prepare_serial_ports();
 }
 
 int connect_to(const struct sockaddr_un *address, int type, int flags) {
@@ -98,6 +99,8 @@ dev_t device_of(const char *path) {
     int number = key_number(path);
     if (number >= 0)
         return makedev(HIDRAW, number);
+    if ((number = serial_number(path)) >= 0)
+        return makedev(SERIAL, number);
     if ((number = gamepad_number(path)) < 0)
         return 0;
     // The older kind has numbers of its own.
@@ -113,6 +116,8 @@ static bool open_own(const char *path, int flags, int *fd) {
         *fd = open_camera(flags);
     else if ((number = key_number(path)) >= 0)
         *fd = open_key(number, flags);
+    else if ((number = serial_number(path)) >= 0)
+        *fd = open_serial_port(number, flags);
     else if ((number = gamepad_number(path)) >= 0)
         *fd = open_gamepad(number, strncmp(path, "/dev/input/js", 13) == 0, flags);
     else
@@ -121,10 +126,12 @@ static bool open_own(const char *path, int flags, int *fd) {
 }
 
 // Some programs keep the request in a number with a sign.
-static bool control(int fd, unsigned long request, void *about, int *result) {
+static bool control(int fd, unsigned long request, void *about, int *result,
+                    int (*next)(int, unsigned long, ...)) {
     return control_camera(fd, (uint32_t)request, about, result) ||
            control_gamepad(fd, (uint32_t)request, about, result) ||
-           control_key(fd, (uint32_t)request, about, result);
+           control_key(fd, (uint32_t)request, about, result) ||
+           control_serial_port(fd, (uint32_t)request, about, result, next);
 }
 
 PUBLIC int ioctl(int fd, unsigned long request, ...) {
@@ -132,8 +139,11 @@ PUBLIC int ioctl(int fd, unsigned long request, ...) {
     va_start(rest, request);
     void *about = va_arg(rest, void *);
     va_end(rest);
+    static int (*next)(int, unsigned long, ...);
+    if (!next)
+        next = dlsym(RTLD_NEXT, "ioctl");
     int result;
-    return control(fd, request, about, &result) ? result : NEXT(ioctl, fd, request, about);
+    return control(fd, request, about, &result, next) ? result : next(fd, request, about);
 }
 
 // The C library doesn't call `open` for these.
@@ -335,24 +345,39 @@ PUBLIC int __fxstatat64(int version, int folder, const char *path, struct stat64
     STAT(__fxstatat64, version, folder, stand_in(path), about, flags);
 }
 
-// Lists the camera at the end of its folders, for one reader at a time.
+// What Fae adds to this folder, one after the other. False if there is no more.
+static bool name_in(const char *folder, int index, char name[32]) {
+    const char *camera = camera_name_in(folder);
+    if (camera && index-- == 0) {
+        snprintf(name, 32, "%s", camera);
+        return true;
+    }
+    bool is_all = folder && strncmp(folder, "/dev", 4) == 0 && !folder[4 + (folder[4] == '/')];
+    int numbers[MOST];
+    if (!is_all || index >= list_offered(&serial_ports, numbers))
+        return false;
+    snprintf(name, 32, "%s%d", serial_ports.name, numbers[index]);
+    return true;
+}
+
+// Lists them at the end of the folder, for one reader at a time.
 static _Atomic(DIR *) listed;
-static const char *_Atomic listed_name;
-static atomic_bool is_listed;
+static char listed_folder[32];
+static atomic_int listed_count;
 // The computer has no cameras itself, so another folder is open, and nothing in it counts.
 static atomic_bool is_alone;
 
 PUBLIC DIR *opendir(const char *path) {
     DIR *folder = NEXT(opendir, gamepad_folder(path));
-    const char *name = camera_name_in(path);
-    if (!name)
+    char name[32];
+    if (!name_in(path, 0, name))
         return folder;
     bool has_none = !folder && errno == ENOENT;
     if (has_none)
         folder = NEXT(opendir, "/");
     if (folder) {
-        atomic_store(&listed_name, name);
-        atomic_store(&is_listed, false);
+        snprintf(listed_folder, sizeof listed_folder, "%s", path);
+        atomic_store(&listed_count, 0);
         atomic_store(&is_alone, has_none);
         atomic_store(&listed, folder);
     }
@@ -366,7 +391,7 @@ PUBLIC int closedir(DIR *folder) {
 
 PUBLIC void rewinddir(DIR *folder) {
     if (folder == atomic_load(&listed))
-        atomic_store(&is_listed, false);
+        atomic_store(&listed_count, 0);
     NEXT(rewinddir, folder);
 }
 
@@ -375,11 +400,10 @@ PUBLIC void rewinddir(DIR *folder) {
     struct type *entry = NEXT(name, folder);                                                    \
     while (entry && folder == atomic_load(&listed) && atomic_load(&is_alone))                   \
         entry = NEXT(name, folder);                                                             \
-    if (entry || errno != before || folder != atomic_load(&listed) ||                           \
-        atomic_exchange(&is_listed, true))                                                      \
-        return entry;                                                                           \
     static struct type own = {.d_ino = 1, .d_reclen = sizeof own, .d_type = DT_CHR};            \
-    snprintf(own.d_name, sizeof own.d_name, "%s", atomic_load(&listed_name));                   \
+    if (entry || errno != before || folder != atomic_load(&listed) ||                           \
+        !name_in(listed_folder, atomic_fetch_add(&listed_count, 1), own.d_name))                \
+        return entry;                                                                           \
     return &own
 
 PUBLIC struct dirent *readdir(DIR *folder) {
@@ -392,7 +416,7 @@ PUBLIC struct dirent64 *readdir64(DIR *folder) {
 
 // The C library doesn't call `opendir` for these.
 #define SCAN(name, type, read)                                                                  \
-    if (!camera_name_in(path))                                                                  \
+    if (!name_in(path, 0, (char[32]){0}))                                                       \
         return NEXT(name, gamepad_folder(path), entries, is_wanted, compare);                   \
     DIR *folder = opendir(path);                                                                \
     if (!folder)                                                                                \
@@ -451,7 +475,9 @@ PUBLIC int v4l2_ioctl(int fd, unsigned long request, ...) {
     void *about = va_arg(rest, void *);
     va_end(rest);
     int result;
-    return control(fd, request, about, &result) ? result : REAL(v4l2_ioctl, fd, request, about);
+    return control(fd, request, about, &result, ioctl)
+               ? result
+               : REAL(v4l2_ioctl, fd, request, about);
 }
 
 PUBLIC void *v4l2_mmap(void *place, size_t length, int access, int flags, int fd, int64_t offset) {

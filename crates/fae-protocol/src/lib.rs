@@ -13,6 +13,7 @@ pub mod link;
 #[allow(clippy::all, clippy::pedantic, unused)]
 #[rustfmt::skip]
 mod messages_capnp;
+mod devices;
 pub mod names;
 pub mod password;
 pub mod saving;
@@ -21,6 +22,10 @@ pub mod web;
 
 pub use cards::{CardAction, CardAnswer, CardCall, CardReader};
 pub use copies::{Clipboard, CopiedPart, Gathering, Kind};
+pub use devices::{
+    BREAK, CD, CTS, DSR, DTR, Device, DeviceKind, FlowControl, Parity, RI, RTS, Serial,
+    SerialEvent, SerialSettings,
+};
 pub use files::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, MayUseFiles, PART,
     Pace,
@@ -246,6 +251,9 @@ pub enum ToServer<'a> {
     /// All of this person's, after [`ToClient::WantKeys`] and after each change.
     SecurityKeys(Vec<SecurityKey>),
     KeyAnswer(KeyAnswer<'a>),
+    /// All that this person connects, after [`ToClient::MayConnect`] and after each change.
+    Devices(Vec<Device<'a>>),
+    Serial(Serial<'a>),
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
     /// Removes this person's last drawing.
@@ -939,6 +947,9 @@ pub enum ToClient<'a> {
     /// Whether this person may offer their security keys.
     WantKeys(bool),
     KeyCall(KeyCall<'a>),
+    /// Whether this person may connect devices to the desktop.
+    MayConnect(bool),
+    Serial(Serial<'a>),
     /// 10 ms of it. Numbers count on while there is silence, which isn't sent.
     Sound {
         number: u64,
@@ -1250,6 +1261,15 @@ impl Received {
                 ToServer::SecurityKeys(keys.collect())
             }
             Which::KeyAnswer(answer) => ToServer::KeyAnswer(KeyAnswer::read(answer?)?),
+            Which::Devices(devices) => {
+                let devices = devices?.iter().map(Device::read);
+                ToServer::Devices(
+                    devices
+                        .filter_map(Result::transpose)
+                        .collect::<Result<_, _>>()?,
+                )
+            }
+            Which::Serial(serial) => return Ok(Serial::read(serial?)?.map(ToServer::Serial)),
             Which::Gamepad(gamepad) => {
                 let gamepad = gamepad?;
                 let now = Gamepad {
@@ -1445,6 +1465,8 @@ impl Received {
             Which::WantCards(want) => ToClient::WantCards(want),
             Which::WantKeys(want) => ToClient::WantKeys(want),
             Which::KeyCall(call) => return Ok(KeyCall::read(call?)?.map(ToClient::KeyCall)),
+            Which::MayConnect(may) => ToClient::MayConnect(may),
+            Which::Serial(serial) => return Ok(Serial::read(serial?)?.map(ToClient::Serial)),
             Which::CardCall(call) => return Ok(CardCall::read(call?)?.map(ToClient::CardCall)),
             Which::Shake(shake) => {
                 let shake = shake?;
@@ -1571,6 +1593,8 @@ impl ToServer<'_> {
             Self::CardAnswer(answer) => answer.data.len(),
             Self::SecurityKeys(keys) => keys.len() * 8,
             Self::KeyAnswer(answer) => answer.data.len(),
+            Self::Devices(devices) => devices.iter().map(Device::bytes).sum(),
+            Self::Serial(serial) => serial.bytes(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
             Self::SignIn {
@@ -1736,6 +1760,13 @@ impl ToServer<'_> {
                 }
             }
             Self::KeyAnswer(ref answer) => answer.write(message.init_key_answer()),
+            Self::Devices(ref devices) => {
+                let mut list = message.init_devices(devices.len() as u32);
+                for (index, device) in (0..).zip(devices) {
+                    device.write(list.reborrow().get(index));
+                }
+            }
+            Self::Serial(ref serial) => serial.write(message.init_serial()),
             Self::Gamepad { number, ref now } => {
                 let mut to = message.init_gamepad();
                 to.set_number(number);
@@ -1828,6 +1859,7 @@ impl ToClient<'_> {
             | Self::Shake(_)
             | Self::WantCards(_)
             | Self::WantKeys(_)
+            | Self::MayConnect(_)
             | Self::Fit(_)
             | Self::Quality(_)
             | Self::MayChat(_)
@@ -1837,6 +1869,7 @@ impl ToClient<'_> {
             Self::WantCamera(wanted) => wanted.app.len(),
             Self::CardCall(call) => call.bytes(),
             Self::KeyCall(call) => call.bytes(),
+            Self::Serial(serial) => serial.bytes(),
             Self::Refused(text)
             | Self::WantMicrophone(text)
             | Self::Ended(text)
@@ -1959,6 +1992,8 @@ impl ToClient<'_> {
             Self::CardCall(ref call) => call.write(message.init_card_call()),
             Self::WantKeys(want) => message.set_want_keys(want),
             Self::KeyCall(ref call) => call.write(message.init_key_call()),
+            Self::MayConnect(may) => message.set_may_connect(may),
+            Self::Serial(ref serial) => serial.write(message.init_serial()),
             Self::Shake(ref shake) => {
                 let mut to = message.init_shake();
                 to.set_number(shake.number);
@@ -2183,6 +2218,16 @@ mod tests {
                 code: ctaphid::ERROR,
                 data: &[1],
             }),
+            ToServer::Devices(vec![
+                Device {
+                    number: 3,
+                    name: "Zoë's board",
+                    vendor: 0x2341,
+                    product: 0x43,
+                    kind: DeviceKind::SerialPort,
+                };
+                2
+            ]),
             ToServer::Gamepad {
                 number: 1,
                 now: Some(Gamepad {
@@ -2364,6 +2409,7 @@ mod tests {
             ToClient::Filmed(1 << 40),
             ToClient::WantCards(true),
             ToClient::WantKeys(true),
+            ToClient::MayConnect(true),
             ToClient::Sound {
                 number: 1 << 40,
                 packet: b"abc",

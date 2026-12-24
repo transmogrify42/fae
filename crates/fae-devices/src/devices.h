@@ -115,6 +115,16 @@ bool control_gamepad(int fd, uint32_t request, void *about, int *result);
 // Where the names of the gamepads are, if the program looks where devices are.
 const char *gamepad_folder(const char *path);
 
+extern struct offered serial_ports;
+void prepare_serial_ports(void);
+// The number in the device's name, or minus one if this is none, or it isn't there.
+int serial_number(const char *path);
+int open_serial_port(int number, int flags);
+// The name is only there until the next call.
+struct about about_serial_port(int number);
+bool control_serial_port(int fd, uint32_t request, void *about, int *result,
+                         int (*next)(int, unsigned long, ...));
+
 extern struct offered keys;
 void prepare_keys(void);
 // The number in the device's name, or minus one if this is none, or it isn't there.

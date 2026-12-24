@@ -98,6 +98,8 @@ pub enum Happened {
     NoDevice(device::Kind),
     /// No reader has a smart card any more.
     NoCards,
+    /// Someone has unplugged the device with this number.
+    Unplugged(u8),
     Loaded(Loaded),
     /// In the session with this number.
     Files(u64, News),
@@ -144,6 +146,11 @@ impl Loader {
     pub fn cards_are_gone(&self) {
         // This only fails after the window has closed.
         let _ = self.proxy.send_event(Happened::NoCards);
+    }
+
+    pub fn is_unplugged(&self, number: u8) {
+        // This only fails after the window has closed.
+        let _ = self.proxy.send_event(Happened::Unplugged(number));
     }
 
     /// Lets the person choose files to upload.
@@ -370,6 +377,14 @@ impl ApplicationHandler<Happened> for Program {
                     && let Some(shown) = &mut app.shown
                 {
                     shown.panel.device_failed(kind);
+                    shown.window.request_redraw();
+                }
+            }
+            Happened::Unplugged(number) => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop
+                    && let Some(shown) = &mut app.shown
+                {
+                    shown.panel.is_unplugged(number);
                     shown.window.request_redraw();
                 }
             }
@@ -1242,6 +1257,8 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::CardCall(message) => panel.call_card(message),
         Event::WantKeys(are_wanted) => panel.set_wants_keys(are_wanted),
         Event::KeyCall(message) => panel.call_key(message),
+        Event::MayConnect(may) => panel.set_may_connect(may),
+        Event::Serial(message) => panel.at_port(&message),
         Event::Board(shown) => panel.show_on_board(shown),
         _ => {}
     }
@@ -1368,6 +1385,8 @@ impl App {
             | Event::CardCall(_)
             | Event::WantKeys(_)
             | Event::KeyCall(_)
+            | Event::MayConnect(_)
+            | Event::Serial(_)
             | Event::Board(_) => self.show_in_panel(event),
             // There is nothing to see.
             Event::Shake(shake) => self.tell_gamepads(gamepads::Change::Shake(shake)),

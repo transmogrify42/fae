@@ -37,7 +37,7 @@ rusty_h264.workspace = true
 rustls.workspace = true
 rustls-native-certs = "0.8"
 rustls-webpki = { version = "0.103", default-features = false, features = ["std"] }
-rustix = { workspace = true, features = ["net", "thread"] }
+rustix = { workspace = true, features = ["net", "pty", "termios", "thread"] }
 serde_json.workspace = true
 signal-hook.workspace = true
 smithay.workspace = true

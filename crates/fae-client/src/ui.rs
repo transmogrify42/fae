@@ -449,6 +449,8 @@ fn initials(name: &str) -> String {
 #[derive(Clone, Copy)]
 pub enum Icon {
     Gear,
+    Connection,
+    Plug,
     React,
     Reply,
     Edit,
@@ -510,6 +512,17 @@ impl Icon {
                 let outline = egui::Shape::closed_line(points.collect(), stroke);
                 painter.add(outline);
                 painter.circle_stroke(middle, 2.4 * scale, stroke);
+            }
+            Self::Connection => {
+                for radius in [4.0, 8.0, 12.0] {
+                    arc(10.0, 15.0, radius, 0.625, 0.875);
+                }
+                painter.circle_filled(at(10.0, 15.0), 1.2 * scale, stroke.color);
+            }
+            Self::Plug => {
+                rectangle((5.5, 7.0), (14.5, 13.5), 2.0);
+                line(&[(8.0, 7.0), (8.0, 3.0), (12.0, 3.0), (12.0, 7.0)]);
+                line(&[(10.0, 13.5), (10.0, 17.5)]);
             }
             Self::React => {
                 painter.circle_stroke(middle, 7.5 * scale, stroke);

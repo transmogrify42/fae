@@ -101,6 +101,10 @@ struct ToServer {
     securityKeys @57 :List(SecurityKey);
     # All that this person has plugged in, again after each change, once `wantKeys` is true.
     keyAnswer @58 :KeyAnswer;
+    devices @59 :List(Device);
+    # All that this person connects to the desktop, again after each change, once `mayConnect` is
+    # true.
+    serial @60 :Serial;
   }
 }
 
@@ -152,6 +156,8 @@ struct ToClient {
     cardCall @34 :CardCall;    # Each gets one answer, and those for one card come one after the other.
     wantKeys @35 :Bool;        # Whether this person may offer their security keys.
     keyCall @36 :KeyCall;
+    mayConnect @37 :Bool;      # Whether this person may connect devices to the desktop.
+    serial @38 :Serial;
   }
 }
 
@@ -631,6 +637,60 @@ struct KeyAnswer {
   session @0 :UInt32;
   code @1 :UInt8;              # That of the command, or the one for an error.
   data @2 :Data;
+}
+
+struct Device {
+  # One of the person's own computer, which programs in the desktop can use like their own.
+  number @0 :UInt8;            # It stays the same while the device is connected.
+  name @1 :Text;
+  vendor @2 :UInt16;           # The numbers from USB, or zero.
+  product @3 :UInt16;
+  union {
+    serialPort @4 :Void;
+    usb @5 :UsbDevice;         # Programs talk to it themselves.
+  }
+}
+
+struct UsbDevice {
+  descriptors @0 :Data;        # That of the device, and then those of all its configurations.
+  configuration @1 :UInt8;     # The one that it is in, or zero.
+  speed @2 :UInt32;            # In kilobits per second.
+  manufacturer @3 :Text;
+  serialNumber @4 :Text;
+}
+
+struct Serial {
+  # What happens at a serial port. The person's client does it in this order.
+  device @0 :UInt8;
+  union {
+    open @1 :SerialSettings;   # To the client, also when the settings change. `lines` is the answer.
+    close @2 :Void;            # To the client. To the desktop, it says that this can't be opened.
+    data @3 :Data;             # In both directions.
+    taken @4 :UInt32;          # To the desktop: how many bytes the port has sent since the last time.
+    lines @5 :UInt8;
+    # Those that are on. To the client: DTR and RTS, from the lowest bit, and a break. To the desktop:
+    # CTS, DSR, RI and CD.
+  }
+}
+
+struct SerialSettings {
+  speed @0 :UInt32;            # In bits per second.
+  bits @1 :UInt8;              # In each character, from 5 to 8.
+  stopBits @2 :UInt8;          # 1 or 2.
+  parity @3 :Parity;
+  flow @4 :FlowControl;
+}
+
+enum Parity {
+  none @0;
+  odd @1;
+  even @2;
+}
+
+enum FlowControl {
+  none @0;
+  software @1;                 # With the characters XON and XOFF.
+  hardware @2;                 # With RTS and CTS.
 }
 
 struct Gamepad {

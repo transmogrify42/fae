@@ -148,6 +148,8 @@ impl Seen {
                 | Event::CardCall(_)
                 | Event::WantKeys(_)
                 | Event::KeyCall(_)
+                | Event::MayConnect(_)
+                | Event::Serial(_)
                 | Event::Board(_)
                 | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),

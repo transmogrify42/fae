@@ -19,6 +19,7 @@ use super::printing::Printing;
 use super::programs::{self, Program};
 use super::records::{Claim, Record};
 use super::security_keys::SecurityKeys;
+use super::serial_ports::SerialPorts;
 use super::sessions::Session;
 use super::sound::Sound;
 use super::viewers::{Group, Viewers};
@@ -198,6 +199,7 @@ struct Running {
     _camera: Option<Camera>,
     _cards: Option<Cards>,
     _keys: Option<SecurityKeys>,
+    _ports: Option<SerialPorts>,
     _gamepads: Option<Offered>,
     _key: Key,
     events: EventLoop<'static, Compositor>,
@@ -297,6 +299,11 @@ impl Running {
             Ok(keys) => keys.prepare(&mut command),
             Err(reason) => log!("Apps have no security keys: {reason}"),
         }
+        let ports = SerialPorts::start(&record.folder, viewers.clone());
+        match &ports {
+            Ok(ports) => ports.prepare(&mut command),
+            Err(reason) => log!("Apps have no serial ports: {reason}"),
+        }
         let gamepads = Gamepads::new(&record.folder);
         let offered = gamepads.offer(&record.folder, viewers.clone());
         match &offered {
@@ -354,6 +361,7 @@ impl Running {
             _camera: camera.ok(),
             _cards: cards.ok(),
             _keys: keys.ok(),
+            _ports: ports.ok(),
             _gamepads: offered.ok(),
             _key: key,
             events,

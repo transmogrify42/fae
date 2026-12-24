@@ -20,7 +20,12 @@ pub const GAMEPADS: &str = "FAE_GAMEPADS";
 /// first comes the key's number in four bytes, and then packets as they go to and from the key.
 pub const KEYS: &str = "FAE_KEYS";
 
-/// The number of the first gamepad and the first security key in its name, and the most of each.
+/// The variable with the folder of the serial ports and their socket. Its type is `SOCK_SEQPACKET`
+/// too, and [`PortRequest`] says what goes through it. The file about each port has the text of
+/// [`about_port`].
+pub const SERIAL: &str = "FAE_SERIAL";
+
+/// The number of the first device of each kind in its name, and the most of each.
 /// Computers don't have as many devices themselves.
 pub const FIRST: u16 = 500;
 pub const MOST: u16 = 16;
@@ -60,8 +65,8 @@ pub fn camera(device: u32, socket: &Path) -> OsString {
     join(device.to_string().into(), socket)
 }
 
-/// What programs need in [`GAMEPADS`] and [`KEYS`]. For each device, the folder has a file with its
-/// name: `event` or `hidraw`, and a number.
+/// What programs need in [`GAMEPADS`], [`KEYS`] and [`SERIAL`]. For each device, the folder has a file
+/// with its name: `event`, `hidraw` or `ttyUSB`, and a number.
 pub fn offered(folder: &Path, socket: &Path) -> OsString {
     join(folder.into(), socket)
 }
@@ -90,6 +95,64 @@ pub const IS: u16 = 0x101;
 /// A program has prepared a way to shake the gamepad. The code is its number, and the value has
 /// the strengths of the slow motor in the upper half, and of the fast one in the lower.
 pub const SHAKES: u16 = 0x102;
+
+/// What a program asks about a serial port, once for each connection. The answer is an `i32`: a number
+/// that isn't negative, or one of the system's errors below zero.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PortRequest {
+    /// The program's end of the terminal comes with the answer.
+    Open,
+    /// The answer comes once everything that the program has written before is read.
+    Set { what: PortSettings, speed: u32 },
+    /// Gets the settings back.
+    Get,
+    /// Turns those in `which` on or off. The lines are in the order of DTR, RTS and a break, from the
+    /// lowest bit.
+    SetLines { which: u8, on: u8 },
+    /// The same lines, and from the ninth bit CTS, DSR, RI and CD.
+    GetLines,
+}
+
+/// The lowest four bits are how many there are in each character. The others are the constants here.
+pub type PortSettings = u32;
+
+pub const TWO_STOPS: PortSettings = 1 << 4;
+pub const ODD: PortSettings = 1 << 5;
+pub const EVEN: PortSettings = 1 << 6;
+pub const SOFTWARE: PortSettings = 1 << 7;
+pub const HARDWARE: PortSettings = 1 << 8;
+
+/// The size of [`PortRequest`] in bytes, with the port's number.
+pub const PORT_REQUEST: usize = 16;
+
+impl PortRequest {
+    /// Returns it with the port's number. None if this is something else.
+    pub fn read(bytes: [u8; PORT_REQUEST]) -> Option<(u32, Self)> {
+        let (numbers, _) = bytes.as_chunks();
+        let [port, what, first, second] = [0, 1, 2, 3].map(|at| u32::from_ne_bytes(numbers[at]));
+        let request = match what {
+            0 => Self::Open,
+            1 => Self::Set {
+                what: first,
+                speed: second,
+            },
+            2 => Self::Get,
+            3 => Self::SetLines {
+                which: first.try_into().ok()?,
+                on: second.try_into().ok()?,
+            },
+            4 => Self::GetLines,
+            _ => return None,
+        };
+        Some((port, request))
+    }
+}
+
+/// What the file about a serial port says. The first numbers are those that the kernel has for its
+/// terminal.
+pub fn about_port((major, minor): (u32, u32), vendor: u16, product: u16, name: &str) -> String {
+    format!("{major}:{minor} {vendor:x}:{product:x} {name}")
+}
 
 /// The size of [`Event`] in bytes.
 pub const EVENT: usize = 24;

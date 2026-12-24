@@ -4,14 +4,13 @@
 //! This speaks the protocol of keys itself, and only passes on whole commands. Apps give up when a
 //! key doesn't answer at once, but wait for as long as it says that it needs the person.
 
-use super::sockets::{Served, name_of};
+use super::offered::Offered;
+use super::sockets::{Served, name_of, receive};
 use super::viewers::{Reply, Viewers};
-use fae_devices::{FIRST, MOST};
 use fae_protocol::ctaphid::{self, Gathering, Message, PACKET, Packet, Wrong};
 use fae_protocol::{KeyAction, KeyCall, SecurityKey};
 use rustix::net::SocketType;
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -34,13 +33,9 @@ impl SecurityKeys {
     /// `folder` is one that only this person can open.
     pub fn start(folder: &Path, viewers: Viewers) -> io::Result<Self> {
         let names = folder.join("hidraw");
-        // Some could be left from the last desktop with this number.
-        let _ = std::fs::remove_dir_all(&names);
-        std::fs::create_dir(&names)?;
         let ring = Ring {
             viewers,
-            folder: names.clone(),
-            keys: RefCell::default(),
+            keys: RefCell::new(Offered::new(names.clone(), "hidraw")?),
             next: Cell::new(1),
         };
         let serve = |listener| async {
@@ -62,10 +57,8 @@ impl SecurityKeys {
 
 struct Ring {
     viewers: Viewers,
-    /// Apps look there. It has a file for each key.
-    folder: PathBuf,
-    /// By the numbers in their names here, with whose they are.
-    keys: RefCell<BTreeMap<u16, (u64, SecurityKey)>>,
+    /// With whose they are.
+    keys: RefCell<Offered<(u64, SecurityKey), ()>>,
     /// The number of the next session.
     next: Cell<u32>,
 }
@@ -75,34 +68,13 @@ impl Ring {
     async fn follow(&self) {
         let mut changed = self.viewers.watch_keys();
         loop {
-            let mut all = self.viewers.keys();
-            self.keys.borrow_mut().retain(|name, key| {
-                let place = all.iter().position(|one| one == key);
-                match place {
-                    Some(place) => drop(all.swap_remove(place)),
-                    // It is gone already if someone else has removed it.
-                    None => drop(std::fs::remove_file(self.file(*name))),
-                }
-                place.is_some()
-            });
-            for key in all {
-                let mut keys = self.keys.borrow_mut();
-                let Some(name) = (FIRST..FIRST + MOST).find(|name| !keys.contains_key(name)) else {
-                    break;
-                };
-                keys.insert(name, key);
-                if let Err(reason) = std::fs::write(self.file(name), "") {
-                    log!("Apps can't find a security key: {reason}");
-                }
-            }
+            let all = self.viewers.keys();
+            let make = |_: &_| Ok(((), String::new()));
+            self.keys.borrow_mut().update(all, make);
             if changed.changed().await.is_err() {
                 return;
             }
         }
-    }
-
-    fn file(&self, name: u16) -> PathBuf {
-        self.folder.join(format!("hidraw{name}"))
     }
 
     async fn accept(self: Rc<Self>, listener: UnixListener) {
@@ -121,11 +93,8 @@ impl Ring {
         if receive(&stream, &mut which).await? != which.len() {
             return Ok(());
         }
-        let name = u32::from_ne_bytes(which);
-        let found = (self.keys.borrow().iter())
-            .find(|(own, _)| u32::from(**own) == name)
-            .map(|(_, key)| *key);
-        let Some((person, key)) = found else {
+        let found = self.keys.borrow().get(u32::from_ne_bytes(which)).copied();
+        let Some(((person, key), ())) = found else {
             return Ok(());
         };
         let mut lock = Lock {
@@ -304,17 +273,6 @@ async fn next(busy: &mut Option<Busy>) -> (u32, u8, Vec<u8>) {
         () = sleep_until(now.tells_next), if now.can_wait => {
             now.tells_next += MOMENT;
             (channel, ctaphid::WAIT, vec![ctaphid::NEEDS_PERSON])
-        }
-    }
-}
-
-/// One packet. Zero bytes if the app has gone.
-async fn receive(stream: &UnixStream, into: &mut [u8]) -> io::Result<usize> {
-    loop {
-        stream.readable().await?;
-        match stream.try_read(into) {
-            Err(reason) if reason.kind() == io::ErrorKind::WouldBlock => {}
-            result => return result,
         }
     }
 }
