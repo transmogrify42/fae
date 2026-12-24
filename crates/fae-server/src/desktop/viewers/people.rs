@@ -583,11 +583,13 @@ impl Viewers {
         list.tapes.are_on() || list.viewers.iter().any(Viewer::hears)
     }
 
-    /// Lets everyone who listens hear the next 10 ms of the desktop.
-    pub fn play(&self, number: u64, packet: &[u8]) {
+    /// Lets everyone who listens hear the next 10 ms of the desktop. Recordings can have others.
+    pub fn play(&self, number: u64, packet: &[u8], is_taped: bool) {
         let sound = Arc::from(ToClient::Sound { number, packet }.to_bytes());
         let mut list = self.list();
-        list.tape(&sound);
+        if is_taped {
+            list.tape(&sound);
+        }
         for viewer in list.viewers.iter().filter(|viewer| viewer.hears()) {
             // Nobody needs old sound, and it must not take the place of anything else.
             if viewer.messages.max_capacity() - viewer.messages.capacity() < SOUNDS_WAITING {

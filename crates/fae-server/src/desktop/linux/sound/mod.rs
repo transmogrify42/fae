@@ -13,7 +13,7 @@ use super::packets::Packets;
 use super::sockets::Served;
 use super::viewers::Viewers;
 use app::{App, Facility, Kind, Source};
-use fae_sound::{Encoder, FRAME, RATE, Sample};
+use fae_sound::{FRAME, RATE, Sample};
 use pulseaudio::protocol::{ChannelVolume, Command, Request, Underflow};
 use recording::Recording;
 pub use speakers::record_speakers;
@@ -37,10 +37,10 @@ pub struct Sound(Served);
 impl Sound {
     /// `folder` is one that only this person can open.
     pub fn start(folder: &Path, viewers: Viewers) -> io::Result<Self> {
-        let encoder = Encoder::new().map_err(io::Error::other)?;
+        let packets = Packets::new(viewers.clone()).map_err(io::Error::other)?;
         let serve = |listener| async {
             let mixer = Mixer::default();
-            tokio::task::spawn_local(mixer.clone().play(viewers, encoder));
+            tokio::task::spawn_local(mixer.clone().play(viewers, packets));
             app::accept(listener, mixer).await;
         };
         Served::start(folder, "sound", serve).map(Self)
@@ -121,8 +121,7 @@ impl Mixer {
     }
 
     /// Mixes what the apps play, and gives it to whoever listens.
-    async fn play(self, viewers: Viewers, encoder: Encoder) {
-        let mut packets = Packets::new(viewers.clone(), encoder);
+    async fn play(self, viewers: Viewers, mut packets: Packets) {
         loop {
             self.wake.notified().await;
             let mut clock = tokio::time::interval(TICK);
@@ -147,7 +146,7 @@ impl Mixer {
                     spoken = voices.mix();
                 }
                 self.all().record(&sound, &mut spoken);
-                packets.send(&sound);
+                packets.send(&sound, (!recorder.is_empty()).then_some(&spoken));
             }
             if !recorder.is_empty() {
                 viewers.want_microphone("");

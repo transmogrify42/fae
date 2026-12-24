@@ -1,7 +1,7 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
 //! `wait MS`, `move X Y`, `click`, `right-click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
 //! `text TEXT`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`,
-//! `ask`, `draw X Y X Y...`, `clear`, `offer TEXT`, `offer-bytes COUNT`, `offer-image FILE`, `silent-offer`. Prints what it measured.
+//! `record on`, `record off`, `remember MINUTES`, `ask`, `draw X Y X Y...`, `clear`, `offer TEXT`, `offer-bytes COUNT`, `offer-image FILE`, `silent-offer`. Prints what it measured.
 //!
 //! viewer SOCKET-OR-ADDRESS < commands
 
@@ -412,6 +412,8 @@ fn main() {
                     times.len()
                 );
             }
+            ["record", "on" | "off"] => remote.send(ToServer::Record(words[1] == "on")),
+            ["remember", _] => remote.send(ToServer::Remember(number(1) as u32)),
             // Presses it and never lets go.
             ["hold", _] => remote.send(ToServer::Key {
                 code: number(1) as u16,

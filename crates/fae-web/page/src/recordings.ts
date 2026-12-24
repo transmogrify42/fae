@@ -67,13 +67,13 @@ export class Recordings {
   set now(now: Recording) {
     this.#now = now;
     this.#recorded.hidden = now.by === "";
-    this.#recorded.title = this.#recorded.ariaLabel = `${now.by} is recording this desktop`;
+    this.#recorded.title = this.#recorded.ariaLabel = `${now.by} is recording this desktop and what people say in it`;
     this.#past.hidden = now.remembers === 0;
     const hours = now.remembers / 60;
     const many = hours === 1 ? "hour" : `${Math.round(hours * 10) / 10} hours`;
     this.#past.title = this.#past.ariaLabel = now.mayWatch
       ? `Go back in time, up to the last ${many}`
-      : `This desktop keeps what was on the screen in the last ${many}`;
+      : `This desktop keeps what was seen and heard in the last ${many}`;
     if (this.#list.open) {
       this.#tell({ does: "list recordings" });
     }

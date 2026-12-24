@@ -341,6 +341,17 @@ impl Viewers {
         }
     }
 
+    /// Whether anything is recorded now.
+    pub fn is_taped(&self) -> bool {
+        self.list().tapes.are_on()
+    }
+
+    /// The next 10 ms of a recording, if they aren't what everyone hears.
+    pub fn tape_sound(&self, number: u64, packet: &[u8]) {
+        let sound = ToClient::Sound { number, packet }.to_bytes().into();
+        self.list().tape(&sound);
+    }
+
     /// The recordings that someone may watch, or why they may not watch any.
     fn recordings_for(&self, id: u64) -> Result<(Store, Option<String>), &'static str> {
         let mut list = self.list();
@@ -499,6 +510,57 @@ mod tests {
         assert!(viewers.recordings(owner.id).unwrap().is_empty());
     }
 
+    /// How loud each packet is, in what someone got or a recording has.
+    fn loudness(messages: impl Iterator<Item = Received>) -> Vec<f32> {
+        let mut decoder = fae_sound::Decoder::new().unwrap();
+        messages
+            .filter_map(|message| match message.to_client() {
+                Ok(Some(ToClient::Sound { packet, .. })) => {
+                    let sound = decoder.decode(packet).unwrap();
+                    let samples = sound.as_flattened().iter();
+                    Some(samples.fold(0.0, |most: f32, one| most.max(one.abs())))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_recording_has_what_people_say() {
+        let viewers = nobody();
+        viewers.record_into(store("voices"), ":5");
+        let (owner, mut to_owner) = join(&viewers);
+        viewers.listen(owner.id, true);
+        viewers.record(owner.id, true);
+        assert_eq!(viewers.whole_needed(Group::Main), Some(true));
+        show(&viewers, 1, true);
+        let mut packets = crate::desktop::packets::Packets::new(viewers.clone()).unwrap();
+        let tone = |loud: f32| std::array::from_fn(|i| [(i as f32 * 0.1).sin() * loud; 2]);
+        for _ in 0..10 {
+            packets.send(&tone(0.1), Some(&tone(0.5)));
+        }
+        viewers.end_tapes();
+
+        let heard = std::iter::from_fn(|| to_owner.try_recv().ok());
+        let live = loudness(heard.map(|message| Received::read(&message).unwrap()));
+        let recordings = viewers.recordings(owner.id).unwrap();
+        let piece = recordings[0].read(0).unwrap();
+        let taped = loudness(messages(&piece).into_iter());
+        assert_eq!((live.len(), taped.len()), (10, 10));
+        assert!((0.05..0.2).contains(&live[9]), "{live:?}");
+        assert!((0.5..0.7).contains(&taped[9]), "{taped:?}");
+    }
+
+    fn messages(mut piece: &[u8]) -> Vec<Received> {
+        let mut all = Vec::new();
+        while let Some((head, after)) = piece.split_first_chunk::<8>() {
+            let length = u32::from_le_bytes(head[4..].try_into().unwrap()) as usize;
+            all.push(Received::read(&after[..length]).unwrap());
+            piece = &after[length..];
+        }
+        all
+    }
+
     #[test]
     fn a_recording_goes_on_alone_and_holds_up_nobody() {
         let viewers = nobody();
@@ -530,15 +592,11 @@ mod tests {
 
         let (owner, _to_owner) = join(&viewers);
         let recordings = viewers.recordings(owner.id).unwrap();
-        let mut rest = &recordings[0].read(0).unwrap()[..];
         let mut pictures = Vec::new();
-        while let Some((head, after)) = rest.split_first_chunk::<8>() {
-            let length = u32::from_le_bytes(head[4..].try_into().unwrap()) as usize;
-            let message = Received::read(&after[..length]).unwrap();
+        for message in messages(&recordings[0].read(0).unwrap()) {
             if let Ok(Some(ToClient::Picture(picture))) = message.to_client() {
                 pictures.push((picture.number, picture.whole));
             }
-            rest = &after[length..];
         }
         assert_eq!(pictures, [(2, true), (3, false), (4, false)]);
     }

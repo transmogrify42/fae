@@ -241,7 +241,10 @@ impl Recordings {
     pub fn draw_buttons(&mut self, context: &Context, mut place: Pos2) -> Result<bool, String> {
         let mut result = Ok(false);
         if !self.now.by.is_empty() {
-            let label = format!("{} is recording this desktop", self.now.by);
+            let label = format!(
+                "{} is recording this desktop and what people say in it",
+                self.now.by
+            );
             let red = RED[usize::from(context.theme() == egui::Theme::Dark)];
             if round_button(context, "recorded", place, Icon::Record, &label, red, None) {
                 result = if self.now.may_record {
@@ -257,7 +260,7 @@ impl Recordings {
             let label = if self.now.may_watch {
                 format!("Go back in time, up to the last {last}")
             } else {
-                format!("This desktop keeps what was on the screen in the last {last}")
+                format!("This desktop keeps what was seen and heard in the last {last}")
             };
             let color = Colors::of(context).dim;
             if round_button(context, "past", place, Icon::Past, &label, color, None) {
@@ -276,7 +279,7 @@ impl Recordings {
     pub fn page(&mut self, ui: &mut Ui) -> bool {
         if self.now.may_record {
             let mut is_on = !self.now.by.is_empty();
-            let about = "Everyone here can see that it’s on";
+            let about = "With voices. Everyone here sees that it’s on";
             switch(ui, "Record this desktop", about, &mut is_on);
             if is_on == self.now.by.is_empty() {
                 self.remote.send(ToServer::Record(is_on));

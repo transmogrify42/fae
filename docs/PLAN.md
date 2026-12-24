@@ -1696,6 +1696,8 @@ The native clients and the browser get their own screens:
   - Streams: today video, sound, the pointer and everything else share one stream, so one lost packet
     holds up all of them. Compare that with a stream for each kind, a stream for each picture,
     and datagrams with error correction.
+  - Slow clients: today the desktop takes a computer that decodes slowly for a slow connection, and
+    makes the picture worse, which doesn't help. It should send fewer pictures instead.
   - Congestion control: BBR, CUBIC and what `quinn` offers besides, also with several people on one link.
   - Messages: Cap'n Proto against Protobuf, FlatBuffers and a format written by hand, in time, bytes and
     size of the page.
@@ -1768,6 +1770,7 @@ Phase 7 brings the microphone and camera that this needs.
   Nobody's microphone or camera is on before they turn it on.
 - Test: eight people talk without echo, and with less than 200 ms of delay on a good connection.
   The desktop stays as quick as without a call.
+- Build: recordings have the voices of a call too, and everyone in it knows that before they speak.
 - Test: policies can turn off voice and video separately, and everyone sees who can hear them.
 
 ### Phase 12: Release
