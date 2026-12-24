@@ -502,9 +502,12 @@ impl Watching {
             .min_scrolled_height(most);
         let wanted = list.show(ui, |ui| {
             let time = |moment: &Moment| time(recording, moment.at);
-            self.search.draw_found(ui, time, Some(timeline)).cloned()
+            let wanted = self.search.draw_found(ui, time, Some(timeline)).cloned();
+            self.search.draw_last(ui);
+            wanted
         });
         let moment = wanted.inner?;
+        self.search.remember(ui.ctx());
         self.point_out(&moment);
         Some(moment.at)
     }

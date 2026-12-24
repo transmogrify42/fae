@@ -2365,12 +2365,24 @@ dialog {
         background: var(--fill);
       }
 
+      &.last {
+        align-items: center;
+      }
+
+      svg {
+        width: 1.125rem;
+        fill: none;
+        stroke: var(--dim);
+        stroke-width: 1.5;
+        stroke-linecap: round;
+      }
+
       .badge {
         grid-row: span 2;
         margin-top: 0.1875rem;
       }
 
-      :is(strong, small) {
+      :is(strong, small, span) {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;

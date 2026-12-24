@@ -39,6 +39,19 @@ function found(moment: Moment, time: string, go: () => void, badge?: HTMLElement
   return row;
 }
 
+/** How many searches to offer again. */
+const LAST = 5;
+
+/** Words that someone has looked for, to look for them again. */
+function searched(words: string, go: () => void): HTMLElement {
+  const row = document.createElement("li");
+  row.innerHTML =
+    '<button type="button" class="last"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.750 14a5.250 5.250 0 1 0 0-10.500a5.250 5.250 0 0 0 0 10.500M12.750 12.750l3.750 3.750"/></svg><span></span></button>';
+  row.querySelector("span")!.textContent = words;
+  row.firstElementChild!.addEventListener("click", go);
+  return row;
+}
+
 /** Such as 1:02:09. */
 export function length(milliseconds: number): string {
   const seconds = Math.floor(milliseconds / 1000);
@@ -243,6 +256,8 @@ class Player {
   #apps = this.#panel.querySelector<HTMLElement>(".apps")!;
   /** What the search is about. */
   #only = ALL;
+  /** The last searches that helped, latest first. Nothing stores them. */
+  #last: string[] = [];
   #typing: number | undefined;
   #pointing: number | undefined;
   #speed = this.#window.querySelector<HTMLSelectElement>("footer select")!;
@@ -435,6 +450,7 @@ class Player {
     this.#finder.ariaExpanded = String(isShown);
     this.#place();
     if (isShown) {
+      this.#look();
       this.#search.select();
       this.#search.focus();
     } else {
@@ -461,9 +477,18 @@ class Player {
     this.#timeline.moments = moments;
     const status = this.#panel.querySelector("p")!;
     status.textContent = words === "" || moments.length > 0 ? "" : `Nothing says “${words}”.`;
+    const last = words === "" ? this.#last : [];
     this.#panel.querySelector("ul")!.replaceChildren(
+      ...last.map((words) =>
+        searched(words, () => {
+          this.#search.value = words;
+          this.#search.focus();
+          this.#look();
+        }),
+      ),
       ...moments.map((moment) => {
         const go = (): void => {
+          this.#last = [words, ...this.#last.filter((one) => one !== words)].slice(0, LAST);
           this.#say(false);
           this.#go(moment.at);
           this.#pointOut(moment);

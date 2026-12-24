@@ -1816,7 +1816,7 @@ The native clients and the browser get their own screens:
   - AI can say what someone was doing, such as "reviewing a pull request", from the tags, the text and some
     pictures. It is off by default, and people choose the model. It can run on their own server.
   - Search covers what was seen, said and heard, and can be limited to an app, a window or a browser's tab.
-    It remembers the last searches. Replaying shows captions if there is a transcript.
+    Replaying shows captions if there is a transcript.
   - Tags, text and activities are encrypted with the recording's keys, and go away with it.
   - Look at how screenpipe does this: what it reads and when, and what it costs. Only for ideas: its
     license doesn't fit Fae's, so none of its code or crates are used.
@@ -1841,7 +1841,9 @@ The native clients and the browser get their own screens:
     unless its own settings let it act without asking. Tested with a stand-in and not with a real model.
   - "Activities" are such a question too: "List what was done, and when". So nothing is sent anywhere
     until someone asks, instead of labels that are made all the time.
-  - Text isn't taken from the apps themselves (AT-SPI) yet.
+  - Decided against taking text from the apps themselves (AT-SPI). Each toolkit has to have it turned on inside
+    the desktop, Chrome only with an option, and Fae would change how other people's apps run. Reading the picture works for all of them.
+  - The last five searches that led somewhere are offered again. They are only in memory.
   - The timeline shows how much people did. Each app's bar is pale, and a solid shape in it rises with the
     share of seconds in which someone used the keyboard, a mouse, a finger, a pen or a gamepad. It isn't how much
     the screen changed, because a video that plays is no work. Only these seconds are counted, about every five of
