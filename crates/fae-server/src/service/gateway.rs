@@ -3,6 +3,7 @@
 //! list of desktops, so there is none that could be wrong.
 
 use super::accounts;
+use super::power::{Phase, Power, Settings};
 use fae_network::{Connected, Endpoint, From, To, connect};
 use fae_protocol::link::{Fingerprint, Place};
 use fae_protocol::{Load, OwnDesktop, Received, SignIn, Spot, ToClient, ToServer, receive, send};
@@ -48,6 +49,8 @@ pub struct Server {
 #[serde(deny_unknown_fields)]
 pub struct Servers {
     pub servers: Vec<Server>,
+    /// How to turn them on and off. None if they are always on.
+    pub power: Option<Settings>,
 }
 
 fn read_place<'a, D: Deserializer<'a>>(from: D) -> Result<Place, D::Error> {
@@ -94,6 +97,8 @@ pub struct Open {
     server: String,
     pub desktops: Vec<OwnDesktop<'static>>,
     load: Load,
+    /// The kinds of desktops that the person can start there.
+    pools: Vec<String>,
     asked: Instant,
     from: From,
     to: To,
@@ -117,7 +122,13 @@ impl Open {
             message,
             connected,
         } = answer;
-        let Ok(Some(ToClient::SignedIn { desktops, load, .. })) = message.to_client() else {
+        let Ok(Some(ToClient::SignedIn {
+            desktops,
+            load,
+            pools,
+            ..
+        })) = message.to_client()
+        else {
             return Err("it has another version of Fae".into());
         };
         let named = |desktop: OwnDesktop| OwnDesktop {
@@ -128,6 +139,7 @@ impl Open {
             desktops: desktops.into_iter().map(named).collect(),
             server: server.clone(),
             load,
+            pools: pools.into_iter().map(String::from).collect(),
             asked,
             from: connected.from,
             to: connected.to,
@@ -145,19 +157,34 @@ pub struct Opened {
     pub endpoint: Option<Endpoint>,
 }
 
+/// Why there is no connection to a desktop.
+pub enum Failed {
+    /// All servers that could have it rest, are full or are off.
+    NoRoom,
+    Refused(String),
+}
+
+impl std::convert::From<String> for Failed {
+    fn from(reason: String) -> Self {
+        Self::Refused(reason)
+    }
+}
+
 /// What the servers say.
 pub struct Answers {
     pub open: Vec<Open>,
     /// The names of those that don't answer.
     pub missing: Vec<String>,
     /// Why the first one didn't let the person in that didn't.
-    refused: Option<String>,
+    pub refused: Option<String>,
+    /// There are others, which can go on.
+    has_off: bool,
 }
 
 impl Answers {
     /// Why the person can't go on, if so.
     pub fn problem(&self) -> Option<String> {
-        if !self.open.is_empty() {
+        if !self.open.is_empty() || (self.has_off && self.refused.is_none()) {
             return None;
         }
         // One of the others may have an account for them.
@@ -171,8 +198,9 @@ impl Answers {
 }
 
 /// What the gateway remembers about servers while it runs.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Gateway {
+    pub power: Power,
     turns: Arc<Mutex<HashMap<String, Arc<Semaphore>>>>,
     /// When it has started desktops, and where. A server that was asked before that doesn't count
     /// them yet.
@@ -184,12 +212,46 @@ fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Gateway {
-    /// Asks the servers that have a note, or only one of them, for someone's desktops.
-    pub async fn ask(&self, notes: Notes, only: Option<&str>) -> Answers {
+    pub fn new(power: Power) -> Self {
+        Self {
+            power,
+            turns: Arc::default(),
+            started: Arc::default(),
+        }
+    }
+
+    /// Whether someone may be starting a desktop on this server now.
+    pub fn starts_on(&self, server: &str) -> bool {
+        let started = lock(&self.started);
+        let mut started = started.iter();
+        started.any(|(when, name)| name == server && when.elapsed() < super::front::SIGNING_IN)
+    }
+
+    /// Whether this server is there.
+    pub async fn reaches(&self, server: &str) -> bool {
+        let servers = Servers::load().ok().flatten();
+        let mut servers = servers.map_or(Vec::new(), |servers| servers.servers);
+        servers.retain(|known| known.name == server);
+        let Some(server) = servers.pop() else {
+            return false;
+        };
+        let connected = connect(&server.address, Some(server.fingerprint), None);
+        matches!(timeout(PATIENCE, connected).await, Ok(Ok(_)))
+    }
+
+    /// Asks the servers that have a note and are on, or only one of them, for someone's desktops.
+    pub async fn ask(&self, mut notes: Notes, only: Option<&str>) -> Answers {
+        let all = notes.len();
+        notes.retain(|(name, _)| match self.power.phase(name) {
+            Phase::On => true,
+            Phase::TurningOn => only == Some(name),
+            Phase::Off => false,
+        });
         let mut answers = Answers {
             open: Vec::new(),
             missing: Vec::new(),
             refused: None,
+            has_off: notes.len() < all,
         };
         for (name, answer) in self.ask_each(notes, only, PATIENCE).await {
             let open = answer.and_then(|answer| match answer {
@@ -213,14 +275,20 @@ impl Gateway {
 
     /// Gives an administrator's order to servers. Returns what each says, or the reason why it
     /// doesn't.
-    pub async fn order(&self, notes: Notes) -> Vec<(String, Result<Value, String>)> {
+    pub async fn order(
+        &self,
+        notes: Notes,
+        is_quick: bool,
+    ) -> Vec<(String, Result<Value, String>)> {
         let read = |answer: Answer| match answer.message.to_client() {
             Ok(Some(ToClient::Report(text))) => {
                 serde_json::from_str(text).map_err(|reason| reason.to_string())
             }
             _ => Err("it has another version of Fae".into()),
         };
-        let answers = self.ask_each(notes, None, OBEYING).await;
+        let answers = self
+            .ask_each(notes, None, if is_quick { PATIENCE } else { OBEYING })
+            .await;
         let answers = answers.into_iter();
         answers
             .map(|(name, answer)| {
@@ -291,31 +359,39 @@ impl Gateway {
         }
     }
 
-    /// Opens the desktop that someone has chosen, or starts one where there is most room.
-    pub async fn open(&self, open: Vec<Open>, choice: &ToServer<'_>) -> Result<Opened, String> {
+    /// Opens the desktop that someone has chosen, or starts one where there is most room. They have
+    /// `own` desktops already.
+    pub async fn open(
+        &self,
+        open: Vec<Open>,
+        choice: &ToServer<'_>,
+        own: usize,
+    ) -> Result<Opened, Failed> {
         match *choice {
             ToServer::OpenDesktop(Spot { server, display }) => {
                 let mut open = open.into_iter();
                 let there = open.find(|one| one.server == server);
                 let there = there.ok_or_else(|| format!("{server} can't be reached right now."))?;
-                there.choose(&ToServer::OpenDesktop(display.into())).await
+                let opened = there.choose(&ToServer::OpenDesktop(display.into())).await;
+                Ok(opened?)
             }
             ToServer::StartDesktop {
                 width,
                 height,
                 name,
+                pool,
                 ..
             } => {
-                let own: usize = open.iter().map(|one| one.desktops.len()).sum();
                 let mut problem = None;
-                for one in self.with_room_first(open) {
-                    let elsewhere = own - one.desktops.len();
+                for one in self.with_room_first(open, pool) {
+                    let elsewhere = own.saturating_sub(one.desktops.len());
                     lock(&self.started).push((Instant::now(), one.server.clone()));
                     let start = ToServer::StartDesktop {
                         width,
                         height,
                         name,
                         elsewhere: elsewhere.try_into().unwrap_or(u16::MAX),
+                        pool,
                     };
                     match one.choose(&start).await {
                         Ok(opened) => return Ok(opened),
@@ -323,23 +399,29 @@ impl Gateway {
                         Err(reason) => problem.get_or_insert(reason),
                     };
                 }
-                Err(problem.unwrap_or_else(|| "No server takes new desktops right now.".into()))
+                Err(problem.map_or(Failed::NoRoom, Failed::Refused))
             }
-            _ => Err("The client didn't choose a desktop".into()),
+            _ => Err("The client didn't choose a desktop".to_owned().into()),
         }
     }
 
-    fn with_room_first(&self, mut open: Vec<Open>) -> Vec<Open> {
+    fn with_room_first(&self, mut open: Vec<Open>, pool: &str) -> Vec<Open> {
+        let most = super::power::settings().map_or(usize::MAX, |power| power.most);
         let mut started = lock(&self.started);
         // Nobody chooses longer than this.
         started.retain(|(when, _)| when.elapsed() < super::front::SIGNING_IN);
-        open.retain(|one| !one.load.is_resting);
-        open.sort_by_cached_key(|one| {
-            let since = started
-                .iter()
-                .filter(|(when, server)| *when > one.asked && *server == one.server);
-            (share(one.load, since.count()) * 1000.0) as u64
+        let since = |one: &Open| {
+            let started = started.iter();
+            let since = started.filter(|(when, server)| *when > one.asked && *server == one.server);
+            since.count()
+        };
+        open.retain(|one| {
+            !one.load.is_resting
+                && self.power.phase(&one.server) == Phase::On
+                && usize::from(one.load.desktops) + since(one) < most
+                && (pool.is_empty() || one.pools.iter().any(|name| name == pool))
         });
+        open.sort_by_cached_key(|one| (share(one.load, since(one)) * 1000.0) as u64);
         open
     }
 }

@@ -70,6 +70,7 @@ export class Service {
           program,
         }));
         const missing = message.signedIn.missing.map((name) => name);
+        const pools = message.signedIn.pools.map((name) => name);
         const { spot } = this.#signIn;
         this.#signIn = { account: "", password: "", token, spot };
         const isIt = ({ server, display }: Spot) =>
@@ -82,10 +83,13 @@ export class Service {
         } else {
           this.#signIn.spot = undefined;
           const hasEnded = spot !== undefined && !missing.includes(spot.server);
-          this.#tell({ tells: "signed in", token, desktops, missing, hasEnded });
+          this.#tell({ tells: "signed in", token, desktops, missing, pools, hasEnded });
         }
         return true;
       }
+      case ToClient.WAITING:
+        this.#tell({ tells: "waiting", text: message.waiting });
+        return true;
       case ToClient.OPENED_DESKTOP:
         this.#opened({ server: "", display: message.openedDesktop });
         return true;
@@ -110,7 +114,9 @@ export class Service {
         break;
       case "begin":
         this.#send((message) => {
-          const size = message._initStartDesktop()._initSize();
+          const desktop = message._initStartDesktop();
+          desktop.pool = input.pool;
+          const size = desktop._initSize();
           size.width = input.width;
           size.height = input.height;
         });

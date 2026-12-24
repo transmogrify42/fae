@@ -1,10 +1,11 @@
 //! What the console and other programs can ask over HTTPS. The README describes it for them.
 
-use super::front::connect_login;
+use super::front::{connect_login, owned};
 use super::gateway::Gateway;
 use super::history;
 use super::login::{Asker, EXPIRED, Question};
 use super::orders::Order;
+use super::power::{self, Phase};
 use crate::desktop::remote::Stranger;
 use fae_protocol::{ToClient, ToServer, receive, send};
 use fae_web::{Call, Status};
@@ -63,7 +64,7 @@ pub async fn answer(
         };
     }
     if is_status {
-        return (Status::Fine, status(report).to_string());
+        return (Status::Fine, status(gateway, report).to_string());
     }
     let problems = report.servers.iter().filter_map(|(name, result)| {
         let reason = result.as_ref().err()?;
@@ -95,18 +96,22 @@ fn read_order(body: &[u8]) -> Result<(Option<String>, Order), String> {
     Ok((server, order))
 }
 
-fn status(report: Report) -> Value {
-    let servers = report.servers.into_iter().map(|(name, about)| match about {
-        Ok(mut about) => {
-            about["name"] = name.into();
-            about
-        }
-        Err(problem) => json!({ "name": name, "problem": problem }),
+fn status(gateway: &Gateway, report: Report) -> Value {
+    let servers = report.servers.into_iter().map(|(name, about)| {
+        let mut about = match (about, gateway.power.phase(&name)) {
+            (Ok(about), _) => about,
+            (_, Phase::Off) => json!({ "power": "off" }),
+            (_, Phase::TurningOn) => json!({ "power": "turning on" }),
+            (Err(problem), Phase::On) => json!({ "problem": problem }),
+        };
+        about["name"] = name.into();
+        about
     });
     json!({
         "you": report.you,
         "mayManage": report.may_manage,
         "isGateway": report.is_gateway,
+        "canTurn": report.is_gateway && power::settings().is_some(),
         "servers": servers.collect::<Vec<_>>(),
     })
 }
@@ -119,6 +124,12 @@ pub async fn ask(
     order: Order,
     server: Option<String>,
 ) -> Result<Report, String> {
+    let is_status = order == Order::Status;
+    let is_service = matches!(from, Asker::Service);
+    let turned = match (&order, &server) {
+        (Order::Turn { on }, Some(server)) => Some((server.clone(), *on)),
+        _ => None,
+    };
     let question = Question {
         from,
         order,
@@ -138,10 +149,7 @@ pub async fn ask(
         let message = message.ok_or("The service has a problem. Look at its log.")?;
         match message.to_client().map_err(|reason| reason.to_string())? {
             Some(ToClient::Notes(all)) => {
-                let all = all.iter();
-                notes = all
-                    .map(|note| (note.server.to_owned(), note.note.to_vec()))
-                    .collect();
+                notes = owned(&all);
             }
             Some(ToClient::Report(text)) => {
                 break serde_json::from_str(text).map_err(|reason| reason.to_string())?;
@@ -152,12 +160,24 @@ pub async fn ask(
     };
     let own = &answer["own"];
     let servers = if own.is_null() {
-        gateway.order(notes).await
+        // Only the service itself looks whether one that should be off is there after all.
+        let is_on = |(name, _): &(String, _)| gateway.power.phase(name) == Phase::On;
+        let (notes, off): (Vec<_>, Vec<_>) = notes
+            .into_iter()
+            .partition(|note| is_service || is_on(note));
+        let mut servers = gateway.order(notes, is_status).await;
+        let is_off = |(name, _)| (name, Err("it is off".into()));
+        servers.extend(off.into_iter().map(is_off));
+        servers.sort_by(|(one, _), (other, _)| one.cmp(other));
+        servers
     } else {
         let computer = rustix::system::uname();
         let name = computer.nodename().to_string_lossy().into_owned();
         vec![(name, Ok(own.clone()))]
     };
+    if let Some((server, on)) = turned {
+        gateway.power.turns(&server, on);
+    }
     Ok(Report {
         you: answer["you"].as_str().unwrap_or_default().into(),
         may_manage: answer["mayManage"] == true,

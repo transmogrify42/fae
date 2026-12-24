@@ -35,6 +35,8 @@ pub struct Known {
     /// The account that it runs in, which people can share.
     pub account: String,
     pub program: String,
+    /// The kind of desktop. Empty if there are no kinds.
+    pub pool: String,
     /// When it started, in seconds.
     pub since: u64,
     /// Who is connected, and how well that works. The desktop says this, so its owner could change
@@ -166,6 +168,7 @@ mod tests {
             owner: "jdf".into(),
             account: "jdf".into(),
             program: "Xfce Session".into(),
+            pool: String::new(),
             since: 5,
             people: Value::Null,
             used: None,

@@ -14,6 +14,7 @@ import {
   hours,
   memory,
   percent,
+  several,
   speed,
   time,
 } from "./console-text.ts";
@@ -144,7 +145,22 @@ function button(cell: HTMLElement, text: string, label: string, act: () => void)
   acting.set(one, act);
 }
 
+/** The same, only if it is of use now. */
+function offer(cell: HTMLElement, text: string, isOffered: boolean, label: string, act: () => void): void {
+  if (isOffered) {
+    button(cell, text, label, act);
+  } else {
+    cell.querySelectorAll("button").forEach((one) => one.textContent === text && one.remove());
+  }
+}
+
+function complain(reason: unknown): void {
+  about.textContent = (reason as Error).message;
+}
+
 const load = (part: Measure): Column<Server>["by"] => (server) => server.load?.[part] ?? -1;
+
+const POWER = { off: "Off", "turning on": "Turning on" };
 
 const servers = new Table<Server>(
   find("#servers table"),
@@ -152,8 +168,8 @@ const servers = new Table<Server>(
     {
       title: "Server",
       by: ({ name }) => name,
-      show: (cell, { name, problem, load }) =>
-        write(cell, name, problem ?? (load && `${load.processors} processors`)),
+      show: (cell, { name, problem, power, load }) =>
+        write(cell, name, problem ?? (load ? `${load.processors} processors` : POWER[power!])),
     },
     { title: "CPU", by: load("processor"), show: (cell, server) => meter(cell, server.load?.processor) },
     { title: "Memory", by: load("memory"), show: (cell, server) => meter(cell, server.load?.memory) },
@@ -171,21 +187,25 @@ const servers = new Table<Server>(
     },
     {
       title: "",
-      show: (cell, { name, problem, desktops }) => {
+      show: (cell, { name, power, desktops }) => {
         cell.className = "actions";
-        if (!status?.mayManage || problem !== undefined || !desktops?.length) {
-          cell.replaceChildren();
-          return;
-        }
-        button(cell, "Message", `Message everyone on ${name}`, () => message(`everyone on ${name}`, { server: name }));
+        const mayManage = status?.mayManage ?? false;
+        const canTurn = mayManage && (status?.canTurn ?? false);
+        offer(cell, "Message", mayManage && !!desktops?.length, `Message everyone on ${name}`, () =>
+          message(`everyone on ${name}`, { server: name }),
+        );
+        offer(cell, "Turn on", canTurn && power === "off", `Turn ${name} on`, () => {
+          order({ does: "turn", server: name, on: true }).catch(complain);
+        });
+        offer(cell, "Turn off", canTurn && power === undefined, `Turn ${name} off`, () => turnOff(name, desktops ?? []));
       },
     },
   ],
   ({ name }) => name,
 );
 
-function showRest(cell: HTMLElement, { name, problem, isResting }: Server): void {
-  if (problem !== undefined) {
+function showRest(cell: HTMLElement, { name, load, isResting }: Server): void {
+  if (load === undefined) {
     cell.replaceChildren();
     return;
   }
@@ -204,7 +224,7 @@ function showRest(cell: HTMLElement, { name, problem, isResting }: Server): void
   acting.set(element, () => {
     void order({ does: "rest", server: name, rests: !element.checked }).catch((reason: unknown) => {
       element.checked = !element.checked;
-      about.textContent = String((reason as Error).message);
+      complain(reason);
     });
   });
 }
@@ -216,7 +236,7 @@ const desktops = new Table<Row>(
     {
       title: "Desktop",
       by: ({ name, program }) => name || program,
-      show: (cell, { name, display, program }) => write(cell, name || `Desktop ${display}`, program),
+      show: (cell, { name, display, program, pool }) => write(cell, name || `Desktop ${display}`, pool ? `${pool}, ${program}` : program),
     },
     { title: "Server", by: ({ server }) => server, show: (cell, { server }) => write(cell, server) },
     {
@@ -250,11 +270,7 @@ const desktops = new Table<Row>(
         }
         const what = name || `desktop ${display}`;
         const place = { server, display };
-        if (people.length > 0) {
-          button(cell, "Message", `Message ${owner} on ${what}`, () => message(owner, place));
-        } else {
-          cell.querySelectorAll("button").forEach((one) => one.textContent === "Message" && one.remove());
-        }
+        offer(cell, "Message", people.length > 0, `Message ${owner} on ${what}`, () => message(owner, place));
         button(cell, "End", `End ${what} of ${owner}`, () => end(owner, what, place));
       },
     },
@@ -271,7 +287,7 @@ function showDesktops(): void {
   );
   const wanted = search.value.trim().toLowerCase();
   const found = all.filter((row) =>
-    [row.owner, row.name, row.program, row.server, `desktop ${row.display}`].some((text) =>
+    [row.owner, row.name, row.program, row.pool, row.server, `desktop ${row.display}`].some((text) =>
       text.toLowerCase().includes(wanted),
     ),
   );
@@ -364,6 +380,20 @@ function end(owner: string, what: string, place: object): void {
       }
       await order({ does: "end", ...place });
     },
+  });
+}
+
+function turnOff(server: string, desktops: Desktop[]): void {
+  const count = several(desktops.length, "desktop");
+  ask({
+    title: `Turn ${server} off?`,
+    about:
+      desktops.length === 0
+        ? "It goes on again when people need it."
+        : `${count} there will end, and work that isn\u2019t saved is lost.`,
+    button: "Turn off",
+    isBad: desktops.length > 0,
+    act: () => order({ does: "turn", server, on: false }),
   });
 }
 

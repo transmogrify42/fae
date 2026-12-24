@@ -187,6 +187,7 @@ struct ToClient {
     # Between the two parts of a gateway, before `signedIn`: what lets the person in on each server.
     report @45 :Text;          # The answer to `ask`, as JSON, and to a note with an administrator's order.
     announcement @46 :Text;    # From the administrator. It stays until the person has read it.
+    waiting @47 :Text;         # Why a new desktop takes longer than usual.
   }
 }
 
@@ -276,6 +277,7 @@ struct SignedIn {
   missing @2 :List(Text);
   # The servers that a gateway can't reach now. The person could have desktops there too.
   load @3 :Load;               # Only for gateways.
+  pools @4 :List(Text);        # The kinds of desktops that they can start. Empty if there is only one.
 }
 
 struct Load {
@@ -297,6 +299,7 @@ struct NewDesktop {
   size @0 :Extent;
   name @1 :Text;               # Empty for none.
   elsewhere @2 :UInt16;        # How many desktops this person has on other servers. From a gateway.
+  pool @3 :Text;               # One of `SignedIn.pools`. Empty if there are none.
 }
 
 enum Access {

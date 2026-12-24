@@ -47,6 +47,9 @@ pub enum Command {
         /// How many of them are theirs
         #[arg(long, value_name = "COUNT", default_value_t = 0)]
         own_desktops: usize,
+        /// The kind of desktop that they start
+        #[arg(long)]
+        pool: Option<String>,
         /// Test this file instead of the ones that Fae uses
         #[arg(long)]
         file: Option<PathBuf>,
@@ -136,6 +139,7 @@ impl Command {
                 path,
                 desktops,
                 own_desktops,
+                pool,
                 file,
             } => {
                 let policies = match file {
@@ -190,7 +194,7 @@ impl Command {
                             on_computer: desktops,
                             own: own_desktops,
                         };
-                        policies.may_start(&subject, counts)
+                        policies.may_start(&subject, counts, pool.as_deref())
                     }
                 };
                 let word = if verdict.is_allowed {

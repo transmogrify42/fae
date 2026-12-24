@@ -14,6 +14,9 @@ test("the headline says what needs an administrator", () => {
     about: "s2 doesn\u2019t answer. s3 takes no new desktops.",
   });
   assert.equal(headline([away]).title, "No server answers");
+  const off = { name: "s4", power: "off" } as const;
+  assert.deepEqual(headline([one, off]), { title: "No desktops on s1", about: "1 server is off." });
+  assert.equal(headline([off]).title, "All servers are off");
 });
 
 test("numbers are easy to read", () => {

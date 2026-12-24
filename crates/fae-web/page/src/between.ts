@@ -270,7 +270,7 @@ export type SignIn = {
 export type Choice =
   | { does: "answer"; text: string }
   | { does: "open"; spot: Spot }
-  | { does: "begin"; width: number; height: number };
+  | { does: "begin"; width: number; height: number; pool: string };
 
 export type ToWorker =
   | {
@@ -338,9 +338,13 @@ export type ToPage =
       desktops: OwnDesktop[];
       /** The servers that can't be reached. The person could have desktops there too. */
       missing: string[];
+      /** The kinds of desktops that the person can start. Empty if there is only one. */
+      pools: string[];
       /** The one that the person had isn't there anymore. */
       hasEnded: boolean;
     }
+  /** A new desktop takes longer than usual. */
+  | { tells: "waiting"; text: string }
   /** From the administrator. */
   | { tells: "announcement"; text: string }
   | { tells: "opened"; token: Uint8Array; spot: Spot }

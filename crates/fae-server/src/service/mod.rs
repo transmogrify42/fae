@@ -27,6 +27,8 @@ mod orders;
 mod pam;
 mod people;
 mod person;
+mod pools;
+mod power;
 mod saml;
 mod setup;
 mod signed_xml;

@@ -47,17 +47,23 @@ pub trait Terminal {
         ));
     }
 
-    /// Which of several desktops to open, by its place in the list. None for a new one. There could
-    /// be more on the servers that are missing.
+    /// Something takes longer than usual.
+    fn wait(&mut self, text: &str) {
+        self.tell(text);
+    }
+
+    /// Which desktop to open, by its place in the list. After them come new ones, one of each kind.
+    /// There could be more on the servers that are missing.
     fn pick(
         &mut self,
         desktops: &[OwnDesktop],
+        kinds: &[String],
         missing: &[String],
-    ) -> Result<Option<usize>, String> {
+    ) -> Result<usize, String> {
         if let Some(text) = about_missing(missing) {
             self.tell(&format!("{text}\n"));
         }
-        let mut list = String::from("Your desktops there:\n\n");
+        let mut list = String::from("Choose a desktop:\n\n");
         for (number, desktop) in (1..).zip(desktops) {
             let kind = if desktop.name.is_empty() {
                 "Desktop "
@@ -67,14 +73,23 @@ pub trait Terminal {
             let title = title(desktop);
             list += &format!("  {number}. {kind}{title}: {}\n", details(desktop));
         }
-        list += &format!("  {}. A new desktop\n", desktops.len() + 1);
+        for (number, kind) in (desktops.len() + 1..).zip(kinds) {
+            list += &format!("  {number}. {}\n", new_title(kind));
+        }
         self.tell(&list);
         let answer = self.ask("Which one? Type its number in this list: ", false)?;
         match answer.trim().parse() {
-            Ok(number @ 1..) if number <= desktops.len() => Ok(Some(number - 1)),
-            Ok(number) if number == desktops.len() + 1 => Ok(None),
+            Ok(number @ 1..) if number <= desktops.len() + kinds.len() => Ok(number - 1),
             _ => Err("There is nothing with that number in the list".into()),
         }
+    }
+}
+
+/// What people call a new desktop of this kind. The kind is empty if there is only one.
+pub fn new_title(kind: &str) -> String {
+    match kind {
+        "" => "New desktop".into(),
+        kind => format!("New desktop: {kind}"),
     }
 }
 
@@ -207,7 +222,7 @@ pub async fn sign_in(
         ..SignIn::default()
     }))
     .await?;
-    let (token, desktops, missing) = loop {
+    let (token, desktops, missing, mut kinds) = loop {
         let message = line.receive().await?;
         match message.to_client().map_err(|reason| reason.to_string())? {
             Some(ToClient::Banner(text)) => terminal.tell(&format!("{}\n", text.trim())),
@@ -236,27 +251,34 @@ pub async fn sign_in(
                 token,
                 desktops,
                 missing,
+                pools,
                 ..
             }) => {
                 let desktops: Vec<_> = desktops.into_iter().map(OwnDesktop::into_owned).collect();
                 let missing: Vec<_> = missing.into_iter().map(String::from).collect();
-                break (token.to_vec(), desktops, missing);
+                let kinds: Vec<_> = pools.into_iter().map(String::from).collect();
+                break (token.to_vec(), desktops, missing, kinds);
             }
             Some(ToClient::Refused(reason)) => return Err(reason.to_owned()),
             _ => {}
         }
     };
-    let choice = choose(&desktops, &missing, desktop, terminal)?;
-    let choice = choice.map_or(
-        ToServer::StartDesktop {
+    if kinds.is_empty() {
+        kinds.push(String::new());
+    }
+    let index = choose(&desktops, &kinds, &missing, desktop, terminal)?;
+    let choice = match desktops.get(index) {
+        Some(desktop) => ToServer::OpenDesktop(desktop.spot()),
+        None => ToServer::StartDesktop {
             width: SIZE.0,
             height: SIZE.1,
             name: "",
             elsewhere: 0,
+            pool: &kinds[index - desktops.len()],
         },
-        |index| ToServer::OpenDesktop(desktops[index].spot()),
-    );
-    let (server, display) = line.open(&choice).await?;
+    };
+    let opened = line.open(&choice, |text| terminal.wait(text)).await;
+    let (server, display) = opened?;
     Ok(Service {
         place,
         certificate,
@@ -273,13 +295,14 @@ fn shown(identity: Option<&Arc<Identity>>) -> Option<Arc<dyn ResolvesClientCert>
     identity.map(|identity| Arc::clone(identity) as _)
 }
 
-/// The place in the list of the desktop that someone means. None for a new one.
+/// The place of the desktop that someone means in the list that `Terminal::pick` describes.
 fn choose(
     desktops: &[OwnDesktop],
+    kinds: &[String],
     missing: &[String],
     wanted: Option<&Which>,
     terminal: &mut impl Terminal,
-) -> Result<Option<usize>, String> {
+) -> Result<usize, String> {
     match (wanted, desktops) {
         (Some(wanted), _) => {
             let is_right = |&index: &usize| match wanted {
@@ -288,14 +311,13 @@ fn choose(
             };
             let found: Vec<_> = (0..desktops.len()).filter(is_right).collect();
             // Two servers can have the same number, and the right one may be missing.
-            if let [first, ..] = found[..]
-                && (found.len() > 1 || !missing.is_empty())
-            {
+            if found.len() > 1 || (found.len() == 1 && !missing.is_empty()) {
                 let those: Vec<_> = found.iter().map(|&index| desktops[index].clone()).collect();
-                let picked = terminal.pick(&those, missing)?;
-                return Ok(picked.map(|index| found.get(index).copied().unwrap_or(first)));
+                let picked = terminal.pick(&those, kinds, missing)?;
+                let new = desktops.len() + picked.saturating_sub(found.len());
+                return Ok(found.get(picked).copied().unwrap_or(new));
             }
-            found.first().map(|&index| Some(index)).ok_or_else(|| {
+            found.first().copied().ok_or_else(|| {
                 if let Some(text) = about_missing(missing) {
                     text
                 } else if desktops.is_empty() {
@@ -308,9 +330,9 @@ fn choose(
                 }
             })
         }
-        (None, []) if missing.is_empty() => Ok(None),
-        (None, [_]) if missing.is_empty() => Ok(Some(0)),
-        (None, _) => terminal.pick(desktops, missing),
+        // The only desktop, or the first new one.
+        (None, [] | [_]) if missing.is_empty() && kinds.len() == 1 => Ok(0),
+        (None, _) => terminal.pick(desktops, kinds, missing),
     }
 }
 
@@ -332,7 +354,11 @@ impl Line {
     }
 
     /// Returns the server and the number of the desktop that this leads to from now on.
-    async fn open(&mut self, choice: &ToServer<'_>) -> Result<(String, u32), Problem> {
+    async fn open(
+        &mut self,
+        choice: &ToServer<'_>,
+        mut wait: impl FnMut(&str),
+    ) -> Result<(String, u32), Problem> {
         self.send(choice).await?;
         loop {
             match self.receive().await?.to_client() {
@@ -342,6 +368,7 @@ impl Line {
                 Ok(Some(ToClient::Refused(reason))) => {
                     return Err(Problem::Refused(reason.to_owned()));
                 }
+                Ok(Some(ToClient::Waiting(text))) => wait(text),
                 Ok(_) => {}
                 Err(reason) => return Err(reason.to_string().into()),
             }
@@ -373,7 +400,7 @@ impl Route for Service {
             server: &self.server,
             display: self.display,
         };
-        line.open(&ToServer::OpenDesktop(spot)).await?;
+        line.open(&ToServer::OpenDesktop(spot), |_| {}).await?;
         Ok((line.from, line.to))
     }
 
@@ -455,19 +482,27 @@ mod tests {
         let two = [desktop(3, ""), desktop(32, "work")];
         let choose = |desktops, wanted: &str| {
             let wanted: Option<Which> = (!wanted.is_empty()).then(|| wanted.parse().unwrap());
-            choose(desktops, &[], wanted.as_ref(), &mut Nobody)
+            choose(
+                desktops,
+                &[String::new()],
+                &[],
+                wanted.as_ref(),
+                &mut Nobody,
+            )
         };
-        assert_eq!(choose(&[], ""), Ok(None));
-        assert_eq!(choose(&two[..1], ""), Ok(Some(0)));
-        assert_eq!(choose(&two, "work"), Ok(Some(1)));
-        assert_eq!(choose(&two, "3"), Ok(Some(0)));
+        assert_eq!(choose(&[], ""), Ok(0));
+        assert_eq!(choose(&two[..1], ""), Ok(0));
+        assert_eq!(choose(&two, "work"), Ok(1));
+        assert_eq!(choose(&two, "3"), Ok(0));
         assert!(choose(&two, "").is_err());
         let same = [desktop(3, "work"), desktop(4, "work")];
         assert!(choose(&same, "work").is_err());
-        assert_eq!(choose(&same, "4"), Ok(Some(1)));
+        assert_eq!(choose(&same, "4"), Ok(1));
         // Nobody should get a new one because the server with their old one is away.
         let away = ["render-2".to_owned()];
-        let found = super::choose(&[], &away, Some(&"work".parse().unwrap()), &mut Nobody);
+        let found = super::choose(&[], &[], &away, Some(&"work".parse().unwrap()), &mut Nobody);
+        let kinds = ["CAD".to_owned(), "Office".to_owned()];
+        assert!(super::choose(&[], &kinds, &[], None, &mut Nobody).is_err());
         assert!(found.unwrap_err().contains("render-2"));
         assert!(choose(&two, "home").is_err() && choose(&[], "work").is_err());
     }

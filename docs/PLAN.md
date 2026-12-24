@@ -1625,6 +1625,15 @@ The native clients and the browser get their own screens:
   namespaces: messages in the browser and the native client, ending a desktop, resting a server, signing out,
   roles and tokens. The charts were looked at with made-up numbers for ten servers. The GPU's and the encoder's
   numbers are untested.
+- Design: `/etc/fae/pools.toml` on the gateway lists the kinds of desktops: a name, the servers that can have
+  them and what runs in them. The policies for `start` know the kind as `context.pool`, and people only see
+  what they may start. The kind goes to the server inside the signed note. Machines go on and off with the
+  administrator's own command, so Fae knows no cloud. Once a minute the gateway turns on a server if a kind has too few with
+  room, and turns off those without desktops. It remembers which are off in a file. If all are off or full,
+  the person waits, and gets their desktop when a server is there. Done. Tested in the browser, the
+  native client and the console with two servers in namespaces, whose service a script stops and starts: servers
+  that go off when idle, waiting for one, and one that is wanted while it goes off. Not tested with
+  a real cloud.
 - Test: 200 simulated users sign in within five minutes. Pools place them by
   CPU, memory, GPU and encoder load, and start and stop machines as set.
 - Test: lose a server, the gateway and the database in turn. Desktops on healthy

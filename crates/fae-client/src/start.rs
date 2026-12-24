@@ -124,15 +124,22 @@ pub enum Question {
         page: String,
         number: String,
     },
-    /// The second is for the servers that are missing.
-    Pick(Vec<OwnDesktop<'static>>, Option<String>),
+    /// Something takes longer than usual, which needs no answer.
+    Wait(String),
+    Pick {
+        desktops: Vec<OwnDesktop<'static>>,
+        /// New ones.
+        kinds: Vec<String>,
+        /// The servers that are missing.
+        about: Option<String>,
+    },
 }
 
 pub enum Answer {
     Text(String),
     Yes,
-    /// Its place in the list. None for a new one.
-    Desktop(Option<usize>),
+    /// Its place in the list.
+    Desktop(usize),
 }
 
 /// What happens while this looks for a desktop.
@@ -195,13 +202,22 @@ impl Terminal for Asker {
         });
     }
 
+    fn wait(&mut self, text: &str) {
+        self.say(Question::Wait(text.into()));
+    }
+
     fn pick(
         &mut self,
         desktops: &[OwnDesktop],
+        kinds: &[String],
         missing: &[String],
-    ) -> Result<Option<usize>, String> {
+    ) -> Result<usize, String> {
         let desktops = desktops.iter().cloned().map(OwnDesktop::into_owned);
-        self.say(Question::Pick(desktops.collect(), about_missing(missing)));
+        self.say(Question::Pick {
+            desktops: desktops.collect(),
+            kinds: kinds.to_vec(),
+            about: about_missing(missing),
+        });
         match self.answer()? {
             Answer::Desktop(index) => Ok(index),
             _ => Err("Nobody has chosen a desktop".into()),
@@ -632,7 +648,19 @@ impl Content {
                     crate::browser::open(page);
                 }
             }
-            Question::Pick(desktops, about) => {
+            Question::Wait(text) => {
+                heading(ui, "Getting your desktop ready");
+                ui.add_space(8.0);
+                ui.add(Label::new(text).wrap());
+                ui.add_space(24.0);
+                ui.spinner();
+                ui.add_space(12.0);
+            }
+            Question::Pick {
+                desktops,
+                kinds,
+                about,
+            } => {
                 heading(ui, "Choose a desktop");
                 ui.add_space(8.0);
                 self.show_place(ui);
@@ -641,20 +669,31 @@ impl Content {
                     ui.add(Label::new(about).wrap());
                 }
                 ui.add_space(20.0);
-                let height = ui.available_height() - 110.0;
+                // The list has them if there are several.
+                let is_one = kinds.len() == 1;
+                let height = ui.available_height() - if is_one { 110.0 } else { 50.0 };
                 ScrollArea::vertical().max_height(height).show(ui, |ui| {
                     for (index, desktop) in desktops.iter().enumerate() {
-                        if line(ui, &title(desktop), &details(desktop), false).0 {
-                            answer = Some(Answer::Desktop(Some(index)));
+                        let name = match &*desktop.name {
+                            "" => format!("Desktop {}", desktop.display),
+                            name => name.to_owned(),
+                        };
+                        if line(ui, &name, &details(desktop), false).0 {
+                            answer = Some(Answer::Desktop(index));
                             // Next time this leads to the same one.
                             let server = self.address.trim_end_matches('/');
                             self.address = format!("{server}/{}", title(desktop));
                         }
                     }
+                    for (index, kind) in (desktops.len()..).zip(kinds).filter(|_| !is_one) {
+                        if line(ui, kind, "New desktop", false).0 {
+                            answer = Some(Answer::Desktop(index));
+                        }
+                    }
                 });
                 ui.add_space(12.0);
-                if button(ui, "New desktop") {
-                    answer = Some(Answer::Desktop(None));
+                if is_one && button(ui, "New desktop") {
+                    answer = Some(Answer::Desktop(desktops.len()));
                 }
             }
         }

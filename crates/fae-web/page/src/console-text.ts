@@ -17,6 +17,7 @@ export type Desktop = {
   owner: string;
   account: string;
   program: string;
+  pool: string;
   since: number;
   people: Viewer[];
   use: Use | null;
@@ -34,12 +35,14 @@ export type Server = {
   name: string;
   /** Why it doesn't say anything. Then the rest isn't there. */
   problem?: string;
+  /** Only while it isn't there because nobody needs it, or not yet. */
+  power?: "off" | "turning on";
   load?: Load;
   isResting?: boolean;
   desktops?: Desktop[];
 };
 
-export type Status = { you: string; mayManage: boolean; isGateway: boolean; servers: Server[] };
+export type Status = { you: string; mayManage: boolean; isGateway: boolean; canTurn: boolean; servers: Server[] };
 
 export function several(count: number, one: string, more = `${one}s`): string {
   return `${count.toLocaleString()} ${count === 1 ? one : more}`;
@@ -52,7 +55,8 @@ export function list(names: string[]): string {
 
 /** What an administrator wants to know first, and what needs them. */
 export function headline(servers: Server[]): { title: string; about: string } {
-  const here = servers.filter(({ problem }) => problem === undefined);
+  const here = servers.filter(({ load }) => load !== undefined);
+  const off = servers.filter(({ power }) => power === "off");
   const away = servers.filter(({ problem }) => problem !== undefined).map(({ name }) => name);
   const resting = here.filter(({ isResting }) => isResting).map(({ name }) => name);
   const desktops = here.reduce((sum, server) => sum + (server.desktops?.length ?? 0), 0);
@@ -62,10 +66,11 @@ export function headline(servers: Server[]): { title: string; about: string } {
     away.length > 0 && `${list(away)} ${away.length === 1 ? "doesn\u2019t" : "don\u2019t"} answer.`,
     resting.length > 0 &&
       `${list(resting)} ${resting.length === 1 ? "takes" : "take"} no new desktops.`,
+    off.length > 0 && `${several(off.length, "server")} ${off.length === 1 ? "is" : "are"} off.`,
   ];
-  const quiet = here.length > 1 ? "All servers answer." : "";
+  const quiet = here.length > 1 && here.length === servers.length ? "All servers answer." : "";
   return {
-    title: here.length === 0 ? "No server answers" : `${count} on ${where}`,
+    title: here.length === 0 ? (away.length > 0 ? "No server answers" : "All servers are off") : `${count} on ${where}`,
     about: about.filter(Boolean).join(" ") || quiet,
   };
 }

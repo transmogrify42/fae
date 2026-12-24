@@ -165,7 +165,7 @@ pub struct Verdict {
 }
 
 /// How many desktops there are already, without the one that someone wants to start.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct Counts {
     pub on_computer: usize,
     pub own: usize,
@@ -374,13 +374,16 @@ impl Policies {
     }
 
     /// Whether someone may start another desktop with the managed service.
-    pub fn may_start(&self, subject: &Subject, counts: Counts) -> Verdict {
+    pub fn may_start(&self, subject: &Subject, counts: Counts, pool: Option<&str>) -> Verdict {
         let computer = id("Computer", &system::computer());
         let computer = Entity::new_no_attrs(computer, HashSet::new());
-        let context = json!({
+        let mut context = json!({
             "desktopsOnComputer": counts.on_computer,
             "ownDesktops": counts.own,
         });
+        if let Some(pool) = pool {
+            context["pool"] = pool.into();
+        }
         self.ask(subject, START, computer, context)
     }
 
@@ -693,7 +696,7 @@ mod tests {
                 client: Client::default(),
                 groups,
             };
-            policies.may_start(&subject, Counts { on_computer, own })
+            policies.may_start(&subject, Counts { on_computer, own }, None)
         };
         let engineer = ["engineering".to_owned()];
         assert!(start(&[], 9, 0).is_allowed && start(&engineer, 9, 9).is_allowed);
@@ -714,7 +717,8 @@ mod tests {
                         client: Client::default(),
                         groups: &[]
                     },
-                    counts
+                    counts,
+                    None
                 )
                 .is_allowed
         );
@@ -805,10 +809,19 @@ mod tests {
             for verdict in [
                 policies.decide(&subject, Action::Join),
                 policies.decide(&subject, Action::CopyOut),
-                policies.may_start(&subject, counts),
+                policies.may_start(&subject, counts, None),
             ] {
                 assert_eq!(verdict.is_allowed, is_managed);
             }
+        }
+
+        let text = r#"permit (principal, action == Fae::Action::"start", resource)
+            when { principal in Fae::Group::"3d" || context has pool && context.pool == "Office" };"#;
+        let policies = Policies::from_file(files.write("pools", text)).unwrap();
+        let subject = Subject::new(&who, Client::default());
+        for (pool, is_allowed) in [(Some("Office"), true), (Some("CAD"), false), (None, false)] {
+            let verdict = policies.may_start(&subject, Counts::default(), pool);
+            assert_eq!(verdict.is_allowed, is_allowed);
         }
     }
 }

@@ -5,7 +5,7 @@ use super::api;
 use super::gateway::Gateway;
 use super::login::Asker;
 use super::orders::Order;
-use super::{accounts, now};
+use super::{accounts, now, power};
 use crate::desktop::remote::Stranger;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -182,7 +182,7 @@ fn days_kept() -> u64 {
     }
 }
 
-/// Writes it down for as long as the service runs.
+/// Looks after the servers for as long as the service runs, and writes down how they were.
 pub async fn keep(gateway: Gateway, folder: PathBuf) {
     let service = Stranger {
         origin: IpAddr::from(Ipv4Addr::LOCALHOST).into(),
@@ -191,6 +191,10 @@ pub async fn keep(gateway: Gateway, folder: PathBuf) {
     let mut line = Line::default();
     loop {
         tokio::time::sleep(Duration::from_secs(OFTEN)).await;
+        let report = api::ask(&gateway, &service, Asker::Service, Order::Status, None).await;
+        if let Ok(report) = &report {
+            power::care(&gateway, &service, report).await;
+        }
         let days = days_kept();
         if days == 0 {
             line = Line::default();
@@ -206,8 +210,7 @@ pub async fn keep(gateway: Gateway, folder: PathBuf) {
                 log!("Can't write the history to {}: {reason}", folder.display());
             }
         }
-        if let Ok(report) = api::ask(&gateway, &service, Asker::Service, Order::Status, None).await
-        {
+        if let Ok(report) = &report {
             line.add(&report.servers);
         }
     }

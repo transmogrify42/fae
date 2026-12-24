@@ -352,6 +352,7 @@ fae connect fae://zoe@server/work   # opens one of several
 | `/etc/fae/certificates.toml` | Signing in with a certificate or a smart card. See below |
 | `/etc/fae/kerberos.toml` | Signing in with a Kerberos ticket. See below |
 | `/etc/fae/servers.toml` | The servers behind a gateway. See below |
+| `/etc/fae/pools.toml` | The kinds of desktops that people can start. See below |
 | `/etc/fae/gateways.toml` | The gateways that this server trusts. See below |
 | `/etc/fae/history.toml` | How long to keep the history: `days = 90`. See below |
 | `/etc/fae/devices.toml` | How Fae knows which computers your organization manages. See below |
@@ -395,8 +396,8 @@ room: Fae compares processors, memory, NVIDIA GPUs and how many desktops there a
 through the gateway, so only the gateway has to be open to them. Servers need port 443 open to the gateway,
 over UDP or TCP.
 
-- Set up single sign-on, the banner and the page on the gateway only. The policies are on the servers, which
-  also need the accounts. `context.ownDesktops` counts someone's desktops on all servers that answer.
+- Set up single sign-on, the banner, the page and the kinds of desktops on the gateway only. The policies
+  about what people do in a desktop are on the servers, which also need the accounts. `context.ownDesktops` counts someone's desktops on all servers that answer.
 - A server trusts its gateway to say who people are, except root. Only root can read the gateway's key,
   `/etc/fae/gateway.key`. To stop trusting it, remove its key from `/etc/fae/gateways.toml` on the server.
 - Desktops keep running when the gateway or the service on a server restarts, and clients come back by
@@ -404,6 +405,67 @@ over UDP or TCP.
 - The clocks of the computers can't differ by more than a minute.
 - A gateway can have desktops itself. Add it to its own list like any other server.
 - `sudo fae service sign-out` belongs on the gateway.
+
+### Kinds of desktops
+
+By default, people get the desktop that is installed. To give them a choice, list what they can start in
+`/etc/fae/pools.toml`, on the gateway if there is one:
+
+```toml
+[[pools]]
+name = "Office"                     # what people choose
+
+[[pools]]
+name = "CAD"
+servers = ["render-1", "render-2"]  # only there. Without this, on all servers
+command = ["startxfce4"]            # what runs in it. Without this, what is installed
+```
+
+Policies decide who can start which. People only see those that they can start, and nobody is asked if there is
+only one. This keeps CAD desktops for one group, and lets everyone have two desktops:
+
+```cedar
+forbid (principal, action == Fae::Action::"start", resource)
+when { context has pool && context.pool == "CAD" }
+unless { principal in Fae::Group::"engineers" };
+
+forbid (principal, action == Fae::Action::"start", resource)
+when { context.ownDesktops >= 2 };
+```
+
+The first belongs on the gateway, and the second on the servers. To limit the processors and memory that each
+person's programs can use, set `CPUQuota=` and `MemoryMax=` for `user-.slice` in systemd.
+
+### Turning servers on and off
+
+A gateway can turn servers off while nobody needs them, and on again. It runs your own command for that, so it
+works with every cloud, hypervisor and machine. Write this at the top of `/etc/fae/servers.toml`:
+
+```toml
+[power]
+command = ["/usr/local/sbin/power"] # gets "on" or "off", and the server's name
+ready = 1                           # how many servers of each kind stay on with room for a desktop
+idle-minutes = 30                   # how long a server has no desktops before it goes off
+desktops = 20                       # how many a server takes. Without this, there is no limit
+```
+
+For Amazon EC2, the command could be this script:
+
+```sh
+#!/bin/sh
+case "$2" in
+    render-1) id=i-0123456789abcdef0 ;;
+    render-2) id=i-0fedcba9876543210 ;;
+esac
+case "$1" in
+    on) aws ec2 start-instances --instance-ids "$id" ;;
+    off) aws ec2 stop-instances --instance-ids "$id" ;;
+esac
+```
+
+The command runs as root. It only has to begin the change, and should fail if it can't. A server that uses more
+than 80% of its processors, memory or GPU counts as full. If no server has room for someone, Fae turns one on
+and tells them that it takes a few minutes. Administrators can also turn servers on and off in the console.
 
 ### The console
 
@@ -454,6 +516,7 @@ curl -H "Authorization: Bearer $TOKEN" https://server/api/orders \
 | `{"does": "end", "server": "render-1", "display": 3}` | Ends a desktop and its apps |
 | `{"does": "announce", "text": "…"}` | Shows a message on all desktops. With `server`, only there, and with `display`, only on that desktop |
 | `{"does": "rest", "server": "render-1", "rests": true}` | Keeps new desktops away from a server, until `false` |
+| `{"does": "turn", "server": "render-1", "on": false}` | Turns a server off or on, with the command in `servers.toml` |
 | `{"does": "sign-out", "person": "zoe"}` | Makes someone sign in again everywhere |
 
 `server` is only needed behind a gateway. If something fails, the answer isn't 200 and has the reason in

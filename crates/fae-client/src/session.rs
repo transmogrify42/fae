@@ -531,7 +531,8 @@ impl Session {
                         | ToClient::SignInAt(_)
                         | ToClient::SignedIn { .. }
                         | ToClient::Notes(_)
-                        | ToClient::Report(_),
+                        | ToClient::Report(_)
+                        | ToClient::Waiting(_),
                     )
                     | None,
                 ) => {}

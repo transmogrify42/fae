@@ -2000,7 +2000,12 @@ export const ToClient_Which = {
 * From the administrator. It stays until the person has read it.
 *
 */
-  ANNOUNCEMENT: 46
+  ANNOUNCEMENT: 46,
+  /**
+* Why a new desktop takes longer than usual.
+*
+*/
+  WAITING: 47
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -2051,6 +2056,7 @@ export class ToClient extends $.Struct {
   static readonly NOTES = ToClient_Which.NOTES;
   static readonly REPORT = ToClient_Which.REPORT;
   static readonly ANNOUNCEMENT = ToClient_Which.ANNOUNCEMENT;
+  static readonly WAITING = ToClient_Which.WAITING;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -3082,6 +3088,21 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 46, this);
     $.utils.setText(0, value, this);
   }
+  /**
+* Why a new desktop takes longer than usual.
+*
+*/
+  get waiting(): string {
+    $.utils.testWhich("waiting", $.utils.getUint16(0, this), 47, this);
+    return $.utils.getText(0, this);
+  }
+  get _isWaiting(): boolean {
+    return $.utils.getUint16(0, this) === 47;
+  }
+  set waiting(value: string) {
+    $.utils.setUint16(0, 47, this);
+    $.utils.setText(0, value, this);
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
@@ -3662,7 +3683,7 @@ export class SignedIn extends $.Struct {
   static readonly _capnp = {
     displayName: "SignedIn",
     id: "c163ee9be92b6924",
-    size: new $.ObjectSize(0, 4),
+    size: new $.ObjectSize(0, 5),
   };
   static _Desktops: $.ListCtor<Desktop>;
   _adoptToken(value: $.Orphan<$.Data>): void {
@@ -3752,6 +3773,28 @@ export class SignedIn extends $.Struct {
   }
   set load(value: Load) {
     $.utils.copyFrom(value, $.utils.getPointer(3, this));
+  }
+  _adoptPools(value: $.Orphan<$.List<string>>): void {
+    $.utils.adopt(value, $.utils.getPointer(4, this));
+  }
+  _disownPools(): $.Orphan<$.List<string>> {
+    return $.utils.disown(this.pools);
+  }
+  /**
+* The kinds of desktops that they can start. Empty if there is only one.
+*
+*/
+  get pools(): $.List<string> {
+    return $.utils.getList(4, $.TextList, this);
+  }
+  _hasPools(): boolean {
+    return !$.utils.isNull($.utils.getPointer(4, this));
+  }
+  _initPools(length: number): $.List<string> {
+    return $.utils.initList(4, $.TextList, length, this);
+  }
+  set pools(value: $.List<string>) {
+    $.utils.copyFrom(value, $.utils.getPointer(4, this));
   }
   toString(): string { return "SignedIn_" + super.toString(); }
 }
@@ -3847,7 +3890,7 @@ export class NewDesktop extends $.Struct {
   static readonly _capnp = {
     displayName: "NewDesktop",
     id: "ca4d4a0d10edae57",
-    size: new $.ObjectSize(8, 2),
+    size: new $.ObjectSize(8, 3),
   };
   _adoptSize(value: $.Orphan<Extent>): void {
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -3886,6 +3929,16 @@ export class NewDesktop extends $.Struct {
   }
   set elsewhere(value: number) {
     $.utils.setUint16(0, value, this);
+  }
+  /**
+* One of `SignedIn.pools`. Empty if there are none.
+*
+*/
+  get pool(): string {
+    return $.utils.getText(2, this);
+  }
+  set pool(value: string) {
+    $.utils.setText(2, value, this);
   }
   toString(): string { return "NewDesktop_" + super.toString(); }
 }

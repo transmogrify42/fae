@@ -271,6 +271,8 @@ pub enum ToServer<'a> {
         name: &'a str,
         /// How many desktops this person has on other servers. Only a gateway knows.
         elsewhere: u16,
+        /// One of those in `ToClient::SignedIn`. Empty if there are none.
+        pool: &'a str,
     },
     /// Before hello, from a program on the same computer: the address of the person whose
     /// connection it passes on.
@@ -1084,6 +1086,8 @@ pub enum ToClient<'a> {
         missing: Vec<&'a str>,
         /// Only for gateways.
         load: Load,
+        /// The kinds of desktops that they can start. Empty if there is only one.
+        pools: Vec<&'a str>,
     },
     /// What lets the person in on each server. Only between the two parts of a gateway.
     Notes(Vec<Note<'a>>),
@@ -1091,6 +1095,8 @@ pub enum ToClient<'a> {
     Report(&'a str),
     /// From the administrator.
     Announcement(&'a str),
+    /// Why a new desktop takes longer than usual.
+    Waiting(&'a str),
 }
 
 /// Where a desktop is.
@@ -1481,6 +1487,7 @@ impl Received {
                     height: size.get_height(),
                     name: desktop.get_name()?.to_str()?,
                     elsewhere: desktop.get_elsewhere(),
+                    pool: desktop.get_pool()?.to_str()?,
                 }
             }
             Which::ComesFrom(address) => ToServer::ComesFrom(address?.to_str()?),
@@ -1722,6 +1729,7 @@ impl Received {
             Which::OpenedDesktop(display) => ToClient::OpenedDesktop(display.into()),
             Which::Report(text) => ToClient::Report(text?.to_str()?),
             Which::Announcement(text) => ToClient::Announcement(text?.to_str()?),
+            Which::Waiting(text) => ToClient::Waiting(text?.to_str()?),
             Which::OpenedDesktopOn(spot) => ToClient::OpenedDesktop(Spot::read(spot?)?),
             Which::Notes(notes) => {
                 let notes = notes?.iter().map(|note| {
@@ -1859,6 +1867,7 @@ impl Received {
                     })
                 });
                 let missing = signed_in.get_missing()?.iter();
+                let pools = signed_in.get_pools()?.iter();
                 let load = signed_in.get_load()?;
                 ToClient::SignedIn {
                     token: signed_in.get_token()?,
@@ -1872,6 +1881,9 @@ impl Received {
                         processors: load.get_processors(),
                         is_resting: load.get_is_resting(),
                     },
+                    pools: pools
+                        .map(|name| Ok(name?.to_str()?))
+                        .collect::<Result<_, Error>>()?,
                 }
             }
         }))
@@ -1927,7 +1939,7 @@ impl ToServer<'_> {
             Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
             Self::SignIn(sign_in) => sign_in.bytes(),
             Self::OpenDesktop(spot) => spot.server.len(),
-            Self::StartDesktop { name, .. } => name.len(),
+            Self::StartDesktop { name, pool, .. } => name.len() + pool.len(),
             Self::Characters(characters) => characters.len() * size_of::<Character>() + 8,
             _ => 0,
         });
@@ -2007,8 +2019,10 @@ impl ToServer<'_> {
                 height,
                 name,
                 elsewhere,
+                pool,
             } => {
                 let mut desktop = message.init_start_desktop();
+                desktop.set_pool(pool);
                 desktop.set_elsewhere(elsewhere);
                 desktop.set_name(name);
                 let mut size = desktop.init_size();
@@ -2217,6 +2231,7 @@ impl ToClient<'_> {
             | Self::SignInAt(text)
             | Self::Report(text)
             | Self::Announcement(text)
+            | Self::Waiting(text)
             | Self::Banner(text) => text.len(),
             Self::Picture(picture) => {
                 let strips = picture.strips.iter();
@@ -2245,14 +2260,15 @@ impl ToClient<'_> {
                 token,
                 desktops,
                 missing,
+                pools,
                 ..
             } => {
                 let desktops = desktops.iter();
                 let desktops = desktops
                     .map(|one| one.name.len() + one.program.len() + one.server.len() + 72)
                     .sum::<usize>();
-                let missing = missing.iter().map(|name| name.len() + 16);
-                token.len() + desktops + missing.sum::<usize>()
+                let names = missing.iter().chain(pools).map(|name| name.len() + 16);
+                token.len() + desktops + names.sum::<usize>()
             }
         });
         let mut message = builder.init_root::<to_client::Builder>();
@@ -2327,6 +2343,7 @@ impl ToClient<'_> {
             Self::Banner(text) => message.set_banner(text),
             Self::Report(text) => message.set_report(text),
             Self::Announcement(text) => message.set_announcement(text),
+            Self::Waiting(text) => message.set_waiting(text),
             Self::OpenedDesktop(Spot {
                 server: "",
                 display,
@@ -2452,6 +2469,7 @@ impl ToClient<'_> {
                 ref desktops,
                 ref missing,
                 load,
+                ref pools,
             } => {
                 let mut signed_in = message.init_signed_in();
                 signed_in.set_token(token);
@@ -2462,6 +2480,10 @@ impl ToClient<'_> {
                 to.set_is_resting(load.is_resting);
                 let mut names = signed_in.reborrow().init_missing(missing.len() as u32);
                 for (index, name) in (0..).zip(missing) {
+                    names.set(index, name);
+                }
+                let mut names = signed_in.reborrow().init_pools(pools.len() as u32);
+                for (index, name) in (0..).zip(pools) {
                     names.set(index, name);
                 }
                 let mut list = signed_in.init_desktops(desktops.len() as u32);
@@ -2745,6 +2767,7 @@ mod tests {
                 width: 1280,
                 height: 720,
                 name: "work",
+                pool: "CAD",
                 elsewhere: 3,
             },
             ToServer::ComesFrom("10.0.0.7"),
@@ -2839,6 +2862,7 @@ mod tests {
             }),
             ToClient::Report("{}"),
             ToClient::Announcement("The server restarts at 18:00."),
+            ToClient::Waiting("Another server is starting."),
             ToClient::Notes(vec![
                 Note {
                     server: "render-1",
@@ -2992,6 +3016,7 @@ mod tests {
                     };
                     50
                 ],
+                pools: vec!["CAD", "Office"],
                 missing: vec!["render-2"; 30],
                 load: Load {
                     used: 0.5,

@@ -683,7 +683,10 @@ function hear({ data }: MessageEvent<ToPage>): void {
       }
       showCover();
       showBanner(false);
-      account.choose(data.desktops, data.missing, data.hasEnded);
+      account.choose(data.desktops, data.missing, data.pools, data.hasEnded);
+      break;
+    case "waiting":
+      account.wait(data.text);
       break;
     case "sign in at":
       Account.leaveFor(data.address);

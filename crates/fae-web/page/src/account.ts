@@ -108,20 +108,27 @@ export class Account {
     });
   }
 
-  /** Opens the only desktop, or starts the first one. Asks if there are several, or if the one
-   * that the person had has ended. They may have wanted that. Also asks if it isn't sure that they
+  /** Says why the person doesn't have their desktop yet. */
+  wait(why: string): void {
+    this.#say(why);
+  }
+
+  /** Opens the only desktop, or starts the first one. Asks if there are several of them or several
+   * kinds, or if the one that the person had has ended. They may have wanted that. Also asks if it isn't sure that they
    * have none, because a server is missing. */
-  choose(desktops: OwnDesktop[], missing: string[], hasEnded: boolean): void {
-    if (desktops.length === 0 && missing.length === 0 && !hasEnded) {
-      this.#start();
-    } else if (desktops.length === 1 && missing.length === 0 && !hasEnded) {
+  choose(desktops: OwnDesktop[], missing: string[], pools: string[], hasEnded: boolean): void {
+    const kinds = pools.length === 0 ? [""] : pools;
+    const isClear = missing.length === 0 && kinds.length === 1 && !hasEnded;
+    if (isClear && desktops.length === 0) {
+      this.#start(kinds[0]!);
+    } else if (isClear && desktops.length === 1) {
       this.#open(desktops[0]!);
     } else {
       const away = missing.join(", ");
       const what = [
         hasEnded && "Your desktop has closed.",
         away && `Can\u2019t reach ${away} right now. Your desktops there aren\u2019t in the list.`,
-        desktops.length > 0 && "Choose a desktop.",
+        desktops.length + kinds.length > 1 && "Choose a desktop.",
       ];
       this.#say(what.filter(Boolean).join(" "));
       this.#form.choose(
@@ -130,9 +137,13 @@ export class Account {
             text: name || `Desktop ${display}`,
             about: server ? `${program} on ${server}` : program,
           })),
-          { text: "New desktop", about: "" },
+          ...kinds.map((kind) =>
+            kinds.length === 1
+              ? { text: "New desktop", about: "" }
+              : { text: kind, about: "New desktop" },
+          ),
         ],
-        (index) => (desktops[index] ? this.#open(desktops[index]) : this.#start()),
+        (index) => (desktops[index] ? this.#open(desktops[index]) : this.#start(kinds[index - desktops.length]!)),
       );
     }
   }
@@ -142,8 +153,8 @@ export class Account {
     this.#tell({ does: "open", spot: { server, display } });
   }
 
-  #start(): void {
+  #start(pool: string): void {
     this.#say("Starting your desktop\u2026");
-    this.#tell({ does: "begin", width: innerWidth, height: innerHeight });
+    this.#tell({ does: "begin", width: innerWidth, height: innerHeight, pool });
   }
 }

@@ -2,7 +2,8 @@
 //! sign in.
 
 use super::api::{self, problem};
-use super::gateway::{Answers, Gateway, Notes, Opened, Servers, text_of};
+use super::gateway::{Answers, Failed, Gateway, Notes, Open, Opened, Servers, text_of};
+use super::power::{self, Power};
 use super::{SOCKET, Ways, accounts, certificates, history};
 use crate::desktop::certificates::{Certificates, Files};
 use crate::desktop::network;
@@ -10,7 +11,7 @@ use crate::desktop::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
 use crate::desktop::strangers::{EACH, Guesses, Limit, Place};
 use fae_network::{From, To};
 use fae_protocol::{
-    Load, Received, SignIn, Spot, ToClient, ToServer, VERSION, receive, receive_first, send,
+    Load, Note, Received, SignIn, Spot, ToClient, ToServer, VERSION, receive, receive_first, send,
 };
 use fae_web::{Call, Certificate, Pages, Status, Theme};
 use serde::Deserialize;
@@ -23,11 +24,17 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 
 /// How long signing in and choosing a desktop may take. Some people have to find their phone
 /// first.
 pub(super) const SIGNING_IN: Duration = Duration::from_secs(5 * 60);
+
+/// How often to look whether a server is there that is turning on.
+const OFTEN: Duration = Duration::from_secs(2);
+
+/// For how long to try to turn a server on that doesn't.
+const TRYING: Duration = Duration::from_secs(3 * 60);
 
 /// What people should read before they sign in, in Markdown.
 const BANNER: &str = "/etc/fae/banner.md";
@@ -88,7 +95,10 @@ pub fn run(settings: Settings) -> Result<(), String> {
             Vec::new()
         });
         let of_people = (!names.is_empty()).then(|| certificates::verifier(names));
-        let front = Front::new(folder.join("history"));
+        let front = Front::new(
+            folder.join("history"),
+            Power::kept_in(folder.join("off.json")),
+        );
         tokio::spawn(history::keep(front.gateway.clone(), front.history.clone()));
         let remote = Remote::listen(socket, certificates, of_people, front);
         let remote = remote.map_err(|reason| format!("Can't accept connections: {reason}"))?;
@@ -122,12 +132,12 @@ struct Front {
 }
 
 impl Front {
-    fn new(history: PathBuf) -> Self {
+    fn new(history: PathBuf, power: Power) -> Self {
         let attempts = |limit| Arc::new(Mutex::new(Guesses::of_each(limit)));
         Self {
             guesses: attempts(EACH),
             others: attempts(WITHOUT_PASSWORD),
-            gateway: Gateway::default(),
+            gateway: Gateway::new(power),
             history,
         }
     }
@@ -201,7 +211,7 @@ impl Host for Front {
         place: Place,
     ) -> Option<Place> {
         let origin = person.origin;
-        let (login, attempts) = match timeout(PATIENCE, self.introduce(from, to, person)).await {
+        let (login, attempts) = match timeout(PATIENCE, self.introduce(from, to, &person)).await {
             Ok(Ok(introduced)) => introduced,
             Ok(Err(reason)) => {
                 let refused = ToClient::Refused(&reason).to_bytes();
@@ -216,7 +226,7 @@ impl Host for Front {
             place = None;
         };
         // It fails when either side has gone.
-        let _ = pass_on(from, to, login, &self.gateway, not_a_guess).await;
+        let _ = pass_on(from, to, login, &self.gateway, &person, not_a_guess).await;
         place
     }
 }
@@ -234,7 +244,7 @@ impl Front {
         &self,
         from: &mut (impl AsyncRead + Unpin),
         to: &mut (impl AsyncWrite + Unpin),
-        person: Stranger,
+        person: &Stranger,
     ) -> Result<(UnixStream, Attempts), String> {
         let first = receive_first(from)
             .await
@@ -290,7 +300,7 @@ impl Front {
             return Err("Too many attempts. Try again in a minute.".into());
         }
         let introduce = async {
-            let mut login = connect_login(&person).await?;
+            let mut login = connect_login(person).await?;
             send(&mut login, &first.into_bytes()).await?;
             Ok((login, attempts.clone()))
         };
@@ -321,6 +331,7 @@ async fn pass_on(
     to: &mut (impl AsyncWrite + Unpin),
     login: UnixStream,
     gateway: &Gateway,
+    person: &Stranger,
     not_a_guess: impl FnOnce(),
 ) -> io::Result<()> {
     let is_gateway = Servers::load().is_ok_and(|servers| servers.is_some());
@@ -331,6 +342,7 @@ async fn pass_on(
     let (choose, chosen) = oneshot::channel::<Received>();
     let (arrive, arrived) = oneshot::channel::<To>();
     // Whole messages, because there is no desktop yet to say that it is still there.
+    let ends = Mutex::new(Instant::now() + SIGNING_IN);
     let listen = async {
         loop {
             let has_desktop = has_desktop.load(Ordering::Relaxed);
@@ -386,20 +398,25 @@ async fn pass_on(
             while let Some(message) = receive(&mut from_desktop).await? {
                 match message.to_client() {
                     Ok(Some(ToClient::Notes(those))) => {
-                        let those = those.iter();
-                        notes = those
-                            .map(|one| (one.server.to_owned(), one.note.to_vec()))
-                            .collect();
+                        notes = owned(&those);
                         continue;
                     }
                     // Going to a provider isn't given back, because root keeps something for it.
-                    Ok(Some(ToClient::SignedIn { token, .. })) => {
+                    Ok(Some(ToClient::SignedIn { token, pools, .. })) => {
                         if let Some(not_a_guess) = not_a_guess.take() {
                             not_a_guess();
                         }
                         if is_gateway && let Some((chosen, arrive)) = choices.take() {
                             let notes = std::mem::take(&mut notes);
-                            let opened = bring(gateway, notes, token, chosen, &to).await?;
+                            let visit = Visit {
+                                gateway,
+                                person,
+                                token,
+                                pools,
+                                to: &to,
+                                ends: &ends,
+                            };
+                            let opened = visit.bring(notes, chosen).await?;
                             let Some(opened) = opened else {
                                 return Ok(false);
                             };
@@ -419,7 +436,7 @@ async fn pass_on(
             }
             Ok::<_, io::Error>(false)
         };
-        if timeout(SIGNING_IN, begin).await?? {
+        if in_time(&ends, begin).await? {
             has_desktop.store(true, Ordering::Relaxed);
             // Pictures are large, and nothing here needs to know them.
             let mut to = to.lock().await;
@@ -441,65 +458,185 @@ async fn pass_on(
     }
 }
 
-/// Shows someone who has signed in to a gateway their desktops on all servers, and brings them to
-/// the one that they choose. None if that doesn't work, after telling them why.
-async fn bring(
-    gateway: &Gateway,
-    notes: Notes,
-    token: &[u8],
-    mut chosen: oneshot::Receiver<Received>,
-    to: &AsyncMutex<&mut (impl AsyncWrite + Unpin)>,
-) -> io::Result<Option<Opened>> {
-    // Someone who comes back knows already where, and doesn't have to wait for the other servers.
-    let known = chosen.try_recv().ok();
-    let only = known.as_ref().and_then(|known| match known.to_server() {
-        Ok(Some(ToServer::OpenDesktop(Spot { server, .. }))) => Some(server),
-        _ => None,
-    });
-    let answers = gateway.ask(notes, only).await;
-    if only.is_some() && !answers.missing.is_empty() {
-        // The client tries again when the connection ends.
-        return Ok(None);
-    }
-    if let Some(reason) = answers.problem() {
-        tell(to, &ToClient::Refused(&reason)).await?;
-        return Ok(None);
-    }
-    let Answers { open, missing, .. } = answers;
-    let desktops = open.iter().flat_map(|one| one.desktops.iter().cloned());
-    let signed_in = ToClient::SignedIn {
-        token,
-        desktops: desktops.collect(),
-        missing: missing.iter().map(String::as_str).collect(),
-        load: Load::default(),
-    };
-    tell(to, &signed_in).await?;
-    let choice = match known {
-        Some(known) => known,
-        // It fails if they have gone.
-        None => chosen.await.map_err(io::Error::other)?,
-    };
-    let choice = choice.to_server().map_err(io::Error::other)?;
-    let choice = choice.ok_or_else(|| io::Error::other("the client is too new"))?;
-    match gateway.open(open, &choice).await {
-        Ok(opened) => {
-            let spot = Spot {
-                server: &opened.server,
-                display: opened.display,
-            };
-            tell(to, &ToClient::OpenedDesktop(spot)).await?;
-            Ok(Some(opened))
-        }
-        Err(reason) => {
-            tell(to, &ToClient::Refused(&reason)).await?;
-            Ok(None)
+/// Fails if this takes longer than until then, which can change.
+async fn in_time<T>(
+    ends: &Mutex<Instant>,
+    what: impl Future<Output = io::Result<T>>,
+) -> io::Result<T> {
+    let mut what = std::pin::pin!(what);
+    loop {
+        let end = *ends.lock().expect("nothing panics");
+        match timeout_at(end, &mut what).await {
+            Ok(result) => return result,
+            Err(late) if *ends.lock().expect("nothing panics") == end => return Err(late.into()),
+            Err(_) => {}
         }
     }
 }
 
-async fn tell(
-    to: &AsyncMutex<&mut (impl AsyncWrite + Unpin)>,
-    message: &ToClient<'_>,
-) -> io::Result<()> {
-    send(&mut **to.lock().await, &message.to_bytes()).await
+/// Someone who has signed in to a gateway.
+struct Visit<'a, T> {
+    gateway: &'a Gateway,
+    person: &'a Stranger,
+    token: &'a [u8],
+    /// The kinds of desktops that they can start. Empty if there are none.
+    pools: Vec<&'a str>,
+    to: &'a AsyncMutex<T>,
+    /// When they have to be done.
+    ends: &'a Mutex<Instant>,
+}
+
+impl<T: AsyncWrite + Unpin> Visit<'_, T> {
+    /// Shows them their desktops on all servers, and brings them to the one that they choose. None
+    /// if that doesn't work, after telling them why.
+    async fn bring(
+        &self,
+        notes: Notes,
+        mut chosen: oneshot::Receiver<Received>,
+    ) -> io::Result<Option<Opened>> {
+        // Someone who comes back knows already where, and doesn't have to wait for the other servers.
+        let known = chosen.try_recv().ok();
+        let only = known.as_ref().and_then(|known| match known.to_server() {
+            Ok(Some(ToServer::OpenDesktop(Spot { server, .. }))) => Some(server),
+            _ => None,
+        });
+        let answers = self.gateway.ask(notes, only).await;
+        if only.is_some() && !answers.missing.is_empty() {
+            // The client tries again when the connection ends.
+            return Ok(None);
+        }
+        if let Some(reason) = answers.problem() {
+            self.tell(&ToClient::Refused(&reason)).await?;
+            return Ok(None);
+        }
+        let Answers { open, missing, .. } = answers;
+        let desktops = open.iter().flat_map(|one| one.desktops.iter().cloned());
+        let signed_in = ToClient::SignedIn {
+            token: self.token,
+            desktops: desktops.collect(),
+            missing: missing.iter().map(String::as_str).collect(),
+            load: Load::default(),
+            pools: self.pools.clone(),
+        };
+        self.tell(&signed_in).await?;
+        let choice = match known {
+            Some(known) => known,
+            // It fails if they have gone.
+            None => chosen.await.map_err(io::Error::other)?,
+        };
+        let choice = choice.to_server().map_err(io::Error::other)?;
+        let choice = choice.ok_or_else(|| io::Error::other("the client is too new"))?;
+        match self.open(open, choice).await? {
+            Ok(opened) => {
+                let spot = Spot {
+                    server: &opened.server,
+                    display: opened.display,
+                };
+                self.tell(&ToClient::OpenedDesktop(spot)).await?;
+                Ok(Some(opened))
+            }
+            Err(reason) => {
+                self.tell(&ToClient::Refused(&reason)).await?;
+                Ok(None)
+            }
+        }
+    }
+
+    /// Opens what they have chosen. If no server has room for a new desktop and one is off, they
+    /// wait for that.
+    async fn open(
+        &self,
+        mut open: Vec<Open>,
+        mut choice: ToServer<'_>,
+    ) -> io::Result<Result<Opened, String>> {
+        let own = open.iter().map(|one| one.desktops.len()).sum();
+        let mut wanted = "";
+        if let ToServer::StartDesktop { pool, .. } = &mut choice {
+            if let ("", &[only]) = (*pool, &self.pools[..]) {
+                *pool = only;
+            }
+            if !pool.is_empty() && !self.pools.contains(pool) {
+                return Ok(Err(format!("You can't start a {pool} desktop here")));
+            }
+            wanted = *pool;
+        }
+        let began = Instant::now();
+        loop {
+            match self.gateway.open(open, &choice, own).await {
+                Ok(opened) => return Ok(Ok(opened)),
+                Err(Failed::Refused(reason)) => return Ok(Err(reason)),
+                Err(Failed::NoRoom) => {}
+            }
+            let server = loop {
+                match power::turn_one_on(self.gateway, self.person, wanted).await {
+                    Ok(Some(server)) => break server,
+                    // Some machines can only turn on after they have turned off completely.
+                    Err(reason) if began.elapsed() < TRYING => {
+                        log!("Can't turn a server on, and will try again: {reason}");
+                        self.wait().await?;
+                        tokio::time::sleep(5 * OFTEN).await;
+                    }
+                    _ => return Ok(Err("No server has room for another desktop.".into())),
+                }
+            };
+            self.wait().await?;
+            open = loop {
+                tokio::time::sleep(OFTEN).await;
+                if !self.gateway.reaches(&server).await {
+                    continue;
+                }
+                let notes = self.new_notes().await?;
+                let answers = self.gateway.ask(notes, Some(&server)).await;
+                if let Some(reason) = answers.refused {
+                    return Ok(Err(reason));
+                }
+                // It may have been about to turn off.
+                if !answers.open.is_empty() {
+                    break answers.open;
+                }
+            };
+            self.gateway.power.is_there(&server);
+            self.has(SIGNING_IN);
+        }
+    }
+
+    async fn wait(&self) -> io::Result<()> {
+        self.has(power::TURNING_ON);
+        let why = "Turning on a server for you. This can take a few minutes.";
+        self.tell(&ToClient::Waiting(why)).await
+    }
+
+    /// They have this much time from now on.
+    fn has(&self, time: Duration) {
+        *self.ends.lock().expect("nothing panics") = Instant::now() + time;
+    }
+
+    /// Each one lets them in only once, and not for long.
+    async fn new_notes(&self) -> io::Result<Notes> {
+        let mut login = connect_login(self.person).await?;
+        let sign_in = ToServer::SignIn(SignIn {
+            token: self.token,
+            ..SignIn::default()
+        });
+        send(&mut login, &sign_in.to_bytes()).await?;
+        while let Some(message) = receive(&mut login).await? {
+            match message.to_client() {
+                Ok(Some(ToClient::Notes(notes))) => return Ok(owned(&notes)),
+                Ok(Some(ToClient::Refused(reason))) => return Err(io::Error::other(reason)),
+                _ => {}
+            }
+        }
+        Err(io::ErrorKind::UnexpectedEof.into())
+    }
+
+    async fn tell(&self, message: &ToClient<'_>) -> io::Result<()> {
+        send(&mut *self.to.lock().await, &message.to_bytes()).await
+    }
+}
+
+pub(super) fn owned(notes: &[Note]) -> Notes {
+    let notes = notes.iter();
+    notes
+        .map(|one| (one.server.to_owned(), one.note.to_vec()))
+        .collect()
 }

@@ -9,11 +9,12 @@ use super::notes::{self, Trusted};
 use super::orders::{Order, is_resting, program_with};
 use super::pam::Pam;
 use super::person::{Person, password_mark};
+use super::pools::{self, Pool};
 use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people};
 use super::{Ways, load, now, openid, saml};
 use crate::desktop::Account;
 use crate::desktop::audit::{self, Audit};
-use crate::desktop::policies::{Action, Duty, Policies, Subject, Verdict};
+use crate::desktop::policies::{Action, Counts, Duty, Policies, Subject, Verdict};
 use crate::desktop::{self, Client, Desktop, Grant, Options, Origin, Size};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -26,7 +27,7 @@ use rustls::pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::cell::RefCell;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, Permissions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::IpAddr;
@@ -377,6 +378,7 @@ fn sign_in(
         account = answer.ok_or("They left")?;
     }
     let tokens = tokens()?;
+    let mut noted_pools = None;
     let proof = if !token.is_empty() {
         Ok(Proof::Token(token))
     } else if !note.is_empty() {
@@ -389,11 +391,12 @@ fn sign_in(
         origin = note.address.into();
         if let Some(order) = note.order {
             let fae = std::env::current_exe().map_err(|reason| reason.to_string())?;
-            let report = order.obey(&note.identity, origin, &fae)?;
+            let report = order.obey(&note.identity, origin, &fae, None)?;
             let mut line = line.borrow_mut();
             line.send(&ToClient::Report(&report.to_string()));
             return Ok(());
         }
+        noted_pools = note.pools;
         Ok(Proof::Identity(note.identity))
     } else if !response.is_empty() {
         come_back(&ways, &started, response).map(Proof::Identity)
@@ -490,7 +493,21 @@ fn sign_in(
             is_managed,
         };
         let address = address.parse().expect("it was");
-        let notes = notes_for(&servers.servers, &identity, address, None)?;
+        let who = Grant {
+            name: identity.person.clone(),
+            access: Access::Owner,
+        };
+        let subject = Subject {
+            who: &who,
+            client: Client {
+                origin: Some(origin),
+                is_managed,
+                ..Client::default()
+            },
+            groups: &identity.groups,
+        };
+        let pools = allowed(pools::load().map_err(broken)?, &subject)?;
+        let notes = notes_for(&servers.servers, &identity, address, None, pools.as_deref())?;
         let mut line = line.borrow_mut();
         line.send(&notes_of(&notes));
         line.send(&ToClient::SignedIn {
@@ -498,6 +515,7 @@ fn sign_in(
             desktops: Vec::new(),
             missing: Vec::new(),
             load: Load::default(),
+            pools: names_of(pools.as_deref()),
         });
         // The other part goes on from here.
         return Ok(());
@@ -519,8 +537,30 @@ fn sign_in(
         program: desktop.program.as_str().into(),
         server: "".into(),
     });
+    let who = Grant {
+        name,
+        access: Access::Owner,
+    };
+    let client = Client {
+        origin: Some(origin),
+        is_managed,
+        ..Client::default()
+    };
+    let subject = Subject {
+        who: &who,
+        client,
+        groups: &groups,
+    };
+    // Behind a gateway only its own count.
+    let pools = if note.is_empty() {
+        pools::load().map_err(broken)?
+    } else {
+        noted_pools
+    };
+    let pools = allowed(pools, &subject)?;
     line.borrow_mut().send(&ToClient::SignedIn {
         token: &token,
+        pools: names_of(pools.as_deref()),
         desktops: offered.collect(),
         missing: Vec::new(),
         load: if note.is_empty() {
@@ -538,18 +578,11 @@ fn sign_in(
     let signed_in = SignedIn {
         pam,
         person,
-        who: Grant {
-            name,
-            access: Access::Owner,
-        },
+        who,
         groups,
         picture,
         is_vouched_for,
-        client: Client {
-            origin: Some(origin),
-            is_managed,
-            ..Client::default()
-        },
+        client,
         line,
     };
     match choice.to_server() {
@@ -564,7 +597,9 @@ fn sign_in(
             height,
             name,
             elsewhere,
+            pool,
         })) => {
+            let pool = pools::find(pools.as_deref(), pool)?;
             let name = match name {
                 "" => None,
                 name => Some(name.parse()?),
@@ -572,10 +607,34 @@ fn sign_in(
             let size = Size::nearest(width.into(), height.into());
             // Anyone else could say anything.
             let elsewhere = if note.is_empty() { 0 } else { elsewhere };
-            signed_in.start(size, name, elsewhere.into(), &fae, serve, relay)
+            let wanted = Wanted {
+                size,
+                name,
+                pool,
+                elsewhere: elsewhere.into(),
+            };
+            signed_in.start(wanted, &fae, serve, relay)
         }
         _ => Err("The client didn't choose a desktop".into()),
     }
+}
+
+/// The kinds of desktops that the policies let someone start, if they had none yet.
+fn allowed(pools: Option<Vec<Pool>>, subject: &Subject) -> Result<Option<Vec<Pool>>, String> {
+    let Some(pools) = pools else {
+        return Ok(None);
+    };
+    let policies = Policies::of_administrator(&subject.who.name, 0, None)?;
+    let is_allowed = |pool: &Pool| {
+        let verdict = policies.may_start(subject, Counts::default(), Some(&pool.name));
+        verdict.is_allowed
+    };
+    Ok(Some(pools.into_iter().filter(is_allowed).collect()))
+}
+
+fn names_of(pools: Option<&[Pool]>) -> Vec<&str> {
+    let pools = pools.unwrap_or_default().iter();
+    pools.map(|pool| pool.name.as_str()).collect()
 }
 
 /// What lets someone in on each server, or orders something there.
@@ -584,10 +643,15 @@ fn notes_for(
     identity: &Identity,
     address: IpAddr,
     order: Option<&Order>,
+    pools: Option<&[Pool]>,
 ) -> Result<Notes, String> {
     let key = notes::Key::load().map_err(broken)?;
     let write = |server: &Server| {
-        let note = key.write(server.fingerprint, identity, address, order)?;
+        let its = pools.map(|pools| {
+            let its = pools.iter().filter(|pool| pool.has(&server.name));
+            its.cloned().collect()
+        });
+        let note = key.write(server.fingerprint, identity, address, order, its)?;
         Ok((server.name.clone(), note))
     };
     servers.iter().map(write).collect()
@@ -628,7 +692,7 @@ fn answer(
     } = question;
     let (identity, may_manage) = match from {
         Asker::Token(token) => administrator(&token, origin, chain, order.duty())?,
-        Asker::Service if order == Order::Status => (
+        Asker::Service if matches!(order, Order::Status | Order::Turn { .. }) => (
             Identity {
                 person: ACCOUNT.into(),
                 account: ACCOUNT.into(),
@@ -655,10 +719,10 @@ fn answer(
             }
         }
         let address = origin.to_string().parse().expect("it is one");
-        notes = notes_for(&servers.servers, &identity, address, Some(&order))?;
+        notes = notes_for(&servers.servers, &identity, address, Some(&order), None)?;
     } else {
         let fae = std::env::current_exe().map_err(|reason| reason.to_string())?;
-        own = order.obey(&identity, origin, &fae)?;
+        own = order.obey(&identity, origin, &fae, server.as_deref())?;
     }
     let report = json!({
         "you": identity.person,
@@ -954,6 +1018,15 @@ fn list(person: &Person, fae: &Path) -> Result<Vec<Desktop>, String> {
     serde_json::from_slice(&text).map_err(|_| "Can't list your desktops".into())
 }
 
+/// A new desktop.
+struct Wanted<'a> {
+    size: Size,
+    name: Option<Name>,
+    pool: Option<&'a Pool>,
+    /// How many the person has on other servers.
+    elsewhere: usize,
+}
+
 impl SignedIn<'_> {
     fn subject(&self) -> Subject<'_> {
         Subject {
@@ -1030,22 +1103,21 @@ impl SignedIn<'_> {
     }
 
     /// Starts a desktop, connects this person to it, and stays until it ends.
-    fn start(
-        mut self,
-        size: Size,
-        name: Option<Name>,
-        elsewhere: usize,
-        fae: &Path,
-        serve: &str,
-        relay: &str,
-    ) -> Result<(), String> {
+    fn start(mut self, wanted: Wanted, fae: &Path, serve: &str, relay: &str) -> Result<(), String> {
+        let Wanted {
+            size,
+            name,
+            pool,
+            elsewhere,
+        } = wanted;
         let policies = Policies::of_administrator(&self.who.name, 0, None)?;
         if is_resting() {
             return Err("This server takes no new desktops right now.".into());
         }
         let taken = limits::take(Path::new(STATE), &self.who.name, |mut counts| {
             counts.own += elsewhere;
-            let verdict = policies.may_start(&self.subject(), counts);
+            let verdict =
+                policies.may_start(&self.subject(), counts, pool.map(|pool| pool.name.as_str()));
             let reason = "You don't have permission to start another desktop".into();
             self.obey(verdict, None, "start", reason)
         })?;
@@ -1057,7 +1129,9 @@ impl SignedIn<'_> {
             gpu: None,
             port: Some(0),
             certificate: None,
-            command: Vec::new(),
+            command: pool.map_or(Vec::new(), |pool| {
+                pool.command.iter().map(OsString::from).collect()
+            }),
             is_app: false,
             keeps_monitor: false,
             screenshot: None,
@@ -1085,6 +1159,7 @@ impl SignedIn<'_> {
             account: self.person.account.name.clone(),
             program: desktop.program.clone(),
             since: now(),
+            pool: pool.map_or(String::new(), |pool| pool.name.clone()),
             people: json!([]),
             used: None,
         };

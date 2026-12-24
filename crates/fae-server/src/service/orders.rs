@@ -2,6 +2,7 @@
 //! may.
 
 use super::accounts::Identity;
+use super::gateway::Servers;
 use super::kept::make_secret;
 use super::limits::{self, Known};
 use super::load::Shares;
@@ -19,7 +20,7 @@ use std::fs;
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 /// There is no new desktop here while this file is there.
 const RESTING: &str = "/etc/fae/resting";
@@ -46,6 +47,8 @@ pub enum Order {
     Announce { display: Option<u32>, text: String },
     /// Keeps new desktops away, or lets them come again.
     Rest { rests: bool },
+    /// Turns a server on or off, with the administrator's own command.
+    Turn { on: bool },
     /// Makes someone sign in again.
     SignOut { person: String },
 }
@@ -54,15 +57,20 @@ impl Order {
     pub fn duty(&self) -> Duty {
         match self {
             Self::Status | Self::History => Duty::Observe,
-            Self::End { .. } | Self::Announce { .. } | Self::Rest { .. } | Self::SignOut { .. } => {
-                Duty::Manage
-            }
+            Self::End { .. }
+            | Self::Announce { .. }
+            | Self::Rest { .. }
+            | Self::Turn { .. }
+            | Self::SignOut { .. } => Duty::Manage,
         }
     }
 
     /// Whether one computer does it for all servers.
     pub fn is_for_gateway(&self) -> bool {
-        matches!(self, Self::History | Self::SignOut { .. })
+        matches!(
+            self,
+            Self::History | Self::SignOut { .. } | Self::Turn { .. }
+        )
     }
 
     /// Whether it makes no sense for all servers.
@@ -71,6 +79,7 @@ impl Order {
             self,
             Self::End { .. }
                 | Self::Rest { .. }
+                | Self::Turn { .. }
                 | Self::Announce {
                     display: Some(_),
                     ..
@@ -78,11 +87,19 @@ impl Order {
         )
     }
 
-    /// Does it on this computer. Returns what to tell the administrator.
-    pub fn obey(&self, who: &Identity, origin: Origin, fae: &Path) -> Result<Value, String> {
-        let result = self.try_to_obey(fae);
+    /// Does it on this computer. `server` is the one that it is about, if this is a gateway. Returns
+    /// what to tell the administrator.
+    pub fn obey(
+        &self,
+        who: &Identity,
+        origin: Origin,
+        fae: &Path,
+        server: Option<&str>,
+    ) -> Result<Value, String> {
+        let result = self.try_to_obey(fae, server);
         if self.duty() == Duty::Manage {
             let mut about = serde_json::to_value(self).expect("it has only text and numbers");
+            about["server"] = server.into();
             about["address"] = origin.to_string().into();
             about["problem"] = result.as_ref().err().cloned().into();
             Audit::in_file(AUDIT.into(), None, &who.person).write("managed", about);
@@ -90,7 +107,7 @@ impl Order {
         result
     }
 
-    fn try_to_obey(&self, fae: &Path) -> Result<Value, String> {
+    fn try_to_obey(&self, fae: &Path, server: Option<&str>) -> Result<Value, String> {
         let desktops = || limits::all(Path::new(STATE));
         let find = |display| {
             let mut desktops = desktops().into_iter();
@@ -124,6 +141,7 @@ impl Order {
                 }
             }
             Self::Rest { rests } => set_resting(*rests)?,
+            Self::Turn { on } => turn(server.unwrap_or_default(), *on)?,
             Self::SignOut { person } => {
                 super::sign_out(person)?;
             }
@@ -149,6 +167,34 @@ fn run(fae: &Path, desktop: &Known, before: &[&str], after: &[&str]) -> Result<(
         Ok(_) => Err(format!("Desktop {} doesn't answer", desktop.display)),
         Err(reason) => Err(format!("Can't run fae: {reason}")),
     }
+}
+
+/// Runs the administrator's command that turns a server on or off.
+fn turn(server: &str, on: bool) -> Result<(), String> {
+    let servers = Servers::load()?.ok_or("This isn't a gateway")?;
+    if !servers.servers.iter().any(|known| known.name == server) {
+        return Err(format!("There is no server {server}"));
+    }
+    let power = servers
+        .power
+        .ok_or("servers.toml doesn't say how to turn servers on and off")?;
+    let (program, arguments) = power.command.split_first().ok_or("The command is empty")?;
+    let output = Command::new(program)
+        .args(arguments)
+        .args([if on { "on" } else { "off" }, server])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|reason| format!("Can't run {program}: {reason}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&output.stderr);
+    let last = said
+        .trim_end()
+        .lines()
+        .last()
+        .unwrap_or("it says no reason");
+    Err(format!("{program} failed: {last}"))
 }
 
 pub fn is_resting() -> bool {
