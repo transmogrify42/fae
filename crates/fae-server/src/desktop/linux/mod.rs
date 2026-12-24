@@ -83,6 +83,13 @@ use x_display::{XDisplay, open_socket};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+/// The display that this program shows its windows on, if there is one.
+pub fn own_display() -> Option<u32> {
+    let display = std::env::var("DISPLAY").ok()?;
+    let display = display.strip_prefix(':')?;
+    display.split('.').next()?.parse().ok()
+}
+
 /// Whether this can be done at all.
 pub fn can(_: Action) -> bool {
     true

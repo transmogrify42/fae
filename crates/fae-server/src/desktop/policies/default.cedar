@@ -57,6 +57,11 @@ when { context.role == "owner" };
 permit (principal, action == Fae::Action::"connectDevice", resource)
 when { context.role == "owner" };
 
+// The programs are the owner's here too.
+@id("use-channel")
+permit (principal, action == Fae::Action::"useChannel", resource)
+when { context.role == "owner" };
+
 // It takes documents out of the desktop, like files.
 @id("print")
 permit (principal, action == Fae::Action::"print", resource)

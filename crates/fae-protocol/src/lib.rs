@@ -14,6 +14,7 @@ pub mod spacenav;
 #[allow(clippy::all, clippy::pedantic, unused)]
 #[rustfmt::skip]
 mod messages_capnp;
+pub mod channels;
 mod devices;
 pub mod names;
 pub mod password;
@@ -24,6 +25,7 @@ mod usb;
 pub mod web;
 
 pub use cards::{CardAction, CardAnswer, CardCall, CardReader};
+pub use channels::{Channel, ChannelEvent};
 pub use copies::{Clipboard, CopiedPart, Gathering, Kind};
 pub use devices::{
     BREAK, CD, CTS, DSR, DTR, Device, DeviceKind, FlowControl, Parity, RI, RTS, Serial,
@@ -353,6 +355,9 @@ pub enum ToServer<'a> {
     Devices(Vec<Device<'a>>),
     Serial(Serial<'a>),
     Usb(Usb<'a>),
+    /// Those for which this person's client has a program.
+    Channels(Vec<&'a str>),
+    Channel(Channel<&'a str>),
     /// This person's own, or everyone's if the desktop's owner asks.
     ClearDrawings,
     /// Removes this person's last drawing.
@@ -1055,6 +1060,7 @@ pub enum ToClient<'a> {
     MayConnect(bool),
     Serial(Serial<'a>),
     Usb(Usb<'a>),
+    Channel(Channel<&'a str>),
     /// 10 ms of it. Numbers count on while there is silence, which isn't sent.
     Sound {
         number: u64,
@@ -1633,6 +1639,13 @@ impl Received {
             }
             Which::Serial(serial) => return Ok(Serial::read(serial?)?.map(ToServer::Serial)),
             Which::Usb(usb) => return Ok(Usb::read(usb?)?.map(ToServer::Usb)),
+            Which::Channels(names) => {
+                let names = names?.iter().map(|name| Ok(name?.to_str()?));
+                ToServer::Channels(names.collect::<Result<_, Error>>()?)
+            }
+            Which::Channel(channel) => {
+                return Ok(Channel::read(channel?)?.map(ToServer::Channel));
+            }
             Which::Mouse3d(mouse) => {
                 let mouse = mouse?;
                 ToServer::Mouse3d(Mouse3d {
@@ -1870,6 +1883,9 @@ impl Received {
             Which::MayConnect(may) => ToClient::MayConnect(may),
             Which::Serial(serial) => return Ok(Serial::read(serial?)?.map(ToClient::Serial)),
             Which::Usb(usb) => return Ok(Usb::read(usb?)?.map(ToClient::Usb)),
+            Which::Channel(channel) => {
+                return Ok(Channel::read(channel?)?.map(ToClient::Channel));
+            }
             Which::CardCall(call) => return Ok(CardCall::read(call?)?.map(ToClient::CardCall)),
             Which::Shake(shake) => {
                 let shake = shake?;
@@ -2036,6 +2052,8 @@ impl ToServer<'_> {
             Self::KeyAnswer(answer) => answer.data.len(),
             Self::Devices(devices) => devices.iter().map(Device::bytes).sum(),
             Self::Serial(serial) => serial.bytes(),
+            Self::Channels(names) => names.iter().map(|name| name.len() + 16).sum(),
+            Self::Channel(channel) => channel.bytes(),
             Self::Usb(usb) => usb.bytes(),
             Self::Certificates(chain) => chain.iter().map(|one| one.len() + 16).sum(),
             Self::Draw(line) | Self::OnBoard(OnBoard::Draw(line)) => line.bytes(),
@@ -2203,6 +2221,13 @@ impl ToServer<'_> {
                 }
             }
             Self::Serial(ref serial) => serial.write(message.init_serial()),
+            Self::Channels(ref names) => {
+                let mut to = message.init_channels(names.len() as u32);
+                for (i, name) in names.iter().enumerate() {
+                    to.set(i as u32, *name);
+                }
+            }
+            Self::Channel(ref channel) => channel.write(message.init_channel()),
             Self::Usb(ref usb) => usb.write(message.init_usb()),
             Self::Mouse3d(mouse) => {
                 let mut to = message.init_mouse3d();
@@ -2334,6 +2359,7 @@ impl ToClient<'_> {
             Self::CardCall(call) => call.bytes(),
             Self::KeyCall(call) => call.bytes(),
             Self::Serial(serial) => serial.bytes(),
+            Self::Channel(channel) => channel.bytes(),
             Self::Usb(usb) => usb.bytes(),
             Self::Refused(text)
             | Self::WantMicrophone(text)
@@ -2508,6 +2534,7 @@ impl ToClient<'_> {
             Self::KeyCall(ref call) => call.write(message.init_key_call()),
             Self::MayConnect(may) => message.set_may_connect(may),
             Self::Serial(ref serial) => serial.write(message.init_serial()),
+            Self::Channel(ref channel) => channel.write(message.init_channel()),
             Self::Usb(ref usb) => usb.write(message.init_usb()),
             Self::Shake(ref shake) => {
                 let mut to = message.init_shake();
@@ -3148,6 +3175,14 @@ mod tests {
             ToClient::WantCards(true),
             ToClient::WantKeys(true),
             ToClient::MayConnect(true),
+            ToClient::Channel(Channel {
+                number: 3,
+                what: ChannelEvent::Open("notes"),
+            }),
+            ToClient::Channel(Channel {
+                number: 3,
+                what: ChannelEvent::Taken(9),
+            }),
             ToClient::Sound {
                 number: 1 << 40,
                 packet: b"abc",

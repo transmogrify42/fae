@@ -341,7 +341,17 @@ export const ToServer_Which = {
 */
   REMEMBER: 72,
   RECORDINGS: 73,
-  ARRIVED: 74
+  ARRIVED: 74,
+  /**
+* The names of those for which this person's client has a program.
+*
+*/
+  CHANNELS: 75,
+  /**
+* Also the first message from a program on the desktop's own computer, instead of hello, with `open`.
+*
+*/
+  CHANNEL: 76
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -420,6 +430,8 @@ export class ToServer extends $.Struct {
   static readonly REMEMBER = ToServer_Which.REMEMBER;
   static readonly RECORDINGS = ToServer_Which.RECORDINGS;
   static readonly ARRIVED = ToServer_Which.ARRIVED;
+  static readonly CHANNELS = ToServer_Which.CHANNELS;
+  static readonly CHANNEL = ToServer_Which.CHANNEL;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -1993,6 +2005,64 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 74, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptChannels(value: $.Orphan<$.List<string>>): void {
+    $.utils.setUint16(0, 75, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownChannels(): $.Orphan<$.List<string>> {
+    return $.utils.disown(this.channels);
+  }
+  /**
+* The names of those for which this person's client has a program.
+*
+*/
+  get channels(): $.List<string> {
+    $.utils.testWhich("channels", $.utils.getUint16(0, this), 75, this);
+    return $.utils.getList(0, $.TextList, this);
+  }
+  _hasChannels(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initChannels(length: number): $.List<string> {
+    $.utils.setUint16(0, 75, this);
+    return $.utils.initList(0, $.TextList, length, this);
+  }
+  get _isChannels(): boolean {
+    return $.utils.getUint16(0, this) === 75;
+  }
+  set channels(value: $.List<string>) {
+    $.utils.setUint16(0, 75, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptChannel(value: $.Orphan<Channel>): void {
+    $.utils.setUint16(0, 76, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownChannel(): $.Orphan<Channel> {
+    return $.utils.disown(this.channel);
+  }
+  /**
+* Also the first message from a program on the desktop's own computer, instead of hello, with `open`.
+*
+*/
+  get channel(): Channel {
+    $.utils.testWhich("channel", $.utils.getUint16(0, this), 76, this);
+    return $.utils.getStruct(0, Channel, this);
+  }
+  _hasChannel(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initChannel(): Channel {
+    $.utils.setUint16(0, 76, this);
+    return $.utils.initStructAt(0, Channel, this);
+  }
+  get _isChannel(): boolean {
+    return $.utils.getUint16(0, this) === 76;
+  }
+  set channel(value: Channel) {
+    $.utils.setUint16(0, 76, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -2240,7 +2310,8 @@ export const ToClient_Which = {
 *
 */
   RECORDING: 50,
-  RECORDINGS: 51
+  RECORDINGS: 51,
+  CHANNEL: 52
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -2296,6 +2367,7 @@ export class ToClient extends $.Struct {
   static readonly IN_ROOM = ToClient_Which.IN_ROOM;
   static readonly RECORDING = ToClient_Which.RECORDING;
   static readonly RECORDINGS = ToClient_Which.RECORDINGS;
+  static readonly CHANNEL = ToClient_Which.CHANNEL;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -3452,6 +3524,31 @@ export class ToClient extends $.Struct {
   }
   set recordings(value: RecordingsTold) {
     $.utils.setUint16(0, 51, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptChannel(value: $.Orphan<Channel>): void {
+    $.utils.setUint16(0, 52, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownChannel(): $.Orphan<Channel> {
+    return $.utils.disown(this.channel);
+  }
+  get channel(): Channel {
+    $.utils.testWhich("channel", $.utils.getUint16(0, this), 52, this);
+    return $.utils.getStruct(0, Channel, this);
+  }
+  _hasChannel(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initChannel(): Channel {
+    $.utils.setUint16(0, 52, this);
+    return $.utils.initStructAt(0, Channel, this);
+  }
+  get _isChannel(): boolean {
+    return $.utils.getUint16(0, this) === 52;
+  }
+  set channel(value: Channel) {
+    $.utils.setUint16(0, 52, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
@@ -8026,6 +8123,129 @@ export class Serial extends $.Struct {
   toString(): string { return "Serial_" + super.toString(); }
   which(): Serial_Which {
     return $.utils.getUint16(2, this) as Serial_Which;
+  }
+}
+/**
+* Connects a program in the desktop with one on a person's own computer.
+*
+*/
+export const Channel_Which = {
+  /**
+* To the client: starts its program for the channel with this name.
+*
+*/
+  OPEN: 0,
+  /**
+* This side sends no more. The client's program can still answer.
+*
+*/
+  CLOSE: 1,
+  /**
+* At most 16 KiB.
+*
+*/
+  DATA: 2,
+  /**
+* How much of the other side's data its program has taken since the last time. Each `data` counts as
+* its bytes and 1024 more. No side has more than 128 KiB on the way.
+*
+*/
+  TAKEN: 3
+} as const;
+export type Channel_Which = (typeof Channel_Which)[keyof typeof Channel_Which];
+/**
+* Connects a program in the desktop with one on a person's own computer.
+*
+*/
+export class Channel extends $.Struct {
+  static readonly OPEN = Channel_Which.OPEN;
+  static readonly CLOSE = Channel_Which.CLOSE;
+  static readonly DATA = Channel_Which.DATA;
+  static readonly TAKEN = Channel_Which.TAKEN;
+  static readonly _capnp = {
+    displayName: "Channel",
+    id: "f66249e0753e55a3",
+    size: new $.ObjectSize(16, 1),
+  };
+  /**
+* The desktop chooses it.
+*
+*/
+  get number(): number {
+    return $.utils.getUint32(0, this);
+  }
+  set number(value: number) {
+    $.utils.setUint32(0, value, this);
+  }
+  /**
+* To the client: starts its program for the channel with this name.
+*
+*/
+  get open(): string {
+    $.utils.testWhich("open", $.utils.getUint16(4, this), 0, this);
+    return $.utils.getText(0, this);
+  }
+  get _isOpen(): boolean {
+    return $.utils.getUint16(4, this) === 0;
+  }
+  set open(value: string) {
+    $.utils.setUint16(4, 0, this);
+    $.utils.setText(0, value, this);
+  }
+  get _isClose(): boolean {
+    return $.utils.getUint16(4, this) === 1;
+  }
+  set close(_: true) {
+    $.utils.setUint16(4, 1, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.setUint16(4, 2, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  /**
+* At most 16 KiB.
+*
+*/
+  get data(): $.Data {
+    $.utils.testWhich("data", $.utils.getUint16(4, this), 2, this);
+    return $.utils.getData(0, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initData(length: number): $.Data {
+    $.utils.setUint16(4, 2, this);
+    return $.utils.initData(0, length, this);
+  }
+  get _isData(): boolean {
+    return $.utils.getUint16(4, this) === 2;
+  }
+  set data(value: $.Data) {
+    $.utils.setUint16(4, 2, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* How much of the other side's data its program has taken since the last time. Each `data` counts as
+* its bytes and 1024 more. No side has more than 128 KiB on the way.
+*
+*/
+  get taken(): number {
+    $.utils.testWhich("taken", $.utils.getUint16(4, this), 3, this);
+    return $.utils.getUint32(8, this);
+  }
+  get _isTaken(): boolean {
+    return $.utils.getUint16(4, this) === 3;
+  }
+  set taken(value: number) {
+    $.utils.setUint16(4, 3, this);
+    $.utils.setUint32(8, value, this);
+  }
+  toString(): string { return "Channel_" + super.toString(); }
+  which(): Channel_Which {
+    return $.utils.getUint16(4, this) as Channel_Which;
   }
 }
 export class SerialSettings extends $.Struct {

@@ -2215,6 +2215,7 @@ dependencies = [
  "pulseaudio",
  "quinn",
  "rfd",
+ "rustix 1.1.7",
  "rustls",
  "rustls-cng",
  "rusty_h264",

@@ -73,6 +73,8 @@ pub enum Action {
     Identify,
     /// Let apps use a device of theirs, such as a serial port.
     ConnectDevice,
+    /// Connect programs in the desktop with programs on their own computer.
+    UseChannel,
     AskAgent,
     CaptureScreen,
     /// Record the desktop, or let it remember its past.
@@ -85,7 +87,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Join,
         Self::Control,
         Self::CopyOut,
@@ -101,6 +103,7 @@ impl Action {
         Self::Film,
         Self::Identify,
         Self::ConnectDevice,
+        Self::UseChannel,
         Self::AskAgent,
         Self::CaptureScreen,
         Self::Record,
@@ -127,6 +130,7 @@ impl Action {
             Self::Film => "film",
             Self::Identify => "identify",
             Self::ConnectDevice => "connectDevice",
+            Self::UseChannel => "useChannel",
             Self::AskAgent => "askAgent",
             Self::CaptureScreen => "captureScreen",
             Self::Record => "record",
@@ -651,19 +655,19 @@ mod tests {
     fn without_a_policy_only_owners_copy_text_and_files() {
         let policies = Policies::standard();
         for (access, allowed) in [
-            (Access::Owner, [true; 21]),
+            (Access::Owner, [true; 22]),
             (
                 Access::Control,
                 [
                     true, true, false, false, false, false, true, true, true, true, false, false,
-                    false, false, false, true, true, false, false, true, true,
+                    false, false, false, false, true, true, false, false, true, true,
                 ],
             ),
             (
                 Access::Watching,
                 [
                     true, false, false, false, false, false, true, true, true, true, false, false,
-                    false, false, false, false, true, false, false, true, true,
+                    false, false, false, false, false, true, false, false, true, true,
                 ],
             ),
         ] {

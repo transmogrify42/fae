@@ -130,6 +130,9 @@ struct ToServer {
     # How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
     recordings @73 :RecordingsWanted;
     arrived @74 :Arrived;
+    channels @75 :List(Text);  # The names of those for which this person's client has a program.
+    channel @76 :Channel;
+    # Also the first message from a program on the desktop's own computer, instead of hello, with `open`.
   }
 }
 
@@ -207,6 +210,7 @@ struct ToClient {
     inRoom @49 :InRoom;        # `said`, `typing`, `people` or `blocked`.
     recording @50 :Recording;  # At the start, and whenever it changes.
     recordings @51 :RecordingsTold;
+    channel @52 :Channel;
   }
 }
 
@@ -824,6 +828,20 @@ struct Serial {
     lines @5 :UInt8;
     # Those that are on. To the client: DTR and RTS, from the lowest bit, and a break. To the desktop:
     # CTS, DSR, RI and CD.
+  }
+}
+
+struct Channel {
+  # Connects a program in the desktop with one on a person's own computer.
+  number @0 :UInt32;           # The desktop chooses it.
+  union {
+    open @1 :Text;             # To the client: starts its program for the channel with this name.
+    close @2 :Void;            # This side sends no more. The client's program can still answer.
+    data @3 :Data;             # At most 16 KiB.
+    taken @4 :UInt32;
+    # How much of the other side's data its program has taken since the last time. Each `data` counts as
+    # its bytes and 1024 more. No side has more than 4 MiB on the way.
+    gone @5 :Void;             # The other side's program has ended, or nobody could start it.
   }
 }
 

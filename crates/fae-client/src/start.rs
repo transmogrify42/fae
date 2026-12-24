@@ -1,6 +1,7 @@
 //! The window that this starts with: the desktops that someone has opened lately, a field for
 //! an address, and what signing in asks them.
 
+use crate::channels::ForChannel;
 use crate::connecting::Threads;
 use crate::courier;
 use crate::identity::Identity;
@@ -47,7 +48,8 @@ pub type FindLocal = fn(Option<&Which>) -> Result<Local, String>;
 const WIDTH: f32 = 400.0;
 
 /// Starts a session, whose events have this number.
-pub type Begin = Box<dyn FnOnce(EventLoopProxy<Happened>, u64) -> io::Result<Begun> + Send>;
+pub type Begin =
+    Box<dyn FnOnce(EventLoopProxy<Happened>, u64, Arc<[ForChannel]>) -> io::Result<Begun> + Send>;
 
 pub struct Begun {
     pub running: Running,
@@ -63,14 +65,14 @@ pub struct Helpers {
 }
 
 pub fn begin(route: impl Route + Send + 'static) -> Begin {
-    Box::new(|proxy, number| {
+    Box::new(|proxy, number, channels| {
         let (files, wishes) = channel();
         let (events, for_files) = (proxy.clone(), files.clone());
         let sound = Speakers::new()?;
         let live = sound.clone();
         let devices = Threads::default();
         let for_devices = devices.clone();
-        let running = session::start(route, move |event| {
+        let running = session::start(route, channels, move |event| {
             // None of these waits for the window. How long files take decides how fast they go.
             let event = match event {
                 Event::Files(message) => {

@@ -6,6 +6,7 @@ mod browser;
 mod camera;
 mod capture;
 mod cards;
+mod channels;
 mod chat;
 mod chats;
 mod clipboard;
@@ -59,19 +60,23 @@ mod wake;
 mod watching;
 mod window;
 
+pub use channels::ForChannel;
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Which;
 use identity::{Identity, Proof};
 pub use ssh_questions::answer as answer_ssh;
 pub use start::{FindLocal, Local};
+use std::sync::Arc;
 
 /// What the person wants from every desktop.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 pub struct Options {
     /// Never get a color for each pixel or exact pictures.
     pub less_data: bool,
     /// The most that pictures may take, in kilobits per second.
     pub limit: Option<u32>,
+    /// What programs in the desktop can talk to.
+    pub channels: Arc<[ForChannel]>,
 }
 
 /// Opens a window where someone can choose a desktop, and then shows that one. Must be called on

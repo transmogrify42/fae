@@ -18,12 +18,15 @@ use super::viewers::showing::Surface;
 use super::viewers::{Room, Viewers};
 use super::watching::Watching;
 use super::{Desktop, Network, code};
+use fae_protocol::channels::{MOST_WAITING, Until, carry};
 use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{
-    Access, Character, Clipboard, Code, Direct, Gamepad, Mouse3d, Person, Point, Received,
-    STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first, receive_from_client, send,
+    Access, Channel, ChannelEvent, Character, Clipboard, Code, Direct, Gamepad, Mouse3d, Person,
+    Point, Received, STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first,
+    receive_from_client, send,
 };
 use fae_web::{DESKTOP, Pages};
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::io;
 use std::mem::discriminant;
@@ -32,7 +35,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, stdin, stdout};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, timeout, timeout_at};
 use tokio_util::task::TaskTracker;
@@ -191,7 +194,14 @@ async fn accept_local(mut door: Door, shared: Shared, running: TaskTracker) {
                 let (mut from, mut to) = stream.into_split();
                 let shared = shared.clone();
                 running.spawn(async move {
-                    if let Some(admitted) = greet(&mut from, &mut to, &shared, None).await {
+                    let first = receive_whole(&mut from).await;
+                    if let Ok(first) = &first
+                        && let Ok(Some(ToServer::Channel(channel))) = first.to_server()
+                    {
+                        connect_program(&mut from, &mut to, &shared, channel.what).await;
+                        return;
+                    }
+                    if let Some(admitted) = greet(first, &mut from, &mut to, &shared, None).await {
                         talk(&mut from, &mut to, &shared, admitted).await;
                     }
                 });
@@ -219,7 +229,8 @@ impl Host for Shared {
         person: Stranger,
         place: Place,
     ) -> Option<Place> {
-        let Some(admitted) = greet(from, to, self, Some(person.origin)).await else {
+        let first = receive_whole(from).await;
+        let Some(admitted) = greet(first, from, to, self, Some(person.origin)).await else {
             return Some(place);
         };
         drop(place);
@@ -251,6 +262,61 @@ pub async fn ask(record: &Record, message: ToServer<'_>) -> Result<Vec<Person<'s
         // For example one from before this was built.
         _ => Err("This desktop runs a version of Fae that doesn't know this".into()),
     }
+}
+
+/// Connects this program's input and output with a channel, until that ends.
+pub async fn channel(record: &Record, name: &str) -> Result<bool, String> {
+    let lost = |reason: io::Error| format!("The connection to the desktop was lost: {reason}");
+    let desktop = connect(record)?;
+    desktop.set_nonblocking(true).map_err(lost)?;
+    let (mut from, mut to) = LocalTask::from_std(desktop).map_err(lost)?.into_split();
+    let wants = ToServer::Channel(Channel {
+        number: 0,
+        what: ChannelEvent::Open(name),
+    });
+    send(&mut to, &wants.to_bytes()).await.map_err(lost)?;
+    let answer = timeout(PATIENCE, receive(&mut from)).await;
+    let answer = answer.map_err(|late| lost(late.into()))?.map_err(lost)?;
+    match answer.as_ref().map(Received::to_client) {
+        Some(Ok(Some(ToClient::Channel(_)))) => {}
+        Some(Ok(Some(ToClient::Refused(reason)))) => return Err(reason.to_owned()),
+        _ => return Err("This desktop runs a version of Fae that doesn't know this".into()),
+    }
+    let (tell, heard) = mpsc::channel(MOST_WAITING);
+    let (say, mut said) = mpsc::unbounded_channel::<Vec<u8>>();
+    let (has_closed, is_lost) = (Cell::new(false), Cell::new(false));
+    let hearing = async {
+        while let Ok(Some(message)) = receive(&mut from).await {
+            if let Ok(Some(ToClient::Channel(Channel { what, .. }))) = message.to_client() {
+                has_closed.set(has_closed.get() || what == ChannelEvent::Close);
+                let is_over = what == ChannelEvent::Gone;
+                if tell.send(what.into_owned()).await.is_err() || is_over {
+                    break;
+                }
+            }
+        }
+        is_lost.set(!has_closed.get());
+        drop(tell);
+    };
+    let speaking = async {
+        while let Some(message) = said.recv().await {
+            if send(&mut to, &message).await.is_err() {
+                break;
+            }
+        }
+    };
+    let say = |what: ChannelEvent<&str>| {
+        let _ = say.send(ToServer::Channel(Channel { number: 0, what }).to_bytes());
+    };
+    let carrying = carry(stdin(), stdout(), heard, say, Until::TheyClose);
+    let rest = async { tokio::join!(hearing, speaking) };
+    let mut carrying = pin!(carrying);
+    tokio::select! {
+        () = &mut carrying => {}
+        // What has come before the end is still written.
+        _ = rest => carrying.await,
+    }
+    Ok(!is_lost.get())
 }
 
 /// Connects to one of this person's desktops on this computer.
@@ -297,6 +363,7 @@ async fn talk(
     // Few, because what waits here holds up the rest as well.
     let (to_files, mut from_files) = mpsc::channel(2);
     let (to_copies, mut from_copies) = mpsc::channel::<Vec<u8>>(PARTS);
+    let (to_channels, mut from_channels) = mpsc::channel::<Vec<u8>>(2);
     let mut watching = Watching::new(joined.id, shared.viewers.clone(), to_files.clone());
     let mut files = Files::new(joined.id, shared.viewers.clone(), to_files);
     let sending = async {
@@ -310,6 +377,7 @@ async fn talk(
                     None => break,
                 },
                 Some(message) = from_copies.recv() => send(to, &message).await,
+                Some(message) = from_channels.recv() => send(to, &message).await,
                 Some(message) = from_files.recv() => send(to, &message).await,
             };
             if sent.is_err() {
@@ -320,7 +388,7 @@ async fn talk(
     let mut held = Held::new(joined.id, shared);
     tokio::select! {
         () = sending => {}
-        result = listen(from, shared, &mut held, &mut files, &mut watching, &to_copies) => {
+        result = listen(from, shared, &mut held, &mut files, &mut watching, &to_copies, &to_channels) => {
             if let Err(reason) = result {
                 log!("A connection ended: {reason}");
             }
@@ -328,15 +396,67 @@ async fn talk(
     }
 }
 
+/// Connects a program in the desktop with one on the computer of someone who is connected.
+async fn connect_program(
+    from: &mut (impl AsyncRead + Unpin + Send),
+    to: &mut (impl AsyncWrite + Unpin + Send),
+    shared: &Shared,
+    wants: ChannelEvent<&str>,
+) {
+    let ChannelEvent::Open(name) = wants else {
+        return;
+    };
+    let (open, mut heard) = match shared.viewers.open_channel(name) {
+        Ok(open) => open,
+        Err(reason) => {
+            let _ = send(to, &ToClient::Refused(&reason).to_bytes()).await;
+            return;
+        }
+    };
+    let say = |what: ChannelEvent<&str>| ToClient::Channel(Channel { number: 0, what }).to_bytes();
+    if send(to, &say(wants.clone())).await.is_err() || !open.tell(wants).await {
+        return;
+    }
+    let speaking = async {
+        while let Ok(Some(message)) = receive_from_client(from).await {
+            if let Ok(Some(ToServer::Channel(channel))) = message.to_server()
+                && !open.tell(channel.what).await
+            {
+                break;
+            }
+        }
+    };
+    let hearing = async {
+        while let Some(event) = heard.recv().await {
+            let event = match event {
+                ChannelEvent::Data(data) => ChannelEvent::Data(data),
+                ChannelEvent::Taken(much) => ChannelEvent::Taken(much),
+                ChannelEvent::Close => ChannelEvent::Close,
+                ChannelEvent::Gone => ChannelEvent::Gone,
+                ChannelEvent::Open(_) => continue,
+            };
+            if send(to, &say(event)).await.is_err() {
+                return;
+            }
+        }
+        let _ = send(to, &say(ChannelEvent::Gone)).await;
+    };
+    tokio::select! {
+        () = speaking => {}
+        () = hearing => {}
+    }
+}
+
 /// Lets the other side in, or tells it why not. It has no origin if it comes through the
 /// desktop's folder, which only the desktop's owner can open. That is proof enough.
 async fn greet(
+    first: Result<Received, String>,
     from: &mut (impl AsyncRead + Unpin + Send),
     to: &mut (impl AsyncWrite + Unpin + Send),
     shared: &Shared,
     origin: Option<Origin>,
 ) -> Option<Admitted> {
-    match timeout(PATIENCE, admit(from, to, shared, origin)).await {
+    match timeout(PATIENCE, admit(first, from, to, shared, origin)).await {
         Ok(Ok(None)) => None,
         Ok(Ok(Some(admitted))) => {
             let size = shared.viewers.size();
@@ -367,21 +487,24 @@ async fn greet(
 }
 
 async fn receive_whole(from: &mut (impl AsyncRead + Unpin + Send)) -> Result<Received, String> {
-    let received = receive_first(from).await;
-    let received = received.map_err(|reason| reason.to_string())?;
+    let received = timeout(PATIENCE, receive_first(from)).await;
+    let received = received
+        .map_err(|late| late.to_string())?
+        .map_err(|reason| reason.to_string())?;
     received.ok_or_else(|| "Nothing was sent".into())
 }
 
 /// Checks that the other side is a Fae client that this version can talk to, and may
 /// connect. None if they only wanted something done, and have their answer.
 async fn admit(
+    first: Result<Received, String>,
     from: &mut (impl AsyncRead + Unpin + Send),
     to: &mut (impl AsyncWrite + Unpin + Send),
     shared: &Shared,
     mut origin: Option<Origin>,
 ) -> Result<Option<Admitted>, String> {
     let is_local = origin.is_none();
-    let mut first = receive_whole(from).await?;
+    let mut first = first?;
     let is_managed = is_local && matches!(first.to_server(), Ok(Some(ToServer::ManagedDevice)));
     if is_managed {
         first = receive_whole(from).await?;
@@ -552,6 +675,7 @@ async fn listen(
     files: &mut Files,
     watching: &mut Watching,
     copies: &mpsc::Sender<Vec<u8>>,
+    channels: &mpsc::Sender<Vec<u8>>,
 ) -> io::Result<()> {
     let (viewers, id) = (&shared.viewers, held.id);
     let mut confirmed = Instant::now();
@@ -670,6 +794,8 @@ async fn listen(
             ToServer::Devices(devices) => viewers.set_devices(id, &devices),
             ToServer::Serial(serial) => viewers.port_tells(id, &serial),
             ToServer::Usb(usb) => viewers.usb_tells(id, usb),
+            ToServer::Channels(names) => viewers.offer_channels(id, &names, channels),
+            ToServer::Channel(channel) => viewers.channel_tells(id, channel),
             ToServer::Speak { number, packet } => viewers.speak(id, number, packet),
             ToServer::Light(light) => viewers.light(id, light),
             ToServer::PointAs(look) => viewers.point_as(id, look),

@@ -1925,6 +1925,28 @@ The native clients and the browser get their own screens:
   - An agent runs with its owner's account. If its settings let it run commands without a question, it can
     reach the desktop in other ways than these tools. Another account or a container would prevent that. The
     security review of this phase looks at it.
+- The extension SDK is done, and there is no library to learn. `fae channel NAME` in the desktop and a command on
+  the person's own computer are connected through their standard input and output, so every language works.
+  - The person names the channel and its command with `fae connect --channel NAME=COMMAND`. Only the name goes to the
+    desktop, which can't choose what runs. The policy `useChannel` says who may, by default only the owner, and
+    the audit log says when one was opened.
+  - Data on channels waits behind pictures and everything else, and its sender keeps little on the way, as with files.
+  - Measured with the release build on one computer: 300 MB there and back in 1.9 seconds, and a short question with
+    its answer in 0.35 ms.
+  - This showed that files and channels took each lost packet for a full connection, and slowed down far too much.
+    Now they only do that when everything was late for two rounds in a row. On simulated links, with
+    how long a key takes to change the picture, at the median, over the whole run:
+
+    | Link | Before | Now | Keys before | Keys now |
+    | --- | --- | --- | --- | --- |
+    | 20 Mbit/s, 80 ms, 1% loss | 1.7 up, 1.5 down | 12.9 up, 13.5 down | 90 ms | 91 to 94 ms |
+    | 5 Mbit/s, 200 ms, 3% loss | 0.5 up, 0.5 down | 0.4 up, 1.1 down | 212 ms | 212 ms |
+
+    The slowest key on the first link took 266 ms instead of 151 ms. The second link is still far from full.
+  - Tested live on Linux with the native client: answers after the end of the question, commands that don't exist, programs
+    that are killed, a policy that changes while a channel is open, and a client that leaves. Not
+    tested: Windows, where only the shell ends and not what it has started, a Mac, and files themselves
+    over the two links above. Browsers have no channels.
 - Test: nothing is recorded until it is turned on, and everyone connected sees
   that it is on. Policy decides who can record, watch and search.
 - Test: recordings are encrypted, expire on time, and deleted ones can't be

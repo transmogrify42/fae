@@ -322,6 +322,25 @@ pub fn introduce(desktop: &mut Local, address: IpAddr, is_managed: bool) -> std:
     desktop.write_all(&ToServer::ComesFrom(&address.to_string()).to_bytes())
 }
 
+/// Connects this program's input and output with a program that someone who is connected to the desktop
+/// has chosen for this channel. Without `which`, it is the desktop that this runs in, or the only one.
+/// Returns whether that program was there until the end.
+pub fn channel(which: Option<&Which>, name: &str) -> Result<bool, String> {
+    let own = system::own_display().filter(|display| {
+        list().is_ok_and(|desktops| desktops.iter().any(|one| one.display == *display))
+    });
+    let own = own.map(Which::Display);
+    let record = Record::new(find(which.or(own.as_ref()))?.display)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|reason| format!("Can't ask the desktop: {reason}"))?;
+    let result = runtime.block_on(connections::channel(&record, name));
+    // Something may still wait for input.
+    runtime.shutdown_background();
+    result
+}
+
 /// Connects to a desktop, or the only one if `which` is not given.
 pub fn connect(which: Option<&Which>) -> Result<Local, String> {
     let desktop = find(which)?;

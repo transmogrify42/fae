@@ -214,6 +214,11 @@ impl Mice {
     pub fn let_go(&self, _: u64) {}
 }
 
+/// This person has only one desktop here.
+pub fn own_display() -> Option<u32> {
+    None
+}
+
 /// Whether this can be done at all. Apps on these systems only see cameras and other devices that a
 /// driver has made, and that takes an administrator.
 pub fn can(action: Action) -> bool {

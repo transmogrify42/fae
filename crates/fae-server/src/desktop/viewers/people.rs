@@ -1,5 +1,6 @@
 //! Who everyone is to the others, and what each of them may do.
 
+use super::channels::OwnChannels;
 use super::connecting::OwnDevices;
 use super::identifying::OwnCards;
 use super::security_keys::OwnKeys;
@@ -54,6 +55,7 @@ pub(super) struct Member {
     pub cards: OwnCards,
     pub keys: OwnKeys,
     pub devices: OwnDevices,
+    pub channels: OwnChannels,
     pub may_use_files: MayUseFiles,
     /// What they can have of what was copied last.
     pub gets: Vec<Kind>,
@@ -100,6 +102,7 @@ impl Member {
             cards: OwnCards::default(),
             keys: OwnKeys::default(),
             devices: OwnDevices::default(),
+            channels: OwnChannels::default(),
             may_use_files: MayUseFiles::default(),
             gets: Vec::new(),
             may_ask: false,
@@ -372,6 +375,7 @@ impl Viewers {
             let could_speak = std::mem::replace(&mut member.may_speak, may_speak);
             let may_film = may(Action::Film);
             let could_film = std::mem::replace(&mut member.may_film, may_film);
+            member.channels.set_may_use(may(Action::UseChannel));
             let may_connect = may(Action::ConnectDevice);
             let could_connect = member.devices.may_connect;
             if could_connect != may_connect {

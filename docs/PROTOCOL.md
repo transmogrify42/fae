@@ -112,6 +112,16 @@ A client that can't decode a picture sends `startOver`, and receives a whole one
 While a key, a button or a finger is down, the client repeats its message every 200 ms. The desktop lets go one second after the last
 one. A lost connection therefore can't leave a key pressed.
 
+## Channels
+
+A channel connects a program in the desktop with one on a person's own computer. After `welcome`, a client says with `channels` for
+which names it has a program. `fae channel NAME` connects to the desktop's Unix socket and sends `channel` with `open` instead of `hello`.
+The desktop passes that on to the last person who has offered the name, with a number, and the client starts its program.
+
+Then both sides send `data`, and answer each one with `taken` once their program has read it. This is how the sender finds out
+how much the connection can carry. `close` ends one direction, so a program can still answer after the end of the
+question. `gone` ends both.
+
 ## Lost packets
 
 In a stream, everything waits for whatever was lost before it. On a link with 200 ms round trip, that is

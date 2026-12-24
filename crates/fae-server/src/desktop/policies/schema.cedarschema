@@ -37,6 +37,8 @@ namespace Fae {
   // a microphone and a camera. "identify" is for letting them use the person's smart cards and security
   // keys, and "connectDevice" for letting them use devices of the person's computer, such as serial
   // ports. Everyone with control of the desktop can use those apps.
+  // "useChannel" is for connecting programs in the desktop with programs that the person has chosen on
+  // their own computer. What those say to each other is not checked.
   // "print" is for printing from the desktop on the person's own computer. They get all of the
   // document, so whoever may print can also take it along.
   //
@@ -64,7 +66,7 @@ namespace Fae {
   // An agent answers in the chat and works with the owner's account. "askAgent" lets someone ask it,
   // allow what it wants to do, and stop it, but only if they also may "control" and "chat".
   action "join", "control", "draw", "chat", "whiteboard", "askAgent", "captureScreen",
-    "listen", "speak", "film", "identify", "connectDevice", "print",
+    "listen", "speak", "film", "identify", "connectDevice", "useChannel", "print",
     "record", "watchRecordings", "skipWatermark", "skipHiddenWatermark"
   appliesTo {
     principal: [Person, Guest, Agent],

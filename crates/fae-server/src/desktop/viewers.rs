@@ -1,6 +1,7 @@
 //! Everyone who is connected to a desktop, and what each of them may be sent next.
 
 pub mod agents;
+mod channels;
 mod chat;
 mod connecting;
 mod copying;
@@ -130,6 +131,8 @@ struct List {
     /// The desktop's size.
     size: Size,
     next: u64,
+    /// The number of the next channel.
+    next_channel: u32,
     /// The last picture's number. The groups share these, because people can change theirs.
     number: u64,
     viewers: Vec<Viewer>,
@@ -369,6 +372,7 @@ impl Viewers {
             size,
             // Zero is nobody.
             next: 1,
+            next_channel: 0,
             number: 0,
             viewers: Vec::new(),
             is_on_gpu: false,

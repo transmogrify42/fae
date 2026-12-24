@@ -1,6 +1,7 @@
 //! A connection to a desktop: decodes what arrives, and sends what the person does.
 
 use crate::capture;
+use crate::channels::{Channels, ForChannel};
 use crate::exact::{Exact, Row};
 use crate::kept;
 use crate::rooms::Rooms;
@@ -316,6 +317,7 @@ impl Running {
 /// is lost, and tries that until it works.
 pub fn start(
     mut route: impl Route + Send + 'static,
+    programs: Arc<[ForChannel]>,
     on_event: impl FnMut(Event) + Send + 'static,
 ) -> io::Result<Running> {
     let (remote, to_send) = Remote::new();
@@ -324,6 +326,7 @@ pub fn start(
         to_send: Arc::new(Mutex::new(to_send)),
         proofs: route.proofs().into(),
         can_come_back: false,
+        channels: Channels::new(programs),
     };
     // The session decodes on its own thread. Sending happens on another, so that input
     // doesn't wait for a picture to be decoded.
@@ -371,6 +374,7 @@ struct Session {
     /// The first one is in use.
     proofs: VecDeque<Proof>,
     can_come_back: bool,
+    channels: Channels,
 }
 
 /// Why a connection ended.
@@ -444,11 +448,10 @@ impl Session {
         if let Err(end) = say_hello(proof, route, &mut from, &mut to).await {
             return end;
         }
-        let to_send = Arc::clone(&self.to_send);
+        let mut messages = Arc::clone(&self.to_send).lock_owned().await;
+        // What the person did while there was no connection is out of date.
+        while messages.try_recv().is_ok() {}
         let sending = tokio::spawn(async move {
-            let mut messages = to_send.lock().await;
-            // What the person did while there was no connection is out of date.
-            while messages.try_recv().is_ok() {}
             while let Some(message) = messages.recv().await {
                 if send(&mut to, &message).await.is_err() {
                     // The receiving side sees that too, and knows why.
@@ -459,6 +462,7 @@ impl Session {
         let end = self.receive_all(route, from, on_event).await;
         sending.abort();
         let _ = sending.await;
+        self.channels.lost();
         end
     }
 
@@ -519,6 +523,7 @@ impl Session {
                     if route.welcome(token, direct) {
                         self.use_token(token.to_vec());
                     }
+                    self.channels.offer(&self.remote);
                     on_event(Event::Connected {
                         title: title.to_owned(),
                         width,
@@ -583,6 +588,7 @@ impl Session {
                 Ok(Some(ToClient::Serial(_) | ToClient::Usb(_))) => {
                     passes_on = Some(Event::AtDevice);
                 }
+                Ok(Some(ToClient::Channel(channel))) => self.channels.hear(channel, &self.remote),
                 Ok(Some(ToClient::Recording(recording))) => {
                     on_event(Event::Recording(recording.into_owned()));
                 }

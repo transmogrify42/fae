@@ -207,13 +207,20 @@ fn main() {
         let _ = send.send((Instant::now(), event));
     };
     let runtime = tokio::runtime::Runtime::new().unwrap();
+    // Such as `notes=cat`, for `fae channel notes`.
+    let channels = std::env::var("CHANNEL").map(|one| vec![one.parse().unwrap()]);
+    let channels = channels.unwrap_or_default().into();
     let session = if let Ok(link) = place.parse::<Link>() {
-        session::start(Network::new(link), on_event)
+        session::start(Network::new(link), channels, on_event)
     } else if let Ok(place) = place.parse::<Place>() {
         let password = std::env::var("PASSWORD").expect("the password in PASSWORD");
-        session::start(Network::with_password(place, password), on_event)
+        session::start(Network::with_password(place, password), channels, on_event)
     } else if let Ok(Address::OverSsh { computer, desktop }) = place.parse() {
-        session::start(Ssh::new(&computer, desktop.as_ref(), None), on_event)
+        session::start(
+            Ssh::new(&computer, desktop.as_ref(), None),
+            channels,
+            on_event,
+        )
     } else if let Ok(Address::Service {
         account,
         place,
@@ -252,10 +259,10 @@ fn main() {
             println!("refused: {reason}");
             std::process::exit(1);
         });
-        session::start(service, on_event)
+        session::start(service, channels, on_event)
     } else {
         let socket = Socket::connect(place).expect("the desktop is running");
-        session::start(Local(Some(socket)), on_event)
+        session::start(Local(Some(socket)), channels, on_event)
     }
     .unwrap();
     let remote = session.remote.clone();

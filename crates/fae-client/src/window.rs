@@ -3,6 +3,7 @@
 use crate::Options;
 use crate::browser;
 use crate::capture;
+use crate::channels::ForChannel;
 use crate::clipboard::{self, Change};
 use crate::courier::{News, Wish as FilesWish, safe_name};
 use crate::device;
@@ -78,6 +79,7 @@ fn run(
             ..kept
         },
         find_local,
+        channels: options.channels,
         address: String::new(),
         start: None,
         desktop: None,
@@ -229,6 +231,7 @@ struct Program {
     choices: Choices,
     /// None without a start window.
     find_local: Option<FindLocal>,
+    channels: Arc<[ForChannel]>,
     /// What the person has typed there.
     address: String,
     /// It stays until the desktop shows.
@@ -248,8 +251,11 @@ struct Desktop {
 
 impl Program {
     fn begin(&mut self, found: Found) -> Result<(), String> {
-        let Begun { running, helpers } = (found.begin)(self.proxy.clone(), self.number)
-            .map_err(|reason| format!("Can't start a session: {reason}"))?;
+        // They are for the desktop that they were named with, and not for others after it.
+        let channels = std::mem::take(&mut self.channels);
+        let Begun { running, helpers } =
+            (found.begin)(self.proxy.clone(), self.number, channels)
+                .map_err(|reason| format!("Can't start a session: {reason}"))?;
         let app = App::new(
             running.remote.clone(),
             helpers,

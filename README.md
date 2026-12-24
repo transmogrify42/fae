@@ -218,6 +218,25 @@ on again. Webcams, sound cards, disks and keyboards don't work this way.
 desktop they work in programs that support `spacenavd`, such as Blender, FreeCAD and OpenSCAD. The
 server needs nothing for this. If your computer runs Linux, it needs `spacenavd`.
 
+Your own programs and scripts in the desktop can work together with a program on your computer. You name a
+channel when you connect, and choose the command for it. This one shows notifications on your own computer:
+
+```sh
+fae connect work --channel notify='notify-send -- "$(cat)"'
+```
+
+Then, in the desktop:
+
+```sh
+cargo build; echo "The build is done" | fae channel notify
+```
+
+What goes into `fae channel` is the input of your command, and what the command prints comes back. That works in every
+language, and also for longer conversations, because both directions stay open. The desktop can't choose what runs on
+your computer, but it does choose what your command reads, so don't pass that to a shell. The command
+ends when the program in the desktop does, or when the connection is lost. Channels need Fae's own client, and by
+default only the desktop's owner can have them.
+
 Touch screens and pens work as what they are, with several fingers and with a pen's pressure and
 tilt. In the native client, a pen is only a mouse so far. Pull down from the middle of the top edge to
 get Fae's panel with a finger.
@@ -265,7 +284,7 @@ when { context.role == "control" };
 `watchRecordings` works the same way. Guests who may watch see the recordings of the desktop as
 it runs now, and not older ones. Deleting takes both.
 
-Policies can change who may connect, have control, hear the desktop, speak, film, use their smart cards and security keys, connect devices, draw, use the whiteboard, chat, ask agents, copy out,
+Policies can change who may connect, have control, hear the desktop, speak, film, use their smart cards and security keys, connect devices, use channels, draw, use the whiteboard, chat, ask agents, copy out,
 paste in, upload and download files, print, capture the screen, record, watch recordings, and see the desktop without a watermark or a hidden one. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:
