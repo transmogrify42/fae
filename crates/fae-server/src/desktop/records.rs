@@ -16,7 +16,7 @@ pub struct Record {
 }
 
 /// Holds a display number or a name for as long as it exists.
-pub struct Claim(#[expect(dead_code, reason = "dropping it unlocks it")] File);
+pub struct Claim(#[expect(dead_code, reason = "dropping it unlocks it")] pub File);
 
 impl Record {
     pub fn new(display_or_name: impl Display) -> Result<Self, String> {

@@ -14,7 +14,7 @@ use rustls::{AlertDescription, CertificateError, DigitallySignedStruct, Signatur
 use std::error::Error;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::pin::pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
@@ -56,9 +56,41 @@ pub async fn close(endpoint: Endpoint) {
     let _ = timeout(FAREWELL, endpoint.wait_idle()).await;
 }
 
+/// What QUIC connections leave from. One takes some MB of memory, so those who connect often keep it.
+/// It works in one Tokio runtime.
+#[derive(Default)]
+pub struct Exit {
+    v4: OnceLock<Endpoint>,
+    v6: OnceLock<Endpoint>,
+}
+
+impl Exit {
+    fn towards(&self, address: SocketAddr) -> std::io::Result<Endpoint> {
+        let (kept, ours): (_, SocketAddr) = if address.is_ipv6() {
+            (&self.v6, (Ipv6Addr::UNSPECIFIED, 0).into())
+        } else {
+            (&self.v4, (Ipv4Addr::UNSPECIFIED, 0).into())
+        };
+        if let Some(endpoint) = kept.get() {
+            return Ok(endpoint.clone());
+        }
+        let endpoint = Endpoint::client(ours)?;
+        Ok(kept.get_or_init(|| endpoint).clone())
+    }
+}
+
 /// Connects to whoever has the expected certificate, or to anyone if there is none. `identity` is what
 /// this side can show.
 pub async fn connect(
+    place: &Place,
+    expected: Option<Fingerprint>,
+    identity: Option<Arc<dyn ResolvesClientCert>>,
+) -> Result<Connected, String> {
+    connect_from(&Exit::default(), place, expected, identity).await
+}
+
+pub async fn connect_from(
+    exit: &Exit,
     place: &Place,
     expected: Option<Fingerprint>,
     identity: Option<Arc<dyn ResolvesClientCert>>,
@@ -70,7 +102,7 @@ pub async fn connect(
     let problem = |reason| format!("Can't reach {computer} on port {port}: {reason}");
 
     let identity = identity.as_ref();
-    let quic = |address| with_quic(address, expected, identity);
+    let quic = |address| with_quic(exit, address, expected, identity);
     let https = |address| with_https(address, expected, identity);
     let mut quic = pin!(first(&addresses, quic));
     let mut https = pin!(first(&addresses, https));
@@ -109,17 +141,13 @@ async fn first<F: Future<Output = Result<Connected, String>>>(
 }
 
 async fn with_quic(
+    exit: &Exit,
     address: SocketAddr,
     expected: Option<Fingerprint>,
     identity: Option<&Arc<dyn ResolvesClientCert>>,
 ) -> Result<Connected, String> {
-    let ours: SocketAddr = if address.is_ipv6() {
-        (Ipv6Addr::UNSPECIFIED, 0).into()
-    } else {
-        (Ipv4Addr::UNSPECIFIED, 0).into()
-    };
     let config = quic_config(expected, identity).map_err(|reason| reason.to_string())?;
-    let endpoint = Endpoint::client(ours).map_err(|reason| reason.to_string())?;
+    let endpoint = exit.towards(address).map_err(|reason| reason.to_string())?;
     // The certificate is known, so its name doesn't matter.
     let connecting = endpoint
         .connect_with(config, address, "fae")

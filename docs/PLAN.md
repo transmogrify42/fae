@@ -1656,6 +1656,18 @@ The native clients and the browser get their own screens:
   all pods have one certificate. Pods have no accounts, so servers can make them, with user IDs that come from
   the names. Tested on one node with Kubernetes 1.34: two people get a pod each, a deleted pod saves the files first,
   and an idle one goes away. Untested: several nodes, a GPU, and shared storage from a cloud.
+- Measured with `scripts/test-cluster.sh`: a gateway and ten servers in namespaces on one machine with four processors
+  and 16 GB, without a GPU. 200 people who come half a second apart and type for 15 s all have a desktop after 119 s, and
+  each waits 1.4 s besides typing. The gateway needs 54 MB for them. If a server is lost, its 30 people have another
+  desktop after 20 s, and nobody else notices. After the gateway has started again, everyone has signed in again after
+  60 s and has the same desktop. The whole test passes with 120 people. With 200, this machine runs out of memory
+  when all services start again, because each desktop takes about 80 MB without a GPU. Fae has no database, so the test
+  fills the gateway's disk instead. Processor and memory load are made up, and the GPU's and the encoder's are untested.
+- The test found and fixed: people waited for one server even if it had too few places or never came, only eight people
+  behind one address could type their password at a time, two desktops that started together could get the same
+  number, and one gateway key in 64 didn't work in the command that Fae shows.
+- Measured through the gateway, with everything on that machine: a key press takes 13.1 ms to the decoded picture, and
+  12.5 ms without the gateway. 3D over a 1920x1080 screen has 46 to 48 frames per second, and 51 without it.
 - Test: 200 simulated users sign in within five minutes. Pools place them by
   CPU, memory, GPU and encoder load, and start and stop machines as set.
 - Test: lose a server, the gateway and the database in turn. Desktops on healthy

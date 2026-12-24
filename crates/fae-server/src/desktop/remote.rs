@@ -2,7 +2,7 @@
 
 use super::certificates::{Certificates, hash};
 use super::network::{self, OfPeople, Port};
-use super::strangers::{Origin, Place, Places};
+use super::strangers::{Origin, Place, Places, Room};
 use super::system;
 use super::web_transport::{self, HTTP3};
 use fae_protocol::link::Fingerprint;
@@ -35,6 +35,9 @@ pub struct Stranger {
 
 /// What people connect to.
 pub trait Host: Clone + Send + Sync + 'static {
+    /// For people who have to prove that they may connect.
+    const ROOM: Room = Room { all: 128, each: 8 };
+
     /// The pages that browsers get.
     fn pages(&self, person: &Stranger) -> Pages<'static>;
 
@@ -114,7 +117,7 @@ impl<H: Host> Remote<H> {
             host,
         } = self;
         tokio::spawn(certificates.clone().renew());
-        let places = Places::default();
+        let places = Places::new(H::ROOM);
         let over_tcp = TaskTracker::new();
         tokio::spawn(accept_quic(quic.clone(), host.clone(), places.clone()));
         tokio::spawn(accept_https(

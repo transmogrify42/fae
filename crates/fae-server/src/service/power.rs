@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// A server that uses more than this has no room for another desktop.
-const FULL: f64 = 0.8;
+pub const FULL: f32 = 0.8;
 
 /// How long a server may take to turn on, before it counts as missing.
 pub const TURNING_ON: Duration = Duration::from_secs(10 * 60);
@@ -80,6 +80,8 @@ struct State {
     turning_on: BTreeMap<String, Instant>,
     /// Since when servers don't answer that should.
     missing: BTreeMap<String, Instant>,
+    /// How many people wait for each server.
+    waiting: BTreeMap<String, usize>,
     /// Since when servers have no desktops.
     idle: BTreeMap<String, Instant>,
 }
@@ -170,13 +172,33 @@ impl Power {
         }
     }
 
+    /// The first of these that someone can wait for, because it is turning on and not too many wait for it.
+    fn wait_for(&self, servers: &[&str], most: usize) -> Option<Awaited> {
+        let is_right = |server: &&&str| self.phase(server) == Phase::TurningOn;
+        let mut turning_on = servers.iter().filter(is_right);
+        let server = turning_on.find(|server| self.waiting(server) < most)?;
+        let mut state = self.state();
+        *state.waiting.entry((*server).into()).or_default() += 1;
+        Some(Awaited {
+            server: (*server).into(),
+            power: self.clone(),
+        })
+    }
+
+    fn waiting(&self, server: &str) -> usize {
+        self.state().waiting.get(server).copied().unwrap_or(0)
+    }
+
     fn change(&self, change: impl FnOnce(&mut State)) {
         let mut state = self.state();
         let before = state.kept.clone();
         change(&mut state);
         if state.kept != before {
             let text = serde_json::to_vec(&state.kept).expect("it has only text and numbers");
-            if let Err(reason) = fs::write(&self.file, text) {
+            // The old one stays if the disk is full.
+            let new = self.file.with_extension("new");
+            let written = fs::write(&new, text).and_then(|()| fs::rename(new, &self.file));
+            if let Err(reason) = written {
                 log!("Can't write {}: {reason}", self.file.display());
             }
         }
@@ -191,6 +213,20 @@ impl Power {
         } else {
             state.idle.remove(server);
             None
+        }
+    }
+}
+
+/// A server that someone waits for, until this is dropped.
+pub struct Awaited {
+    pub server: String,
+    power: Power,
+}
+
+impl Drop for Awaited {
+    fn drop(&mut self) {
+        if let Some(count) = self.power.state().waiting.get_mut(&self.server) {
+            *count -= 1;
         }
     }
 }
@@ -229,7 +265,7 @@ pub async fn care(gateway: &Gateway, service: &Stranger, report: &Report) {
                 let parts = ["processor", "memory", "graphics", "encoder"];
                 let mut parts = parts.iter().filter_map(|part| about["load"][part].as_f64());
                 about["isResting"] != true
-                    && parts.all(|used| used < FULL)
+                    && parts.all(|used| used < FULL.into())
                     && desktops_in(about) < settings.most
             }),
             is_idle: idle.is_some_and(|idle| idle.as_secs() >= settings.idle_minutes * 60),
@@ -279,15 +315,16 @@ async fn turn(gateway: &Gateway, service: &Stranger, server: &str, on: bool) -> 
 }
 
 /// Finds a server that someone can wait for, because none has room for them now, and turns it on
-/// if nobody has. `pool` is empty if there are no kinds.
+/// if nobody has. `pool` is empty if there are no kinds. Those in `late` have taken too long.
 pub async fn turn_one_on(
     gateway: &Gateway,
     service: &Stranger,
     pool: &str,
-) -> Result<Option<String>, String> {
+    late: &[String],
+) -> Result<Option<Awaited>, String> {
     let Some(Servers {
         servers,
-        power: Some(_),
+        power: Some(settings),
     }) = Servers::load()?
     else {
         return Ok(None);
@@ -295,17 +332,20 @@ pub async fn turn_one_on(
     let pools = pools::load()?.unwrap_or_default();
     let pool = pools.into_iter().find(|one| one.name == pool);
     let pool = pool.unwrap_or_default();
-    let names = servers.into_iter().map(|server| server.name);
-    let names: Vec<_> = names.filter(|name| pool.has(name)).collect();
-    let find = |phase| names.iter().find(|name| gateway.power.phase(name) == phase);
-    if let Some(name) = find(Phase::TurningOn) {
-        return Ok(Some(name.clone()));
+    let names = servers.iter().map(|server| &*server.name);
+    let of_pool = names.filter(|name| pool.has(name));
+    let names: Vec<_> = of_pool
+        .filter(|name| !late.iter().any(|one| one == name))
+        .collect();
+    if let Some(awaited) = gateway.power.wait_for(&names, settings.most) {
+        return Ok(Some(awaited));
     }
-    let Some(name) = find(Phase::Off).or_else(|| find(Phase::Missing)) else {
-        return Ok(None);
-    };
-    turn(gateway, service, name, true).await?;
-    Ok(Some(name.clone()))
+    let find = |phase| names.iter().find(|name| gateway.power.phase(name) == phase);
+    if let Some(name) = find(Phase::Off).or_else(|| find(Phase::Missing)) {
+        turn(gateway, service, name, true).await?;
+    }
+    // Without another one, more people wait than there is room for. Someone may leave.
+    Ok(gateway.power.wait_for(&names, usize::MAX))
 }
 
 struct Seen<'a> {
@@ -396,6 +436,22 @@ mod tests {
         assert_eq!(decide(&servers, &pools, 1), "a false, c false");
         let servers = [off("a"), full("b"), idle("c")];
         assert_eq!(decide(&servers, &pools, 1), "a true");
+    }
+
+    #[test]
+    fn only_as_many_wait_for_a_server_as_it_takes() {
+        let power = Power::kept_in("/nowhere".into());
+        let next = |most| power.wait_for(&["a", "b", "c"], most);
+        assert!(next(2).is_none());
+        power.turns("a", true);
+        power.turns("c", true);
+        let all: Vec<_> = (0..4).filter_map(|_| next(2)).collect();
+        let names: Vec<_> = all.iter().map(|one| &*one.server).collect();
+        assert_eq!(names, ["a", "a", "c", "c"]);
+        assert!(next(2).is_none());
+        assert_eq!(next(usize::MAX).unwrap().server, "a");
+        drop(all);
+        assert_eq!(next(2).unwrap().server, "a");
     }
 
     #[test]

@@ -61,13 +61,13 @@ fn prepare() -> Result<(Running, Record, Desktop, Option<PathBuf>)> {
         let claim = Record::new(name)?.claim()?;
         claims.push(claim.ok_or_else(|| format!("You already have a desktop called {name}"))?);
     }
-    let (display, record, claim) = system::choose_display(options.display)?;
+    let (display, record, of_display) = system::choose_display(options.display)?;
     // Before anything runs, so that a port that is taken is no surprise later.
     let network = options
         .port
         .map(|port| open_network(port, display, options.certificate.clone()));
     let network = network.transpose()?;
-    claims.push(claim);
+    claims.extend(of_display);
     let audit = if options.is_managed {
         Audit::to_service(system::errors()?, display)
     } else {

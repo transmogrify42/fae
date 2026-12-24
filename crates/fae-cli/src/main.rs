@@ -380,4 +380,11 @@ mod tests {
         assert_eq!(read("fae start :32"), "fae start :32");
         assert_eq!(read("fae --x=a:b"), "fae --x=a:b");
     }
+
+    #[test]
+    fn a_key_can_start_with_a_hyphen() {
+        let read = |text: &str| Cli::try_parse_from(text.split(' ')).map(drop);
+        assert!(read("fae service trust -7x_y").is_ok());
+        assert!(read("fae service trust -7x_y --port 8443").is_ok());
+    }
 }

@@ -3,8 +3,8 @@
 //! list of desktops, so there is none that could be wrong.
 
 use super::accounts;
-use super::power::{Phase, Power, Settings};
-use fae_network::{Connected, Endpoint, From, To, connect};
+use super::power::{FULL, Phase, Power, Settings};
+use fae_network::{Connected, Exit, From, To, connect_from};
 use fae_protocol::link::{Fingerprint, Place};
 use fae_protocol::{Load, OwnDesktop, Received, SignIn, Spot, ToClient, ToServer, receive, send};
 use futures_util::future::join_all;
@@ -26,9 +26,9 @@ const PATIENCE: Duration = Duration::from_secs(4);
 /// How long a server has to do what an administrator wants. Apps can need a moment to end.
 const OBEYING: Duration = Duration::from_secs(20);
 
-/// A server only lets a few strangers from one address in at a time, and doesn't know yet that this
+/// A server doesn't let in more strangers from one address at a time, and doesn't know yet that this
 /// is a gateway.
-const AT_ONCE: usize = 6;
+const AT_ONCE: usize = super::front::ROOM.each / 2;
 
 /// A desktop that nobody uses yet still needs something. This many keep a processor busy.
 const DESKTOPS_PER_PROCESSOR: f32 = 8.0;
@@ -103,8 +103,6 @@ pub struct Open {
     asked: Instant,
     from: From,
     to: To,
-    /// The connection may need it.
-    endpoint: Option<Endpoint>,
 }
 
 /// What a server says to a note.
@@ -144,7 +142,6 @@ impl Open {
             asked,
             from: connected.from,
             to: connected.to,
-            endpoint: connected.endpoint,
         })
     }
 }
@@ -155,13 +152,13 @@ pub struct Opened {
     pub display: u32,
     pub from: From,
     pub to: To,
-    pub endpoint: Option<Endpoint>,
 }
 
 /// Why there is no connection to a desktop.
 pub enum Failed {
-    /// All servers that could have it rest, are full or are off.
-    NoRoom,
+    /// All servers that could have it rest, are full or are off. These could still have it, but are
+    /// so busy that another one would be better.
+    NoRoom(Vec<Open>),
     Refused(String),
 }
 
@@ -198,11 +195,17 @@ impl Answers {
     }
 }
 
+/// How the gateway gets to a server.
+struct Way {
+    exit: Exit,
+    turns: Semaphore,
+}
+
 /// What the gateway remembers about servers while it runs.
 #[derive(Clone)]
 pub struct Gateway {
     pub power: Power,
-    turns: Arc<Mutex<HashMap<String, Arc<Semaphore>>>>,
+    ways: Arc<Mutex<HashMap<String, Arc<Way>>>>,
     /// When it has started desktops, and where. A server that was asked before that doesn't count
     /// them yet.
     started: Arc<Mutex<Vec<(Instant, String)>>>,
@@ -216,7 +219,7 @@ impl Gateway {
     pub fn new(power: Power) -> Self {
         Self {
             power,
-            turns: Arc::default(),
+            ways: Arc::default(),
             started: Arc::default(),
         }
     }
@@ -228,6 +231,16 @@ impl Gateway {
         started.any(|(when, name)| name == server && when.elapsed() < super::front::SIGNING_IN)
     }
 
+    fn way_to(&self, server: &Server) -> Arc<Way> {
+        let mut ways = lock(&self.ways);
+        let new = || Way {
+            exit: Exit::default(),
+            turns: Semaphore::new(AT_ONCE),
+        };
+        let way = ways.entry(server.name.clone());
+        way.or_insert_with(|| Arc::new(new())).clone()
+    }
+
     /// Whether this server is there.
     pub async fn reaches(&self, server: &str) -> bool {
         let servers = Servers::load().ok().flatten();
@@ -236,7 +249,8 @@ impl Gateway {
         let Some(server) = servers.pop() else {
             return false;
         };
-        let connected = connect(&server.address, Some(server.fingerprint), None);
+        let way = self.way_to(&server);
+        let connected = connect_from(&way.exit, &server.address, Some(server.fingerprint), None);
         matches!(timeout(PATIENCE, connected).await, Ok(Ok(_)))
     }
 
@@ -333,16 +347,11 @@ impl Gateway {
         server: &Server,
         note: &[u8],
     ) -> Result<Result<Answer, String>, String> {
-        let turns = {
-            let mut turns = lock(&self.turns);
-            let turns = turns.entry(server.name.clone());
-            turns
-                .or_insert_with(|| Arc::new(Semaphore::new(AT_ONCE)))
-                .clone()
-        };
-        let _turn = turns.acquire().await;
+        let way = self.way_to(server);
+        let _turn = way.turns.acquire().await;
         let asked = Instant::now();
-        let mut connected = connect(&server.address, Some(server.fingerprint), None).await?;
+        let mut connected =
+            connect_from(&way.exit, &server.address, Some(server.fingerprint), None).await?;
         let sign_in = ToServer::SignIn(SignIn {
             note,
             ..SignIn::default()
@@ -376,6 +385,7 @@ impl Gateway {
         open: Vec<Open>,
         choice: &ToServer<'_>,
         own: usize,
+        busy_too: bool,
         waits: &UnboundedSender<String>,
     ) -> Result<Opened, Failed> {
         match *choice {
@@ -395,7 +405,11 @@ impl Gateway {
                 ..
             } => {
                 let mut problem = None;
-                for one in self.with_room_first(open, pool) {
+                let (free, busy): (Vec<_>, _) = self
+                    .with_room_first(open, pool)
+                    .into_iter()
+                    .partition(|one| busy_too || one.load.used < FULL);
+                for one in free {
                     let elsewhere = own.saturating_sub(one.desktops.len());
                     lock(&self.started).push((Instant::now(), one.server.clone()));
                     let start = ToServer::StartDesktop {
@@ -411,7 +425,7 @@ impl Gateway {
                         Err(reason) => problem.get_or_insert(reason),
                     };
                 }
-                Err(problem.map_or(Failed::NoRoom, Failed::Refused))
+                Err(problem.map_or(Failed::NoRoom(busy), Failed::Refused))
             }
             _ => Err("The client didn't choose a desktop".to_owned().into()),
         }
@@ -471,7 +485,6 @@ impl Open {
                         server: self.server,
                         from: self.from,
                         to: self.to,
-                        endpoint: self.endpoint,
                     });
                 }
                 Ok(Some(ToClient::Refused(reason))) => return Err(reason.to_owned()),

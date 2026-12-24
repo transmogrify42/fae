@@ -37,6 +37,8 @@ pub enum Command {
     /// Let a gateway sign people in here
     Trust {
         /// What `fae service key` shows on the gateway
+        // Some keys start with a hyphen.
+        #[arg(allow_hyphen_values = true)]
         key: String,
         /// The port of the service on this computer
         #[arg(long, default_value = "443")]

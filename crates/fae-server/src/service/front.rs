@@ -9,7 +9,7 @@ use super::{SOCKET, Ways, accounts, certificates, history};
 use crate::desktop::certificates::{Certificates, Files};
 use crate::desktop::network;
 use crate::desktop::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
-use crate::desktop::strangers::{EACH, Guesses, Limit, Place};
+use crate::desktop::strangers::{EACH, Guesses, Limit, Origin, Place, Room};
 use fae_network::{From, To};
 use fae_protocol::{
     Load, Note, Received, SignIn, Spot, ToClient, ToServer, VERSION, receive, receive_first, send,
@@ -19,7 +19,7 @@ use serde::Deserialize;
 use std::io;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
@@ -36,6 +36,9 @@ pub(super) const SIGNING_IN: Duration = Duration::from_secs(5 * 60);
 const OFTEN: Duration = Duration::from_secs(2);
 
 const TURNING_ON: &str = "Turning on a server for you. This can take a few minutes.";
+
+/// Someone who has waited this long for a server gets another one, if there is one.
+const LATE: Duration = Duration::from_secs(2 * 60);
 
 /// For how long to try to turn a server on that doesn't.
 const TRYING: Duration = Duration::from_secs(3 * 60);
@@ -123,15 +126,27 @@ fn banner() -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
 
+/// Large offices have one address for everyone, and people need a while to type their password or to
+/// find their phone. Each takes about 3 MB until then.
+pub(super) const ROOM: Room = Room {
+    all: 400,
+    each: 100,
+};
+
 /// How often people from the same network can use something that nobody can guess, or start to sign
-/// in at the provider. Large offices have one address for everyone.
-const WITHOUT_PASSWORD: Limit = (300.0, Duration::from_secs(1));
+/// in.
+/// All of them come at once when their sessions have expired, such as after this computer has started again.
+const WITHOUT_PASSWORD: Limit = (2000.0, Duration::from_millis(100));
+
+/// How long an answer waits while others from the same network are checked. They count as wrong until then.
+const TURN: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 struct Front {
-    guesses: Arc<Mutex<Guesses>>,
-    /// Attempts without a password.
-    others: Arc<Mutex<Guesses>>,
+    /// Passwords and codes.
+    guesses: Attempts,
+    /// All other attempts.
+    others: Attempts,
     gateway: Gateway,
     history: PathBuf,
     rooms: Rooms,
@@ -151,6 +166,8 @@ impl Front {
 }
 
 impl Host for Front {
+    const ROOM: Room = ROOM;
+
     fn pages(&self, person: &Stranger) -> Pages<'static> {
         // The part that signs people in has it in its log if these are wrong.
         let here = Ways::load().unwrap_or_default();
@@ -201,7 +218,7 @@ impl Host for Front {
 
     async fn answer_call(&self, call: &Call, person: &Stranger) -> (Status, String) {
         if !count(&self.others).take(person.origin) {
-            return problem(Status::TooMany, "Too many attempts. Try again in a minute.");
+            return problem(Status::TooMany, TOO_MANY);
         }
         let answer = api::answer(&self.gateway, &self.history, call, person).await;
         if !matches!(answer.0, Status::Unknown) {
@@ -237,7 +254,7 @@ impl Host for Front {
                 .await;
             return None;
         }
-        let (login, attempts) = match timeout(PATIENCE, self.introduce(first, to, &person)).await {
+        let login = match timeout(PATIENCE, self.introduce(first, to, &person)).await {
             Ok(Ok(introduced)) => introduced,
             Ok(Err(reason)) => {
                 let refused = ToClient::Refused(&reason).to_bytes();
@@ -248,14 +265,16 @@ impl Host for Front {
         };
         let mut place = Some(place);
         let not_a_guess = || {
-            count(&attempts).give_back(origin);
+            count(&self.others).give_back(origin);
             place = None;
         };
         // It fails when either side has gone.
-        let _ = pass_on(from, to, login, &self.gateway, &person, not_a_guess).await;
+        let _ = self.pass_on(from, to, login, &person, not_a_guess).await;
         place
     }
 }
+
+const TOO_MANY: &str = "Too many attempts. Try again in a minute.";
 
 /// Those who have tried something, until it is right.
 type Attempts = Arc<Mutex<Guesses>>;
@@ -265,33 +284,34 @@ fn count(attempts: &Attempts) -> std::sync::MutexGuard<'_, Guesses> {
 }
 
 impl Front {
+    async fn may_guess(&self, origin: Origin) -> bool {
+        let until = Instant::now() + TURN;
+        while !count(&self.guesses).take(origin) {
+            if Instant::now() > until {
+                return false;
+            }
+            tokio::time::sleep(TURN / 50).await;
+        }
+        true
+    }
+
     /// Starts signing someone in.
     async fn introduce(
         &self,
         first: Received,
         to: &mut (impl AsyncWrite + Unpin),
         person: &Stranger,
-    ) -> Result<(UnixStream, Attempts), String> {
-        let ways = Ways::load().unwrap_or_default();
-        let (wants_banner, has_password) = match first.to_server() {
+    ) -> Result<UnixStream, String> {
+        let wants_banner = match first.to_server() {
             Ok(Some(ToServer::SignIn(SignIn {
                 version,
                 token,
                 response,
-                account,
-                return_to,
-                uses_certificate,
-                ticket,
                 note,
                 ..
             }))) if version == VERSION => {
                 // The others have seen it before they went to the provider, or at a gateway.
-                let wants_banner = token.is_empty() && response.is_empty() && note.is_empty();
-                let has_password = wants_banner
-                    && ticket.is_empty()
-                    && !uses_certificate
-                    && !ways.leads_away(account, return_to);
-                (wants_banner, has_password)
+                token.is_empty() && response.is_empty() && note.is_empty()
             }
             Ok(Some(ToServer::SignIn(SignIn { version, .. }))) => {
                 return Err(format!(
@@ -313,23 +333,171 @@ impl Front {
                 .await
                 .map_err(|reason| reason.to_string())?;
         }
-        let attempts = if has_password {
-            &self.guesses
-        } else {
-            &self.others
-        };
-        if !count(attempts).take(person.origin) {
-            return Err("Too many attempts. Try again in a minute.".into());
+        if !count(&self.others).take(person.origin) {
+            return Err(TOO_MANY.into());
         }
         let introduce = async {
             let mut login = connect_login(person).await?;
             send(&mut login, &first.into_bytes()).await?;
-            Ok((login, attempts.clone()))
+            Ok(login)
         };
         introduce.await.map_err(|reason: io::Error| {
             log!("Can't reach {SOCKET}: {reason}");
             "Sign-in is unavailable. Contact your administrator.".into()
         })
+    }
+
+    /// Passes on what both sides say, until one of them ends it. Calls `not_a_guess` once the person
+    /// has signed in.
+    async fn pass_on(
+        &self,
+        from: &mut (impl AsyncRead + Unpin),
+        to: &mut (impl AsyncWrite + Unpin),
+        login: UnixStream,
+        person: &Stranger,
+        not_a_guess: impl FnOnce(),
+    ) -> io::Result<()> {
+        let gateway = &self.gateway;
+        // How many answers this has counted as wrong so far.
+        let answers = AtomicUsize::new(0);
+        let is_gateway = Servers::load().is_ok_and(|servers| servers.is_some());
+        let (from_login, to_login) = login.into_split();
+        let to = AsyncMutex::new(to);
+        let has_desktop = AtomicBool::new(false);
+        let (say, mut said) = mpsc::channel::<Received>(4);
+        let (choose, chosen) = oneshot::channel::<Received>();
+        let (arrive, arrived) = oneshot::channel::<To>();
+        // Whole messages, because there is no desktop yet to say that it is still there.
+        let ends = Mutex::new(Instant::now() + SIGNING_IN);
+        let listen = async {
+            loop {
+                let has_desktop = has_desktop.load(Ordering::Relaxed);
+                let message = if has_desktop {
+                    receive(from).await?
+                } else {
+                    receive_first(from).await?
+                };
+                let Some(message) = message else {
+                    return Ok(());
+                };
+                if !has_desktop && matches!(message.to_server(), Ok(Some(ToServer::AreYouThere))) {
+                    send(&mut *to.lock().await, &ToClient::Here.to_bytes()).await?;
+                } else if say.send(message).await.is_err() {
+                    // What the other side said last may still be on its way to the person.
+                    return std::future::pending().await;
+                }
+            }
+        };
+        let to_desktop = async {
+            let mut to_desktop: To = Box::new(to_login);
+            let mut choices = is_gateway.then_some((choose, arrived));
+            while let Some(message) = said.recv().await {
+                let is_choice = matches!(
+                    message.to_server(),
+                    Ok(Some(
+                        ToServer::OpenDesktop(_) | ToServer::StartDesktop { .. }
+                    ))
+                );
+                if let Some((choose, arrived)) = choices.take_if(|_| is_choice) {
+                    let _ = choose.send(message);
+                    // What follows is for that desktop.
+                    match arrived.await {
+                        Ok(desktop) => to_desktop = desktop,
+                        Err(_) => break,
+                    }
+                    continue;
+                }
+                // Only from here on, so that people can take their time to type.
+                let is_answer = !has_desktop.load(Ordering::Relaxed)
+                    && matches!(message.to_server(), Ok(Some(ToServer::Answer(_))));
+                if is_answer {
+                    if !self.may_guess(person.origin).await {
+                        let refused = ToClient::Refused(TOO_MANY).to_bytes();
+                        return send(&mut *to.lock().await, &refused).await;
+                    }
+                    answers.fetch_add(1, Ordering::Relaxed);
+                }
+                if send(&mut to_desktop, &message.into_bytes()).await.is_err() {
+                    break;
+                }
+            }
+            drop(said);
+            // What it said last may still be on its way to the person.
+            std::future::pending().await
+        };
+        let to_person = async {
+            let mut from_desktop: From = Box::new(from_login);
+            let begin = async {
+                let mut not_a_guess = Some(not_a_guess);
+                let mut notes = Vec::new();
+                let mut choices = Some((chosen, arrive));
+                while let Some(message) = receive(&mut from_desktop).await? {
+                    match message.to_client() {
+                        Ok(Some(ToClient::Notes(those))) => {
+                            notes = owned(&those);
+                            continue;
+                        }
+                        // Going to a provider isn't given back, because root keeps something for it.
+                        Ok(Some(ToClient::SignedIn { token, pools, .. })) => {
+                            if let Some(not_a_guess) = not_a_guess.take() {
+                                not_a_guess();
+                                for _ in 0..answers.swap(0, Ordering::Relaxed) {
+                                    count(&self.guesses).give_back(person.origin);
+                                }
+                            }
+                            if is_gateway && let Some((chosen, arrive)) = choices.take() {
+                                let notes = std::mem::take(&mut notes);
+                                let visit = Visit {
+                                    gateway,
+                                    person,
+                                    token,
+                                    pools,
+                                    to: &to,
+                                    ends: &ends,
+                                };
+                                let opened = visit.bring(notes, chosen).await?;
+                                let Some(opened) = opened else {
+                                    return Ok(false);
+                                };
+                                let _ = arrive.send(opened.to);
+                                from_desktop = opened.from;
+                                continue;
+                            }
+                        }
+                        Ok(Some(ToClient::Waiting(_))) => {
+                            *ends.lock().expect("nothing panics") =
+                                Instant::now() + power::TURNING_ON;
+                        }
+                        Ok(Some(ToClient::Welcome { .. })) => {
+                            send(&mut *to.lock().await, &message.into_bytes()).await?;
+                            return Ok(true);
+                        }
+                        _ => {}
+                    }
+                    send(&mut *to.lock().await, &message.into_bytes()).await?;
+                }
+                Ok::<_, io::Error>(false)
+            };
+            if in_time(&ends, begin).await? {
+                has_desktop.store(true, Ordering::Relaxed);
+                // Pictures are large, and nothing here needs to know them.
+                let mut to = to.lock().await;
+                let mut buffer = vec![0; 256 << 10];
+                loop {
+                    match tokio::io::AsyncReadExt::read(&mut from_desktop, &mut buffer).await? {
+                        0 => break,
+                        length => to.write_all(&buffer[..length]).await?,
+                    }
+                    to.flush().await?;
+                }
+            }
+            Ok(())
+        };
+        tokio::select! {
+            result = listen => result,
+            result = to_desktop => result,
+            result = to_person => result,
+        }
     }
 }
 
@@ -344,143 +512,6 @@ pub(super) async fn connect_login(person: &Stranger) -> io::Result<UnixStream> {
         send(&mut login, &chain.to_bytes()).await?;
     }
     Ok(login)
-}
-
-/// Passes on what both sides say, until one of them ends it. Calls `not_a_guess` once the person
-/// has signed in.
-async fn pass_on(
-    from: &mut (impl AsyncRead + Unpin),
-    to: &mut (impl AsyncWrite + Unpin),
-    login: UnixStream,
-    gateway: &Gateway,
-    person: &Stranger,
-    not_a_guess: impl FnOnce(),
-) -> io::Result<()> {
-    let is_gateway = Servers::load().is_ok_and(|servers| servers.is_some());
-    let (from_login, to_login) = login.into_split();
-    let to = AsyncMutex::new(to);
-    let has_desktop = AtomicBool::new(false);
-    let (say, mut said) = mpsc::channel::<Received>(4);
-    let (choose, chosen) = oneshot::channel::<Received>();
-    let (arrive, arrived) = oneshot::channel::<To>();
-    // Whole messages, because there is no desktop yet to say that it is still there.
-    let ends = Mutex::new(Instant::now() + SIGNING_IN);
-    let listen = async {
-        loop {
-            let has_desktop = has_desktop.load(Ordering::Relaxed);
-            let message = if has_desktop {
-                receive(from).await?
-            } else {
-                receive_first(from).await?
-            };
-            let Some(message) = message else {
-                return Ok(());
-            };
-            if !has_desktop && matches!(message.to_server(), Ok(Some(ToServer::AreYouThere))) {
-                send(&mut *to.lock().await, &ToClient::Here.to_bytes()).await?;
-            } else if say.send(message).await.is_err() {
-                // What the other side said last may still be on its way to the person.
-                return std::future::pending().await;
-            }
-        }
-    };
-    let to_desktop = async {
-        let mut to_desktop: To = Box::new(to_login);
-        let mut choices = is_gateway.then_some((choose, arrived));
-        while let Some(message) = said.recv().await {
-            let is_choice = matches!(
-                message.to_server(),
-                Ok(Some(
-                    ToServer::OpenDesktop(_) | ToServer::StartDesktop { .. }
-                ))
-            );
-            if let Some((choose, arrived)) = choices.take_if(|_| is_choice) {
-                let _ = choose.send(message);
-                // What follows is for that desktop.
-                match arrived.await {
-                    Ok(desktop) => to_desktop = desktop,
-                    Err(_) => break,
-                }
-            } else if send(&mut to_desktop, &message.into_bytes()).await.is_err() {
-                break;
-            }
-        }
-        drop(said);
-        // What it said last may still be on its way to the person.
-        std::future::pending().await
-    };
-    let to_person = async {
-        let mut from_desktop: From = Box::new(from_login);
-        // The connection can need it.
-        let mut _endpoint = None;
-        let begin = async {
-            let mut not_a_guess = Some(not_a_guess);
-            let mut notes = Vec::new();
-            let mut choices = Some((chosen, arrive));
-            while let Some(message) = receive(&mut from_desktop).await? {
-                match message.to_client() {
-                    Ok(Some(ToClient::Notes(those))) => {
-                        notes = owned(&those);
-                        continue;
-                    }
-                    // Going to a provider isn't given back, because root keeps something for it.
-                    Ok(Some(ToClient::SignedIn { token, pools, .. })) => {
-                        if let Some(not_a_guess) = not_a_guess.take() {
-                            not_a_guess();
-                        }
-                        if is_gateway && let Some((chosen, arrive)) = choices.take() {
-                            let notes = std::mem::take(&mut notes);
-                            let visit = Visit {
-                                gateway,
-                                person,
-                                token,
-                                pools,
-                                to: &to,
-                                ends: &ends,
-                            };
-                            let opened = visit.bring(notes, chosen).await?;
-                            let Some(opened) = opened else {
-                                return Ok(false);
-                            };
-                            let _ = arrive.send(opened.to);
-                            _endpoint = opened.endpoint;
-                            from_desktop = opened.from;
-                            continue;
-                        }
-                    }
-                    Ok(Some(ToClient::Waiting(_))) => {
-                        *ends.lock().expect("nothing panics") = Instant::now() + power::TURNING_ON;
-                    }
-                    Ok(Some(ToClient::Welcome { .. })) => {
-                        send(&mut *to.lock().await, &message.into_bytes()).await?;
-                        return Ok(true);
-                    }
-                    _ => {}
-                }
-                send(&mut *to.lock().await, &message.into_bytes()).await?;
-            }
-            Ok::<_, io::Error>(false)
-        };
-        if in_time(&ends, begin).await? {
-            has_desktop.store(true, Ordering::Relaxed);
-            // Pictures are large, and nothing here needs to know them.
-            let mut to = to.lock().await;
-            let mut buffer = vec![0; 256 << 10];
-            loop {
-                match tokio::io::AsyncReadExt::read(&mut from_desktop, &mut buffer).await? {
-                    0 => break,
-                    length => to.write_all(&buffer[..length]).await?,
-                }
-                to.flush().await?;
-            }
-        }
-        Ok(())
-    };
-    tokio::select! {
-        result = listen => result,
-        result = to_desktop => result,
-        result = to_person => result,
-    }
 }
 
 /// Fails if this takes longer than until then, which can change.
@@ -586,10 +617,13 @@ impl<T: AsyncWrite + Unpin> Visit<'_, T> {
             wanted = *pool;
         }
         let began = Instant::now();
+        let mut late = Vec::new();
+        let mut busy_too = false;
         loop {
             let (waits, mut why) = mpsc::unbounded_channel();
             let result = {
-                let mut opens = std::pin::pin!(self.gateway.open(open, &choice, own, &waits));
+                let opens = self.gateway.open(open, &choice, own, busy_too, &waits);
+                let mut opens = std::pin::pin!(opens);
                 loop {
                     tokio::select! {
                         result = &mut opens => break result,
@@ -600,37 +634,55 @@ impl<T: AsyncWrite + Unpin> Visit<'_, T> {
             match result {
                 Ok(opened) => return Ok(Ok(opened)),
                 Err(Failed::Refused(reason)) => return Ok(Err(reason)),
-                Err(Failed::NoRoom) => {}
+                Err(Failed::NoRoom(busy)) => open = busy,
             }
-            let server = loop {
-                match power::turn_one_on(self.gateway, self.person, wanted).await {
-                    Ok(Some(server)) => break server,
+            let awaited = loop {
+                match power::turn_one_on(self.gateway, self.person, wanted, &late).await {
+                    Ok(Some(awaited)) => break Some(awaited),
+                    Ok(None) if !late.is_empty() => late.clear(),
                     // Some machines can only turn on after they have turned off completely.
                     Err(reason) if began.elapsed() < TRYING => {
                         log!("Can't turn a server on, and will try again: {reason}");
                         self.wait(TURNING_ON).await?;
                         tokio::time::sleep(5 * OFTEN).await;
                     }
+                    // Better a busy one than none.
+                    _ if !open.is_empty() => break None,
                     _ => return Ok(Err("No server has room for another desktop.".into())),
                 }
             };
+            busy_too = awaited.is_none();
+            let Some(awaited) = awaited else {
+                continue;
+            };
             self.wait(TURNING_ON).await?;
+            let server = &awaited.server;
+            let since = Instant::now();
             open = loop {
                 tokio::time::sleep(OFTEN).await;
-                if !self.gateway.reaches(&server).await {
+                let is_there = self.gateway.reaches(server).await;
+                let is_late = !is_there && since.elapsed() > LATE;
+                if !is_there && !is_late {
                     continue;
                 }
                 let notes = self.new_notes().await?;
-                let answers = self.gateway.ask(notes, Some(&server)).await;
+                let only = is_there.then_some(&**server);
+                let answers = self.gateway.ask(notes, only).await;
                 if let Some(reason) = answers.refused {
                     return Ok(Err(reason));
+                }
+                if is_late {
+                    late.push(server.clone());
+                    break answers.open;
                 }
                 // It may have been about to turn off.
                 if !answers.open.is_empty() {
                     break answers.open;
                 }
             };
-            self.gateway.power.is_there(&server);
+            if late.last() != Some(server) {
+                self.gateway.power.is_there(server);
+            }
             self.has(SIGNING_IN);
         }
     }
