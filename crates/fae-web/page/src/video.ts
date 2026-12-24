@@ -32,6 +32,46 @@ export function codec(data: Uint8Array): string | undefined {
   return undefined;
 }
 
+/** Where red is in the pixels of a browser that has turned the video into colors, as Firefox does. */
+const RED: Partial<Record<string, number>> = { RGBX: 0, RGBA: 0, BGRX: 2, BGRA: 2 };
+
+/** Makes Y, U and V out of colors again. All but the most extreme ones are what they were, give or
+ * take 2 of 255, because browsers repeat U and V for each pixel. */
+export function planes(
+  pixels: Uint8Array,
+  { offset, stride }: PlaneLayout,
+  red: number,
+  width: number,
+  height: number,
+  data: Uint8Array,
+): PlaneLayout[] {
+  const [across, down] = [Math.ceil(width / 2), Math.ceil(height / 2)];
+  const [blue, startOfU] = [2 - red, width * height];
+  const startOfV = startOfU + across * down;
+  // BT.709 with limited range, in parts of 65536.
+  for (let y = 0, to = 0; y < height; y++) {
+    let at = offset + y * stride;
+    for (let x = 0; x < width; x++, at += 4) {
+      data[to++] =
+        (11966 * pixels[at + red]! + 40254 * pixels[at + 1]! + 4064 * pixels[at + blue]! + 1081344)
+        >> 16;
+    }
+  }
+  for (let y = 0, to = 0; y < down; y++) {
+    let at = offset + 2 * y * stride;
+    for (let x = 0; x < across; x++, to++, at += 8) {
+      const [r, g, b] = [pixels[at + red]!, pixels[at + 1]!, pixels[at + blue]!];
+      data[startOfU + to] = (28784 * b - 6596 * r - 22188 * g + 8421376) >> 16;
+      data[startOfV + to] = (28784 * r - 26145 * g - 2639 * b + 8421376) >> 16;
+    }
+  }
+  return [
+    { offset: 0, stride: width },
+    { offset: startOfU, stride: across },
+    { offset: startOfV, stride: across },
+  ];
+}
+
 export class Video {
   #decoder: VideoDecoder | undefined;
   #codec = "";
@@ -39,6 +79,8 @@ export class Video {
   /** Where the next picture goes. */
   #waiting: { resolve: (frame: VideoFrame) => void; reject: (reason: unknown) => void } | undefined;
   #data = new Uint8Array();
+  /** For browsers that only give colors. */
+  #planes = new Uint8Array();
 
   /** Must not be called again before it is done. Fails if something is damaged. */
   async decode(data: Uint8Array): Promise<Planes> {
@@ -89,7 +131,8 @@ export class Video {
   }
 
   async #read(frame: VideoFrame): Promise<Planes> {
-    if (frame.format !== "I420" && frame.format !== "NV12") {
+    const red = RED[String(frame.format)];
+    if (frame.format !== "I420" && frame.format !== "NV12" && red === undefined) {
       throw new Error(`This browser decodes video as ${frame.format}, which Fae can't use`);
     }
     const size = frame.allocationSize();
@@ -98,6 +141,14 @@ export class Video {
     }
     const layout = await frame.copyTo(this.#data);
     const { width, height } = frame.visibleRect!;
-    return { width, height, data: this.#data, layout };
+    if (red === undefined) {
+      return { width, height, data: this.#data, layout };
+    }
+    const length = width * height + 2 * Math.ceil(width / 2) * Math.ceil(height / 2);
+    if (this.#planes.length !== length) {
+      this.#planes = new Uint8Array(length);
+    }
+    const made = planes(this.#data, layout[0]!, red, width, height, this.#planes);
+    return { width, height, data: this.#planes, layout: made };
   }
 }

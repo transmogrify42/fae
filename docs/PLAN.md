@@ -1415,6 +1415,17 @@ The native clients and the browser get their own screens:
 - Limits: no browsers as clients. Programs that only know the maker's own driver, which speaks
   through X11, don't see the mouse. On macOS and Windows, buttons have the numbers that the mouse
   gives them, where `spacenavd` changes a few.
+- Done: which features work in which client, in `docs/CLIENTS.md`. macOS, Windows and Safari haven't
+  run at all. That is part of Phase 8, on real computers.
+- Done: Firefox as a client. Before, it never got past "Connecting…", because it only gives decoded
+  video as finished colors. The page makes the original values out of them again: brightness is off by at
+  most 1 of 255 and color by at most 2, except for the most extreme colors. That takes 9 ms for each video in
+  a picture of 1920 x 1080, measured in Node.
+- Tested live in Firefox 153: typing, moving pictures, a tone without a gap, the microphone, the
+  camera, text on the clipboard in both directions, and 40 MB down and 30 MB up, compared by checksum.
+- Not tested in Firefox: how many pictures a second it shows, its delay, and what the table says.
+- Tested on Rocky Linux 8: `scripts/test-rocky8.sh` passes with everything in this phase but Firefox's
+  change, which is only in the page.
 
 ### Phase 8: All hosts and clients
 

@@ -578,7 +578,7 @@ div.device,
   margin-inline: 0.25rem 0.75rem;
 }
 
-div.device p {
+#island .device p {
   margin-inline: 0.625rem 0.75rem;
 }
 

@@ -18,7 +18,7 @@ import { ON_THE_WAY, Rate } from "../src/rate.ts";
 import { fold, hits, outline } from "../src/shapes.ts";
 import { Fingers, stylus } from "../src/touch.ts";
 import { read } from "../src/gamepads.ts";
-import { type Planes, codec } from "../src/video.ts";
+import { type Planes, codec, planes } from "../src/video.ts";
 
 test("messages come back from parts of any size", () => {
   const messages = ["", "The desktop has ended", "x".repeat(1000)].map((reason) => {
@@ -394,4 +394,16 @@ test("a gamepad's state has a bit for each button", () => {
   }));
   const { buttons: pressed, axes, triggers } = read({ axes: [-1, 0.5, 1.2], buttons });
   assert.deepEqual([pressed, axes, triggers], [0x10001, [-32767, 16384, 32767, 0], [0, 128]]);
+});
+
+test("colors become Y, U and V again", () => {
+  // White, black, and an orange that is 92, 99 and 205 by the standard.
+  const [white, black, red] = [[255, 255, 255, 255], [0, 0, 0, 255], [27, 54, 227, 255]];
+  const rows = [[white, white, red], [white, white, red], [black, black, red]];
+  const pixels = new Uint8Array(rows.flatMap((row) => [...row.flat(), 0, 0, 0, 0]));
+  const data = new Uint8Array(9 + 8);
+  const layout = planes(pixels, { offset: 0, stride: 16 }, 2, 3, 3, data);
+  assert.deepEqual(layout.map(({ offset, stride }) => [offset, stride]), [[0, 3], [9, 2], [13, 2]]);
+  assert.deepEqual([...data.subarray(0, 9)], [235, 235, 92, 235, 235, 92, 16, 16, 92]);
+  assert.deepEqual([...data.subarray(9)], [128, 99, 128, 99, 128, 205, 128, 205]);
 });
