@@ -11,6 +11,7 @@ import {
   type Person,
   type Place,
   type Proof,
+  type Recorded,
   type Said,
   type Shown,
   type State,
@@ -19,6 +20,7 @@ import {
   TOOLS,
   type ToPage,
   type ToWorker,
+  type Watching,
 } from "./between.ts";
 import { Connection } from "./connection.ts";
 import { Copies } from "./copies.ts";
@@ -34,6 +36,7 @@ import {
   type Message,
   type Person as PersonMessage,
   type Point,
+  RecordingsTold,
   type Said as SaidMessage,
   type Shown as ShownMessage,
   ToClient,
@@ -44,6 +47,7 @@ import { Hearing } from "./hearing.ts";
 import { Speaking } from "./speaking.ts";
 import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
+import { Player } from "./player.ts";
 import { Rooms } from "./rooms.ts";
 import { Service } from "./service.ts";
 import { VERSION } from "./version.ts";
@@ -101,9 +105,14 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     });
   } else if (data.does === "offer") {
     copies.offer(data.things);
+  } else if (isWatching(data)) {
+    watch(data);
   } else if (isInput(data)) {
     if (data.does === "ask for quality") {
       asked = performance.now();
+    }
+    if (data.does === "listen") {
+      listens = data.isOn;
     }
     if ("room" in data && data.room !== "") {
       rooms?.send(data.room, (message) => write(data, message));
@@ -138,6 +147,43 @@ const copies = new Copies(
 
 function isWish(data: Choice | Input): data is Wish {
   return ["upload", "download", "stop copying"].includes(data.does);
+}
+
+/** What this person watches instead of the desktop as it is now. */
+let player: Player | undefined;
+
+/** Whether they want to hear anything. */
+let listens = false;
+
+function isWatching(data: Choice | Input | Watching): data is Watching {
+  return ["watch", "seek", "run", "stop watching"].includes(data.does);
+}
+
+function watch(data: Watching): void {
+  switch (data.does) {
+    case "watch":
+      player?.close();
+      player = new Player(
+        data.recording,
+        createPainter(data.canvas),
+        (write) => current?.send((message) => write(message._initRecordings())),
+        tell,
+        (number, packet) => listens && hearing.hear(number, packet),
+        (message) => readShown(message.shown),
+      );
+      break;
+    case "seek":
+      player?.seek(data.at);
+      break;
+    case "run":
+      player?.play(data.isPlaying, data.speed);
+      break;
+    case "stop watching":
+      player?.close();
+      player = undefined;
+      // The pictures since then weren't decoded.
+      current?.send((message) => (message.startOver = true));
+  }
 }
 
 function isInput(data: Choice | Input): data is Exclude<Input, Wish | { does: "offer" }> {
@@ -296,6 +342,18 @@ function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServe
       break;
     case "list":
       message._initFiles().list = input.folder;
+      break;
+    case "record":
+      message.record = input.isOn;
+      break;
+    case "remember":
+      message.remember = input.minutes;
+      break;
+    case "list recordings":
+      message._initRecordings().list = true;
+      break;
+    case "delete recording":
+      message._initRecordings().delete = input.id;
   }
 }
 
@@ -483,6 +541,11 @@ async function connect(
       }
       case ToClient.PICTURE: {
         const { picture } = message;
+        if (player) {
+          // Nobody sees it now, and the recording needs the time.
+          connection.send((message) => (message.received = picture.number));
+          break;
+        }
         const isShown = await pictures.show(picture).catch((reason: unknown) => {
           console.warn("Fae needs a whole picture:", reason);
           connection.send((message) => (message.startOver = true));
@@ -592,6 +655,14 @@ async function connect(
       case ToClient.ANNOUNCEMENT:
         tell({ tells: "announcement", text: message.announcement });
         break;
+      case ToClient.RECORDING: {
+        const { by, remembers, mayRecord, mayWatch, mostRemembered } = message.recording;
+        tell({
+          tells: "recording",
+          recording: { by, remembers, mayRecord, mayWatch, mostRemembered },
+        });
+        break;
+      }
       case ToClient.REFUSED:
         return { why: "refused", reason: message.refused };
       case ToClient.ENDED:
@@ -617,7 +688,13 @@ async function connect(
       }
       if (message.which() === ToClient.SOUND) {
         const { number, packet } = message.sound;
-        hearing.hear(Number(number), packet.toUint8Array());
+        if (!player) {
+          hearing.hear(Number(number), packet.toUint8Array());
+        }
+        return;
+      }
+      if (message.which() === ToClient.RECORDINGS) {
+        hearRecordings(message.recordings);
         return;
       }
       last = last
@@ -667,6 +744,35 @@ function readShown(shown: ShownMessage): Shown {
         }
       : undefined,
   };
+}
+
+function hearRecordings(told: RecordingsTold): void {
+  switch (told.which()) {
+    case RecordingsTold.LIST: {
+      const recordings = told.list.map(
+        ({ id, title, by, started, milliseconds, bytes, isOn, isMemory }): Recorded => ({
+          id,
+          title,
+          by,
+          started: Number(started),
+          milliseconds,
+          bytes: Number(bytes),
+          isOn,
+          isMemory,
+        }),
+      );
+      tell({ tells: "recordings", recordings });
+      break;
+    }
+    case RecordingsTold.OPENED:
+      player?.opened(told.opened);
+      break;
+    case RecordingsTold.PIECE:
+      player?.arrived(told.piece);
+      break;
+    case RecordingsTold.PROBLEM:
+      tell({ tells: "recording problem", reason: told.problem.reason });
+  }
 }
 
 function hearFiles(told: FilesTold): void {

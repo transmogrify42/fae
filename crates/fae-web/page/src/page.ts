@@ -30,6 +30,7 @@ import { type Paper, Pen } from "./pen.ts";
 import { People } from "./people.ts";
 import { print, save } from "./save.ts";
 import { AnotherDevice } from "./another-device.ts";
+import { Recordings } from "./recordings.ts";
 import { Settings } from "./settings.ts";
 import { Microphone } from "./microphone.ts";
 import { Sound } from "./sound.ts";
@@ -275,6 +276,12 @@ const anotherDevice = new AnotherDevice(
 );
 anotherDevice.onClose = takeKeyboard;
 settings.onCode = () => anotherDevice.open();
+
+const recordings = new Recordings(tell);
+recordings.onClose = takeKeyboard;
+recordings.onSettings = openSettings;
+recordings.onProblem = say;
+settings.onRecordings = () => recordings.open();
 
 const sound = new Sound(tell);
 settings.onSound = (isWanted) => (sound.isWanted = isWanted);
@@ -679,6 +686,30 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "blocked":
       say(data.reason);
       break;
+    case "recording":
+      settings.recording = recordings.now = data.recording;
+      break;
+    case "recordings":
+      recordings.show(data.recordings);
+      break;
+    case "recording problem":
+      recordings.complain(data.reason);
+      break;
+    case "watching":
+      recordings.player.follow(data.now);
+      break;
+    case "watched over":
+      recordings.player.startOver();
+      break;
+    case "watched size":
+      recordings.player.setSize(data);
+      break;
+    case "watched shown":
+      recordings.player.show(data.shown);
+      break;
+    case "watched people":
+      recordings.player.setPeople(data.people);
+      break;
     case "announcement":
       announcement.querySelector("p")!.textContent = data.text;
       announcement.hidden = false;
@@ -710,9 +741,11 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "lost":
       isLost = true;
+      recordings.leave();
       showTitle();
       break;
     case "ended":
+      recordings.leave();
       end(data.reason, data.isRefused);
   }
 }

@@ -98,6 +98,8 @@
           <button type="button" id="done" class="main">Done</button>
         </div>
       </div>
+      <button type="button" class="device recorded" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="4.500"/></svg></button>
+      <button type="button" class="device past" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.800 7.500A7 7 0 113 10.500M3.500 3.500v4h4M10 6.500V10l2.500 2"/></svg></button>
       <button type="button" class="device keyboard" aria-label="Keyboard" title="Keyboard" aria-pressed="false" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="16" height="10.500" rx="2"/><path d="M5.200 8.300v0M8.400 8.300v0M11.600 8.300v0M14.800 8.300v0M7 12.300h6"/></svg></button>
       <button type="button" class="device microphone" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7.500" y="2.500" width="5" height="9.500" rx="2.500"/><path d="M4.500 9.500a5.500 5.500 0 0011 0M10 15v2.500"/><path class="off" d="M3.500 3.500l13 13"/></svg></button>
       <button type="button" class="device camera" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="5.500" width="10" height="9" rx="2"/><path d="M12.500 9l5-3v8l-5-3"/><path class="off" d="M3.500 3.500l13 13"/></svg></button>
@@ -153,6 +155,24 @@
           <button type="button">Show code</button>
         </div>
       </section>
+      <section id="recording" hidden>
+        <label><span>Record this desktop <small>Everyone here can see that it’s on</small></span>
+          <input type="checkbox" role="switch" name="record">
+        </label>
+        <label><span>Time travel <small>Go back to what was on the screen</small></span>
+          <select name="remember">
+            <option value="0">Off</option>
+            <option value="60">1 hour</option>
+            <option value="240">4 hours</option>
+            <option value="480">8 hours</option>
+            <option value="1440">24 hours</option>
+          </select>
+        </label>
+        <div class="to-recordings">
+          <span>Recordings <small>Watch or delete them</small></span>
+          <button type="button">Show</button>
+        </div>
+      </section>
       <section>
         <label>Speed limit
           <select name="limit">
@@ -177,6 +197,35 @@
           </dl>
         </div>
       </section>
+    </dialog>
+    <dialog id="recordings" autofocus aria-labelledby="recordings-title">
+      <header>
+        <h2 id="recordings-title">Recordings</h2>
+        <button type="button" class="close" aria-label="Close" title="Close"></button>
+      </header>
+      <ul></ul>
+      <p class="about" role="status"></p>
+    </dialog>
+    <dialog id="player" autofocus aria-labelledby="player-title">
+      <figure></figure>
+      <header>
+        <h2 id="player-title"></h2>
+        <button type="button" class="close" aria-label="Close" title="Close"></button>
+      </header>
+      <p role="alert"></p>
+      <footer>
+        <button type="button" class="run" aria-label="Play"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="play" d="M6.500 4l9.500 6-9.500 6z"/><path class="pause" d="M6.500 4.500v11M13.500 4.500v11"/></svg></button>
+        <output class="at"></output>
+        <div><input type="range" aria-label="Time"><output class="there" aria-hidden="true"></output></div>
+        <output class="end"></output>
+        <select aria-label="Speed">
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+          <option value="8">8×</option>
+        </select>
+      </footer>
     </dialog>
     <dialog id="another-device" autofocus aria-labelledby="another-device-title">
       <header>

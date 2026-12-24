@@ -89,7 +89,61 @@ export type Input =
   /** An empty folder is the one for downloads. */
   | { does: "upload"; files: File[]; folder: string }
   | { does: "download"; path: string; size: number }
-  | { does: "stop copying"; key: number };
+  | { does: "stop copying"; key: number }
+  | { does: "record"; isOn: boolean }
+  /** How much of its past the desktop keeps. Zero forgets all of it. */
+  | { does: "remember"; minutes: number }
+  | { does: "list recordings" }
+  | { does: "delete recording"; id: string };
+
+/** Whether the desktop is recorded now, and what this person may do about it. */
+export type Recording = {
+  /** Who started it. Empty if nobody has. */
+  by: string;
+  /** How many minutes of its past the desktop keeps. Zero for none. */
+  remembers: number;
+  mayRecord: boolean;
+  mayWatch: boolean;
+  /** The most that `remembers` can be. */
+  mostRemembered: number;
+};
+
+/** One that can be watched. */
+export type Recorded = {
+  id: string;
+  /** Of the desktop. */
+  title: string;
+  by: string;
+  /** In seconds since 1970. */
+  started: number;
+  /** How long it is. */
+  milliseconds: number;
+  bytes: number;
+  /** It still goes on. */
+  isOn: boolean;
+  /** It is what a desktop remembers of its past. */
+  isMemory: boolean;
+};
+
+/** Where someone is in a recording. All times are in milliseconds since it started. */
+export type Watched = {
+  /** What was before is forgotten. */
+  start: number;
+  at: number;
+  end: number;
+  isPlaying: boolean;
+  isOn: boolean;
+  /** It waits for the desktop. */
+  isBusy: boolean;
+};
+
+/** What the person does with the recording that they watch. */
+export type Watching =
+  | { does: "watch"; canvas: OffscreenCanvas; recording: string }
+  /** A moment before the end if it is negative. */
+  | { does: "seek"; at: number }
+  | { does: "run"; isPlaying: boolean; speed: number }
+  | { does: "stop watching" };
 
 /** A file on its way to the desktop or from there. */
 export type Transfer = {
@@ -294,6 +348,7 @@ export type ToWorker =
   /** A picture from the camera. */
   | { does: "film"; number: number; isWhole: boolean; data: Uint8Array }
   | Choice
+  | Watching
   | Input;
 
 export type ToPage =
@@ -350,6 +405,16 @@ export type ToPage =
     }
   /** A new desktop takes longer than usual. */
   | { tells: "waiting"; text: string }
+  | { tells: "recording"; recording: Recording }
+  | { tells: "recordings"; recordings: Recorded[] }
+  /** With the recording that this person watches, or with all of them. */
+  | { tells: "recording problem"; reason: string }
+  | { tells: "watching"; now: Watched }
+  /** What follows starts from nothing. */
+  | { tells: "watched over" }
+  | { tells: "watched size"; width: number; height: number }
+  | { tells: "watched shown"; shown: Shown }
+  | { tells: "watched people"; people: Pick<Person, "number" | "name">[] }
   /** From the administrator. */
   | { tells: "announcement"; text: string }
   | { tells: "opened"; token: Uint8Array; spot: Spot }
