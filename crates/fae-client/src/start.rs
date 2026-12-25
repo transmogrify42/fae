@@ -374,6 +374,10 @@ struct Content {
     answers: Option<Sender<Answer>>,
 }
 
+fn cancels(ui: &mut Ui) -> bool {
+    button(ui, "Cancel") || ui.input(|input| input.key_pressed(egui::Key::Escape))
+}
+
 impl StartWindow {
     pub fn open(
         events: &ActiveEventLoop,
@@ -652,7 +656,7 @@ impl Content {
         ui.add_space(24.0);
         ui.spinner();
         ui.add_space(24.0);
-        button(ui, "Cancel").then_some(Wish::Cancel)
+        cancels(ui).then_some(Wish::Cancel)
     }
 
     fn show_place(&self, ui: &mut Ui) {
@@ -786,8 +790,7 @@ impl Content {
             }
         }
         ui.add_space(8.0);
-        let cancels = button(ui, "Cancel");
-        (cancels.then_some(Wish::Cancel), answer)
+        (cancels(ui).then_some(Wish::Cancel), answer)
     }
 }
 

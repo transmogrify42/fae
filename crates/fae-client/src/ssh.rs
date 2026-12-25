@@ -139,7 +139,10 @@ impl Route for Ssh {
 
     async fn explain(&mut self, reason: String) -> String {
         match &mut self.questions {
-            Some(questions) => questions.last_words().await.unwrap_or(reason),
+            Some(questions) => {
+                let words = questions.last_words().await;
+                words.map_or(reason, |words| in_words(&self.computer, words))
+            }
             None => reason,
         }
     }
@@ -149,6 +152,20 @@ impl Route for Ssh {
             direct.close().await;
         }
     }
+}
+
+/// What most people run into, said so that they know what to do.
+fn in_words(computer: &str, words: String) -> String {
+    if let Some(problem) = words.strip_prefix("ssh: ") {
+        return format!(
+            "Can’t reach {computer} over SSH: {problem}. You can also paste a link, which works without SSH."
+        );
+    }
+    // Each shell says it in its own way.
+    if words.contains("command not found") || words.ends_with("fae: not found") {
+        return format!("SSH doesn’t find Fae on {computer}. Is it installed there?");
+    }
+    words
 }
 
 async fn connect_directly(
@@ -184,7 +201,25 @@ async fn real_name(computer: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::quote;
+    use super::{in_words, quote};
+
+    #[test]
+    fn it_says_what_to_do() {
+        let missing = "SSH doesn’t find Fae on gpu. Is it installed there?";
+        for said in [
+            "sh: 1: fae: not found",
+            "bash: line 1: fae: command not found",
+            "zsh:1: command not found: fae",
+        ] {
+            assert_eq!(in_words("gpu", said.into()), missing);
+        }
+        let refused = in_words("gpu", "ssh: connect to host gpu port 22: refused".into());
+        assert!(refused.starts_with("Can’t reach gpu over SSH: connect to host"));
+        assert_eq!(
+            in_words("gpu", "You have no desktops".into()),
+            "You have no desktops"
+        );
+    }
 
     #[test]
     fn a_shell_reads_the_same_text() {

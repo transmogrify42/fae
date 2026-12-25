@@ -267,17 +267,6 @@ struct Desktop {
 #[cfg(target_os = "macos")]
 const HOME: &str = "https://github.com/transmogrify42/fae";
 
-/// In the browser that this person uses.
-#[cfg(target_os = "macos")]
-fn open_page(address: &str) {
-    if let Err(reason) = std::process::Command::new("/usr/bin/open")
-        .arg(address)
-        .status()
-    {
-        eprintln!("Can't open {address}: {reason}");
-    }
-}
-
 impl Program {
     fn begin(&mut self, found: Found) -> Result<(), String> {
         // They are for the desktop that they were named with, and not for others after it.
@@ -400,8 +389,8 @@ impl Program {
                 self.choose_again(events, None)
             }
             menu::Choice::Disconnect => self.finish(events, Ok(())),
-            menu::Choice::Help => open_page(HOME),
-            menu::Choice::Problem => open_page(&format!("{HOME}/issues")),
+            menu::Choice::Help => crate::browser::open(HOME),
+            menu::Choice::Problem => crate::browser::open(&format!("{HOME}/issues")),
             menu::Choice::Minimize => {
                 if let Some(start) = &self.start {
                     start.minimize();

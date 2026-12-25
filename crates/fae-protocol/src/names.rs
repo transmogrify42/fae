@@ -170,14 +170,22 @@ impl FromStr for Address {
                     .or_else(|reason| service(text).ok_or(reason))
             };
         }
-        let (computer, desktop) = text.rsplit_once(':').unwrap_or(("", text));
+        let (computer, desktop) = match text.rsplit_once(':') {
+            Some(parts) => parts,
+            // Only computers have these in their names, so it is the only desktop there.
+            None if text.contains(['.', '@']) => (text, ""),
+            None => ("", text),
+        };
         // As an option, it could make ssh run something.
         if computer.starts_with('-') || computer.contains(char::is_whitespace) {
             return Err("that is not the name of a computer".into());
         }
         let desktop = match desktop {
             "" => None,
-            desktop => Some(desktop.parse()?),
+            desktop => {
+                let desktop = desktop.parse();
+                Some(desktop.map_err(|_| "write it as in server:32, or paste a link")?)
+            }
         };
         if computer.is_empty() {
             return Ok(Self::Here(desktop));
@@ -212,6 +220,8 @@ mod tests {
             ("server:work", Some("server"), name("work")),
             ("me@server:32", Some("me@server"), Some(Which::Display(32))),
             ("server:", Some("server"), None),
+            ("10.0.0.7", Some("10.0.0.7"), None),
+            ("me@server", Some("me@server"), None),
             (
                 "me@[fe80::1]:3",
                 Some("me@fe80::1"),
@@ -263,6 +273,7 @@ mod tests {
             "-oProxyCommand=x:32",
             "a b:32",
             "server:a;b",
+            "-o.x",
             "server:$(x)",
             "fae://",
             "fae://@a",

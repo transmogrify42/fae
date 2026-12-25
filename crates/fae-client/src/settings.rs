@@ -45,6 +45,8 @@ const WITH_LIST: f32 = 540.0;
 /// The space inside, and around the window.
 const INSIDE: f32 = 24.0;
 const AROUND: f32 = 16.0;
+/// How wide the name of a page and its icon need to be. In small windows, only the name fits.
+const WITH_ICON: f32 = 124.0;
 /// How far the bar for scrolling is outside of what scrolls.
 const BESIDE: f32 = 14.0;
 const RADIUS: u8 = 28;
@@ -330,16 +332,21 @@ impl Settings {
             painter.rect_filled(area, 12.0, colors.fill_more);
         }
         let color = if is_chosen { colors.text } else { colors.dim };
-        let middle = pos2(area.left() + 22.0, area.center().y);
-        let stroke = Stroke::new(1.5, color);
-        page.icon().paint(painter, middle, 20.0, stroke);
-        let place = pos2(area.left() + 40.0, area.center().y);
         let font = if is_chosen {
             bold(15.0)
         } else {
             FontId::proportional(15.0)
         };
-        painter.text(place, Align2::LEFT_CENTER, page.name(), font, colors.text);
+        if width < WITH_ICON {
+            let place = area.center();
+            painter.text(place, Align2::CENTER_CENTER, page.name(), font, colors.text);
+        } else {
+            let middle = pos2(area.left() + 22.0, area.center().y);
+            let stroke = Stroke::new(1.5, color);
+            page.icon().paint(painter, middle, 20.0, stroke);
+            let place = pos2(area.left() + 40.0, area.center().y);
+            painter.text(place, Align2::LEFT_CENTER, page.name(), font, colors.text);
+        }
         ring(ui, &response, 12.0);
     }
 
