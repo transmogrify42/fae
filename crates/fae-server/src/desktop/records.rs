@@ -24,10 +24,15 @@ impl Record {
         Ok(Self { folder })
     }
 
+    pub fn make_folder(&self) -> Result<(), String> {
+        system::make_private_folder(&self.folder)
+            .map_err(|reason| format!("Can't write in {}: {reason}", self.folder.display()))
+    }
+
     /// Takes this number or name, unless another of this person's desktops has it.
     pub fn claim(&self) -> Result<Option<Claim>, String> {
+        self.make_folder()?;
         let problem = |reason| format!("Can't write in {}: {reason}", self.folder.display());
-        system::make_private_folder(&self.folder).map_err(problem)?;
         let lock = writable().open(self.folder.join("lock")).map_err(problem)?;
         match lock.try_lock() {
             Ok(()) => {

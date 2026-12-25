@@ -305,6 +305,48 @@ fae watermark [OPTIONS] <PICTURE>
 | `--corners <X,Y> <X,Y> <X,Y> <X,Y>` | Where the corners of the desktop are in the picture, in its pixels: the upper left, upper right, lower right and lower left one. Default: the corners of the picture. |
 | `--log <LOG>` | The audit log that says who had which watermark. Default: that of your own desktops. |
 
+## fae daemon
+
+Reach all your desktops on this computer at one address, without being an administrator.
+
+## fae daemon start
+
+Start it in the background. The first time, it asks you to choose a password.
+
+```sh
+fae daemon start [OPTIONS]
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `--port <PORT>` | The port for other computers. If several people run one on the same computer, each needs another port. Default: `8443`. |
+| `--certificate <FILE>` | A certificate for browsers, as a PEM file with everyone who vouches for it. Without one they warn, because the daemon makes its own. |
+| `--key <FILE>` | The certificate's key, as a PEM file. Default: it is in the same file. |
+
+## fae daemon status
+
+Show whether it is running, and its address.
+
+```sh
+fae daemon status
+```
+
+## fae daemon stop
+
+Stop it. Your desktops keep running.
+
+```sh
+fae daemon stop
+```
+
+## fae daemon password
+
+Change its password. Everyone has to sign in again with the new one. Whoever has a desktop open keeps it until they disconnect.
+
+```sh
+fae daemon password
+```
+
 ## fae service
 
 Give many people desktops on this computer, for administrators.

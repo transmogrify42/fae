@@ -2233,6 +2233,13 @@ Results so far:
 - Tested: every page of the browser client, the sign-in page and the console with axe, in light and dark. The only finding left
   is a header above buttons without visible text, which has a name. Orca reads the native client, and speaks inside a
   desktop with its sound arriving at the viewer.
+- Done: `fae daemon` gives one person an address for all their desktops, without root. They sign in from either client with
+  a password of the daemon's own, because only root can check the password of an account. Then they open a desktop or
+  start one. It speaks the managed service's protocol, so no client had to change. Unlike the service, it has no pools,
+  chat rooms or console.
+- Tested: the daemon as an ordinary user with the bare environment of `cron`, with both clients: sign in, start, choose
+  between two, wrong names and passwords, a changed password, and a restart while someone was connected, after which the page
+  came back by itself.
 - Size: the program is 89 MB, and was 99 MB before each crate became one unit of code. The build takes as long. Thin LTO doesn't
   make it smaller.
 - Tested: the release build of Rocky Linux 8 passes `scripts/test-cluster.sh` with 120 people. A lost server's 18 people have

@@ -34,15 +34,19 @@ Fae is a single program, and works from your own folder:
 
 ```sh
 mkdir -p ~/.local/bin
-curl -fsSLo ~/.local/bin/fae https://github.com/transmogrify42/fae/releases/latest/download/fae
-chmod +x ~/.local/bin/fae
+curl -fsSLo ~/.local/bin/fae.new https://github.com/transmogrify42/fae/releases/latest/download/fae
+chmod +x ~/.local/bin/fae.new
+mv ~/.local/bin/fae.new ~/.local/bin/fae
 ```
 
 If your terminal doesn't find `fae`, add `~/.local/bin` to your `PATH`. To update, run the same commands again.
+Desktops keep running.
 
 To connect to other computers, you need nothing else. To run desktops on this one, it also needs Xwayland and a desktop environment.
 Red Hat Enterprise Linux 8 and Rocky Linux 8 have both if they were installed with a graphical interface. If they are missing, ask
 your administrator to install them. `fae start` says what is missing.
+
+To reach all your desktops at one address, [run a daemon of your own](/fae/use/daemon/).
 
 ## macOS
 

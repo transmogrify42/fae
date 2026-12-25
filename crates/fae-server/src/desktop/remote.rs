@@ -6,6 +6,7 @@ use super::strangers::{Origin, Place, Places, Room};
 use super::system;
 use super::web_transport::{self, HTTP3};
 use fae_network::lanes::{self, Heard, Packets};
+use fae_protocol::VERSION;
 use fae_protocol::link::Fingerprint;
 use fae_web::{Asked, Call, Pages, Status};
 use quinn::crypto::rustls::HandshakeData;
@@ -35,6 +36,32 @@ pub struct Stranger {
     /// The certificate whose key they have, and those that should vouch for it. Nobody has
     /// checked those. Empty if they have none.
     pub certificates: Vec<CertificateDer<'static>>,
+}
+
+/// What someone reads whose client is too old or too new.
+pub fn other_version(what: &str, theirs: u16) -> String {
+    format!(
+        "This {what} speaks version {VERSION} of Fae's protocol and the client version {theirs}. \
+         Install the same version of Fae on both"
+    )
+}
+
+/// Passes on everything until the end. Pictures are large, and nothing here needs to know them.
+#[cfg(target_os = "linux")]
+pub async fn pass_on(
+    from: &mut (impl AsyncRead + Unpin),
+    to: &mut (impl AsyncWrite + Unpin),
+) -> std::io::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut buffer = vec![0; 256 << 10];
+    loop {
+        match from.read(&mut buffer).await? {
+            0 => return Ok(()),
+            length => to.write_all(&buffer[..length]).await?,
+        }
+        to.flush().await?;
+    }
 }
 
 /// What people connect to.

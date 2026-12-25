@@ -2,13 +2,13 @@
 //! sign in.
 
 use super::api::{self, problem};
-use super::gateway::{Answers, Failed, Gateway, Notes, Open, Opened, Servers, text_of};
+use super::gateway::{Answers, Failed, Gateway, Notes, Open, Opened, Servers};
 use super::power::{self, Power};
 use super::rooms::Rooms;
 use super::{SOCKET, Ways, accounts, certificates, history};
 use crate::desktop::certificates::{Certificates, Files};
 use crate::desktop::network;
-use crate::desktop::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
+use crate::desktop::remote::{self, FAREWELL, Host, PATIENCE, Remote, Stranger};
 use crate::desktop::strangers::{EACH, Guesses, Limit, Origin, Place, Room};
 use fae_network::{From, To};
 use fae_protocol::{
@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixStream;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
@@ -81,7 +81,7 @@ pub fn run(settings: Settings) -> Result<(), String> {
     } = settings;
     let certificates = Arc::new(Certificates::kept_in(&folder, certificate)?);
     let fingerprint = certificates.fingerprint();
-    let fingerprint = text_of(&fingerprint);
+    let fingerprint = fae_protocol::link::shown(&fingerprint);
     let socket =
         network::open_port(port).map_err(|reason| format!("Can't use port {port}: {reason}"))?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -314,10 +314,7 @@ impl Front {
                 token.is_empty() && response.is_empty() && note.is_empty()
             }
             Ok(Some(ToServer::SignIn(SignIn { version, .. }))) => {
-                return Err(format!(
-                    "This service speaks version {VERSION} of Fae's protocol and the client \
-                     version {version}. Install the same version of Fae on both"
-                ));
+                return Err(remote::other_version("service", version));
             }
             _ => {
                 return Err(
@@ -480,16 +477,7 @@ impl Front {
             };
             if in_time(&ends, begin).await? {
                 has_desktop.store(true, Ordering::Relaxed);
-                // Pictures are large, and nothing here needs to know them.
-                let mut to = to.lock().await;
-                let mut buffer = vec![0; 256 << 10];
-                loop {
-                    match tokio::io::AsyncReadExt::read(&mut from_desktop, &mut buffer).await? {
-                        0 => break,
-                        length => to.write_all(&buffer[..length]).await?,
-                    }
-                    to.flush().await?;
-                }
+                remote::pass_on(&mut from_desktop, &mut *to.lock().await).await?;
             }
             Ok(())
         };

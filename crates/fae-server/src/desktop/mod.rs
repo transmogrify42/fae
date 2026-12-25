@@ -22,7 +22,7 @@ mod exact;
 mod files;
 mod hidden;
 mod input;
-mod keys;
+pub(crate) mod keys;
 #[cfg(target_os = "linux")]
 pub(crate) mod linux;
 mod listening;

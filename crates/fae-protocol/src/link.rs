@@ -11,6 +11,12 @@ pub type Secret = [u8; 16];
 /// The SHA-256 hash of a desktop's certificate.
 pub type Fingerprint = [u8; 32];
 
+/// As people see and compare it.
+pub fn shown(fingerprint: &Fingerprint) -> String {
+    let bytes = fingerprint.iter();
+    bytes.map(|byte| format!("{byte:02x}")).collect()
+}
+
 pub const START: &str = "fae://";
 
 /// Where a desktop answers, such as `fae://server:8032`.

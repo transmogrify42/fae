@@ -6,7 +6,7 @@ use crate::kept;
 use crate::rooms::Rooms;
 use crate::session::{Problem, Route};
 use fae_network::{Connected, Endpoint, From, To, close, connect};
-use fae_protocol::link::{Fingerprint, Place};
+use fae_protocol::link::{self, Fingerprint, Place};
 use fae_protocol::names::Which;
 use fae_protocol::{Direct, OwnDesktop, Received, SignIn, Spot, ToClient, ToServer, receive, send};
 use rustls::client::ResolvesClientCert;
@@ -28,7 +28,8 @@ pub trait Terminal {
     fn trusts(&mut self, computer: &str, fingerprint: &str) -> Result<bool, String> {
         self.tell(&format!(
             "This is your first connection to {computer}. To be sure that it is the right computer,\n\
-             compare this fingerprint with the one from your administrator:\n\n  {fingerprint}\n"
+             compare this fingerprint with the one from your administrator, or from `fae daemon status`\n\
+             if the daemon there is yours:\n\n  {fingerprint}\n"
         ));
         self.confirm("Is it the same?")
     }
@@ -187,11 +188,7 @@ pub async fn sign_in(
     let certificate = certificate.ok_or("The server has no certificate")?;
     // Before the password goes there.
     if expected.is_none() {
-        let hash: String = certificate
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        if !terminal.trusts(&place.computer, &hash)? {
+        if !terminal.trusts(&place.computer, &link::shown(&certificate))? {
             return Err("Not connected, because you didn't confirm the fingerprint".into());
         }
         known.keep(&certificate)?;

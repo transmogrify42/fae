@@ -3,8 +3,9 @@
 use super::person::Person;
 use rustix::process::{Gid, Uid};
 use rustix::thread::{set_thread_gid, set_thread_groups, set_thread_uid};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// Where programs are if the account's own settings don't say it.
@@ -50,14 +51,18 @@ pub fn command(person: &Person, program: impl AsRef<OsStr>) -> Command {
 
 /// The same through the person's login shell, so that their settings apply, as with SSH.
 pub fn in_login_shell(person: &Person, program: &str) -> Command {
-    let name = person.shell.file_name().unwrap_or_default();
-    let mut dashed = std::ffi::OsString::from("-");
-    dashed.push(name);
     let mut command = command(person, &person.shell);
+    log_in(&mut command, &person.shell, program);
+    command
+}
+
+/// Tells this shell to run a program as if someone had just signed in.
+pub fn log_in(command: &mut Command, shell: &Path, program: &str) {
+    let mut dashed = OsString::from("-");
+    dashed.push(shell.file_name().unwrap_or_default());
     // This is how login shells know that they are one.
     command
         .arg0(dashed)
         .arg("-c")
         .arg(format!("exec {program}"));
-    command
 }

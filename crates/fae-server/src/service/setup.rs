@@ -1,7 +1,6 @@
 //! Installs the managed service on a computer with systemd.
 
 use super::ACCOUNT;
-use super::gateway::text_of;
 use super::notes::{Key, Trusted, own_fingerprint};
 use super::person::Person;
 use crate::desktop::certificates::Certificates;
@@ -150,7 +149,7 @@ pub fn key() -> Result<String, String> {
 pub fn trust(key: &str, port: u16, folder: &Path) -> Result<String, String> {
     only_root()?;
     make_certificate(folder)?;
-    let fingerprint = text_of(&own_fingerprint(folder)?);
+    let fingerprint = fae_protocol::link::shown(&own_fingerprint(folder)?);
     Trusted::add(key)?;
     let computer = rustix::system::uname();
     let computer = computer.nodename().to_string_lossy();

@@ -9,7 +9,7 @@ use super::keys::{Grant, Keys, Password};
 use super::network::Port;
 use super::policies::Action;
 use super::records::Record;
-use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
+use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger, other_version};
 use super::strangers::{Origin, Place};
 use super::system::{
     self, Clipboard as OwnClipboard, Door, Gamepads, Inputs, Local, LocalTask, Mice,
@@ -548,10 +548,7 @@ async fn admit(
             _ => return Err("The client did not say hello".into()),
         };
     if version != VERSION {
-        return Err(format!(
-            "This desktop speaks version {VERSION} of Fae's protocol and the client \
-             version {version}. Install the same version of Fae on both"
-        ));
+        return Err(other_version("desktop", version));
     }
     let client = Client {
         origin,
