@@ -2214,6 +2214,34 @@ Phase 7 brings the microphone and camera that this needs.
 - Done when: every earlier test passes on the release build, with no serious bug
   open.
 
+Results so far:
+
+- Done: a `.deb` and an `.rpm` for Linux, `Fae.app` and `Fae.dmg` for macOS, and `Fae.msi` for Windows, which needs no
+  administrator. All are made by a script in `scripts`. The Linux packages and their lists are signed, so `apt` and `dnf`
+  update Fae like everything else. An update restarts the service and leaves desktops running.
+- Done: `fae://` links open the app on all systems.
+- Done: documentation in `docs/site`, with pictures of the real program. Tests check that every command in it exists, that
+  every policy and settings file in it can be read, and that every policy action is explained. The build fails on a broken
+  link.
+- Done: the panel can be opened and used without a mouse in both clients. All controls have names for screen readers.
+- Tested: the commands of the installation page, in containers with systemd: install, set up the service, start a desktop,
+  update while it runs, and remove, on Ubuntu 22.04 and 24.04 and Rocky Linux 8 and 10. That found missing recommendations for the
+  drivers that draw without a GPU. Xwayland in Ubuntu 20.04 is too old for Fae, so Ubuntu 22.04 and Debian 12 are the oldest.
+- Tested: the Windows app for the first time, in Wine. It installs, updates and is removed. It connects, shows a
+  desktop and takes the mouse and the keyboard. That found two bugs that would have stopped it on every
+  computer: it needed a library of the compiler, and it claimed that every desktop blocks screen capture.
+- Tested: every page of the browser client, the sign-in page and the console with axe, in light and dark. The only finding left
+  is a header above buttons without visible text, which has a name. Orca reads the native client, and speaks inside a
+  desktop with its sound arriving at the viewer.
+- Size: the program is 99 MB, of which 63 MB is code and 24 MB data. The packages are 34 to 36 MB. Thin LTO doesn't make
+  it smaller.
+- Not tested: packages on Debian and Fedora, because their servers can't be reached from the build machine. Everything about
+  the Mac packages. Windows on a real computer. Installers with a real signature.
+- Left, and needs other people: a key for the packages, an Apple Developer ID and a certificate for Windows. Someone new who
+  installs with only the documentation. People who rely on screen readers. The penetration test, the license and
+  patent review, and the public beta.
+- Left, and needs a GPU machine: 72 hours of full load.
+
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?
 2. Should RHEL 8 be a compatibility check rather than the first target?

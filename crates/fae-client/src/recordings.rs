@@ -439,7 +439,11 @@ fn recording_row(
             } else {
                 "Delete"
             };
-            if button(ui, text, is_sure, vec2(0.0, 32.0)).clicked() {
+            let delete = button(ui, text, is_sure, vec2(0.0, 32.0));
+            // They would all sound the same.
+            let name = format!("{text} {day} at {}", time(recording.started));
+            delete.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
+            if delete.clicked() {
                 click = Some(Click::Delete);
             }
         });

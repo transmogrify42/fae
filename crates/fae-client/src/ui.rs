@@ -103,7 +103,16 @@ impl Screen {
     }
 
     /// Does what egui wants after that.
-    pub fn finish(&mut self, window: &Window, output: egui::FullOutput) -> Layer {
+    pub fn finish(&mut self, window: &Window, mut output: egui::FullOutput) -> Layer {
+        if let Some(update) = &mut output.platform_output.accesskit_update {
+            // Otherwise the window has no name for screen readers. On Linux, winit can't say its title.
+            let title = Some(window.title()).filter(|title| !title.is_empty());
+            let title = title.unwrap_or_else(|| "Fae".into());
+            let root = egui::accesskit_root_id().accesskit_id();
+            for (_, node) in update.nodes.iter_mut().filter(|(id, _)| *id == root) {
+                node.set_label(title.as_str());
+            }
+        }
         let again = output.viewport_output.get(&egui::ViewportId::ROOT);
         let delay = again.map_or(Duration::MAX, |again| again.repaint_delay);
         // It says a very long time if it doesn't need to.
