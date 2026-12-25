@@ -31,6 +31,9 @@ All of the first list ran on December 23, 2026 ([results](results/streaming-t4.m
 
 ## On AMD and on Intel
 
+EC2 can't be used for this. In us-west-2 it no longer offers its machines with AMD GPUs (G4ad), and it has none with Intel's.
+Any PC with Linux and a graphics chip from AMD or Intel will do, also one inside the processor.
+
 The encoder for these GPUs (`fae-va`) was written without one, so all of it is untested. In this order:
 
 1. `cargo test -p fae-va -- --ignored --test-threads=1`: the driver accepts the settings, and OpenGL gets its memory.
