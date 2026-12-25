@@ -73,7 +73,8 @@ pub enum Command {
         #[arg(last = true, hide = ONLY_SHARES)]
         command: Vec<OsString>,
     },
-    /// Let someone else into a desktop. Prints a link for them, which works once, within a day
+    /// Let someone else into a desktop. Prints a link for them. The first computer that opens it, within
+    /// a day, can come back, and no other can use it
     Share {
         /// Their name, which everyone connected sees
         person: String,
@@ -87,8 +88,9 @@ pub enum Command {
         #[arg(long)]
         browser: bool,
     },
-    /// Print the address of a desktop, for opening it yourself without SSH. It works once,
-    /// within a day, and lets its user do everything, so don't pass it on
+    /// Print the address of a desktop, for opening it yourself without SSH. Open it within a
+    /// day. That computer can then come back whenever you like, and no other can use the address. It lets
+    /// its user do everything, so don't pass it on
     Url {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
         desktop: Option<Which>,
@@ -536,8 +538,8 @@ fn started(desktop: &Desktop) -> Result<String, String> {
     let link = if desktop.network.is_some() {
         let link = desktop::link(Some(&Which::Display(*display)), &Grant::owner())?;
         format!(
-            "From another computer, connect over SSH, or with this link. It is\n\
-             only for you, and works once:\n\n  \
+            "From another computer, connect over SSH, or with this link. The first\n\
+             computer that opens it can always come back, and no other can use it:\n\n  \
              fae connect '{link}'\n\n"
         )
     } else {

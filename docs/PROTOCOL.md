@@ -73,7 +73,7 @@ If the desktop doesn't let the client in, it answers `refused` with a reason for
 A connection proves this in one of four ways:
 
 - **A link**, such as `fae://server:8032/#…`. The part after `#` holds 16 secret bytes and the SHA-256 hash of the desktop's
-  certificate, in URL-safe Base64. The client accepts only that certificate, so nobody can pretend to be the desktop. A link works once, within 24 hours.
+  certificate, in URL-safe Base64. The client accepts only that certificate, so nobody can pretend to be the desktop. A link works once, within 24 hours. The client then gets a token for coming back, which lasts 24 hours after its last use, or 30 days for the owner.
 - **A password.** The native client uses OPAQUE ([RFC 9807](https://www.rfc-editor.org/rfc/rfc9807)): the password never leaves the client, and
   both sides mix the certificate into the exchange, so that nobody in between can use it or guess from it. The page for
   browsers sends the password itself inside TLS, because whoever could change the exchange could also change the page.
