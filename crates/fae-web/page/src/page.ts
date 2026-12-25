@@ -209,6 +209,7 @@ hanging.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     show(undefined);
     pen.putDown();
+    takeKeyboard();
   }
   undoes(event);
 });
@@ -1109,7 +1110,7 @@ function isSettingsShortcut(event: KeyboardEvent): boolean {
   return ctrlKey && (IS_MAC ? metaKey : altKey) && code === "Comma";
 }
 
-/** The key next to it opens the list of people, and Tab goes on from there. */
+/** The key next to it opens the panel, and Tab goes on from there. */
 function isPeopleShortcut(event: KeyboardEvent): boolean {
   const { ctrlKey, metaKey, altKey, code } = event;
   return ctrlKey && (IS_MAC ? metaKey : altKey) && code === "Period";
@@ -1171,11 +1172,12 @@ addEventListener("keydown", (event) => {
     openSettings();
     return;
   }
-  if (isPeopleShortcut(event) && people.hasOthers) {
+  if (isPeopleShortcut(event)) {
     letGo();
     pen.putDown();
-    show("list");
-    faces.closest("div")!.querySelector<HTMLElement>("#list button")?.focus();
+    island.callUp();
+    people.hasOthers ? show("list") : shape();
+    island.takeKeyboard();
     return;
   }
   if (board.isOpen) {

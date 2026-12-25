@@ -979,9 +979,9 @@ fn field(ui: &mut Ui, name: &str, text: &mut String, hint: &str, is_secret: bool
         ui.add(edit).labelled_by(name.id)
     });
     let area = shown.response.rect;
-    // All of it takes the pointer, not only the line with the text.
+    // All of it takes the pointer, not only the line with the text. The keyboard needs only that.
     if ui
-        .interact(area, shown.response.id.with("all"), Sense::click())
+        .interact(area, shown.response.id.with("all"), Sense::CLICK)
         .clicked()
     {
         shown.inner.request_focus();

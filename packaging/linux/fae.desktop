@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Fae
+Comment=Open a desktop on another computer
+Exec=fae %u
+Icon=fae
+StartupWMClass=fae
+Categories=Network;RemoteAccess;
+Keywords=remote;desktop;virtual;
+MimeType=x-scheme-handler/fae;

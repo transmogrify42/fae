@@ -1,0 +1,6 @@
+#!/bin/sh
+# An update restarts the service if it is set up here. Desktops keep running.
+set -e
+if [ "$1" = configure ] && [ -f /etc/systemd/system/fae.service ]; then
+    /usr/bin/fae service setup >/dev/null
+fi

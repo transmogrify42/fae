@@ -2,10 +2,33 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.transmogrify42.fae</string>
 	<key>CFBundleName</key>
 	<string>Fae</string>
 	<key>CFBundleDisplayName</key>
 	<string>Fae</string>
+	<key>CFBundleExecutable</key>
+	<string>fae</string>
+	<key>CFBundleIconFile</key>
+	<string>fae</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Desktop</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>fae</string>
+			</array>
+		</dict>
+	</array>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>

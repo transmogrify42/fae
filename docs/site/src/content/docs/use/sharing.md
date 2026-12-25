@@ -33,9 +33,9 @@ You can do the same in the panel. Guests can ask for control there, and you can 
 ## Point and draw
 
 Everyone sees the pointers of the others, with their names. In the panel, choose how your own pointer looks to the others.
-The spotlight shows them where to look.
 
-- **Draw** draws over the desktop. Programs in the desktop aren't affected.
+- **Draw** draws over the desktop, with pens, shapes and text. Its spotlight shows everyone where to look. Programs in the desktop
+  aren't affected.
 - **Whiteboard** opens an empty page for everyone. You can save it as a picture. It is gone when the desktop ends.
 
 ## Chat

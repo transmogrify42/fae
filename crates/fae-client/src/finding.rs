@@ -30,8 +30,6 @@ impl Search {
 
     pub fn draw_field(&mut self, ui: &mut Ui, hint: &str) -> Response {
         let field = field(ui, &mut self.words, hint, false);
-        let words = &self.words;
-        field.widget_info(|| WidgetInfo::text_edit(true, words.as_str(), words.as_str(), hint));
         if field.changed() {
             self.look_at = Some(Instant::now() + TYPING);
             if self.words().is_empty() {

@@ -39,6 +39,16 @@ npm test
 npm run build
 ```
 
+## Packages
+
+| Script | Makes | Also needs |
+| --- | --- | --- |
+| `scripts/package-linux.sh` | Signed packages for Linux, and their repositories | `cargo-deb`, `cargo-generate-rpm`, `cargo-about`, GnuPG, `rpm`, `apt-utils` and `createrepo_c` |
+| `scripts/package-mac.sh` | A disk image for macOS | `cargo-about` |
+| `scripts/package-windows.sh` | An installer for Windows | `cargo-about`, `wixl` and `msitools` |
+
+Each script explains its options in its first lines.
+
 ## A program for older systems
 
 This builds one file that runs on Red Hat Enterprise Linux 8 and later, and on other distributions from 2018 or later:

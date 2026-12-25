@@ -1,0 +1,14 @@
+Fae is under the Apache License 2.0. THIRD-PARTY.md says what else its source code has. The program also
+has code from the projects below.
+
+{{#each licenses}}
+================================================================================
+{{name}}
+
+{{#each used_by}}
+{{crate.name}} {{crate.version}}{{#if crate.repository}}, {{crate.repository}}{{/if}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

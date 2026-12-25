@@ -41,7 +41,7 @@ canvas {
   touch-action: none;
 }
 
-body > textarea:not(.note) {
+main > textarea {
   position: absolute;
   box-sizing: border-box;
   width: 1.5rem;
@@ -288,7 +288,7 @@ figure > :first-child {
 }
 
 /* While it is empty. */
-body > textarea:not(.note):is(:placeholder-shown, [inputmode="text"]) {
+main > textarea:is(:placeholder-shown, [inputmode="text"]) {
   opacity: 0;
 }
 

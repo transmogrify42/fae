@@ -98,6 +98,11 @@ fn run(
     if let Some(found) = found {
         program.begin(found)?;
     }
+    #[cfg(target_os = "macos")]
+    let _links = crate::links::Links::listen({
+        let proxy = program.proxy.clone();
+        move |link| drop(proxy.send_event(Happened::Link(link)))
+    });
     let ran = events.run_app(&mut program);
     program.leave();
     ran.map_err(|reason| format!("The window failed: {reason}"))?;
@@ -113,6 +118,9 @@ pub enum Happened {
     Reader(accesskit_winit::Event),
     #[cfg(target_os = "macos")]
     Menu(menu::Choice),
+    /// Someone has clicked this link elsewhere.
+    #[cfg(target_os = "macos")]
+    Link(String),
     /// This can't be used, or not any more.
     NoDevice(device::Kind),
     /// The same during a call.
@@ -388,17 +396,21 @@ impl Program {
     }
 
     #[cfg(target_os = "macos")]
+    fn go_to(&mut self, events: &ActiveEventLoop, address: String) {
+        self.leave();
+        self.address.clone_from(&address);
+        self.choose_again(events, None);
+        self.do_wish(events, Wish::Connect(address));
+    }
+
+    #[cfg(target_os = "macos")]
     fn choose(&mut self, events: &ActiveEventLoop, choice: menu::Choice) {
         match choice {
             menu::Choice::Recent(place) => {
                 let recent = self.menus.as_ref().and_then(|menus| menus.recent(place));
-                let Some(address) = recent.map(|recent| recent.address.clone()) else {
-                    return;
-                };
-                self.leave();
-                self.address.clone_from(&address);
-                self.choose_again(events, None);
-                self.do_wish(events, Wish::Connect(address));
+                if let Some(address) = recent.map(|recent| recent.address.clone()) {
+                    self.go_to(events, address);
+                }
             }
             menu::Choice::Disconnect if self.find_local.is_some() => {
                 self.choose_again(events, None)
@@ -516,6 +528,8 @@ impl ApplicationHandler<Happened> for Program {
             Happened::Session(..) | Happened::Start(..) | Happened::Files(..) => {}
             #[cfg(target_os = "macos")]
             Happened::Menu(choice) => self.choose(events, choice),
+            #[cfg(target_os = "macos")]
+            Happened::Link(address) => self.go_to(events, address),
             Happened::NoDevice(kind) => {
                 if let Some(Desktop { app, .. }) = &mut self.desktop
                     && let Some(shown) = &mut app.shown
@@ -1116,7 +1130,7 @@ impl App {
         self.holds_shortcut_keys() && code == keys::COMMA
     }
 
-    /// The key next to it opens the list of people, and Tab goes on from there.
+    /// The key next to it opens the panel, and Tab goes on from there.
     fn is_people_shortcut(&self, code: u16) -> bool {
         self.holds_shortcut_keys() && code == keys::PERIOD
     }
@@ -1155,11 +1169,10 @@ impl App {
     }
 
     fn open_people(&mut self) {
-        if let Some(shown) = &mut self.shown
-            && shown.panel.open_people(&shown.window)
-        {
+        self.let_go();
+        if let Some(shown) = &mut self.shown {
+            shown.panel.call_up(&shown.window);
             shown.window.request_redraw();
-            self.let_go();
         }
     }
 

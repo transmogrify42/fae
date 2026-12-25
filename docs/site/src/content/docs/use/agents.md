@@ -2,7 +2,7 @@
 title: AI agents
 description: Add an AI agent to the chat of your desktops, and let it use the desktop.
 sidebar:
-  order: 9
+  order: 10
 ---
 
 Any program that speaks the [Agent Client Protocol](https://agentclientprotocol.com) can join the chat of your desktops. Add it

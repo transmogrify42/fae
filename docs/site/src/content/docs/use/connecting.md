@@ -73,4 +73,4 @@ fae connect work --less-data   # less color detail
 fae connect work --limit 5     # at most 5 megabits per second
 ```
 
-Both are also in the settings. They change only your own picture.
+Both are also in the settings, under **Connection**. They change only your own picture.

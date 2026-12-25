@@ -29,6 +29,8 @@ mod kept;
 mod keychain;
 mod keys;
 mod layout;
+#[cfg(target_os = "macos")]
+mod links;
 pub mod local;
 mod markdown;
 #[cfg(target_os = "macos")]

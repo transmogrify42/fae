@@ -429,6 +429,7 @@ pub fn field(ui: &mut Ui, text: &mut String, hint: &str, is_secret: bool) -> Res
         ui.add(edit)
     });
     let field = shown.inner;
+    name_field(&field, if is_secret { "" } else { text.as_str() }, hint);
     if field.has_focus() {
         let area = shown.response.rect;
         let stroke = Stroke::new(2.0, colors.focus);
@@ -436,6 +437,15 @@ pub fn field(ui: &mut Ui, text: &mut String, hint: &str, is_secret: bool) -> Res
         ui.painter().rect_stroke(area, 12.0, stroke, kind);
     }
     field
+}
+
+/// Tells screen readers what to write there. The hint is gone when there is text.
+pub fn name_field(field: &Response, text: &str, name: &str) {
+    field.widget_info(|| {
+        let mut info = WidgetInfo::text_edit(true, text, text, name);
+        info.label = Some(name.to_owned());
+        info
+    });
 }
 
 pub fn toggle(ui: &mut Ui, label: &str, is_on: &mut bool) {

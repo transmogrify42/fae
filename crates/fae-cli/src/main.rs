@@ -22,6 +22,8 @@ use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+#[cfg(windows)]
+use windows_sys::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
 
 /// What macOS shows in the menu bar is otherwise the name of the command.
 // SAFETY: This is where the system looks for it in a program without a bundle, and nothing else
@@ -115,6 +117,8 @@ enum Command {
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    leave_console();
     if let Some(answer) = fae_client::answer_ssh(std::env::args_os()) {
         return finish(answer.ok_or_else(|| "Nobody has answered".into()));
     }
@@ -164,6 +168,19 @@ fn main() -> ExitCode {
         #[cfg(target_os = "linux")]
         Command::Profile(command) => finish(command.run()),
         Command::Desktops(command) => finish(command.run()),
+    }
+}
+
+/// Someone who clicks an icon or a link gets a console that has only this program in it. Windows
+/// 11 doesn't open one, because the program's manifest says so.
+#[cfg(windows)]
+fn leave_console() {
+    let mut programs = [0; 2];
+    // SAFETY: There is room for as many as it is told. The other call has no conditions.
+    unsafe {
+        if GetConsoleProcessList(programs.as_mut_ptr(), programs.len() as u32) == 1 {
+            FreeConsole();
+        }
     }
 }
 
