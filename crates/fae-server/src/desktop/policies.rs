@@ -65,6 +65,10 @@ pub enum Action {
     Listen,
     /// Into a microphone, for the desktop's apps.
     Speak,
+    /// Talk with the others in the desktop.
+    JoinCall,
+    /// To them, in the call.
+    ShowCamera,
     /// On their own computer.
     Print,
     /// Let apps use their camera.
@@ -87,7 +91,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 24] = [
         Self::Join,
         Self::Control,
         Self::CopyOut,
@@ -99,6 +103,8 @@ impl Action {
         Self::Whiteboard,
         Self::Listen,
         Self::Speak,
+        Self::JoinCall,
+        Self::ShowCamera,
         Self::Print,
         Self::Film,
         Self::Identify,
@@ -126,6 +132,8 @@ impl Action {
             Self::Whiteboard => "whiteboard",
             Self::Listen => "listen",
             Self::Speak => "speak",
+            Self::JoinCall => "joinCall",
+            Self::ShowCamera => "showCamera",
             Self::Print => "print",
             Self::Film => "film",
             Self::Identify => "identify",
@@ -655,19 +663,19 @@ mod tests {
     fn without_a_policy_only_owners_copy_text_and_files() {
         let policies = Policies::standard();
         for (access, allowed) in [
-            (Access::Owner, [true; 22]),
+            (Access::Owner, [true; 24]),
             (
                 Access::Control,
                 [
-                    true, true, false, false, false, false, true, true, true, true, false, false,
-                    false, false, false, false, true, true, false, false, true, true,
+                    true, true, false, false, false, false, true, true, true, true, false, true,
+                    true, false, false, false, false, false, true, true, false, false, true, true,
                 ],
             ),
             (
                 Access::Watching,
                 [
-                    true, false, false, false, false, false, true, true, true, true, false, false,
-                    false, false, false, false, false, true, false, false, true, true,
+                    true, false, false, false, false, false, true, true, true, true, false, true,
+                    true, false, false, false, false, false, false, true, false, false, true, true,
                 ],
             ),
         ] {

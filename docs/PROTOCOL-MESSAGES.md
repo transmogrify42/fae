@@ -88,6 +88,9 @@ Exactly one of these at a time.
 | 75 | `channels` | List of `Text` | The names of those for which this person's client has a program. |
 | 76 | `channel` | [`Channel`](#channel) | Also the first message from a program on the desktop's own computer, instead of hello, with `open`. |
 | 77 | `decodesAv1` | `Bool` | Whether this client can decode AV1 with a color for each pixel, from now on. A desktop may then use that where the connection is slow. |
+| 78 | `call` | [`InCall`](#incall) | Joins the call, changes something about it, or leaves it. |
+| 79 | `talk` | [`Sound`](#sound) | What this person's microphone hears, for the call. |
+| 80 | `showFace` | [`Filmed`](#filmed) | What this person's camera sees, for the call. |
 
 ## Arrived
 
@@ -155,6 +158,12 @@ Exactly one of these at a time.
 | 50 | `recording` | [`Recording`](#recording) | At the start, and whenever it changes. |
 | 51 | `recordings` | [`RecordingsTold`](#recordingstold) |  |
 | 52 | `channel` | [`Channel`](#channel) |  |
+| 53 | `mayCall` | [`MayCall`](#maycall) | False for both until this comes. |
+| 54 | `callers` | List of [`Caller`](#caller) | Everyone in the call. Empty if there is none. It comes whenever this changes. |
+| 55 | `voices` | [`Sound`](#sound) | Of the others in the call, already mixed, only for those who are in it. |
+| 56 | `face` | [`Face`](#face) |  |
+| 57 | `faceArrived` | `UInt64` | The number of the `showFace` that has just arrived. The next can follow. |
+| 58 | `wantFace` | `Void` | Someone needs the next `showFace` to be whole. |
 
 ## InRoom
 
@@ -1268,3 +1277,36 @@ Each can be played without the others. A large one comes in several parts.
 | 5 | `bytes` | `UInt64` |  |
 | 6 | `isOn` | `Bool` | It still goes on. |
 | 7 | `isMemory` | `Bool` | It is what a desktop remembers of its past. |
+
+## InCall
+
+| Number | Name | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 | `isIn` | `Bool` |  |
+| 1 | `isMuted` | `Bool` | Then nothing from this person's microphone is sent. |
+| 2 | `hasCamera` | `Bool` |  |
+
+## MayCall
+
+| Number | Name | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 | `joins` | `Bool` |  |
+| 1 | `showsCamera` | `Bool` |  |
+
+## Caller
+
+| Number | Name | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 | `person` | `UInt64` | As in `Person`. |
+| 1 | `isMuted` | `Bool` |  |
+| 2 | `hasCamera` | `Bool` |  |
+| 3 | `isTalking` | `Bool` | Something can be heard from them now. |
+
+## Face
+
+What the camera of someone in the call sees.
+
+| Number | Name | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 | `person` | `UInt64` |  |
+| 1 | `picture` | [`Filmed`](#filmed) |  |

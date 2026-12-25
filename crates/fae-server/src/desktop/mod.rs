@@ -47,6 +47,7 @@ mod timing;
 mod unix;
 mod using;
 mod viewers;
+mod voices;
 mod watching;
 mod web_transport;
 #[cfg(windows)]

@@ -1,6 +1,7 @@
 //! Everyone who is connected to a desktop, and what each of them may be sent next.
 
 pub mod agents;
+mod calling;
 mod channels;
 mod chat;
 mod connecting;
@@ -25,6 +26,7 @@ use super::rate::{PLENTY, Pace, Rate};
 use super::system::Wake;
 use super::timing::Timing;
 use agents::Agent;
+use calling::Call;
 use chat::Written;
 use connecting::Devices;
 pub use connecting::{Connected, Kind, News, PortNews};
@@ -166,6 +168,7 @@ struct List {
     /// What the microphones have heard for it.
     voices: Vec<Voice>,
     camera: Camera,
+    call: Call,
     cards: Cards,
     keys: Keys,
     devices: Devices,
@@ -429,6 +432,7 @@ impl Viewers {
             recorder: String::new(),
             voices: Vec::new(),
             camera: Camera::default(),
+            call: Call::default(),
             cards: Cards::default(),
             keys: Keys::default(),
             devices: Devices::default(),

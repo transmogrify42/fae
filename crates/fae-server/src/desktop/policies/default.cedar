@@ -73,6 +73,14 @@ permit (principal, action == Fae::Action::"chat", resource);
 @id("whiteboard")
 permit (principal, action == Fae::Action::"whiteboard", resource);
 
+// Everyone who is connected can talk with the others.
+@id("call")
+permit (
+  principal,
+  action in [Fae::Action::"joinCall", Fae::Action::"showCamera"],
+  resource
+);
+
 // Agents work with the owner's account. So someone also needs control for this, because in control
 // they could do the same in a terminal.
 @id("ask-agent")
