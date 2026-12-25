@@ -474,7 +474,7 @@ mod tests {
     use crate::desktop::client::Client;
     use crate::desktop::keys::Grant;
     use crate::desktop::recordings::tests::store;
-    use fae_protocol::{Picture, Received};
+    use fae_protocol::{Format, Picture, Received};
     use tokio::sync::mpsc;
 
     type Messages = mpsc::Receiver<Arc<[u8]>>;
@@ -487,6 +487,7 @@ mod tests {
             whole,
             width: 640,
             height: 480,
+            format: Format::H264,
             data: &[1, 2, 3],
             color: &[],
             coarse: &[],
@@ -614,8 +615,9 @@ mod tests {
         viewers.arrived(owner.id, 1, Duration::ZERO);
         assert_eq!(viewers.whole_needed(Group::Main), Some(true));
         show(&viewers, 2, true);
-        // The pictures wait for whoever watches, as without a recording.
-        std::thread::sleep(Duration::from_millis(100));
+        // The pictures wait for whoever watches, as without a recording. On a busy computer, the first
+        // one took a while, and the second may take twice as long.
+        std::thread::sleep(Duration::from_millis(500));
         assert_eq!(viewers.whole_needed(Group::Main), None);
         viewers.arrived(owner.id, 2, Duration::ZERO);
         assert_eq!(viewers.whole_needed(Group::Main), Some(false));

@@ -20,6 +20,8 @@ void main() {
 pub struct Shader {
     program: GLuint,
     target: GLuint,
+    /// The texture that was made for the result, if it isn't someone else's.
+    own: GLuint,
     /// The result. Black at first.
     pub texture: GLuint,
     /// Of the desktop.
@@ -104,10 +106,44 @@ impl Shader {
         size: Size,
         (width, height): (i32, i32),
     ) -> Result<Self, String> {
+        let mut texture = 0;
+        // SAFETY: guaranteed by the caller. What was bound is unbound again.
+        unsafe {
+            gl.GenTextures(1, &mut texture);
+            gl.BindTexture(ffi::TEXTURE_2D, texture);
+            gl.TexStorage2D(ffi::TEXTURE_2D, 1, format, width, height);
+            gl.BindTexture(ffi::TEXTURE_2D, 0);
+            let made = Self::onto(gl, source, texture, size, (width, height));
+            match made {
+                Ok(shader) => Ok(Self {
+                    own: texture,
+                    ..shader
+                }),
+                Err(reason) => {
+                    gl.DeleteTextures(1, &texture);
+                    Err(reason)
+                }
+            }
+        }
+    }
+
+    /// The same with a texture for the result, which has to exist for as long as this. The last
+    /// two numbers are its size.
+    ///
+    /// # Safety
+    /// As for `Shaders::new`.
+    pub unsafe fn onto(
+        gl: &Gles2,
+        source: &str,
+        texture: GLuint,
+        size: Size,
+        (width, height): (i32, i32),
+    ) -> Result<Self, String> {
         let mut shader = Self {
             program: 0,
             target: 0,
-            texture: 0,
+            own: 0,
+            texture,
             size,
             width,
             height,
@@ -132,10 +168,6 @@ impl Shader {
             let mut works = 0;
             gl.GetProgramiv(shader.program, ffi::LINK_STATUS, &mut works);
 
-            gl.GenTextures(1, &mut shader.texture);
-            gl.BindTexture(ffi::TEXTURE_2D, shader.texture);
-            gl.TexStorage2D(ffi::TEXTURE_2D, 1, format, width, height);
-            gl.BindTexture(ffi::TEXTURE_2D, 0);
             gl.GenFramebuffers(1, &mut shader.target);
             gl.BindFramebuffer(ffi::FRAMEBUFFER, shader.target);
             gl.FramebufferTexture2D(
@@ -161,7 +193,10 @@ impl Shader {
     }
 
     /// Gives the program these textures under these names.
-    unsafe fn draw(&self, gl: &Gles2, textures: &[(&CStr, GLuint)]) {
+    ///
+    /// # Safety
+    /// As for `Shaders::draw`.
+    pub unsafe fn draw(&self, gl: &Gles2, textures: &[(&CStr, GLuint)]) {
         // SAFETY: guaranteed by the caller. The renderer turns blending and clipping on
         // again when it needs them.
         unsafe {
@@ -193,12 +228,34 @@ impl Shader {
         }
     }
 
-    unsafe fn delete(&self, gl: &Gles2) {
+    /// Copies the result, with this many values for each pixel. Waits until it is drawn.
+    ///
+    /// # Safety
+    /// As for `Shaders::draw`.
+    pub unsafe fn read(&self, gl: &Gles2, values: usize, result: &mut [u8]) {
+        // The only kind that every OpenGL can read.
+        let mut pixels = vec![0_u8; (self.width * self.height * 4) as usize];
+        // SAFETY: guaranteed by the caller, and there is room for all pixels.
+        unsafe {
+            gl.BindFramebuffer(ffi::FRAMEBUFFER, self.target);
+            let to = pixels.as_mut_ptr().cast();
+            let (width, height) = (self.width, self.height);
+            gl.ReadPixels(0, 0, width, height, ffi::RGBA, ffi::UNSIGNED_BYTE, to);
+            gl.BindFramebuffer(ffi::FRAMEBUFFER, 0);
+        }
+        for (result, pixel) in result.chunks_exact_mut(values).zip(pixels.chunks_exact(4)) {
+            result.copy_from_slice(&pixel[..values]);
+        }
+    }
+
+    /// # Safety
+    /// As for `Shaders::draw`. It can't be used after this.
+    pub unsafe fn delete(&self, gl: &Gles2) {
         // SAFETY: guaranteed by the caller. OpenGL ignores what wasn't created.
         unsafe {
             gl.DeleteProgram(self.program);
             gl.DeleteFramebuffers(1, &self.target);
-            gl.DeleteTextures(1, &self.texture);
+            gl.DeleteTextures(1, &self.own);
         }
     }
 }

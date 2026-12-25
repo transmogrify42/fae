@@ -3,7 +3,7 @@
 use fae_network::lanes::{self, Packets};
 use fae_network::{connect, fingerprint};
 use fae_protocol::link::Place;
-use fae_protocol::{ALPN, Picture, ToClient, ToServer, receive, send};
+use fae_protocol::{ALPN, Format, Picture, ToClient, ToServer, receive, send};
 use quinn::congestion::BbrConfig;
 use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Endpoint, ServerConfig, TransportConfig};
@@ -87,6 +87,7 @@ async fn pass(one_in: u64) {
                     whole: number == 1,
                     width: 100,
                     height: 100,
+                    format: Format::H264,
                     data: &data,
                     color: &[],
                     coarse: &[],
@@ -118,7 +119,7 @@ async fn pass(one_in: u64) {
     send(&mut connected.to, &ToServer::StartOver.to_bytes())
         .await
         .unwrap();
-    let (mut pictures, mut sounds, mut last) = (0, 0, 0);
+    let (mut pictures, mut sounds, mut last, mut late) = (0, 0, 0, 0);
     while pictures < PICTURES {
         let message = receive(&mut connected.from).await.unwrap().unwrap();
         match message.to_client().unwrap().unwrap() {
@@ -128,9 +129,10 @@ async fn pass(one_in: u64) {
                 assert!(picture.data.iter().all(|byte| *byte == pictures as u8));
             }
             ToClient::Sound { number, .. } => {
-                // The first ones can be in the stream.
-                assert!(number > last || number < 50, "{number} after {last}");
-                last = number;
+                // The first ones are in the stream, which packets can overtake. It keeps its order.
+                let before = if number > last { &mut last } else { &mut late };
+                assert!(number > *before, "{number} after {before}");
+                *before = number;
                 sounds += 1;
             }
             _ => panic!("nobody sent that"),

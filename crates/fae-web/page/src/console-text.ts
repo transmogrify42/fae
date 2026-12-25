@@ -97,7 +97,7 @@ export function time(minutes: number): string {
     return `${Math.round(minutes)} min`;
   }
   const hours = minutes / 60;
-  return hours < 48 ? `${hours < 10 ? hours.toFixed(1) : Math.round(hours)} h` : several(Math.round(hours / 24), "day");
+  return hours < 48 ? `${hours < 10 ? Number(hours.toFixed(1)) : Math.round(hours)} h` : several(Math.round(hours / 24), "day");
 }
 
 /** Of minutes, for adding them up. */

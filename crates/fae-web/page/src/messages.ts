@@ -351,7 +351,13 @@ export const ToServer_Which = {
 * Also the first message from a program on the desktop's own computer, instead of hello, with `open`.
 *
 */
-  CHANNEL: 76
+  CHANNEL: 76,
+  /**
+* Whether this client can decode AV1 with a color for each pixel, from now on. A desktop may then use
+* that where the connection is slow.
+*
+*/
+  DECODES_AV1: 77
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -432,6 +438,7 @@ export class ToServer extends $.Struct {
   static readonly ARRIVED = ToServer_Which.ARRIVED;
   static readonly CHANNELS = ToServer_Which.CHANNELS;
   static readonly CHANNEL = ToServer_Which.CHANNEL;
+  static readonly DECODES_AV1 = ToServer_Which.DECODES_AV1;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -2062,6 +2069,22 @@ export class ToServer extends $.Struct {
   set channel(value: Channel) {
     $.utils.setUint16(0, 76, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Whether this client can decode AV1 with a color for each pixel, from now on. A desktop may then use
+* that where the connection is slow.
+*
+*/
+  get decodesAv1(): boolean {
+    $.utils.testWhich("decodesAv1", $.utils.getUint16(0, this), 77, this);
+    return $.utils.getBit(64, this);
+  }
+  get _isDecodesAv1(): boolean {
+    return $.utils.getUint16(0, this) === 77;
+  }
+  set decodesAv1(value: boolean) {
+    $.utils.setUint16(0, 77, this);
+    $.utils.setBit(64, value, this);
   }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
@@ -4856,8 +4879,28 @@ export class Picture extends $.Struct {
   set exact(value: $.Data) {
     $.utils.copyFrom(value, $.utils.getPointer(4, this));
   }
+  /**
+* Of `data`. It changes only with a whole picture.
+*
+*/
+  get format(): Format {
+    return $.utils.getUint16(14, this) as Format;
+  }
+  set format(value: Format) {
+    $.utils.setUint16(14, value, this);
+  }
   toString(): string { return "Picture_" + super.toString(); }
 }
+export const Format = {
+  H264: 0,
+  /**
+* Only for those who can decode it. It has a color for each pixel (4:4:4), so it needs no `color`. Each
+* picture is one temporal unit in the low-overhead format.
+*
+*/
+  AV1: 1
+} as const;
+export type Format = (typeof Format)[keyof typeof Format];
 export class Strip extends $.Struct {
   static readonly _capnp = {
     displayName: "Strip",
@@ -8147,10 +8190,15 @@ export const Channel_Which = {
   DATA: 2,
   /**
 * How much of the other side's data its program has taken since the last time. Each `data` counts as
-* its bytes and 1024 more. No side has more than 128 KiB on the way.
+* its bytes and 1024 more. No side has more than 4 MiB on the way.
 *
 */
-  TAKEN: 3
+  TAKEN: 3,
+  /**
+* The other side's program has ended, or nobody could start it.
+*
+*/
+  GONE: 4
 } as const;
 export type Channel_Which = (typeof Channel_Which)[keyof typeof Channel_Which];
 /**
@@ -8162,6 +8210,7 @@ export class Channel extends $.Struct {
   static readonly CLOSE = Channel_Which.CLOSE;
   static readonly DATA = Channel_Which.DATA;
   static readonly TAKEN = Channel_Which.TAKEN;
+  static readonly GONE = Channel_Which.GONE;
   static readonly _capnp = {
     displayName: "Channel",
     id: "f66249e0753e55a3",
@@ -8229,7 +8278,7 @@ export class Channel extends $.Struct {
   }
   /**
 * How much of the other side's data its program has taken since the last time. Each `data` counts as
-* its bytes and 1024 more. No side has more than 128 KiB on the way.
+* its bytes and 1024 more. No side has more than 4 MiB on the way.
 *
 */
   get taken(): number {
@@ -8242,6 +8291,12 @@ export class Channel extends $.Struct {
   set taken(value: number) {
     $.utils.setUint16(4, 3, this);
     $.utils.setUint32(8, value, this);
+  }
+  get _isGone(): boolean {
+    return $.utils.getUint16(4, this) === 4;
+  }
+  set gone(_: true) {
+    $.utils.setUint16(4, 4, this);
   }
   toString(): string { return "Channel_" + super.toString(); }
   which(): Channel_Which {

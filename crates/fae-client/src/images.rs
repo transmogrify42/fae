@@ -1,5 +1,6 @@
 //! Images in the chat, and the faces of people. Other people send them, so they can be anything.
 
+use crate::session::CursorImage;
 use egui::ColorImage;
 use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits, RgbaImage};
@@ -41,6 +42,58 @@ fn no_larger(image: DynamicImage, most: u32) -> DynamicImage {
         image.thumbnail(most, most)
     } else {
         image
+    }
+}
+
+/// How wide the small picture of a desktop is in its file. It shows half as large, for screens
+/// with two pixels for one.
+const PREVIEW: u32 = 192;
+
+/// Makes a file with a small picture of a desktop.
+pub fn preview(desktop: RgbaImage) -> Option<Vec<u8>> {
+    write(no_larger(desktop.into(), PREVIEW))
+}
+
+/// Makes a cursor smaller by this factor.
+pub fn shrink_cursor(cursor: CursorImage, by: f64) -> CursorImage {
+    let shorter = |side: u16| (f64::from(side) / by).round() as u16;
+    let (width, height) = (shorter(cursor.width), shorter(cursor.height));
+    let old = (cursor.width.into(), cursor.height.into());
+    if width == 0 || height == 0 {
+        return cursor;
+    }
+    let mut pixels = cursor.pixels.clone();
+    // Transparent pixels have no color that others could mix with.
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        let alpha = u16::from(pixel[3]);
+        for color in &mut pixel[..3] {
+            *color = (u16::from(*color) * alpha / 255) as u8;
+        }
+    }
+    let Some(image) = RgbaImage::from_raw(old.0, old.1, pixels) else {
+        return cursor;
+    };
+    let mut image = image::imageops::resize(
+        &image,
+        width.into(),
+        height.into(),
+        image::imageops::FilterType::Triangle,
+    );
+    for pixel in image.pixels_mut() {
+        let alpha = u16::from(pixel[3]).max(1);
+        for color in &mut pixel.0[..3] {
+            *color = (u16::from(*color) * 255 / alpha).min(255) as u8;
+        }
+    }
+    let hotspot = |place: u16, side: u16| ((f64::from(place) / by) as u16).min(side - 1);
+    CursorImage {
+        width,
+        height,
+        hotspot: (
+            hotspot(cursor.hotspot.0, width),
+            hotspot(cursor.hotspot.1, height),
+        ),
+        pixels: image.into_raw(),
     }
 }
 
@@ -91,6 +144,24 @@ fn on_white(image: &DynamicImage) -> DynamicImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_smaller_cursor_keeps_its_colors() {
+        // The left half is white, and the right half is transparent.
+        let row = |x: usize| if x < 4 { [255; 4] } else { [0; 4] };
+        let cursor = CursorImage {
+            width: 8,
+            height: 8,
+            hotspot: (7, 2),
+            pixels: (0..64).flat_map(|at| row(at % 8)).collect(),
+        };
+        let small = shrink_cursor(cursor, 2.0);
+        assert_eq!((small.width, small.height, small.hotspot), (4, 4, (3, 1)));
+        for pixel in small.pixels.as_chunks::<4>().0 {
+            let has_color = pixel[3] > 0;
+            assert_eq!(pixel[0], if has_color { 255 } else { 0 });
+        }
+    }
 
     #[test]
     fn any_image_gets_small_enough() {

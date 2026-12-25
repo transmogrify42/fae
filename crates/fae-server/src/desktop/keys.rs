@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-/// How long links and tokens can be used. For a token this starts again whenever it is
-/// used, and when that connection ends.
+/// How long links can be used, and the tokens of guests. For a token this starts again whenever
+/// it is used, and when that connection ends.
 const VALID: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The same for a code that someone scans.
@@ -137,7 +137,9 @@ impl Keys {
     fn password(&self) -> Result<(password::Record, Password), String> {
         let kept: Option<Password> = read(&self.record.folder.join(PASSWORD));
         let kept = kept.and_then(|kept| Some((password::Record::from_bytes(&kept.check)?, kept)));
-        kept.ok_or_else(|| "This desktop has no password. `fae password` there sets one".into())
+        kept.ok_or_else(|| {
+            "This desktop has no password. To set one, run “fae password” on its computer.".into()
+        })
     }
 
     /// Counts a try. It is given back if it was right.
@@ -229,7 +231,9 @@ impl Keys {
     /// What a token allows now. None if nobody may come back with it.
     pub fn granted(&self, token: &Secret) -> Option<Grant> {
         let token = self.path("token", token);
-        is_fresh(&token).then(|| read(&token)).flatten()
+        let grant: Grant = read(&token)?;
+        // The owner's own computers can come back for as long as the desktop exists.
+        (grant.access == Access::Owner || is_fresh(&token)).then_some(grant)
     }
 
     /// Changes what a token allows, unless it is gone.
@@ -405,6 +409,9 @@ mod tests {
         let token = keys.new_token(&guest()).unwrap();
         age(&keys, "token", &token);
         assert_eq!(keys.admit(&token), None);
+        let token = keys.new_token(&Grant::owner()).unwrap();
+        age(&keys, "token", &token);
+        assert_eq!(keys.admit(&token), Some((token, Grant::owner())));
         fs::remove_dir_all(&keys.record.folder).unwrap();
     }
 }

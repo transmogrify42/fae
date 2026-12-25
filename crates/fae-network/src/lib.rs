@@ -50,8 +50,20 @@ pub struct Connected {
     pub certificate: Option<Fingerprint>,
     /// None for HTTPS.
     pub endpoint: Option<Endpoint>,
+    pub pulse: Pulse,
     pub from: From,
     pub to: To,
+}
+
+/// Tells how long the network takes. The connection stays open for as long as there is one.
+#[derive(Default)]
+pub struct Pulse(Option<quinn::Connection>);
+
+impl Pulse {
+    /// The way there and back, as QUIC measures it all the time. None for HTTPS.
+    pub fn round_trip(&self) -> Option<Duration> {
+        Some(self.0.as_ref()?.rtt())
+    }
 }
 
 /// Says goodbye, so that the other side doesn't wait for this one.
@@ -164,6 +176,7 @@ async fn with_quic(
     Ok(Connected {
         certificate: chain.and_then(|chain| chain.first().map(fingerprint)),
         endpoint: Some(endpoint),
+        pulse: Pulse(Some(connection.clone())),
         from: Box::new(Gathered::new(connection, from)),
         to: Box::new(to),
     })
@@ -206,6 +219,7 @@ async fn with_https(
     Ok(Connected {
         certificate,
         endpoint: None,
+        pulse: Pulse::default(),
         from: Box::new(from),
         to: Box::new(to),
     })

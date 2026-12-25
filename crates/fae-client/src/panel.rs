@@ -10,13 +10,17 @@ use crate::connecting::Connecting;
 use crate::courier;
 use crate::device::{self, Device, GAP, Kind};
 use crate::files::{Done, Files};
+#[cfg(target_os = "macos")]
+use crate::menu::{Choice, State};
 use crate::pen::{Pen, Surface};
 use crate::people::{self, Offer, People, Wish};
 use crate::player;
 use crate::recordings::Recordings;
 use crate::security_keys::SecurityKeys;
 use crate::session::{Event, Frame as Picture, Remote};
-use crate::settings::{Choices, Parts, Place, Settings};
+#[cfg(target_os = "macos")]
+use crate::settings;
+use crate::settings::{Choices, Page, Parts, Place, Settings};
 use crate::sound;
 use crate::start::Helpers;
 use crate::ui::{Colors, Icon, Layer, Screen, bold, button, card, ring};
@@ -445,8 +449,8 @@ impl Panel {
         self.is_stale = true;
     }
 
-    pub fn set_quality(&mut self, quality: Quality) {
-        self.settings.set_quality(quality);
+    pub fn set_quality(&mut self, quality: Quality, round_trip: Option<Duration>) {
+        self.settings.set_quality(quality, round_trip);
         self.is_stale = true;
     }
 
@@ -492,6 +496,7 @@ impl Panel {
         match what {
             Some(Open::Settings) => {
                 self.choices.full_screen = window.fullscreen().is_some();
+                self.settings.scale = window.scale_factor();
                 self.settings.has_several =
                     !self.is_one_app && window.available_monitors().nth(1).is_some();
                 self.settings.open();
@@ -510,6 +515,87 @@ impl Panel {
 
     pub fn open_settings(&mut self, window: &Window) {
         self.show(window, Some(Open::Settings));
+    }
+
+    #[cfg(target_os = "macos")]
+    fn open_settings_at(&mut self, window: &Window, page: Page) {
+        self.open_settings(window);
+        self.settings.turn_to(page);
+        self.is_stale = true;
+    }
+
+    /// What the menus can do with it.
+    #[cfg(target_os = "macos")]
+    pub fn menus(&self) -> State {
+        let recordings = &self.recordings;
+        let has_others = self.has_others();
+        let mut can = vec![
+            Choice::Settings(None),
+            Choice::Disconnect,
+            Choice::Mute,
+            Choice::FullScreen,
+            Choice::Numbers,
+        ];
+        let some = [
+            (recordings.may_record(), Choice::Record),
+            (recordings.is_useful(), Choice::Past),
+            (self.files.is_allowed(), Choice::Files),
+            (self.pen.may_use_board, Choice::Board),
+            (self.chats.is_useful(), Choice::Chat),
+            (has_others, Choice::People),
+            (has_others, Choice::Draw),
+            (has_others, Choice::Panel(Place::Float)),
+            (has_others, Choice::Panel(Place::Dock)),
+            (has_others, Choice::Panel(Place::Hide)),
+        ];
+        can.extend(
+            some.into_iter()
+                .filter(|(is_there, _)| *is_there)
+                .map(|(_, choice)| choice),
+        );
+        let pages = settings::pages(&self.connecting, recordings);
+        can.extend(pages.into_iter().map(|page| Choice::Settings(Some(page))));
+
+        let mut on = vec![Choice::Panel(self.choices.place)];
+        let some = [
+            (recordings.is_on(), Choice::Record),
+            (self.choices.is_muted, Choice::Mute),
+            (self.choices.shows_numbers, Choice::Numbers),
+        ];
+        on.extend(
+            some.into_iter()
+                .filter(|(is_on, _)| *is_on)
+                .map(|(_, choice)| choice),
+        );
+        State { can, on }
+    }
+
+    /// Does what someone has chosen in the menus, if it is something in here.
+    #[cfg(target_os = "macos")]
+    pub fn choose(&mut self, window: &Window, choice: Choice) {
+        if matches!(
+            choice,
+            Choice::Settings(_) | Choice::Past | Choice::Files | Choice::Chat
+        ) {
+            self.pen.put_down();
+        }
+        match choice {
+            Choice::Settings(None) => self.open_settings(window),
+            Choice::Settings(Some(page)) => self.open_settings_at(window, page),
+            Choice::Record => self.recordings.switch(),
+            Choice::Past if self.open == Some(Open::Player) || self.recordings.go_back() => {}
+            // It can be turned on there.
+            Choice::Past => self.open_settings_at(window, Page::Recording),
+            Choice::Files => self.show(window, Some(Open::Files)),
+            Choice::Chat => self.show(window, Some(Open::Chat)),
+            Choice::Board => self.draw_on(window, Surface::Board),
+            Choice::Draw => self.draw_on(window, Surface::Desktop),
+            Choice::Mute => self.choices.is_muted ^= true,
+            Choice::Numbers => self.choices.shows_numbers ^= true,
+            Choice::Panel(place) => self.choices.place = place,
+            _ => {}
+        }
+        self.is_stale = true;
     }
 
     fn draw_on(&mut self, window: &Window, surface: Surface) {
@@ -577,6 +663,7 @@ impl Panel {
             || self.notice.is_some()
             || self.announcement.is_some()
             || self.buttons() > 0
+            || self.choices.shows_numbers
             || self.shape().is_some()
     }
 
@@ -701,9 +788,10 @@ impl Panel {
         self.is_stale |= is_near | is_over | is_due(&mut self.until);
         self.is_stale |=
             self.chats.fade() | self.screen.is_due() | self.pen.wait() | self.files.wait();
-        let asks = self.open == Some(Open::Settings) && self.settings.asks();
+        let has_settings = self.open == Some(Open::Settings);
+        let asks = (has_settings || self.choices.shows_numbers) && self.settings.asks();
         // Someone may plug in a device while they look there.
-        if asks && self.connecting.look() {
+        if asks && has_settings && self.connecting.look() {
             self.is_stale = true;
         }
         asks
@@ -714,7 +802,7 @@ impl Panel {
         let settings = self
             .settings
             .next()
-            .filter(|_| self.open == Some(Open::Settings));
+            .filter(|_| self.open == Some(Open::Settings) || self.choices.shows_numbers);
         let notice = self.notice.as_ref().map(|(_, until)| *until);
         let screen = self.screen.next();
         let pen = self.pen.next();
@@ -754,6 +842,12 @@ impl Panel {
         let mut surface = None;
         let scale = window.scale_factor() as f32;
         self.pen.flush(&context);
+        // A recording is dark for everyone, so that nobody takes it for the desktop.
+        context.set_theme(if self.open == Some(Open::Player) {
+            egui::ThemePreference::Dark
+        } else {
+            egui::ThemePreference::System
+        });
         let output = context.run_ui(input, |ui| {
             let context = ui.ctx().clone();
             if self.open == Some(Open::Player) {
@@ -765,6 +859,9 @@ impl Panel {
             self.pen.paint(&context, &self.people, scale);
             if self.strip() > 0.0 && !self.pen.is_on_board() {
                 draw_strip(ui);
+            }
+            if self.choices.shows_numbers {
+                self.settings.draw_numbers(&context);
             }
             if let Some(shape) = self.shape() {
                 self.float(&context, window, shape, &mut next, &mut surface);
@@ -779,7 +876,7 @@ impl Panel {
             match self.recordings.draw_buttons(&context, place) {
                 Ok(false) => {}
                 Ok(true) => {
-                    self.settings.open_recording();
+                    self.settings.turn_to(Page::Recording);
                     next = Some(Open::Settings);
                 }
                 Err(reason) => self.tell(reason),

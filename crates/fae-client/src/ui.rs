@@ -173,8 +173,29 @@ const DARK: Colors = Colors {
     problem: Color32::from_rgb(0xff, 0x9a, 0x8f),
 };
 
+/// Those of the page for signing in, whatever the system's theme is.
+pub const GREEN: Colors = Colors {
+    panel: Color32::from_rgb(0x10, 0x23, 0x1b),
+    text: Color32::WHITE,
+    dim: Color32::from_rgb(0xbf, 0xd3, 0xc9),
+    fill: Color32::from_rgb(0x1f, 0x3a, 0x2e),
+    fill_more: Color32::from_rgb(0x2b, 0x4d, 0x3e),
+    edge: Color32::from_rgb(0x6f, 0x96, 0x83),
+    focus: Color32::from_rgb(0xdc, 0x9b, 0xea),
+    ..DARK
+};
+
 impl Colors {
+    /// Uses these in a window instead of the system's theme.
+    pub fn wear(&'static self, context: &egui::Context) {
+        context.data_mut(|data| data.insert_temp(egui::Id::NULL, self));
+        context.all_styles_mut(|style| dress(style, self));
+    }
+
     pub fn of(context: &egui::Context) -> &'static Self {
+        if let Some(worn) = context.data(|data| data.get_temp(egui::Id::NULL)) {
+            return worn;
+        }
         match context.theme() {
             Theme::Light => &LIGHT,
             Theme::Dark => &DARK,
@@ -286,6 +307,7 @@ fn dress(style: &mut egui::Style, colors: &Colors) {
     visuals.menu_corner_radius = CornerRadius::same(14);
     visuals.selection.bg_fill = colors.fill_more;
     visuals.selection.stroke = Stroke::new(1.0, colors.text);
+    visuals.text_cursor.stroke = Stroke::new(1.5, colors.text);
     let widgets = &mut visuals.widgets;
     for (widget, fill) in [
         (&mut widgets.inactive, colors.fill),
@@ -352,8 +374,9 @@ pub fn card(colors: &Colors, radius: u8) -> Frame {
         .corner_radius(radius)
         .stroke(Stroke::new(1.0, colors.edge))
         .shadow(Shadow {
-            offset: [0, 12],
-            blur: 40,
+            offset: [0, if radius < 20 { 6 } else { 12 }],
+            // One that is wider than what is round leaves thin lines around small cards.
+            blur: radius.min(20) * 2 - 8 * u8::from(radius < 20),
             spread: 0,
             color: Color32::from_black_alpha(56),
         })
@@ -504,7 +527,9 @@ pub enum Icon {
     CardOff,
     Key,
     KeyOff,
+    /// A mark for something that goes on now.
     Record,
+    Recording,
     Past,
     Play,
     Pause,
@@ -594,6 +619,10 @@ impl Icon {
             }
             Self::Record => {
                 painter.circle_filled(middle, 4.5 * scale, stroke.color);
+            }
+            Self::Recording => {
+                painter.circle_stroke(middle, 7.0 * scale, stroke);
+                painter.circle_filled(middle, 3.5 * scale, stroke.color);
             }
             Self::Past => {
                 arc(10.0, 10.0, 7.0, 0.55, 1.4);
@@ -760,12 +789,29 @@ impl Icon {
 /// A round button with only an icon.
 pub fn icon_button(ui: &mut Ui, icon: Icon, label: &str, size: f32) -> Response {
     let colors = Colors::of(ui.ctx());
+    round(ui, icon, label, size, (None, colors.dim))
+}
+
+/// For what most people want to do there.
+pub fn main_icon_button(ui: &mut Ui, icon: Icon, label: &str, size: f32) -> Response {
+    let colors = Colors::of(ui.ctx());
+    round(ui, icon, label, size, (Some(colors.text), colors.panel))
+}
+
+fn round(
+    ui: &mut Ui,
+    icon: Icon,
+    label: &str,
+    size: f32,
+    (fill, color): (Option<Color32>, Color32),
+) -> Response {
     let (area, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-    if response.hovered() {
-        (ui.painter()).circle_filled(area.center(), size / 2.0, colors.fill_more);
+    let hovered = response.hovered().then_some(Colors::of(ui.ctx()).fill_more);
+    if let Some(fill) = fill.or(hovered) {
+        (ui.painter()).circle_filled(area.center(), size / 2.0, fill);
     }
-    let stroke = Stroke::new(1.4, colors.dim);
+    let stroke = Stroke::new(1.4, color);
     icon.paint(ui.painter(), area.center(), 18.0, stroke);
     ring(ui, &response, size / 2.0);
     response.on_hover_text(label)

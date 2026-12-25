@@ -99,6 +99,7 @@ impl Exact {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fae_protocol::Format;
 
     fn strip(row: u16, blocks: &[u8], size: (u32, u32), color: u8) -> Strip<'static> {
         let mut pixels = Vec::new();
@@ -121,6 +122,7 @@ mod tests {
             whole,
             width: 40,
             height: 24,
+            format: Format::H264,
             data: &[],
             color: &[],
             coarse: &[],

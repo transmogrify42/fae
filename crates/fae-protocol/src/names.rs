@@ -110,6 +110,53 @@ fn service(text: &str) -> Option<Address> {
     })
 }
 
+/// As someone would write it, so that it can be read again.
+impl Display for Address {
+    fn fmt(&self, text: &mut Formatter) -> fmt::Result {
+        let number_or_name = |desktop: &Option<Which>| match desktop {
+            Some(Which::Display(number)) => number.to_string(),
+            Some(Which::Name(name)) => name.to_string(),
+            None => String::new(),
+        };
+        match self {
+            Self::Here(desktop) => text.write_str(&number_or_name(desktop)),
+            Self::OverSsh { computer, desktop } => {
+                let (account, computer) = match computer.rsplit_once('@') {
+                    Some((account, computer)) => (format!("{account}@"), computer),
+                    None => (String::new(), computer.as_str()),
+                };
+                let desktop = number_or_name(desktop);
+                if computer.contains(':') {
+                    write!(text, "{account}[{computer}]:{desktop}")
+                } else {
+                    write!(text, "{account}{computer}:{desktop}")
+                }
+            }
+            Self::Link(link) => link.fmt(text),
+            Self::WithPassword(place) => place.fmt(text),
+            Self::Service {
+                account,
+                place,
+                desktop,
+            } => {
+                let place = place.to_string();
+                let server = place.strip_prefix(link::START).unwrap_or(&place);
+                let port = format!(":{SERVICE_PORT}");
+                let server = server.strip_suffix(&port).unwrap_or(server);
+                text.write_str(link::START)?;
+                if let Some(account) = account {
+                    write!(text, "{account}@")?;
+                }
+                text.write_str(server)?;
+                match desktop {
+                    Some(_) => write!(text, "/{}", number_or_name(desktop)),
+                    None => Ok(()),
+                }
+            }
+        }
+    }
+}
+
 impl FromStr for Address {
     type Err = String;
 
@@ -123,14 +170,22 @@ impl FromStr for Address {
                     .or_else(|reason| service(text).ok_or(reason))
             };
         }
-        let (computer, desktop) = text.rsplit_once(':').unwrap_or(("", text));
+        let (computer, desktop) = match text.rsplit_once(':') {
+            Some(parts) => parts,
+            // Only computers have these in their names, so it is the only desktop there.
+            None if text.contains(['.', '@']) => (text, ""),
+            None => ("", text),
+        };
         // As an option, it could make ssh run something.
         if computer.starts_with('-') || computer.contains(char::is_whitespace) {
             return Err("that is not the name of a computer".into());
         }
         let desktop = match desktop {
             "" => None,
-            desktop => Some(desktop.parse()?),
+            desktop => {
+                let desktop = desktop.parse();
+                Some(desktop.map_err(|_| "write it as in server:32, or paste a link")?)
+            }
         };
         if computer.is_empty() {
             return Ok(Self::Here(desktop));
@@ -165,6 +220,8 @@ mod tests {
             ("server:work", Some("server"), name("work")),
             ("me@server:32", Some("me@server"), Some(Which::Display(32))),
             ("server:", Some("server"), None),
+            ("10.0.0.7", Some("10.0.0.7"), None),
+            ("me@server", Some("me@server"), None),
             (
                 "me@[fe80::1]:3",
                 Some("me@fe80::1"),
@@ -175,6 +232,7 @@ mod tests {
                 Some(computer) => Address::OverSsh { computer, desktop },
                 None => Address::Here(desktop),
             };
+            assert_eq!(address.to_string().parse(), Ok(address.clone()), "{text}");
             assert_eq!(text.parse(), Ok(address), "{text}");
         }
         for (text, account, computer, port, desktop) in [
@@ -203,6 +261,7 @@ mod tests {
                 },
                 desktop,
             };
+            assert_eq!(address.to_string().parse(), Ok(address.clone()), "{text}");
             assert_eq!(text.parse(), Ok(address), "{text}");
         }
         let place = "fae://server:8032".parse().unwrap();
@@ -214,6 +273,7 @@ mod tests {
             "-oProxyCommand=x:32",
             "a b:32",
             "server:a;b",
+            "-o.x",
             "server:$(x)",
             "fae://",
             "fae://@a",

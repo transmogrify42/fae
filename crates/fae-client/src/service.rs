@@ -181,6 +181,8 @@ pub async fn sign_in(
         endpoint,
         from,
         to,
+        // It only goes as far as the gateway.
+        pulse: _,
     } = connected;
     let certificate = certificate.ok_or("The server has no certificate")?;
     // Before the password goes there.

@@ -3,12 +3,16 @@
 use super::Size;
 use super::converting::{Converted, Later};
 use super::encoders::{DataEncoder, Pixels};
+use super::gpu::OnGpu;
 use super::shader::Shaders;
 use fae_nvenc::{Context, Encoder, Memory, Settings, Texture};
 use smithay::backend::renderer::gles::GlesRenderer;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
+
+/// NVENC takes no larger H.264 on any GPU, neither across nor down.
+const LARGEST: u16 = 4096;
 
 /// What `Shaders` makes from a picture, where the encoder's thread can use it.
 pub struct OnNvidia {
@@ -83,6 +87,11 @@ impl Nvidia {
         frames_per_second: u16,
     ) -> Result<(OnNvidia, Nvenc), String> {
         self.stop(renderer);
+        if size.width.max(size.height) > LARGEST {
+            return Err(format!(
+                "NVENC can't encode more than {LARGEST} pixels on a side"
+            ));
+        }
         let settings = Settings {
             width: size.width,
             height: size.height,
@@ -90,7 +99,9 @@ impl Nvidia {
         };
         let (across, down) = size.blocks();
         let encoder = Nvenc {
-            encoder: Encoder::new(&self.context, settings)?,
+            context: Arc::clone(&self.context),
+            settings,
+            encoder: None,
             stored: OnNvidia::new(&self.context, size)?.stored,
             changed: vec![0; across * down],
             picture: Later::new(size),
@@ -145,16 +156,26 @@ impl Nvidia {
 
 /// NVIDIA's encoder, with the original pixels for whoever needs them.
 pub struct Nvenc {
-    encoder: Encoder,
+    context: Arc<Context>,
+    settings: Settings,
+    /// None before the first picture. The one for the last size has ended by then. The driver
+    /// has threads of its own, which crash now and then if an encoder ends while there is another.
+    encoder: Option<Encoder>,
     stored: Memory,
     /// The last one from `OnNvidia`.
     changed: Vec<u8>,
     picture: Later,
 }
 
+impl Nvenc {
+    fn started(&mut self) -> Result<&mut Encoder, String> {
+        (self.encoder.as_mut()).ok_or_else(|| "The encoder has no picture yet".into())
+    }
+}
+
 impl DataEncoder for Nvenc {
     fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
-        let Pixels::OnGpu(pixels) = pixels else {
+        let Pixels::OnGpu(OnGpu::Nvidia(pixels)) = pixels else {
             return Err("The picture isn't on the GPU".into());
         };
         self.stored.copy_from(&pixels.stored)?;
@@ -162,7 +183,11 @@ impl DataEncoder for Nvenc {
         pixels.changed.download(rows, &mut self.changed)?;
         self.picture.load(&self.changed);
         // Last, because it waits for the copies.
-        self.encoder.load(&pixels.planes)
+        let encoder = match &mut self.encoder {
+            Some(encoder) => encoder,
+            none => none.insert(Encoder::new(&self.context, self.settings)?),
+        };
+        encoder.load(&pixels.planes)
     }
 
     fn changed(&self) -> (&[bool], &[bool]) {
@@ -177,10 +202,10 @@ impl DataEncoder for Nvenc {
     }
 
     fn show(&mut self, whole: bool, largest: usize) -> Result<&[u8], String> {
-        self.encoder.show(whole, largest)
+        self.started()?.show(whole, largest)
     }
 
     fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String> {
-        self.encoder.improve(rows, quantizer)
+        self.started()?.improve(rows, quantizer)
     }
 }

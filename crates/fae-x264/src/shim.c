@@ -23,7 +23,7 @@ static size_t blocks(int pixels) {
 }
 
 struct encoder *fae_x264_open(int width, int height, int full_color, int frames_per_second,
-                              int threads, int quality) {
+                              int threads, int quality, int more_effort) {
     x264_param_t p;
     if (x264_param_default_preset(&p, "ultrafast", "zerolatency") < 0)
         return NULL;
@@ -42,6 +42,14 @@ struct encoder *fae_x264_open(int width, int height, int full_color, int frames_
     // These make up for much of what "ultrafast" loses, and take little longer.
     p.b_cabac = 1;
     p.b_deblocking_filter = 1;
+    if (more_effort) {
+        p.analyse.intra = X264_ANALYSE_I4x4 | X264_ANALYSE_I8x8;
+        p.analyse.inter = p.analyse.intra | X264_ANALYSE_PSUB16x16;
+        p.analyse.b_transform_8x8 = 1;
+        p.analyse.i_me_method = X264_ME_HEX;
+        p.analyse.i_subpel_refine = 4;
+        p.analyse.i_trellis = 1;
+    }
     p.rc.i_rc_method = X264_RC_CRF;
     p.rc.f_rf_constant = quality;
     set_limit(&p, 1000);

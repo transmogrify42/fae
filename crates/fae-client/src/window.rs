@@ -13,6 +13,8 @@ use crate::images;
 use crate::kept;
 use crate::keys;
 use crate::layout::{Known, Layout};
+#[cfg(target_os = "macos")]
+use crate::menu;
 use crate::monitors::{self, Beside, Monitors};
 use crate::mouse3d;
 use crate::one_app::{self, OneApp};
@@ -66,7 +68,11 @@ fn run(
     find_local: Option<FindLocal>,
     options: Options,
 ) -> Result<(), String> {
-    let events = EventLoop::with_user_event()
+    let mut events = EventLoop::with_user_event();
+    // Fae has its own.
+    #[cfg(target_os = "macos")]
+    winit::platform::macos::EventLoopBuilderExtMacOS::with_default_menu(&mut events, false);
+    let events = events
         .build()
         .map_err(|reason| format!("Can't open a window: {reason}"))?;
     let kept = kept::choices();
@@ -80,10 +86,13 @@ fn run(
         },
         find_local,
         channels: options.channels,
-        address: String::new(),
+        address: options.address,
+        is_remembered: false,
         start: None,
         desktop: None,
         number: 0,
+        #[cfg(target_os = "macos")]
+        menus: None,
         result: Ok(()),
     };
     if let Some(found) = found {
@@ -102,6 +111,8 @@ pub enum Happened {
     /// In the attempt with this number to find a desktop.
     Start(u64, Step),
     Reader(accesskit_winit::Event),
+    #[cfg(target_os = "macos")]
+    Menu(menu::Choice),
     /// This can't be used, or not any more.
     NoDevice(device::Kind),
     /// No reader has a smart card any more.
@@ -232,13 +243,17 @@ struct Program {
     /// None without a start window.
     find_local: Option<FindLocal>,
     channels: Arc<[ForChannel]>,
-    /// What the person has typed there.
+    /// What the person has typed there, or on the command line.
     address: String,
+    /// The desktop that shows is in the list of recent ones.
+    is_remembered: bool,
     /// It stays until the desktop shows.
     start: Option<StartWindow>,
     desktop: Option<Desktop>,
     /// Counts attempts. What comes late from an old one doesn't matter.
     number: u64,
+    #[cfg(target_os = "macos")]
+    menus: Option<menu::Menus>,
     result: Result<(), String>,
 }
 
@@ -248,6 +263,9 @@ struct Desktop {
     /// The connection belongs to it, if it is older than the session.
     _runtime: Option<Runtime>,
 }
+
+#[cfg(target_os = "macos")]
+const HOME: &str = "https://github.com/transmogrify42/fae";
 
 impl Program {
     fn begin(&mut self, found: Found) -> Result<(), String> {
@@ -275,6 +293,10 @@ impl Program {
     fn leave(&mut self) {
         self.number += 1;
         if let Some(desktop) = self.desktop.take() {
+            if self.is_remembered {
+                desktop.app.keep_preview(&self.address);
+            }
+            self.is_remembered = false;
             desktop.running.leave();
         }
     }
@@ -333,16 +355,77 @@ impl Program {
         }
     }
 
+    /// What the menus offer depends on the desktop.
+    #[cfg(target_os = "macos")]
+    fn update_menus(&mut self) {
+        let shown = self.desktop.as_ref().and_then(|it| it.app.shown.as_ref());
+        let state = shown.map_or_else(menu::State::default, |shown| shown.panel.menus());
+        if let Some(menus) = &mut self.menus {
+            menus.follow(state);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn list_recent(&mut self) {
+        if let Some(menus) = &mut self.menus {
+            menus.list_recent();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn choose(&mut self, events: &ActiveEventLoop, choice: menu::Choice) {
+        match choice {
+            menu::Choice::Recent(place) => {
+                let recent = self.menus.as_ref().and_then(|menus| menus.recent(place));
+                let Some(address) = recent.map(|recent| recent.address.clone()) else {
+                    return;
+                };
+                self.leave();
+                self.address.clone_from(&address);
+                self.choose_again(events, None);
+                self.do_wish(events, Wish::Connect(address));
+            }
+            menu::Choice::Disconnect if self.find_local.is_some() => {
+                self.choose_again(events, None)
+            }
+            menu::Choice::Disconnect => self.finish(events, Ok(())),
+            menu::Choice::Help => crate::browser::open(HOME),
+            menu::Choice::Problem => crate::browser::open(&format!("{HOME}/issues")),
+            menu::Choice::Minimize => {
+                if let Some(start) = &self.start {
+                    start.minimize();
+                } else if let Some(Desktop { app, .. }) = &self.desktop
+                    && let Some(shown) = &app.shown
+                {
+                    shown.window.set_minimized(true);
+                }
+            }
+            _ => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop {
+                    app.choose(choice);
+                }
+            }
+        }
+    }
+
     /// Does what has to follow after something has happened in the desktop's window.
     fn follow(&mut self, events: &ActiveEventLoop) {
         let Some(Desktop { app, .. }) = &mut self.desktop else {
             return;
         };
-        if app.shown.is_some()
-            && let Some(start) = self.start.take()
-        {
-            start.address().clone_into(&mut self.address);
-            kept::remember(&self.address, &app.name);
+        if app.shown.is_some() {
+            if let Some(start) = self.start.take() {
+                start.address().clone_into(&mut self.address);
+                self.is_remembered = false;
+            }
+            if !self.is_remembered && !self.address.is_empty() {
+                kept::remember(&self.address, &app.name);
+                #[cfg(target_os = "macos")]
+                if let Some(menus) = &mut self.menus {
+                    menus.list_recent();
+                }
+            }
+            self.is_remembered = true;
         }
         if std::mem::take(&mut app.wakes) {
             match &mut self.start {
@@ -366,12 +449,31 @@ impl Program {
 
 impl ApplicationHandler<Happened> for Program {
     fn resumed(&mut self, events: &ActiveEventLoop) {
+        #[cfg(target_os = "macos")]
+        if self.menus.is_none() {
+            let proxy = self.proxy.clone();
+            let tell = move |choice| drop(proxy.send_event(Happened::Menu(choice)));
+            match menu::Menus::show(tell) {
+                Ok(menus) => {
+                    self.menus = Some(menus);
+                    self.list_recent();
+                }
+                Err(reason) => eprintln!("{reason}"),
+            }
+        }
         if self.desktop.is_none() && self.start.is_none() {
             self.choose_again(events, None);
         }
     }
 
+    /// On macOS, nothing comes after this if someone quits.
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.leave();
+    }
+
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        #[cfg(target_os = "macos")]
+        self.update_menus();
         let mut next = None;
         if let Some(start) = &mut self.start {
             start.wait();
@@ -397,6 +499,8 @@ impl ApplicationHandler<Happened> for Program {
                 }
             }
             Happened::Session(..) | Happened::Start(..) | Happened::Files(..) => {}
+            #[cfg(target_os = "macos")]
+            Happened::Menu(choice) => self.choose(events, choice),
             Happened::NoDevice(kind) => {
                 if let Some(Desktop { app, .. }) = &mut self.desktop
                     && let Some(shown) = &mut app.shown
@@ -474,6 +578,14 @@ impl ApplicationHandler<Happened> for Program {
                 self.finish(events, Ok(()));
             } else if let Some(wish) = start.hear(&event) {
                 self.do_wish(events, wish);
+            }
+            // Someone can forget a desktop there.
+            #[cfg(target_os = "macos")]
+            if matches!(
+                event,
+                WindowEvent::MouseInput { .. } | WindowEvent::Focused(_)
+            ) {
+                self.list_recent();
             }
             return;
         }
@@ -715,6 +827,19 @@ impl App {
         self.hear(event);
     }
 
+    /// Keeps a small picture of the desktop for the list of recent ones, unless nobody may have
+    /// pictures of it.
+    fn keep_preview(&self, address: &str) {
+        if self.blocks_capture {
+            return kept::forget_preview(address);
+        }
+        let shown = self.shown.as_ref().filter(|shown| !shown.is_watching);
+        let picture = shown.and_then(|shown| shown.painter.shown());
+        if let Some(file) = picture.and_then(images::preview) {
+            kept::keep_preview(address, &file);
+        }
+    }
+
     fn has_window(&self, id: WindowId) -> bool {
         self.shown
             .as_ref()
@@ -756,6 +881,9 @@ impl App {
         }
         panel.set_desktop(self.desktop);
         let painter = Painter::new(Arc::clone(&window), display)?;
+        if let Some(gpu) = painter.decoder() {
+            self.remote.decode_on(gpu);
+        }
         window.set_visible(true);
         self.shown = Some(Shown {
             shortcuts: Shortcuts::default(),
@@ -809,7 +937,7 @@ impl App {
     }
 
     /// Gives the desktop the window's size, in units that this computer's own apps use, so
-    /// that text is as large as it is in those.
+    /// that text is as large as it is in those. Or in pixels, for someone who wants them all.
     fn fit_desktop(&self) {
         let Some(shown) = &self.shown else { return };
         let window = &shown.window;
@@ -823,7 +951,15 @@ impl App {
             self.remote.send(ToServer::Arrange(wanted));
             return;
         }
-        let (width, height) = self.choices.size.unwrap_or(size);
+        let (width, height) = match self.choices.size {
+            Some(size) => size,
+            None if self.choices.all_pixels => {
+                let all = window.inner_size();
+                let strip = f64::from(shown.panel.strip()) * window.scale_factor();
+                (all.width as u16, (f64::from(all.height) - strip) as u16)
+            }
+            None => size,
+        };
         // Some systems do this to a window that is minimized.
         if width > 0 && height > 0 {
             self.remote.send(ToServer::Resize { width, height });
@@ -976,6 +1112,20 @@ impl App {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn choose(&mut self, choice: menu::Choice) {
+        if choice == menu::Choice::FullScreen {
+            return self.switch_full_screen();
+        }
+        self.let_go();
+        if choice == menu::Choice::People {
+            return self.open_people();
+        }
+        let Some(shown) = &mut self.shown else { return };
+        shown.panel.choose(&shown.window, choice);
+        shown.window.request_redraw();
+    }
+
     fn open_people(&mut self) {
         if let Some(shown) = &mut self.shown
             && shown.panel.open_people(&shown.window)
@@ -1057,7 +1207,7 @@ impl App {
         }
         let is_full_screen = shown.is_full_screen();
         let old = std::mem::replace(&mut self.choices, new);
-        if new.size != old.size {
+        if (new.size, new.all_pixels) != (old.size, old.all_pixels) {
             self.fit_desktop();
         }
         if new.full_screen != old.full_screen && new.full_screen != is_full_screen {
@@ -1374,7 +1524,17 @@ impl App {
         self.show_title();
     }
 
-    fn set_cursor(&mut self, events: &ActiveEventLoop, cursor: CursorImage) {
+    fn set_cursor(&mut self, events: &ActiveEventLoop, mut cursor: CursorImage) {
+        // The system would draw it as large as one that has half as many pixels.
+        let scale = self.shown.as_ref().map(|shown| shown.window.scale_factor());
+        if let Some(scale) = scale.filter(|scale| *scale > 1.0)
+            && self.choices.size.is_none()
+            && self.choices.all_pixels
+            && !self.monitors.are_several()
+            && monitors::counts_units(events)
+        {
+            cursor = images::shrink_cursor(cursor, scale);
+        }
         let (width, height) = (cursor.width, cursor.height);
         let (x, y) = cursor.hotspot;
         // It fails for an empty one, which is hidden.
@@ -1570,12 +1730,12 @@ impl App {
             }
             Event::Frame(frame) => {
                 self.set_desktop((frame.width, frame.height));
-                if self.full_color != frame.full_color {
-                    self.full_color = frame.full_color;
+                if self.full_color != frame.has_full_color() {
+                    self.full_color = frame.has_full_color();
                     self.show_title();
                 }
                 if let Some(shown) = &mut self.shown {
-                    shown.panel.count(frame.bytes, frame.full_color);
+                    shown.panel.count(frame.bytes, frame.has_full_color());
                     if !shown.is_watching {
                         shown.painter.set(&frame);
                     }
@@ -1629,9 +1789,9 @@ impl App {
             // Something else has it already.
             Event::Files(_) | Event::Sound(..) | Event::AtDevice(_) => {}
             Event::Clipboard(message) => self.tell_clipboard(Change::Heard(message)),
-            Event::Quality(quality) => {
+            Event::Quality(quality, round_trip) => {
                 if let Some(shown) = &mut self.shown {
-                    shown.panel.set_quality(quality);
+                    shown.panel.set_quality(quality, round_trip);
                     shown.window.request_redraw();
                 }
             }

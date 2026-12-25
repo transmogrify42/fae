@@ -38,3 +38,61 @@ NVENC encoded everything here. Frames are those that the viewer had decoded.
   and decodes video on the CPU.
 
 Not tested: a slow connection to a GPU desktop, other GPUs, and a viewer on another computer.
+
+## Again on December 25, 2026
+
+The same computer and script, after the changes for recordings, watermarks, lost packets and AMD and Intel GPUs. The first run
+also had the test viewer on the same 4 CPUs.
+
+| | 1920x1080 | before | 3840x2160 | before |
+| --- | --- | --- | --- | --- |
+| 3D over the whole screen | 59 frames/s | 54 | 16 frames/s | 23 |
+| Text scrolling over the whole screen | 60 frames/s | 60 | 17 frames/s | 24 |
+| Key press to decoded picture | 13.5 ms | 13.8 ms | 47.4 ms | 57.9 ms |
+| Encoding a frame | 5.4 ms | 5.4 ms | 20.2 ms | 19.4 ms |
+
+- 4K has fewer frames, but they arrive sooner: 50 instead of 98 ms from sending to confirming, for 3D. The likely reason is that
+  Fae now sends no more than the viewer can decode, and that its pictures are three to five times as large. The viewer decodes on the CPU.
+  What Fae itself can do in 4K still needs a viewer on another computer.
+- A still picture is exact again, and Chrome uses the GPU for WebGL and H.264 as before.
+- Two desktops with 3D had 49 and 40 frames/s at once, before 50 and 47.
+- Two monitors, 3840x1080 together: 30 frames/s with NVENC. Three monitors, 5760x1080: 20 frames/s, encoded by the CPU, because
+  NVENC takes no H.264 wider than 4096.
+- 1366x768, 1500x900 and 1922x1082, changed while it ran: 53 to 59 frames/s with NVENC.
+- Watermarks with NVENC cost nothing that could be measured: 59 frames/s and 13.8 ms with the visible one, 57 and 13.7 ms with the
+  hidden one, 59 and 13.7 ms with none. The visible one was looked at in a saved picture. The hidden one wasn't looked for.
+
+## NVENC, Vulkan and H.265 on the same recordings
+
+240 pictures of 1920x1080, encoded with FFmpeg 8.1 and a fixed quality for the least delay. PSNR of the brightness.
+
+| Recording | Encoder | H.264 | H.265 |
+| --- | --- | --- | --- |
+| Scrolling text | NVENC, as Fae uses it (P4) | 1.88 Mbit/s, 47.6 dB | 1.98 Mbit/s, 50.2 dB |
+| Scrolling text | Vulkan | 3.80 Mbit/s, 46.0 dB | 2.52 Mbit/s, 49.3 dB |
+| Gears | NVENC, as Fae uses it (P4) | 4.54 Mbit/s, 55.2 dB | 3.79 Mbit/s, 57.0 dB |
+| Gears | Vulkan | 4.50 Mbit/s, 53.3 dB | 3.93 Mbit/s, 56.0 dB |
+
+- NVIDIA keeps NVENC. Vulkan's H.264 needs twice the data for scrolling text.
+- With NVENC, H.265 is 1.8 to 2.6 dB better at about the same data or less.
+- Fae's own encoder for Vulkan passes its tests on the T4, without a complaint from the checks of Khronos. Whether its pictures
+  are right wasn't checked. A desktop can't use it on NVIDIA, because OpenGL there can't draw into one of the formats it needs.
+
+## Decoding on the GPU
+
+`gpu-video` 0.5, which decodes H.264 with Vulkan, against `rusty_h264` on one core of the same computer. The gears, 120 pictures.
+The two pictures that were compared had no wrong pixel.
+
+| | On the GPU | Its CPU time | On the CPU |
+| --- | --- | --- | --- |
+| 1920x1080 | 1.8 to 2.1 ms | 0.2 ms | 3.5 to 4.1 ms |
+| 3840x2160 | 5.5 to 5.8 ms | 0.25 ms | 13.5 to 14.7 ms |
+
+## New sizes
+
+A Mac was the first other computer to connect to a desktop here, and the desktop crashed as soon as its window gave it a new size. It was
+in one of the driver's own threads (580.196.11), and so was every crash after it. Random sizes, 60 to 900 ms apart, crashed Fae
+within 20 of them. Asking the encoder to finish first didn't help, and neither did letting only one thread call the driver at a time.
+
+Since the old encoder ends before the next one starts, two desktops got more than 300 new encoders at the same time as each other,
+without a crash. Before that, about 800 encoders that followed each other in a small test had none either.

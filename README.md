@@ -37,16 +37,18 @@ See [docs/PLAN.md](docs/PLAN.md) for the full plan.
 ## Building
 
 With a current stable [Rust toolchain](https://rustup.rs) and a C and C++ compiler. Linux
-also needs `make`, `nasm` and the development files for xkbcommon (`libxkbcommon-devel`
-or `libxkbcommon-dev`):
+also needs `make`, `cmake`, `nasm`, `perl` and the development files for xkbcommon (`libxkbcommon-devel`
+or `libxkbcommon-dev`). Red Hat, Rocky and Fedora also need `libstdc++-static`:
 
 ```sh
 cargo build
 cargo run -p fae-cli -- probe
 ```
 
+On a Mac, `xcode-select --install` brings the compiler, and `cmake` comes from [Homebrew](https://brew.sh) or cmake.org.
+
 On Windows, build with the `x86_64-pc-windows-gnu` toolchain in [MSYS2](https://www.msys2.org), which has
-the C compiler, `make` and `nasm`.
+the C compiler, `make`, `cmake`, `nasm` and `perl`.
 
 ## Desktops
 
@@ -90,6 +92,7 @@ on both, and on the server be found by commands that run over SSH:
 ```sh
 fae connect me@server:work
 fae server:32     # the same, shorter
+fae me@10.0.0.7   # your only desktop there
 ```
 
 Fae signs in with SSH and shows the desktop over it. If the desktop's own port can be
@@ -264,7 +267,8 @@ into the microphone while an app in the desktop uses it. It doesn't have the cha
 what someone types, except where that shows on the screen. A password that an app shows is in the recording like
 everything else. You can play a recording in Fae, but not in other programs.
 Fae reads the text on the screen while it records, on the desktop's own computer. So you can search a
-recording, or all of them, for something you saw, an app or a window, and the timeline shows which app was in front. An
+recording, or all of them, for something you saw, an app or a window, and the timeline shows which app was in front. The
+magnifying glass at the top, or Ctrl+F while you watch, opens the search. An
 administrator can turn reading off with `read-text = false`.
 
 If the desktop has an AI agent, drag over a part of the timeline and choose **Ask an agent** to ask what

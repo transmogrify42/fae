@@ -1,9 +1,12 @@
 //! What this client remembers in the person's settings folder: the desktops they have opened
-//! lately, what wakes the computers there, and what they have chosen in the settings.
+//! lately, what those looked like, what wakes the computers there, and what they have chosen in the settings.
 //!
 //! This is a convenience. If the files can't be read or written, everything else still works.
 
+use crate::keychain;
 use crate::settings::{Choices, Place};
+use crate::themes::Theme;
+use aws_lc_rs::digest::{SHA256, digest};
 use fae_protocol::Look;
 use fae_protocol::link;
 use fae_protocol::names::Address;
@@ -65,13 +68,33 @@ pub fn recent() -> Vec<Recent> {
 
 /// Puts one at the top.
 pub fn remember(address: &str, title: &str) {
-    write_recent(&with(recent(), address, title));
+    let before = recent();
+    let now = with(before.clone(), address, title);
+    write_recent(&now);
+    tidy(&before, &now);
 }
 
 pub fn forget(address: &str) {
-    let mut all = recent();
-    all.retain(|one| one.address != address);
-    write_recent(&all);
+    let before = recent();
+    let mut now = before.clone();
+    now.retain(|one| one.address != address);
+    write_recent(&now);
+    tidy(&before, &now);
+}
+
+/// Removes the keys of desktops that aren't in the list any more.
+fn tidy(before: &[Recent], now: &[Recent]) {
+    for one in gone(before, now) {
+        if let Ok(link) = one.address.parse() {
+            keychain::forget(link);
+        }
+        forget_preview(&one.address);
+    }
+}
+
+fn gone<'a>(before: &'a [Recent], now: &[Recent]) -> impl Iterator<Item = &'a Recent> {
+    let is_gone = |one: &&Recent| now.iter().all(|other| other.place() != one.place());
+    before.iter().filter(is_gone)
 }
 
 fn with(mut all: Vec<Recent>, address: &str, title: &str) -> Vec<Recent> {
@@ -101,7 +124,40 @@ fn write_recent(all: &[Recent]) {
     let lines = all
         .iter()
         .map(|one| format!("{}\t{}\n", one.address, one.title));
-    write("recent", &lines.collect::<String>());
+    write("recent", lines.collect::<String>());
+}
+
+/// What a desktop looked like when this person left it.
+pub fn preview(address: &str) -> Option<Vec<u8>> {
+    std::fs::read(folder().ok()?.join(preview_name(address))).ok()
+}
+
+pub fn keep_preview(address: &str, file: &[u8]) {
+    write(&preview_name(address), file);
+}
+
+pub fn forget_preview(address: &str) {
+    if let Ok(folder) = folder() {
+        let _ = std::fs::remove_file(folder.join(preview_name(address)));
+    }
+}
+
+/// Addresses have letters that files can't have in their names.
+fn preview_name(address: &str) -> String {
+    let hash = digest(&SHA256, without_secret(address).as_bytes());
+    let digits: String = hash.as_ref()[..16]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("preview-{digits}")
+}
+
+pub fn theme() -> &'static Theme {
+    Theme::named(read("theme").unwrap_or_default().trim())
+}
+
+pub fn keep_theme(theme: &Theme) {
+    write("theme", theme.name);
 }
 
 /// The addresses of a computer's network cards, with six bytes each. Empty if they aren't known.
@@ -130,7 +186,7 @@ pub fn remember_cards(computer: &str, new: &[u8]) {
     let lines = std::iter::once(first.as_str()).chain(others).take(100);
     write(
         "cards",
-        &lines.map(|line| format!("{line}\n")).collect::<String>(),
+        lines.map(|line| format!("{line}\n")).collect::<String>(),
     );
 }
 
@@ -151,7 +207,7 @@ pub fn remember_read(service: &str, room: &str, time: u64) {
     let lines = std::iter::once(first.as_str()).chain(others).take(200);
     write(
         "rooms",
-        &lines.map(|line| format!("{line}\n")).collect::<String>(),
+        lines.map(|line| format!("{line}\n")).collect::<String>(),
     );
 }
 
@@ -160,7 +216,7 @@ pub fn choices() -> Choices {
 }
 
 pub fn keep_choices(choices: &Choices) {
-    write("choices", &print_choices(choices));
+    write("choices", print_choices(choices));
 }
 
 fn parse_choices(text: &str) -> Choices {
@@ -172,8 +228,10 @@ fn parse_choices(text: &str) -> Choices {
                 choices.size = size
                     .and_then(|(width, height)| Some((width.parse().ok()?, height.parse().ok()?)));
             }
+            Some(("pixels", "all")) => choices.all_pixels = true,
             Some(("limit", limit)) => choices.limit = limit.parse().unwrap_or(0),
             Some(("less-data", "yes")) => choices.less_data = true,
+            Some(("numbers", "show")) => choices.shows_numbers = true,
             Some(("sound", "off")) => choices.is_muted = true,
             Some(("monitors", "all")) => choices.all_monitors = true,
             Some(("panel", "dock")) => choices.place = Place::Dock,
@@ -196,11 +254,17 @@ fn print_choices(choices: &Choices) -> String {
     if let Some((width, height)) = choices.size {
         text += &format!("resolution {width}x{height}\n");
     }
+    if choices.all_pixels {
+        text += "pixels all\n";
+    }
     if choices.limit > 0 {
         text += &format!("limit {}\n", choices.limit);
     }
     if choices.less_data {
         text += "less-data yes\n";
+    }
+    if choices.shows_numbers {
+        text += "numbers show\n";
     }
     if choices.is_muted {
         text += "sound off\n";
@@ -228,8 +292,8 @@ fn read(name: &str) -> Option<String> {
     std::fs::read_to_string(folder().ok()?.join(name)).ok()
 }
 
-/// Only for this person, because links are in there.
-fn write(name: &str, text: &str) {
+/// Only for this person, because links and what was on their desktops are in there.
+fn write(name: &str, content: impl AsRef<[u8]>) {
     let Ok(folder) = folder() else { return };
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -238,13 +302,14 @@ fn write(name: &str, text: &str) {
     let new = folder.join(format!("{name}.new"));
     // Whoever reads it meanwhile gets the old one.
     let _ = std::fs::create_dir_all(&folder)
-        .and_then(|()| options.open(&new)?.write_all(text.as_bytes()))
+        .and_then(|()| options.open(&new)?.write_all(content.as_ref()))
         .and_then(|()| std::fs::rename(&new, folder.join(name)));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fae_protocol::link::{Link, Place as Address};
 
     #[test]
     fn the_last_desktop_is_first_and_only_once() {
@@ -260,11 +325,32 @@ mod tests {
     }
 
     #[test]
+    fn only_desktops_that_left_the_list_lose_their_key() {
+        let link = |port| Link {
+            place: Address {
+                computer: "server".into(),
+                port,
+            },
+            secret: [1; 16],
+            fingerprint: [2; 32],
+        };
+        let before = with(Vec::new(), "server:32", "over SSH");
+        let before = with(before, &link(8032).to_string(), "work");
+        let before = with(before, &link(8033).to_string(), "play");
+        assert_eq!(gone(&before, &before).count(), 0);
+        let now = with(Vec::new(), "fae://server:8033", "play");
+        let gone: Vec<_> = gone(&before, &now).map(Recent::place).collect();
+        assert_eq!(gone, ["fae://server:8032", "server:32"]);
+    }
+
+    #[test]
     fn choices_come_back() {
         let choices = Choices {
             size: Some((1920, 1080)),
+            all_pixels: true,
             limit: 5000,
             less_data: true,
+            shows_numbers: true,
             is_muted: true,
             full_screen: false,
             all_monitors: true,

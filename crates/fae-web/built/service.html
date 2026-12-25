@@ -144,6 +144,9 @@
         <label id="resolutions">Resolution
           <select name="resolution"><option value="">Automatic</option></select>
         </label>
+        <label id="sharp" hidden><span>Sharper text <small></small></span>
+          <input type="checkbox" role="switch" name="sharp">
+        </label>
         <label><span>Full screen <small id="full-keys"></small></span>
           <input type="checkbox" role="switch" name="full">
         </label>
@@ -203,7 +206,7 @@
         <h2 id="recordings-title">Recordings</h2>
         <button type="button" class="close" aria-label="Close" title="Close"></button>
       </header>
-      <input type="search" placeholder="Search in all recordings" aria-label="Search in all recordings" autocomplete="off" spellcheck="false">
+      <input type="search" placeholder="Search all recordings" aria-label="Search all recordings" autocomplete="off" spellcheck="false">
       <ul></ul>
       <p class="about" role="status"></p>
     </dialog>

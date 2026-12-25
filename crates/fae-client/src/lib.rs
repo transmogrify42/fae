@@ -2,6 +2,7 @@
 
 mod another_device;
 mod asking;
+mod av1;
 mod browser;
 mod camera;
 mod capture;
@@ -13,6 +14,7 @@ mod clipboard;
 mod composer;
 mod connecting;
 mod courier;
+mod decoder;
 mod device;
 mod exact;
 mod files;
@@ -27,6 +29,8 @@ mod keys;
 mod layout;
 pub mod local;
 mod markdown;
+#[cfg(target_os = "macos")]
+mod menu;
 mod monitors;
 mod mouse3d;
 pub mod network;
@@ -52,6 +56,7 @@ mod sound;
 pub mod ssh;
 mod ssh_questions;
 mod start;
+mod themes;
 mod timeline;
 pub mod tunnel;
 mod ui;
@@ -77,6 +82,8 @@ pub struct Options {
     pub limit: Option<u32>,
     /// What programs in the desktop can talk to.
     pub channels: Arc<[ForChannel]>,
+    /// Where the desktop is, for the list in the start window. Empty if it doesn't belong there.
+    pub address: String,
 }
 
 /// Opens a window where someone can choose a desktop, and then shows that one. Must be called on

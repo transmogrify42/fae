@@ -583,8 +583,8 @@ async fn admit(
         check_plain_password(plain_password.to_owned(), keys, origin).await
     } else {
         keys.admit(secret).ok_or_else(|| {
-            "This link has been used already or is too old. `fae url` or `fae share` on that computer \
-             makes a new one"
+            "This link was used already, or is too old. Ask whoever sent it for another, or run \
+             “fae url” on the desktop’s computer."
                 .into()
         })
     };
@@ -716,6 +716,7 @@ async fn listen(
             ToServer::Arrived { picture, waited } => viewers.arrived(id, picture, waited),
             ToServer::StartOver => viewers.start_over(id),
             ToServer::LessData(less) => viewers.want_less_data(id, less),
+            ToServer::DecodesAv1(can) => viewers.decodes_av1(id, can),
             ToServer::Limit(limit) => viewers.limit(id, limit),
             ToServer::Key { code, down } => {
                 held.press(

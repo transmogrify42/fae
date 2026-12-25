@@ -76,6 +76,20 @@ export function convert(
   const [luma, blue, red] = three(video);
   const [places, blueDiagonal, redDiagonal] = three(details ?? video);
   const more = (details ?? video).data;
+  if (video.isFull) {
+    for (let y = top; y < bottom; y++) {
+      const [lumaRow, blueRow, redRow] = [luma, blue, red].map((it) => it.offset + y * it.stride) as [
+        number,
+        number,
+        number,
+      ];
+      const to = (y - top) * width;
+      for (let x = left; x < right; x++) {
+        pixels[to + x] = sharp(data[lumaRow + x]!, data[blueRow + x]!, data[redRow + x]!);
+      }
+    }
+    return;
+  }
   const middle = width / 2;
   for (let y = top; y < bottom; y += 2) {
     const pair = y / 2;
@@ -148,7 +162,7 @@ export class PlainPainter implements Painter {
   }
 
   get hasDetails(): boolean {
-    return this.#details !== undefined;
+    return this.#details !== undefined || this.#video?.isFull === true;
   }
 
   setVideo(planes: Planes): void {

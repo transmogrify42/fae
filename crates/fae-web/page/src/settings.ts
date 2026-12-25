@@ -24,7 +24,13 @@ const SIZES = [
 const LOOK = 1000;
 
 /** Where the browser keeps what this person has chosen. */
-const KEPT = { resolution: "resolution", limit: "limit", less: "less data", muted: "muted" };
+const KEPT = {
+  resolution: "resolution",
+  sharp: "sharp",
+  limit: "limit",
+  less: "less data",
+  muted: "muted",
+};
 
 function keep(name: string, isTrue: boolean): void {
   if (isTrue) {
@@ -39,6 +45,7 @@ export class Settings {
   /** In the order of `describe`. */
   #quality = [...this.#window.querySelectorAll("#quality strong, #quality dd")];
   #resolution = this.#find<HTMLSelectElement>("resolution");
+  #sharp = this.#find<HTMLInputElement>("sharp");
   #limit = this.#find<HTMLSelectElement>("limit");
   #less = this.#find<HTMLInputElement>("less");
   #sound = this.#find<HTMLInputElement>("sound");
@@ -47,6 +54,7 @@ export class Settings {
   #remember = this.#find<HTMLSelectElement>("remember");
   #tell: (input: Input) => void;
   #looking: number | undefined;
+  #canResize = false;
   isFullColor = true;
   /** The desktop needs another size. */
   onResize = (): void => {};
@@ -65,18 +73,26 @@ export class Settings {
       ...SIZES.map(([width, height]) => new Option(`${width} × ${height}`, `${width} ${height}`)),
     );
     this.#window.querySelector("#full-keys")!.textContent = fullScreenKeys;
+    // Not in Safari on an iPhone.
+    this.#full.closest("label")!.hidden = !document.fullscreenEnabled;
     this.#resolution.value = localStorage.getItem(KEPT.resolution) ?? "";
     this.#limit.value = localStorage.getItem(KEPT.limit) ?? "0";
     // An older page can have kept something that isn't there anymore.
     for (const list of [this.#resolution, this.#limit]) {
       list.selectedIndex = Math.max(0, list.selectedIndex);
     }
+    this.#sharp.checked = localStorage.getItem(KEPT.sharp) !== null;
     this.#less.checked = localStorage.getItem(KEPT.less) !== null;
 
     this.#sound.checked = localStorage.getItem(KEPT.muted) === null;
 
     this.#resolution.addEventListener("change", () => {
       localStorage.setItem(KEPT.resolution, this.#resolution.value);
+      this.#showSharp();
+      this.onResize();
+    });
+    this.#sharp.addEventListener("change", () => {
+      keep(KEPT.sharp, this.#sharp.checked);
       this.onResize();
     });
     this.#limit.addEventListener("change", () => {
@@ -127,9 +143,25 @@ export class Settings {
     return width && height ? { width, height } : undefined;
   }
 
+  /** How many pixels the desktop gets for one of the page. Everything in it is small with more than
+   * one, until its own scaling makes it larger. */
+  get density(): number {
+    return this.#sharp.checked ? devicePixelRatio : 1;
+  }
+
   /** Not everyone may change the desktop's size. */
   set canResize(can: boolean) {
+    this.#canResize = can;
     this.#window.querySelector<HTMLElement>("#resolutions")!.hidden = !can;
+    this.#showSharp();
+  }
+
+  #showSharp(): void {
+    const row = this.#window.querySelector<HTMLElement>("#sharp")!;
+    row.hidden = !this.#canResize || this.size !== undefined || devicePixelRatio <= 1;
+    const percent = Math.round(devicePixelRatio * 100);
+    row.querySelector("small")!.textContent =
+      `Text is small until the desktop’s scaling is ${percent}%`;
   }
 
   /** Whether the desktop is recorded now, and who may change that. */
@@ -162,6 +194,8 @@ export class Settings {
 
   open(): void {
     this.#showFullScreen();
+    // The window can be on another monitor now.
+    this.#showSharp();
     this.#tell({ does: "ask for quality" });
     this.#looking = setInterval(() => this.#tell({ does: "ask for quality" }), LOOK);
     this.#window.showModal();

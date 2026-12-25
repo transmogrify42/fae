@@ -17,6 +17,7 @@ unsafe extern "C" {
         frames_per_second: c_int,
         threads: c_int,
         quality: c_int,
+        more_effort: c_int,
     ) -> *mut Raw;
     fn fae_x264_encode(
         encoder: *mut Raw,
@@ -43,6 +44,8 @@ pub struct Settings {
     pub threads: u16,
     /// How good `show` makes a picture if there is room, from 0 (best) to 51.
     pub quality: u8,
+    /// Takes about twice as long, and makes better pictures of the same size.
+    pub more_effort: bool,
 }
 
 /// A picture in BT.709 color with limited range, as separate Y, U and V planes.
@@ -86,6 +89,7 @@ impl Encoder {
                 settings.frames_per_second.into(),
                 settings.threads.into(),
                 settings.quality.into(),
+                settings.more_effort.into(),
             )
         };
         NonNull::new(raw).map(|raw| Self { raw, settings })
@@ -171,6 +175,7 @@ mod tests {
             frames_per_second: 60,
             threads: 2,
             quality: 23,
+            more_effort: false,
         }
     }
 

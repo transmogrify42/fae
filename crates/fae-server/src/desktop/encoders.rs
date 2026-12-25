@@ -5,7 +5,7 @@ use super::converting::Converted;
 use super::details::Details;
 use super::exact::Exact;
 use super::system::OnGpu;
-use fae_protocol::Strip;
+use fae_protocol::{Format, Strip};
 use fae_x264::{Picture, Settings};
 use std::ops::Range;
 use std::time::Instant;
@@ -73,8 +73,17 @@ pub struct X264 {
     encoder: fae_x264::Encoder,
 }
 
-fn open(size: Size, frames_per_second: u16, quality: u8) -> Result<fae_x264::Encoder, String> {
+/// More pixels than this take too long with more effort.
+const MOST_PIXELS: usize = 2560 * 1600;
+
+fn open(
+    size: Size,
+    frames_per_second: u16,
+    quality: u8,
+    is_slow: bool,
+) -> Result<fae_x264::Encoder, String> {
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let pixels = usize::from(size.width) * usize::from(size.height);
     let encoder = fae_x264::Encoder::new(Settings {
         width: size.width,
         height: size.height,
@@ -82,6 +91,7 @@ fn open(size: Size, frames_per_second: u16, quality: u8) -> Result<fae_x264::Enc
         frames_per_second,
         threads: threads.min(8) as u16,
         quality,
+        more_effort: is_slow && threads >= 4 && pixels <= MOST_PIXELS,
     });
     encoder.ok_or_else(|| "The video encoder refused the desktop's size".into())
 }
@@ -101,12 +111,17 @@ fn failed() -> String {
 }
 
 impl X264 {
-    pub fn new(size: Size, frames_per_second: u16) -> Result<(Pixels, Self), String> {
+    /// `is_slow` is for a slow connection, where more effort makes far better pictures.
+    pub fn new(
+        size: Size,
+        frames_per_second: u16,
+        is_slow: bool,
+    ) -> Result<(Pixels, Self), String> {
         let pixels = usize::from(size.width) * usize::from(size.height);
         let encoder = Self {
             size,
             picture: Converted::new(size),
-            encoder: open(size, frames_per_second, 23)?,
+            encoder: open(size, frames_per_second, 23, is_slow)?,
         };
         Ok((Pixels::InMemory(vec![0; pixels * 4]), encoder))
     }
@@ -141,6 +156,57 @@ impl DataEncoder for X264 {
     }
 }
 
+/// AV1, which needs far less data for text, but more of the CPU. It has all of the color.
+pub struct Av1 {
+    picture: Converted,
+    encoder: fae_aom::Encoder,
+}
+
+impl Av1 {
+    pub fn new(size: Size, frames_per_second: u16) -> Result<(Pixels, Self), String> {
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        let picture = Converted::in_one(size);
+        let pixels = Pixels::InMemory(picture.pixels.clone());
+        let encoder = fae_aom::Encoder::new(fae_aom::Settings {
+            width: size.width,
+            height: size.height,
+            frames_per_second,
+            // It divides the picture into this many parts.
+            threads: threads.min(4) as u16,
+        })?;
+        Ok((pixels, Self { picture, encoder }))
+    }
+
+    fn planes(picture: &Converted) -> [&[u8]; 3] {
+        picture.planes.each_ref().map(Vec::as_slice)
+    }
+}
+
+impl DataEncoder for Av1 {
+    fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
+        self.picture.load(pixels.in_memory())
+    }
+
+    fn changed(&self) -> (&[bool], &[bool]) {
+        (&self.picture.changed, &self.picture.changed_details)
+    }
+
+    fn converted(&mut self) -> Result<&Converted, String> {
+        Ok(&self.picture)
+    }
+
+    fn show(&mut self, whole: bool, largest: usize) -> Result<&[u8], String> {
+        self.encoder
+            .show(Self::planes(&self.picture), whole, largest)
+    }
+
+    /// Its quantizers go up to 63, but the good ones mean much the same as in H.264.
+    fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String> {
+        self.encoder
+            .improve(Self::planes(&self.picture), rows, quantizer)
+    }
+}
+
 /// If limits make the quantizer of the details this much higher, they aren't shown. They
 /// could still have much of the picture before.
 const TOO_MUCH_WORSE: f32 = 8.0;
@@ -149,8 +215,9 @@ const TOO_MUCH_WORSE: f32 = 8.0;
 pub struct Encoder {
     size: Size,
     data: Box<dyn DataEncoder>,
-    /// There is far less of this, so the CPU always encodes it.
-    color: fae_x264::Encoder,
+    format: Format,
+    /// There is far less of this, so the CPU always encodes it. None if `data` has all of the color.
+    color: Option<fae_x264::Encoder>,
     details: Details,
     exact: Exact,
     /// The last frame had only `Video::data`.
@@ -167,24 +234,47 @@ impl Encoder {
         frames_per_second: u16,
         data: impl DataEncoder + 'static,
     ) -> Result<Self, String> {
-        Ok(Self {
+        // While something moves, nobody sees finer details of its color than this.
+        let color = open(size, frames_per_second, 30, false)?;
+        Ok(Self::with(size, Box::new(data), Format::H264, Some(color)))
+    }
+
+    /// With AV1, on the CPU.
+    pub fn small(size: Size, frames_per_second: u16) -> Result<(Pixels, Self), String> {
+        let (pixels, data) = Av1::new(size, frames_per_second)?;
+        Ok((pixels, Self::with(size, Box::new(data), Format::Av1, None)))
+    }
+
+    fn with(
+        size: Size,
+        data: Box<dyn DataEncoder>,
+        format: Format,
+        color: Option<fae_x264::Encoder>,
+    ) -> Self {
+        Self {
             size,
-            data: Box::new(data),
-            // While something moves, nobody sees finer details of its color than this.
-            color: open(size, frames_per_second, 30)?,
+            data,
+            format,
+            color,
             details: Details::new(size),
             exact: Exact::new(size),
             only_data: false,
             settled: false,
             details_are_sharp: false,
-        })
+        }
+    }
+
+    pub fn format(&self) -> Format {
+        self.format
     }
 
     /// Takes a new picture, of the kind that `data` needs.
     pub fn load(&mut self, pixels: &Pixels, now: Instant) -> Result<(), String> {
         self.data.load(pixels)?;
         let (changed, changed_details) = self.data.changed();
-        self.details.load(changed_details, now);
+        if self.color.is_some() {
+            self.details.load(changed_details, now);
+        }
         self.exact.load(changed);
         Ok(())
     }
@@ -197,7 +287,7 @@ impl Encoder {
     /// Nothing has moved for a while. Returns whether the picture should be shown again,
     /// because something was left out until now.
     pub fn settle(&mut self) -> bool {
-        self.settled = self.details.settle() && !self.only_data;
+        self.settled = self.color.is_some() && self.details.settle() && !self.only_data;
         self.settled
     }
 
@@ -222,6 +312,13 @@ impl Encoder {
             self.details.settle();
             self.exact.forget();
         }
+        let Some(color_encoder) = &mut self.color else {
+            return Ok(Video {
+                data: self.data.show(whole, largest)?,
+                exact: &self.exact.counts,
+                ..Default::default()
+            });
+        };
         let is_due = std::mem::take(&mut self.settled) || self.details.is_due(now);
         let has_color = is_due && self.details.show(&self.data.converted()?.details);
         // Usually far less than this is needed for either.
@@ -231,7 +328,8 @@ impl Encoder {
         if whole || has_color {
             let left = largest.saturating_sub(data.len()).max(for_color);
             let details = picture(self.size, &self.details.shown);
-            let frame = self.color.show(details, whole, left).ok_or_else(failed)?;
+            let frame = color_encoder.show(details, whole, left);
+            let frame = frame.ok_or_else(failed)?;
             if frame.worse_by > TOO_MUCH_WORSE {
                 self.details.reject();
             }
@@ -252,7 +350,7 @@ impl Encoder {
     pub fn rows(&self) -> u32 {
         // Each video starts at a block of its own.
         let one = u32::from(self.size.height).next_multiple_of(16);
-        if self.details_are_sharp || self.only_data {
+        if self.details_are_sharp || self.only_data || self.color.is_none() {
             one
         } else {
             one * 2
@@ -272,11 +370,11 @@ impl Encoder {
             let rows = rows.start as u16..rows.end.min(middle) as u16;
             video.data = self.data.improve(rows, quantizer)?;
         }
-        if rows.end > middle {
+        if let Some(color) = self.color.as_mut().filter(|_| rows.end > middle) {
             self.details_are_sharp = rows.end >= middle * 2;
             let rows = (rows.start.max(middle) - middle) as u16..(rows.end - middle) as u16;
             let details = picture(self.size, &self.details.shown);
-            let improved = self.color.improve(details, rows, quantizer);
+            let improved = color.improve(details, rows, quantizer);
             video.color = improved.ok_or_else(failed)?;
         }
         Ok(video)
@@ -366,7 +464,7 @@ mod tests {
     #[test]
     fn pictures_leave_the_gpu_only_where_and_when_they_are_needed() {
         let copied = Arc::new(AtomicUsize::new(0));
-        let (_, x264) = X264::new(SIZE, 60).unwrap();
+        let (_, x264) = X264::new(SIZE, 60, false).unwrap();
         let data = StandIn {
             x264,
             pixels: Vec::new(),
@@ -414,7 +512,7 @@ mod tests {
     #[test]
     fn whoever_wants_only_data_costs_nothing_more() {
         let copied = Arc::new(AtomicUsize::new(0));
-        let (_, x264) = X264::new(SIZE, 60).unwrap();
+        let (_, x264) = X264::new(SIZE, 60, false).unwrap();
         let data = StandIn {
             x264,
             pixels: Vec::new(),

@@ -62,12 +62,23 @@ export function length(milliseconds: number): string {
     : `${minutes}:${two(seconds % 60)}`;
 }
 
-/** When something was, such as "Today, 14:05". */
+/** Such as "1 hour 5 minutes". */
+function lasted(milliseconds: number): string {
+  const seconds = Math.max(1, Math.floor(milliseconds / 1000));
+  const count = (number: number, name: string): string => `${number} ${name}${number === 1 ? "" : "s"}`;
+  const [hours, minutes] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60];
+  if (hours === 0) {
+    return minutes === 0 ? count(seconds, "second") : count(minutes, "minute");
+  }
+  return minutes === 0 ? count(hours, "hour") : `${count(hours, "hour")} ${count(minutes, "minute")}`;
+}
+
+/** When something was, such as "Today at 14:05". */
 function when(seconds: number): string {
   const date = new Date(seconds * 1000);
   const time = date.toLocaleTimeString(undefined, { timeStyle: "short" });
   const isToday = date.toDateString() === new Date().toDateString();
-  return `${isToday ? "Today" : date.toLocaleDateString(undefined, { dateStyle: "medium" })}, ${time}`;
+  return `${isToday ? "Today" : date.toLocaleDateString(undefined, { dateStyle: "medium" })} at ${time}`;
 }
 
 export class Recordings {
@@ -218,8 +229,8 @@ export class Recordings {
     const [watch, remove] = row.querySelectorAll("button") as unknown as [HTMLElement, HTMLButtonElement];
     watch.querySelector("strong")!.textContent = isMemory ? `Time travel in ${title}` : title;
     watch.querySelector("small")!.textContent = isOn
-      ? `${when(started)}, still on, ${size(bytes)}`
-      : `${when(started)}, ${length(milliseconds)}, ${size(bytes)}`;
+      ? `${when(started)}, still on, ${size(bytes).replace(" ", "\u00a0")}`
+      : `${when(started)} for ${lasted(milliseconds)}, ${size(bytes).replace(" ", "\u00a0")}`;
     watch.addEventListener("click", () => {
       this.#player.open(recording);
       this.#list.close();

@@ -527,7 +527,8 @@ SSH tunnel:
   system keyboard shortcuts and better multi-monitor support.
 - Browser client: WebCodecs decoding in a worker, drawn with WebGPU or WebGL.
 - The first encoder is x264 and the first decoder `rusty_h264`, both built into `fae`, because
-  H.264 works everywhere. AV1, H.265 and JPEG XS follow in Phase 11.
+  H.264 works everywhere. AV1 is for slow connections. H.265 and JPEG XS were measured in
+  Phase 11 and left out.
   `rusty_h264` decodes the same pictures as OpenH264, in 4.7 instead of 7.2 ms at 1080p.
 - Messages use Cap'n Proto, for control and video alike. Its libraries for Rust and
   TypeScript read each other's messages, and a 500 KB frame sent in one piece can be
@@ -1021,7 +1022,8 @@ All phases are in the first release. Each ends only when its tests pass.
   `/etc/fae/page.toml`, and people can pick another in their browser. The page of a single
   desktop starts with the foxglove. Panels over a desktop look the same in all, and are solid.
 - The typeface is Atkinson Hyperlegible Next, where a 1 can't be taken for an l. It is a part of the
-  program. Letters it lacks, such as Cyrillic ones, come from the computer's own typefaces.
+  program. Letters it lacks, such as Cyrillic ones, come from the computer's own typefaces. Code in the chat has the
+  monospaced typeface of the same family.
 - The capsule with the others can be dragged along the top, or moved with the arrow keys. In its
   panel people choose between Float, Dock (a strip above the desktop, so that it covers nothing) and
   Hide. A thin line stays then, so that nobody is watched without a sign. Pointing at the line,
@@ -1585,7 +1587,7 @@ The native clients and the browser get their own screens:
   a debug build, at 10 to 20 pictures a second, because Wine only has the older way.
 - Not tested: a German keyboard, except in a unit test, and images on the clipboard there. A real Windows
   computer, Desktop Duplication, sound, several monitors and connections
-  over SSH there. The macOS host only passed the compiler's checks, because no Mac was at hand.
+  over SSH there. The macOS host was first run in Phase 11.
 - Fae needs macOS 14.2 or later, also as a client, because its sound library does. Hearing a Mac's desktop
   needs 14.6.
 - Limits on both: only the open desktop, so no others beside it. The monitor stays on. The CPU encodes the
@@ -1889,7 +1891,7 @@ The native clients and the browser get their own screens:
   - Text is laid out with `cosmic-text`, which is Rust, for names in every script. It adds about 2.4 MB. If the
     computer has no font for a name, boxes stand for its letters.
   - It says who made a photo, but doesn't stop anyone from making one, and someone with patience can paint it over.
-    Not tested: on a GPU with NVENC, on Windows and on a Mac.
+    It works with NVENC. Not tested: on Windows and on a Mac.
 - A second watermark that nobody sees is done, off by default. A policy turns it on with the action `skipHiddenWatermark`, and
   `fae watermark` says whose picture it was.
   - It makes half of the pixels darker by one step of 255, in blots of about five pixels. The pattern repeats every 512
@@ -2007,12 +2009,140 @@ The native clients and the browser get their own screens:
   can't sharpen only a part of a picture.
 - Measure: Vulkan Video, one interface to encode on GPUs of all three makers, and to decode in the
   native client, which uses the CPU today. It needs recent drivers, so Rocky Linux 8 may lack them.
+- Results of the formats so far, on 4 cores without a GPU. Four recordings of 3 seconds at 1920x1080 and 60 pictures per second:
+  typing, scrolling text, scrolling a web page, and turning gears. H.264 is x264 with nearly Fae's settings. The others have
+  their settings for the least delay. The table has the data at about the same error, in Mbit/s.
+
+  | Recording | Error | H.264 | AV1 with libaom | AV1 with SVT-AV1 |
+  | --- | --- | --- | --- | --- |
+  | Typing | 54 dB | 0.54 | 0.28 | 0.24 |
+  | Web page | 57 to 59 dB | 0.25 | 0.13 | 0.10 |
+  | Scrolling text | 46 to 47 dB | 5.0 | 1.5 | 2.5 |
+  | Gears | 47 to 49 dB | 5.1 | 2.9 to 4.2 | 4.2 to 6.8 |
+
+  - Time for a picture: H.264 takes 3 to 4 ms, libaom 9 to 17 ms and SVT-AV1 6 to 24 ms, with five to six times the CPU
+    time for libaom. So AV1 can only help where the connection is the limit and not the CPU, or on a GPU.
+  - libaom writes full color (4:4:4) with the same data for text, and up to a quarter more for the gears. SVT-AV1 can't.
+  - Encoding AV1 in Rust is too slow: `rav1e` at its fastest took 32 to 75 ms, and needed as much data as H.264.
+    `rusty_av1e` writes the same bytes and says that it is 10 to 18% faster, so it wasn't built.
+  - Decoding AV1 in Rust is fast. `rusty_av1d` takes 1 to 3 ms with four threads and 1.4 to 7 ms with one.
+  - H.265 on the CPU (x265) needs more data than H.264 for all three recordings with text, and takes twice as long or more. The gears
+    weren't finished. It stays only as a question for GPUs.
+  - JPEG XS is left out. `oxideav-jpegxs` takes about 100 ms to encode a picture and as long to decode it, on one core. A picture is 450
+    to 580 KB without loss, which is more than 200 Mbit/s.
+- Done: AV1 with libaom for people with a slow connection (`fae-aom`). libaom is C, but nothing in Rust comes near.
+  - Someone gets it if their client can decode it and their connection carries less than 10 Mbit/s, if they allow less than that, or if they
+    use less data. It ends at 15 Mbit/s. Everyone else keeps H.264, and so do recordings.
+  - It has the full color in one video, sharpens still parts like H.264, and ends with the original pixels.
+  - The server needs four processors for it. If a picture takes more than 50 ms on average, everyone gets H.264 for five minutes.
+  - The native client decodes it with `rusty_av1d`, browsers with WebCodecs if they can do 4:4:4.
+  - Fae also finds out sooner that a connection is slow, from the first two large pictures. A connection isn't taken for a better one
+    anymore while next to nothing is sent.
+  - Switching between full windows at 1920x1080 over 80 ms and 2 Mbit/s: 0.3 to 0.6 s after the key, the picture is within 41 dB of the
+    final one or better. With H.264, the hardest switch had 25 dB after 1.2 s, where text can't be read. Over 200 ms, 3% and 5 Mbit/s, AV1
+    takes 0.3 to 0.6 s and H.264 up to 1.2 s. The first switch of a connection is still H.264.
+  - The recording of scrolling text with a limit of 1 Mbit/s: 38 dB with AV1 and 18 dB with H.264.
+  - Text that scrolls in a terminal over 2 Mbit/s: 2 KB for each picture instead of 4, as many pictures, and shorter gaps.
+  - Moving 3D over 2 Mbit/s: 28 pictures per second instead of 21. The viewer ran on the same four processors.
+  - The price is CPU time: 1.4 to 1.6 processors while the whole screen moves, instead of 0.4. Nothing while it is still.
+  - Not tested: real slow networks, Firefox and Safari, Windows and macOS, and many people with AV1 on one server.
+- Written, but never run on AMD or Intel: H.264 on their GPUs (`fae-va`).
+  - One small interface opens the GPU, holds pictures and encodes them. Behind it are Vulkan Video and VA-API, and nothing else in
+    Fae knows which one is used. Vulkan comes first. If it can't start, VA-API is tried, and then the CPU.
+  - Vulkan needs a map that says which rows get better. AMD's driver in Mesa has had it since version 26, for GPUs since the RX 5000 series
+    and Ryzen processors of that time. Intel's driver for Linux has no such map, and hides encoding behind a debug switch in Mesa
+    26.2, so Intel gets VA-API.
+  - The Vulkan side was run against a driver that does nothing, with the checks of Khronos on: 900 pictures in three sizes, without a
+    mistake against the specification. On December 25, NVIDIA's T4 encoded with it too, also without a complaint. Whether the
+    pictures are right is still unknown.
+  - With VA-API, the desktop is drawn into the encoder's own memory, so no picture is copied. With Vulkan, the GPU copies it once. The
+    CPU only reads the pixels it needs.
+  - The GPU gets a fixed quality for each picture. Fae chooses it from the size of the last ones, and encodes a picture
+    again if it became too large, at most three times. That works the same with every driver.
+  - Without a GPU, only these were tested: that choice, the headers of the video with FFmpeg, and the drawing with Mesa on the CPU.
+  - Red Hat, Rocky and Fedora leave H.264 out of Mesa, so AMD GPUs there need another driver package. Until then the CPU encodes.
+  - The console shows the load of AMD GPUs. Intel's drivers have no simple way to ask.
+- Measured: NVIDIA keeps NVENC. For scrolling text, Vulkan's H.264 needs twice the data of NVENC's. H.265 is 1.8 to 2.6 dB better than
+  H.264 at about the same data or less, with NVENC ([results](results/streaming-t4.md)).
+- Measured: decoding H.264 on the GPU with `gpu-video`, which is mostly Rust, takes 5.5 ms for a 4K picture instead of 14 on the CPU, and next
+  to no CPU time. It also uses VideoToolbox on a Mac.
+- Done in the native client and in browsers: sharp text on screens with two pixels for one, such as Retina. The desktop has half of their pixels
+  otherwise and is stretched, so all its text is soft. The first person who used a Mac for this saw it at once. A switch
+  gives the desktop all of the window's pixels.
+  - Everything is small then, until the desktop's own scaling makes it larger. With XFCE 4.18, that works at once while it runs.
+  - Fae can't do that part. The density that X servers tell programs only reaches those that start later. If it is there from the
+    start, XFCE enlarges its text but not its panel, and KDE 5.27 removes it. GNOME wasn't measured.
+  - The pointer gets as many pixels as the desktop's scaling gives it, and stays as large as others on the screen. On a Mac, that
+    wasn't tested. Chromium was, with a simulated screen. Firefox and Safari weren't.
+  - Left out for a desktop on several monitors. With all their pixels, it would be too large for NVENC, which stops at 4096 a side.
+    A single screen that is wider, such as 5K, loses NVENC too, and the CPU encodes.
+- Done: the native client's start window has the same eight themes as the page for signing in, and the list of recent desktops has
+  a small picture of each. The client takes it when someone leaves the desktop, and keeps it on their own computer, for them
+  only. Where the administrator blocks capturing, there is none. It goes when the desktop leaves the list.
+- Done: the connection's settings show how much of the delay is the network, as QUIC measures it. Over SSH, HTTPS and gateways it isn't
+  known. Browsers don't show it yet.
+- Done: menus at the top of a Mac's screen, with each page of the settings, full screen, and the frame rate and delay. Those can stay
+  in a corner of the desktop, on every system. The first person with a Mac has used the last one. The others passed the compiler's checks only.
+- Done: the native client puts the two videos together on the GPU, which decoding there needs.
+- Built, not tested on a GPU: decoding there in the native client, with `gpu-video`. Pictures stay on the GPU until they are on the
+  screen. The CPU starts, and hands over at the next whole picture once there is a window. It takes over for good if the GPU fails.
+  - A test compares the GPU's pictures with the CPU's, on Linux, macOS and Windows. It does nothing without a GPU that can decode.
+    Drawing such pictures was tested with Mesa on the CPU.
+  - `gpu-video` uses a small C++ library for memory. The C++ library it needs is linked into `fae`, so computers don't need it.
+- Done: the native client's start window looks like the page for signing in. Seen on Linux only.
+- Done: the owner's own computers can come back for as long as the desktop exists, and a desktop that leaves the client's list
+  takes its key in the keychain with it.
+- Fixed: a desktop with NVENC crashed now and then when its size changed. The first Mac that connected to one found it. NVIDIA's driver
+  has threads of its own, which crash if an encoder ends while there is another, so now the old one ends first.
+- Done: more effort in H.264 for people whose connection is much worse than that of the others, if they don't get AV1. At
+  1920x1080, text that scrolls is 5 to 7 dB better at 1 to 2 Mbit/s, and at 10 Mbit/s it is 3 dB better with 29% less data. Moving 3D gains
+  1 to 3 dB. A picture takes 7 ms instead of 3.6. It isn't used above 2560x1600 or with fewer than four processors.
+  - Someone alone on a slow connection without AV1 doesn't get it. x264 can't switch to it later, and starting with a setting
+    that can made pictures on fast connections slower and up to 3 dB worse.
+- Not measured again: the encoder of `rusty_h264`. Version 1.0 is still the newest one.
+- Open until there is a computer for it: AMD and Intel GPUs, with the list in `docs/GPU-TESTS.md`. EC2 in us-west-2 offers neither anymore.
+  An AMD server from Hetzner has a setup fee of 49 euros, which was too much. An Intel one costs a few euros for a day.
+  Colfax lends both kinds for free, if it accepts the request.
+  AV1 on GPUs and a computer with GPUs of two vendors wait for the same. The T4 can't encode AV1.
+- Nobody here has a computer with Intel graphics, and none is expected. That part stays untested and says so.
+- Done: the first run on a Mac, a MacBook Air with an M4 and macOS 27.2. Only the build and three tests needed changes, and
+  nothing in the code for macOS did. All tests pass there, except four that need an NVIDIA GPU.
+  - Works as a host, used from Chrome without a window on the same Mac: starting, listing and stopping, the picture at 3420x2214, all signs of an
+    American keyboard, characters of other layouts and input methods, held keys, Command with other keys, clicks, double and
+    right clicks, dragging, scrolling, text, rich text and images copied both ways, sound with the correct pitch, and only
+    in the ear that it was for, also while the Mac is muted, and 20 MB sent both ways.
+  - Works in the native client, which only watched the same Mac: the start window, the picture, the settings, full screen,
+    and leaving with Command-Q.
+  - A key takes 120 ms to be seen, as the median of 15, with the browser on the same Mac. The CPU encodes, and the picture is large.
+  - Someone who controls a Mac from a window on that Mac would type into that window, which types again. Nothing stops that
+    yet, so only watch there.
+  - Full screen on a Mac doesn't take shortcuts such as Command-Tab for the desktop.
+  - Not tested, because no Linux desktop and no second computer were at hand: everything that the native client sends,
+    its clipboard and sound, the names of keyboard layouts, and a Mac seen from another computer. Also several monitors, devices,
+    Safari, signing in with the keychain or Kerberos, how macOS asks for its permissions, which the terminal had
+    already, and versions before 27.
+- Decided: on AMD and Intel, Fae encodes with Vulkan Video if the driver has what Fae needs, and otherwise with VA-API, and
+  otherwise on the CPU. NVIDIA keeps NVENC unless Vulkan Video measures as well. What Fae needs: low delay, a quality chosen for each
+  picture, and a better quality for only some rows.
+- Decided: H.265 is left out for now. It would be better with NVENC, but few can decode it. `gpu-video` 0.5 only offers a decoder for H.264, and browsers play
+  H.265 only on some computers. AV1 already helps slow connections. Worth another look once `gpu-video` decodes it.
+- NVIDIA works as before after these changes, also with several monitors and watermarks ([results](results/streaming-t4.md)). 4K had fewer
+  frames than before, with the viewer on the same CPUs, and needs one on another computer.
+- All screens were looked at again: the native client, the page on computers and phones, sign-in and the console, light and dark. Fixed
+  among others: panels and bars that ran out of a phone's screen, times without a date below the console's charts, recordings and
+  problems in words that people understand, a player that looks different from the desktop, and small windows. A computer's name or
+  address alone now leads to the only desktop there. The Mac's menu bar has everything that Fae can do, and says "Fae". It was only
+  compiled here, and nobody has seen it on a Mac yet.
+- AMD's own library, AMF, isn't used. On Linux it needs a runtime from AMD that is installed separately, and Mesa's VA-API needs nothing more.
 - Test: each format against H.264 on the same recordings, for size, sharpness of text, delay and
   load. A format that isn't better at anything is left out.
 - Test: every earlier GPU test, on real AMD and Intel machines, including RHEL 8.
 - Test: a computer with GPUs from two vendors uses the one the user picks.
 - Done when: both match NVIDIA, or a gap is documented as impossible on that hardware,
   with your agreement.
+- Closed on 25 December 2026, with your agreement, without having run on any AMD or Intel GPU. Still untested, and to be made up when there is
+  a machine: everything on AMD and Intel, AV1 on GPUs, GPUs from two vendors in one computer, and decoding on a GPU in the native
+  client. Until then the first two are untested, not known to work.
 
 ### Phase 11.5: Calls
 

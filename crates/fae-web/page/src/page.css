@@ -297,6 +297,8 @@ body > textarea:not(.note):is(:placeholder-shown, [inputmode="text"]) {
   position: absolute;
   inset: 0.5rem 0.5rem auto;
   display: grid;
+  /* Never wider than the window. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   justify-items: start;
   font-size: 0.9375rem;
@@ -867,6 +869,18 @@ button.device.recorded {
   color: var(--dim);
 }
 
+#settings button {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Phones have no such keys. */
+@media (pointer: coarse) {
+  #full-keys {
+    display: none;
+  }
+}
+
 #settings [role="switch"],
 #island > #list .switch.switch {
   position: relative;
@@ -941,18 +955,18 @@ dialog .close,
   }
 }
 
-/* As wide as the pointers below them. */
 #list footer {
-  display: grid;
-  grid-auto-columns: 1fr;
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.375rem;
   padding: 0.75rem 1.125rem 1.125rem;
 }
 
 #island > #list footer button {
-  grid-row: 1;
+  flex: 1 1 0;
+  min-width: max-content;
   height: 4rem;
-  padding: 0;
+  padding: 0 0.5rem;
   font-size: 0.8125rem;
   border-radius: 0.875rem;
 
@@ -962,8 +976,7 @@ dialog .close,
   }
 
   &.clear {
-    grid-row: 2;
-    grid-column: 1 / -1;
+    flex-basis: 100%;
     height: 2.25rem;
     border-radius: 1.125rem;
   }
@@ -1264,7 +1277,7 @@ dialog .close,
     }
 
     :is(code, pre) {
-      font-family: ui-monospace, monospace;
+      font-family: atkinson-mono, monospace;
       font-size: 0.8125rem;
       background: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.12));
       border-radius: 0.3125rem;
@@ -2283,6 +2296,12 @@ dialog {
     &[hidden] {
       display: none;
     }
+
+    /* The buttons that close them are above. */
+    @media (width < 48rem) {
+      top: 4.75rem;
+      max-height: calc(100vh - 11.5rem);
+    }
   }
 
   > .search {
@@ -3129,6 +3148,27 @@ dialog {
   }
 }
 
+/* The tools and the buttons don't fit next to each other. */
+@media (max-width: 30rem) {
+  #island[data-shape="pen"] > #pen {
+    flex-wrap: wrap;
+
+    fieldset {
+      flex: 1 0 100%;
+      justify-content: space-between;
+      margin: 0;
+    }
+
+    #undo {
+      margin-right: auto;
+    }
+
+    #done {
+      flex: 1;
+    }
+  }
+}
+
 @media (max-width: 30rem) {
   #island[data-shape="question"] > #question,
   #island[data-shape="microphone"] > #microphone,
@@ -3560,7 +3600,8 @@ main fieldset {
           var(--field)
         )
         0 0 / 100% 40vh no-repeat,
-      linear-gradient(var(--field) 0 0) 0 40vh no-repeat,
+      /* A little higher, or a line of the photo shows between the two. */
+      linear-gradient(var(--field) 0 0) 0 calc(40vh - 2px) no-repeat,
       var(--above) var(--field);
   }
 

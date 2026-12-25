@@ -243,6 +243,10 @@ fieldset {
 /* A small window scrolls the table, not the page. */
 .wide {
   overflow-x: auto;
+  /* A shadow at the side where more is, which the page covers at the end. */
+  background:
+    linear-gradient(to left, var(--page) 40%, transparent) right / 2.5rem 100% local no-repeat,
+    linear-gradient(to left, light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.7)), transparent) right / 1rem 100% scroll no-repeat;
 }
 
 table {

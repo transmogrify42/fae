@@ -1,7 +1,7 @@
 # What works in which client
 
-From real runs on one Linux computer, up to Phase 8. Devices were made up in software, because no
-real ones were at hand. `docs/PLAN.md` says how each was tested, and its limits.
+From real runs on one Linux computer, up to Phase 8, and on one Mac in Phase 11. Devices were made up in
+software, because no real ones were at hand. `docs/PLAN.md` says how each was tested, and its limits.
 
 - **Yes**: it was run and works.
 - **Untested**: it is built, but nobody has run it there.
@@ -9,7 +9,7 @@ real ones were at hand. `docs/PLAN.md` says how each was tested, and its limits.
 
 | Feature | Linux | macOS | Windows | Chromium | Firefox | Safari |
 | --- | --- | --- | --- | --- | --- | --- |
-| Picture, keyboard and mouse | Yes | Untested | Untested | Yes | Yes | Untested |
+| Picture, keyboard and mouse | Yes | Picture only, the rest untested | Untested | Yes | Yes | Untested |
 | Sound | Yes | Untested | Untested | Yes | Yes | Untested |
 | Microphone | Yes | Untested | Untested | Yes | Yes | Untested |
 | Camera | Yes | Untested | Untested | Yes | Yes | Untested |
@@ -33,7 +33,9 @@ real ones were at hand. `docs/PLAN.md` says how each was tested, and its limits.
 | Channels between programs | Yes | Untested | Untested | No | No | No |
 
 The first three columns are Fae's own client. On Linux it ran on X11. On Wayland, only the picture, keyboard, mouse
-and several monitors were tried, and dropping files can't work there yet. Chromium was version 159, and Firefox was
+and several monitors were tried, and dropping files can't work there yet. On macOS, it only watched the desktop of the
+same Mac. Its window, shortcuts, full screen and settings work. No Linux desktop was at hand, so nobody has typed
+into one from a Mac, or copied, or listened. Chromium was version 159, and Firefox was
 153 ESR.
 
 # What works on which host
@@ -43,12 +45,12 @@ columns are desktops that are already open on a computer.
 
 | Feature | Fae's own | X11 | Wayland | Windows | macOS |
 | --- | --- | --- | --- | --- | --- |
-| Picture, keyboard and mouse | Yes | Yes | Yes | Yes, in Wine | Untested |
+| Picture, keyboard and mouse | Yes | Yes | Yes | Yes, in Wine | Yes |
 | Several monitors | Yes | Untested | Yes | Untested | Untested |
-| Sound | Yes | Yes | Yes | Untested | macOS 14.6 or later, untested |
-| Copy and paste | Yes | Yes | Yes | Yes, in Wine | Untested |
-| Upload and download files | Yes | Yes | Yes | Yes, in Wine | Untested |
-| Typing with your own layout | Yes | Yes | Some characters missing | Browsers only | Browsers only, untested |
+| Sound | Yes | Yes | Yes | Untested | Yes, with macOS 14.6 or later |
+| Copy and paste | Yes | Yes | Yes | Yes, in Wine | Yes |
+| Upload and download files | Yes | Yes | Yes | Yes, in Wine | Yes |
+| Typing with your own layout | Yes | Yes | Some characters missing | Browsers only | Browsers only |
 | Video from the GPU | NVIDIA | NVIDIA, untested | NVIDIA, untested | No | No |
 | The monitor is dark and locks afterwards | No monitor | Yes | No | No | No |
 | Microphone, camera and other devices | Yes | No | No | No | No |
@@ -57,4 +59,5 @@ columns are desktops that are already open on a computer.
 | Many people on one computer | Yes | No | No | No | No |
 
 On Windows and macOS, Fae is a normal program of whoever is signed in. It can't see or unlock the lock screen.
+The Mac was only used from Chrome on the same Mac, not from another computer.
 Windows doesn't let it use the windows of administrators, or their questions.

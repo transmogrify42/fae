@@ -1,7 +1,7 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
 //! `wait MS`, `move X Y`, `click`, `right-click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
 //! `text TEXT`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`,
-//! `record on`, `record off`, `remember MINUTES`, `ask`, `draw X Y X Y...`, `clear`, `offer TEXT`, `offer-bytes COUNT`, `offer-image FILE`, `silent-offer`. Prints what it measured.
+//! `no-av1`, `record on`, `record off`, `remember MINUTES`, `ask`, `draw X Y X Y...`, `clear`, `offer TEXT`, `offer-bytes COUNT`, `offer-image FILE`, `silent-offer`. Prints what it measured.
 //!
 //! viewer SOCKET-OR-ADDRESS < commands
 
@@ -131,7 +131,7 @@ impl Seen {
                 Event::Shown(shown) => println!("shown: {shown:?}"),
                 Event::Blocked(reason) => println!("blocked: {reason}"),
                 Event::Announcement(text) => println!("message: {text}"),
-                Event::Quality(quality) => println!("{quality:?}"),
+                Event::Quality(quality, round_trip) => println!("{quality:?} {round_trip:?}"),
                 Event::BlockCapture(is_on) => println!("blocks capture: {is_on}"),
                 Event::Monitors(monitors) => println!("monitors: {monitors:?}"),
                 Event::App(app) => println!(
@@ -379,6 +379,7 @@ fn main() {
             })),
             ["text", text] => remote.send(ToServer::Text(text)),
             ["listen"] => remote.send(ToServer::Listen(true)),
+            ["no-av1"] => remote.send(ToServer::DecodesAv1(false)),
             ["less"] => remote.send(ToServer::LessData(true)),
             ["size"] => {
                 let frame = seen.last.as_ref().expect("a frame");
@@ -457,7 +458,8 @@ fn main() {
 
 fn save(frame: &Frame, file: &str) {
     let mut pixels = Vec::new();
-    let shared = if frame.full_color { 0 } else { 1 };
+    let shared = if frame.has_full_color() { 0 } else { 1 };
+    let (planes, strides) = frame.join().expect("nothing decodes on the GPU here");
     for y in 0..frame.height {
         let row = frame.exact[y as usize / 16].as_deref();
         for x in 0..frame.width {
@@ -468,8 +470,8 @@ fn save(frame: &Frame, file: &str) {
             }
             let [luma, blue, red] =
                 [(0, 0), (1, shared), (2, shared)].map(|(plane, shift): (usize, u32)| {
-                    let at = (y >> shift) * frame.strides[plane] + (x >> shift);
-                    f32::from(frame.planes[plane][at as usize])
+                    let at = (y >> shift) as usize * strides[plane] + (x >> shift) as usize;
+                    f32::from(planes[plane][at])
                 });
             let (l, b, r) = ((luma - 16.0) * 1.1644, blue - 128.0, red - 128.0);
             for color in [l + 1.7927 * r, l - 0.2132 * b - 0.5329 * r, l + 2.1124 * b] {

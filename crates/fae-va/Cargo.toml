@@ -1,0 +1,12 @@
+[package]
+name = "fae-va"
+description = "Encodes the Fae virtual desktop system's video on AMD and Intel GPUs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
+libloading.workspace = true
+rustix.workspace = true

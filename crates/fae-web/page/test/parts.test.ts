@@ -19,7 +19,7 @@ import { ON_THE_WAY, Rate } from "../src/rate.ts";
 import { fold, hits, outline } from "../src/shapes.ts";
 import { Fingers, stylus } from "../src/touch.ts";
 import { read } from "../src/gamepads.ts";
-import { type Planes, codec, planes } from "../src/video.ts";
+import { type Planes, codec, codecOfAv1, planes } from "../src/video.ts";
 
 test("messages come back from parts of any size", () => {
   const messages = ["", "The desktop has ended", "x".repeat(1000)].map((reason) => {
@@ -85,6 +85,15 @@ test("the desktop hears once what each key types", () => {
   assert.deepEqual(press("Semicolon", "ö"), { code: 39, level: 0, character: 0xf6 });
 });
 
+test("the name of AV1 is found only where a video can start", () => {
+  // From videos of 1920 by 1080 pixels, without and with a color for each pixel.
+  const small = [18, 0, 10, 11, 0, 0, 0, 74, 171, 191, 195, 115, 75, 228, 1, 50, 143, 136];
+  const full = [18, 0, 10, 11, 32, 0, 0, 74, 171, 191, 195, 115, 75, 228, 8, 50, 178, 153];
+  assert.equal(codecOfAv1(new Uint8Array(small)), "av01.0.09M.08");
+  assert.equal(codecOfAv1(new Uint8Array(full)), "av01.1.09M.08");
+  assert.equal(codecOfAv1(new Uint8Array([0x12, 0, 0x32, 3, 1, 2, 3])), undefined);
+});
+
 test("colors are what the shader makes of them", () => {
   const [width, height] = [48, 16];
   const noise = (length: number, seed: number) =>
@@ -93,6 +102,7 @@ test("colors are what the shader makes of them", () => {
   const separate: Planes = {
     width,
     height,
+    isFull: false,
     data: noise(quarter * 6, 1),
     layout: [
       { offset: 0, stride: width },
@@ -103,8 +113,16 @@ test("colors are what the shader makes of them", () => {
   const shared: Planes = {
     width,
     height,
+    isFull: false,
     data: noise(quarter * 6, 7),
     layout: [{ offset: 0, stride: width }, { offset: quarter * 4, stride: width }],
+  };
+  const full: Planes = {
+    width,
+    height,
+    isFull: true,
+    data: noise(quarter * 12, 3),
+    layout: [0, 4, 8].map((start) => ({ offset: quarter * start, stride: width })),
   };
   const value = ({ data, layout }: Planes, plane: number, x: number, y: number) => {
     const isShared = layout.length === 2 && plane > 0;
@@ -113,7 +131,12 @@ test("colors are what the shader makes of them", () => {
   };
   const limit = (value: number) => Math.min(Math.max(value, 0), 255);
 
-  for (const [video, details] of [[separate, shared], [shared, separate], [shared, undefined]]) {
+  for (const [video, details] of [
+    [separate, shared],
+    [shared, separate],
+    [shared, undefined],
+    [full, undefined],
+  ]) {
     const words = new Uint32Array(width * height);
     const pixels = new Uint8Array(words.buffer);
     // The details of the second block are out of date.
@@ -121,7 +144,7 @@ test("colors are what the shader makes of them", () => {
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const [across, down] = [1 - 2 * (x & 1), 1 - 2 * (y & 1)];
-        const [column, row] = [x >> 1, y >> 1];
+        const [column, row] = video!.isFull ? [x, y] : [x >> 1, y >> 1];
         const [u, v] = [0, 1].map((which) => {
           const plain = value(video!, 1 + which, column, row);
           if (!details || x >> 4 === 1) {
@@ -407,4 +430,9 @@ test("colors become Y, U and V again", () => {
   assert.deepEqual(layout.map(({ offset, stride }) => [offset, stride]), [[0, 3], [9, 2], [13, 2]]);
   assert.deepEqual([...data.subarray(0, 9)], [235, 235, 92, 235, 235, 92, 16, 16, 92]);
   assert.deepEqual([...data.subarray(9)], [128, 99, 128, 99, 128, 205, 128, 205]);
+
+  const all = new Uint8Array(27);
+  planes(pixels, { offset: 0, stride: 16 }, 2, 3, 3, all, true);
+  assert.deepEqual([...all.subarray(9, 18)], [128, 128, 99, 128, 128, 99, 128, 128, 99]);
+  assert.deepEqual([...all.subarray(18)], [128, 128, 205, 128, 128, 205, 128, 128, 205]);
 });

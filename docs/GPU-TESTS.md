@@ -4,27 +4,54 @@ The GPU machine starts once, when the code for every test below is written. New 
 on this list, so that they don't start it by themselves. The code for all of these is
 ready, and `scripts/test-gpu.sh` runs them in one go.
 
-All of the first list ran on December 23, 2026 ([results](results/streaming-t4.md)). Next:
+All of the first list ran on December 23, 2026 ([results](results/streaming-t4.md)). `scripts/test-gpu.sh`, several monitors,
+watermarks, Vulkan Video and H.265 ran on December 25. Next:
 
-1. A slow and lossy connection to a GPU desktop, and a second person on a fast one.
-2. 4K with the viewer on another computer, to see what Fae itself can do.
-3. One-pixel color lines and small colored text with NVENC while something moves.
-4. Everything in `scripts/test-gpu.sh` again after larger changes to drawing or encoding.
-5. Four people in one desktop, one on the poor link, with the viewers on another computer: the
+1. The pictures of Vulkan Video in `fae-va`: decoded, and compared with what went in.
+2. A slow and lossy connection to a GPU desktop, and a second person on a fast one.
+3. 4K with the viewer on another computer, to see what Fae itself can do.
+4. One-pixel color lines and small colored text with NVENC while something moves.
+5. Everything in `scripts/test-gpu.sh` again after larger changes to drawing or encoding.
+6. Four people in one desktop, one on the poor link, with the viewers on another computer: the
    others keep their frame rate.
-6. `scripts/test-map.html` in Chrome: a map in 3D from MapLibre that never stops moving, with a video on it.
-7. A film in 1080p60 and 4K, with Chrome decoding on the GPU, and how far its sound is from the picture.
-8. GravityMark and Unigine Heaven or Superposition in Fae and on a plain X server with the same GPU:
+7. `scripts/test-map.html` in Chrome: a map in 3D from MapLibre that never stops moving, with a video on it.
+8. A film in 1080p60 and 4K, with Chrome decoding on the GPU, and how far its sound is from the picture.
+9. GravityMark and Unigine Heaven or Superposition in Fae and on a plain X server with the same GPU:
    the score, and the frame rate that arrives.
-9. Blender's Open Data benchmark in Fae and without it. It mostly measures rendering, so this shows
+10. Blender's Open Data benchmark in Fae and without it. It mostly measures rendering, so this shows
    whether programs lose speed in Fae.
-10. `fae start :0` with an X server on the GPU and NVENC: the picture, the frame rate and the CPU's load.
-11. `fae start :0` with KDE on Wayland: the picture, several monitors and the question at the monitor.
+11. `fae start :0` with an X server on the GPU and NVENC: the picture, the frame rate and the CPU's load.
+12. `fae start :0` with KDE on Wayland: the picture, several monitors and the question at the monitor.
     KDE 5.27 gives no picture without a graphics card.
-12. `fae start :0` with GNOME on Wayland and NVENC: the frame rate and the CPU's load.
-13. Two and three monitors in one desktop: the frame rate below a width of 4096 with NVENC, and above it,
-    where the CPU encodes.
+13. `fae start :0` with GNOME on Wayland and NVENC: the frame rate and the CPU's load.
 14. The console's GPU and encoder load, for servers and for each person, while two people use the GPU.
 15. A desktop in a container with `fae start --image`: whether OpenGL and Vulkan use the GPU, without a
     privileged container, and how fast it is next to one without a container.
-16. A watermark with NVENC: whether it shows, and the frame rate and the delay with and without it.
+16. Decoding on the GPU in the native client: `scripts/test-gpu.sh` compares its pictures with the CPU's. Then a desktop at 4K,
+    and the delay and the CPU's load with and without it.
+
+## On AMD and on Intel
+
+EC2 can't be used for this. In us-west-2 it no longer offers its machines with AMD GPUs (G4ad), and it has none with Intel's.
+Any PC with Linux and a graphics chip from AMD or Intel will do, also one inside the processor.
+
+Colfax lends computers over SSH for free, for 7 days, to people it accepts, and only for evaluation: one with a Radeon AI PRO R9700
+or a Radeon PRO W7900 (its pages differ), and one with an Intel Arc Pro B70. Their pages don't say whether programs can be installed there.
+
+Azure's NGads V620 has a quarter of a Radeon PRO V620 for about 0.64 dollars an hour, with Ubuntu 24.04 and Microsoft's own build of AMD's
+driver. That installs AMF. Whether VA-API can encode there isn't known.
+
+The encoder for these GPUs (`fae-va`) was written without one, so all of it is untested. AMD needs Mesa 26 for Vulkan, and older
+versions test VA-API. Intel always tests VA-API. In this order:
+
+1. `cargo test -p fae-va -- --ignored --test-threads=1`: the driver accepts the settings, and OpenGL gets its memory.
+2. Whether the video can be decoded, with `scripts/test-gpu.sh`: its colors, sharp text once the screen is still, and only
+   the changed rows getting better.
+3. How often a picture is encoded again because it was too large, and how long one takes.
+4. The frame rate, the delay and the CPU's load next to NVIDIA, at 1080p and 4K.
+5. A size that isn't a multiple of 16, and a new size while the desktop runs.
+6. Chrome, for WebGL and for decoding video on the GPU. It may need the same start options as on NVIDIA.
+7. `fae start --image`, and Vulkan in the desktop.
+8. The load in the console. On Intel, nothing is shown.
+9. Rocky Linux 8 with the driver packages that have H.264. Red Hat leaves it out of Mesa.
+10. A computer with GPUs from two vendors, with `--gpu` for each of them.

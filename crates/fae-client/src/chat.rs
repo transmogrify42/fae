@@ -88,8 +88,23 @@ pub fn when(seconds: u64) -> String {
     };
     let time = time.to_zoned(zone);
     let is_today = time.date() == jiff::Zoned::now().date();
-    let form = if is_today { "%H:%M" } else { "%Y-%m-%d %H:%M" };
+    let form = if is_today { "%H:%M" } else { "%b %-d, %H:%M" };
     time.strftime(form).to_string()
+}
+
+/// What the clock said.
+pub fn time(seconds: u64) -> String {
+    let time = jiff::Timestamp::from_second(seconds.try_into().unwrap_or(0)).unwrap_or_default();
+    let time = time.to_zoned(jiff::tz::TimeZone::system());
+    time.strftime("%H:%M").to_string()
+}
+
+/// Which day that was, or none if it is today.
+pub fn day(seconds: u64) -> Option<String> {
+    let time = jiff::Timestamp::from_second(seconds.try_into().ok()?).ok()?;
+    let time = time.to_zoned(jiff::tz::TimeZone::system());
+    let is_today = time.date() == jiff::Zoned::now().date();
+    (!is_today).then(|| time.strftime("%b %-d, %Y").to_string())
 }
 
 #[derive(Default)]

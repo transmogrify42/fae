@@ -21,6 +21,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+/// What macOS shows in the menu bar is otherwise the name of the command.
+// SAFETY: This is where the system looks for it in a program without a bundle, and nothing else
+// is in there.
+#[cfg(target_os = "macos")]
+#[used]
+#[unsafe(link_section = "__TEXT,__info_plist")]
+static ABOUT: [u8; include_bytes!("Info.plist").len()] = *include_bytes!("Info.plist");
+
 /// Fae virtual desktops. Early development.
 ///
 /// `fae` alone opens a window where you can choose a desktop. `fae server:32` is short for
@@ -135,6 +143,7 @@ fn main() -> ExitCode {
                     less_data,
                     limit: limit.map(|limit| limit * 1000),
                     channels: channels.into(),
+                    ..Options::default()
                 },
             );
             finish(shown.map(|()| String::new()))
@@ -172,11 +181,11 @@ fn find_local(desktop: Option<&Which>) -> Result<Local, String> {
 }
 
 /// Puts `connect` in front of an address that is given instead of a command. No command
-/// has a colon in it.
+/// has one of these in it.
 fn arguments(given: impl Iterator<Item = OsString>) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = given.collect();
     let first = arguments.get(1).and_then(|first| first.to_str());
-    if first.is_some_and(|first| first.contains(':') && !first.starts_with('-')) {
+    if first.is_some_and(|first| first.contains([':', '.', '@']) && !first.starts_with('-')) {
         arguments.insert(1, "connect".into());
     }
     arguments
@@ -263,8 +272,9 @@ impl Instead {
     }
 }
 
-fn connect(address: Option<Address>, instead: Instead, options: Options) -> Result<(), String> {
+fn connect(address: Option<Address>, instead: Instead, mut options: Options) -> Result<(), String> {
     let address = address.unwrap_or(Address::Here(None));
+    options.address = address.to_string();
     if instead.is_used() && !matches!(address, Address::Service { .. }) {
         return Err(
             "Certificates and Kerberos are for the managed service, such as fae://server".into(),
@@ -276,7 +286,10 @@ fn connect(address: Option<Address>, instead: Instead, options: Options) -> Resu
             let answer = ask_password(&format!("Password or link for {place}: "))?;
             // A link typed here can't be seen by other people on this computer.
             match answer.parse() {
-                Ok(Address::Link(link)) => fae_client::show_link(link, options),
+                Ok(Address::Link(link)) => {
+                    options.address = link.to_string();
+                    fae_client::show_link(link, options)
+                }
                 _ => fae_client::show_with_password(place, answer, options),
             }
         }
@@ -387,12 +400,14 @@ mod tests {
     fn an_address_alone_means_connect() {
         let read = |text: &str| arguments(text.split(' ').map(OsString::from)).join(" ".as_ref());
         assert_eq!(read("fae server:32"), "fae connect server:32");
+        assert_eq!(read("fae me@10.0.0.7"), "fae connect me@10.0.0.7");
         assert_eq!(read("fae :32"), "fae connect :32");
         assert_eq!(read("fae fae://a:1/#x"), "fae connect fae://a:1/#x");
         assert_eq!(read("fae start :32"), "fae start :32");
         assert_eq!(read("fae --x=a:b"), "fae --x=a:b");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_key_can_start_with_a_hyphen() {
         let read = |text: &str| Cli::try_parse_from(text.split(' ')).map(drop);

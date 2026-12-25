@@ -39,11 +39,16 @@ const FULL_SCREEN_KEYS: &str = if cfg!(target_os = "macos") {
 /// How wide the names of the pages are, and what is on one.
 const SIDE: f32 = 184.0;
 const CONTENT: f32 = 384.0;
-/// The same for every page, so that nothing jumps.
+/// The same for every page, so that nothing jumps. Only a list of recordings needs more.
 const HEIGHT: f32 = 364.0;
+const WITH_LIST: f32 = 540.0;
 /// The space inside, and around the window.
 const INSIDE: f32 = 24.0;
 const AROUND: f32 = 16.0;
+/// How wide the name of a page and its icon need to be. In small windows, only the name fits.
+const WITH_ICON: f32 = 124.0;
+/// How far the bar for scrolling is outside of what scrolls.
+const BESIDE: f32 = 14.0;
 const RADIUS: u8 = 28;
 
 /// What this person has chosen.
@@ -51,9 +56,14 @@ const RADIUS: u8 = 28;
 pub struct Choices {
     /// None follows the window.
     pub size: Option<(u16, u16)>,
+    /// Without a size, the desktop gets all of the window's pixels, also where the system draws
+    /// everything larger. The desktop's own settings can then make its text as large as before.
+    pub all_pixels: bool,
     /// In kilobits per second. Zero for none.
     pub limit: u32,
     pub less_data: bool,
+    /// Keeps the frame rate and the like in view.
+    pub shows_numbers: bool,
     /// Doesn't want to hear the desktop.
     pub is_muted: bool,
     pub full_screen: bool,
@@ -87,7 +97,7 @@ struct Count {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-enum Page {
+pub enum Page {
     #[default]
     General,
     Connection,
@@ -109,7 +119,7 @@ pub struct Parts<'a> {
 }
 
 impl Page {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::General => "General",
             Self::Connection => "Connection",
@@ -124,7 +134,7 @@ impl Page {
             Self::General | Self::AnotherDevice => Icon::Gear,
             Self::Connection => Icon::Connection,
             Self::Devices => Icon::Plug,
-            Self::Recording => Icon::Record,
+            Self::Recording => Icon::Recording,
         }
     }
 }
@@ -136,13 +146,15 @@ pub struct Settings {
     pub may_listen: bool,
     /// Whether this computer has several monitors.
     pub has_several: bool,
+    /// How much larger the system draws everything on this screen.
+    pub scale: f64,
     less_data: bool,
     asked: Option<Instant>,
     count: Count,
     /// Someone wants to watch a recording.
     watches: bool,
     /// What it says about the picture.
-    state_now: [String; 5],
+    state_now: [String; 6],
 }
 
 impl Settings {
@@ -155,9 +167,8 @@ impl Settings {
         }
     }
 
-    /// Shows the page about recordings.
-    pub fn open_recording(&mut self) {
-        self.page = Page::Recording;
+    pub fn turn_to(&mut self, page: Page) {
+        self.page = page;
     }
 
     /// Whether someone has just chosen a recording to watch.
@@ -183,7 +194,7 @@ impl Settings {
         self.count.bytes += bytes;
     }
 
-    pub fn set_quality(&mut self, quality: Quality) {
+    pub fn set_quality(&mut self, quality: Quality, round_trip: Option<Duration>) {
         let now = Instant::now();
         let count = std::mem::replace(
             &mut self.count,
@@ -202,6 +213,8 @@ impl Settings {
         self.state_now = [
             state.into(),
             format!("{} ms", delay.as_millis()),
+            // Not every way to a desktop says it.
+            round_trip.map_or(String::new(), |time| format!("{} ms", time.as_millis())),
             format!(
                 "{} per second",
                 (f64::from(count.frames) / seconds).round() as u32
@@ -215,13 +228,7 @@ impl Settings {
     pub fn draw(&mut self, context: &egui::Context, mut parts: Parts) -> bool {
         let colors = Colors::of(context);
         self.less_data = parts.choices.less_data;
-        let mut pages = vec![Page::General, Page::Connection];
-        if parts.connecting.may_connect() {
-            pages.push(Page::Devices);
-        }
-        if parts.recordings.is_useful() {
-            pages.push(Page::Recording);
-        }
+        let pages = pages(parts.connecting, parts.recordings);
         if self.page != Page::AnotherDevice && !pages.contains(&self.page) {
             self.page = Page::General;
         }
@@ -234,7 +241,8 @@ impl Settings {
             .frame(card(colors, RADIUS))
             .show(context, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
-                let height = room.y.min(HEIGHT);
+                let has_list = self.page == Page::Recording && parts.recordings.has_some();
+                let height = room.y.min(if has_list { WITH_LIST } else { HEIGHT });
                 if is_wide {
                     ui.horizontal_top(|ui| {
                         self.side(ui, pages, height);
@@ -324,23 +332,28 @@ impl Settings {
             painter.rect_filled(area, 12.0, colors.fill_more);
         }
         let color = if is_chosen { colors.text } else { colors.dim };
-        let middle = pos2(area.left() + 22.0, area.center().y);
-        let stroke = Stroke::new(1.5, color);
-        page.icon().paint(painter, middle, 20.0, stroke);
-        let place = pos2(area.left() + 40.0, area.center().y);
         let font = if is_chosen {
             bold(15.0)
         } else {
             FontId::proportional(15.0)
         };
-        painter.text(place, Align2::LEFT_CENTER, page.name(), font, colors.text);
+        if width < WITH_ICON {
+            let place = area.center();
+            painter.text(place, Align2::CENTER_CENTER, page.name(), font, colors.text);
+        } else {
+            let middle = pos2(area.left() + 22.0, area.center().y);
+            let stroke = Stroke::new(1.5, color);
+            page.icon().paint(painter, middle, 20.0, stroke);
+            let place = pos2(area.left() + 40.0, area.center().y);
+            painter.text(place, Align2::LEFT_CENTER, page.name(), font, colors.text);
+        }
         ring(ui, &response, 12.0);
     }
 
     /// What is on the page that this person has chosen.
     fn page(&mut self, ui: &mut Ui, parts: &mut Parts) {
         let page = self.page;
-        let content = |ui: &mut Ui| {
+        let mut content = |ui: &mut Ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
             match page {
                 Page::General => self.general(ui, parts),
@@ -351,7 +364,17 @@ impl Settings {
             }
         };
         // Only in small windows, or with many devices.
-        ScrollArea::vertical().id_salt(page).show(ui, content);
+        let room = ui.available_rect_before_wrap();
+        // The bar is beside what someone clicks.
+        let wide = room.with_max_x(room.right() + BESIDE);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(wide), |ui| {
+            let area = ScrollArea::vertical().id_salt(page);
+            let area = area.auto_shrink([false, true]);
+            area.show(ui, |ui| {
+                ui.set_max_width(room.width());
+                content(ui);
+            });
+        });
     }
 
     fn general(&mut self, ui: &mut Ui, parts: &mut Parts) {
@@ -362,7 +385,14 @@ impl Settings {
                 Some((width, height)) => format!("{width} × {height}"),
             };
             let all = std::iter::once(None).chain(SIZES.map(Some));
-            choice(ui, "Resolution", &mut choices.size, all, name);
+            choice(ui, "Resolution", "", &mut choices.size, all, name);
+            // On several, the desktop would become too large for encoders on GPUs.
+            let is_on_all = self.has_several && choices.all_monitors && choices.full_screen;
+            if choices.size.is_none() && self.scale > 1.0 && !is_on_all {
+                let percent = (self.scale * 100.0).round();
+                let about = format!("Text is small until the desktop’s scaling is {percent}%");
+                switch(ui, "Sharper text", &about, &mut choices.all_pixels);
+            }
         }
         let full = &mut choices.full_screen;
         switch(ui, "Full screen", FULL_SCREEN_KEYS, full);
@@ -395,11 +425,45 @@ impl Settings {
         };
         let limit = &mut choices.limit;
         let all = std::iter::once(0).chain(LIMITS.map(|limit| limit * 1000));
-        choice(ui, "Speed limit", limit, all, name);
+        choice(ui, "Speed limit", "", limit, all, name);
         let about = "Colored text and fine lines look softer";
         switch(ui, "Use less data", about, &mut choices.less_data);
+        let about = "In a corner while you work";
+        switch(
+            ui,
+            "Show frame rate and delay",
+            about,
+            &mut choices.shows_numbers,
+        );
         ui.add_space(8.0);
         self.quality(ui, Colors::of(ui.ctx()));
+    }
+
+    /// The numbers in the lower right corner. The mouse goes through them.
+    pub fn draw_numbers(&self, context: &egui::Context) {
+        let [_, delay, _, frames, data, _] = &self.state_now;
+        if delay.is_empty() {
+            return;
+        }
+        let colors = Colors::of(context);
+        let layer = egui::LayerId::new(egui::Order::Background, Id::unique("numbers"));
+        let painter = context.layer_painter(layer);
+        let corner = context.content_rect().right_bottom() - vec2(12.0, 12.0);
+        // Each has its place, so that nothing moves when a number changes.
+        let widths = [88.0, 154.0, 88.0];
+        let size = vec2(widths.iter().sum::<f32>() + 12.0, 30.0);
+        let area = Rect::from_min_size(corner - size, size);
+        painter.rect_filled(area, 10.0, colors.panel.gamma_multiply(0.92));
+        let mut right = area.left();
+        // Nothing beside them says what they are.
+        let delay = format!("{delay} delay");
+        let frames = frames.replace("per", "frames per");
+        for (text, width) in [&delay, &frames, data].into_iter().zip(widths) {
+            right += width;
+            let place = pos2(right, area.center().y);
+            let font = FontId::proportional(13.0);
+            painter.text(place, egui::Align2::RIGHT_CENTER, text, font, colors.text);
+        }
     }
 
     fn quality(&self, ui: &mut Ui, colors: &Colors) {
@@ -413,10 +477,16 @@ impl Settings {
             ui.add_space(6.0);
             let left = ui.max_rect().left();
             let top = ui.cursor().top();
-            let places = [0.0, 78.0, 203.0, 305.0];
-            let names = ["Delay", "Frames", "Data", "Encoder"];
+            // Without the second one, there is more room.
+            let places = if values[1].is_empty() {
+                [0.0, 0.0, 80.0, 192.0, 304.0]
+            } else {
+                [0.0, 56.0, 120.0, 222.0, 304.0]
+            };
+            let names = ["Delay", "Network", "Frames", "Data", "Encoder"];
             // They stay where they are, however long the numbers get.
-            for ((x, name), value) in places.into_iter().zip(names).zip(values) {
+            let all = places.into_iter().zip(names).zip(values);
+            for ((x, name), value) in all.filter(|(_, value)| !value.is_empty()) {
                 let area = Rect::from_min_size(pos2(left + x, top), vec2(124.0, 38.0));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
@@ -462,6 +532,18 @@ fn devices(ui: &mut Ui, connecting: &mut Connecting) {
     }
 }
 
+/// Those that are of use in this desktop.
+pub fn pages(connecting: &Connecting, recordings: &Recordings) -> Vec<Page> {
+    let mut pages = vec![Page::General, Page::Connection];
+    if connecting.may_connect() {
+        pages.push(Page::Devices);
+    }
+    if recordings.is_useful() {
+        pages.push(Page::Recording);
+    }
+    pages
+}
+
 /// The first thing to say about the picture.
 fn describe(limit: Limit, less_data: bool, full_color: bool) -> &'static str {
     match limit {
@@ -473,33 +555,40 @@ fn describe(limit: Limit, less_data: bool, full_color: bool) -> &'static str {
     }
 }
 
+/// `about` can be empty.
 pub fn choice<T: Copy + PartialEq>(
     ui: &mut Ui,
     label: &str,
+    about: &str,
     chosen: &mut T,
     all: impl Iterator<Item = T>,
     name: impl Fn(T) -> String,
 ) {
-    row(ui, 44.0, |ui| {
-        ui.label(label);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let list = ComboBox::from_id_salt(label)
-                .width(152.0)
-                .height(460.0)
-                .selected_text(name(*chosen))
-                .show_ui(ui, |ui| {
-                    for one in all {
-                        ui.selectable_value(chosen, one, name(one));
-                    }
-                });
-            ring(ui, &list.response, 12.0);
-            list.response.widget_info(|| {
-                let mut info = WidgetInfo::labeled(Role::ComboBox, true, label);
-                info.current_text_value = Some(name(*chosen));
-                info
+    let list = |ui: &mut Ui| {
+        let list = ComboBox::from_id_salt(label)
+            .width(152.0)
+            .height(460.0)
+            .selected_text(name(*chosen))
+            .show_ui(ui, |ui| {
+                for one in all {
+                    ui.selectable_value(chosen, one, name(one));
+                }
             });
+        ring(ui, &list.response, 12.0);
+        list.response.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::ComboBox, true, label);
+            info.current_text_value = Some(name(*chosen));
+            info
         });
-    });
+    };
+    if about.is_empty() {
+        row(ui, 44.0, |ui| {
+            ui.label(label);
+            ui.with_layout(Layout::right_to_left(Align::Center), list);
+        });
+    } else {
+        setting(ui, label, about, list);
+    }
 }
 
 pub fn switch(ui: &mut Ui, label: &str, about: &str, is_on: &mut bool) {

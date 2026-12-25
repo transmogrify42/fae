@@ -31,9 +31,11 @@ aws-lc-rs.workspace = true
 png.workspace = true
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 gilrs.workspace = true
+gpu-video = "0.5"
 libloading.workspace = true
 oximedia-capture.workspace = true
 oximedia-core.workspace = true
+rusty_av1d.workspace = true
 rusty_h264.workspace = true
 zune-jpeg.workspace = true
 rustls.workspace = true
@@ -61,6 +63,7 @@ x11-dl = "2.21"
 x11rb = { workspace = true, features = ["xkb"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "0.22", default-features = false }
 security-framework = "3"
 
 [target.'cfg(windows)'.dependencies]

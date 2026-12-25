@@ -1,10 +1,12 @@
 //! Draws the desktop's picture in a window, on this computer's GPU.
 
+use crate::decoder;
 use crate::exact::{Row, SIDE};
 use crate::overlay::{Brush, Overlay, Stroke, View, page};
 use crate::pen::Pen;
-use crate::session::Frame;
+use crate::session::{Frame, Video};
 use crate::ui::{Layer, plain_context};
+use fae_protocol::color::chosen;
 use fae_protocol::{BOARD, Monitor};
 use image::RgbaImage;
 use std::sync::Arc;
@@ -20,12 +22,14 @@ struct Gpu {
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    can_decode: bool,
 }
 
 pub struct Painter {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     gpu: Gpu,
+    joiner: Joiner,
     pipeline: wgpu::RenderPipeline,
     brush: Brush,
     panels: egui_wgpu::Renderer,
@@ -43,20 +47,43 @@ pub struct Painter {
 
 /// The last frame, on the GPU.
 struct Picture {
-    textures: Arc<Textures>,
-    /// What is in the planes. None at first.
-    data: [Option<Arc<Vec<u8>>>; 3],
-    /// What is in the original pixels.
-    rows: Vec<Option<Row>>,
+    size: (u32, u32),
+    /// Other windows show the same one.
+    whole: wgpu::Texture,
     bindings: wgpu::BindGroup,
 }
 
+/// Puts the parts of a frame together into one picture.
+struct Joiner {
+    pipeline: wgpu::RenderPipeline,
+    parts: Option<Parts>,
+}
+
+/// The parts of the last frame, on the GPU.
+struct Parts {
+    average: Textures,
+    /// Tiny if there is no second video.
+    details: Textures,
+    /// The original pixels, where there are any, and what is in them.
+    exact: wgpu::Texture,
+    rows: Vec<Option<Row>>,
+    /// Has one value for each block.
+    coarse: wgpu::Texture,
+    counts: Arc<[u8]>,
+    /// Tells the shader which of the videos have U and V together.
+    pairs: wgpu::Buffer,
+    /// None until the videos are there.
+    bindings: Option<wgpu::BindGroup>,
+}
+
+/// The planes of one video.
 struct Textures {
     size: (u32, u32),
     full_color: bool,
-    planes: [wgpu::Texture; 3],
-    /// The original pixels, where there are any.
-    exact: wgpu::Texture,
+    /// None if the video is decoded on the GPU, which has its own then.
+    planes: Option<[wgpu::Texture; 3]>,
+    /// What is in them. None at first.
+    video: Option<Arc<Video>>,
 }
 
 /// Where the picture is in the window, in pixels.
@@ -113,19 +140,34 @@ impl Painter {
         let adapter = pollster::block_on(adapter)
             .map_err(|reason| format!("Found nothing to draw with: {reason}"))?;
         let limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
-        let device = adapter.request_device(&wgpu::DeviceDescriptor {
-            required_limits: limits,
-            ..Default::default()
-        });
-        let (device, queue) = pollster::block_on(device)
-            .map_err(|reason| format!("Can't use the graphics driver: {reason}"))?;
+        let decoder = decoder::Gpu::open(&adapter, &limits);
+        let can_decode = decoder.is_some();
+        let (device, queue) = if let Some(gpu) = decoder {
+            (gpu.device, gpu.queue)
+        } else {
+            let device = adapter.request_device(&wgpu::DeviceDescriptor {
+                required_limits: limits,
+                ..Default::default()
+            });
+            pollster::block_on(device)
+                .map_err(|reason| format!("Can't use the graphics driver: {reason}"))?
+        };
         let gpu = Gpu {
             instance,
             adapter,
             device,
             queue,
+            can_decode,
         };
         Self::with(gpu, surface, &window)
+    }
+
+    /// What can decode the videos where they are drawn. None if the GPU can't.
+    pub fn decoder(&self) -> Option<decoder::Gpu> {
+        self.gpu.can_decode.then(|| decoder::Gpu {
+            device: self.gpu.device.clone(),
+            queue: self.gpu.queue.clone(),
+        })
     }
 
     /// One for another window, which shows the same picture.
@@ -160,28 +202,12 @@ impl Painter {
         config.desired_maximum_frame_latency = 1;
         surface.configure(device, &config);
 
-        let shader = device.create_shader_module(wgpu::include_wgsl!("picture.wgsl"));
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: None,
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: None,
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: None,
-                compilation_options: Default::default(),
-                targets: &[Some(config.format.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let shader = wgpu::include_wgsl!("picture.wgsl");
+        let pipeline = new_pipeline(device, shader, config.format);
+        let joiner = Joiner {
+            pipeline: new_pipeline(device, wgpu::include_wgsl!("join.wgsl"), WHOLE),
+            parts: None,
+        };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -201,6 +227,7 @@ impl Painter {
             gpu,
             part: None,
             part_there,
+            joiner,
             pipeline,
             sampler,
             picture: None,
@@ -219,13 +246,13 @@ impl Painter {
     /// Where the picture is in the window. None before the first one.
     pub fn area(&self) -> Option<Area> {
         let area = self.shown_area()?;
-        let size = self.picture.as_ref()?.textures.size;
+        let size = self.picture.as_ref()?.size;
         Some(self.part().map_or(area, |part| area.around(part, size)))
     }
 
     /// The same for the part that shows.
     fn shown_area(&self) -> Option<Area> {
-        let size = self.picture.as_ref()?.textures.size;
+        let size = self.picture.as_ref()?.size;
         let part = self.part();
         let size = part.map_or(size, |part| (part.width.into(), part.height.into()));
         let window = (
@@ -247,7 +274,7 @@ impl Painter {
 
     /// None if the picture doesn't have that part, because it has just changed.
     fn part(&self) -> Option<Monitor> {
-        let size = self.picture.as_ref()?.textures.size;
+        let size = self.picture.as_ref()?.size;
         self.part.filter(|part| {
             let ends = Monitor::whole(&[*part]);
             u32::from(ends.0) <= size.0 && u32::from(ends.1) <= size.1
@@ -256,15 +283,10 @@ impl Painter {
 
     /// Shows the picture of another window's painter.
     pub fn share(&mut self, other: &Self) {
-        let theirs = other.picture.as_ref().map(|picture| &picture.textures);
-        let ours = self.picture.as_ref().map(|picture| &picture.textures);
-        let is_same = match (ours, theirs) {
-            (Some(ours), Some(theirs)) => Arc::ptr_eq(ours, theirs),
-            (None, None) => true,
-            _ => false,
-        };
-        if !is_same {
-            self.picture = theirs.map(|theirs| self.picture_of(Arc::clone(theirs)));
+        let theirs = other.picture.as_ref().map(|picture| &picture.whole);
+        let ours = self.picture.as_ref().map(|picture| &picture.whole);
+        if ours != theirs {
+            self.picture = theirs.map(|theirs| self.picture_of(theirs.clone()));
         }
     }
 
@@ -274,132 +296,35 @@ impl Painter {
         if size.0.max(size.1) > largest {
             return;
         }
-        let kind = (size, frame.full_color);
-        let old = self.picture.as_ref().map(|old| &old.textures);
-        if old.is_none_or(|old| (old.size, old.full_color) != kind) {
-            let textures = self.new_textures(size, frame.full_color);
-            self.picture = Some(self.picture_of(textures.into()));
+        if self.picture.as_ref().is_none_or(|old| old.size != size) {
+            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+            let whole = new_texture(&self.gpu.device, size, WHOLE, usage);
+            self.picture = Some(self.picture_of(whole));
         }
-        let Some(picture) = &mut self.picture else {
-            return;
-        };
-        let planes = picture.textures.planes.iter().zip(&mut picture.data);
-        let new = frame.planes.iter().zip(frame.strides);
-        for ((texture, old), (data, stride)) in planes.zip(new) {
-            if old.as_ref().is_some_and(|old| Arc::ptr_eq(old, data)) {
-                continue;
-            }
-            *old = Some(Arc::clone(data));
-            let layout = wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(stride),
-                rows_per_image: None,
-            };
-            self.gpu
-                .queue
-                .write_texture(texture.as_image_copy(), data, layout, texture.size());
-        }
-        for ((row, old), new) in (0..).zip(&mut picture.rows).zip(&frame.exact) {
-            let is_same = match (&*old, new) {
-                (Some(old), Some(new)) => Arc::ptr_eq(old, new),
-                (None, None) => true,
-                _ => false,
-            };
-            if is_same {
-                continue;
-            }
-            old.clone_from(new);
-            let top = row * SIDE as u32;
-            let area = wgpu::Extent3d {
-                width: frame.width,
-                height: (frame.height - top).min(SIDE as u32),
-                depth_or_array_layers: 1,
-            };
-            let mut place = picture.textures.exact.as_image_copy();
-            place.origin.y = top;
-            let layout = wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(frame.width * 4),
-                rows_per_image: None,
-            };
-            let nothing = vec![
-                0;
-                if new.is_none() {
-                    (area.width * area.height * 4) as usize
-                } else {
-                    0
-                }
-            ];
-            let pixels = new.as_deref().unwrap_or(&nothing);
-            self.gpu.queue.write_texture(place, pixels, layout, area);
+        if let Some(picture) = &self.picture {
+            self.joiner.join(&self.gpu, frame, &picture.whole);
         }
     }
 
-    fn new_textures(&self, (width, height): (u32, u32), full_color: bool) -> Textures {
-        let shared = if full_color { 1 } else { 2 };
-        let color = (width.div_ceil(shared), height.div_ceil(shared));
-        let planes = [(width, height), color, color]
-            .map(|(width, height)| self.new_texture(width, height, TextureFormat::R8Unorm));
-        Textures {
-            size: (width, height),
-            full_color,
-            planes,
-            exact: self.new_texture(width, height, TextureFormat::Rgba8Unorm),
-        }
+    /// What the desktop shows now, without anything over it.
+    pub fn shown(&self) -> Option<RgbaImage> {
+        let whole = &self.picture.as_ref()?.whole;
+        let pixels = read(&self.gpu, whole)?;
+        RgbaImage::from_raw(whole.width(), whole.height(), pixels)
     }
 
-    fn picture_of(&self, textures: Arc<Textures>) -> Picture {
-        let [y, blue, red] = &textures.planes;
-        let views =
-            [y, blue, red, &textures.exact].map(|plane| plane.create_view(&Default::default()));
-        let mut entries = vec![wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::Sampler(&self.sampler),
-        }];
-        entries.extend(
-            (1..)
-                .zip(&views)
-                .map(|(binding, view)| wgpu::BindGroupEntry {
-                    binding,
-                    resource: wgpu::BindingResource::TextureView(view),
-                }),
-        );
-        entries.push(wgpu::BindGroupEntry {
-            binding: 5,
-            resource: self.part_there.as_entire_binding(),
-        });
-        let bindings = self
-            .gpu
-            .device
-            .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
-                layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &entries,
-            });
-        let rows = textures.size.1.div_ceil(SIDE as u32);
+    fn picture_of(&self, whole: wgpu::Texture) -> Picture {
+        let view = whole.create_view(&Default::default());
+        let bindings = [
+            wgpu::BindingResource::Sampler(&self.sampler),
+            wgpu::BindingResource::TextureView(&view),
+            self.part_there.as_entire_binding(),
+        ];
         Picture {
-            data: [None, None, None],
-            rows: vec![None; rows as usize],
-            bindings,
-            textures,
+            size: (whole.width(), whole.height()),
+            bindings: bind(&self.gpu.device, &self.pipeline, bindings),
+            whole,
         }
-    }
-
-    fn new_texture(&self, width: u32, height: u32, format: TextureFormat) -> wgpu::Texture {
-        self.gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        })
     }
 
     /// Returns whether it has to be tried again.
@@ -491,7 +416,7 @@ impl Painter {
         let shown = self.picture.as_ref().zip(self.shown_area());
         if let Some((picture, area)) = shown.filter(|_| has_picture) {
             // As shares of the picture.
-            let (width, height) = picture.textures.size;
+            let (width, height) = picture.size;
             let across = |pixels: u16| f32::from(pixels) / width as f32;
             let down = |pixels: u16| f32::from(pixels) / height as f32;
             let part = self.part().map_or([0.0, 0.0, 1.0, 1.0], |part| {
@@ -530,6 +455,348 @@ impl Painter {
         }
         retry
     }
+}
+
+/// How the picture is kept. Its colors are ready for the screen.
+const WHOLE: TextureFormat = TextureFormat::Rgba8Unorm;
+
+impl Joiner {
+    fn join(&mut self, gpu: &Gpu, frame: &Frame, whole: &wgpu::Texture) {
+        let size = (frame.width, frame.height);
+        let fits = |parts: &Parts| {
+            parts.average.can_have(size, &frame.average)
+                && match &frame.details {
+                    Some(details) => parts.details.can_have(size, details),
+                    None => parts.details.size != size,
+                }
+        };
+        if !self.parts.as_ref().is_some_and(fits) {
+            self.parts = Some(self.new_parts(gpu, frame));
+        }
+        let Some(parts) = &mut self.parts else { return };
+        let mut has_others = parts.average.set(&gpu.queue, &frame.average);
+        if let Some(details) = &frame.details {
+            has_others |= parts.details.set(&gpu.queue, details);
+        }
+        if has_others {
+            parts.bindings = Some(parts.bind(&gpu.device, &self.pipeline));
+        }
+        parts.set_exact(&gpu.queue, frame);
+        parts.set_coarse(&gpu.queue, &frame.coarse);
+
+        let view = whole.create_view(&Default::default());
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: Default::default(),
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &parts.bindings, &[]);
+        pass.draw(0..3, 0..1);
+        drop(pass);
+        gpu.queue.submit([encoder.finish()]);
+    }
+
+    fn new_parts(&self, gpu: &Gpu, frame: &Frame) -> Parts {
+        let device = &gpu.device;
+        let size = (frame.width, frame.height);
+        let average = Textures::new(device, size, Some(&frame.average));
+        // The shader sees from its size that it doesn't count.
+        let small = if frame.details.is_some() {
+            size
+        } else {
+            (2, 2)
+        };
+        let details = Textures::new(device, small, frame.details.as_ref());
+        let blocks = (blocks(size.0), blocks(size.1));
+        let usage = wgpu::TextureUsages::COPY_DST;
+        let exact = new_texture(device, size, TextureFormat::Rgba8Unorm, usage);
+        let coarse = new_texture(device, blocks, TextureFormat::R8Uint, usage);
+        let pairs = [&average, &details].map(|video| u32::from(video.planes.is_none()));
+        let pairs = pairs.map(u32::to_ne_bytes).concat();
+        let pairs_there = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: pairs.len() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        gpu.queue.write_buffer(&pairs_there, 0, &pairs);
+        Parts {
+            average,
+            details,
+            exact,
+            rows: vec![None; blocks.1 as usize],
+            coarse,
+            counts: Arc::default(),
+            pairs: pairs_there,
+            bindings: None,
+        }
+    }
+}
+
+impl Parts {
+    fn bind(&self, device: &wgpu::Device, pipeline: &wgpu::RenderPipeline) -> wgpu::BindGroup {
+        let [y, blue, red] = self.average.views();
+        let [places, blue_diagonal, red_diagonal] = self.details.views();
+        let [exact, coarse] =
+            [&self.exact, &self.coarse].map(|texture| texture.create_view(&Default::default()));
+        let [
+            y,
+            blue,
+            red,
+            places,
+            blue_diagonal,
+            red_diagonal,
+            exact,
+            coarse,
+        ] = [
+            &y,
+            &blue,
+            &red,
+            &places,
+            &blue_diagonal,
+            &red_diagonal,
+            &exact,
+            &coarse,
+        ]
+        .map(wgpu::BindingResource::TextureView);
+        let pairs = self.pairs.as_entire_binding();
+        let all = [
+            y,
+            blue,
+            red,
+            places,
+            blue_diagonal,
+            red_diagonal,
+            exact,
+            coarse,
+            pairs,
+        ];
+        bind(device, pipeline, all)
+    }
+
+    fn set_exact(&mut self, queue: &wgpu::Queue, frame: &Frame) {
+        for ((row, old), new) in (0..).zip(&mut self.rows).zip(&frame.exact) {
+            let is_same = match (&*old, new) {
+                (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+                (None, None) => true,
+                _ => false,
+            };
+            if is_same {
+                continue;
+            }
+            old.clone_from(new);
+            let top = row * SIDE as u32;
+            let size = (frame.width, (frame.height - top).min(SIDE as u32));
+            let nothing;
+            let pixels = if let Some(new) = new {
+                &new[..]
+            } else {
+                nothing = vec![0; (size.0 * size.1 * 4) as usize];
+                &nothing
+            };
+            write(queue, &self.exact, top, size, pixels, size.0 * 4);
+        }
+    }
+
+    fn set_coarse(&mut self, queue: &wgpu::Queue, counts: &Arc<[u8]>) {
+        if self.counts == *counts {
+            return;
+        }
+        self.counts = Arc::clone(counts);
+        let size = (self.coarse.width(), self.coarse.height());
+        let blocks = chosen(counts, (size.0 * size.1) as usize);
+        let blocks: Vec<u8> = blocks.map(u8::from).collect();
+        write(queue, &self.coarse, 0, size, &blocks, size.0);
+    }
+}
+
+impl Textures {
+    /// For videos like this one.
+    fn new(device: &wgpu::Device, size: (u32, u32), video: Option<&Arc<Video>>) -> Self {
+        let full_color = video.is_some_and(|video| video.has_full_color());
+        let shared = if full_color { 1 } else { 2 };
+        let color = (size.0.div_ceil(shared), size.1.div_ceil(shared));
+        let usage = wgpu::TextureUsages::COPY_DST;
+        let is_on_gpu = matches!(video.map(|video| &**video), Some(Video::OnGpu(_)));
+        let planes = (!is_on_gpu).then(|| {
+            [size, color, color]
+                .map(|size| new_texture(device, size, TextureFormat::R8Unorm, usage))
+        });
+        Self {
+            size,
+            full_color,
+            planes,
+            video: None,
+        }
+    }
+
+    fn can_have(&self, size: (u32, u32), video: &Video) -> bool {
+        self.size == size
+            && self.full_color == video.has_full_color()
+            && self.planes.is_none() == matches!(video, Video::OnGpu(_))
+    }
+
+    /// Returns whether the shader needs other textures now.
+    fn set(&mut self, queue: &wgpu::Queue, new: &Arc<Video>) -> bool {
+        if self.video.as_ref().is_some_and(|old| Arc::ptr_eq(old, new)) {
+            return false;
+        }
+        let is_first = self.video.replace(Arc::clone(new)).is_none();
+        if let (Video::Here(new), Some(planes)) = (&**new, &self.planes) {
+            for ((texture, data), stride) in planes.iter().zip(&new.data).zip(new.strides) {
+                let size = (texture.width(), texture.height());
+                write(queue, texture, 0, size, data, stride as u32);
+            }
+            return is_first;
+        }
+        true
+    }
+
+    /// U and V are the same if they are together.
+    fn views(&self) -> [wgpu::TextureView; 3] {
+        if let Some(planes) = &self.planes {
+            return planes
+                .each_ref()
+                .map(|plane| plane.create_view(&Default::default()));
+        }
+        let Some(Video::OnGpu(video)) = self.video.as_deref() else {
+            unreachable!("only a video on the GPU has no planes, and it is set before this");
+        };
+        [&video.luma, &video.color, &video.color].map(Clone::clone)
+    }
+}
+
+/// How many blocks cover this many pixels.
+fn blocks(pixels: u32) -> u32 {
+    pixels.div_ceil(SIDE as u32)
+}
+
+/// Puts these pixels into the rows below `top`. There are `stride` bytes from one row to the next.
+fn write(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    top: u32,
+    (width, height): (u32, u32),
+    pixels: &[u8],
+    stride: u32,
+) {
+    let mut place = texture.as_image_copy();
+    place.origin.y = top;
+    let layout = wgpu::TexelCopyBufferLayout {
+        offset: 0,
+        bytes_per_row: Some(stride),
+        rows_per_image: None,
+    };
+    let area = wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    queue.write_texture(place, pixels, layout, area);
+}
+
+/// Copies what is in a texture.
+fn read(gpu: &Gpu, texture: &wgpu::Texture) -> Option<Vec<u8>> {
+    let line = texture.width() * 4;
+    let row = line.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: u64::from(row * texture.height()),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let copy = wgpu::TexelCopyBufferInfo {
+        buffer: &buffer,
+        layout: wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(row),
+            rows_per_image: None,
+        },
+    };
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(texture.as_image_copy(), copy, texture.size());
+    gpu.queue.submit([encoder.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+    gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+    let rows = buffer.slice(..).get_mapped_range().ok()?;
+    let lines = rows.chunks(row as usize).map(|row| &row[..line as usize]);
+    Some(lines.collect::<Vec<_>>().concat())
+}
+
+/// Shaders can read it, whatever else it is for.
+fn new_texture(
+    device: &wgpu::Device,
+    (width, height): (u32, u32),
+    format: TextureFormat,
+    usage: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: usage | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    })
+}
+
+/// One that draws a triangle over everything.
+fn new_pipeline(
+    device: &wgpu::Device,
+    shader: wgpu::ShaderModuleDescriptor,
+    format: TextureFormat,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(shader);
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: None,
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: None,
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: None,
+            compilation_options: Default::default(),
+            targets: &[Some(format.into())],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// Binds these in the order of their numbers in the shader.
+fn bind<const COUNT: usize>(
+    device: &wgpu::Device,
+    pipeline: &wgpu::RenderPipeline,
+    resources: [wgpu::BindingResource; COUNT],
+) -> wgpu::BindGroup {
+    let entries: Vec<_> = (0..)
+        .zip(resources)
+        .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
+        .collect();
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &entries,
+    })
 }
 
 /// How many pixels a picture of the whiteboard has for one of its own.
@@ -615,30 +882,8 @@ impl Painter {
             .draw(&self.gpu.device, &mut pass, size, &board.strokes(view));
         letters.render(&mut pass.forget_lifetime(), &shapes, &screen);
 
-        // The rows of this size are as long as a GPU wants them.
-        let row = size.0 * 4;
-        let buffer = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(row * size.1),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let copy = wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: None,
-            },
-        };
-        encoder.copy_texture_to_buffer(target.as_image_copy(), copy, extent);
         self.gpu.queue.submit([encoder.finish()]);
-        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        self.gpu
-            .device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .ok()?;
-        let mut pixels = buffer.slice(..).get_mapped_range().ok()?.to_vec();
+        let mut pixels = read(&self.gpu, &target)?;
         if self.config.format == TextureFormat::Bgra8Unorm {
             pixels
                 .as_chunks_mut::<4>()
@@ -653,6 +898,8 @@ impl Painter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session::{Decoders, Planes};
+    use std::sync::OnceLock;
 
     #[test]
     fn a_picture_keeps_its_shape_and_its_own_size_is_exact() {
@@ -683,5 +930,196 @@ mod tests {
         let shown = Area::fit((640, 480), (1280, 960));
         let all = shown.around(part, picture);
         assert_eq!(all, area(-2560.0, 0.0, 3840.0, 2160.0));
+    }
+
+    /// Something to draw with, which can be the CPU. Without it, there is nothing to test.
+    fn gpu() -> Option<Gpu> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+        let decoder = decoder::Gpu::open(&adapter, &wgpu::Limits::default());
+        let can_decode = decoder.is_some();
+        let (device, queue) = match decoder {
+            Some(gpu) => (gpu.device, gpu.queue),
+            None => pollster::block_on(adapter.request_device(&Default::default())).unwrap(),
+        };
+        Some(Gpu {
+            instance,
+            adapter,
+            device,
+            queue,
+            can_decode,
+        })
+    }
+
+    fn joined(gpu: &Gpu, frames: &[&Frame]) -> Vec<u8> {
+        let size = (frames[0].width, frames[0].height);
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+        let whole = new_texture(&gpu.device, size, WHOLE, usage);
+        let mut joiner = Joiner {
+            pipeline: new_pipeline(&gpu.device, wgpu::include_wgsl!("join.wgsl"), WHOLE),
+            parts: None,
+        };
+        for frame in frames {
+            joiner.join(gpu, frame, &whole);
+        }
+        read(gpu, &whole).unwrap()
+    }
+
+    fn noise(seed: &mut u32, pixels: u32) -> Vec<u8> {
+        let values = (0..pixels).map(|_| {
+            *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            16 + (*seed >> 24) as u8 % 225
+        });
+        values.collect()
+    }
+
+    /// The same video as if the GPU had decoded it.
+    fn on_gpu(gpu: &Gpu, video: &Video) -> Video {
+        let Video::Here(planes) = video else {
+            unreachable!()
+        };
+        let (width, height) = (planes.size.0 as u32, planes.size.1 as u32);
+        let [luma, blue, red] = &planes.data;
+        let color: Vec<u8> = blue.iter().zip(red).flat_map(|(b, r)| [*b, *r]).collect();
+        let half = (width / 2, height / 2);
+        let [luma, color] = [
+            ((width, height), TextureFormat::R8Unorm, luma),
+            (half, TextureFormat::Rg8Unorm, &color),
+        ]
+        .map(|(size, format, data)| {
+            let usage = wgpu::TextureUsages::COPY_DST;
+            let texture = new_texture(&gpu.device, size, format, usage);
+            write(&gpu.queue, &texture, 0, size, data, width);
+            texture.create_view(&Default::default())
+        });
+        Video::OnGpu(decoder::Decoded {
+            size: planes.size,
+            luma,
+            color,
+        })
+    }
+
+    #[test]
+    fn the_gpu_joins_a_frame_as_the_cpu_does() {
+        let Some(gpu) = gpu() else { return };
+        const SIZE: (u32, u32) = (64, 48);
+        let mut seed = 1_u32;
+        let mut video = || {
+            let pixels = SIZE.0 * SIZE.1;
+            Arc::new(Video::Here(Planes {
+                size: (SIZE.0 as usize, SIZE.1 as usize),
+                data: [pixels, pixels / 4, pixels / 4].map(|pixels| noise(&mut seed, pixels)),
+                strides: [64, 32, 32],
+                full_color: false,
+            }))
+        };
+        let mut exact = vec![0; 64 * SIDE * 4];
+        exact[..4].copy_from_slice(&[1, 2, 3, 255]);
+        let mut frame = Frame {
+            width: SIZE.0,
+            height: SIZE.1,
+            average: video(),
+            details: Some(video()),
+            // Every third block.
+            coarse: fae_protocol::color::count((0..12).map(|block| block % 3 == 1)).into(),
+            exact: vec![Some(exact.into()), None, None],
+            bytes: 0,
+        };
+        let shown = joined(&gpu, &[&frame]);
+        assert_eq!(shown[..4], [1, 2, 3, 255]);
+        let (planes, strides) = frame.join().unwrap();
+        for (index, shown) in shown.as_chunks::<4>().0.iter().enumerate().skip(1) {
+            let (x, y) = (index % 64, index / 64);
+            let value = |plane: usize| f32::from(planes[plane][y * strides[plane] + x]);
+            let light = (value(0) - 16.0) / 219.0;
+            let [blue, red] = [1, 2].map(|plane| (value(plane) - 128.0) / 224.0);
+            let wanted = [
+                light + 1.5748 * red,
+                light - 0.1873 * blue - 0.4681 * red,
+                light + 1.8556 * blue,
+            ];
+            for (shown, wanted) in shown.iter().zip(wanted) {
+                let off = f32::from(*shown) - (wanted * 255.0).clamp(0.0, 255.0);
+                assert!(off.abs() <= 1.0, "{x}, {y}: off by {off}");
+            }
+        }
+
+        // What another decoder makes, after something else, so that it changes in between.
+        let average = Arc::new(on_gpu(&gpu, &frame.average));
+        let details = frame.details.as_deref();
+        let details = details.map(|details| Arc::new(on_gpu(&gpu, details)));
+        drop((planes, strides));
+        (frame.average, frame.details) = (average, details);
+        assert!(frame.join().is_none());
+        let other = Frame {
+            average: Arc::new(on_gpu(&gpu, &video())),
+            details: Some(Arc::new(on_gpu(&gpu, &video()))),
+            coarse: Arc::clone(&frame.coarse),
+            exact: frame.exact.clone(),
+            ..frame
+        };
+        assert!(joined(&gpu, &[&other]) != shown);
+        assert!(joined(&gpu, &[&other, &frame]) == shown);
+    }
+
+    /// Only does something if the GPU can decode.
+    #[test]
+    fn the_gpu_decodes_what_the_cpu_does() {
+        let Some(gpu) = gpu().filter(|gpu| gpu.can_decode) else {
+            eprintln!("This GPU can't decode");
+            return;
+        };
+        // No side is a multiple of 16, so that something is cut off.
+        const SIZE: (u32, u32) = (318, 182);
+        let there = Arc::new(OnceLock::from(decoder::Gpu {
+            device: gpu.device.clone(),
+            queue: gpu.queue.clone(),
+        }));
+        let mut decoders = [there, Arc::default()].map(Decoders::new);
+        let settings = fae_x264::Settings {
+            width: SIZE.0 as u16,
+            height: SIZE.1 as u16,
+            full_color: false,
+            frames_per_second: 60,
+            threads: 1,
+            quality: 23,
+            more_effort: false,
+        };
+        let mut encoders =
+            [settings, settings].map(|settings| fae_x264::Encoder::new(settings).unwrap());
+        let mut seed = 1;
+        let mut planes = [SIZE.0 * SIZE.1, SIZE.0 * SIZE.1 / 4, SIZE.0 * SIZE.1 / 4]
+            .map(|pixels| noise(&mut seed, pixels));
+        for number in 0..8 {
+            planes.iter_mut().for_each(|plane| plane.rotate_right(5));
+            let [y, blue, red] = &planes;
+            let whole = number % 5 == 0;
+            let [data, color] = encoders.each_mut().map(|encoder| {
+                let picture = fae_x264::Picture {
+                    planes: [y, blue, red],
+                    strides: [318, 159, 159],
+                };
+                let shown = encoder.show(picture, whole, 1_000_000).unwrap();
+                shown.data.to_vec()
+            });
+            let picture = fae_protocol::Picture {
+                number,
+                whole,
+                width: SIZE.0 as u16,
+                height: SIZE.1 as u16,
+                format: fae_protocol::Format::H264,
+                data: &data,
+                color: &color,
+                coarse: &[],
+                strips: Vec::new(),
+                exact: &[],
+            };
+            let frames = decoders
+                .each_mut()
+                .map(|decoders| decoders.decode(&picture).unwrap().unwrap());
+            assert!(matches!(*frames[0].average, Video::OnGpu(_)));
+            let [new, old] = frames.each_ref().map(|frame| joined(&gpu, &[frame]));
+            assert!(new == old, "picture {number} is different");
+        }
     }
 }

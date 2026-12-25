@@ -2,7 +2,8 @@
 
 use super::encoders::{Encoder, Pixels, X264};
 use super::mark::Mark;
-use super::nvidia::Nvidia;
+use super::nvidia::{Nvidia, OnNvidia};
+use super::va::{OnVa, Va};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::egl::{EGLContext, EGLDevice, EGLDisplay};
 use smithay::backend::renderer::element::Kind;
@@ -35,10 +36,23 @@ pub enum Source<'a> {
     Memory(&'a [u8]),
 }
 
+/// The encoders of GPUs.
+enum Hardware {
+    Nvidia(Nvidia),
+    /// AMD and Intel.
+    Va(Va),
+}
+
+/// A picture where one of them needs it.
+pub enum OnGpu {
+    Nvidia(OnNvidia),
+    Va(OnVa),
+}
+
 pub struct Gpu {
-    /// None if NVIDIA's encoder can't be used. It reads from the renderer, so it is dropped
+    /// None if the GPU's encoder can't be used. It reads from the renderer, so it is dropped
     /// first.
-    nvidia: Option<Nvidia>,
+    hardware: Option<Hardware>,
     pub renderer: GlesRenderer,
     /// The GPU's name, as apps see it.
     pub name: String,
@@ -48,10 +62,56 @@ pub struct Gpu {
     pub render_node: Option<PathBuf>,
     /// Why the CPU encodes the video although there is a GPU.
     pub on_cpu_because: Option<String>,
+    /// The size for which the GPU's encoder has failed. It may work again for another one.
+    failed_at: Option<Size<i32, Physical>>,
     screen: GlesTexture,
     size: Size<i32, Physical>,
     /// The last watermark, on the GPU.
     mark: Option<(Arc<Mark>, GlesTexture)>,
+}
+
+impl Hardware {
+    fn start(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        size: super::Size,
+        frames_per_second: u16,
+    ) -> Result<(OnGpu, Encoder), String> {
+        Ok(match self {
+            Self::Nvidia(nvidia) => {
+                let (pixels, data) = nvidia.start(renderer, size, frames_per_second)?;
+                let encoder = Encoder::new(size, frames_per_second, data)?;
+                (OnGpu::Nvidia(pixels), encoder)
+            }
+            Self::Va(va) => {
+                let (pixels, data) = va.start(renderer, size, frames_per_second)?;
+                let encoder = Encoder::new(size, frames_per_second, data)?;
+                (OnGpu::Va(pixels), encoder)
+            }
+        })
+    }
+
+    fn capture(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        picture: u32,
+        pixels: &mut OnGpu,
+    ) -> Result<(), String> {
+        match (self, pixels) {
+            (Self::Nvidia(nvidia), OnGpu::Nvidia(pixels)) => {
+                nvidia.capture(renderer, picture, pixels)
+            }
+            (Self::Va(va), OnGpu::Va(pixels)) => va.capture(renderer, picture, pixels),
+            _ => Err("The picture is for another GPU".into()),
+        }
+    }
+
+    fn stop(&mut self, renderer: &mut GlesRenderer) {
+        match self {
+            Self::Nvidia(nvidia) => nvidia.stop(renderer),
+            Self::Va(va) => va.stop(renderer),
+        }
+    }
 }
 
 impl Gpu {
@@ -95,15 +155,15 @@ impl Gpu {
         };
         let name = text(ffi::RENDERER)?;
         let is_nvidia = text(ffi::VENDOR)?.contains("NVIDIA");
-        let nvidia = render_node.as_ref().map(|node| {
+        let hardware = render_node.as_ref().map(|node| {
             if is_nvidia {
-                Nvidia::open(node)
+                Nvidia::open(node).map(Hardware::Nvidia)
             } else {
-                Err("so far, Fae can only use NVIDIA's encoders".into())
+                Va::open(node).map(Hardware::Va)
             }
         });
-        let (nvidia, on_cpu_because) = match nvidia {
-            Some(Ok(nvidia)) => (Some(nvidia), None),
+        let (hardware, on_cpu_because) = match hardware {
+            Some(Ok(hardware)) => (Some(hardware), None),
             Some(Err(reason)) => (None, Some(reason)),
             None => (None, None),
         };
@@ -113,8 +173,9 @@ impl Gpu {
             name,
             is_nvidia,
             render_node,
-            nvidia,
+            hardware,
             on_cpu_because,
+            failed_at: None,
             screen,
             size,
             mark: None,
@@ -132,35 +193,41 @@ impl Gpu {
     /// Starts the best encoder for the desktop's size, with room for a picture.
     pub fn encoder(&mut self, frames_per_second: u16) -> Result<(Pixels, Encoder), String> {
         let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
-        if let Some(nvidia) = &mut self.nvidia {
-            match nvidia.start(&mut self.renderer, size, frames_per_second) {
-                Ok((pixels, data)) => {
+        if let Some(hardware) = &mut self.hardware
+            && self.failed_at != Some(self.size)
+        {
+            match hardware.start(&mut self.renderer, size, frames_per_second) {
+                Ok((pixels, encoder)) => {
                     log!("The GPU encodes the video");
                     self.on_cpu_because = None;
-                    let encoder = Encoder::new(size, frames_per_second, data)?;
+                    self.failed_at = None;
                     return Ok((Pixels::OnGpu(pixels), encoder));
                 }
-                // It may work again for the next size.
                 Err(reason) => self.on_cpu_because = Some(reason),
             }
         }
         if let Some(reason) = &self.on_cpu_because {
             log!("The CPU encodes the video: {reason}");
         }
-        self.encoder_on_cpu(frames_per_second)
+        self.encoder_on_cpu(frames_per_second, false)
     }
 
     /// The same, but never on the GPU.
-    pub fn encoder_on_cpu(&self, frames_per_second: u16) -> Result<(Pixels, Encoder), String> {
+    pub fn encoder_on_cpu(
+        &self,
+        frames_per_second: u16,
+        is_slow: bool,
+    ) -> Result<(Pixels, Encoder), String> {
         let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
-        let (pixels, data) = X264::new(size, frames_per_second)?;
+        let (pixels, data) = X264::new(size, frames_per_second, is_slow)?;
         Ok((pixels, Encoder::new(size, frames_per_second, data)?))
     }
 
-    /// Uses the CPU from the next `encoder` on.
+    /// Uses the CPU from the next `encoder` on, until the desktop's size changes.
     pub fn give_up_encoding(&mut self, reason: String) {
-        if let Some(mut nvidia) = self.nvidia.take() {
-            nvidia.stop(&mut self.renderer);
+        if let Some(hardware) = &mut self.hardware {
+            hardware.stop(&mut self.renderer);
+            self.failed_at = Some(self.size);
             self.on_cpu_because = Some(reason);
         }
     }
@@ -194,9 +261,9 @@ impl Gpu {
                     self.draw_mark(mark)?;
                 }
                 let picture = self.screen.tex_id();
-                let nvidia = self.nvidia.as_mut();
-                let nvidia = nvidia.expect("only it hands out this kind of memory");
-                Ok(nvidia.capture(&mut self.renderer, picture, pixels)?)
+                let hardware = self.hardware.as_mut();
+                let hardware = hardware.expect("only it hands out this kind of memory");
+                Ok(hardware.capture(&mut self.renderer, picture, pixels)?)
             }
         }
     }
@@ -394,23 +461,12 @@ mod tests {
         stored: Vec<u8>,
     }
 
-    /// Reads a texture with this many values per pixel.
+    /// Reads a result with this many values per pixel.
     unsafe fn read(gl: &ffi::Gles2, shader: &Shader, values: usize) -> Vec<u8> {
-        let (width, height) = (shader.width, shader.height);
-        let mut bytes = vec![0_u8; (width * height * 4) as usize];
-        let mut target = 0;
-        // SAFETY: the caller has made the context current, and `bytes` has room for all.
-        unsafe {
-            gl.GenFramebuffers(1, &mut target);
-            gl.BindFramebuffer(ffi::FRAMEBUFFER, target);
-            let (kind, texture) = (ffi::TEXTURE_2D, shader.texture);
-            gl.FramebufferTexture2D(ffi::FRAMEBUFFER, ffi::COLOR_ATTACHMENT0, kind, texture, 0);
-            let to = bytes.as_mut_ptr().cast();
-            gl.ReadPixels(0, 0, width, height, ffi::RGBA, ffi::UNSIGNED_BYTE, to);
-            gl.DeleteFramebuffers(1, &target);
-        }
-        let pixels = bytes.chunks_exact(4);
-        pixels.flat_map(|pixel| pixel[..values].to_vec()).collect()
+        let mut bytes = vec![0; shader.width as usize * shader.height as usize * values];
+        // SAFETY: the caller has made the context current.
+        unsafe { shader.read(gl, values, &mut bytes) };
+        bytes
     }
 
     /// Gives the shaders these pictures one after another. None if OpenGL is missing here.

@@ -87,6 +87,7 @@ Exactly one of these at a time.
 | 74 | `arrived` | [`Arrived`](#arrived) |  |
 | 75 | `channels` | List of `Text` | The names of those for which this person's client has a program. |
 | 76 | `channel` | [`Channel`](#channel) | Also the first message from a program on the desktop's own computer, instead of hello, with `open`. |
+| 77 | `decodesAv1` | `Bool` | Whether this client can decode AV1 with a color for each pixel, from now on. A desktop may then use that where the connection is slow. |
 
 ## Arrived
 
@@ -368,6 +369,14 @@ Exactly one of these at a time.
 | 6 | `coarse` | `Data` | Where `color` is out of date, so that four pixels share one color until it is sent again. Counts blocks of 16 by 16 pixels in rows from the top, those at the edges too: one byte for how many are up to date, the next for how many are not, and so on. More than 255 are 255, 0 and the rest. After the last byte, all are up to date. |
 | 7 | `strips` | List of [`Strip`](#strip) | The original pixels of blocks that are still. They cover the video there. |
 | 8 | `exact` | `Data` | Which blocks have that now, counted in the same way: first how many don't. In all others, the video counts again. |
+| 9 | `format` | [`Format`](#format) | Of `data`. It changes only with a whole picture. |
+
+## Format
+
+| Number | Value | Meaning |
+| --- | --- | --- |
+| 0 | `h264` |  |
+| 1 | `av1` | Only for those who can decode it. It has a color for each pixel (4:4:4), so it needs no `color`. Each picture is one temporal unit in the low-overhead format. |
 
 ## Strip
 

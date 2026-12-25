@@ -359,9 +359,24 @@ impl People {
                 (offer.files, Icon::Folder, "Files", Wish::Files),
             ];
             let tiles = tiles.into_iter().filter(|(may, ..)| *may);
-            let count = tiles.clone().count() as f32;
-            let width = (ui.available_width() - gap * (count - 1.0)) / count;
-            for (_, icon, label, what) in tiles {
+            let widths: Vec<f32> = tiles
+                .clone()
+                .map(|(_, _, label, _)| {
+                    let text = label.to_owned();
+                    let text = (ui.painter()).layout_no_wrap(text, bold(13.0), colors.text);
+                    text.size().x + 18.0
+                })
+                .collect();
+            // Those with short names share what the others leave.
+            let count = widths.len() as f32;
+            let room = ui.available_width() - gap * (count - 1.0);
+            let same = room / count;
+            let wide = widths.iter().filter(|width| **width > same);
+            let (more, long) =
+                wide.fold((0.0, 0.0), |(more, long), width| (more + width, long + 1.0));
+            let short = (room - more) / (count - long);
+            for ((_, icon, label, what), width) in tiles.zip(widths) {
+                let width = if width > same { width } else { short };
                 if tile(ui, icon, label, width).clicked() {
                     wish = Some(what);
                 }

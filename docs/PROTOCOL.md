@@ -73,7 +73,7 @@ If the desktop doesn't let the client in, it answers `refused` with a reason for
 A connection proves this in one of four ways:
 
 - **A link**, such as `fae://server:8032/#…`. The part after `#` holds 16 secret bytes and the SHA-256 hash of the desktop's
-  certificate, in URL-safe Base64. The client accepts only that certificate, so nobody can pretend to be the desktop. A link works once, within 24 hours.
+  certificate, in URL-safe Base64. The client accepts only that certificate, so nobody can pretend to be the desktop. A link works once, within 24 hours. The client then gets a token for coming back, which lasts 24 hours after its last use, or for the owner until the desktop ends.
 - **A password.** The native client uses OPAQUE ([RFC 9807](https://www.rfc-editor.org/rfc/rfc9807)): the password never leaves the client, and
   both sides mix the certificate into the exchange, so that nobody in between can use it or guess from it. The page for
   browsers sends the password itself inside TLS, because whoever could change the exchange could also change the page.
@@ -100,6 +100,10 @@ The desktop sends a picture whenever the screen changes, and nothing while it is
 
 A client decodes the first video, adds the second one where `coarse` says that it is up to date, and draws the
 strips over both where `exact` says so. The schema has the formulas. A client that can't keep up can ask for `data` alone with `lessData`.
+
+With `decodesAv1`, a client says that it can decode AV1 with a color for each pixel (4:4:4). If its connection carries less than 10 Mbit/s,
+or if it asks for less data, `format` can then be `av1`. `data` has all of the color in that case, so `color` stays empty. The strips work as before.
+The desktop goes back to H.264 once the connection carries 15 Mbit/s, or for five minutes if encoding a picture takes more than 50 ms on average.
 
 The client confirms each decoded picture with `arrived`, together with the time that the picture waited for the decoder. From
 this the desktop learns how much the connection carries, how long the way is, and whether the decoder is slow. A slow

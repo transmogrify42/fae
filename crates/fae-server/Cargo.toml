@@ -18,6 +18,7 @@ fae-protocol.workspace = true
 fae-reading.workspace = true
 fae-sound.workspace = true
 fae-web.workspace = true
+fae-aom.workspace = true
 fae-x264.workspace = true
 image.workspace = true
 miette = { version = "7", default-features = false }
@@ -28,7 +29,6 @@ rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 rustls.workspace = true
 rustls-native-certs = "0.8"
 rustls-webpki = { version = "0.103", default-features = false, features = ["std"] }
-rusty_h264.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 socket2 = "0.6"
@@ -50,6 +50,7 @@ ab_glyph = "0.2"
 calloop.workspace = true
 fae-kerberos.workspace = true
 fae-nvenc.workspace = true
+fae-va.workspace = true
 fae-vaapi.workspace = true
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
@@ -59,6 +60,7 @@ object.workspace = true
 openidconnect = { version = "4.1", default-features = false }
 pollster = "0.4"
 pulseaudio = "0.3"
+rusty_h264.workspace = true
 smithay.workspace = true
 ua-cryptography-xml-c14n = "0.1.6"
 wayland-scanner.workspace = true

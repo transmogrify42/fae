@@ -1,4 +1,4 @@
-//! What apps are for. Each one says it in its desktop file, so there is no list of apps here.
+//! What apps are called and what they are for. Each one says it in its desktop file, so there is no list of apps here.
 
 use super::sessions::entry;
 use crate::desktop::noting::WEB;
@@ -30,20 +30,28 @@ const KINDS: [(&str, &str); 20] = [
     ("System", "System"),
 ];
 
+/// What is known about an app.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct App {
+    /// What people call it. Empty if it isn't certain that this is the app.
+    pub name: String,
+    pub kind: &'static str,
+}
+
 /// Finds out what apps are for.
 #[derive(Default)]
 pub struct Kinds {
     /// By all names that windows can have, in small letters. None until someone asks.
-    known: Option<HashMap<String, &'static str>>,
+    known: Option<HashMap<String, App>>,
 }
 
 impl Kinds {
     /// `names` are those that a window has for its app. Empty if no app says that it has one.
-    pub fn of(&mut self, names: &[&str]) -> &'static str {
+    pub fn of(&mut self, names: &[&str]) -> App {
         let known = self.known.get_or_insert_with(|| look(&folders()));
         let mut names = names.iter().map(|name| name.to_lowercase());
         names
-            .find_map(|name| known.get(&name).copied())
+            .find_map(|name| known.get(&name).cloned())
             .unwrap_or_default()
     }
 }
@@ -61,7 +69,7 @@ fn folders() -> Vec<PathBuf> {
         .collect()
 }
 
-fn look(folders: &[PathBuf]) -> HashMap<String, &'static str> {
+fn look(folders: &[PathBuf]) -> HashMap<String, App> {
     let (mut known, mut guessed) = (HashMap::new(), HashMap::new());
     for folder in folders {
         for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
@@ -74,15 +82,18 @@ fn look(folders: &[PathBuf]) -> HashMap<String, &'static str> {
                 continue;
             };
             for name in names.own {
-                known.entry(name).or_insert(names.kind);
+                known.entry(name).or_insert_with(|| names.app.clone());
             }
             for name in names.likely {
-                guessed.entry(name).or_insert(names.kind);
+                guessed.entry(name).or_insert_with(|| App {
+                    kind: names.app.kind,
+                    ..App::default()
+                });
             }
         }
     }
-    for (name, kind) in guessed {
-        known.entry(name).or_insert(kind);
+    for (name, app) in guessed {
+        known.entry(name).or_insert(app);
     }
     known
 }
@@ -93,7 +104,7 @@ struct Names {
     /// These only count if they are nobody's own. Several entries can start the same program,
     /// such as a terminal and its settings.
     likely: Vec<String>,
-    kind: &'static str,
+    app: App,
 }
 
 impl Names {
@@ -118,7 +129,10 @@ impl Names {
         Some(Self {
             own: list([value("StartupWMClass"), Some(id)]),
             likely: list([short, program]),
-            kind,
+            app: App {
+                name: value("Name").unwrap_or_default().to_owned(),
+                kind,
+            },
         })
     }
 }
@@ -135,7 +149,7 @@ mod tests {
             let text = format!("[Desktop Entry]\n{text}[Desktop Action new]\nExec=other\n");
             std::fs::write(folder.join(id).with_added_extension("desktop"), text).unwrap();
         };
-        let mail = "Categories=Network;Email;\nExec=/opt/mail/post %u\nStartupWMClass=Office\n";
+        let mail = "Name=Post Office\nCategories=Network;Email;\nExec=/opt/mail/post %u\nStartupWMClass=Office\n";
         write("org.example.Mail", mail);
         write("shell", "Categories=System;TerminalEmulator;\nExec=shell\n");
         write(
@@ -146,10 +160,18 @@ mod tests {
         let known = Some(look(std::slice::from_ref(&folder)));
         std::fs::remove_dir_all(&folder).unwrap();
         let mut kinds = Kinds { known };
-        for name in ["office", "org.example.Mail", "mail", "Post"] {
-            assert_eq!(kinds.of(&["", name]), "Email", "{name}");
+        for (id, name) in [
+            ("office", "Post Office"),
+            ("org.example.Mail", "Post Office"),
+            // Another app could be called that too.
+            ("mail", ""),
+            ("Post", ""),
+        ] {
+            let name = name.to_owned();
+            let kind = "Email";
+            assert_eq!(kinds.of(&["", id]), App { name, kind }, "{id}");
         }
-        assert_eq!(kinds.of(&["Shell", "shell"]), "Terminal");
-        assert_eq!(kinds.of(&["mystery", "other"]), "");
+        assert_eq!(kinds.of(&["Shell", "shell"]).kind, "Terminal");
+        assert_eq!(kinds.of(&["mystery", "other"]), App::default());
     }
 }

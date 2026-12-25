@@ -1,7 +1,7 @@
 //! What the panel shows about recordings: that there is one, those that can be watched, and one of
 //! them while someone watches it.
 
-use crate::chat::when;
+use crate::chat::{day, time, when};
 use crate::device::{self, round_button};
 use crate::files::size;
 use crate::finding::Search;
@@ -12,7 +12,7 @@ use crate::settings::{choice, switch};
 use crate::sound::Speakers;
 use crate::timeline::Only;
 use crate::ui::{Colors, Icon, bold, button, ring};
-use crate::watching::{Watching, length};
+use crate::watching::Watching;
 use crate::window::Loader;
 use egui::{
     Align, Align2, Color32, Context, Layout, Pos2, RichText, Role, Sense, Ui, WidgetInfo, vec2,
@@ -76,8 +76,38 @@ impl Recordings {
         }
     }
 
+    /// Whether there are some to show in a list.
+    pub fn has_some(&self) -> bool {
+        self.all.as_ref().is_some_and(|all| !all.is_empty())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn may_record(&self) -> bool {
+        self.now.may_record
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn is_on(&self) -> bool {
+        !self.now.by.is_empty()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn switch(&self) {
+        self.remote.send(ToServer::Record(!self.is_on()));
+    }
+
     pub fn is_useful(&self) -> bool {
         self.now.may_record || self.now.may_watch
+    }
+
+    /// Shows what was on the screen before. Returns false if that isn't kept, or not for this person.
+    pub fn go_back(&mut self) -> bool {
+        let can = self.now.may_watch && self.now.remembers > 0;
+        if can {
+            self.goes_back = true;
+            self.ask_for_list();
+        }
+        can
     }
 
     fn ask_for_list(&self) {
@@ -222,13 +252,10 @@ impl Recordings {
                 format!("This desktop keeps what was seen and heard in the last {last}")
             };
             let color = Colors::of(context).dim;
-            if round_button(context, "past", place, Icon::Past, &label, color, None) {
-                if self.now.may_watch {
-                    self.goes_back = true;
-                    self.ask_for_list();
-                } else {
-                    result = Err(format!("{label}."));
-                }
+            if round_button(context, "past", place, Icon::Past, &label, color, None)
+                && !self.go_back()
+            {
+                result = Err(format!("{label}."));
             }
         }
         result
@@ -250,7 +277,8 @@ impl Recordings {
                 0 => "Off".to_owned(),
                 minutes => capital(&hours(minutes)),
             };
-            choice(ui, "Time travel", &mut minutes, all, name);
+            let about = "Go back to what was on the screen";
+            choice(ui, "Time travel", about, &mut minutes, all, name);
             if minutes != self.now.remembers {
                 self.remote.send(ToServer::Remember(minutes));
             }
@@ -338,6 +366,21 @@ fn capital(hours: &str) -> String {
     if hours == "hour" { "1 hour" } else { hours }.to_owned()
 }
 
+/// Such as "1 hour 5 minutes".
+fn lasted(milliseconds: u32) -> String {
+    let count = |number: u32, name: &str| match number {
+        1 => format!("1 {name}"),
+        number => format!("{number} {name}s"),
+    };
+    let seconds = milliseconds / 1000;
+    match (seconds / 3600, seconds / 60 % 60) {
+        (0, 0) => count(seconds.max(1), "second"),
+        (0, minutes) => count(minutes, "minute"),
+        (hours, 0) => count(hours, "hour"),
+        (hours, minutes) => format!("{} {}", count(hours, "hour"), count(minutes, "minute")),
+    }
+}
+
 enum Click {
     Watch,
     Delete,
@@ -356,12 +399,13 @@ fn recording_row(
         recording.title.clone().into_owned()
     };
     let how_long = if recording.is_on {
-        "still on".to_owned()
+        ", still on".to_owned()
     } else {
-        length(recording.milliseconds)
+        format!(" for {}", lasted(recording.milliseconds))
     };
-    let started = when(recording.started);
-    let about = format!("{started}, {how_long}, {}", size(recording.bytes));
+    let day = day(recording.started).unwrap_or_else(|| "Today".into());
+    let bytes = size(recording.bytes);
+    let about = format!("{day} at {}{how_long}, {bytes}", time(recording.started));
     let (area, response) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{title}, {about}")));
     if response.hovered() {
@@ -396,12 +440,23 @@ fn recording_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::watching::length;
 
     #[test]
     fn lengths_read_like_on_any_player() {
         assert_eq!(
             [0, 61_500, 3_725_000].map(length),
             ["0:00", "1:01", "1:02:05"]
+        );
+        assert_eq!(
+            [200, 31_000, 61_500, 3_600_000, 3_900_000].map(lasted),
+            [
+                "1 second",
+                "31 seconds",
+                "1 minute",
+                "1 hour",
+                "1 hour 5 minutes"
+            ]
         );
         assert_eq!(hours(60), "hour");
         assert_eq!(hours(240), "4 hours");
