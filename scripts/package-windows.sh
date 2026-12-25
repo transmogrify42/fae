@@ -9,6 +9,11 @@ set -euo pipefail
 dist=$(realpath "${1:?the folder with the program}")
 cd "$(dirname "$0")/.."
 
+# Windows doesn't come with the compiler's own libraries.
+if objdump -p "$dist/fae.exe" | grep "DLL Name: lib"; then
+    echo "The program must not need these libraries" >&2
+    exit 1
+fi
 [ -f "$dist/licenses.txt" ] || cargo about generate --locked --fail \
     -m crates/fae-cli/Cargo.toml packaging/licenses.hbs -o "$dist/licenses.txt"
 version=${VERSION:-$(cargo pkgid -p fae-cli | sed 's/.*[#@]//')}

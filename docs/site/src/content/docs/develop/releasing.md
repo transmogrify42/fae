@@ -1,0 +1,63 @@
+---
+title: Release a version
+description: Build, sign, test and publish packages and this documentation.
+sidebar:
+  order: 5
+---
+
+## Once: a key for the Linux packages
+
+Make the key on a computer that only you use, and keep a copy of it offline. Whoever has it can sign updates for everyone.
+
+```sh
+gpg --quick-gen-key "Fae packages" rsa4096 sign 5y
+gpg --armor --export "Fae packages" > docs/site/public/fae.asc
+```
+
+Commit `fae.asc`. The installation instructions load it from this documentation.
+
+## Build
+
+Set `version` in `Cargo.toml` and run `cargo check`, so that `Cargo.lock` has it too. Then build from a clean checkout of that
+commit. On Linux, for Linux:
+
+```sh
+mkdir -p dist
+docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/out" rockylinux/rockylinux:8 \
+    /src/scripts/build-release.sh /out
+scripts/test-packages.sh dist
+scripts/package-linux.sh dist "Fae packages" \
+    https://github.com/transmogrify42/fae/releases/download/v1.0.0
+```
+
+On a Mac, with an Apple Developer ID:
+
+```sh
+scripts/package-mac.sh dist "Developer ID Application: NAME (TEAM)" PROFILE
+```
+
+On Windows, or on Linux with MinGW-w64:
+
+```sh
+cargo build --release --locked -p fae-cli --target x86_64-pc-windows-gnu
+cp target/x86_64-pc-windows-gnu/release/fae.exe dist/
+scripts/package-windows.sh dist
+```
+
+Sign `fae.exe` before you make the installer, and then the installer. Without that, Windows warns people about both.
+
+## Publish
+
+1. Make a release on GitHub with the tag that the address above has. Upload everything in `dist/linux`, `Fae.dmg` and `Fae.msi`.
+2. Build this documentation, and add the lists for `dnf`, which point to the release:
+
+   ```sh
+   cd docs/site
+   npm ci
+   npm run build
+   cp -r ../../dist/rpm dist/
+   ```
+
+3. Publish `docs/site/dist` as the project's GitHub Pages.
+
+`apt` reads its lists from the latest release, and `dnf` from this documentation. So publish both on the same day.

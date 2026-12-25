@@ -62,7 +62,7 @@ enum Command {
         /// Never use more than this many megabits per second for the picture
         #[arg(long, value_name = "MBIT/S", value_parser = clap::value_parser!(u32).range(1..=1000))]
         limit: Option<u32>,
-        /// Let programs in the desktop talk to a program on this computer, such as notes=my-program. In
+        /// Connect programs in the desktop with a program on this computer, such as notes=my-program. In
         /// the desktop, `fae channel notes` gets what my-program prints, and my-program what is
         /// written there. It runs with your rights, so choose one that is careful with what it gets.
         /// Can be given several times

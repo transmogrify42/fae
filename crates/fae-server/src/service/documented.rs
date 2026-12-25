@@ -2,7 +2,7 @@
 
 use super::{accounts, certificates, devices, front, gateway, history, kerberos, openid, pools};
 use super::{profiles, rooms, saml};
-use crate::desktop::policies::Policies;
+use crate::desktop::policies::{Action, Policies};
 use serde::de::DeserializeOwned;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -75,4 +75,13 @@ fn examples_of_settings_are_right() {
         assert_eq!(result, Ok(()), "{} {about}", page.display());
     }
     assert!(checked > 20, "only {checked}");
+}
+
+#[test]
+fn every_action_is_documented() {
+    let page = fs::read_to_string(Path::new(PAGES).join("servers/policies.md")).unwrap();
+    let others = ["start", "observe", "manage"];
+    for name in Action::ALL.map(Action::name).into_iter().chain(others) {
+        assert!(page.contains(&format!("\n| `{name}` |")), "{name}");
+    }
 }

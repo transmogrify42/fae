@@ -23,6 +23,43 @@ fae policy default | sudo tee /etc/fae/policy.cedar
 By default, the owner can do everything. Guests can watch, listen, draw, chat, use the whiteboard and join calls. With control,
 they can also use the mouse and keyboard. They can't copy, transfer files or print.
 
+## Actions
+
+A policy permits or forbids actions. Without a policy that permits an action, it isn't allowed.
+
+| Action | What it allows | By default |
+| --- | --- | --- |
+| `start` | Start a desktop on a managed server | Everyone who can sign in |
+| `join` | Connect and see the desktop | Everyone with a link or the password |
+| `control` | Use the mouse and keyboard | Everyone with control |
+| `clipboardCopyOut` | Copy from the desktop | The owner |
+| `clipboardPasteIn` | Paste into the desktop | The owner |
+| `fileDownload` | Download files | The owner |
+| `fileUpload` | Upload files | The owner |
+| `print` | Print on the person's own printer | The owner |
+| `listen` | Hear the desktop's sound | Everyone |
+| `speak` | Use a microphone in the desktop's apps | The owner |
+| `film` | Use a camera in the desktop's apps | The owner |
+| `identify` | Use smart cards and security keys in the desktop | The owner |
+| `connectDevice` | Use devices such as serial ports in the desktop | The owner |
+| `useChannel` | [Connect programs](/fae/use/devices/) on both computers with each other | The owner |
+| `draw` | Draw over the desktop | Everyone |
+| `chat` | Read and write in the chat | Everyone |
+| `whiteboard` | See and use the whiteboard | Everyone |
+| `joinCall` | Join the call | Everyone |
+| `showCamera` | Show the camera in the call | Everyone |
+| `askAgent` | Ask [AI agents](/fae/use/agents/), and answer their questions | Everyone with control |
+| `record` | [Record](/fae/servers/recordings/) the desktop, and turn on time travel | The owner |
+| `watchRecordings` | Watch and search recordings | The owner |
+| `captureScreen` | Connect with an app that lets other programs capture its window | Everyone |
+| `skipWatermark` | See the picture without a [watermark](/fae/servers/watermarks/) | Everyone |
+| `skipHiddenWatermark` | See the picture without a hidden watermark | Everyone |
+| `observe` | See all servers and desktops in [the console](/fae/servers/console/) | Nobody |
+| `manage` | End desktops, send messages and sign people out in the console | Nobody |
+
+Only the app on Windows can keep other programs from capturing its window. If you forbid `captureScreen` for someone, they can't
+connect with anything else.
+
 ## Examples
 
 Limit the number of desktops on a server. People read the message:

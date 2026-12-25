@@ -36,7 +36,7 @@ From a browser, with nothing to install, open the link that this command prints:
 fae url work --browser
 ```
 
-The browser warns about the certificate, because the desktop made its own. [Certificates](/fae/servers/certificates/)
+The browser shows a warning, because the desktop's certificate is self-signed. [Certificates](/fae/servers/certificates/)
 explains how to replace it.
 
 ## Find your way around

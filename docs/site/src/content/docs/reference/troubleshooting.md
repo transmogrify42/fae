@@ -20,7 +20,7 @@ sidebar:
   your computer can reach.
 - **The link doesn't work any more.** It works only on the first computer that opened it. Make a new one with `fae url` or
   `fae share`.
-- **The browser shows a warning.** The desktop made its own certificate. [Use one that browsers trust](/fae/servers/certificates/),
+- **The browser shows a warning.** The desktop's certificate is self-signed. [Use one that browsers trust](/fae/servers/certificates/),
   or connect with [`fae tunnel`](/fae/use/connecting/#over-ssh).
 
 ## The picture is slow or blurry

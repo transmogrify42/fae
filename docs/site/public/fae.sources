@@ -1,5 +1,5 @@
 Types: deb
 URIs: https://github.com/transmogrify42/fae/releases/latest/download
-Suites: ./
+Suites: /
 Signed-By: /etc/apt/keyrings/fae.asc
 Architectures: amd64

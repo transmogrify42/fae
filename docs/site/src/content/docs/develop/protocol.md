@@ -103,7 +103,7 @@ or if it asks for less data, `format` can then be `av1`. `data` has all of the c
 The desktop goes back to H.264 once the connection carries 15 Mbit/s, or for five minutes if encoding a picture takes more than 50 ms on average.
 
 The client confirms each decoded picture with `arrived`, together with the time that the picture waited for the decoder. From
-this the desktop learns how much the connection carries, how long the way is, and whether the decoder is slow. A slow
+this the desktop calculates how much the connection carries, how long the way is, and whether the decoder is slow. A slow
 connection gets smaller pictures. A slow decoder gets fewer pictures at full quality.
 
 A client that can't decode a picture sends `startOver`, and receives a whole one.

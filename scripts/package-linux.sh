@@ -40,7 +40,7 @@ rpmsign --define "_gpg_name $key" --addsign fae.x86_64.rpm
 gpg --armor --export "$key" >fae.asc
 
 # apt reads its lists next to the package.
-apt-ftparchive packages . >Packages
+apt-ftparchive packages . | sed 's|^Filename: ./|Filename: |' >Packages
 gzip -9nk Packages
 apt-ftparchive -o APT::FTPArchive::Release::Origin=Fae -o APT::FTPArchive::Release::Label=Fae \
     -o APT::FTPArchive::Release::Suite=stable release . >Release

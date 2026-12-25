@@ -28,7 +28,9 @@ pub fn block(window: &Window, is_on: bool) -> Result<(), String> {
     let is_set = if is_on {
         set(WDA_EXCLUDEFROMCAPTURE) || set(WDA_MONITOR)
     } else {
-        set(WDA_NONE)
+        // If that fails, others only see less than they may.
+        set(WDA_NONE);
+        true
     };
     is_set.then_some(()).ok_or_else(|| FAILED.into())
 }

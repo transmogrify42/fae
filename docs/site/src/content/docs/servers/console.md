@@ -16,7 +16,7 @@ The console never shows what is on a desktop.
 
 ## Choose administrators
 
-Nobody is an administrator until a policy says so. [Start from the default policies](/fae/servers/policies/#start-from-the-defaults),
+Nobody is an administrator until a policy permits it. [Start from the default policies](/fae/servers/policies/#start-from-the-defaults),
 and add for example:
 
 ```cedar title="/etc/fae/policy.cedar"
