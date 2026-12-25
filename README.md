@@ -1,16 +1,16 @@
 # Fae
 
-Fae is an open-source virtual desktop. It creates complete desktops with GPU acceleration, on your own computer or in the
-cloud. Open them from anywhere, in the app or a browser, and work in them alone or with others. It is written in Rust, and aims to
-be an alternative to Amazon DCV.
+Fae gives you GPU-accelerated Linux desktops that you can use from anywhere. Run them on your own machine or in the cloud,
+connect with the app or a browser, and invite others to work with you. It's an open-source alternative to Amazon DCV, written in
+Rust.
 
-- **Virtual desktops.** Each one is a complete Linux desktop. It needs no monitor, and keeps running after you disconnect. Start as
-  many as you like on one computer.
-- **Fast.** They share the computer's GPU, which draws the picture and encodes the video. Without a GPU, the CPU does both well.
-- **Made for working together.** Invite people with a link. They need only a browser. Point, draw, chat and call.
-- **The desktop you already have.** Fae also opens the one on a computer's own screen, on Linux, Windows and macOS.
-- **Sharp.** Text has full color, and still pictures are exact.
-- **Ready for organizations.** Single sign-on, policies, an audit log, recordings, and many servers behind one address.
+- **Virtual desktops.** Run as many as you need on a single machine. They don't need a monitor, and they keep running when you
+  disconnect.
+- **GPU acceleration.** Desktops can share a GPU for both graphics and video encoding. If you don't have one, Fae works without it.
+- **Collaboration.** Send someone a link and they can join from a browser to point, draw, chat, call or take over the mouse.
+- **Sharp text.** Fae uses full color resolution, and a still picture matches the original exactly.
+- **Remote access.** Connect to the desktop that's already open on a Linux, Windows or macOS computer.
+- **Built for organizations.** Single sign-on, policies, an audit log, recordings, and many servers behind one address.
 
 ## Start
 
