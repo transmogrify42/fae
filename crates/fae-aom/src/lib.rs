@@ -193,7 +193,9 @@ impl Encoder {
             cols: width.div_ceil(SIDE.into()),
         };
         self.count += 1;
-        let flags = if whole { aom::AOM_EFLAG_FORCE_KF } else { 0 };
+        // Its size differs between systems.
+        let flags = u32::from(whole) * aom::AOM_EFLAG_FORCE_KF;
+        let flags = flags as aom::aom_enc_frame_flags_t;
         let mut image = MaybeUninit::zeroed();
         // SAFETY: the map has a byte for each block, and was checked to hold the planes. libaom
         // copies both, and only reads the planes.
@@ -211,13 +213,7 @@ impl Encoder {
                 image.planes[index] = plane.as_ptr().cast_mut();
                 image.stride[index] = width as c_int;
             }
-            check(aom::aom_codec_encode(
-                context,
-                &image,
-                self.count,
-                1,
-                flags.into(),
-            ))?;
+            check(aom::aom_codec_encode(context, &image, self.count, 1, flags))?;
         }
         self.frame()
     }
@@ -331,7 +327,7 @@ mod tests {
         // The rest is as it was, so improving it takes data again.
         let rest = encoder.improve([&new; 3], 64..HEIGHT as u16, 4).unwrap();
         assert!(rest.len() > data.len(), "{}, {}", data.len(), rest.len());
-        let below = error(&mut decoder, &rest.to_vec(), &new, 64..HEIGHT);
+        let below = error(&mut decoder, rest, &new, 64..HEIGHT);
         assert!(below < 1.5, "{below}");
     }
 }
