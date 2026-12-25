@@ -16,6 +16,7 @@ import {
 } from "./between.ts";
 import { Account } from "./account.ts";
 import { Board } from "./board.ts";
+import { Call } from "./call.ts";
 import { Camera } from "./camera.ts";
 import { Chat } from "./chat.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
@@ -141,9 +142,11 @@ function shape(change = (): void => {}): void {
     if (!isNeeded || pen.isUp) {
       open = undefined;
     }
-    hanging.hidden = !people.hasOthers && !open && !news && !pen.isUp && !asking && !isLookedFor;
+    hanging.hidden = !people.hasOthers && !open && !news && !pen.isUp && !asking && !call.asks && !isLookedFor;
     faces.ariaExpanded = String(open === "list");
-    if (pen.isUp) {
+    if (call.asks) {
+      island.setShape("call");
+    } else if (pen.isUp) {
       island.setShape("pen");
     } else if (open) {
       island.setShape(open);
@@ -301,6 +304,22 @@ function openSettings(): void {
   settings.open();
 }
 people.onSettings = openSettings;
+
+const call = new Call(island.find, (person) => people.nameOf(person), tell);
+call.onChange = () => {
+  sound.isInCall = call.isIn;
+  shape();
+};
+call.onProblem = say;
+for (const button of document.querySelectorAll(".to-call")) {
+  button.addEventListener("click", () => {
+    // The desktop doesn't hear when these go up.
+    letGo();
+    // The panel goes from one shape to the next only once.
+    call.press();
+    show(undefined);
+  });
+}
 
 const files = new Files(tell);
 files.isReady = () => cover.hidden === true;
@@ -586,6 +605,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       pointAs();
       settings.sayAll();
       sound.sayAll();
+      call.sayAll();
       gamepads.startOver();
       island.showNews(shape);
       break;
@@ -652,6 +672,24 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "filmed":
       camera.hasArrived(data.number);
       break;
+    case "may call":
+      call.allow(data);
+      break;
+    case "callers": {
+      const callers = data.callers.map((one) => ({ ...one, isYou: one.person === people.you }));
+      shape(() => people.setCallers(callers));
+      call.setCallers(callers);
+      break;
+    }
+    case "face":
+      call.see(data.person, data.filmed);
+      break;
+    case "face arrived":
+      call.hasArrived(data.number);
+      break;
+    case "wants a face":
+      call.sendWhole();
+      break;
     case "sound":
       sound.isPlaying = data.isPlaying;
       break;
@@ -701,6 +739,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "recording":
       settings.recording = recordings.now = data.recording;
+      call.warning = recordings.warning;
       break;
     case "recordings":
       recordings.show(data.recordings);
@@ -783,6 +822,7 @@ function showPeople(all: Person[]): void {
   }
   shape(() => {
     news = people.show(all);
+    call.hasOthers = people.hasOthers;
     settings.canResize = people.canResize;
     settings.isOwner = people.isOwner;
     document.body.style.setProperty("--mine", colorOf(people.you));

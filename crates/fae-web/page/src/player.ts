@@ -11,6 +11,7 @@ import {
 } from "./messages.ts";
 import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
+import type { Lane } from "./speaker.ts";
 
 /** One message, and when it came in milliseconds since the recording started. */
 export type Taped = { at: number; bytes: Uint8Array };
@@ -50,12 +51,35 @@ export function pieceAt(pieces: Piece[], at: number): number {
   return Math.max(0, pieces.findLastIndex(({ start }) => start <= at));
 }
 
+type Hear = (lane: Lane, number: number, packet: Uint8Array) => void;
+
+/** Sounds get new numbers, because the numbers of those that play must go up. */
+class Numbers {
+  #last = 0;
+  #more = 0;
+  #jumps = true;
+
+  /** What comes next is from another place. */
+  jump(): void {
+    this.#jumps = true;
+  }
+
+  next(number: bigint): number {
+    if (this.#jumps) {
+      this.#more = this.#last + 100 - Number(number);
+      this.#jumps = false;
+    }
+    this.#last = Number(number) + this.#more;
+    return this.#last;
+  }
+}
+
 export class Player {
   #recording: string;
   #pictures: Pictures;
   #ask: (write: (message: RecordingsWanted) => void) => void;
   #tell: (message: ToPage) => void;
-  #hear: (number: number, packet: Uint8Array) => void;
+  #hear: Hear;
   #readShown: (message: ToClient) => Shown;
   #pieces: Piece[] = [];
   #loaded = new Map<number, Taped[]>();
@@ -78,8 +102,8 @@ export class Player {
   #wake = (): void => {};
   #isClosed = false;
   #size = "";
-  /** Sounds get new numbers, because the numbers of those that play must go up. */
-  #sound = { last: 0, more: 0, jumps: true };
+  /** Of the desktop, and of a call in it. */
+  #sounds = { desktop: new Numbers(), call: new Numbers() };
   #timers: number[];
   #stretches: Stretch[] = [];
   #busy: Busy[] = [];
@@ -95,7 +119,7 @@ export class Player {
     painter: Painter,
     ask: (write: (message: RecordingsWanted) => void) => void,
     tell: (message: ToPage) => void,
-    hear: (number: number, packet: Uint8Array) => void,
+    hear: Hear,
     readShown: (message: ToClient) => Shown,
   ) {
     this.#recording = recording;
@@ -130,7 +154,8 @@ export class Player {
     this.#move(this.#now);
     this.#isPlaying = isPlaying;
     this.#speed = speed;
-    this.#sound.jumps = true;
+    this.#sounds.desktop.jump();
+    this.#sounds.call.jump();
     if (isPlaying && !this.#isOn && this.#at >= this.#end) {
       this.#wanted = 0;
     }
@@ -387,7 +412,8 @@ export class Player {
       this.#next = 0;
       this.#tell({ tells: "watched over" });
     }
-    this.#sound.jumps = true;
+    this.#sounds.desktop.jump();
+    this.#sounds.call.jump();
     this.#isBusy = true;
     // Whoever looks for something doesn't need every place on the way there.
     while (this.#wanted === undefined && !this.#isClosed && (messages[this.#next]?.at ?? Infinity) <= at) {
@@ -418,11 +444,13 @@ export class Player {
       case ToClient.SOUND:
         if (isHeard && this.#speed === 1) {
           const { number, packet } = message.sound;
-          if (this.#sound.jumps) {
-            this.#sound = { ...this.#sound, more: this.#sound.last + 100 - Number(number), jumps: false };
-          }
-          this.#sound.last = Number(number) + this.#sound.more;
-          this.#hear(this.#sound.last, packet.toUint8Array());
+          this.#hear("desktop", this.#sounds.desktop.next(number), packet.toUint8Array());
+        }
+        break;
+      case ToClient.VOICES:
+        if (isHeard && this.#speed === 1) {
+          const { number, packet } = message.voices;
+          this.#hear("recorded call", this.#sounds.call.next(number), packet.toUint8Array());
         }
         break;
       case ToClient.SHOWN:

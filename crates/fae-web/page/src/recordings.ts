@@ -119,6 +119,15 @@ export class Recordings {
     });
   }
 
+  /** What people should know before they say something in a call. */
+  get warning(): string {
+    return this.#now?.by
+      ? "This desktop is being recorded, and calls are too."
+      : this.#now?.remembers
+        ? "This desktop keeps what was heard lately, and calls are part of that."
+        : "";
+  }
+
   /** What everyone sees. */
   set now(now: Recording) {
     this.#now = now;

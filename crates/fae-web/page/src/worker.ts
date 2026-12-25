@@ -29,6 +29,7 @@ import {
   Access,
   type Answer as AnswerMessage,
   type Cursor,
+  type Filmed as FilmedMessage,
   FilesTold,
   type Line as LineMessage,
   type Look as LookMessage,
@@ -39,10 +40,12 @@ import {
   RecordingsTold,
   type Said as SaidMessage,
   type Shown as ShownMessage,
+  type Sound as SoundMessage,
   ToClient,
   type ToServer,
   type Tool as ToolMessage,
 } from "./messages.ts";
+import type { Filmed } from "./filming.ts";
 import { Hearing } from "./hearing.ts";
 import { Speaking } from "./speaking.ts";
 import { type Painter, createPainter } from "./painter.ts";
@@ -50,6 +53,7 @@ import { Pictures } from "./pictures.ts";
 import { Player } from "./player.ts";
 import { Rooms } from "./rooms.ts";
 import { Service } from "./service.ts";
+import type { Lane } from "./speaker.ts";
 import { VERSION } from "./version.ts";
 import { decodesAv1 } from "./video.ts";
 
@@ -94,16 +98,15 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       (reason: Error) => tell({ tells: "ended", reason: reason.message, isRefused: false }),
     );
   } else if (data.does === "play to") {
-    hearing.playTo(data.speaker);
+    Object.values(hearings).forEach((hearing) => hearing.playTo(data.speaker));
   } else if (data.does === "speak") {
     speaking.listenTo(data.from);
   } else if (data.does === "film") {
-    current?.send((message) => {
-      const picture = message._initFilm();
-      picture.number = BigInt(data.number);
-      picture.isWhole = data.isWhole;
-      picture._initData(data.data.length).copyBuffer(data.data);
-    });
+    current?.send((message) => writeFilmed(message._initFilm(), data));
+  } else if (data.does === "talk") {
+    talking.listenTo(data.from);
+  } else if (data.does === "show face") {
+    current?.send((message) => writeFilmed(message._initShowFace(), data));
   } else if (data.does === "offer") {
     copies.offer(data.things);
   } else if (isWatching(data)) {
@@ -114,6 +117,8 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     }
     if (data.does === "listen") {
       listens = data.isOn;
+    } else if (data.does === "call") {
+      isMuted = data.isMuted;
     }
     if ("room" in data && data.room !== "") {
       rooms?.send(data.room, (message) => write(data, message));
@@ -128,14 +133,39 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
 };
 
 const speaking = new Speaking((number, packet) => {
-  current?.send((message) => {
-    const sound = message._initSpeak();
-    sound.number = BigInt(number);
-    sound._initPacket(packet.length).copyBuffer(packet);
-  });
+  current?.send((message) => writeSound(message._initSpeak(), number, packet));
 });
 
-const hearing = new Hearing((isPlaying) => tell({ tells: "sound", isPlaying }));
+/** For the call. What is left of the last sound after someone muted themselves isn't sent. */
+let isMuted = true;
+const talking = new Speaking((number, packet) => {
+  if (!isMuted) {
+    current?.send((message) => writeSound(message._initTalk(), number, packet));
+  }
+});
+
+function writeSound(sound: SoundMessage, number: number, packet: Uint8Array): void {
+  sound.number = BigInt(number);
+  sound._initPacket(packet.length).copyBuffer(packet);
+}
+
+function writeFilmed(picture: FilmedMessage, { number, isWhole, data }: Filmed): void {
+  picture.number = BigInt(number);
+  picture.isWhole = isWhole;
+  picture._initData(data.length).copyBuffer(data);
+}
+
+/** Those that play now. */
+const playing = new Set<Lane>();
+const hearings = Object.fromEntries(
+  (["desktop", "call", "recorded call"] as const).map((lane) => [
+    lane,
+    new Hearing(lane, (isPlaying) => {
+      isPlaying ? playing.add(lane) : playing.delete(lane);
+      tell({ tells: "sound", isPlaying: playing.size > 0 });
+    }),
+  ]),
+) as Record<Lane, Hearing>;
 
 const courier = new Courier(tell, (write) => {
   current?.send((message) => write(message._initFiles()));
@@ -169,7 +199,7 @@ function watch(data: Watching): void {
         createPainter(data.canvas),
         (write) => current?.send((message) => write(message._initRecordings())),
         tell,
-        (number, packet) => listens && hearing.hear(number, packet),
+        (lane, number, packet) => listens && hearings[lane].hear(number, packet),
         (message) => readShown(message.shown),
       );
       break;
@@ -310,6 +340,13 @@ function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServe
     case "listen":
       message.listen = input.isOn;
       break;
+    case "call": {
+      const call = message._initCall();
+      call.isIn = input.isIn;
+      call.isMuted = input.isMuted;
+      call.hasCamera = input.hasCamera;
+      break;
+    }
     case "make a code":
       message.makeCode = input.reached;
       break;
@@ -639,6 +676,30 @@ async function connect(
       case ToClient.FILMED:
         tell({ tells: "filmed", number: Number(message.filmed) });
         break;
+      case ToClient.MAY_CALL: {
+        const { joins, showsCamera } = message.mayCall;
+        tell({ tells: "may call", joins, showsCamera });
+        break;
+      }
+      case ToClient.CALLERS: {
+        const callers = message.callers.map(({ person, isMuted, hasCamera, isTalking }) => {
+          return { person, isMuted, hasCamera, isTalking };
+        });
+        tell({ tells: "callers", callers });
+        break;
+      }
+      case ToClient.FACE: {
+        const { number, isWhole, data } = message.face.picture;
+        const filmed = { number: Number(number), isWhole, data: data.toUint8Array().slice() };
+        tell({ tells: "face", person: message.face.person, filmed });
+        break;
+      }
+      case ToClient.FACE_ARRIVED:
+        tell({ tells: "face arrived", number: Number(message.faceArrived) });
+        break;
+      case ToClient.WANT_FACE:
+        tell({ tells: "wants a face" });
+        break;
       case ToClient.SHAKE: {
         const { number, slow, fast, millis } = message.shake;
         tell({ tells: "shake", number, slow, fast, millis });
@@ -726,8 +787,13 @@ async function connect(
       if (message.which() === ToClient.SOUND) {
         const { number, packet } = message.sound;
         if (!player) {
-          hearing.hear(Number(number), packet.toUint8Array());
+          hearings.desktop.hear(Number(number), packet.toUint8Array());
         }
+        return;
+      }
+      if (message.which() === ToClient.VOICES) {
+        const { number, packet } = message.voices;
+        hearings.call.hear(Number(number), packet.toUint8Array());
         return;
       }
       if (message.which() === ToClient.RECORDINGS) {

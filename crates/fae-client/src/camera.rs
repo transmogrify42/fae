@@ -1,8 +1,9 @@
-//! Sends what this person's camera sees to an app in the desktop.
+//! Sends what this person's camera sees, to an app in the desktop or to the others in a call.
 
 use crate::device::{Using, Wanted};
 use crate::session::Remote;
-use fae_protocol::ToServer;
+use crate::sound::For;
+use fae_protocol::{Filmed, ToServer};
 use oximedia_capture::{
     CaptureConfig, CaptureEncoding, CaptureFormat, CaptureFrame, DeviceSelector, FramePayload,
 };
@@ -10,7 +11,7 @@ use oximedia_core::PixelFormat;
 use rusty_h264::{Encoder, EncoderConfig, Preset, YuvFrame};
 use std::error::Error;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
@@ -34,18 +35,52 @@ const ENCODINGS: [CaptureEncoding; 5] = [
     CaptureEncoding::Mjpeg,
 ];
 
-/// Instead of a number: the desktop has none that the next picture could build on.
-pub const NOTHING: u64 = u64::MAX;
+/// Instead of a number: nobody has a picture that the next one could build on.
+const NOTHING: u64 = u64::MAX;
 
-/// Films in about this size. `arrived` has the number of the last picture that the desktop has.
+/// What the camera has to know of the other side.
+pub struct Filming {
+    /// The number of the last picture that the desktop has.
+    arrived: AtomicU64,
+    /// Half as wide and half as high is enough.
+    is_small: AtomicBool,
+}
+
+impl Default for Filming {
+    fn default() -> Self {
+        Self {
+            arrived: AtomicU64::new(NOTHING),
+            is_small: AtomicBool::new(false),
+        }
+    }
+}
+
+impl Filming {
+    /// The next picture may not need any other.
+    pub fn start_over(&self) {
+        self.has_arrived(NOTHING);
+    }
+
+    pub fn has_arrived(&self, number: u64) {
+        self.arrived.store(number, Ordering::Relaxed);
+    }
+
+    pub fn set_small(&self, is_small: bool) {
+        self.is_small.store(is_small, Ordering::Relaxed);
+    }
+}
+
+/// Films in about this size. `see` gets every picture too.
 pub fn film(
+    whom: For,
     remote: Remote,
     size: (u16, u16),
-    arrived: Arc<AtomicU64>,
+    filming: Arc<Filming>,
+    see: impl Fn(&YuvFrame) + Send + 'static,
     on_problem: impl FnOnce() + Send + 'static,
 ) -> Using {
     let work = move |wanted: &Wanted| {
-        send_pictures(&remote, size, &arrived, wanted)
+        send_pictures(whom, &remote, size, &filming, &see, wanted)
             .map_err(|reason| format!("Can't use the camera: {reason}").into())
     };
     Using::start(work, on_problem)
@@ -53,11 +88,14 @@ pub fn film(
 
 /// Only ends with a problem, or when nobody wants it any more.
 fn send_pictures(
+    whom: For,
     remote: &Remote,
     (width, height): (u16, u16),
-    arrived: &AtomicU64,
+    filming: &Filming,
+    see: &dyn Fn(&YuvFrame),
     wanted: &Wanted,
 ) -> Result<(), Box<dyn Error>> {
+    let arrived = &filming.arrived;
     let size = (
         u32::from(width).min(LARGEST.0),
         u32::from(height).min(LARGEST.1),
@@ -80,6 +118,7 @@ fn send_pictures(
     let mut rate = Rate::new(Instant::now());
     let mut encoder: Option<Encoder> = None;
     let mut last_whole = Instant::now();
+    let mut was_small = false;
     while wanted.is_wanted() {
         let Some(frame) = stream.recv_timeout(Duration::from_millis(200))? else {
             continue;
@@ -94,9 +133,17 @@ fn send_pictures(
         if behind >= ON_THE_WAY {
             continue;
         }
-        let Some(picture) = read(&frame) else {
+        let Some(mut picture) = read(&frame) else {
             continue;
         };
+        see(&picture);
+        let is_small = filming.is_small.load(Ordering::Relaxed);
+        if is_small {
+            picture = halve(&picture);
+        }
+        if std::mem::replace(&mut was_small, is_small) != is_small {
+            encoder = None;
+        }
         let is_whole = encoder.is_none() || last_whole.elapsed() > WHOLE;
         let encoder = match &mut encoder {
             Some(encoder) => encoder,
@@ -109,13 +156,43 @@ fn send_pictures(
         let data = encoder.try_encode(&picture);
         let data = data.map_err(|reason| format!("{reason:?}"))?;
         number += 1;
-        remote.send(ToServer::Film {
-            number,
-            is_whole,
-            data: &data,
+        let data = &data;
+        remote.send(match whom {
+            For::Apps => ToServer::Film {
+                number,
+                is_whole,
+                data,
+            },
+            For::Call => ToServer::ShowFace(Filmed {
+                number,
+                is_whole,
+                data,
+            }),
         });
     }
     Ok(())
+}
+
+/// Half as wide and half as high.
+fn halve(picture: &YuvFrame) -> YuvFrame {
+    // Both sides stay even.
+    let (width, height) = (picture.width / 4 * 2, picture.height / 4 * 2);
+    let plane = |from: &[u8], stride: usize, width: usize, height: usize| -> Vec<u8> {
+        let places = (0..height).flat_map(|y| (0..width).map(move |x| 2 * (y * stride + x)));
+        let sum = |at: usize| -> u32 {
+            let four = [at, at + 1, at + stride, at + stride + 1];
+            four.iter().map(|at| u32::from(from[*at])).sum()
+        };
+        places.map(|at| ((sum(at) + 2) / 4) as u8).collect()
+    };
+    let half = picture.width / 2;
+    YuvFrame {
+        width,
+        height,
+        y: plane(&picture.y, picture.width, width, height),
+        u: plane(&picture.u, half, width / 2, height / 2),
+        v: plane(&picture.v, half, width / 2, height / 2),
+    }
 }
 
 /// The format that is closest to a size, and quick enough if there is one.
@@ -294,6 +371,21 @@ mod tests {
         assert_eq!(choose(&formats, (1280, 720)), Some(formats[3]));
         assert_eq!(choose(&formats, (640, 480)), Some(formats[0]));
         assert_eq!(choose(&formats[5..], (640, 480)), None);
+    }
+
+    #[test]
+    fn small_pictures_show_the_same() {
+        let picture = YuvFrame {
+            width: 8,
+            height: 6,
+            y: (0..48).map(|at| at % 8 * 10).collect(),
+            u: vec![7; 12],
+            v: vec![9; 12],
+        };
+        let small = halve(&picture);
+        assert_eq!((small.width, small.height), (4, 2));
+        assert_eq!(small.y, [5, 25, 45, 65, 5, 25, 45, 65]);
+        assert_eq!((small.u, small.v), (vec![7; 2], vec![9; 2]));
     }
 
     #[test]

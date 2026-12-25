@@ -1,7 +1,7 @@
 //! Turns pictures and sound into packets, and repeats what gets lost.
 
 use super::coding::{MOST, add, weight};
-use super::{ASK, LARGEST, PARITY, PARITY_HEAD, PART, PART_HEAD, SOUND};
+use super::{ASK, LARGEST, PARITY, PARITY_HEAD, PART, PART_HEAD, SOUNDS};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -49,8 +49,8 @@ pub struct Sending {
     parity: u8,
     /// Parts of parities that are still to be sent.
     owed: f64,
-    sounds: u32,
-    last_sound: Vec<u8>,
+    /// How many there were of each kind, and the last one.
+    sounds: [(u32, Vec<u8>); SOUNDS.len()],
     loss: Loss,
     look_at: Option<Instant>,
     look_again: Duration,
@@ -107,8 +107,7 @@ impl Sending {
             pictures: VecDeque::new(),
             parity: 0,
             owed: 0.0,
-            sounds: 0,
-            last_sound: Vec::new(),
+            sounds: Default::default(),
             loss: Loss::default(),
             look_at: None,
             look_again: LOOK,
@@ -202,19 +201,21 @@ impl Sending {
 
     /// Returns the packet for the next sound. It has the one before as well, in case that was lost.
     /// None if it is too large.
-    pub fn sound(&mut self, message: &[u8], largest: usize) -> Option<Vec<u8>> {
-        self.sounds += 1;
-        let mut packet = vec![SOUND];
-        packet.extend(self.sounds.to_le_bytes());
+    pub fn sound(&mut self, kind: u8, message: &[u8], largest: usize) -> Option<Vec<u8>> {
+        let place = SOUNDS.iter().position(|one| *one == kind)?;
+        let (count, last) = &mut self.sounds[place];
+        *count += 1;
+        let mut packet = vec![kind];
+        packet.extend(count.to_le_bytes());
         packet.extend(message);
         if packet.len() > largest {
-            self.last_sound.clear();
+            last.clear();
             return None;
         }
-        if packet.len() + self.last_sound.len() <= largest {
-            packet.append(&mut self.last_sound);
+        if packet.len() + last.len() <= largest {
+            packet.append(last);
         }
-        message.clone_into(&mut self.last_sound);
+        message.clone_into(last);
         Some(packet)
     }
 

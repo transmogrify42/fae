@@ -1,7 +1,7 @@
 // Who else is connected. Their faces show while someone is, so that nobody is watched without
 // knowing.
 
-import type { Fit, Input, Person } from "./between.ts";
+import type { Caller, Fit, Input, Person } from "./between.ts";
 import { colorOf } from "./overlay.ts";
 
 type Change = Extract<Input, { does: "allow" | "remove" | "ask for control" | "fit everyone" }>;
@@ -60,6 +60,8 @@ export class People {
   #leaving: bigint | undefined;
   /** By what the picture is, so that each is only read once. */
   #pictures = new Map<string, string>();
+  /** Who is in the call. */
+  #callers = new Map<bigint, Caller>();
   #tell: (change: Change) => void;
   /** Otherwise this person can only watch. The desktop makes sure of it. */
   canControl = true;
@@ -161,6 +163,28 @@ export class People {
     return news;
   }
 
+  setCallers(callers: Caller[]): void {
+    this.#callers = new Map(callers.map((caller) => [caller.person, caller]));
+    this.#markCallers();
+  }
+
+  /** This often changes, so everything stays where it is, also what someone just clicks. */
+  #markCallers(): void {
+    for (const place of [this.#faces, this.#rows]) {
+      for (const face of place.querySelectorAll<HTMLElement>("[data-person]")) {
+        const caller = this.#callers.get(BigInt(face.dataset.person!));
+        face.classList.toggle("talks", caller?.isTalking === true);
+        const mark = face.closest("li")?.querySelector<HTMLElement>(".voice");
+        if (mark) {
+          mark.hidden = !caller;
+          mark.classList.toggle("muted", caller?.isMuted === true);
+          mark.title = caller?.isMuted ? "In the call, muted" : "In the call";
+          mark.ariaLabel = mark.title;
+        }
+      }
+    }
+  }
+
   #news(people: Person[]): string | undefined {
     const [was, is] = [this.#people, people].map((all) => all.find((person) => person.isYou));
     if (!was || !is || was.number !== is.number) {
@@ -202,6 +226,7 @@ export class People {
       const again = this.#rows.querySelector<HTMLElement>(`[data-key="${focused.dataset.key}"]`);
       (again ?? this.#rows.querySelector("button"))?.focus();
     }
+    this.#markCallers();
   }
 
   /** Their picture, or their initials. */
@@ -211,6 +236,7 @@ export class People {
     face.classList.toggle("agent", isAgent);
     face.style.setProperty("--color", colorOf(number));
     face.ariaHidden = "true";
+    face.dataset.person = String(number);
     if (picture.length === 0) {
       face.textContent = initials(name);
       return face;
@@ -289,6 +315,11 @@ export class People {
       you.textContent = " (you)";
       strong.append(you);
     }
+    const voice = document.createElement("span");
+    voice.className = "voice";
+    voice.role = "img";
+    voice.append(document.querySelector("#in-call .mute svg")!.cloneNode(true));
+    strong.append(voice);
     about.append(strong, small);
     row.append(this.#face(person), about);
     if (isYou) {

@@ -1,6 +1,6 @@
 //! Plays and records through PulseAudio, or through PipeWire, which does the same.
 
-use super::{Heard, Source};
+use super::{Heard, Played, Source};
 use pulseaudio::protocol::stream::BufferAttr;
 use pulseaudio::protocol::{
     ChannelMap, DEFAULT_SINK, DEFAULT_SOURCE, PlaybackStreamParams, Prop, Props,
@@ -91,9 +91,9 @@ pub fn record() -> Result<(u32, Heard, Input), ClientError> {
     Ok((fae_sound::RATE, heard, input))
 }
 
-pub fn play() -> Result<(Arc<Source>, Output), ClientError> {
+pub fn play(played: Arc<Played>) -> Result<(Arc<Source>, Output), ClientError> {
     let client = connect()?;
-    let source = Source::new(fae_sound::RATE);
+    let source = Source::new(fae_sound::RATE, played);
     let mut props = Props::new();
     props.set(Prop::MediaName, c"Desktop");
     let size = fae_sound::RATE / 1000 * WAITS * WIDTH;

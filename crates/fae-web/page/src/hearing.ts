@@ -1,7 +1,7 @@
-// Decodes the desktop's sound, and gives it to what plays it.
+// Decodes sound, and gives it to what plays it.
 
 import { RATE } from "./playing.ts";
-import type { Packet } from "./speaker.ts";
+import type { Lane, Packet } from "./speaker.ts";
 
 /** After this long without sound, the speakers aren't needed. */
 const PAUSE = 5000;
@@ -11,10 +11,12 @@ export class Hearing {
   #decoder: AudioDecoder | undefined;
   /** The numbers of the packets that it has. It gives them other times, as if none were missing. */
   #numbers: number[] = [];
+  #lane: Lane;
   #tell: (isPlaying: boolean) => void;
   #pausing: number | undefined;
 
-  constructor(tell: (isPlaying: boolean) => void) {
+  constructor(lane: Lane, tell: (isPlaying: boolean) => void) {
+    this.#lane = lane;
     this.#tell = tell;
   }
 
@@ -54,7 +56,7 @@ export class Hearing {
       decoded.copyTo(side, { planeIndex, format: "f32-planar" });
       side.forEach((sample, i) => (sound[2 * i + planeIndex] = sample));
     }
-    const packet: Packet = { number: this.#numbers.shift()!, sound };
+    const packet: Packet = { lane: this.#lane, number: this.#numbers.shift()!, sound };
     decoded.close();
     this.#speaker?.postMessage(packet, [sound.buffer]);
   }

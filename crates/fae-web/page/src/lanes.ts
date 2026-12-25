@@ -6,6 +6,7 @@ const HELLO = 0;
 const ASK = 1;
 const PART = 2;
 const SOUND = 3;
+const VOICES = 5;
 const PARITY = 4;
 
 /** What is in front of a part: its kind, its number, and how long a packet takes there and back. */
@@ -198,7 +199,11 @@ export class Gatherer {
   #end = 1;
   #last = 0;
   #solver = new Solver();
-  #sounds = 0;
+  /** The number of the last one of each kind. */
+  #sounds = new Map([
+    [SOUND, 0],
+    [VOICES, 0],
+  ]);
   #roundTrip = 0;
   /** Whether the other side should hear what has arrived. */
   #owes = false;
@@ -229,7 +234,7 @@ export class Gatherer {
       this.#part(packet);
     } else if (packet[0] === PARITY) {
       this.#parity(packet);
-    } else if (packet[0] === SOUND) {
+    } else {
       this.#sound(packet);
     }
     this.#plan();
@@ -317,17 +322,21 @@ export class Gatherer {
 
   /** The first message is the new one, and the second one, if any, the one before. */
   #sound(packet: Uint8Array): void {
+    const last = this.#sounds.get(packet[0]!);
+    if (last === undefined) {
+      return;
+    }
     const head = new DataView(packet.buffer, packet.byteOffset);
     const number = head.getUint32(1, true);
-    if (number <= this.#sounds) {
+    if (number <= last) {
       return;
     }
     const end = 13 + head.getUint32(9, true) * 8;
-    if (number > this.#sounds + 1 && end < packet.length) {
+    if (number > last + 1 && end < packet.length) {
       this.#onMessage(packet.slice(end));
     }
     this.#onMessage(packet.slice(5, end));
-    this.#sounds = number;
+    this.#sounds.set(packet[0]!, number);
   }
 
   /** Pictures only make sense one after the other. */

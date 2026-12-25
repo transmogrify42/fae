@@ -28,6 +28,10 @@ const ASK: u8 = 1;
 const PART: u8 = 2;
 const SOUND: u8 = 3;
 const PARITY: u8 = 4;
+const VOICES: u8 = 5;
+
+/// Sound of different kinds. Each is numbered for itself, because each packet repeats the one before.
+const SOUNDS: [u8; 2] = [SOUND, VOICES];
 
 /// What is in front of the data of each part: how many pictures came over the stream before, how much
 /// of the picture is left from here on, and how much of that is in here. Parity covers this too.
@@ -82,14 +86,16 @@ impl Packets {
 
 enum Kind {
     Picture,
-    Sound,
+    /// One of `SOUNDS`.
+    Sound(u8),
     Other,
 }
 
 fn kind(message: &[u8]) -> Kind {
     match Received::read(message).as_ref().map(Received::to_client) {
         Some(Ok(Some(ToClient::Picture(_)))) => Kind::Picture,
-        Some(Ok(Some(ToClient::Sound { .. }))) => Kind::Sound,
+        Some(Ok(Some(ToClient::Sound { .. }))) => Kind::Sound(SOUND),
+        Some(Ok(Some(ToClient::Voices { .. }))) => Kind::Sound(VOICES),
         _ => Kind::Other,
     }
 }
@@ -131,7 +137,7 @@ pub async fn send(
             let room = room.saturating_sub(packets.wrap(Vec::new()).len());
             let is_possible = can_receive && room >= SMALLEST;
             match kind(&message) {
-                Kind::Sound if is_possible => match sending.sound(&message, room) {
+                Kind::Sound(kind) if is_possible => match sending.sound(kind, &message, room) {
                     // Sound can't wait for pictures.
                     Some(packet) => {
                         waiting_bytes += packet.len();

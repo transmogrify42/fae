@@ -131,7 +131,7 @@ question. `gone` ends both.
 In a stream, everything waits for whatever was lost before it. On a link with 200 ms round trip, that is
 more than 200 ms for each loss. Over QUIC and WebTransport, the desktop therefore uses datagrams:
 
-- **Sound** always uses them, once the client has shown that datagrams arrive. Each contains the previous sound
+- **Sound**, and the voices of a call, always use them, once the client has shown that datagrams arrive. Each contains the previous one
   as well, so losing a single one is not audible.
 - **Pictures** use them after the first loss on the connection. Until then, the stream is cheaper.
 - **Everything else** stays in the stream, in order.
@@ -147,6 +147,7 @@ The first byte of a datagram says what it is. Numbers have their lowest byte fir
 | 2 | Desktop | A part of a picture: its number (4), the round trip in ms (2), and the part itself, which is described below |
 | 3 | Desktop | Sound: its number (4), the message, and the previous message if there is room |
 | 4 | Desktop | A parity: the first part that it covers (4), how many it covers (1), its index (1), the round trip in ms (2), and the data |
+| 5 | Desktop | The voices of a call, like sound but with numbers of their own |
 
 In WebTransport, the number of the session precedes this, as HTTP/3 requires.
 

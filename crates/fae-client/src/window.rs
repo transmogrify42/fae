@@ -115,6 +115,10 @@ pub enum Happened {
     Menu(menu::Choice),
     /// This can't be used, or not any more.
     NoDevice(device::Kind),
+    /// The same during a call.
+    NoCall(device::Kind),
+    /// This person's own camera sees this.
+    SeenOwn(ColorImage),
     /// No reader has a smart card any more.
     NoCards,
     /// Someone has unplugged the device with this number.
@@ -162,6 +166,17 @@ impl Loader {
     pub fn device_failed(&self, kind: device::Kind) {
         // This only fails after the window has closed.
         let _ = self.proxy.send_event(Happened::NoDevice(kind));
+    }
+
+    pub fn call_failed(&self, kind: device::Kind) {
+        // This only fails after the window has closed.
+        let _ = self.proxy.send_event(Happened::NoCall(kind));
+    }
+
+    /// This person's own camera sees this.
+    pub fn see_own(&self, picture: ColorImage) {
+        // This only fails after the window has closed.
+        let _ = self.proxy.send_event(Happened::SeenOwn(picture));
     }
 
     pub fn watched(&self, number: u64, news: player::News) {
@@ -515,6 +530,19 @@ impl ApplicationHandler<Happened> for Program {
                 {
                     shown.panel.is_unplugged(number);
                     shown.window.request_redraw();
+                }
+            }
+            Happened::NoCall(kind) => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop
+                    && let Some(shown) = &mut app.shown
+                {
+                    shown.panel.call_failed(kind);
+                    shown.window.request_redraw();
+                }
+            }
+            Happened::SeenOwn(picture) => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop {
+                    app.see(None, picture);
                 }
             }
             Happened::NoCards => {
@@ -1499,6 +1527,14 @@ impl App {
         self.show_title();
     }
 
+    /// A camera sees this, or this person's own.
+    fn see(&mut self, person: Option<u64>, picture: ColorImage) {
+        if let Some(shown) = &mut self.shown {
+            shown.panel.see(person, picture);
+            shown.window.request_redraw();
+        }
+    }
+
     fn redraw(&self) {
         if let Some(shown) = &self.shown {
             shown.window.request_redraw();
@@ -1611,6 +1647,8 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::MayConnect(may) => panel.set_may_connect(may),
         Event::Recording(now) => panel.set_recording(now),
         Event::Board(shown) => panel.show_on_board(shown),
+        Event::MayCall(may) => panel.set_may_call(may),
+        Event::Callers(callers) => return panel.set_callers(callers),
         _ => {}
     }
     false
@@ -1772,6 +1810,8 @@ impl App {
             | Event::KeyCall(_)
             | Event::MayConnect(_)
             | Event::Recording(_)
+            | Event::MayCall(_)
+            | Event::Callers(_)
             | Event::Board(_) => self.show_in_panel(event),
             Event::Recordings(message) => {
                 if let Some(shown) = &mut self.shown {
@@ -1786,8 +1826,19 @@ impl App {
                     shown.panel.has_filmed(number);
                 }
             }
+            Event::Seen(person, picture) => self.see(Some(person), picture),
+            Event::FaceArrived(number) => {
+                if let Some(shown) = &self.shown {
+                    shown.panel.call.has_arrived(number);
+                }
+            }
+            Event::WantFace => {
+                if let Some(shown) = &self.shown {
+                    shown.panel.call.send_whole();
+                }
+            }
             // Something else has it already.
-            Event::Files(_) | Event::Sound(..) | Event::AtDevice(_) => {}
+            Event::Files(_) | Event::Sound(..) | Event::Face(_) | Event::AtDevice(_) => {}
             Event::Clipboard(message) => self.tell_clipboard(Change::Heard(message)),
             Event::Quality(quality, round_trip) => {
                 if let Some(shown) = &mut self.shown {

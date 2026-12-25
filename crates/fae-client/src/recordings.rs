@@ -69,6 +69,17 @@ impl Recordings {
         }
     }
 
+    /// What people should know before they say something in a call.
+    pub fn warning(&self) -> Option<&'static str> {
+        if self.is_on() {
+            Some("This desktop is being recorded, and calls are too.")
+        } else if self.now.remembers > 0 {
+            Some("This desktop keeps what was heard lately, and calls are part of that.")
+        } else {
+            None
+        }
+    }
+
     pub fn set_now(&mut self, now: Recording<'static>) {
         self.now = now;
         if self.all.is_some() {
@@ -86,7 +97,6 @@ impl Recordings {
         self.now.may_record
     }
 
-    #[cfg(target_os = "macos")]
     pub fn is_on(&self) -> bool {
         !self.now.by.is_empty()
     }

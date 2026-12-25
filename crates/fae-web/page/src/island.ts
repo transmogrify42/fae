@@ -12,7 +12,7 @@ const island = document.querySelector<HTMLElement>("#island")!;
 const faces = find("#faces");
 
 /** The line is what is left of it when someone hides it. Nobody is watched without a sign. */
-export type Shape = "faces" | "question" | "list" | "pen" | "line" | "alone" | "said" | "chat" | Kind;
+export type Shape = "faces" | "question" | "list" | "pen" | "line" | "alone" | "said" | "chat" | "call" | Kind;
 
 /** Where the browser keeps what this person has chosen. */
 const PLACE = "people";

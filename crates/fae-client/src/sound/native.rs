@@ -1,6 +1,6 @@
 //! Plays and records through the system.
 
-use super::{Heard, Source};
+use super::{Heard, Played, Source};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, Error, ErrorKind, Stream, StreamConfig};
 use std::sync::mpsc::channel;
@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 /// It plays as long as this is kept.
 pub struct Output(#[expect(dead_code, reason = "it only has to stay")] Stream);
 
-pub fn play() -> Result<(Arc<Source>, Output), Error> {
+pub fn play(played: Arc<Played>) -> Result<(Arc<Source>, Output), Error> {
     let device = cpal::default_host()
         .default_output_device()
         .ok_or(ErrorKind::DeviceNotAvailable)?;
@@ -20,7 +20,7 @@ pub fn play() -> Result<(Arc<Source>, Output), Error> {
         sample_rate: usual.sample_rate(),
         buffer_size: BufferSize::Default,
     };
-    let source = Source::new(config.sample_rate);
+    let source = Source::new(config.sample_rate, played);
     let (from, broken) = (Arc::clone(&source), Arc::clone(&source));
     let mut sound = Vec::new();
     let more = move |samples: &mut [f32], _: &_| {

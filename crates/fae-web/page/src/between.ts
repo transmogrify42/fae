@@ -1,5 +1,7 @@
 // What the page and its worker say to each other.
 
+import type { Filmed } from "./filming.ts";
+
 /** What the person does. */
 export type Press = { does: "key" | "button"; code: number; down: boolean };
 
@@ -37,6 +39,15 @@ export type Pad = {
 
 export type Shake = { number: number; slow: number; fast: number; millis: number };
 
+/** Someone in the call. */
+export type Caller = {
+  person: bigint;
+  isYou: boolean;
+  isMuted: boolean;
+  hasCamera: boolean;
+  isTalking: boolean;
+};
+
 export type Character = { code: number; level: number; character: number };
 
 export type Input =
@@ -65,6 +76,7 @@ export type Input =
   | { does: "limit"; rate: number }
   | { does: "use less data"; isOn: boolean }
   | { does: "listen"; isOn: boolean }
+  | { does: "call"; isIn: boolean; isMuted: boolean; hasCamera: boolean }
   | { does: "ask for quality" }
   | { does: "make a code"; reached: string }
   /** In the chat of the desktop if `room` is empty, or else in that room. */
@@ -395,7 +407,10 @@ export type ToWorker =
   /** Where the microphone's comes from. */
   | { does: "speak"; from: MessagePort }
   /** A picture from the camera. */
-  | { does: "film"; number: number; isWhole: boolean; data: Uint8Array }
+  | ({ does: "film" } & Filmed)
+  /** For the call: the same two things, for the others in it. */
+  | { does: "talk"; from: MessagePort }
+  | ({ does: "show face" } & Filmed)
   | Choice
   | Watching
   | Input;
@@ -421,6 +436,14 @@ export type ToPage =
   | { tells: "wants the camera"; app: string; width: number; height: number }
   /** The desktop has this picture of the camera. */
   | { tells: "filmed"; number: number }
+  | { tells: "may call"; joins: boolean; showsCamera: boolean }
+  /** Everyone in the call. */
+  | { tells: "callers"; callers: Omit<Caller, "isYou">[] }
+  | { tells: "face"; person: bigint; filmed: Filmed }
+  /** The desktop has this picture for the call. */
+  | { tells: "face arrived"; number: number }
+  /** Someone in the call needs a picture that needs no other. */
+  | { tells: "wants a face" }
   | ({ tells: "shake" } & Shake)
   /** Whether the desktop makes any sound now. */
   | { tells: "sound"; isPlaying: boolean }
