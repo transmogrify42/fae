@@ -28,6 +28,8 @@ mod keys;
 mod layout;
 pub mod local;
 mod markdown;
+#[cfg(target_os = "macos")]
+mod menu;
 mod monitors;
 mod mouse3d;
 pub mod network;

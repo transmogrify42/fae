@@ -54,6 +54,8 @@ pub struct Choices {
     /// In kilobits per second. Zero for none.
     pub limit: u32,
     pub less_data: bool,
+    /// Keeps the frame rate and the like in view.
+    pub shows_numbers: bool,
     /// Doesn't want to hear the desktop.
     pub is_muted: bool,
     pub full_screen: bool,
@@ -87,7 +89,7 @@ struct Count {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-enum Page {
+pub enum Page {
     #[default]
     General,
     Connection,
@@ -109,7 +111,7 @@ pub struct Parts<'a> {
 }
 
 impl Page {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::General => "General",
             Self::Connection => "Connection",
@@ -155,9 +157,8 @@ impl Settings {
         }
     }
 
-    /// Shows the page about recordings.
-    pub fn open_recording(&mut self) {
-        self.page = Page::Recording;
+    pub fn turn_to(&mut self, page: Page) {
+        self.page = page;
     }
 
     /// Whether someone has just chosen a recording to watch.
@@ -215,13 +216,7 @@ impl Settings {
     pub fn draw(&mut self, context: &egui::Context, mut parts: Parts) -> bool {
         let colors = Colors::of(context);
         self.less_data = parts.choices.less_data;
-        let mut pages = vec![Page::General, Page::Connection];
-        if parts.connecting.may_connect() {
-            pages.push(Page::Devices);
-        }
-        if parts.recordings.is_useful() {
-            pages.push(Page::Recording);
-        }
+        let pages = pages(parts.connecting, parts.recordings);
         if self.page != Page::AnotherDevice && !pages.contains(&self.page) {
             self.page = Page::General;
         }
@@ -398,8 +393,34 @@ impl Settings {
         choice(ui, "Speed limit", limit, all, name);
         let about = "Colored text and fine lines look softer";
         switch(ui, "Use less data", about, &mut choices.less_data);
+        let about = "See them in a corner while you work";
+        switch(ui, "Show these numbers", about, &mut choices.shows_numbers);
         ui.add_space(8.0);
         self.quality(ui, Colors::of(ui.ctx()));
+    }
+
+    /// The numbers in the lower right corner. The mouse goes through them.
+    pub fn draw_numbers(&self, context: &egui::Context) {
+        let [_, delay, frames, data, _] = &self.state_now;
+        if delay.is_empty() {
+            return;
+        }
+        let colors = Colors::of(context);
+        let layer = egui::LayerId::new(egui::Order::Background, Id::unique("numbers"));
+        let painter = context.layer_painter(layer);
+        let corner = context.content_rect().right_bottom() - vec2(12.0, 12.0);
+        // Each has its place, so that nothing moves when a number changes.
+        let widths = [54.0, 104.0, 88.0];
+        let size = vec2(widths.iter().sum::<f32>() + 12.0, 30.0);
+        let area = Rect::from_min_size(corner - size, size);
+        painter.rect_filled(area, 10.0, colors.panel.gamma_multiply(0.92));
+        let mut right = area.left();
+        for (text, width) in [delay, frames, data].into_iter().zip(widths) {
+            right += width;
+            let place = pos2(right, area.center().y);
+            let font = FontId::proportional(13.0);
+            painter.text(place, egui::Align2::RIGHT_CENTER, text, font, colors.text);
+        }
     }
 
     fn quality(&self, ui: &mut Ui, colors: &Colors) {
@@ -460,6 +481,18 @@ fn devices(ui: &mut Ui, connecting: &mut Connecting) {
             connecting.switch(index);
         }
     }
+}
+
+/// Those that are of use in this desktop.
+pub fn pages(connecting: &Connecting, recordings: &Recordings) -> Vec<Page> {
+    let mut pages = vec![Page::General, Page::Connection];
+    if connecting.may_connect() {
+        pages.push(Page::Devices);
+    }
+    if recordings.is_useful() {
+        pages.push(Page::Recording);
+    }
+    pages
 }
 
 /// The first thing to say about the picture.

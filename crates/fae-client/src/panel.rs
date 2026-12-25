@@ -16,7 +16,9 @@ use crate::player;
 use crate::recordings::Recordings;
 use crate::security_keys::SecurityKeys;
 use crate::session::{Event, Frame as Picture, Remote};
-use crate::settings::{Choices, Parts, Place, Settings};
+#[cfg(target_os = "macos")]
+use crate::settings;
+use crate::settings::{Choices, Page, Parts, Place, Settings};
 use crate::sound;
 use crate::start::Helpers;
 use crate::ui::{Colors, Icon, Layer, Screen, bold, button, card, ring};
@@ -512,6 +514,24 @@ impl Panel {
         self.show(window, Some(Open::Settings));
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn open_settings_at(&mut self, window: &Window, page: Page) {
+        self.open_settings(window);
+        self.settings.turn_to(page);
+        self.is_stale = true;
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn switch_numbers(&mut self) {
+        self.choices.shows_numbers ^= true;
+        self.is_stale = true;
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn settings_pages(&self) -> Vec<Page> {
+        settings::pages(&self.connecting, &self.recordings)
+    }
+
     fn draw_on(&mut self, window: &Window, surface: Surface) {
         self.show(window, None);
         self.chats.news = None;
@@ -577,6 +597,7 @@ impl Panel {
             || self.notice.is_some()
             || self.announcement.is_some()
             || self.buttons() > 0
+            || self.choices.shows_numbers
             || self.shape().is_some()
     }
 
@@ -701,9 +722,10 @@ impl Panel {
         self.is_stale |= is_near | is_over | is_due(&mut self.until);
         self.is_stale |=
             self.chats.fade() | self.screen.is_due() | self.pen.wait() | self.files.wait();
-        let asks = self.open == Some(Open::Settings) && self.settings.asks();
+        let has_settings = self.open == Some(Open::Settings);
+        let asks = (has_settings || self.choices.shows_numbers) && self.settings.asks();
         // Someone may plug in a device while they look there.
-        if asks && self.connecting.look() {
+        if asks && has_settings && self.connecting.look() {
             self.is_stale = true;
         }
         asks
@@ -714,7 +736,7 @@ impl Panel {
         let settings = self
             .settings
             .next()
-            .filter(|_| self.open == Some(Open::Settings));
+            .filter(|_| self.open == Some(Open::Settings) || self.choices.shows_numbers);
         let notice = self.notice.as_ref().map(|(_, until)| *until);
         let screen = self.screen.next();
         let pen = self.pen.next();
@@ -766,6 +788,9 @@ impl Panel {
             if self.strip() > 0.0 && !self.pen.is_on_board() {
                 draw_strip(ui);
             }
+            if self.choices.shows_numbers {
+                self.settings.draw_numbers(&context);
+            }
             if let Some(shape) = self.shape() {
                 self.float(&context, window, shape, &mut next, &mut surface);
             }
@@ -779,7 +804,7 @@ impl Panel {
             match self.recordings.draw_buttons(&context, place) {
                 Ok(false) => {}
                 Ok(true) => {
-                    self.settings.open_recording();
+                    self.settings.turn_to(Page::Recording);
                     next = Some(Open::Settings);
                 }
                 Err(reason) => self.tell(reason),

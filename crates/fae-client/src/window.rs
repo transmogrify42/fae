@@ -13,6 +13,8 @@ use crate::images;
 use crate::kept;
 use crate::keys;
 use crate::layout::{Known, Layout};
+#[cfg(target_os = "macos")]
+use crate::menu;
 use crate::monitors::{self, Beside, Monitors};
 use crate::mouse3d;
 use crate::one_app::{self, OneApp};
@@ -66,7 +68,11 @@ fn run(
     find_local: Option<FindLocal>,
     options: Options,
 ) -> Result<(), String> {
-    let events = EventLoop::with_user_event()
+    let mut events = EventLoop::with_user_event();
+    // Fae has its own.
+    #[cfg(target_os = "macos")]
+    winit::platform::macos::EventLoopBuilderExtMacOS::with_default_menu(&mut events, false);
+    let events = events
         .build()
         .map_err(|reason| format!("Can't open a window: {reason}"))?;
     let kept = kept::choices();
@@ -85,6 +91,8 @@ fn run(
         start: None,
         desktop: None,
         number: 0,
+        #[cfg(target_os = "macos")]
+        menus: None,
         result: Ok(()),
     };
     if let Some(found) = found {
@@ -103,6 +111,8 @@ pub enum Happened {
     /// In the attempt with this number to find a desktop.
     Start(u64, Step),
     Reader(accesskit_winit::Event),
+    #[cfg(target_os = "macos")]
+    Menu(menu::Choice),
     /// This can't be used, or not any more.
     NoDevice(device::Kind),
     /// No reader has a smart card any more.
@@ -242,6 +252,8 @@ struct Program {
     desktop: Option<Desktop>,
     /// Counts attempts. What comes late from an old one doesn't matter.
     number: u64,
+    #[cfg(target_os = "macos")]
+    menus: Option<menu::Menus>,
     result: Result<(), String>,
 }
 
@@ -336,6 +348,17 @@ impl Program {
         }
     }
 
+    /// What the menus offer depends on the desktop.
+    #[cfg(target_os = "macos")]
+    fn update_menus(&mut self) {
+        let shown = self.desktop.as_ref().and_then(|it| it.app.shown.as_ref());
+        let pages = shown.map(|shown| shown.panel.settings_pages());
+        if let Some(menus) = &mut self.menus {
+            let choices = shown.map_or(&self.choices, |shown| &shown.panel.choices);
+            menus.follow(pages, choices);
+        }
+    }
+
     /// Does what has to follow after something has happened in the desktop's window.
     fn follow(&mut self, events: &ActiveEventLoop) {
         let Some(Desktop { app, .. }) = &mut self.desktop else {
@@ -373,12 +396,23 @@ impl Program {
 
 impl ApplicationHandler<Happened> for Program {
     fn resumed(&mut self, events: &ActiveEventLoop) {
+        #[cfg(target_os = "macos")]
+        if self.menus.is_none() {
+            let proxy = self.proxy.clone();
+            let tell = move |choice| drop(proxy.send_event(Happened::Menu(choice)));
+            match menu::Menus::show(tell) {
+                Ok(menus) => self.menus = Some(menus),
+                Err(reason) => eprintln!("{reason}"),
+            }
+        }
         if self.desktop.is_none() && self.start.is_none() {
             self.choose_again(events, None);
         }
     }
 
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        #[cfg(target_os = "macos")]
+        self.update_menus();
         let mut next = None;
         if let Some(start) = &mut self.start {
             start.wait();
@@ -404,6 +438,12 @@ impl ApplicationHandler<Happened> for Program {
                 }
             }
             Happened::Session(..) | Happened::Start(..) | Happened::Files(..) => {}
+            #[cfg(target_os = "macos")]
+            Happened::Menu(choice) => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop {
+                    app.choose(choice);
+                }
+            }
             Happened::NoDevice(kind) => {
                 if let Some(Desktop { app, .. }) = &mut self.desktop
                     && let Some(shown) = &mut app.shown
@@ -981,6 +1021,24 @@ impl App {
             shown.panel.open_settings(&shown.window);
             shown.window.request_redraw();
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn choose(&mut self, choice: menu::Choice) {
+        if choice == menu::Choice::FullScreen {
+            return self.switch_full_screen();
+        }
+        self.let_go();
+        let Some(shown) = &mut self.shown else { return };
+        match choice {
+            menu::Choice::Settings(None) => shown.panel.open_settings(&shown.window),
+            menu::Choice::Settings(Some(page)) => {
+                shown.panel.open_settings_at(&shown.window, page);
+            }
+            menu::Choice::FullScreen => {}
+            menu::Choice::Numbers => shown.panel.switch_numbers(),
+        }
+        shown.window.request_redraw();
     }
 
     fn open_people(&mut self) {

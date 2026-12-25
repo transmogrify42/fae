@@ -2064,6 +2064,11 @@ The native clients and the browser get their own screens:
   H.264 at about the same data or less, with NVENC ([results](results/streaming-t4.md)).
 - Measured: decoding H.264 on the GPU with `gpu-video`, which is Rust, takes 5.5 ms for a 4K picture instead of 14 on the CPU, and next
   to no CPU time. It also uses VideoToolbox on a Mac.
+- Build: sharp text on screens with two pixels for one, such as Retina. The desktop has half of their pixels now and is
+  stretched, so all its text is soft. The first person who used a Mac for this saw it at once.
+- Done: menus at the top of a Mac's screen, with each page of the settings, full screen and the connection's numbers. Those can stay
+  in a corner of the desktop, on every system. The menus passed the compiler's checks only. Nobody has clicked them yet.
+- Done: the native client puts the two videos together on the GPU, which decoding there needs.
 - Build: decoding on the GPU in the native client with it. The CPU stays for computers that can't.
 - Done: the native client's start window looks like the page for signing in. Seen on Linux only.
 - Done: the owner's own computers can come back for as long as the desktop exists, and a desktop that leaves the client's list
