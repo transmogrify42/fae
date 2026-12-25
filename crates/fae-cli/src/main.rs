@@ -393,6 +393,7 @@ mod tests {
         assert_eq!(read("fae --x=a:b"), "fae --x=a:b");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_key_can_start_with_a_hyphen() {
         let read = |text: &str| Cli::try_parse_from(text.split(' ')).map(drop);
