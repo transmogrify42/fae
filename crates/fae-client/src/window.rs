@@ -80,7 +80,8 @@ fn run(
         },
         find_local,
         channels: options.channels,
-        address: String::new(),
+        address: options.address,
+        is_remembered: false,
         start: None,
         desktop: None,
         number: 0,
@@ -232,8 +233,10 @@ struct Program {
     /// None without a start window.
     find_local: Option<FindLocal>,
     channels: Arc<[ForChannel]>,
-    /// What the person has typed there.
+    /// What the person has typed there, or on the command line.
     address: String,
+    /// The desktop that shows is in the list of recent ones.
+    is_remembered: bool,
     /// It stays until the desktop shows.
     start: Option<StartWindow>,
     desktop: Option<Desktop>,
@@ -338,11 +341,15 @@ impl Program {
         let Some(Desktop { app, .. }) = &mut self.desktop else {
             return;
         };
-        if app.shown.is_some()
-            && let Some(start) = self.start.take()
-        {
-            start.address().clone_into(&mut self.address);
-            kept::remember(&self.address, &app.name);
+        if app.shown.is_some() {
+            if let Some(start) = self.start.take() {
+                start.address().clone_into(&mut self.address);
+                self.is_remembered = false;
+            }
+            if !self.is_remembered && !self.address.is_empty() {
+                kept::remember(&self.address, &app.name);
+            }
+            self.is_remembered = true;
         }
         if std::mem::take(&mut app.wakes) {
             match &mut self.start {

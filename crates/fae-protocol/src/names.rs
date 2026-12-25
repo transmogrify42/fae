@@ -110,6 +110,53 @@ fn service(text: &str) -> Option<Address> {
     })
 }
 
+/// As someone would write it, so that it can be read again.
+impl Display for Address {
+    fn fmt(&self, text: &mut Formatter) -> fmt::Result {
+        let number_or_name = |desktop: &Option<Which>| match desktop {
+            Some(Which::Display(number)) => number.to_string(),
+            Some(Which::Name(name)) => name.to_string(),
+            None => String::new(),
+        };
+        match self {
+            Self::Here(desktop) => text.write_str(&number_or_name(desktop)),
+            Self::OverSsh { computer, desktop } => {
+                let (account, computer) = match computer.rsplit_once('@') {
+                    Some((account, computer)) => (format!("{account}@"), computer),
+                    None => (String::new(), computer.as_str()),
+                };
+                let desktop = number_or_name(desktop);
+                if computer.contains(':') {
+                    write!(text, "{account}[{computer}]:{desktop}")
+                } else {
+                    write!(text, "{account}{computer}:{desktop}")
+                }
+            }
+            Self::Link(link) => link.fmt(text),
+            Self::WithPassword(place) => place.fmt(text),
+            Self::Service {
+                account,
+                place,
+                desktop,
+            } => {
+                let place = place.to_string();
+                let server = place.strip_prefix(link::START).unwrap_or(&place);
+                let port = format!(":{SERVICE_PORT}");
+                let server = server.strip_suffix(&port).unwrap_or(server);
+                text.write_str(link::START)?;
+                if let Some(account) = account {
+                    write!(text, "{account}@")?;
+                }
+                text.write_str(server)?;
+                match desktop {
+                    Some(_) => write!(text, "/{}", number_or_name(desktop)),
+                    None => Ok(()),
+                }
+            }
+        }
+    }
+}
+
 impl FromStr for Address {
     type Err = String;
 
@@ -175,6 +222,7 @@ mod tests {
                 Some(computer) => Address::OverSsh { computer, desktop },
                 None => Address::Here(desktop),
             };
+            assert_eq!(address.to_string().parse(), Ok(address.clone()), "{text}");
             assert_eq!(text.parse(), Ok(address), "{text}");
         }
         for (text, account, computer, port, desktop) in [
@@ -203,6 +251,7 @@ mod tests {
                 },
                 desktop,
             };
+            assert_eq!(address.to_string().parse(), Ok(address.clone()), "{text}");
             assert_eq!(text.parse(), Ok(address), "{text}");
         }
         let place = "fae://server:8032".parse().unwrap();

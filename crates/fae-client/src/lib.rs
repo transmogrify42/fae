@@ -78,6 +78,8 @@ pub struct Options {
     pub limit: Option<u32>,
     /// What programs in the desktop can talk to.
     pub channels: Arc<[ForChannel]>,
+    /// Where the desktop is, for the list in the start window. Empty if it doesn't belong there.
+    pub address: String,
 }
 
 /// Opens a window where someone can choose a desktop, and then shows that one. Must be called on

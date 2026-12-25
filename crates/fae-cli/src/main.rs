@@ -135,6 +135,7 @@ fn main() -> ExitCode {
                     less_data,
                     limit: limit.map(|limit| limit * 1000),
                     channels: channels.into(),
+                    ..Options::default()
                 },
             );
             finish(shown.map(|()| String::new()))
@@ -263,8 +264,9 @@ impl Instead {
     }
 }
 
-fn connect(address: Option<Address>, instead: Instead, options: Options) -> Result<(), String> {
+fn connect(address: Option<Address>, instead: Instead, mut options: Options) -> Result<(), String> {
     let address = address.unwrap_or(Address::Here(None));
+    options.address = address.to_string();
     if instead.is_used() && !matches!(address, Address::Service { .. }) {
         return Err(
             "Certificates and Kerberos are for the managed service, such as fae://server".into(),
@@ -276,7 +278,10 @@ fn connect(address: Option<Address>, instead: Instead, options: Options) -> Resu
             let answer = ask_password(&format!("Password or link for {place}: "))?;
             // A link typed here can't be seen by other people on this computer.
             match answer.parse() {
-                Ok(Address::Link(link)) => fae_client::show_link(link, options),
+                Ok(Address::Link(link)) => {
+                    options.address = link.to_string();
+                    fae_client::show_link(link, options)
+                }
                 _ => fae_client::show_with_password(place, answer, options),
             }
         }
