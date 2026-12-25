@@ -1585,7 +1585,7 @@ The native clients and the browser get their own screens:
   a debug build, at 10 to 20 pictures a second, because Wine only has the older way.
 - Not tested: a German keyboard, except in a unit test, and images on the clipboard there. A real Windows
   computer, Desktop Duplication, sound, several monitors and connections
-  over SSH there. The macOS host only passed the compiler's checks, because no Mac was at hand.
+  over SSH there. The macOS host was first run in Phase 11.
 - Fae needs macOS 14.2 or later, also as a client, because its sound library does. Hearing a Mac's desktop
   needs 14.6.
 - Limits on both: only the open desktop, so no others beside it. The monitor stays on. The CPU encodes the
@@ -2070,6 +2070,22 @@ The native clients and the browser get their own screens:
   Colfax lends both kinds for free, if it accepts the request.
   AV1 on GPUs and a computer with GPUs of two vendors wait for the same. The T4 can't encode AV1.
 - Nobody here has a computer with Intel graphics, and none is expected. That part stays untested and says so.
+- Done: the first run on a Mac, a MacBook Air with an M4 and macOS 27.2. Only the build and three tests needed changes, and
+  nothing in the code for macOS did. All tests pass there, except four that need an NVIDIA GPU.
+  - Works as a host, used from Chrome without a window on the same Mac: starting, listing and stopping, the picture at 3420x2214, all signs of an
+    American keyboard, characters of other layouts and input methods, held keys, Command with other keys, clicks, double and
+    right clicks, dragging, scrolling, text, rich text and images copied both ways, sound with the correct pitch, and only
+    in the ear that it was for, also while the Mac is muted, and 20 MB sent both ways.
+  - Works in the native client, which only watched the same Mac: the start window, the picture, the settings, full screen,
+    and leaving with Command-Q.
+  - A key takes 120 ms to be seen, as the median of 15, with the browser on the same Mac. The CPU encodes, and the picture is large.
+  - Someone who controls a Mac from a window on that Mac would type into that window, which types again. Nothing stops that
+    yet, so only watch there.
+  - Full screen on a Mac doesn't take shortcuts such as Command-Tab for the desktop.
+  - Not tested, because no Linux desktop and no second computer were at hand: everything that the native client sends,
+    its clipboard and sound, the names of keyboard layouts, and a Mac seen from another computer. Also several monitors, devices,
+    Safari, signing in with the keychain or Kerberos, how macOS asks for its permissions, which the terminal had
+    already, and versions before 27.
 - Decided: on AMD and Intel, Fae encodes with Vulkan Video if the driver has what Fae needs, and otherwise with VA-API, and
   otherwise on the CPU. NVIDIA keeps NVENC unless Vulkan Video measures as well. What Fae needs: low delay, a quality chosen for each
   picture, and a better quality for only some rows.
