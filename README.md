@@ -92,6 +92,7 @@ on both, and on the server be found by commands that run over SSH:
 ```sh
 fae connect me@server:work
 fae server:32     # the same, shorter
+fae me@10.0.0.7   # your only desktop there
 ```
 
 Fae signs in with SSH and shows the desktop over it. If the desktop's own port can be

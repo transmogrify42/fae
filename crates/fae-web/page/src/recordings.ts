@@ -229,8 +229,8 @@ export class Recordings {
     const [watch, remove] = row.querySelectorAll("button") as unknown as [HTMLElement, HTMLButtonElement];
     watch.querySelector("strong")!.textContent = isMemory ? `Time travel in ${title}` : title;
     watch.querySelector("small")!.textContent = isOn
-      ? `${when(started)}, still on, ${size(bytes)}`
-      : `${when(started)} for ${lasted(milliseconds)}, ${size(bytes)}`;
+      ? `${when(started)}, still on, ${size(bytes).replace(" ", "\u00a0")}`
+      : `${when(started)} for ${lasted(milliseconds)}, ${size(bytes).replace(" ", "\u00a0")}`;
     watch.addEventListener("click", () => {
       this.#player.open(recording);
       this.#list.close();

@@ -2126,6 +2126,11 @@ The native clients and the browser get their own screens:
   H.265 only on some computers. AV1 already helps slow connections. Worth another look once `gpu-video` decodes it.
 - NVIDIA works as before after these changes, also with several monitors and watermarks ([results](results/streaming-t4.md)). 4K had fewer
   frames than before, with the viewer on the same CPUs, and needs one on another computer.
+- All screens were looked at again: the native client, the page on computers and phones, sign-in and the console, light and dark. Fixed
+  among others: panels and bars that ran out of a phone's screen, times without a date below the console's charts, recordings and
+  problems in words that people understand, a player that looks different from the desktop, and small windows. A computer's name or
+  address alone now leads to the only desktop there. The Mac's menu bar has everything that Fae can do, and says "Fae". It was only
+  compiled here, and nobody has seen it on a Mac yet.
 - AMD's own library, AMF, isn't used. On Linux it needs a runtime from AMD that is installed separately, and Mesa's VA-API needs nothing more.
 - Test: each format against H.264 on the same recordings, for size, sharpness of text, delay and
   load. A format that isn't better at anything is left out.
