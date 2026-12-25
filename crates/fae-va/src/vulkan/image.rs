@@ -151,6 +151,7 @@ impl Image {
     pub fn for_encoder(
         device: &Arc<Device>,
         format: vk::Format,
+        tiling: vk::ImageTiling,
         size: vk::Extent2D,
         layers: u32,
         usage: vk::ImageUsageFlags,
@@ -161,7 +162,7 @@ impl Image {
             let families = [device.copying.family, device.encoding.family];
             let mut about = plain(format, size)
                 .array_layers(layers)
-                .tiling(vk::ImageTiling::OPTIMAL)
+                .tiling(tiling)
                 .usage(usage)
                 .push_next(&mut profiles);
             if families[0] != families[1] {

@@ -92,6 +92,7 @@ pub struct Map {
 #[derive(Clone, Copy)]
 struct Kind {
     format: vk::Format,
+    tiling: vk::ImageTiling,
     /// Bytes for each part.
     bytes: usize,
     texel: vk::Extent2D,
@@ -109,9 +110,12 @@ impl Kind {
                 _ => return None,
             };
             let texel = found.texel;
-            let fits = found.tiling == vk::ImageTiling::OPTIMAL && texel.height > 0;
-            (fits && texel.width > 0).then_some(Self {
+            // NVIDIA's driver has only linear ones.
+            let tilings = [vk::ImageTiling::OPTIMAL, vk::ImageTiling::LINEAR];
+            let fits = tilings.contains(&found.tiling) && texel.width > 0 && texel.height > 0;
+            fits.then_some(Self {
                 format: found.format,
+                tiling: found.tiling,
                 bytes,
                 texel,
             })
@@ -132,7 +136,14 @@ impl Map {
             height: picture.height.div_ceil(kind.texel.height),
         };
         let usage = USE | vk::ImageUsageFlags::TRANSFER_DST;
-        let image = Arc::new(Image::for_encoder(device, kind.format, size, 1, usage)?);
+        let image = Arc::new(Image::for_encoder(
+            device,
+            kind.format,
+            kind.tiling,
+            size,
+            1,
+            usage,
+        )?);
         let bytes = vec![0; size.width as usize * size.height as usize * kind.bytes];
         let about = vk::BufferCreateInfo::default()
             .size(bytes.len() as u64)

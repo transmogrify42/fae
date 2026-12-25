@@ -14,6 +14,8 @@ use std::sync::Arc;
 /// A Y for each pixel, and a U and a V for every four.
 pub(super) const FORMAT: vk::Format = vk::Format::G8_B8R8_2PLANE_420_UNORM;
 
+const TILING: vk::ImageTiling = vk::ImageTiling::OPTIMAL;
+
 const FEEDBACK: vk::VideoEncodeFeedbackFlagsKHR = vk::VideoEncodeFeedbackFlagsKHR::from_raw(
     vk::VideoEncodeFeedbackFlagsKHR::BITSTREAM_BUFFER_OFFSET.as_raw()
         | vk::VideoEncodeFeedbackFlagsKHR::BITSTREAM_BYTES_WRITTEN.as_raw(),
@@ -90,8 +92,8 @@ impl Encoder {
         let kept = vk::ImageUsageFlags::VIDEO_ENCODE_DPB_KHR;
         device.check(from)?;
         device.check(kept)?;
-        let picture = Arc::new(Image::for_encoder(device, FORMAT, size, 1, from)?);
-        let places = Arc::new(Image::for_encoder(device, FORMAT, size, 2, kept)?);
+        let picture = Arc::new(Image::for_encoder(device, FORMAT, TILING, size, 1, from)?);
+        let places = Arc::new(Image::for_encoder(device, FORMAT, TILING, size, 2, kept)?);
 
         let map = Map::new(device, size)?;
         let session = Session::new(device, settings, size, &map)?;
@@ -711,9 +713,7 @@ impl Device {
     /// Whether the encoder can use such pictures.
     fn check(&self, usage: vk::ImageUsageFlags) -> Result<(), String> {
         let all = self.formats(usage)?;
-        let fits = |found: &map::Format| {
-            found.format == FORMAT && found.tiling == vk::ImageTiling::OPTIMAL
-        };
+        let fits = |found: &map::Format| found.format == FORMAT && found.tiling == TILING;
         if all.iter().any(fits) {
             Ok(())
         } else {
