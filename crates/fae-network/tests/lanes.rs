@@ -3,7 +3,7 @@
 use fae_network::lanes::{self, Packets};
 use fae_network::{connect, fingerprint};
 use fae_protocol::link::Place;
-use fae_protocol::{ALPN, Picture, ToClient, ToServer, receive, send};
+use fae_protocol::{ALPN, Format, Picture, ToClient, ToServer, receive, send};
 use quinn::congestion::BbrConfig;
 use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Endpoint, ServerConfig, TransportConfig};
@@ -87,6 +87,7 @@ async fn pass(one_in: u64) {
                     whole: number == 1,
                     width: 100,
                     height: 100,
+                    format: Format::H264,
                     data: &data,
                     color: &[],
                     coarse: &[],

@@ -20,6 +20,7 @@ fae-reading = { path = "crates/fae-reading" }
 fae-web = { path = "crates/fae-web" }
 fae-devices = { path = "crates/fae-devices" }
 fae-x264 = { path = "crates/fae-x264" }
+fae-aom = { path = "crates/fae-aom" }
 fae-vaapi = { path = "crates/fae-vaapi" }
 fae-sound = { path = "crates/fae-sound" }
 fae-server = { path = "crates/fae-server", version = "0.0.0" }
@@ -34,6 +35,7 @@ gilrs = "0.11"
 oximedia-capture = "0.2"
 oximedia-core = "0.2"
 png = "0.18"
+rusty_av1d = "1.3"
 rusty_h264 = "1.0"
 x11rb = "0.13"
 rustix = { version = "1", features = ["event", "fs", "mm", "param", "process", "rand", "stdio", "system"] }
@@ -63,6 +65,12 @@ libudev-sys = { path = "crates/fae-udev" }
 
 # Without this, a debug client is so slow that desktops take its connection for a bad one.
 [profile.dev.package.rusty_h264]
+opt-level = 3
+
+[profile.dev.package.rusty_av1d]
+opt-level = 3
+
+[profile.dev.package.libaom-sys]
 opt-level = 3
 
 # Tests read text with these.

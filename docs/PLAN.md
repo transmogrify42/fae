@@ -2028,8 +2028,23 @@ The native clients and the browser get their own screens:
     weren't finished. It stays only as a question for GPUs.
   - JPEG XS is left out. `oxideav-jpegxs` takes about 100 ms to encode a picture and as long to decode it, on one core. A picture is 450
     to 580 KB without loss, which is more than 200 Mbit/s.
-  - Next: AV1 with libaom for people with a slow connection, if the server has cores to spare. It is C, but nothing in Rust
-    comes near. Then AV1 on GPUs that have it.
+- Done: AV1 with libaom for people with a slow connection (`fae-aom`). libaom is C, but nothing in Rust comes near.
+  - Someone gets it if their client can decode it and their connection carries less than 10 Mbit/s, if they allow less than that, or if they
+    use less data. It ends at 15 Mbit/s. Everyone else keeps H.264, and so do recordings.
+  - It has the full color in one video, sharpens still parts like H.264, and ends with the original pixels.
+  - The server needs four processors for it. If a picture takes more than 50 ms on average, everyone gets H.264 for five minutes.
+  - The native client decodes it with `rusty_av1d`, browsers with WebCodecs if they can do 4:4:4.
+  - Fae also finds out sooner that a connection is slow, from the first two large pictures. A connection isn't taken for a better one
+    anymore while next to nothing is sent.
+  - Switching between full windows at 1920x1080 over 80 ms and 2 Mbit/s: 0.3 to 0.6 s after the key, the picture is within 41 dB of the
+    final one or better. With H.264, the hardest switch had 25 dB after 1.2 s, where text can't be read. Over 200 ms, 3% and 5 Mbit/s, AV1
+    takes 0.3 to 0.6 s and H.264 up to 1.2 s. The first switch of a connection is still H.264.
+  - The recording of scrolling text with a limit of 1 Mbit/s: 38 dB with AV1 and 18 dB with H.264.
+  - Text that scrolls in a terminal over 2 Mbit/s: 2 KB for each picture instead of 4, as many pictures, and shorter gaps.
+  - Moving 3D over 2 Mbit/s: 28 pictures per second instead of 21. The viewer ran on the same four processors.
+  - The price is CPU time: 1.4 to 1.6 processors while the whole screen moves, instead of 0.4. Nothing while it is still.
+  - Not tested: real slow networks, Firefox and Safari, Windows and macOS, and many people with AV1 on one server.
+- Next: AV1 on GPUs that have it.
 - Test: each format against H.264 on the same recordings, for size, sharpness of text, delay and
   load. A format that isn't better at anything is left out.
 - Test: every earlier GPU test, on real AMD and Intel machines, including RHEL 8.

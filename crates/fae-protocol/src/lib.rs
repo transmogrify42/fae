@@ -249,6 +249,8 @@ pub enum ToServer<'a> {
     LayoutInKeymap(u8),
     /// Whether to leave out what gives each pixel its own color and makes it exact.
     LessData(bool),
+    /// Whether this client can decode `Format::Av1`, from now on.
+    DecodesAv1(bool),
     /// The most that pictures may take, in kilobits per second. Zero for no limit.
     Limit(u32),
     /// What keys type, from a client that only learns that from pressing them.
@@ -1332,12 +1334,22 @@ impl OwnDesktop<'_> {
     }
 }
 
+/// How `Picture::data` is encoded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Format {
+    #[default]
+    H264,
+    /// With a color for each pixel.
+    Av1,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Picture<'a> {
     pub number: u64,
     pub whole: bool,
     pub width: u16,
     pub height: u16,
+    pub format: Format,
     pub data: &'a [u8],
     /// What is missing in `data` for a color of each pixel. The schema describes it.
     pub color: &'a [u8],
@@ -1528,6 +1540,7 @@ impl Received {
             Which::Keymap(keymap) => ToServer::Keymap(keymap?.to_str()?),
             Which::LayoutInKeymap(number) => ToServer::LayoutInKeymap(number),
             Which::LessData(less) => ToServer::LessData(less),
+            Which::DecodesAv1(can) => ToServer::DecodesAv1(can),
             Which::Limit(limit) => ToServer::Limit(limit),
             Which::AreYouThere(()) => ToServer::AreYouThere,
             Which::Text(text) => ToServer::Text(text?.to_str()?),
@@ -1776,6 +1789,10 @@ impl Received {
                     whole: picture.get_whole(),
                     width: picture.get_width(),
                     height: picture.get_height(),
+                    format: match picture.get_format()? {
+                        messages_capnp::Format::H264 => Format::H264,
+                        messages_capnp::Format::Av1 => Format::Av1,
+                    },
                     data: picture.get_data()?,
                     color: picture.get_color()?,
                     coarse: picture.get_coarse()?,
@@ -2112,6 +2129,7 @@ impl ToServer<'_> {
             Self::Keymap(keymap) => message.set_keymap(keymap),
             Self::LayoutInKeymap(number) => message.set_layout_in_keymap(number),
             Self::LessData(less) => message.set_less_data(less),
+            Self::DecodesAv1(can) => message.set_decodes_av1(can),
             Self::Limit(limit) => message.set_limit(limit),
             Self::AreYouThere => message.set_are_you_there(()),
             Self::Text(text) => message.set_text(text),
@@ -2444,6 +2462,10 @@ impl ToClient<'_> {
                 to.set_whole(picture.whole);
                 to.set_width(picture.width);
                 to.set_height(picture.height);
+                to.set_format(match picture.format {
+                    Format::H264 => messages_capnp::Format::H264,
+                    Format::Av1 => messages_capnp::Format::Av1,
+                });
                 to.set_data(picture.data);
                 to.set_color(picture.color);
                 to.set_coarse(picture.coarse);
@@ -2754,6 +2776,7 @@ mod tests {
             ToServer::Keymap(&"xkb_keymap {".repeat(6000)),
             ToServer::LayoutInKeymap(3),
             ToServer::LessData(true),
+            ToServer::DecodesAv1(true),
             ToServer::Limit(5000),
             ToServer::AreYouThere,
             ToServer::Text("\u{65e5}\u{672c}"),
@@ -3019,6 +3042,7 @@ mod tests {
                 whole: true,
                 width: 1920,
                 height: 1080,
+                format: Format::Av1,
                 data: &data,
                 color: &data[..90_000],
                 coarse: &[7, 9],

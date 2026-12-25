@@ -13,7 +13,7 @@ out=$(realpath "${1:?where to put it}")
 cd "$(dirname "$0")/.."
 
 dnf -y --setopt=install_weak_deps=False --enablerepo=powertools install \
-    gcc gcc-c++ make nasm bison meson
+    gcc gcc-c++ make cmake nasm bison meson
 if ! command -v cargo; then
     curl --proto '=https' --tlsv1.2 -sSfo /tmp/rustup-init \
         https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init

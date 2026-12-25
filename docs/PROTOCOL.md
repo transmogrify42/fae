@@ -101,6 +101,10 @@ The desktop sends a picture whenever the screen changes, and nothing while it is
 A client decodes the first video, adds the second one where `coarse` says that it is up to date, and draws the
 strips over both where `exact` says so. The schema has the formulas. A client that can't keep up can ask for `data` alone with `lessData`.
 
+With `decodesAv1`, a client says that it can decode AV1 with a color for each pixel (4:4:4). If its connection carries less than 10 Mbit/s,
+or if it asks for less data, `format` can then be `av1`. `data` has all of the color in that case, so `color` stays empty. The strips work as before.
+The desktop goes back to H.264 once the connection carries 15 Mbit/s, or for five minutes if encoding a picture takes more than 50 ms on average.
+
 The client confirms each decoded picture with `arrived`, together with the time that the picture waited for the decoder. From
 this the desktop learns how much the connection carries, how long the way is, and whether the decoder is slow. A slow
 connection gets smaller pictures. A slow decoder gets fewer pictures at full quality.

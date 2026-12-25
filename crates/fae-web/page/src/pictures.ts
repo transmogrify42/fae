@@ -1,7 +1,7 @@
 // Keeps the desktop's picture up to date.
 
 import { SIDE, chosen, runs } from "./blocks.ts";
-import type { Picture } from "./messages.ts";
+import { Format, type Picture } from "./messages.ts";
 import type { Painter } from "./painter.ts";
 import { Video } from "./video.ts";
 
@@ -40,7 +40,7 @@ export class Pictures {
     // Nothing is drawn before all of them are there. Decoding one doesn't have to wait for
     // the other.
     const [video, details, strips] = await Promise.all([
-      data.length > 0 ? this.#data.decode(data) : undefined,
+      data.length > 0 ? this.#data.decode(data, picture.format === Format.AV1) : undefined,
       color.length > 0 ? this.#color.decode(color) : undefined,
       Promise.all(
         [...picture.strips].map(async (strip) => ({

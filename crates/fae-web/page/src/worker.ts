@@ -51,6 +51,7 @@ import { Player } from "./player.ts";
 import { Rooms } from "./rooms.ts";
 import { Service } from "./service.ts";
 import { VERSION } from "./version.ts";
+import { decodesAv1 } from "./video.ts";
 
 /** How long to wait between two attempts to come back. */
 const PAUSE = 1000;
@@ -527,6 +528,7 @@ async function connect(
   onToken: (token: Uint8Array) => void,
 ): Promise<End> {
   const pictures = new Pictures(painter);
+  const canAv1 = await decodesAv1();
   let size = "";
   let hasColor: boolean | undefined;
   /** Since the page last asked. */
@@ -571,6 +573,7 @@ async function connect(
         onToken(kept);
         tell({ tells: "connected", title, token: kept, sizeStays });
         courier.connected();
+        connection.send((message) => (message.decodesAv1 = canAv1));
         break;
       }
       case ToClient.PICTURE: {

@@ -133,6 +133,9 @@ struct ToServer {
     channels @75 :List(Text);  # The names of those for which this person's client has a program.
     channel @76 :Channel;
     # Also the first message from a program on the desktop's own computer, instead of hello, with `open`.
+    decodesAv1 @77 :Bool;
+    # Whether this client can decode AV1 with a color for each pixel, from now on. A desktop may then use
+    # that where the connection is slow.
   }
 }
 
@@ -414,6 +417,14 @@ struct Picture {
   exact @8 :Data;
   # Which blocks have that now, counted in the same way: first how many don't. In all others,
   # the video counts again.
+  format @9 :Format;           # Of `data`. It changes only with a whole picture.
+}
+
+enum Format {
+  h264 @0;
+  av1 @1;
+  # Only for those who can decode it. It has a color for each pixel (4:4:4), so it needs no `color`. Each
+  # picture is one temporal unit in the low-overhead format.
 }
 
 struct Strip {

@@ -34,6 +34,7 @@ gilrs.workspace = true
 libloading.workspace = true
 oximedia-capture.workspace = true
 oximedia-core.workspace = true
+rusty_av1d.workspace = true
 rusty_h264.workspace = true
 zune-jpeg.workspace = true
 rustls.workspace = true

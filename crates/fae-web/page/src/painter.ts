@@ -23,6 +23,8 @@ uniform highp usampler2D blocks;
 uniform bool hasDetails;
 // Whether U and V share a texture, in both videos.
 uniform bvec2 isShared;
+// Whether the first video has a U and V for each pixel.
+uniform bool isFull;
 uniform ivec2 size;
 out vec4 color;
 
@@ -38,7 +40,8 @@ void main() {
     return;
   }
   ivec2 pair = at / 2;
-  vec2 uv = vec2(value(blue, pair, 0), value(red, pair, isShared.x ? 1 : 0));
+  ivec2 place = isFull ? at : pair;
+  vec2 uv = vec2(value(blue, place, 0), value(red, place, isShared.x ? 1 : 0));
   if (hasDetails && (block & 1u) == 0u) {
     ivec2 middle = size / 2;
     ivec2 right = pair + ivec2(middle.x, 0), below = ivec2(0, middle.y);
@@ -71,6 +74,7 @@ const TEXTURES = [
 type Name = (typeof TEXTURES)[number];
 
 export interface Painter {
+  /** Whether there is a color for each pixel. */
   readonly hasDetails: boolean;
 
   setVideo(planes: Planes): void;
@@ -126,6 +130,7 @@ class GpuPainter implements Painter {
   /** The size and kind that each texture has. */
   #shapes = new Map<Name, string>();
   #hasDetails = false;
+  #isFull = false;
   #isShared: [boolean, boolean] = [false, false];
 
   constructor(gl: WebGL2RenderingContext) {
@@ -137,11 +142,12 @@ class GpuPainter implements Painter {
   }
 
   get hasDetails(): boolean {
-    return this.#hasDetails;
+    return this.#hasDetails || this.#isFull;
   }
 
   setVideo(planes: Planes): void {
     this.#isShared[0] = this.#setPlanes(["luma", "blue", "red"], planes);
+    this.#isFull = planes.isFull;
   }
 
   setDetails(planes: Planes | undefined): void {
@@ -189,16 +195,17 @@ class GpuPainter implements Painter {
     gl.viewport(0, 0, width, height);
     gl.uniform2i(this.#place("size"), width, height);
     gl.uniform1i(this.#place("hasDetails"), Number(this.#hasDetails));
+    gl.uniform1i(this.#place("isFull"), Number(this.#isFull));
     gl.uniform2i(this.#place("isShared"), Number(this.#isShared[0]), Number(this.#isShared[1]));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   /** Returns whether U and V share a texture. */
-  #setPlanes(names: [Name, Name, Name], { width, height, data, layout }: Planes): boolean {
+  #setPlanes(names: [Name, Name, Name], { width, height, isFull, data, layout }: Planes): boolean {
     const gl = this.#gl;
     const isShared = layout.length === 2;
     layout.forEach(({ offset, stride }, i) => {
-      const half = i > 0 ? 2 : 1;
+      const half = i > 0 && !isFull ? 2 : 1;
       const [columns, rows] = [Math.ceil(width / half), Math.ceil(height / half)];
       const both = isShared && i > 0;
       const bytes = both ? 2 : 1;

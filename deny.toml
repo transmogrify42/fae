@@ -20,6 +20,8 @@ allow = [
 exceptions = [
     # Contains x264. See THIRD-PARTY.md.
     { crate = "fae-x264", allow = ["GPL-2.0-or-later"] },
+    # In the public domain.
+    { crate = "to_method", allow = ["CC0-1.0"] },
 ]
 unused-allowed-license = "allow"
 

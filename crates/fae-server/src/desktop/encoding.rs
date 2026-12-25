@@ -8,7 +8,7 @@ use super::rate::Budget;
 use super::system::{Gpu, Source};
 use super::timing::Timing;
 use super::viewers::{Group, Viewers};
-use fae_protocol::Picture;
+use fae_protocol::{Format, Picture};
 use std::error::Error;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -40,8 +40,14 @@ impl Frame {
     ) -> Result<Self, String> {
         let (pixels, encoder) = match group {
             Group::Main => gpu.encoder(frames_per_second)?,
+            Group::Slow(Format::Av1) | Group::Own(_, Format::Av1) => {
+                log!("A slow connection gets AV1");
+                Encoder::small(size, frames_per_second)?
+            }
             // A GPU can encode only a few videos at once, so those are left to the others.
-            Group::Slow | Group::Own(_) => gpu.encoder_on_cpu(frames_per_second)?,
+            Group::Slow(Format::H264) | Group::Own(_, Format::H264) => {
+                gpu.encoder_on_cpu(frames_per_second)?
+            }
         };
         Ok(Self {
             size,
@@ -121,6 +127,7 @@ impl Encoding {
             pictures: 0,
             loading: Timing::default(),
             encoding: Timing::default(),
+            effort: Effort::default(),
             bytes: 0,
         };
         let thread = std::thread::Builder::new()
@@ -230,7 +237,31 @@ struct Work {
     pictures: u64,
     loading: Timing,
     encoding: Timing,
+    effort: Effort,
     bytes: u64,
+}
+
+/// How long encoding takes lately.
+#[derive(Default)]
+struct Effort {
+    pictures: u32,
+    seconds: f64,
+}
+
+impl Effort {
+    /// With more than this for a picture, 20 of them don't fit into a second.
+    const MOST: f64 = 0.05;
+    /// So many pictures count, roughly. The first one is a whole one, which takes longer.
+    const LATELY: u32 = 30;
+
+    fn add(&mut self, took: Duration) {
+        self.pictures = (self.pictures + 1).min(Self::LATELY);
+        self.seconds += (took.as_secs_f64() - self.seconds) / f64::from(self.pictures);
+    }
+
+    fn is_too_much(&self) -> bool {
+        self.pictures == Self::LATELY && self.seconds > Self::MOST
+    }
 }
 
 impl Work {
@@ -380,7 +411,11 @@ impl Work {
         encode: impl FnOnce(&mut Encoder) -> Result<Option<Video<'_>>, String>,
     ) -> Option<usize> {
         let encoder = self.encoder.as_mut()?;
-        let video = match self.encoding.measure(|| encode(encoder)) {
+        let format = encoder.format();
+        let start = Instant::now();
+        let encoded = self.encoding.measure(|| encode(encoder));
+        self.effort.add(start.elapsed());
+        let video = match encoded {
             Ok(video) => video?,
             Err(reason) => {
                 self.give_up(&reason);
@@ -397,6 +432,7 @@ impl Work {
             whole,
             width: self.size.width,
             height: self.size.height,
+            format,
             data: video.data,
             color: video.color,
             coarse: video.coarse,
@@ -405,6 +441,9 @@ impl Work {
         };
         self.viewers
             .send_picture(self.group, self.mark.as_ref(), &picture);
+        if format == Format::Av1 && self.effort.is_too_much() {
+            self.viewers.give_up_av1();
+        }
         Some(bytes)
     }
 }

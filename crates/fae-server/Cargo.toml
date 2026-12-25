@@ -18,6 +18,7 @@ fae-protocol.workspace = true
 fae-reading.workspace = true
 fae-sound.workspace = true
 fae-web.workspace = true
+fae-aom.workspace = true
 fae-x264.workspace = true
 image.workspace = true
 miette = { version = "7", default-features = false }

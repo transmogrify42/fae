@@ -1,5 +1,6 @@
 //! A connection to a desktop: decodes what arrives, and sends what the person does.
 
+use crate::av1::Av1;
 use crate::capture;
 use crate::channels::{Channels, ForChannel};
 use crate::exact::{Exact, Row};
@@ -10,8 +11,8 @@ use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::{Fingerprint, Place};
 use fae_protocol::password::Login;
 use fae_protocol::{
-    App, Code, Cursor, Direct, Fit, InRoom, Monitor, Person, Picture, Quality, Received, Recording,
-    Said, Shake, Shown, ToClient, ToServer, VERSION, receive, send,
+    App, Code, Cursor, Direct, Fit, Format, InRoom, Monitor, Person, Picture, Quality, Received,
+    Recording, Said, Shake, Shown, ToClient, ToServer, VERSION, receive, send,
 };
 use rusty_h264::{DecodeError, Decoder};
 use std::cell::RefCell;
@@ -524,6 +525,7 @@ impl Session {
                         self.use_token(token.to_vec());
                     }
                     self.channels.offer(&self.remote);
+                    self.remote.send(ToServer::DecodesAv1(true));
                     on_event(Event::Connected {
                         title: title.to_owned(),
                         width,
@@ -683,6 +685,8 @@ async fn say_hello<R: Route>(
 pub(crate) struct Decoders {
     data: Decoder,
     color: Decoder,
+    /// For slow connections. None until it is needed.
+    small: Option<Av1>,
     /// The last picture of each. The second one is None if there is only one video.
     average: Option<Decoded>,
     details: Option<Decoded>,
@@ -699,6 +703,8 @@ struct Decoded {
     size: (usize, usize),
     planes: [Arc<Vec<u8>>; 3],
     strides: [usize; 3],
+    /// U and V have a value for each pixel.
+    has_full_color: bool,
 }
 
 impl Decoded {
@@ -715,6 +721,7 @@ impl Decoders {
         Self {
             data: Decoder::new(),
             color: Decoder::new(),
+            small: None,
             average: None,
             details: None,
             coarse: Vec::new(),
@@ -744,7 +751,10 @@ impl Decoders {
         let (data, color) = std::thread::scope(|scope| {
             let color = (!picture.color.is_empty())
                 .then(|| scope.spawn(|| decode(&mut self.color, picture.color)));
-            let data = decode(&mut self.data, picture.data);
+            let data = match picture.format {
+                Format::H264 => decode(&mut self.data, picture.data).map_err(drop),
+                Format::Av1 => decode_small(&mut self.small, picture.data),
+            };
             let color = color.map(|thread| thread.join().expect("decoding doesn't panic"));
             (data, color.unwrap_or(Ok(None)))
         });
@@ -793,6 +803,25 @@ fn decode(decoder: &mut Decoder, data: &[u8]) -> Result<Option<Decoded>, DecodeE
         size: (decoded.width, decoded.height),
         strides: [decoded.width, decoded.width / 2, decoded.width / 2],
         planes: [decoded.y, decoded.u, decoded.v].map(Arc::new),
+        has_full_color: false,
+    }))
+}
+
+/// The same for AV1.
+fn decode_small(decoder: &mut Option<Av1>, data: &[u8]) -> Result<Option<Decoded>, ()> {
+    if data.is_empty() {
+        return Ok(None);
+    }
+    if decoder.is_none() {
+        *decoder = Av1::new();
+    }
+    let decoded = decoder.as_mut().and_then(|decoder| decoder.decode(data));
+    let decoded = decoded.ok_or(())?;
+    Ok(Some(Decoded {
+        size: decoded.size,
+        planes: decoded.planes.map(Arc::new),
+        strides: decoded.strides,
+        has_full_color: true,
     }))
 }
 
@@ -826,7 +855,7 @@ fn join(
         height: size.1 as u32,
         planes: [y, blue, red].map(Arc::clone),
         strides: strides.map(|stride| stride as u32),
-        full_color: details.is_some(),
+        full_color: details.is_some() || average.has_full_color,
         exact: Vec::new(),
         bytes: 0,
     }
@@ -884,6 +913,7 @@ mod tests {
                 whole,
                 width: 64,
                 height: 64,
+                format: Format::H264,
                 data,
                 color: if color_is_damaged { &damaged } else { data },
                 coarse: &[],
@@ -925,6 +955,7 @@ mod tests {
                 whole: true,
                 width: 64,
                 height,
+                format: Format::H264,
                 data,
                 color: &[],
                 coarse: &[],

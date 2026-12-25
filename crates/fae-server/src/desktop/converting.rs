@@ -21,9 +21,10 @@ pub struct Converted {
     width: usize,
     /// Each pixel is blue, green, red and an unused byte.
     pub pixels: Vec<u8>,
-    /// Y, U and V of the first video. U and V have a quarter of the pixels.
+    /// Y, U and V of the first video. U and V have a quarter of the pixels, or all of them.
     pub planes: [Vec<u8>; 3],
-    /// The same for the second one, which `fae_protocol::Picture::color` describes.
+    /// The same for the second one, which `fae_protocol::Picture::color` describes. Empty if
+    /// `planes` has everything.
     pub details: [Vec<u8>; 3],
     /// Which blocks differ from the picture before in `pixels`, and which in `details`.
     pub changed: Vec<bool>,
@@ -96,7 +97,7 @@ struct Row<'a> {
     new: &'a [u8],
     pixels: &'a mut [u8],
     y: &'a mut [u8],
-    averages: [&'a mut [u8]; 2],
+    colors: [&'a mut [u8]; 2],
     /// Across and down, each with the details of U on the left and V on the right.
     places: [&'a mut [u8]; 2],
     diagonals: [&'a mut [u8]; 2],
@@ -114,21 +115,34 @@ struct Scratch {
 }
 
 impl Converted {
-    /// Starts with a black picture.
+    /// Starts with a black picture. Its color is in both videos.
     pub fn new(size: Size) -> Self {
+        Self::with(size, false)
+    }
+
+    /// The same for an encoder that needs only one video, with a color for each pixel.
+    pub fn in_one(size: Size) -> Self {
+        Self::with(size, true)
+    }
+
+    fn with(size: Size, in_one: bool) -> Self {
         let width = usize::from(size.width);
         let pixels = width * usize::from(size.height);
-        let planes = |first| {
-            let [y, u, v] = [(pixels, first), (pixels / 4, 128), (pixels / 4, 128)]
-                .map(|(size, value)| vec![value; size]);
-            [y, u, v]
+        let planes = |first, y, color| {
+            [(y, first), (color, 128), (color, 128)].map(|(size, value)| vec![value; size])
+        };
+        let (planes, details) = if in_one {
+            (planes(16, pixels, pixels), planes(128, 0, 0))
+        } else {
+            let half = |first| planes(first, pixels, pixels / 4);
+            (half(16), half(128))
         };
         let blocks = width.div_ceil(SIDE) * usize::from(size.height).div_ceil(SIDE);
         Self {
             width,
             pixels: vec![0; pixels * 4],
-            planes: planes(16),
-            details: planes(128),
+            planes,
+            details,
             changed: vec![false; blocks],
             changed_details: vec![false; blocks],
         }
@@ -141,11 +155,12 @@ impl Converted {
         self.changed_details.fill(false);
         let [y, u, v] = self.planes.each_mut();
         let [places, blue, red] = self.details.each_mut();
-        let (across, down) = places.split_at_mut(self.pixels.len() / 8);
-        // Of four bytes, one and a quarter byte for each pixel.
+        let half = places.len() / 2;
+        let (across, down) = places.split_at_mut(half);
+        let color = width * SIDE * u.len() / y.len();
         let mut pixels = self.pixels.chunks_mut(width * SIDE * 4);
         let mut y = y.chunks_mut(width * SIDE);
-        let mut averages = [u, v].map(|plane| plane.chunks_mut(width * SIDE / 4));
+        let mut colors = [u, v].map(|plane| plane.chunks_mut(color));
         let mut places = [across, down].map(|plane| plane.chunks_mut(width * SIDE / 2));
         let mut diagonals = [blue, red].map(|plane| plane.chunks_mut(width * SIDE / 4));
         let blocks = width.div_ceil(SIDE);
@@ -158,9 +173,13 @@ impl Converted {
                 new,
                 pixels: pixels.next().expect(next),
                 y: y.next().expect(next),
-                averages: averages.each_mut().map(|plane| plane.next().expect(next)),
-                places: places.each_mut().map(|plane| plane.next().expect(next)),
-                diagonals: diagonals.each_mut().map(|plane| plane.next().expect(next)),
+                colors: colors.each_mut().map(|plane| plane.next().expect(next)),
+                places: places
+                    .each_mut()
+                    .map(|part| part.next().unwrap_or_default()),
+                diagonals: diagonals
+                    .each_mut()
+                    .map(|part| part.next().unwrap_or_default()),
                 changed: changed.next().expect(next),
                 changed_details: changed_details.next().expect(next),
             });
@@ -189,6 +208,11 @@ fn convert(rows: &mut [Row], width: usize) -> Result<(), String> {
             continue;
         }
         let pixels = row.y.len();
+        if row.places[0].is_empty() {
+            let [blue, red] = row.colors.each_mut().map(|plane| &mut **plane);
+            to_yuv(row.new, width, [row.y, blue, red])?;
+            continue;
+        }
         let [blue, red] = scratch.full.each_mut().map(|plane| &mut plane[..pixels]);
         to_yuv(row.new, width, [row.y, blue, red])?;
         let [across, down] = scratch
@@ -196,7 +220,7 @@ fn convert(rows: &mut [Row], width: usize) -> Result<(), String> {
             .each_mut()
             .map(|part| &mut part[..pixels / 2]);
         let channels = [Channel::Blue, Channel::Red].into_iter();
-        let full = channels.zip(&scratch.full).zip(row.averages.iter_mut());
+        let full = channels.zip(&scratch.full).zip(row.colors.iter_mut());
         for (((channel, full), average), diagonal) in full.zip(&mut scratch.diagonals) {
             let diagonal = &mut diagonal[..pixels / 4];
             split(
@@ -315,11 +339,29 @@ mod tests {
 
     #[test]
     fn the_first_picture_is_black() {
-        let black = Converted::new(SIZE);
-        let mut converted = Converted::new(SIZE);
-        // So that everything is converted.
-        converted.load(&noise()).unwrap();
-        converted.load(&black.pixels).unwrap();
-        assert!(converted.planes == black.planes && converted.details == black.details);
+        for new in [Converted::new, Converted::in_one] {
+            let black = new(SIZE);
+            let mut converted = new(SIZE);
+            // So that everything is converted.
+            converted.load(&noise()).unwrap();
+            converted.load(&black.pixels).unwrap();
+            assert!(converted.planes == black.planes && converted.details == black.details);
+        }
+    }
+
+    #[test]
+    fn one_video_has_the_color_of_each_pixel() {
+        // In the second row of blocks.
+        let pixel = 330 * 20 + 41;
+        let mut picture = vec![0; 330 * 214 * 4];
+        picture[pixel * 4] = 255;
+        let mut converted = Converted::in_one(SIZE);
+        converted.load(&picture).unwrap();
+        let [_, blue, _] = &converted.planes;
+        assert!(blue[pixel] > 230 && blue[pixel - 1] == 128 && blue[pixel + 1] == 128);
+        assert_eq!(
+            converted.changed.iter().filter(|changed| **changed).count(),
+            1
+        );
     }
 }

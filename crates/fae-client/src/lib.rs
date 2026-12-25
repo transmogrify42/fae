@@ -2,6 +2,7 @@
 
 mod another_device;
 mod asking;
+mod av1;
 mod browser;
 mod camera;
 mod capture;
