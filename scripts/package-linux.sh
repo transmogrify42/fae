@@ -51,5 +51,7 @@ rm -rf "$dist/rpm"
 mkdir "$dist/rpm"
 createrepo_c --quiet --baseurl "$address" --outputdir "$dist/rpm" .
 gpg --local-user "$key" --armor --detach-sign "$dist/rpm/repodata/repomd.xml"
-sha256sum fae_amd64.deb fae.x86_64.rpm >SHA256SUMS
+# For people who may not install packages.
+cp "$dist/fae" fae
+sha256sum fae fae_amd64.deb fae.x86_64.rpm >SHA256SUMS
 ls -l "$dist/linux"

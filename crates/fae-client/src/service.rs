@@ -6,7 +6,7 @@ use crate::kept;
 use crate::rooms::Rooms;
 use crate::session::{Problem, Route};
 use fae_network::{Connected, Endpoint, From, To, close, connect};
-use fae_protocol::link::{Fingerprint, Place};
+use fae_protocol::link::{self, Fingerprint, Place};
 use fae_protocol::names::Which;
 use fae_protocol::{Direct, OwnDesktop, Received, SignIn, Spot, ToClient, ToServer, receive, send};
 use rustls::client::ResolvesClientCert;
@@ -28,7 +28,8 @@ pub trait Terminal {
     fn trusts(&mut self, computer: &str, fingerprint: &str) -> Result<bool, String> {
         self.tell(&format!(
             "This is your first connection to {computer}. To be sure that it is the right computer,\n\
-             compare this fingerprint with the one from your administrator:\n\n  {fingerprint}\n"
+             compare this fingerprint with the one from your administrator, or from `fae daemon status`\n\
+             if the daemon there is yours:\n\n  {fingerprint}\n"
         ));
         self.confirm("Is it the same?")
     }
@@ -160,42 +161,40 @@ pub async fn sign_in(
     };
     let known = Known::new(&place)?;
     let expected = known.certificate()?;
-    let connected = connect(
-        &place,
-        expected,
-        shown(identity.as_ref().or(device.as_ref())),
-    )
-    .await
-    .map_err(|reason| {
-        if expected.is_some() {
-            format!(
-                "{reason}. If its certificate was replaced, remove {}",
-                known.file.display()
-            )
-        } else {
-            reason
-        }
-    })?;
-    let Connected {
-        certificate,
-        endpoint,
-        from,
-        to,
-        // It only goes as far as the gateway.
-        pulse: _,
-    } = connected;
+    let device_shown = shown(identity.as_ref().or(device.as_ref()));
+    let mut connected = connect(&place, expected, device_shown.clone())
+        .await
+        .map_err(|reason| {
+            if expected.is_some() {
+                format!(
+                    "{reason}. If its certificate was replaced, remove {}",
+                    known.file.display()
+                )
+            } else {
+                reason
+            }
+        })?;
+    let certificate = connected.certificate;
     let certificate = certificate.ok_or("The server has no certificate")?;
     // Before the password goes there.
     if expected.is_none() {
-        let hash: String = certificate
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        if !terminal.trusts(&place.computer, &hash)? {
+        // Comparing takes longer than servers wait for someone who says nothing.
+        if let Some(endpoint) = connected.endpoint.take() {
+            close(endpoint).await;
+        }
+        if !terminal.trusts(&place.computer, &link::shown(&certificate))? {
             return Err("Not connected, because you didn't confirm the fingerprint".into());
         }
         known.keep(&certificate)?;
+        connected = connect(&place, Some(certificate), device_shown).await?;
     }
+    let Connected {
+        endpoint,
+        from,
+        to,
+        // The pulse only goes as far as the gateway.
+        ..
+    } = connected;
     let mut line = Line { from, to };
     let mut endpoint = endpoint;
     let browser = Browser::new().await?;

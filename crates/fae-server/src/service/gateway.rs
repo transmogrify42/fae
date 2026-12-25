@@ -67,12 +67,6 @@ fn read_fingerprint<'a, D: Deserializer<'a>>(from: D) -> Result<Fingerprint, D::
     bytes.ok_or_else(|| serde::de::Error::custom("a fingerprint has 64 letters and digits"))
 }
 
-/// Writes a fingerprint as people read it.
-pub fn text_of(fingerprint: &Fingerprint) -> String {
-    let bytes = fingerprint.iter();
-    bytes.map(|byte| format!("{byte:02x}")).collect()
-}
-
 impl Servers {
     /// None if this isn't a gateway.
     pub fn load() -> Result<Option<Self>, String> {
@@ -529,7 +523,10 @@ mod tests {
         );
         let servers = read(&one).unwrap();
         assert_eq!(servers[0].fingerprint, [10; 32]);
-        assert_eq!(text_of(&servers[0].fingerprint), "0a".repeat(32));
+        assert_eq!(
+            fae_protocol::link::shown(&servers[0].fingerprint),
+            "0a".repeat(32)
+        );
         assert_eq!(servers[0].address.port, 443);
         assert!(read(&one.repeat(2)).is_err());
         assert!(read(&one.replace("0a", "xy")).is_err());

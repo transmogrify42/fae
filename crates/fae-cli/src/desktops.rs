@@ -234,17 +234,8 @@ impl Command {
                     .map(std::path::absolute)
                     .transpose()
                     .map_err(|reason| format!("Can't save a picture there: {reason}"))?;
-                let certificate = certificate
-                    .map(|certificate| {
-                        Ok(Files {
-                            key: std::path::absolute(key.as_ref().unwrap_or(&certificate))?,
-                            certificate: std::path::absolute(certificate)?,
-                        })
-                    })
-                    .transpose()
-                    .map_err(|reason: io::Error| format!("Can't find the certificate: {reason}"))?;
                 let options = Options {
-                    certificate,
+                    certificate: certificate_files(certificate, key)?,
                     display,
                     name,
                     size,
@@ -332,6 +323,22 @@ impl Command {
 }
 
 /// Starts a desktop that a copy of this program runs.
+/// The files that someone gave, from wherever a program in the background runs.
+pub fn certificate_files(
+    certificate: Option<PathBuf>,
+    key: Option<PathBuf>,
+) -> Result<Option<Files>, String> {
+    let files = certificate.map(|certificate| {
+        Ok(Files {
+            key: std::path::absolute(key.as_ref().unwrap_or(&certificate))?,
+            certificate: std::path::absolute(certificate)?,
+        })
+    });
+    files
+        .transpose()
+        .map_err(|reason: io::Error| format!("Can't find the certificate: {reason}"))
+}
+
 fn start(options: &Options) -> Result<Desktop, String> {
     let fae = std::env::current_exe()
         .map_err(|reason| format!("Can't find the fae command: {reason}"))?;

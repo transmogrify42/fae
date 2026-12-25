@@ -1,6 +1,8 @@
 //! The `fae` command.
 
 mod agent;
+#[cfg(target_os = "linux")]
+mod daemon;
 mod desktops;
 #[cfg(all(test, target_os = "linux"))]
 mod documented;
@@ -102,6 +104,10 @@ enum Command {
     Policy(policy::Command),
     /// Find out whose hidden watermark is in a picture that someone has passed on
     Watermark(watermark::Command),
+    /// Reach all your desktops on this computer at one address, without being an administrator
+    #[cfg(target_os = "linux")]
+    #[command(subcommand)]
+    Daemon(daemon::Command),
     /// Give many people desktops on this computer, for administrators
     #[cfg(target_os = "linux")]
     #[command(subcommand)]
@@ -167,6 +173,8 @@ fn main() -> ExitCode {
         Command::Policy(command) => finish(command.run()),
         Command::Watermark(command) => finish(command.run()),
         Command::Agent(command) => finish(command.run()),
+        #[cfg(target_os = "linux")]
+        Command::Daemon(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
         Command::Service(command) => finish(command.run()),
         #[cfg(target_os = "linux")]

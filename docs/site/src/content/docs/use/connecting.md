@@ -10,6 +10,7 @@ sidebar:
 | SSH access to the server | `fae connect zoe@server:work` |
 | A link | `fae connect LINK`, or open it in a browser |
 | A desktop's password | `fae connect fae://server:8032` |
+| [Your own daemon](/fae/use/daemon/) on the server | `fae connect fae://zoe@server:8443`, or `https://server:8443` in a browser |
 | An account on a [managed server](/fae/servers/setup/) | `fae connect fae://zoe@server`, or `https://server` in a browser |
 
 `fae` without a command opens a window with the desktops that you opened lately. You can type an address there too.

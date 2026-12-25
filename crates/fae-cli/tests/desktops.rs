@@ -37,3 +37,14 @@ fn wrong_requests_are_refused() {
         assert!(!worked && !text.is_empty(), "{arguments:?}: {text}");
     }
 }
+
+#[test]
+fn a_daemon_needs_a_good_password_first() {
+    let (worked, text) = fae(&["daemon", "status"]);
+    assert!(worked && text.contains("isn't running"), "{text}");
+    let (worked, text) = fae(&["daemon", "stop"]);
+    assert!(!worked && text.contains("isn't running"), "{text}");
+    // There is nothing to read, so the password is empty.
+    let (worked, text) = fae(&["daemon", "start"]);
+    assert!(!worked && text.contains("at least 8"), "{text}");
+}

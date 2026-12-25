@@ -134,6 +134,11 @@ impl Keys {
         Ok(kept.accepts(told).then_some(password))
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn has_password(&self) -> bool {
+        self.password().is_ok()
+    }
+
     fn password(&self) -> Result<(password::Record, Password), String> {
         let kept: Option<Password> = read(&self.record.folder.join(PASSWORD));
         let kept = kept.and_then(|kept| Some((password::Record::from_bytes(&kept.check)?, kept)));
@@ -147,7 +152,7 @@ impl Keys {
         if self.guesses.lock().expect("nothing panics").take(origin) {
             Ok(())
         } else {
-            Err("Too many wrong passwords. Wait a minute, or use a link".into())
+            Err("Too many wrong passwords. Wait a minute and try again".into())
         }
     }
 
@@ -194,6 +199,18 @@ impl Keys {
             }
         }
         Ok(())
+    }
+
+    /// Removes the tokens that are too old to work.
+    #[cfg(target_os = "linux")]
+    pub fn forget_old(&self) {
+        let files = fs::read_dir(&self.record.folder).into_iter().flatten();
+        for file in files.flatten().map(|file| file.path()) {
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            if name.starts_with("token-") && !is_fresh(&file) {
+                let _ = fs::remove_file(file);
+            }
+        }
     }
 
     /// Makes the secret for a link.

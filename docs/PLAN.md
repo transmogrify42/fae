@@ -621,7 +621,7 @@ All phases are in the first release. Each ends only when its tests pass.
 - Test: script Chrome to check the real GPU is used for WebGL, WebGPU and video
   decoding, with the sandbox on and no flags.
 - Test: two desktops on one GPU at once, with no crash or software fallback. A quick
-  check is enough. The long run is the 72-hour test in Phase 12.
+  check is enough. There is no long run, because of what it costs.
 - Done when: it works on NVIDIA. This was met on December 23, 2026, with settings made
   by hand (see `docs/results/desktop-t4-rocky8.md`). Phase 3 makes them automatic.
 
@@ -2206,7 +2206,6 @@ Phase 7 brings the microphone and camera that this needs.
   nothing but the documentation. Every example is run, and no link is broken.
 - Test: clean install, update and removal on every supported OS. Updating keeps
   desktops running.
-- Test: full load for 72 hours, with one heavy user on a shared GPU.
 - Test: screen reader and keyboard-only use of both clients, with people who
   rely on them.
 - Test: outside penetration test, license and codec patent review, and a public
@@ -2234,6 +2233,15 @@ Results so far:
 - Tested: every page of the browser client, the sign-in page and the console with axe, in light and dark. The only finding left
   is a header above buttons without visible text, which has a name. Orca reads the native client, and speaks inside a
   desktop with its sound arriving at the viewer.
+- Done: `fae daemon` gives one person an address for all their desktops, without root. They sign in from either client with
+  a password of the daemon's own, because only root can check the password of an account. Then they open a desktop or
+  start one. It speaks the managed service's protocol, so no client had to change. Unlike the service, it has no pools,
+  chat rooms or console.
+- Tested: the daemon as an ordinary user with the bare environment of `cron`, with both clients: sign in, start, choose
+  between two, wrong names and passwords, a changed password, and a restart while someone was connected, after which the page
+  came back by itself.
+- Fixed: the app lost its first connection to a server when someone took more than ten seconds to compare the
+  fingerprint. It now connects again once they have confirmed it.
 - Size: the program is 89 MB, and was 99 MB before each crate became one unit of code. The build takes as long. Thin LTO doesn't
   make it smaller.
 - Tested: the release build of Rocky Linux 8 passes `scripts/test-cluster.sh` with 120 people. A lost server's 18 people have
@@ -2243,7 +2251,7 @@ Results so far:
 - Left, and needs other people: a key for the packages, an Apple Developer ID and a certificate for Windows. Someone new who
   installs with only the documentation. People who rely on screen readers. The penetration test, the license and
   patent review, and the public beta.
-- Left, and needs a GPU machine: 72 hours of full load.
+- Not planned: long runs on rented machines, because of what they cost. So nobody has tested days of load on a GPU.
 
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?

@@ -737,7 +737,8 @@ impl Content {
                 ui.add_space(12.0);
                 let text = format!(
                     "This is your first connection to {computer}. Compare its fingerprint with \
-                     the one from your administrator."
+                     the one from your administrator. If the server is your own, \
+                     “fae daemon status” shows it there."
                 );
                 ui.add(Label::new(text).wrap());
                 ui.add_space(20.0);
