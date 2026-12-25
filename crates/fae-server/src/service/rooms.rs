@@ -51,7 +51,7 @@ impl Member {
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Settings {
+pub(super) struct Settings {
     #[serde(default)]
     rooms: Vec<Room>,
 }

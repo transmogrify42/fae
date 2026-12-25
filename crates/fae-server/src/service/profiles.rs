@@ -41,7 +41,7 @@ const LAST: &str = "profile.json.gz";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
-struct Settings {
+pub(super) struct Settings {
     /// All servers see the same one. Each person has a folder there.
     folder: PathBuf,
     /// What stays on its server, as paths in the home.

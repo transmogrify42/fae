@@ -24,8 +24,10 @@ const ONLY_SHARES: bool = cfg!(any(target_os = "macos", windows));
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Start a virtual desktop. It keeps running until you stop it or log out of it. If the display
-    /// is open already, such as :0 on the computer's own monitor, share that desktop
+    /// Start a desktop, or share one that is open already
+    ///
+    /// It keeps running until you stop it or log out of it. If the display is open already, such as
+    /// :0 on the computer's own monitor, that desktop is shared.
     Start {
         /// The display number, such as 32 or :32 [default: the next free one]
         #[arg(value_parser = display, hide = ONLY_SHARES)]
@@ -73,8 +75,10 @@ pub enum Command {
         #[arg(last = true, hide = ONLY_SHARES)]
         command: Vec<OsString>,
     },
-    /// Let someone else into a desktop. Prints a link for them. The first computer that opens it, within
-    /// a day, can come back, and no other can use it
+    /// Print a link that lets someone else into a desktop
+    ///
+    /// It has to be opened within a day. The first computer that opens it can come back, and no
+    /// other can use it.
     Share {
         /// Their name, which everyone connected sees
         person: String,
@@ -88,9 +92,10 @@ pub enum Command {
         #[arg(long)]
         browser: bool,
     },
-    /// Print the address of a desktop, for opening it yourself without SSH. Open it within a
-    /// day. That computer can then come back whenever you like, and no other can use the address. It lets
-    /// its user do everything, so don't pass it on
+    /// Print a link for opening a desktop yourself, without SSH
+    ///
+    /// Open it within a day. That computer can then come back whenever you like, and no other can
+    /// use the link. It lets its user do everything, so don't pass it on.
     Url {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
         desktop: Option<Which>,
@@ -105,9 +110,10 @@ pub enum Command {
         #[command(flatten)]
         change: Change,
     },
-    /// Set a password for a desktop, for connecting without SSH. Whoever uses it can watch. It works until the desktop
-    /// ends, or until you change it. Then whoever is connected stays, but needs the new one
-    /// to come back
+    /// Set a password for connecting to a desktop without SSH
+    ///
+    /// Whoever uses it can watch. It works until the desktop ends, or until you change it. People
+    /// who are connected then stay, but need the new one to come back.
     Password {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
         desktop: Option<Which>,
@@ -125,15 +131,17 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// End one of your desktops, and the apps in it. One that was open already is only not
-    /// shared any more
+    /// End a desktop and the apps in it
+    ///
+    /// A desktop that was open before Fae shared it stays open, and is only not shared any more.
     Stop {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
         desktop: Option<Which>,
     },
-    /// Talk to a program on the computer of someone who is connected, from a program in the desktop.
-    /// They connect with `fae connect --channel NAME=COMMAND`. What this gets as its input goes to
-    /// that command, and this prints what the command answers
+    /// Connect a program in the desktop to one on the computer of someone who is connected
+    ///
+    /// They connect with `fae connect --channel NAME=COMMAND`. The input of `fae channel` goes to
+    /// that command, and `fae channel` prints what the command writes.
     Channel {
         /// The channel's name, such as notes
         name: String,

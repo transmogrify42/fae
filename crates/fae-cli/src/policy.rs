@@ -12,11 +12,15 @@ use std::path::PathBuf;
 #[derive(Subcommand)]
 pub enum Command {
     /// Check a file, or the ones that Fae uses on this computer
-    Check { file: Option<PathBuf> },
+    Check {
+        /// The file [default: the ones in use]
+        file: Option<PathBuf>,
+    },
     /// Say whether someone could do something, and which policy decides it
     Test {
         /// Their name: an account on this computer, or anything for a guest
         person: String,
+        /// What they want to do
         #[arg(value_enum)]
         action: Wanted,
         /// Their part in the desktop. Only the owner has an account

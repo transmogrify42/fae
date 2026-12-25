@@ -35,7 +35,7 @@ mod packets;
 pub(crate) mod policies;
 mod portrait;
 mod rate;
-mod recordings;
+pub(crate) mod recordings;
 pub(crate) mod records;
 pub(crate) mod remote;
 mod screen;

@@ -13,9 +13,14 @@ command = ["/usr/local/sbin/power"] # gets "on" or "off", and the server's name
 ready = 1                           # servers of each kind that stay on with room for a desktop
 idle-minutes = 30                   # how long a server has no desktops before it is turned off
 desktops = 20                       # how many a server takes. Default: no limit
+
+[[servers]]
+name = "render-1"
+address = "fae://render-1:443"
+fingerprint = "78a387cf115fdae40e72de06e75b97fa31574529d052d53a9be9ea41fdab275f"
 ```
 
-The `[power]` part goes above the servers in the file. For Amazon EC2, the command could be this script:
+For Amazon EC2, the command could be this script:
 
 ```sh title="/usr/local/sbin/power"
 #!/bin/sh

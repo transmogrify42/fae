@@ -1,8 +1,14 @@
-# Messages of the Fae protocol
+---
+title: Messages
+description: Every message of the protocol, and its fields.
+sidebar:
+  order: 3
+tableOfContents: false
+---
 
 <!-- Made from crates/fae-protocol/schema/messages.capnp by `UPDATE=1 cargo test -p fae-protocol --test documented`. Don't change it here. -->
 
-[PROTOCOL.md](PROTOCOL.md) explains how these are used. Clients send [`ToServer`](#toserver), and desktops send [`ToClient`](#toclient). All others are parts of these two.
+[The protocol](/fae/develop/protocol/) explains how these are used. Clients send [`ToServer`](#toserver), and desktops send [`ToClient`](#toclient). All others are parts of these two.
 
 ## ToServer
 

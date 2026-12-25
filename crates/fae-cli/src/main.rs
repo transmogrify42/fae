@@ -2,6 +2,8 @@
 
 mod agent;
 mod desktops;
+#[cfg(all(test, target_os = "linux"))]
+mod documented;
 mod policy;
 #[cfg(target_os = "linux")]
 mod profile;
@@ -29,7 +31,7 @@ use std::sync::Arc;
 #[unsafe(link_section = "__TEXT,__info_plist")]
 static ABOUT: [u8; include_bytes!("Info.plist").len()] = *include_bytes!("Info.plist");
 
-/// Fae virtual desktops. Early development.
+/// Fae virtual desktops
 ///
 /// `fae` alone opens a window where you can choose a desktop. `fae server:32` is short for
 /// `fae connect server:32`.
@@ -42,17 +44,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Report what this machine's GPUs can render and encode
-    Probe {
-        /// Print the report as JSON
-        #[arg(long)]
-        json: bool,
-        /// Also count how many videos each GPU can encode at once. This opens as many
-        /// as the driver allows for a moment, so other programs may fail to start
-        /// encoding meanwhile
-        #[arg(long)]
-        sessions: bool,
-    },
+    #[command(flatten)]
+    Desktops(desktops::Command),
     /// Show a desktop in a window
     Connect {
         /// Its name or number, such as work or 32. For one on another computer, put what
@@ -76,8 +69,9 @@ enum Command {
         #[command(flatten)]
         instead: Instead,
     },
-    /// Run one app on another computer, and show it in a window here, without a desktop around it.
-    /// Closing the window closes the app
+    /// Run one app on another computer, and show it in a window here
+    ///
+    /// There is no desktop around it. Closing the window closes the app.
     Run {
         /// What you would give to ssh, such as server or me@server
         computer: String,
@@ -91,24 +85,33 @@ enum Command {
         /// server:work or server:32
         desktop: Address,
     },
+    /// Set up AI agents that people can talk to in the chat of your desktops
+    #[command(subcommand)]
+    Agent(agent::Command),
+    /// Look at the files that follow you between servers, and go back to how they were
+    #[cfg(target_os = "linux")]
+    #[command(subcommand)]
+    Profile(profile::Command),
     /// Check and test the policies that say who may do what
     #[command(subcommand)]
     Policy(policy::Command),
     /// Find out whose hidden watermark is in a picture that someone has passed on
     Watermark(watermark::Command),
-    /// Set up AI agents that people can talk to in the chat of your desktops
-    #[command(subcommand)]
-    Agent(agent::Command),
     /// Give many people desktops on this computer, for administrators
     #[cfg(target_os = "linux")]
     #[command(subcommand)]
     Service(service::Command),
-    /// Look at the files that follow you between servers, and go back to how they were
-    #[cfg(target_os = "linux")]
-    #[command(subcommand)]
-    Profile(profile::Command),
-    #[command(flatten)]
-    Desktops(desktops::Command),
+    /// Report what this machine's GPUs can render and encode
+    Probe {
+        /// Print the report as JSON
+        #[arg(long)]
+        json: bool,
+        /// Also count how many videos each GPU can encode at once. This opens as many
+        /// as the driver allows for a moment, so other programs may fail to start
+        /// encoding meanwhile
+        #[arg(long)]
+        sessions: bool,
+    },
 }
 
 fn main() -> ExitCode {

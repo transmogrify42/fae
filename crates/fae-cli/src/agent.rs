@@ -6,7 +6,9 @@ use std::fmt::Write;
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Add an agent, or change its command. It works with your account and your files
+    /// Add an agent, or change its command
+    ///
+    /// It works with your account and your files.
     Add {
         /// What people call it in the chat, such as Claude
         name: String,

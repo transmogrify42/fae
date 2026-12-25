@@ -21,7 +21,7 @@ const FILE: &str = "/etc/fae/accounts.toml";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Settings {
+pub(super) struct Settings {
     /// Whether people get an account here when they first sign in.
     create: bool,
 }
