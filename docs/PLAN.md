@@ -2064,13 +2064,15 @@ The native clients and the browser get their own screens:
   H.264 at about the same data or less, with NVENC ([results](results/streaming-t4.md)).
 - Measured: decoding H.264 on the GPU with `gpu-video`, which is mostly Rust, takes 5.5 ms for a 4K picture instead of 14 on the CPU, and next
   to no CPU time. It also uses VideoToolbox on a Mac.
-- Done in the native client: sharp text on screens with two pixels for one, such as Retina. The desktop has half of their pixels
+- Done in the native client and in browsers: sharp text on screens with two pixels for one, such as Retina. The desktop has half of their pixels
   otherwise and is stretched, so all its text is soft. The first person who used a Mac for this saw it at once. A switch
   gives the desktop all of the window's pixels.
   - Everything is small then, until the desktop's own scaling makes it larger. With XFCE 4.18, that works at once while it runs.
   - Fae can't do that part. The density that X servers tell programs only reaches those that start later. If it is there from the
     start, XFCE enlarges its text but not its panel, and KDE 5.27 removes it. GNOME wasn't measured.
-  - Not done: the same in browsers, and for a desktop on several monitors.
+  - The pointer gets as many pixels as the desktop's scaling gives it, and stays as large as others on the screen. On a Mac, that
+    wasn't tested. Chromium was, with a simulated screen. Firefox and Safari weren't.
+  - Not done: a desktop on several monitors.
 - Done: the native client's start window has the same eight themes as the page for signing in, and the list of recent desktops has
   a small picture of each. The client takes it when someone leaves the desktop, and keeps it on their own computer, for them
   only. Where the administrator blocks capturing, there is none. It goes when the desktop leaves the list.

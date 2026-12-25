@@ -46,7 +46,11 @@ else
 fi
 
 echo "== Decoding in the client"
-(cd "$here/.." && cargo test --release -p fae-client the_gpu_decodes -- --nocapture)
+if command -v cargo >/dev/null; then
+    (cd "$here/.." && cargo test --release -p fae-client the_gpu_decodes -- --nocapture)
+else
+    echo "Not tested: cargo is not installed"
+fi
 
 echo "== One desktop at 1080p"
 "$here/benchmark.sh" "$built" 1920x1080

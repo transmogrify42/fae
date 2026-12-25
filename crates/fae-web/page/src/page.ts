@@ -512,8 +512,11 @@ function place(): void {
   const all = innerHeight - strip;
   let scale = Math.min(innerWidth / width, all / height);
   // Desktops have even sizes. Pixels stay sharp if one row or column of the window is empty.
-  if (scale > 1 && innerWidth - width < 2 && all - height < 2) {
-    scale = 1;
+  for (const own of [1, 1 / devicePixelRatio]) {
+    const isClose = (side: number, room: number): boolean => Math.abs(room - side * own) < 2;
+    if (isClose(width, innerWidth) && isClose(height, all) && scale > own) {
+      scale = own;
+    }
   }
   const room = { left: 0, top: strip, width: innerWidth, height: softKeys.edge - strip };
   const area = view.place(desktop, scale, room);
@@ -525,7 +528,11 @@ function place(): void {
 }
 
 function fitDesktop(): void {
-  const { width, height } = settings.size ?? { width: innerWidth, height: innerHeight - strip };
+  const { density } = settings;
+  const { width, height } = settings.size ?? {
+    width: Math.floor(innerWidth * density),
+    height: Math.floor((innerHeight - strip) * density),
+  };
   if (width > 0 && height > 0) {
     tell({ does: "resize", width, height });
   }
@@ -548,7 +555,12 @@ let cursor: string | undefined;
 function showCursor(image: Blob | undefined, x: number, y: number): void {
   const old = cursor;
   cursor = image && URL.createObjectURL(image);
-  canvas.style.cursor = cursor ? `url(${cursor}) ${x} ${y}, default` : "none";
+  // Otherwise it would be as large as one that has fewer pixels.
+  const density = settings.size ? 1 : settings.density;
+  const [left, top] = [x / density, y / density].map(Math.floor);
+  // Older browsers only know the first way.
+  const source = density === 1 ? `url(${cursor})` : `image-set(url(${cursor}) ${density}x)`;
+  canvas.style.cursor = cursor ? `${source} ${left} ${top}, default` : "none";
   if (old) {
     URL.revokeObjectURL(old);
   }

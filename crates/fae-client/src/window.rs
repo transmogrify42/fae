@@ -1472,7 +1472,16 @@ impl App {
         self.show_title();
     }
 
-    fn set_cursor(&mut self, events: &ActiveEventLoop, cursor: CursorImage) {
+    fn set_cursor(&mut self, events: &ActiveEventLoop, mut cursor: CursorImage) {
+        // The system would draw it as large as one that has half as many pixels.
+        let scale = self.shown.as_ref().map(|shown| shown.window.scale_factor());
+        if let Some(scale) = scale.filter(|scale| *scale > 1.0)
+            && self.choices.size.is_none()
+            && self.choices.all_pixels
+            && monitors::counts_units(events)
+        {
+            cursor = images::shrink_cursor(cursor, scale);
+        }
         let (width, height) = (cursor.width, cursor.height);
         let (x, y) = cursor.hotspot;
         // It fails for an empty one, which is hidden.

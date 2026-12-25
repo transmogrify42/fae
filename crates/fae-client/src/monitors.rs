@@ -108,7 +108,7 @@ impl Monitors {
 }
 
 /// Whether this computer counts in the units that apps use, and not in pixels.
-fn counts_units(events: &ActiveEventLoop) -> bool {
+pub fn counts_units(events: &ActiveEventLoop) -> bool {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         use winit::platform::wayland::ActiveEventLoopExtWayland;
