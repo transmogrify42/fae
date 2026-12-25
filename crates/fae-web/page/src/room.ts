@@ -89,7 +89,7 @@ export class Room {
     this.#picker = picker;
     this.#tell = tell;
     this.log = document.createElement("ol");
-    this.log.role = "log";
+    this.log.ariaLive = "polite";
     this.log.ariaLabel = "Messages";
     // Without a mouse, the arrow keys go through the messages, and Tab to what they offer.
     this.log.addEventListener("keydown", (event) => {
@@ -188,6 +188,8 @@ export class Room {
     const parts: HTMLElement[] = [];
     if (begins(this.#all[at - 1]?.said, said)) {
       const head = document.createElement("header");
+      // Not that of the page.
+      head.role = "none";
       const name = document.createElement("strong");
       name.textContent = said.isYou ? "You" : said.name;
       const time = document.createElement("time");
