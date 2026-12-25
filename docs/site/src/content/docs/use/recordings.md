@@ -1,0 +1,35 @@
+---
+title: Recordings and time travel
+description: Record a desktop, search what was on the screen, and look at it again.
+sidebar:
+  order: 8
+---
+
+## Record
+
+Open the settings and choose **Recording**. A red mark shows everyone in the desktop that it is being recorded.
+
+A recording has the picture, the sound, the pointers and drawings, and the voices of calls. It doesn't have the chat, the
+whiteboard, cameras or your keystrokes. Anything that an app shows on the screen is in the recording, including passwords.
+
+You can play recordings only in Fae. There is no export yet.
+
+## Look back
+
+**Time travel** in the settings keeps the last minutes or hours, so that you can look at something again. It is deleted when the
+desktop ends.
+
+## Search
+
+The text on the screen is read while a recording is made, on the desktop's own computer. Choose the magnifying glass, or press
+<kbd>Ctrl</kbd> <kbd>F</kbd> while you watch, and search for a word, an app or a window. The timeline shows which app was in
+front at each moment.
+
+If the desktop has an [AI agent](/fae/use/agents/), drag over a part of the timeline and choose **Ask an agent**. The agent gets
+the names of the apps and windows and the text from that part, but no pictures. Only you see the answer.
+
+## Where recordings are
+
+Recordings are encrypted files in `~/.local/state/fae/recordings` on the desktop's computer. Their keys are in
+`recording-keys` next to that folder. By default, only the desktop's owner can record, watch and delete. Administrators can
+[change this](/fae/servers/recordings/).
