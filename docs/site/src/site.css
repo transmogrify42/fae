@@ -48,3 +48,43 @@ kbd {
   font-family: var(--sl-font);
   font-size: 0.875em;
 }
+
+/* The first page: the words, and then one large picture of what they mean. */
+.hero {
+  grid-template-columns: 1fr;
+  justify-items: center;
+  padding-block: clamp(2.5rem, 7vmin, 5rem) 2.5rem;
+}
+
+.hero .stack {
+  align-items: center;
+  text-align: center;
+}
+
+.hero h1 {
+  max-width: 13em;
+  font-size: clamp(2.25rem, 1.4rem + 3.6vw, 4rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.hero .tagline {
+  max-width: 34em;
+  margin-inline: auto;
+  text-wrap: balance;
+}
+
+.hero .actions {
+  justify-content: center;
+}
+
+[data-has-hero] {
+  --sl-content-width: 60rem;
+}
+
+/* The picture is wide, and lines of text are not. */
+[data-has-hero] .sl-markdown-content :is(.sl-heading-wrapper, .sl-heading-wrapper ~ p) {
+  max-width: 40rem;
+  margin-inline: auto;
+}
