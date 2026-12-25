@@ -2064,10 +2064,17 @@ The native clients and the browser get their own screens:
   H.264 at about the same data or less, with NVENC ([results](results/streaming-t4.md)).
 - Measured: decoding H.264 on the GPU with `gpu-video`, which is Rust, takes 5.5 ms for a 4K picture instead of 14 on the CPU, and next
   to no CPU time. It also uses VideoToolbox on a Mac.
-- Build: sharp text on screens with two pixels for one, such as Retina. The desktop has half of their pixels now and is
-  stretched, so all its text is soft. The first person who used a Mac for this saw it at once.
-- Done: menus at the top of a Mac's screen, with each page of the settings, full screen and the connection's numbers. Those can stay
-  in a corner of the desktop, on every system. The menus passed the compiler's checks only. Nobody has clicked them yet.
+- Done in the native client: sharp text on screens with two pixels for one, such as Retina. The desktop has half of their pixels
+  otherwise and is stretched, so all its text is soft. The first person who used a Mac for this saw it at once. A switch
+  gives the desktop all of the window's pixels.
+  - Everything is small then, until the desktop's own scaling makes it larger. With XFCE 4.18, that works at once while it runs.
+  - Fae can't do that part. The density that X servers tell programs only reaches those that start later. If it is there from the
+    start, XFCE enlarges its text but not its panel, and KDE 5.27 removes it. GNOME wasn't measured.
+  - Not done: the same in browsers, and for a desktop on several monitors.
+- Done: the connection's settings show how much of the delay is the network, as QUIC measures it. Over SSH, HTTPS and gateways it isn't
+  known. Browsers don't show it yet.
+- Done: menus at the top of a Mac's screen, with each page of the settings, full screen, and the frame rate and delay. Those can stay
+  in a corner of the desktop, on every system. The first person with a Mac has used the last one. The others passed the compiler's checks only.
 - Done: the native client puts the two videos together on the GPU, which decoding there needs.
 - Build: decoding on the GPU in the native client with it. The CPU stays for computers that can't.
 - Done: the native client's start window looks like the page for signing in. Seen on Linux only.

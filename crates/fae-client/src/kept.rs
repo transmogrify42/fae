@@ -189,6 +189,7 @@ fn parse_choices(text: &str) -> Choices {
                 choices.size = size
                     .and_then(|(width, height)| Some((width.parse().ok()?, height.parse().ok()?)));
             }
+            Some(("pixels", "all")) => choices.all_pixels = true,
             Some(("limit", limit)) => choices.limit = limit.parse().unwrap_or(0),
             Some(("less-data", "yes")) => choices.less_data = true,
             Some(("numbers", "show")) => choices.shows_numbers = true,
@@ -213,6 +214,9 @@ fn print_choices(choices: &Choices) -> String {
     let mut text = String::new();
     if let Some((width, height)) = choices.size {
         text += &format!("resolution {width}x{height}\n");
+    }
+    if choices.all_pixels {
+        text += "pixels all\n";
     }
     if choices.limit > 0 {
         text += &format!("limit {}\n", choices.limit);
@@ -304,6 +308,7 @@ mod tests {
     fn choices_come_back() {
         let choices = Choices {
             size: Some((1920, 1080)),
+            all_pixels: true,
             limit: 5000,
             less_data: true,
             shows_numbers: true,

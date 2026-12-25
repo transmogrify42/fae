@@ -856,7 +856,7 @@ impl App {
     }
 
     /// Gives the desktop the window's size, in units that this computer's own apps use, so
-    /// that text is as large as it is in those.
+    /// that text is as large as it is in those. Or in pixels, for someone who wants them all.
     fn fit_desktop(&self) {
         let Some(shown) = &self.shown else { return };
         let window = &shown.window;
@@ -870,7 +870,15 @@ impl App {
             self.remote.send(ToServer::Arrange(wanted));
             return;
         }
-        let (width, height) = self.choices.size.unwrap_or(size);
+        let (width, height) = match self.choices.size {
+            Some(size) => size,
+            None if self.choices.all_pixels => {
+                let all = window.inner_size();
+                let strip = f64::from(shown.panel.strip()) * window.scale_factor();
+                (all.width as u16, (f64::from(all.height) - strip) as u16)
+            }
+            None => size,
+        };
         // Some systems do this to a window that is minimized.
         if width > 0 && height > 0 {
             self.remote.send(ToServer::Resize { width, height });
@@ -1122,7 +1130,7 @@ impl App {
         }
         let is_full_screen = shown.is_full_screen();
         let old = std::mem::replace(&mut self.choices, new);
-        if new.size != old.size {
+        if (new.size, new.all_pixels) != (old.size, old.all_pixels) {
             self.fit_desktop();
         }
         if new.full_screen != old.full_screen && new.full_screen != is_full_screen {
@@ -1694,9 +1702,9 @@ impl App {
             // Something else has it already.
             Event::Files(_) | Event::Sound(..) | Event::AtDevice(_) => {}
             Event::Clipboard(message) => self.tell_clipboard(Change::Heard(message)),
-            Event::Quality(quality) => {
+            Event::Quality(quality, round_trip) => {
                 if let Some(shown) = &mut self.shown {
-                    shown.panel.set_quality(quality);
+                    shown.panel.set_quality(quality, round_trip);
                     shown.window.request_redraw();
                 }
             }

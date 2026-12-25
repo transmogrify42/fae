@@ -447,8 +447,8 @@ impl Panel {
         self.is_stale = true;
     }
 
-    pub fn set_quality(&mut self, quality: Quality) {
-        self.settings.set_quality(quality);
+    pub fn set_quality(&mut self, quality: Quality, round_trip: Option<Duration>) {
+        self.settings.set_quality(quality, round_trip);
         self.is_stale = true;
     }
 
@@ -494,6 +494,7 @@ impl Panel {
         match what {
             Some(Open::Settings) => {
                 self.choices.full_screen = window.fullscreen().is_some();
+                self.settings.scale = window.scale_factor();
                 self.settings.has_several =
                     !self.is_one_app && window.available_monitors().nth(1).is_some();
                 self.settings.open();

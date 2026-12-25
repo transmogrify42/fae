@@ -99,8 +99,9 @@ pub enum Event {
     Recording(Recording<'static>),
     /// Something about recordings, as `ToClient::Recordings` says it.
     Recordings(Received),
-    /// How this person gets the picture, after `ToServer::AskForQuality`.
-    Quality(Quality),
+    /// How this person gets the picture, after `ToServer::AskForQuality`, and how long the network
+    /// takes there and back, if that is known.
+    Quality(Quality, Option<Duration>),
     /// Whether other programs may not capture the window. This comes before the first picture.
     BlockCapture(bool),
     /// Where the desktop's monitors are, from left to right, whenever that changes. After
@@ -301,6 +302,11 @@ pub trait Route {
 
     /// The port there, if this can simply be tried again while the computer wakes up.
     fn port(&self) -> Option<u16> {
+        None
+    }
+
+    /// How long the network takes there and back. None if nothing measures it.
+    fn round_trip(&self) -> Option<Duration> {
         None
     }
 
@@ -648,7 +654,9 @@ impl Session {
                 Ok(Some(ToClient::Monitors(monitors))) => on_event(Event::Monitors(monitors)),
                 Ok(Some(ToClient::App(app))) => on_event(Event::App(app.into_owned())),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),
-                Ok(Some(ToClient::Quality(quality))) => on_event(Event::Quality(quality)),
+                Ok(Some(ToClient::Quality(quality))) => {
+                    on_event(Event::Quality(quality, route.round_trip()));
+                }
                 Ok(Some(ToClient::Announcement(text))) => {
                     on_event(Event::Announcement(text.to_owned()));
                 }

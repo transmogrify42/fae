@@ -51,6 +51,9 @@ const RADIUS: u8 = 28;
 pub struct Choices {
     /// None follows the window.
     pub size: Option<(u16, u16)>,
+    /// Without a size, the desktop gets all of the window's pixels, also where the system draws
+    /// everything larger. The desktop's own settings can then make its text as large as before.
+    pub all_pixels: bool,
     /// In kilobits per second. Zero for none.
     pub limit: u32,
     pub less_data: bool,
@@ -138,13 +141,15 @@ pub struct Settings {
     pub may_listen: bool,
     /// Whether this computer has several monitors.
     pub has_several: bool,
+    /// How much larger the system draws everything on this screen.
+    pub scale: f64,
     less_data: bool,
     asked: Option<Instant>,
     count: Count,
     /// Someone wants to watch a recording.
     watches: bool,
     /// What it says about the picture.
-    state_now: [String; 5],
+    state_now: [String; 6],
 }
 
 impl Settings {
@@ -184,7 +189,7 @@ impl Settings {
         self.count.bytes += bytes;
     }
 
-    pub fn set_quality(&mut self, quality: Quality) {
+    pub fn set_quality(&mut self, quality: Quality, round_trip: Option<Duration>) {
         let now = Instant::now();
         let count = std::mem::replace(
             &mut self.count,
@@ -203,6 +208,7 @@ impl Settings {
         self.state_now = [
             state.into(),
             format!("{} ms", delay.as_millis()),
+            round_trip.map_or("Unknown".into(), |time| format!("{} ms", time.as_millis())),
             format!(
                 "{} per second",
                 (f64::from(count.frames) / seconds).round() as u32
@@ -358,6 +364,11 @@ impl Settings {
             };
             let all = std::iter::once(None).chain(SIZES.map(Some));
             choice(ui, "Resolution", &mut choices.size, all, name);
+            if choices.size.is_none() && self.scale > 1.0 {
+                let percent = (self.scale * 100.0).round();
+                let about = format!("Text is small until the desktop’s scaling is {percent}%");
+                switch(ui, "Sharper text", &about, &mut choices.all_pixels);
+            }
         }
         let full = &mut choices.full_screen;
         switch(ui, "Full screen", FULL_SCREEN_KEYS, full);
@@ -393,15 +404,20 @@ impl Settings {
         choice(ui, "Speed limit", limit, all, name);
         let about = "Colored text and fine lines look softer";
         switch(ui, "Use less data", about, &mut choices.less_data);
-        let about = "See them in a corner while you work";
-        switch(ui, "Show these numbers", about, &mut choices.shows_numbers);
+        let about = "In a corner while you work";
+        switch(
+            ui,
+            "Show frame rate and delay",
+            about,
+            &mut choices.shows_numbers,
+        );
         ui.add_space(8.0);
         self.quality(ui, Colors::of(ui.ctx()));
     }
 
     /// The numbers in the lower right corner. The mouse goes through them.
     pub fn draw_numbers(&self, context: &egui::Context) {
-        let [_, delay, frames, data, _] = &self.state_now;
+        let [_, delay, _, frames, data, _] = &self.state_now;
         if delay.is_empty() {
             return;
         }
@@ -410,12 +426,15 @@ impl Settings {
         let painter = context.layer_painter(layer);
         let corner = context.content_rect().right_bottom() - vec2(12.0, 12.0);
         // Each has its place, so that nothing moves when a number changes.
-        let widths = [54.0, 104.0, 88.0];
+        let widths = [88.0, 154.0, 88.0];
         let size = vec2(widths.iter().sum::<f32>() + 12.0, 30.0);
         let area = Rect::from_min_size(corner - size, size);
         painter.rect_filled(area, 10.0, colors.panel.gamma_multiply(0.92));
         let mut right = area.left();
-        for (text, width) in [delay, frames, data].into_iter().zip(widths) {
+        // Nothing beside them says what they are.
+        let delay = format!("{delay} delay");
+        let frames = frames.replace("per", "frames per");
+        for (text, width) in [&delay, &frames, data].into_iter().zip(widths) {
             right += width;
             let place = pos2(right, area.center().y);
             let font = FontId::proportional(13.0);
@@ -434,8 +453,8 @@ impl Settings {
             ui.add_space(6.0);
             let left = ui.max_rect().left();
             let top = ui.cursor().top();
-            let places = [0.0, 78.0, 203.0, 305.0];
-            let names = ["Delay", "Frames", "Data", "Encoder"];
+            let places = [0.0, 53.0, 120.0, 222.0, 304.0];
+            let names = ["Delay", "Network", "Frames", "Data", "Encoder"];
             // They stay where they are, however long the numbers get.
             for ((x, name), value) in places.into_iter().zip(names).zip(values) {
                 let area = Rect::from_min_size(pos2(left + x, top), vec2(124.0, 38.0));

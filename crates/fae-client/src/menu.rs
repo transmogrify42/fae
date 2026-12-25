@@ -12,7 +12,7 @@ pub enum Choice {
     /// None for the page that was open last.
     Settings(Option<Page>),
     FullScreen,
-    /// Whether to keep the numbers of the connection in view.
+    /// Whether to keep the frame rate and the like in view.
     Numbers,
 }
 
@@ -47,7 +47,7 @@ impl Menus {
         let settings = MenuItem::new("Settings…", false, keys(Code::Comma));
         let pages = PAGES.map(|page| MenuItem::new(page.name(), false, None));
         let full_screen = MenuItem::new("Full Screen", false, keys(Code::KeyF));
-        let numbers = CheckMenuItem::new("Connection Numbers", false, false, None);
+        let numbers = CheckMenuItem::new("Show Frame Rate and Delay", false, false, None);
 
         let line = PredefinedMenuItem::separator;
         let about = AboutMetadata {

@@ -2,9 +2,10 @@
 
 use crate::keychain;
 use crate::session::{Problem, Proof, Route};
-use fae_network::{Endpoint, From, To, close, connect};
+use fae_network::{Endpoint, From, Pulse, To, close, connect};
 use fae_protocol::Direct;
 use fae_protocol::link::{Fingerprint, Link, Place};
+use std::time::Duration;
 
 /// The way to a desktop's port.
 pub struct Network {
@@ -16,6 +17,7 @@ pub struct Network {
     seen: Option<Fingerprint>,
     /// None if the last connection uses HTTPS.
     endpoint: Option<Endpoint>,
+    pulse: Pulse,
 }
 
 impl Network {
@@ -29,6 +31,7 @@ impl Network {
             },
             seen: None,
             endpoint: None,
+            pulse: Pulse::default(),
         }
     }
 
@@ -39,6 +42,7 @@ impl Network {
             expected: None,
             seen: None,
             endpoint: None,
+            pulse: Pulse::default(),
         }
     }
 }
@@ -52,6 +56,7 @@ impl Network {
             expected: Some(certificate),
             seen: None,
             endpoint: None,
+            pulse: Pulse::default(),
         }
     }
 }
@@ -73,9 +78,12 @@ impl Route for Network {
     type To = To;
 
     async fn open(&mut self) -> Result<(From, To), Problem> {
+        // The old connection ends now.
+        self.pulse = Pulse::default();
         let connected = connect(&self.place, self.expected, None).await?;
         self.seen = connected.certificate;
         self.endpoint = connected.endpoint;
+        self.pulse = connected.pulse;
         Ok((connected.from, connected.to))
     }
 
@@ -102,6 +110,10 @@ impl Route for Network {
 
     fn port(&self) -> Option<u16> {
         Some(self.place.port)
+    }
+
+    fn round_trip(&self) -> Option<Duration> {
+        self.pulse.round_trip()
     }
 
     fn welcome(&mut self, token: &[u8], _: Option<Direct>) -> bool {

@@ -14,6 +14,7 @@ use fae_protocol::link::Place;
 use fae_protocol::names::Which;
 use std::future::pending;
 use std::process::Stdio;
+use std::time::Duration;
 use tokio::process::Command;
 use tokio::task::JoinHandle;
 
@@ -109,6 +110,10 @@ impl Route for Ssh {
 
     fn proofs(&self) -> Vec<Proof> {
         vec![Proof::Secret(Vec::new())]
+    }
+
+    fn round_trip(&self) -> Option<Duration> {
+        self.direct.as_ref()?.round_trip()
     }
 
     fn welcome(&mut self, token: &[u8], direct: Option<Direct>) -> bool {
