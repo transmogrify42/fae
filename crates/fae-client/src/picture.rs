@@ -276,13 +276,20 @@ impl Painter {
             return;
         }
         if self.picture.as_ref().is_none_or(|old| old.size != size) {
-            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
+            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
             let whole = new_texture(&self.gpu.device, size, WHOLE, usage);
             self.picture = Some(self.picture_of(whole));
         }
         if let Some(picture) = &self.picture {
             self.joiner.join(&self.gpu, frame, &picture.whole);
         }
+    }
+
+    /// What the desktop shows now, without anything over it.
+    pub fn shown(&self) -> Option<RgbaImage> {
+        let whole = &self.picture.as_ref()?.whole;
+        let pixels = read(&self.gpu, whole)?;
+        RgbaImage::from_raw(whole.width(), whole.height(), pixels)
     }
 
     fn picture_of(&self, whole: wgpu::Texture) -> Picture {
@@ -603,9 +610,10 @@ fn write(
     queue.write_texture(place, pixels, layout, area);
 }
 
-/// Copies what is in a texture, whose rows have to be as long as a GPU wants them.
+/// Copies what is in a texture.
 fn read(gpu: &Gpu, texture: &wgpu::Texture) -> Option<Vec<u8>> {
-    let row = texture.width() * 4;
+    let line = texture.width() * 4;
+    let row = line.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: u64::from(row * texture.height()),
@@ -625,7 +633,9 @@ fn read(gpu: &Gpu, texture: &wgpu::Texture) -> Option<Vec<u8>> {
     gpu.queue.submit([encoder.finish()]);
     buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
     gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-    Some(buffer.slice(..).get_mapped_range().ok()?.to_vec())
+    let rows = buffer.slice(..).get_mapped_range().ok()?;
+    let lines = rows.chunks(row as usize).map(|row| &row[..line as usize]);
+    Some(lines.collect::<Vec<_>>().concat())
 }
 
 /// Shaders can read it, whatever else it is for.

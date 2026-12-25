@@ -55,6 +55,7 @@ mod sound;
 pub mod ssh;
 mod ssh_questions;
 mod start;
+mod themes;
 mod timeline;
 pub mod tunnel;
 mod ui;

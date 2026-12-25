@@ -44,6 +44,15 @@ fn no_larger(image: DynamicImage, most: u32) -> DynamicImage {
     }
 }
 
+/// How wide the small picture of a desktop is in its file. It shows half as large, for screens
+/// with two pixels for one.
+const PREVIEW: u32 = 192;
+
+/// Makes a file with a small picture of a desktop.
+pub fn preview(desktop: RgbaImage) -> Option<Vec<u8>> {
+    write(no_larger(desktop.into(), PREVIEW))
+}
+
 /// Makes a file as small as the desktop wants it. This also leaves out where a photo was taken.
 /// None if it isn't an image.
 pub fn shrink(file: &[u8]) -> Option<Vec<u8>> {

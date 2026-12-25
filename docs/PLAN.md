@@ -2071,6 +2071,9 @@ The native clients and the browser get their own screens:
   - Fae can't do that part. The density that X servers tell programs only reaches those that start later. If it is there from the
     start, XFCE enlarges its text but not its panel, and KDE 5.27 removes it. GNOME wasn't measured.
   - Not done: the same in browsers, and for a desktop on several monitors.
+- Done: the native client's start window has the same eight themes as the page for signing in, and the list of recent desktops has
+  a small picture of each. The client takes it when someone leaves the desktop, and keeps it on their own computer, for them
+  only. Where the administrator blocks capturing, there is none. It goes when the desktop leaves the list.
 - Done: the connection's settings show how much of the delay is the network, as QUIC measures it. Over SSH, HTTPS and gateways it isn't
   known. Browsers don't show it yet.
 - Done: menus at the top of a Mac's screen, with each page of the settings, full screen, and the frame rate and delay. Those can stay

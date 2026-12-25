@@ -290,6 +290,10 @@ impl Program {
     fn leave(&mut self) {
         self.number += 1;
         if let Some(desktop) = self.desktop.take() {
+            if self.is_remembered {
+                desktop.app.keep_preview(&self.address);
+            }
+            self.is_remembered = false;
             desktop.running.leave();
         }
     }
@@ -408,6 +412,11 @@ impl ApplicationHandler<Happened> for Program {
         if self.desktop.is_none() && self.start.is_none() {
             self.choose_again(events, None);
         }
+    }
+
+    /// On macOS, nothing comes after this if someone quits.
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.leave();
     }
 
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
@@ -760,6 +769,19 @@ impl App {
             _ => {}
         }
         self.hear(event);
+    }
+
+    /// Keeps a small picture of the desktop for the list of recent ones, unless nobody may have
+    /// pictures of it.
+    fn keep_preview(&self, address: &str) {
+        if self.blocks_capture {
+            return kept::forget_preview(address);
+        }
+        let shown = self.shown.as_ref().filter(|shown| !shown.is_watching);
+        let picture = shown.and_then(|shown| shown.painter.shown());
+        if let Some(file) = picture.and_then(images::preview) {
+            kept::keep_preview(address, &file);
+        }
     }
 
     fn has_window(&self, id: WindowId) -> bool {
