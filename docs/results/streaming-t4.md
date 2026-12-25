@@ -87,3 +87,12 @@ The two pictures that were compared had no wrong pixel.
 | --- | --- | --- | --- |
 | 1920x1080 | 1.8 to 2.1 ms | 0.2 ms | 3.5 to 4.1 ms |
 | 3840x2160 | 5.5 to 5.8 ms | 0.25 ms | 13.5 to 14.7 ms |
+
+## New sizes
+
+A Mac was the first other computer to connect to a desktop here, and the desktop crashed as soon as its window gave it a new size. It was
+in one of the driver's own threads (580.196.11), and so was every crash after it. Random sizes, 60 to 900 ms apart, crashed Fae
+within 20 of them. Asking the encoder to finish first didn't help, and neither did letting only one thread call the driver at a time.
+
+Since the old encoder ends before the next one starts, two desktops got more than 300 new encoders at the same time as each other,
+without a crash. Before that, about 800 encoders that followed each other in a small test had none either.
