@@ -173,8 +173,29 @@ const DARK: Colors = Colors {
     problem: Color32::from_rgb(0xff, 0x9a, 0x8f),
 };
 
+/// Those of the page for signing in, whatever the system's theme is.
+pub const GREEN: Colors = Colors {
+    panel: Color32::from_rgb(0x10, 0x23, 0x1b),
+    text: Color32::WHITE,
+    dim: Color32::from_rgb(0xbf, 0xd3, 0xc9),
+    fill: Color32::from_rgb(0x1f, 0x3a, 0x2e),
+    fill_more: Color32::from_rgb(0x2b, 0x4d, 0x3e),
+    edge: Color32::from_rgb(0x6f, 0x96, 0x83),
+    focus: Color32::from_rgb(0xdc, 0x9b, 0xea),
+    ..DARK
+};
+
 impl Colors {
+    /// Uses these in a window instead of the system's theme.
+    pub fn wear(&'static self, context: &egui::Context) {
+        context.data_mut(|data| data.insert_temp(egui::Id::NULL, self));
+        context.all_styles_mut(|style| dress(style, self));
+    }
+
     pub fn of(context: &egui::Context) -> &'static Self {
+        if let Some(worn) = context.data(|data| data.get_temp(egui::Id::NULL)) {
+            return worn;
+        }
         match context.theme() {
             Theme::Light => &LIGHT,
             Theme::Dark => &DARK,
@@ -286,6 +307,7 @@ fn dress(style: &mut egui::Style, colors: &Colors) {
     visuals.menu_corner_radius = CornerRadius::same(14);
     visuals.selection.bg_fill = colors.fill_more;
     visuals.selection.stroke = Stroke::new(1.0, colors.text);
+    visuals.text_cursor.stroke = Stroke::new(1.5, colors.text);
     let widgets = &mut visuals.widgets;
     for (widget, fill) in [
         (&mut widgets.inactive, colors.fill),

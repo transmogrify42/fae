@@ -5,6 +5,7 @@ use crate::channels::ForChannel;
 use crate::connecting::Threads;
 use crate::courier;
 use crate::identity::Identity;
+use crate::images;
 use crate::kept::{self, Recent};
 use crate::network::Network;
 use crate::picture::Painter;
@@ -13,13 +14,14 @@ use crate::session::{self, Event, Route, Running};
 use crate::sound::Speakers;
 use crate::ssh::Ssh;
 use crate::ssh_questions::Questions;
-use crate::ui::{Colors, Screen, bold, cross, field, ring};
+use crate::ui::{Colors, Screen, bold, cross, ring};
 use crate::window::{Happened, attributes};
-use egui::text::{CCursor, CCursorRange};
+use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use egui::text_edit::TextEditState;
 use egui::{
-    Align, CentralPanel, FontId, Frame, Label, Layout, Margin, RichText, Role, ScrollArea, Sense,
-    Ui, WidgetInfo, pos2, vec2,
+    Align, CentralPanel, Color32, FontId, Frame, Label, Layout, Margin, Mesh, Rect, Response,
+    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui,
+    WidgetInfo, pos2, vec2,
 };
 use egui_winit::accesskit_winit;
 use fae_protocol::OwnDesktop;
@@ -45,7 +47,20 @@ pub type Local = std::net::TcpStream;
 pub type FindLocal = fn(Option<&Which>) -> Result<Local, String>;
 
 /// The most that the content takes.
-const WIDTH: f32 = 400.0;
+const WIDTH: f32 = 384.0;
+
+/// The same as on the page for signing in, like all of this window.
+const PHOTO: &[u8] = include_bytes!("../../fae-web/pictures/foxglove.webp");
+/// Narrower windows show no photo.
+const ROOM_FOR_PHOTO: f32 = 680.0;
+
+const COLORS: Colors = crate::ui::GREEN;
+const ACCENT: Color32 = Color32::from_rgb(0xdc, 0x9b, 0xea);
+const ACCENT_MORE: Color32 = Color32::from_rgb(0xeb, 0xb8, 0xf5);
+const ON_ACCENT: Color32 = Color32::from_rgb(0x1c, 0x0a, 0x22);
+
+/// The corners of what someone can press or fill in.
+const ROUND: f32 = 14.0;
 
 /// Starts a session, whose events have this number.
 pub type Begin =
@@ -333,7 +348,10 @@ pub struct StartWindow {
     window: Arc<Window>,
     painter: Painter,
     screen: Screen,
+    photo: Option<TextureHandle>,
     content: Content,
+    /// How high the content was the last time.
+    height: f32,
 }
 
 struct Content {
@@ -348,6 +366,8 @@ struct Content {
     typed: String,
     /// The field for typing hasn't had the keyboard yet.
     is_new: bool,
+    /// How much of a list doesn't fit.
+    hidden: f32,
     answers: Option<Sender<Answer>>,
 }
 
@@ -359,10 +379,19 @@ impl StartWindow {
         problem: Option<String>,
     ) -> Result<Self, String> {
         let options = attributes("Fae")
-            .with_inner_size(LogicalSize::new(480, 620))
+            .with_inner_size(LogicalSize::new(960, 620))
             .with_min_inner_size(LogicalSize::new(360, 420))
             // Screen readers have to know it before it shows.
             .with_visible(false);
+        // The content reaches the top, as in the system's own windows of this kind.
+        #[cfg(target_os = "macos")]
+        let options = {
+            use winit::platform::macos::WindowAttributesExtMacOS;
+            options
+                .with_titlebar_transparent(true)
+                .with_title_hidden(true)
+                .with_fullsize_content_view(true)
+        };
         let window = events
             .create_window(options)
             .map_err(|reason| format!("Can't open a window: {reason}"))?;
@@ -370,12 +399,19 @@ impl StartWindow {
         let display = events.owned_display_handle();
         let screen = Screen::new(events, &display, &window, proxy);
         let painter = Painter::new(Arc::clone(&window), display)?;
+        COLORS.wear(&screen.context);
+        let photo = images::show(PHOTO, 2000).map(|photo| {
+            let options = TextureOptions::LINEAR;
+            screen.context.load_texture("photo", photo, options)
+        });
         window.set_visible(true);
         window.request_redraw();
         Ok(Self {
             window,
             painter,
             screen,
+            photo,
+            height: 0.0,
             content: Content {
                 recent: kept::recent(),
                 address,
@@ -384,6 +420,7 @@ impl StartWindow {
                 banner: String::new(),
                 typed: String::new(),
                 is_new: true,
+                hidden: 0.0,
                 answers: None,
             },
         })
@@ -468,16 +505,27 @@ impl StartWindow {
         let context = self.screen.context.clone();
         let mut wish = None;
         let output = context.run_ui(input, |ui| {
-            let frame = Frame::new()
-                .fill(Colors::of(ui.ctx()).panel)
-                .inner_margin(Margin::symmetric(40, 36));
+            let frame = Frame::new().fill(COLORS.panel);
             CentralPanel::default().frame(frame).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
                 let mut place = ui.max_rect();
-                place.min.x = place.min.x.max(place.center().x - WIDTH / 2.0);
+                let mut edge = 32.0;
+                let photo = self.photo.as_ref();
+                if let Some(photo) = photo.filter(|_| place.width() >= ROOM_FOR_PHOTO) {
+                    show_photo(ui, photo, place);
+                    edge = place.width() * 0.06;
+                    place.max.x = place.min.x + place.width() * 0.52;
+                }
+                place = place.shrink2(vec2(edge, 40.0));
                 place.max.x = place.max.x.min(place.min.x + WIDTH);
+                place.min.y += ((place.height() - self.height) / 2.0).max(0.0).round();
                 let builder = egui::UiBuilder::new().max_rect(place);
                 let shown = ui.scope_builder(builder, |ui| self.content.show(ui));
+                let height = shown.response.rect.height() + self.content.hidden;
+                if (height - self.height).abs() > 1.0 {
+                    self.height = height;
+                    ui.ctx().request_discard("the content has another height");
+                }
                 wish = shown.inner.or(wish.take());
             });
         });
@@ -491,6 +539,7 @@ impl StartWindow {
 
 impl Content {
     fn show(&mut self, ui: &mut Ui) -> Option<Wish> {
+        self.hidden = 0.0;
         let stage = std::mem::replace(&mut self.stage, Stage::Waiting);
         let (wish, answer) = match &stage {
             Stage::Choosing => (self.choose(ui), None),
@@ -510,12 +559,9 @@ impl Content {
 
     fn choose(&mut self, ui: &mut Ui) -> Option<Wish> {
         let mut wish = None;
-        heading(ui, "Connect to a desktop");
-        ui.add_space(24.0);
-        let label = ui.label(RichText::new("Address or link").font(bold(15.0)));
-        ui.add_space(4.0);
-        let field = field(ui, &mut self.address, "server:32", false);
-        let field = field.labelled_by(label.id);
+        heading(ui, "Connect\nto a desktop");
+        ui.add_space(28.0);
+        let field = field(ui, "Address or link", &mut self.address, "server:32", false);
         if self.is_new {
             // Typing replaces the last address.
             let all = CCursorRange::two(CCursor::new(0), CCursor::new(self.address.len()));
@@ -527,31 +573,38 @@ impl Content {
         let enters = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
         if let Some(problem) = &self.problem {
             ui.add_space(8.0);
-            let color = Colors::of(ui.ctx()).problem;
+            let color = COLORS.problem;
             ui.add(Label::new(RichText::new(problem).color(color)).wrap());
         }
         ui.add_space(12.0);
-        let is_ready = !self.address.trim().is_empty();
-        if main_button(ui, "Connect", is_ready) || (enters && is_ready) {
+        if main_button(ui, "Connect") || enters {
+            if self.address.trim().is_empty() {
+                field.request_focus();
+                return None;
+            }
             wish = Some(Wish::Connect(self.address.trim().to_owned()));
         }
         if self.recent.is_empty() {
+            ui.add_space(24.0);
+            show_where_links_are(ui);
             return wish;
         }
-        ui.add_space(32.0);
-        ui.label(RichText::new("Recent").font(bold(15.0)));
-        ui.add_space(4.0);
+        ui.add_space(28.0);
+        ui.label(RichText::new("Recent").size(13.0).color(COLORS.dim));
         let mut forgotten = None;
-        ScrollArea::vertical().show(ui, |ui| {
-            for recent in &self.recent {
-                let (opens, forgets) = line(ui, &recent.title, recent.about(), true);
-                if opens {
-                    wish = Some(Wish::Connect(recent.address.clone()));
-                } else if forgets {
-                    forgotten = Some(recent.address.clone());
+        let list = wider(ui, |ui| {
+            ScrollArea::vertical().show(ui, |ui| {
+                for recent in &self.recent {
+                    let (opens, forgets) = line(ui, &recent.title, recent.about(), true);
+                    if opens {
+                        wish = Some(Wish::Connect(recent.address.clone()));
+                    } else if forgets {
+                        forgotten = Some(recent.address.clone());
+                    }
                 }
-            }
+            })
         });
+        self.hidden = list.content_size.y - list.inner_rect.height();
         if let Some(address) = forgotten {
             kept::forget(&address);
             self.recent.retain(|recent| recent.address != address);
@@ -577,7 +630,7 @@ impl Content {
 
     fn show_place(&self, ui: &mut Ui) {
         let place = kept::without_secret(&self.address);
-        let color = Colors::of(ui.ctx()).dim;
+        let color = COLORS.dim;
         ui.add(Label::new(RichText::new(place).color(color)).wrap());
     }
 
@@ -603,14 +656,12 @@ impl Content {
                     });
                 }
                 ui.add_space(24.0);
-                let label = ui.label(RichText::new(text).font(bold(15.0)));
-                ui.add_space(4.0);
-                let field = field(ui, &mut self.typed, "", *is_secret).labelled_by(label.id);
+                let field = field(ui, text, &mut self.typed, "", *is_secret);
                 self.take_keyboard(&field);
                 let enters =
                     field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 ui.add_space(12.0);
-                if main_button(ui, "Continue", true) || enters {
+                if main_button(ui, "Continue") || enters {
                     answer = Some(Answer::Text(std::mem::take(&mut self.typed)));
                 }
             }
@@ -628,7 +679,7 @@ impl Content {
                 ui.add_space(20.0);
                 show_fingerprint(ui, fingerprint);
                 ui.add_space(20.0);
-                if main_button(ui, "It's the same", true) {
+                if main_button(ui, "It's the same") {
                     answer = Some(Answer::Yes);
                 }
             }
@@ -639,7 +690,7 @@ impl Content {
                 ui.add_space(16.0);
                 ui.add(Label::new(text).wrap());
                 ui.add_space(20.0);
-                if main_button(ui, "Connect", true) {
+                if main_button(ui, "Connect") {
                     answer = Some(Answer::Yes);
                 }
             }
@@ -680,24 +731,26 @@ impl Content {
                 // The list has them if there are several.
                 let is_one = kinds.len() == 1;
                 let height = ui.available_height() - if is_one { 110.0 } else { 50.0 };
-                ScrollArea::vertical().max_height(height).show(ui, |ui| {
-                    for (index, desktop) in desktops.iter().enumerate() {
-                        let name = match &*desktop.name {
-                            "" => format!("Desktop {}", desktop.display),
-                            name => name.to_owned(),
-                        };
-                        if line(ui, &name, &details(desktop), false).0 {
-                            answer = Some(Answer::Desktop(index));
-                            // Next time this leads to the same one.
-                            let server = self.address.trim_end_matches('/');
-                            self.address = format!("{server}/{}", title(desktop));
+                wider(ui, |ui| {
+                    ScrollArea::vertical().max_height(height).show(ui, |ui| {
+                        for (index, desktop) in desktops.iter().enumerate() {
+                            let name = match &*desktop.name {
+                                "" => format!("Desktop {}", desktop.display),
+                                name => name.to_owned(),
+                            };
+                            if line(ui, &name, &details(desktop), false).0 {
+                                answer = Some(Answer::Desktop(index));
+                                // Next time this leads to the same one.
+                                let server = self.address.trim_end_matches('/');
+                                self.address = format!("{server}/{}", title(desktop));
+                            }
                         }
-                    }
-                    for (index, kind) in (desktops.len()..).zip(kinds).filter(|_| !is_one) {
-                        if line(ui, kind, "New desktop", false).0 {
-                            answer = Some(Answer::Desktop(index));
+                        for (index, kind) in (desktops.len()..).zip(kinds).filter(|_| !is_one) {
+                            if line(ui, kind, "New desktop", false).0 {
+                                answer = Some(Answer::Desktop(index));
+                            }
                         }
-                    }
+                    })
                 });
                 ui.add_space(12.0);
                 if is_one && button(ui, "New desktop") {
@@ -711,15 +764,76 @@ impl Content {
     }
 }
 
+/// The photo is on the right, and goes over into the plain color where the text is.
+fn show_photo(ui: &Ui, photo: &TextureHandle, there: Rect) {
+    let (width, height) = (there.width(), there.height());
+    let size = photo.resolution_vec2();
+    let across = (width * 0.8)
+        .min(height * 1.3)
+        .max(height * size.x / size.y);
+    let size = size * (across / size.x);
+    let corner = pos2(
+        there.right() + width * 0.04 - size.x,
+        there.top() + (height - size.y) * 0.32,
+    );
+    let everything = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    let painter = ui.painter().with_clip_rect(there);
+    let area = Rect::from_min_size(corner, size);
+    painter.image(photo.id(), area, everything, Color32::WHITE);
+
+    let mut fade = Mesh::default();
+    let near = (WIDTH / width).clamp(0.39, 0.46);
+    for (at, strength) in [
+        (0.0, 1.0),
+        (0.3, 1.0),
+        (near, 0.9),
+        (0.51, 0.5),
+        (0.64, 0.12),
+        (0.74, 0.0),
+    ] {
+        let next = fade.vertices.len() as u32;
+        let x = there.left() + width * at;
+        for y in [there.top(), there.bottom()] {
+            fade.colored_vertex(pos2(x, y), COLORS.panel.gamma_multiply(strength));
+        }
+        if at > 0.0 {
+            fade.add_triangle(next - 2, next - 1, next);
+            fade.add_triangle(next - 1, next, next + 1);
+        }
+    }
+    painter.add(fade);
+}
+
+/// For someone who has never connected.
+fn show_where_links_are(ui: &mut Ui) {
+    let mut text = LayoutJob::default();
+    text.wrap.max_width = ui.available_width();
+    for (part, color) in [
+        ("To get a link, run ", COLORS.dim),
+        ("fae start", COLORS.text),
+        (" on the other computer.", COLORS.dim),
+    ] {
+        let font = FontId::proportional(14.0);
+        text.append(part, 0.0, TextFormat::simple(font, color));
+    }
+    ui.add(Label::new(text));
+}
+
 fn heading(ui: &mut Ui, text: &str) {
-    ui.add(Label::new(RichText::new(text).font(bold(30.0))).wrap());
+    const SIZE: f32 = 48.0;
+    let mut large = TextFormat::simple(bold(SIZE), COLORS.text);
+    large.line_height = Some(SIZE);
+    large.extra_letter_spacing = SIZE * -0.035;
+    let mut words = LayoutJob::single_section(text.to_owned(), large);
+    words.wrap.max_width = ui.available_width();
+    ui.add(Label::new(words));
 }
 
 /// In groups of four, and four of those in a line, so that people can compare it.
 fn show_fingerprint(ui: &mut Ui, fingerprint: &str) {
     let letters: Vec<char> = fingerprint.chars().collect();
     let frame = Frame::new()
-        .fill(Colors::of(ui.ctx()).fill)
+        .fill(COLORS.fill)
         .corner_radius(14)
         .inner_margin(Margin::symmetric(20, 14));
     frame.show(ui, |ui| {
@@ -735,62 +849,89 @@ fn show_fingerprint(ui: &mut Ui, fingerprint: &str) {
     });
 }
 
-fn main_button(ui: &mut Ui, text: &str, is_ready: bool) -> bool {
-    let colors = Colors::of(ui.ctx());
-    let (fill, letters) = if is_ready {
-        (colors.text, colors.panel)
-    } else {
-        (colors.fill, colors.dim)
-    };
-    wide_button(ui, text, fill, letters, is_ready)
+/// Its name is inside.
+fn field(ui: &mut Ui, name: &str, text: &mut String, hint: &str, is_secret: bool) -> Response {
+    let frame = Frame::new()
+        .fill(COLORS.fill)
+        .stroke(Stroke::new(1.0, COLORS.edge))
+        .corner_radius(ROUND)
+        .inner_margin(Margin::symmetric(16, 11));
+    let shown = frame.show(ui, |ui| {
+        ui.spacing_mut().interact_size.y = 0.0;
+        let name = ui.label(RichText::new(name).size(13.0).color(COLORS.dim));
+        let font = FontId::proportional(18.0);
+        let hint = RichText::new(hint).font(font.clone());
+        let edit = egui::TextEdit::singleline(text)
+            .password(is_secret)
+            .font(font)
+            .hint_text(hint.color(COLORS.edge))
+            .frame(Frame::NONE)
+            .desired_width(f32::INFINITY);
+        ui.add(edit).labelled_by(name.id)
+    });
+    let area = shown.response.rect;
+    // All of it takes the pointer, not only the line with the text.
+    if ui
+        .interact(area, shown.response.id.with("all"), Sense::click())
+        .clicked()
+    {
+        shown.inner.request_focus();
+    }
+    if shown.inner.has_focus() {
+        let stroke = Stroke::new(2.0, COLORS.focus);
+        ui.painter()
+            .rect_stroke(area, ROUND, stroke, StrokeKind::Inside);
+    }
+    shown.inner
+}
+
+fn main_button(ui: &mut Ui, text: &str) -> bool {
+    wide_button(ui, text, [ACCENT, ACCENT_MORE], ON_ACCENT)
 }
 
 fn button(ui: &mut Ui, text: &str) -> bool {
-    let colors = Colors::of(ui.ctx());
-    wide_button(ui, text, colors.fill, colors.text, true)
+    wide_button(ui, text, [COLORS.fill, COLORS.fill_more], COLORS.text)
 }
 
-fn wide_button(
-    ui: &mut Ui,
-    text: &str,
-    fill: egui::Color32,
-    letters: egui::Color32,
-    is_ready: bool,
-) -> bool {
-    let size = vec2(ui.available_width(), 44.0);
-    let sense = if is_ready {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (area, response) = ui.allocate_exact_size(size, sense);
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, is_ready, text));
-    let fill = if is_ready && response.hovered() {
-        fill.lerp_to_gamma(letters, 0.12)
-    } else {
-        fill
-    };
-    ui.painter().rect_filled(area, 22.0, fill);
+/// The second color is for when the pointer is there.
+fn wide_button(ui: &mut Ui, text: &str, fills: [Color32; 2], letters: Color32) -> bool {
+    let size = vec2(ui.available_width(), 52.0);
+    let (area, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, text));
+    let fill = fills[usize::from(response.hovered())];
+    ui.painter().rect_filled(area, ROUND, fill);
     let middle = egui::Align2::CENTER_CENTER;
     ui.painter()
-        .text(area.center(), middle, text, bold(15.0), letters);
-    ring(ui, &response, 22.0);
+        .text(area.center(), middle, text, bold(17.0), letters);
+    ring(ui, &response, ROUND);
     response.clicked()
 }
 
+/// Room for a list, whose text is under the other text. What is behind its lines is wider.
+fn wider<T>(ui: &mut Ui, list: impl FnOnce(&mut Ui) -> T) -> T {
+    let mut place = ui.available_rect_before_wrap();
+    place.min.x -= BEHIND;
+    place.max.x += BEHIND;
+    ui.scope_builder(egui::UiBuilder::new().max_rect(place), list)
+        .inner
+}
+
+/// How far that is, on both sides.
+const BEHIND: f32 = 16.0;
+
 /// A desktop in a list. Returns whether it was chosen, and whether to take it out.
 fn line(ui: &mut Ui, name: &str, about: &str, can_go: bool) -> (bool, bool) {
-    let colors = Colors::of(ui.ctx());
+    let colors = COLORS;
     let (area, response) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
     let label = format!("{name}, {about}");
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
     let is_looked_at = ui.rect_contains_pointer(area) || response.has_focus();
     let mut goes = false;
     if is_looked_at {
-        ui.painter().rect_filled(area, 14.0, colors.fill);
+        ui.painter().rect_filled(area, ROUND, colors.fill);
     }
     let end = pos2(area.right() - 44.0, area.bottom());
-    let text = egui::Rect::from_min_max(area.min + vec2(14.0, 9.0), end);
+    let text = Rect::from_min_max(area.min + vec2(BEHIND, 9.0), end);
     ui.scope_builder(egui::UiBuilder::new().max_rect(text), |ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
         let title = RichText::new(name).font(bold(15.0));
@@ -801,7 +942,7 @@ fn line(ui: &mut Ui, name: &str, about: &str, can_go: bool) -> (bool, bool) {
         ui.add(Label::new(about).truncate());
     });
     if can_go {
-        let place = egui::Rect::from_min_max(pos2(area.right() - 40.0, area.top()), area.max);
+        let place = Rect::from_min_max(pos2(area.right() - 40.0, area.top()), area.max);
         let builder = egui::UiBuilder::new()
             .max_rect(place)
             .layout(Layout::left_to_right(Align::Center));
@@ -810,6 +951,7 @@ fn line(ui: &mut Ui, name: &str, about: &str, can_go: bool) -> (bool, bool) {
             goes = cross(ui, &label, is_looked_at).clicked();
         });
     }
-    ring(ui, &response, 14.0);
-    (response.clicked(), goes)
+    let clicks = response.clicked();
+    ring(ui, &response.with_new_rect(area.shrink(4.0)), ROUND - 4.0);
+    (clicks, goes)
 }
