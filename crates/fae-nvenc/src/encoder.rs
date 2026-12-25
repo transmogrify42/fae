@@ -246,8 +246,15 @@ impl Encoder {
 impl Drop for Encoder {
     fn drop(&mut self) {
         let session = &self.session;
+        let mut end = NV_ENC_PIC_PARAMS {
+            version: sys::PIC_PARAMS_VER,
+            encodePicFlags: NV_ENC_PIC_FLAG_EOS,
+            ..Default::default()
+        };
         // SAFETY: both were made by this session and are not used again.
         let _ = session.context.with(|| unsafe {
+            // Without this the driver's own threads can still work for an encoder that is gone.
+            let _ = call!(session, nvEncEncodePicture(&mut end), "end the video");
             if !self.output.is_null() {
                 let _ = call!(
                     session,
@@ -455,6 +462,26 @@ mod tests {
             let kinds = kinds(test.encoder.show(whole, 100_000).unwrap());
             assert_eq!(kinds.contains(&5), whole, "{frame}: {kinds:?}");
             assert_eq!(kinds.contains(&1), !whole, "{frame}: {kinds:?}");
+        }
+    }
+
+    /// This is what happens while someone changes the size of their window.
+    #[test]
+    #[ignore = "needs an NVIDIA GPU"]
+    fn encoders_can_follow_each_other() {
+        let gpu = devices().unwrap().remove(0);
+        let context = Context::open(&gpu.pci_address).unwrap();
+        for round in 0..150_u16 {
+            let settings = Settings {
+                width: 960 + round % 7 * 160,
+                height: 608 + round % 5 * 98,
+                ..SETTINGS
+            };
+            let mut encoder = Encoder::new(&context, settings).unwrap();
+            for frame in 0..round % 6 {
+                encoder.show(frame == 0, 100_000).unwrap();
+                encoder.improve(0..256, 12).unwrap();
+            }
         }
     }
 
