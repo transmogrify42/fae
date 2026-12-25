@@ -13,6 +13,8 @@ mod api;
 mod authorities;
 mod certificates;
 mod devices;
+#[cfg(test)]
+mod documented;
 mod front;
 mod gateway;
 mod history;

@@ -29,6 +29,8 @@ mod kept;
 mod keychain;
 mod keys;
 mod layout;
+#[cfg(target_os = "macos")]
+mod links;
 pub mod local;
 mod markdown;
 #[cfg(target_os = "macos")]
@@ -88,10 +90,10 @@ pub struct Options {
     pub address: String,
 }
 
-/// Opens a window where someone can choose a desktop, and then shows that one. Must be called on
-/// the program's main thread, like all of these.
-pub fn start(find_local: FindLocal, options: Options) -> Result<(), String> {
-    window::start(find_local, options)
+/// Opens a window where someone can choose a desktop, and then shows that one. If they come from a
+/// link, it asks about that first. Must be called on the program's main thread, like all of these.
+pub fn start(find_local: FindLocal, link: Option<String>) -> Result<(), String> {
+    window::start(find_local, link)
 }
 
 fn show_route(route: impl session::Route + Send + 'static, options: Options) -> Result<(), String> {

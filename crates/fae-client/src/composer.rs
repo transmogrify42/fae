@@ -3,7 +3,7 @@
 use crate::images;
 use crate::markdown::plain;
 use crate::session::Remote;
-use crate::ui::{Colors, Icon, bold, card, cross, icon_button, pressed, ring};
+use crate::ui::{Colors, Icon, bold, card, cross, icon_button, name_field, pressed, ring};
 use crate::window::{Loaded, Loader};
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
@@ -277,9 +277,7 @@ impl Composer {
             shown.inner
         });
         let response = shown.inner;
-        response.widget_info(|| {
-            WidgetInfo::text_edit(true, self.text.as_str(), self.text.as_str(), "Message")
-        });
+        name_field(&response, &self.text, "Message");
         if response.has_focus() {
             let stroke = Stroke::new(2.0, colors.focus);
             let kind = egui::StrokeKind::Inside;

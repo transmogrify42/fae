@@ -1,0 +1,17 @@
+# https://embarkstudios.github.io/cargo-about/
+# scripts/package-linux.sh collects the licenses of all crates with this. deny.toml says why these.
+accepted = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "GPL-2.0-or-later",
+]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-pc-windows-gnu"]
+ignore-dev-dependencies = true

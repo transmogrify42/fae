@@ -1,6 +1,6 @@
 [package]
 name = "fae-cli"
-description = "The fae command for the Fae virtual desktop system"
+description = "Virtual desktops, in an app or a browser"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -18,3 +18,72 @@ fae-protocol.workspace = true
 fae-server.workspace = true
 rpassword = "7"
 serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
+[package.metadata.deb]
+name = "fae"
+maintainer = "The Fae project <https://github.com/transmogrify42/fae>"
+extended-description = """
+Fae runs full desktops on a server and shows them in an app or a browser. This package has the server and the app."""
+section = "net"
+priority = "optional"
+# Built on Rocky Linux 8, so it runs with everything that is newer.
+depends = "libc6 (>= 2.28), libgcc-s1, libstdc++6, xkb-data"
+recommends = "xwayland (>= 2:21), xauth, openssh-client, libegl1, libgles2, libgl1, libgl1-mesa-dri, libvulkan1, mesa-vulkan-drivers, libwayland-client0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon-x11-0"
+maintainer-scripts = "../../packaging/linux/debian"
+license-file = ["../../LICENSE", "0"]
+assets = [
+  ["target/release/fae", "usr/bin/", "755"],
+  ["../../packaging/linux/fae.desktop", "usr/share/applications/", "644"],
+  ["../../packaging/fae.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+  ["../../THIRD-PARTY.md", "usr/share/doc/fae/", "644"],
+  ["target/release/licenses.txt.gz", "usr/share/doc/fae/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "fae"
+# Because of x264. THIRD-PARTY.md says more.
+license = "GPL-3.0-or-later"
+summary = "Virtual desktops, in an app or a browser"
+url = "https://github.com/transmogrify42/fae"
+auto-req = "no"
+# An update restarts the service if it is set up here. Desktops keep running, also after removing it.
+post_install_script = "if [ -f /etc/systemd/system/fae.service ]; then /usr/bin/fae service setup >/dev/null; fi"
+pre_uninstall_script = "if [ \"$1\" = 0 ] && [ -f /etc/systemd/system/fae.service ]; then /usr/bin/fae service remove >/dev/null; fi"
+assets = [
+  { source = "target/release/fae", dest = "/usr/bin/fae", mode = "755" },
+  { source = "packaging/linux/fae.desktop", dest = "/usr/share/applications/fae.desktop", mode = "644" },
+  { source = "packaging/fae.svg", dest = "/usr/share/icons/hicolor/scalable/apps/fae.svg", mode = "644" },
+  { source = "LICENSE", dest = "/usr/share/licenses/fae/LICENSE", mode = "644", doc = true },
+  { source = "THIRD-PARTY.md", dest = "/usr/share/doc/fae/THIRD-PARTY.md", mode = "644", doc = true },
+  { source = "target/release/licenses.txt.gz", dest = "/usr/share/doc/fae/licenses.txt.gz", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+glibc = ">= 2.28"
+libgcc = "*"
+"libstdc++" = "*"
+xkeyboard-config = "*"
+
+[package.metadata.generate-rpm.recommends]
+xorg-x11-server-Xwayland = "*"
+xorg-x11-xauth = "*"
+openssh-clients = "*"
+libglvnd-egl = "*"
+libglvnd-gles = "*"
+libglvnd-glx = "*"
+mesa-libEGL = "*"
+mesa-dri-drivers = "*"
+vulkan-loader = "*"
+mesa-vulkan-drivers = "*"
+libwayland-client = "*"
+libX11 = "*"
+libX11-xcb = "*"
+libXcursor = "*"
+libXi = "*"
+libxkbcommon-x11 = "*"

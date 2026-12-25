@@ -14,17 +14,23 @@ const FOLDER: &str = "/var/lib/fae";
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Install the service on this computer and start it. Run it again after an update
+    /// Install the service on this computer and start it
     Setup,
-    /// Stop the service and remove it. Desktops keep running
+    /// Stop the service and remove it
+    ///
+    /// Desktops keep running.
     Remove,
-    /// Make someone sign in again everywhere, for example after removing them at your provider.
-    /// Desktops keep running
+    /// Make someone sign in again everywhere
+    ///
+    /// Use it for example after you remove someone at your sign-in provider. Their desktops keep
+    /// running.
     SignOut {
         /// Their name at the provider, or their account's
         name: String,
     },
-    /// Make a token with which a program can use the service's API. A policy decides what it may do
+    /// Make a token for a program that uses the service's API
+    ///
+    /// A policy decides what the program may do.
     Token {
         /// What it is for. Policies know the program by this name
         name: String,
@@ -47,7 +53,9 @@ pub enum Command {
         #[arg(long, value_name = "FOLDER", default_value = FOLDER)]
         folder: PathBuf,
     },
-    /// Let people sign in over the network. This runs as an account of its own
+    /// Run the part of the service that the network can reach
+    ///
+    /// `fae service setup` starts this through systemd, with an account of its own.
     Run {
         #[arg(long, default_value = "443")]
         port: NonZeroU16,
@@ -61,7 +69,9 @@ pub enum Command {
         #[arg(long, value_name = "FOLDER", default_value = FOLDER)]
         folder: PathBuf,
     },
-    /// Check who people are, and start desktops as them. This runs as root
+    /// Run the part of the service that signs people in and starts their desktops
+    ///
+    /// `fae service setup` starts this through systemd, as root.
     Login {
         /// Where the service keeps its own certificate
         #[arg(long, value_name = "FOLDER", default_value = FOLDER)]

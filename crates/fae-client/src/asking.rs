@@ -151,8 +151,6 @@ impl Asking {
         }
         const HINT: &str = "Ask about this part";
         let field = field(ui, &mut self.question, HINT, false);
-        let question = &self.question;
-        field.widget_info(|| WidgetInfo::text_edit(true, question.as_str(), question, HINT));
         let is_sent = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
         if is_sent {
             let question = std::mem::take(&mut self.question);

@@ -234,7 +234,7 @@ export class Recordings {
     const { id, title, started, milliseconds, bytes, isOn, isMemory } = recording;
     const row = document.createElement("li");
     row.innerHTML =
-      '<button type="button"><strong></strong><small></small></button><button type="button" class="delete">Delete</button>';
+      '<button type="button"><strong></strong><small></small></button><button type="button" class="delete"></button>';
     const [watch, remove] = row.querySelectorAll("button") as unknown as [HTMLElement, HTMLButtonElement];
     watch.querySelector("strong")!.textContent = isMemory ? `Time travel in ${title}` : title;
     watch.querySelector("small")!.textContent = isOn
@@ -245,17 +245,21 @@ export class Recordings {
       this.#list.close();
     });
     remove.hidden = isOn || !this.#now?.mayRecord;
-    remove.ariaLabel = `Delete the recording from ${when(started)}`;
+    const say = (what: string) => {
+      remove.textContent = what;
+      remove.ariaLabel = `${what} ${when(started)}`;
+    };
+    say("Delete");
     remove.addEventListener("click", () => {
       // Nothing brings it back.
       if (remove.classList.contains("sure")) {
         this.#tell({ does: "delete recording", id });
       } else {
         remove.classList.add("sure");
-        remove.textContent = "Delete for good?";
+        say("Delete for good?");
         remove.addEventListener("blur", () => {
           remove.classList.remove("sure");
-          remove.textContent = "Delete";
+          say("Delete");
         });
       }
     });

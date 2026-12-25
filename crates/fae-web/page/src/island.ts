@@ -65,6 +65,13 @@ export function setUp(onChange: (hasChosen: boolean) => void): void {
       }
     });
   }
+  // Someone who has called it up with a key goes back to the desktop.
+  island.addEventListener("focusout", ({ relatedTarget }) => {
+    if (isNear && !has(relatedTarget)) {
+      isNear = island.matches(":hover");
+      onChange(false);
+    }
+  });
   followPulls(onChange);
   addEventListener("pointermove", ({ clientX, clientY, pointerType }) => {
     if (pointerType === "touch") {
@@ -174,6 +181,17 @@ export function isWanted(): boolean {
 /** Whether only the line should show. */
 export function isAway(): boolean {
   return isHidden() && !isWanted();
+}
+
+/** Brings it out for someone who uses the keyboard. */
+export function callUp(): void {
+  isNear = true;
+}
+
+/** Gives the keyboard to the first thing in it. */
+export function takeKeyboard(): void {
+  const buttons = [...island.querySelectorAll("button")];
+  buttons.find((button) => button.checkVisibility({ visibilityProperty: true }))?.focus();
 }
 
 /** Shows it for a moment even if it is hidden. */

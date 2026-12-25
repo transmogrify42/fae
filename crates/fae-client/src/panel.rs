@@ -132,6 +132,10 @@ pub struct Panel {
     pointer: Pos2,
     /// Whether the last click was here. Then the keyboard is too.
     was_clicked: bool,
+    /// Someone who is alone has called it up with a key, and has the keyboard there.
+    is_called: bool,
+    /// The first thing in it gets the keyboard next.
+    focuses: bool,
     /// What to say, and until when.
     notice: Option<(String, Instant)>,
     /// From the administrator. It stays until the person has read it.
@@ -212,6 +216,8 @@ impl Panel {
             is_pulled: false,
             pointer: Pos2::ZERO,
             was_clicked: false,
+            is_called: false,
+            focuses: false,
             notice: None,
             announcement: None,
             area: Rect::NOTHING,
@@ -539,6 +545,7 @@ impl Panel {
         self.open = what;
         self.files.is_open = what == Some(Open::Files);
         self.was_clicked = what.is_some();
+        self.is_called = false;
         self.is_stale = true;
         match what {
             Some(Open::Settings) => {
@@ -664,18 +671,18 @@ impl Panel {
         self.is_stale = true;
     }
 
-    /// Returns whether there is something to show.
-    pub fn open_people(&mut self, window: &Window) -> bool {
-        let has_others = self.has_others();
-        if has_others {
-            self.pen.put_down();
-            self.show(window, Some(Open::List));
-        }
-        has_others
+    /// For someone who uses the keyboard. Tab goes on from its first button.
+    pub fn call_up(&mut self, window: &Window) {
+        self.pen.put_down();
+        self.show(window, self.has_others().then_some(Open::List));
+        self.is_called = self.open.is_none();
+        self.focuses = true;
+        self.is_stale = true;
     }
 
     fn give_up_keyboard(&mut self) {
         self.was_clicked = false;
+        self.is_called = false;
         self.screen.context.memory_mut(|memory| {
             if let Some(focused) = memory.focused() {
                 memory.surrender_focus(focused);
@@ -689,7 +696,7 @@ impl Panel {
 
     /// Whether someone looks for it, or it has something new.
     fn is_wanted(&self) -> bool {
-        self.is_near || self.until.is_some() || self.screen.is_read
+        self.is_near || self.is_called || self.until.is_some() || self.screen.is_read
     }
 
     fn shape(&self) -> Option<Shape> {
@@ -746,7 +753,10 @@ impl Panel {
 
     /// Whether what the person types is for it.
     pub fn has_keyboard(&self) -> bool {
-        self.open.is_some() && self.was_clicked || self.has_window() || self.pen.has_keyboard()
+        self.open.is_some() && self.was_clicked
+            || self.is_called
+            || self.has_window()
+            || self.pen.has_keyboard()
     }
 
     /// How much of the window it takes away from the desktop.
@@ -913,6 +923,9 @@ impl Panel {
         });
         let output = context.run_ui(input, |ui| {
             let context = ui.ctx().clone();
+            if std::mem::take(&mut self.focuses) {
+                context.memory_mut(|memory| memory.move_focus(egui::FocusDirection::Next));
+            }
             if self.open == Some(Open::Player) {
                 if !self.recordings.draw(&context, self.choices.is_muted) {
                     next = None;
@@ -1008,6 +1021,10 @@ impl Panel {
         let escapes = context.input(|input| input.key_pressed(egui::Key::Escape));
         if escapes && next == Some(Open::List) {
             next = None;
+        }
+        if escapes && self.is_called {
+            self.give_up_keyboard();
+            self.is_stale = true;
         }
         next = next.filter(|open| match open {
             Open::List => self.has_others(),

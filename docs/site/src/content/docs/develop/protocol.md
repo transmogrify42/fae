@@ -1,8 +1,13 @@
-# The Fae protocol
+---
+title: The protocol
+description: How clients reach a desktop, exchange messages with it, and cope with lost data.
+sidebar:
+  order: 2
+---
 
 This chapter is for developers who want to build a client, debug a connection or change the protocol. It explains
 how a client reaches a desktop, how the two exchange messages, and how fast that is.
-[PROTOCOL-MESSAGES.md](PROTOCOL-MESSAGES.md) lists every message.
+[Messages](/fae/develop/messages/) lists every message.
 
 ## Overview
 
@@ -20,7 +25,7 @@ A desktop listens on port 8000 plus its display number, so desktop `:32` uses 80
 UDP port, and HTTPS uses the TCP port with the same number. The managed service listens on 443.
 
 The messages are defined in
-[`messages.capnp`](../crates/fae-protocol/schema/messages.capnp). There are two at the top: `ToServer` for everything that a client
+[`messages.capnp`](https://github.com/transmogrify42/fae/blob/main/crates/fae-protocol/schema/messages.capnp). There are two at the top: `ToServer` for everything that a client
 sends, and `ToClient` for everything that it receives. Each holds exactly one of the kinds in the list.
 
 ## How messages are written
@@ -46,25 +51,17 @@ WebSocket frames and QUIC packets have no meaning of their own: one message can 
    connect with that hash. If that fails within three seconds, they open a WebSocket.
 3. The client opens one stream in both directions, and sends `hello`.
 
-```mermaid
-sequenceDiagram
-    participant Client
-    participant Desktop
-    Client->>Desktop: hello (version, secret or password)
-    opt With a password
-        Desktop->>Client: passwordAnswer
-        Client->>Desktop: passwordProof
-    end
-    Desktop->>Client: welcome (title, size, token)
-    Desktop->>Client: people, monitors, mayChat, mayListen …
-    Desktop->>Client: picture (whole)
-    loop As long as the client is connected
-        Client->>Desktop: key, pointer, scroll …
-        Desktop->>Client: picture, cursor, sound …
-        Client->>Desktop: arrived (the number of the picture)
-    end
-    Desktop->>Client: ended (why)
-```
+| From | Message | When |
+| --- | --- | --- |
+| Client | `hello`, with the version and a secret or a password | First |
+| Desktop, then client | `passwordAnswer`, then `passwordProof` | Only with a password |
+| Desktop | `welcome`, with the title, the size and a token | Once the client is let in |
+| Desktop | `people`, `monitors`, `mayChat`, `mayListen` and others | Right after that, and after each change |
+| Desktop | `picture`, a whole one | Once |
+| Client | `key`, `pointer`, `scroll` and others | Any time |
+| Desktop | `picture`, `cursor`, `sound` and others | Any time |
+| Client | `arrived`, with the number of a picture | After each picture |
+| Desktop | `ended`, with the reason | Last |
 
 If the desktop doesn't let the client in, it answers `refused` with a reason for people to read, and the connection ends.
 
@@ -106,7 +103,7 @@ or if it asks for less data, `format` can then be `av1`. `data` has all of the c
 The desktop goes back to H.264 once the connection carries 15 Mbit/s, or for five minutes if encoding a picture takes more than 50 ms on average.
 
 The client confirms each decoded picture with `arrived`, together with the time that the picture waited for the decoder. From
-this the desktop learns how much the connection carries, how long the way is, and whether the decoder is slow. A slow
+this the desktop calculates how much the connection carries, how long the way is, and whether the decoder is slow. A slow
 connection gets smaller pictures. A slow decoder gets fewer pictures at full quality.
 
 A client that can't decode a picture sends `startOver`, and receives a whole one.
@@ -251,5 +248,5 @@ without its window.
 ## Building a client
 
 The crate `fae-protocol` contains the messages, links and OPAQUE. `fae-network` contains the connections, including lost packets.
-Both have the Apache 2.0 license. [`viewer.rs`](../crates/fae-client/examples/viewer.rs) is a small client that decodes
+Both have the Apache 2.0 license. [`viewer.rs`](https://github.com/transmogrify42/fae/blob/main/crates/fae-client/examples/viewer.rs) is a small client that decodes
 everything and shows nothing.

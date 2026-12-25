@@ -30,7 +30,7 @@ const MOST: u64 = 168;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Settings {
+pub(super) struct Settings {
     /// How long to keep it. Zero for not at all.
     days: u64,
 }

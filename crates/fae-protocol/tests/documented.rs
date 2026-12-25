@@ -1,4 +1,4 @@
-//! Keeps `docs/PROTOCOL-MESSAGES.md` in step with the schema and its comments. After changing the
+//! Keeps the page about messages in `docs/site` in step with the schema and its comments. After changing the
 //! schema, run `UPDATE=1 cargo test -p fae-protocol --test documented`.
 
 use std::fmt::Write;
@@ -129,10 +129,11 @@ fn linked(kind: &str, inside: &str, names: &[&str]) -> String {
 
 fn written(parts: &[Part]) -> String {
     let mut text = String::from(
-        "# Messages of the Fae protocol\n\n\
+        "---\ntitle: Messages\ndescription: Every message of the protocol, and its fields.\n\
+        sidebar:\n  order: 3\ntableOfContents: false\n---\n\n\
         <!-- Made from crates/fae-protocol/schema/messages.capnp by \
         `UPDATE=1 cargo test -p fae-protocol --test documented`. Don't change it here. -->\n\n\
-        [PROTOCOL.md](PROTOCOL.md) explains how these are used. Clients send [`ToServer`](#toserver), \
+        [The protocol](/fae/develop/protocol/) explains how these are used. Clients send [`ToServer`](#toserver), \
         and desktops send [`ToClient`](#toclient). All others are parts of these two.\n",
     );
     let names: Vec<&str> = parts.iter().map(|part| &*part.name).collect();
@@ -172,7 +173,7 @@ fn the_list_of_messages_matches_the_schema() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
     let schema = std::fs::read_to_string(folder.join("schema/messages.capnp")).unwrap();
     let new = written(&read(&schema));
-    let kept = folder.join("../../docs/PROTOCOL-MESSAGES.md");
+    let kept = folder.join("../../docs/site/src/content/docs/develop/messages.md");
     if std::env::var_os("UPDATE").is_some() {
         std::fs::write(kept, new).unwrap();
     } else {

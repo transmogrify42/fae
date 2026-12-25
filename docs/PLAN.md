@@ -1415,7 +1415,7 @@ The native clients and the browser get their own screens:
 - Limits: no browsers as clients. Programs that only know the maker's own driver, which speaks
   through X11, don't see the mouse. On macOS and Windows, buttons have the numbers that the mouse
   gives them, where `spacenavd` changes a few.
-- Done: which features work in which client, in `docs/CLIENTS.md`. macOS, Windows and Safari haven't
+- Done: which features work in which client, in `docs/site/src/content/docs/reference/what-works.md`. macOS, Windows and Safari haven't
   run at all. That is part of Phase 8, on real computers.
 - Done: Firefox as a client. Before, it never got past "Connecting…", because it only gives decoded
   video as finished colors. The page makes the original values out of them again: brightness is off by at
@@ -1782,9 +1782,9 @@ The native clients and the browser get their own screens:
     loss. Selkies uses one WebSocket by default, and WebRTC if asked. Media over QUIC is still a draft
     (23, November 2026), is about sending to many, and leaves repairing losses to others. It wasn't measured.
   - Not measured: real networks, a really slow decoder, and time for each step on a GPU since these changes.
-- Done: a chapter about the protocol for the developer guide, `docs/PROTOCOL.md`, until the Starlight site of
+- Done: a chapter about the protocol for the developer guide, `docs/site/src/content/docs/develop/protocol.md`, until the Starlight site of
   Phase 12 takes it. It says how connections, sign-in and lost packets work, and has the numbers of the audit with
-  what wasn't tested. `docs/PROTOCOL-MESSAGES.md` has every message in both directions. It is made from
+  what wasn't tested. `docs/site/src/content/docs/develop/messages.md` has every message in both directions. It is made from
   the schema and its comments, and a test fails if it is out of date.
 - Design of recordings: a recording holds the messages that clients get anyway: the video, sound,
   cursor, pointers and drawings, each with its time. So nothing is encoded a second time, and clients
@@ -2213,6 +2213,37 @@ Phase 7 brings the microphone and camera that this needs.
   beta.
 - Done when: every earlier test passes on the release build, with no serious bug
   open.
+
+Results so far:
+
+- Done: a `.deb` and an `.rpm` for Linux, `Fae.app` and `Fae.dmg` for macOS, and `Fae.msi` for Windows, which needs no
+  administrator. All are made by a script in `scripts`. The Linux packages and their lists are signed, so `apt` and `dnf`
+  update Fae like everything else. An update restarts the service and leaves desktops running.
+- Done: `fae://` links open the app on all systems. It asks before it connects, because anyone can send a link and a
+  desktop gets what people type and copy. A link can't bring options for the program.
+- Done: documentation in `docs/site`, with pictures of the real program. Tests check that every command in it exists, that
+  every policy and settings file in it can be read, and that every policy action is explained. The build fails on a broken
+  link.
+- Done: the panel can be opened and used without a mouse in both clients. All controls have names for screen readers.
+- Tested: the commands of the installation page, in containers with systemd: install, set up the service, start a desktop,
+  update while it runs, and remove, on Ubuntu 22.04 and 24.04 and Rocky Linux 8 and 10. That found missing recommendations for the
+  drivers that draw without a GPU. Xwayland in Ubuntu 20.04 is too old for Fae, so Ubuntu 22.04 and Debian 12 are the oldest.
+- Tested: the Windows app for the first time, in Wine. It installs, updates and is removed. It connects, shows a
+  desktop and takes the mouse and the keyboard. That found two bugs that would have stopped it on every
+  computer: it needed a library of the compiler, and it claimed that every desktop blocks screen capture.
+- Tested: every page of the browser client, the sign-in page and the console with axe, in light and dark. The only finding left
+  is a header above buttons without visible text, which has a name. Orca reads the native client, and speaks inside a
+  desktop with its sound arriving at the viewer.
+- Size: the program is 89 MB, and was 99 MB before each crate became one unit of code. The build takes as long. Thin LTO doesn't
+  make it smaller.
+- Tested: the release build of Rocky Linux 8 passes `scripts/test-cluster.sh` with 120 people. A lost server's 18 people have
+  another desktop after 18 s, and everyone is back 38 s after the gateway was lost. This machine has too little memory for 200.
+- Not tested: packages on Debian and Fedora, because their servers can't be reached from the build machine. Everything about
+  the Mac packages. Windows on a real computer. Installers with a real signature.
+- Left, and needs other people: a key for the packages, an Apple Developer ID and a certificate for Windows. Someone new who
+  installs with only the documentation. People who rely on screen readers. The penetration test, the license and
+  patent review, and the public beta.
+- Left, and needs a GPU machine: 72 hours of full load.
 
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?

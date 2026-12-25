@@ -36,7 +36,7 @@ const DAY: Duration = HOUR.saturating_mul(24);
 /// What an administrator can decide.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
-struct Settings {
+pub(crate) struct Settings {
     /// Where the recordings are. Each account has its own folder there.
     folder: Option<PathBuf>,
     /// How long to keep them.

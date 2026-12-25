@@ -39,7 +39,7 @@ impl Pool {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Pools {
+pub(super) struct Pools {
     pools: Vec<Pool>,
 }
 

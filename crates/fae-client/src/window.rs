@@ -55,17 +55,18 @@ use winit::window::{
 /// Shows the desktop that `found` leads to, until the person closes the window or the
 /// session ends. Must be called on the program's main thread.
 pub fn show(found: Found, options: Options) -> Result<(), String> {
-    run(Some(found), None, options)
+    run(Some(found), None, None, options)
 }
 
 /// Lets someone choose a desktop in a window, and shows it.
-pub fn start(find_local: FindLocal, options: Options) -> Result<(), String> {
-    run(None, Some(find_local), options)
+pub fn start(find_local: FindLocal, link: Option<String>) -> Result<(), String> {
+    run(None, Some(find_local), link, Options::default())
 }
 
 fn run(
     found: Option<Found>,
     find_local: Option<FindLocal>,
+    offered: Option<String>,
     options: Options,
 ) -> Result<(), String> {
     let mut events = EventLoop::with_user_event();
@@ -87,6 +88,7 @@ fn run(
         find_local,
         channels: options.channels,
         address: options.address,
+        offered,
         is_remembered: false,
         start: None,
         desktop: None,
@@ -98,6 +100,11 @@ fn run(
     if let Some(found) = found {
         program.begin(found)?;
     }
+    #[cfg(target_os = "macos")]
+    let _links = crate::links::Links::listen({
+        let proxy = program.proxy.clone();
+        move |link| drop(proxy.send_event(Happened::Link(link)))
+    });
     let ran = events.run_app(&mut program);
     program.leave();
     ran.map_err(|reason| format!("The window failed: {reason}"))?;
@@ -113,6 +120,9 @@ pub enum Happened {
     Reader(accesskit_winit::Event),
     #[cfg(target_os = "macos")]
     Menu(menu::Choice),
+    /// Someone has clicked this link elsewhere.
+    #[cfg(target_os = "macos")]
+    Link(String),
     /// This can't be used, or not any more.
     NoDevice(device::Kind),
     /// The same during a call.
@@ -260,6 +270,8 @@ struct Program {
     channels: Arc<[ForChannel]>,
     /// What the person has typed there, or on the command line.
     address: String,
+    /// A link that another program has opened, and nobody has been asked about.
+    offered: Option<String>,
     /// The desktop that shows is in the list of recent ones.
     is_remembered: bool,
     /// It stays until the desktop shows.
@@ -326,11 +338,14 @@ impl Program {
         self.leave();
         if let Some(start) = &mut self.start {
             start.go_back(problem);
-            return;
+        } else {
+            match StartWindow::open(events, self.proxy.clone(), self.address.clone(), problem) {
+                Ok(start) => self.start = Some(start),
+                Err(reason) => return self.finish(events, Err(reason)),
+            }
         }
-        match StartWindow::open(events, self.proxy.clone(), self.address.clone(), problem) {
-            Ok(start) => self.start = Some(start),
-            Err(reason) => self.finish(events, Err(reason)),
+        if let (Some(link), Some(start)) = (self.offered.take(), &mut self.start) {
+            start.offer(link);
         }
     }
 
@@ -516,6 +531,11 @@ impl ApplicationHandler<Happened> for Program {
             Happened::Session(..) | Happened::Start(..) | Happened::Files(..) => {}
             #[cfg(target_os = "macos")]
             Happened::Menu(choice) => self.choose(events, choice),
+            #[cfg(target_os = "macos")]
+            Happened::Link(link) => {
+                self.offered = Some(link);
+                self.choose_again(events, None);
+            }
             Happened::NoDevice(kind) => {
                 if let Some(Desktop { app, .. }) = &mut self.desktop
                     && let Some(shown) = &mut app.shown
@@ -1116,7 +1136,7 @@ impl App {
         self.holds_shortcut_keys() && code == keys::COMMA
     }
 
-    /// The key next to it opens the list of people, and Tab goes on from there.
+    /// The key next to it opens the panel, and Tab goes on from there.
     fn is_people_shortcut(&self, code: u16) -> bool {
         self.holds_shortcut_keys() && code == keys::PERIOD
     }
@@ -1155,11 +1175,10 @@ impl App {
     }
 
     fn open_people(&mut self) {
-        if let Some(shown) = &mut self.shown
-            && shown.panel.open_people(&shown.window)
-        {
+        self.let_go();
+        if let Some(shown) = &mut self.shown {
+            shown.panel.call_up(&shown.window);
             shown.window.request_redraw();
-            self.let_go();
         }
     }
 

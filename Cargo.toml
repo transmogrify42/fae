@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.9.0"
 edition = "2024"
 # fae-protocol overrides this with Apache-2.0.
 license = "Apache-2.0"
@@ -24,7 +24,7 @@ fae-x264 = { path = "crates/fae-x264" }
 fae-aom = { path = "crates/fae-aom" }
 fae-vaapi = { path = "crates/fae-vaapi" }
 fae-sound = { path = "crates/fae-sound" }
-fae-server = { path = "crates/fae-server", version = "0.0.0" }
+fae-server = { path = "crates/fae-server" }
 async-hid = { version = "0.5", default-features = false, features = ["tokio", "win32"] }
 calloop = "0.14"
 clap = { version = "4.6", features = ["derive", "env"] }
@@ -63,6 +63,10 @@ zune-jpeg = "0.5"
 
 [patch.crates-io]
 libudev-sys = { path = "crates/fae-udev" }
+
+# This makes the program a tenth smaller, and builds take as long.
+[profile.release]
+codegen-units = 1
 
 # Without this, a debug client is so slow that desktops take its connection for a bad one.
 [profile.dev.package.rusty_h264]

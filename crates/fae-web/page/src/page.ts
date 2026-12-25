@@ -79,6 +79,8 @@ let canvas = document.querySelector("canvas")!;
 const writing = document.querySelector("textarea")!;
 /** Covers the desktop while there is something to say. */
 const cover = document.querySelector("main")!;
+/** Nobody can reach the desktop while the cover is there. */
+const screen = document.querySelector<HTMLElement>("#screen")!;
 const status = document.querySelector("main [role=status]")!;
 const notice = document.querySelector("aside")!;
 const announcement = document.querySelector<HTMLElement>("#announcement")!;
@@ -209,6 +211,7 @@ hanging.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     show(undefined);
     pen.putDown();
+    takeKeyboard();
   }
   undoes(event);
 });
@@ -615,6 +618,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       shape(() => people.setDesktop(data));
       if (!isActive()) {
         cover.hidden = true;
+        screen.inert = false;
         writing.focus();
         // It can show itself now.
         shape();
@@ -881,6 +885,7 @@ function showCover(): void {
   document.title = "Fae";
   cover.classList.remove("quiet");
   cover.hidden = false;
+  screen.inert = true;
 }
 
 /** Shows why there is no desktop, and asks for a password if that can help. */
@@ -1109,7 +1114,7 @@ function isSettingsShortcut(event: KeyboardEvent): boolean {
   return ctrlKey && (IS_MAC ? metaKey : altKey) && code === "Comma";
 }
 
-/** The key next to it opens the list of people, and Tab goes on from there. */
+/** The key next to it opens the panel, and Tab goes on from there. */
 function isPeopleShortcut(event: KeyboardEvent): boolean {
   const { ctrlKey, metaKey, altKey, code } = event;
   return ctrlKey && (IS_MAC ? metaKey : altKey) && code === "Period";
@@ -1171,11 +1176,12 @@ addEventListener("keydown", (event) => {
     openSettings();
     return;
   }
-  if (isPeopleShortcut(event) && people.hasOthers) {
+  if (isPeopleShortcut(event)) {
     letGo();
     pen.putDown();
-    show("list");
-    faces.closest("div")!.querySelector<HTMLElement>("#list button")?.focus();
+    island.callUp();
+    people.hasOthers ? show("list") : shape();
+    island.takeKeyboard();
     return;
   }
   if (board.isOpen) {

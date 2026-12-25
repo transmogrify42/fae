@@ -1,0 +1,6 @@
+#!/bin/sh
+# Desktops keep running, and settings stay.
+set -e
+if [ "$1" = remove ] && [ -f /etc/systemd/system/fae.service ]; then
+    /usr/bin/fae service remove >/dev/null
+fi

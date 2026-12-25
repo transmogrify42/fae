@@ -6,10 +6,12 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -10 100 160'%3E%3Cpath fill='%23b3246b' d='M-13 6C-22 40-30 78-44 116C-46 128-34 136-22 133C-12 145 14 145 23 133C36 136 47 128 44 116C31 78 22 40 13 6Z'/%3E%3Cpath fill='%23478a5c' d='M-17 16C-15 0-7-8 0-8C7-8 15 0 17 16C9 11 4 13 0 20C-4 13-9 11-17 16Z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/page.css">
   <script type="module" blocking="render" src="/page.js"></script>
-  <canvas></canvas>
+  <div id="screen" role="main" inert>
+    <canvas></canvas>
+    <textarea placeholder=" " aria-label="Desktop" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="none"></textarea>
+  </div>
   <figure aria-hidden="true"></figure>
   <div id="board" role="region" tabindex="-1" aria-label="Whiteboard" aria-live="polite" hidden><figure></figure></div>
-  <textarea placeholder=" " aria-label="Desktop" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="none"></textarea>
   <div id="over">
     <div id="row">
       <div id="island" role="region" aria-label="Fae" hidden>
@@ -38,13 +40,13 @@
           <button type="button" class="main">Join with microphone</button>
         </div>
         <div id="list">
-          <header>
+          <header role="none">
             <h2></h2>
             <span>Control</span>
             <button type="button" class="ask" hidden>Request control</button>
           </header>
           <ul></ul>
-          <footer>
+          <footer role="none">
             <button type="button" id="draw" title="Draw on the screen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 16.5l.9-3.6L13.6 3.7a1.6 1.6 0 012.3 0l.4.4a1.6 1.6 0 010 2.3l-9.2 9.2z"/><path d="M11.8 5.5l2.7 2.7"/></svg>Draw</button>
             <button type="button" class="to-board" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="3.500" width="15" height="10.500" rx="1.500"/><path d="M7 17l1-3M13 17l-1-3M6 10c1.300-3 2.700-3 4-1.200s2.700 1.800 4-1.200"/></svg>Whiteboard</button>
             <button type="button" class="to-chat"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.500h10a2.500 2.500 0 012.500 2.500v5.500A2.500 2.500 0 0115 14H9.500L6 17v-3H5a2.500 2.500 0 01-2.500-2.500V6A2.500 2.500 0 015 3.500z"/></svg><span>Chat</span></button>
@@ -71,13 +73,13 @@
         </div>
         <button type="button" id="said" aria-live="polite"></button>
         <div id="chat" role="group" aria-label="Chat">
-          <header>
+          <header role="none">
             <h2>Chat</h2>
             <span><select aria-label="Room" hidden></select></span>
             <button type="button" class="close" aria-label="Close" title="Close"></button>
           </header>
           <div id="messages"></div>
-          <footer>
+          <footer role="none">
             <p id="typing" role="status"></p>
             <div id="about" hidden></div>
             <ul id="names" role="listbox" aria-label="People"></ul>

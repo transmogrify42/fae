@@ -1,0 +1,50 @@
+/* The same letters and colors as in Fae itself. */
+@font-face {
+  font-family: atkinson;
+  src: url("../../../crates/fae-web/fonts/atkinson.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: atkinson-mono;
+  src: url("../../../crates/fae-web/fonts/atkinson-mono.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  --sl-font: atkinson;
+  --sl-font-mono: atkinson-mono;
+  --sl-text-h1: 2.25rem;
+  --sl-text-h2: 1.625rem;
+  --sl-text-h3: 1.25rem;
+  --sl-content-width: 44rem;
+  --sl-color-accent-low: #10294a;
+  --sl-color-accent: #0062d6;
+  --sl-color-accent-high: #a9d0ff;
+}
+
+:root[data-theme="light"] {
+  --sl-color-accent-low: #dcebff;
+  --sl-color-accent: #0062d6;
+  --sl-color-accent-high: #00397d;
+  --sl-color-white: #1d1d1f;
+}
+
+/* A screenshot is a window on the page. */
+.sl-markdown-content img {
+  border-radius: 0.75rem;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.12),
+    0 0.5rem 1.5rem rgb(0 0 0 / 0.12);
+}
+
+kbd {
+  padding: 0.1em 0.4em;
+  border: 1px solid var(--sl-color-gray-5);
+  border-bottom-width: 2px;
+  border-radius: 0.3em;
+  font-family: var(--sl-font);
+  font-size: 0.875em;
+}

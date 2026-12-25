@@ -103,7 +103,16 @@ impl Screen {
     }
 
     /// Does what egui wants after that.
-    pub fn finish(&mut self, window: &Window, output: egui::FullOutput) -> Layer {
+    pub fn finish(&mut self, window: &Window, mut output: egui::FullOutput) -> Layer {
+        if let Some(update) = &mut output.platform_output.accesskit_update {
+            // Otherwise the window has no name for screen readers. On Linux, winit can't say its title.
+            let title = Some(window.title()).filter(|title| !title.is_empty());
+            let title = title.unwrap_or_else(|| "Fae".into());
+            let root = egui::accesskit_root_id().accesskit_id();
+            for (_, node) in update.nodes.iter_mut().filter(|(id, _)| *id == root) {
+                node.set_label(title.as_str());
+            }
+        }
         let again = output.viewport_output.get(&egui::ViewportId::ROOT);
         let delay = again.map_or(Duration::MAX, |again| again.repaint_delay);
         // It says a very long time if it doesn't need to.
@@ -429,6 +438,7 @@ pub fn field(ui: &mut Ui, text: &mut String, hint: &str, is_secret: bool) -> Res
         ui.add(edit)
     });
     let field = shown.inner;
+    name_field(&field, if is_secret { "" } else { text.as_str() }, hint);
     if field.has_focus() {
         let area = shown.response.rect;
         let stroke = Stroke::new(2.0, colors.focus);
@@ -436,6 +446,15 @@ pub fn field(ui: &mut Ui, text: &mut String, hint: &str, is_secret: bool) -> Res
         ui.painter().rect_stroke(area, 12.0, stroke, kind);
     }
     field
+}
+
+/// Tells screen readers what to write there. The hint is gone when there is text.
+pub fn name_field(field: &Response, text: &str, name: &str) {
+    field.widget_info(|| {
+        let mut info = WidgetInfo::text_edit(true, text, text, name);
+        info.label = Some(name.to_owned());
+        info
+    });
 }
 
 pub fn toggle(ui: &mut Ui, label: &str, is_on: &mut bool) {

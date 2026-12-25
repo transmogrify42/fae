@@ -53,7 +53,7 @@ const LONGEST_BANNER: u64 = 64 << 10;
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Page {
+pub(super) struct Page {
     #[serde(default)]
     theme: Theme,
 }
