@@ -2062,6 +2062,9 @@ The native clients and the browser get their own screens:
   An AMD server from Hetzner has a setup fee of 49 euros, which was too much. An Intel one costs a few euros for a day.
   Colfax lends both kinds for free, if it accepts the request.
   AV1 on GPUs and a computer with GPUs of two vendors wait for the same. The T4 can't encode AV1.
+- Decided: on AMD and Intel, Fae encodes with Vulkan Video if the driver has what Fae needs, and otherwise with VA-API, and
+  otherwise on the CPU. NVIDIA keeps NVENC unless Vulkan Video measures as well. What Fae needs: low delay, a quality chosen for each
+  picture, and a better quality for only some rows.
 - Next, on the NVIDIA machine: Vulkan Video against NVENC for H.264 and H.265, and H.265 against H.264, for size, sharpness,
   delay and load. Then decoding with Vulkan Video in the native client.
 - NVIDIA works as before after these changes, also with several monitors and watermarks ([results](results/streaming-t4.md)). 4K had fewer
