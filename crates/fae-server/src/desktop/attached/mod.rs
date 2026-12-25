@@ -163,14 +163,15 @@ impl Gpu {
         &mut self,
         frames_per_second: u16,
     ) -> std::result::Result<(Pixels, Encoder), String> {
-        self.encoder_on_cpu(frames_per_second)
+        self.encoder_on_cpu(frames_per_second, false)
     }
 
     pub fn encoder_on_cpu(
         &self,
         frames_per_second: u16,
+        is_slow: bool,
     ) -> std::result::Result<(Pixels, Encoder), String> {
-        let (pixels, data) = X264::new(self.size, frames_per_second)?;
+        let (pixels, data) = X264::new(self.size, frames_per_second, is_slow)?;
         Ok((pixels, Encoder::new(self.size, frames_per_second, data)?))
     }
 

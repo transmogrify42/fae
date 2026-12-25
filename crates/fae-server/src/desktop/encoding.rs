@@ -46,7 +46,8 @@ impl Frame {
             }
             // A GPU can encode only a few videos at once, so those are left to the others.
             Group::Slow(Format::H264) | Group::Own(_, Format::H264) => {
-                gpu.encoder_on_cpu(frames_per_second)?
+                let is_slow = matches!(group, Group::Slow(_));
+                gpu.encoder_on_cpu(frames_per_second, is_slow)?
             }
         };
         Ok(Self {

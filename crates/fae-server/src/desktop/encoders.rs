@@ -73,8 +73,17 @@ pub struct X264 {
     encoder: fae_x264::Encoder,
 }
 
-fn open(size: Size, frames_per_second: u16, quality: u8) -> Result<fae_x264::Encoder, String> {
+/// More pixels than this take too long with more effort.
+const MOST_PIXELS: usize = 2560 * 1600;
+
+fn open(
+    size: Size,
+    frames_per_second: u16,
+    quality: u8,
+    is_slow: bool,
+) -> Result<fae_x264::Encoder, String> {
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let pixels = usize::from(size.width) * usize::from(size.height);
     let encoder = fae_x264::Encoder::new(Settings {
         width: size.width,
         height: size.height,
@@ -82,6 +91,7 @@ fn open(size: Size, frames_per_second: u16, quality: u8) -> Result<fae_x264::Enc
         frames_per_second,
         threads: threads.min(8) as u16,
         quality,
+        more_effort: is_slow && threads >= 4 && pixels <= MOST_PIXELS,
     });
     encoder.ok_or_else(|| "The video encoder refused the desktop's size".into())
 }
@@ -101,12 +111,17 @@ fn failed() -> String {
 }
 
 impl X264 {
-    pub fn new(size: Size, frames_per_second: u16) -> Result<(Pixels, Self), String> {
+    /// `is_slow` is for a slow connection, where more effort makes far better pictures.
+    pub fn new(
+        size: Size,
+        frames_per_second: u16,
+        is_slow: bool,
+    ) -> Result<(Pixels, Self), String> {
         let pixels = usize::from(size.width) * usize::from(size.height);
         let encoder = Self {
             size,
             picture: Converted::new(size),
-            encoder: open(size, frames_per_second, 23)?,
+            encoder: open(size, frames_per_second, 23, is_slow)?,
         };
         Ok((Pixels::InMemory(vec![0; pixels * 4]), encoder))
     }
@@ -220,7 +235,7 @@ impl Encoder {
         data: impl DataEncoder + 'static,
     ) -> Result<Self, String> {
         // While something moves, nobody sees finer details of its color than this.
-        let color = open(size, frames_per_second, 30)?;
+        let color = open(size, frames_per_second, 30, false)?;
         Ok(Self::with(size, Box::new(data), Format::H264, Some(color)))
     }
 
@@ -449,7 +464,7 @@ mod tests {
     #[test]
     fn pictures_leave_the_gpu_only_where_and_when_they_are_needed() {
         let copied = Arc::new(AtomicUsize::new(0));
-        let (_, x264) = X264::new(SIZE, 60).unwrap();
+        let (_, x264) = X264::new(SIZE, 60, false).unwrap();
         let data = StandIn {
             x264,
             pixels: Vec::new(),
@@ -497,7 +512,7 @@ mod tests {
     #[test]
     fn whoever_wants_only_data_costs_nothing_more() {
         let copied = Arc::new(AtomicUsize::new(0));
-        let (_, x264) = X264::new(SIZE, 60).unwrap();
+        let (_, x264) = X264::new(SIZE, 60, false).unwrap();
         let data = StandIn {
             x264,
             pixels: Vec::new(),

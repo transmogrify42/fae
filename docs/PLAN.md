@@ -2052,6 +2052,11 @@ The native clients and the browser get their own screens:
   - Without a GPU, only these were tested: that choice, the headers of the video with FFmpeg, and the drawing with Mesa on the CPU.
   - Red Hat, Rocky and Fedora leave H.264 out of Mesa, so AMD GPUs there need another driver package. Until then the CPU encodes.
   - The console shows the load of AMD GPUs. Intel's drivers have no simple way to ask.
+- Done: more effort in H.264 for people whose connection is much worse than that of the others, if they don't get AV1. At
+  1920x1080, text that scrolls is 5 to 7 dB better at 1 to 2 Mbit/s, and at 10 Mbit/s it is 3 dB better with 29% less data. Moving 3D gains
+  1 to 3 dB. A picture takes 7 ms instead of 3.6. It isn't used above 2560x1600 or with fewer than four processors.
+  - Someone alone on a slow connection without AV1 doesn't get it. x264 can't switch to it later, and starting with a setting
+    that can made pictures on fast connections slower and up to 3 dB worse.
 - Not measured again: the encoder of `rusty_h264`. Version 1.0 is still the newest one.
 - Next: run it on real GPUs with the list in `docs/GPU-TESTS.md`. Then AV1 on GPUs that have it.
 - Test: each format against H.264 on the same recordings, for size, sharpness of text, delay and
