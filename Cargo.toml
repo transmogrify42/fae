@@ -64,6 +64,10 @@ zune-jpeg = "0.5"
 [patch.crates-io]
 libudev-sys = { path = "crates/fae-udev" }
 
+# This makes the program a tenth smaller, and builds take as long.
+[profile.release]
+codegen-units = 1
+
 # Without this, a debug client is so slow that desktops take its connection for a bad one.
 [profile.dev.package.rusty_h264]
 opt-level = 3

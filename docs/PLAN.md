@@ -2234,8 +2234,10 @@ Results so far:
 - Tested: every page of the browser client, the sign-in page and the console with axe, in light and dark. The only finding left
   is a header above buttons without visible text, which has a name. Orca reads the native client, and speaks inside a
   desktop with its sound arriving at the viewer.
-- Size: the program is 99 MB, of which 63 MB is code and 24 MB data. The packages are 34 to 36 MB. Thin LTO doesn't make
-  it smaller.
+- Size: the program is 89 MB, and was 99 MB before each crate became one unit of code. The build takes as long. Thin LTO doesn't
+  make it smaller.
+- Tested: the release build of Rocky Linux 8 passes `scripts/test-cluster.sh` with 120 people. A lost server's 18 people have
+  another desktop after 18 s, and everyone is back 38 s after the gateway was lost. This machine has too little memory for 200.
 - Not tested: packages on Debian and Fedora, because their servers can't be reached from the build machine. Everything about
   the Mac packages. Windows on a real computer. Installers with a real signature.
 - Left, and needs other people: a key for the packages, an Apple Developer ID and a certificate for Windows. Someone new who
