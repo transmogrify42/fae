@@ -1,0 +1,488 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>The protocol | Fae</title><link rel="canonical" href="https://transmogrify42.github.io/fae/develop/protocol/"/><link rel="sitemap" href="/fae/sitemap-index.xml"/><link rel="shortcut icon" href="/fae/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.5.3"/><meta name="generator" content="Starlight v0.43.4"/><meta property="og:title" content="The protocol"/><meta property="og:type" content="article"/><meta property="og:url" content="https://transmogrify42.github.io/fae/develop/protocol/"/><meta property="og:locale" content="en"/><meta property="og:description" content="How clients reach a desktop, exchange messages with it, and cope with lost data."/><meta property="og:site_name" content="Fae"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="How clients reach a desktop, exchange messages with it, and cope with lost data."/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/fae/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/fae/_astro/common.DNvoDFFV.css"><script type="module" src="/fae/_astro/page.Bqi_3Aqh.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>Skip to content</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/fae/" class="site-title sl-flex" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>Fae</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;Search&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="Search" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>Search</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>Cancel</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/fae/_astro/Search.astro_astro_type_script_index_0_lang.CBopTepT.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><a href="https://github.com/transmogrify42/fae" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e)),r=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function i(t){document.querySelectorAll(`starlight-theme-select select`).forEach(e=>{e.value=t}),document.documentElement.dataset.theme=t===`auto`?r():t,function(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}(t)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&i(`auto`)});var a=class extends HTMLElement{constructor(){super(),i(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&i(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,a);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="0f2m7bm" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Get started</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/start/install/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Install Fae</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/start/first-desktop/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Start your first desktop</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Use a desktop</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/use/connecting/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Connect to a desktop</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/use/daemon/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>One address for all your desktops</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/use/window/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Window, monitors and shortcuts</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/use/sharing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Work with others</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/use/files/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Copy, files and printing</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/use/devices/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Sound, camera and devices</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/use/apps/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Open a single app</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/use/open-desktop/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Share a computer&#39;s own desktop</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/use/recordings/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Recordings and time travel</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/use/accessibility/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Keyboard and screen readers</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/use/agents/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>AI agents</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Set up a server</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/servers/setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Set up a server</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/servers/certificates/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Certificates</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/servers/policies/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Policies</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/servers/desktop-kinds/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Offer kinds of desktops</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/servers/console/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>The console</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/servers/api/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>The management API</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/servers/recordings/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Manage recordings</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/servers/watermarks/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Watermarks</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/servers/audit/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>The audit log</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/servers/chat-rooms/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Chat rooms for teams</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Sign-in</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/sign-in/overview/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Choose how people sign in</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/sign-in/openid/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>OpenID Connect</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/sign-in/saml/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>SAML</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/sign-in/personal-certificates/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Certificates and smart cards</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/sign-in/kerberos/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Kerberos</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/sign-in/managed-computers/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Require managed computers</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Many servers</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/many-servers/several-servers/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Connect several servers</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/many-servers/files-that-follow/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Files that follow people</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/many-servers/power/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Turn servers on and off</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/many-servers/kubernetes/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Kubernetes</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Reference</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/reference/commands/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Commands</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/reference/settings-files/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Settings files</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/reference/ports/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Network ports</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/reference/gpus/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>GPUs</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/reference/what-works/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>What works where</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/reference/troubleshooting/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Develop</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/develop/building/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Build from source</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/develop/protocol/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>The protocol</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/develop/messages/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Messages</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/develop/testing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Tests and benchmarks</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/develop/releasing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Release a version</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><a href="https://github.com/transmogrify42/fae" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>On this page<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#overview" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#how-messages-are-written" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>How messages are written</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#reaching-a-desktop" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Reaching a desktop</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#proving-who-someone-is" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Proving who someone is</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#the-managed-service" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>The managed service</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#pictures" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Pictures</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#keys-that-must-not-get-stuck" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Keys that must not get stuck</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#channels" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Channels</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#lost-packets" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Lost packets</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#versions" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Versions</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#performance" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Performance</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#response" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Response</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#bad-links" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Bad links</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#messages" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Messages</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#memory" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Memory</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#building-a-client" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Building a client</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/fae/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.Dzdv2VBQ.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#overview" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#how-messages-are-written" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>How messages are written</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#reaching-a-desktop" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Reaching a desktop</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#proving-who-someone-is" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Proving who someone is</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#the-managed-service" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>The managed service</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#pictures" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Pictures</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#keys-that-must-not-get-stuck" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Keys that must not get stuck</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#channels" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Channels</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#lost-packets" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Lost packets</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#versions" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Versions</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#performance" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Performance</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#response" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Response</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#bad-links" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Bad links</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#messages" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Messages</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#memory" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Memory</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#building-a-client" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Building a client</span></a></li></ul></nav></starlight-toc><script type="module" src="/fae/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>The protocol</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><p>This chapter is for developers who want to build a client, debug a connection or change the protocol. It explains
+how a client reaches a desktop, how the two exchange messages, and how fast that is.
+<a href="/fae/develop/messages/">Messages</a> lists every message.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="overview">Overview</h2><a class="sl-anchor-link" href="#overview"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Overview”</span></a></div>
+<p>A desktop and its clients exchange messages. The same messages travel over every kind of connection:</p>
+<table>
+<thead>
+<tr>
+<th>Connection</th>
+<th>Used by</th>
+<th>Encryption</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>QUIC</td>
+<td>The native client, over the network</td>
+<td>TLS 1.3</td>
+</tr>
+<tr>
+<td>WebTransport</td>
+<td>Browsers</td>
+<td>TLS 1.3</td>
+</tr>
+<tr>
+<td>WebSocket over HTTPS</td>
+<td>Both, where a network blocks UDP</td>
+<td>TLS 1.3</td>
+</tr>
+<tr>
+<td>SSH</td>
+<td><code dir="auto">fae</code> with a computer that accepts SSH</td>
+<td>SSH</td>
+</tr>
+<tr>
+<td>Unix socket</td>
+<td>Programs on the desktop’s own computer</td>
+<td>None. File permissions protect it</td>
+</tr>
+</tbody>
+</table>
+<p>A desktop listens on port 8000 plus its display number, so desktop <code dir="auto">:32</code> uses 8032. QUIC and WebTransport use the
+UDP port, and HTTPS uses the TCP port with the same number. The managed service listens on 443.</p>
+<p>The messages are defined in
+<a href="https://github.com/transmogrify42/fae/blob/main/crates/fae-protocol/schema/messages.capnp"><code dir="auto">messages.capnp</code></a>. There are two at the top: <code dir="auto">ToServer</code> for everything that a client
+sends, and <code dir="auto">ToClient</code> for everything that it receives. Each holds exactly one of the kinds in the list.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="how-messages-are-written">How messages are written</h2><a class="sl-anchor-link" href="#how-messages-are-written"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “How messages are written”</span></a></div>
+<p>Every message uses the standard stream format of <a href="https://capnproto.org/encoding.html">Cap’n Proto</a>, in a single segment:</p>
+<table>
+<thead>
+<tr>
+<th>Bytes</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0 to 3</td>
+<td>The number of segments minus one. Always 0</td>
+</tr>
+<tr>
+<td>4 to 7</td>
+<td>The length of the message in words of 8 bytes, lowest byte first</td>
+</tr>
+<tr>
+<td>From 8</td>
+<td>The message</td>
+</tr>
+</tbody>
+</table>
+<p>A message from the desktop can have up to 64 MiB. A client may send up to 2 MiB, and up to 64 KiB before it has
+been let in. The connection ends if a message is larger or damaged.</p>
+<p>WebSocket frames and QUIC packets have no meaning of their own: one message can span several, and several can share one.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="reaching-a-desktop">Reaching a desktop</h2><a class="sl-anchor-link" href="#reaching-a-desktop"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Reaching a desktop”</span></a></div>
+<ol>
+<li>The client connects with QUIC, using the ALPN name <code dir="auto">fae</code>. If there is no connection after one second, it also tries
+HTTPS, and keeps whichever works first.</li>
+<li>Browsers fetch <code dir="auto">/certificate</code>, which returns the SHA-256 hash of the certificate for WebTransport, and then
+connect with that hash. If that fails within three seconds, they open a WebSocket.</li>
+<li>The client opens one stream in both directions, and sends <code dir="auto">hello</code>.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>From</th>
+<th>Message</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Client</td>
+<td><code dir="auto">hello</code>, with the version and a secret or a password</td>
+<td>First</td>
+</tr>
+<tr>
+<td>Desktop, then client</td>
+<td><code dir="auto">passwordAnswer</code>, then <code dir="auto">passwordProof</code></td>
+<td>Only with a password</td>
+</tr>
+<tr>
+<td>Desktop</td>
+<td><code dir="auto">welcome</code>, with the title, the size and a token</td>
+<td>Once the client is let in</td>
+</tr>
+<tr>
+<td>Desktop</td>
+<td><code dir="auto">people</code>, <code dir="auto">monitors</code>, <code dir="auto">mayChat</code>, <code dir="auto">mayListen</code> and others</td>
+<td>Right after that, and after each change</td>
+</tr>
+<tr>
+<td>Desktop</td>
+<td><code dir="auto">picture</code>, a whole one</td>
+<td>Once</td>
+</tr>
+<tr>
+<td>Client</td>
+<td><code dir="auto">key</code>, <code dir="auto">pointer</code>, <code dir="auto">scroll</code> and others</td>
+<td>Any time</td>
+</tr>
+<tr>
+<td>Desktop</td>
+<td><code dir="auto">picture</code>, <code dir="auto">cursor</code>, <code dir="auto">sound</code> and others</td>
+<td>Any time</td>
+</tr>
+<tr>
+<td>Client</td>
+<td><code dir="auto">arrived</code>, with the number of a picture</td>
+<td>After each picture</td>
+</tr>
+<tr>
+<td>Desktop</td>
+<td><code dir="auto">ended</code>, with the reason</td>
+<td>Last</td>
+</tr>
+</tbody>
+</table>
+<p>If the desktop doesn’t let the client in, it answers <code dir="auto">refused</code> with a reason for people to read, and the connection ends.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="proving-who-someone-is">Proving who someone is</h3><a class="sl-anchor-link" href="#proving-who-someone-is"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Proving who someone is”</span></a></div>
+<p>A connection proves this in one of four ways:</p>
+<ul>
+<li><strong>A link</strong>, such as <code dir="auto">fae://server:8032/#…</code>. The part after <code dir="auto">#</code> holds 16 secret bytes and the SHA-256 hash of the desktop’s
+certificate, in URL-safe Base64. The client accepts only that certificate, so nobody can pretend to be the desktop. A link works once, within 24 hours. The client then gets a token for coming back, which lasts 24 hours after its last use, or for the owner until the desktop ends.</li>
+<li><strong>A password.</strong> The native client uses OPAQUE (<a href="https://www.rfc-editor.org/rfc/rfc9807">RFC 9807</a>): the password never leaves the client, and
+both sides mix the certificate into the exchange, so that nobody in between can use it or guess from it. The page for
+browsers sends the password itself inside TLS, because whoever could change the exchange could also change the page.</li>
+<li><strong>A token</strong> from the last <code dir="auto">welcome</code>. A client uses it to come back after a lost connection.</li>
+<li><strong>The connection itself</strong>, over SSH or the Unix socket. The operating system already knows whose it is.</li>
+</ul>
+<p>A client that connects over SSH can set <code dir="auto">wantsDirect</code>. <code dir="auto">welcome</code> then contains the port, the certificate and a token, and
+the client moves to QUIC, which copes better with lost packets.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="the-managed-service">The managed service</h3><a class="sl-anchor-link" href="#the-managed-service"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “The managed service”</span></a></div>
+<p>With the managed service, <code dir="auto">signIn</code> comes before <code dir="auto">hello</code>. The service answers with <code dir="auto">question</code> as often as it needs to, or with
+<code dir="auto">signInAt</code>, which is the page of an identity provider. After <code dir="auto">signedIn</code>, the client chooses a desktop with
+<code dir="auto">openDesktop</code>, or starts one with <code dir="auto">startDesktop</code>. It then sends <code dir="auto">hello</code> over the same connection, and from
+there on everything is as above. A gateway passes the connection on to the server with the desktop.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="pictures">Pictures</h2><a class="sl-anchor-link" href="#pictures"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Pictures”</span></a></div>
+<p>The desktop sends a picture whenever the screen changes, and nothing while it is still. A picture consists of up to three layers:</p>
+<ol>
+<li><code dir="auto">data</code> is an H.264 video in 4:2:0, which nearly every decoder can handle.</li>
+<li><code dir="auto">color</code> is a second H.264 video with the color that 4:2:0 loses, so that colored text stays sharp.</li>
+<li><code dir="auto">strips</code> contain the original pixels of whatever has stopped moving, as PNG. They cover the video.</li>
+</ol>
+<p>A client decodes the first video, adds the second one where <code dir="auto">coarse</code> says that it is up to date, and draws the
+strips over both where <code dir="auto">exact</code> says so. The schema has the formulas. A client that can’t keep up can ask for <code dir="auto">data</code> alone with <code dir="auto">lessData</code>.</p>
+<p>With <code dir="auto">decodesAv1</code>, a client says that it can decode AV1 with a color for each pixel (4:4:4). If its connection carries less than 10 Mbit/s,
+or if it asks for less data, <code dir="auto">format</code> can then be <code dir="auto">av1</code>. <code dir="auto">data</code> has all of the color in that case, so <code dir="auto">color</code> stays empty. The strips work as before.
+The desktop goes back to H.264 once the connection carries 15 Mbit/s, or for five minutes if encoding a picture takes more than 50 ms on average.</p>
+<p>The client confirms each decoded picture with <code dir="auto">arrived</code>, together with the time that the picture waited for the decoder. From
+this the desktop calculates how much the connection carries, how long the way is, and whether the decoder is slow. A slow
+connection gets smaller pictures. A slow decoder gets fewer pictures at full quality.</p>
+<p>A client that can’t decode a picture sends <code dir="auto">startOver</code>, and receives a whole one.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="keys-that-must-not-get-stuck">Keys that must not get stuck</h2><a class="sl-anchor-link" href="#keys-that-must-not-get-stuck"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Keys that must not get stuck”</span></a></div>
+<p>While a key, a button or a finger is down, the client repeats its message every 200 ms. The desktop lets go one second after the last
+one. A lost connection therefore can’t leave a key pressed.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="channels">Channels</h2><a class="sl-anchor-link" href="#channels"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Channels”</span></a></div>
+<p>A channel connects a program in the desktop with one on a person’s own computer. After <code dir="auto">welcome</code>, a client says with <code dir="auto">channels</code> for
+which names it has a program. <code dir="auto">fae channel NAME</code> connects to the desktop’s Unix socket and sends <code dir="auto">channel</code> with <code dir="auto">open</code> instead of <code dir="auto">hello</code>.
+The desktop passes that on to the owner if they offer the name, and otherwise to the last person who connected and offers it, with a number, and the client starts its program.</p>
+<p>Then both sides send <code dir="auto">data</code>, and answer each one with <code dir="auto">taken</code> once their program has read it. This is how the sender finds out
+how much the connection can carry. <code dir="auto">close</code> ends one direction, so a program can still answer after the end of the
+question. <code dir="auto">gone</code> ends both.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="lost-packets">Lost packets</h2><a class="sl-anchor-link" href="#lost-packets"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Lost packets”</span></a></div>
+<p>In a stream, everything waits for whatever was lost before it. On a link with 200 ms round trip, that is
+more than 200 ms for each loss. Over QUIC and WebTransport, both sides therefore use datagrams:</p>
+<ul>
+<li><strong>Sound</strong> and the voices of a call always use them, once the client has shown that datagrams arrive.
+Each contains the previous one as well, so losing a single one is not audible.</li>
+<li><strong>What a microphone hears</strong> goes to the desktop in the same way.</li>
+<li><strong>Pictures</strong> use them after the first loss on the connection. Until then, the stream is cheaper.</li>
+<li><strong>Everything else</strong> stays in the stream, in order.</li>
+</ul>
+<p>SSH, WebSocket and Unix sockets have no datagrams, so everything stays in order there.</p>
+<p>The first byte of a datagram says what it is. Numbers have their lowest byte first.</p>
+<table>
+<thead>
+<tr>
+<th>First byte</th>
+<th>From</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>Client</td>
+<td>Nothing. It shows that datagrams arrive. Repeated every 500 ms, at most 10 times, until the desktop answers with one</td>
+</tr>
+<tr>
+<td>1</td>
+<td>Client</td>
+<td>What has arrived, and what is missing: the number of the first part that isn’t there (4 bytes), then for each row of missing parts the first one (4) and how many there are (1)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Desktop</td>
+<td>A part of a picture: its number (4), the round trip in ms (2), and the part itself, which is described below</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Desktop</td>
+<td>Sound: its number (4), the message, and the previous message if there is room</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Desktop</td>
+<td>A parity: the first part that it covers (4), how many it covers (1), its index (1), the round trip in ms (2), and the data</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Desktop</td>
+<td>The voices of a call, like sound but with numbers of their own</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Client</td>
+<td>What a microphone hears, laid out like sound: <code dir="auto">speak</code> or <code dir="auto">talk</code></td>
+</tr>
+</tbody>
+</table>
+<p>In WebTransport, the number of the session precedes this, as HTTP/3 requires.</p>
+<p>A picture is cut into parts of equal size, so that each packet has at most 1150 bytes. Parts are numbered from 1 through the whole
+connection. Each one starts with 10 bytes: how many pictures came over the stream before the first loss (4), how much of the
+picture’s message is left from this part on (4), and how much of that is in this part (2).</p>
+<p>A parity covers up to 128 parts in a row, including those 10 bytes, and reaches back over the last four pictures. It is the sum of
+the parts, each multiplied by a weight, in the field with 256 elements and the polynomial <code dir="auto">0x11d</code>. The weight is the
+inverse of <code dir="auto">(128 + index) XOR (part modulo 128)</code>. This is a Cauchy Reed-Solomon code: any parities that cover the same
+parts can replace as many of them. Because parities overlap, those of the next picture also help with what was lost in this one. Networks
+often lose several packets in a row, and this is what helps then.</p>
+<p>The desktop sends as many parities as the usual loss requires, with a wide margin, and none if less than 0.05% is lost. If something is
+still missing after 15 ms, the client asks for it. The desktop then sends those parts again, and a parity for
+every four of them. Clients deliver all messages in their original order.</p>
+<p>Both sides use BBR for congestion control, because it doesn’t mistake every loss for a full link.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="versions">Versions</h2><a class="sl-anchor-link" href="#versions"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Versions”</span></a></div>
+<p><code dir="auto">version</code> in <code dir="auto">hello</code> is 1. It changes only when older programs would misunderstand newer ones. Everything else grows:</p>
+<ul>
+<li>New messages and fields are only added at the end.</li>
+<li>A program ignores messages that it doesn’t know, and unknown fields have their default value.</li>
+<li>Fields that aren’t used any more stay in the schema, with a comment.</li>
+</ul>
+<p>After a change to the schema, run these commands:</p>
+<div class="expressive-code"><link rel="stylesheet" href="/fae/_astro/ec.mx3f3.css"><script type="module" src="/fae/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="sh" class="wrap" style="--ecMaxLine:57ch"><code><div class="ec-line"><div class="code"><span style="--0:#C5E478;--1:#3B61B0">UPDATE</span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#ECC48D;--1:#3B61B0">1</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">cargo</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">test</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">-p</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">fae-protocol</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">--test</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">generated</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C5E478;--1:#3B61B0">UPDATE</span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#ECC48D;--1:#3B61B0">1</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">cargo</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">test</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">-p</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">fae-protocol</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">--test</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">documented</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C5E478;--1:#3B61B0">cd</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">crates/fae-web/page</span><span style="--0:#D6DEEB;--1:#403F53"> &amp;&amp; </span><span style="--0:#82AAFF;--1:#3B61B0">npm</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">run</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">schema</span><span style="--0:#D6DEEB;--1:#403F53"> &amp;&amp; </span><span style="--0:#82AAFF;--1:#3B61B0">npm</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">run</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">build</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="UPDATE=1 cargo test -p fae-protocol --test generatedUPDATE=1 cargo test -p fae-protocol --test documentedcd crates/fae-web/page &amp;&amp; npm run schema &amp;&amp; npm run build"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h2"><h2 id="performance">Performance</h2><a class="sl-anchor-link" href="#performance"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Performance”</span></a></div>
+<p>All numbers come from a virtual machine with 4 cores and no GPU, with H.264 from x264. The links were simulated. Nothing here was
+measured on a real bad network, with a decoder that is really slow, or on a GPU since the last changes.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="response">Response</h3><a class="sl-anchor-link" href="#response"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Response”</span></a></div>
+<p>The middle value of each step, at 1920x1080:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Someone types</th>
+<th>3D fills the screen</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Draw the desktop</td>
+<td>1.6 ms</td>
+<td>1.5 ms</td>
+</tr>
+<tr>
+<td>Load the picture</td>
+<td>1.0 ms</td>
+<td>4.1 ms</td>
+</tr>
+<tr>
+<td>Encode it</td>
+<td>4.0 ms</td>
+<td>9.0 ms</td>
+</tr>
+<tr>
+<td>From the key to the decoded picture</td>
+<td>11.5 ms</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="bad-links">Bad links</h3><a class="sl-anchor-link" href="#bad-links"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Bad links”</span></a></div>
+<p>Moving 3D at 1280x720. A link is written as round trip, loss and speed. The gap is the one that 99% of the gaps between two pictures
+don’t exceed.</p>
+<table>
+<thead>
+<tr>
+<th>Link</th>
+<th>Native client, all in one stream</th>
+<th>Native client, now</th>
+<th>Browser, now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Local network</td>
+<td>60 pictures per second, 22 ms</td>
+<td>60, 21 ms</td>
+<td>60</td>
+</tr>
+<tr>
+<td>80 ms, 1%, 20 Mbit/s</td>
+<td>60, 112 ms</td>
+<td>60, 24 ms</td>
+<td>59</td>
+</tr>
+<tr>
+<td>200 ms, 3%, 5 Mbit/s</td>
+<td>51, 252 ms</td>
+<td>59, 26 ms</td>
+<td>50 to 57</td>
+</tr>
+</tbody>
+</table>
+<p>WebRTC between two Chrome browsers on the same links, with similar pictures:</p>
+<table>
+<thead>
+<tr>
+<th>Link</th>
+<th>Pictures per second</th>
+<th>Frozen</th>
+<th>Delay that its buffer adds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>80 ms, 1%, 20 Mbit/s</td>
+<td>55</td>
+<td>1.8% of the time</td>
+<td>88 ms</td>
+</tr>
+<tr>
+<td>200 ms, 3%, 5 Mbit/s</td>
+<td>48</td>
+<td>11.5% of the time</td>
+<td>237 ms</td>
+</tr>
+</tbody>
+</table>
+<p>Losses in bursts, with 80 ms, 3% in groups of about four packets, and 20 Mbit/s:</p>
+<table>
+<thead>
+<tr>
+<th>Client</th>
+<th>Pictures per second</th>
+<th>Gap</th>
+<th>Frozen</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Native</td>
+<td>60</td>
+<td>68 ms</td>
+<td></td>
+</tr>
+<tr>
+<td>Browser</td>
+<td>56</td>
+<td></td>
+<td>1.9% of the time</td>
+</tr>
+</tbody>
+</table>
+<p>Two cases remain weak. If about ten packets in a row get lost, pictures are frozen for about 12% of the time in simulations. If three
+people share one link with 200 ms, 3% and 5 Mbit/s, they are frozen for 60 to 70% of the time.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="messages">Messages</h3><a class="sl-anchor-link" href="#messages"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Messages”</span></a></div>
+<p>Time to write and read a message with a picture of 10 KB, and the size of a pointer’s position:</p>
+<table>
+<thead>
+<tr>
+<th>Format</th>
+<th>Write</th>
+<th>Read</th>
+<th>Position</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cap’n Proto</td>
+<td>308 ns</td>
+<td>274 ns</td>
+<td>48 bytes</td>
+</tr>
+<tr>
+<td>Protobuf (<code dir="auto">prost</code>)</td>
+<td>204 ns</td>
+<td>215 ns</td>
+<td>12 bytes</td>
+</tr>
+<tr>
+<td>FlatBuffers (<code dir="auto">planus</code>)</td>
+<td>644 ns</td>
+<td>8 ns</td>
+<td>48 bytes</td>
+</tr>
+<tr>
+<td><code dir="auto">postcard</code></td>
+<td>252 ns</td>
+<td>14 ns</td>
+<td>9 bytes</td>
+</tr>
+</tbody>
+</table>
+<p>A connection carries a few hundred messages per second, so none of these differences matters. Cap’n Proto was
+chosen because old and new programs understand each other, and because it exists for Rust and for TypeScript.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="memory">Memory</h3><a class="sl-anchor-link" href="#memory"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Memory”</span></a></div>
+<p>A desktop with one client at 1280x720 uses 170 MB, including the Wayland compositor and the encoder. The client uses 33 MB
+without its window.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="building-a-client">Building a client</h2><a class="sl-anchor-link" href="#building-a-client"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Building a client”</span></a></div>
+<p>The crate <code dir="auto">fae-protocol</code> contains the messages, links and OPAQUE. <code dir="auto">fae-network</code> contains the connections, including lost packets.
+Both have the Apache 2.0 license. <a href="https://github.com/transmogrify42/fae/blob/main/crates/fae-client/examples/viewer.rs"><code dir="auto">viewer.rs</code></a> is a small client that decodes
+everything and shows nothing.</p>
+</div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/transmogrify42/fae/edit/main/docs/site/src/content/docs/develop/protocol.md" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/fae/develop/building/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Build from source</span></span></a><a href="/fae/develop/messages/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Messages</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>

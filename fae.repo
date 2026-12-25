@@ -1,0 +1,6 @@
+[fae]
+name=Fae
+baseurl=https://transmogrify42.github.io/fae/rpm
+gpgkey=https://transmogrify42.github.io/fae/fae.asc
+gpgcheck=1
+repo_gpgcheck=1
