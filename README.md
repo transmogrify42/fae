@@ -180,8 +180,15 @@ those that only know ALSA, unless ALSA's PulseAudio plugin is installed. Sound i
 When a program in the desktop starts to record, Fae asks whether it may use your microphone. While it
 records, a button at the top shows whether it hears you, and turns the microphone off and on. Fae
 forgets your answers when you close the window. By default only the desktop's owner can speak. In
-browsers, this needs HTTPS and a recent version. The native client doesn't remove echoes, so wear
-headphones in calls there. Programs can also record what the desktop plays.
+browsers, this needs HTTPS and a recent version. Echoes of your speakers and noise are removed.
+Programs can also record what the desktop plays.
+
+The people in a desktop can also call each other, without another app. Open the panel and choose **Call**.
+Everyone else in the desktop is asked whether they want to join, with their microphone or just to listen. Nobody's
+microphone or camera is on before they turn it on. The panel shows who is in the call and who talks, and the
+buttons next to it mute you, show your camera and leave. Nobody outside the desktop can join or be called.
+If the desktop is being recorded, everyone is told so before they join. The recording then has the voices of the call,
+but not the cameras.
 
 Your camera works the same way: Fae asks when a program in the desktop starts to film, and a button
 at the top shows whether it sees you. Nothing has to be installed on the server for this. Programs
@@ -291,7 +298,7 @@ when { context.role == "control" };
 `watchRecordings` works the same way. Guests who may watch see the recordings of the desktop as
 it runs now, and not older ones. Deleting takes both.
 
-Policies can change who may connect, have control, hear the desktop, speak, film, use their smart cards and security keys, connect devices, use channels, draw, use the whiteboard, chat, ask agents, copy out,
+Policies can change who may connect, have control, hear the desktop, speak, film, join calls, show their camera there, use their smart cards and security keys, connect devices, use channels, draw, use the whiteboard, chat, ask agents, copy out,
 paste in, upload and download files, print, capture the screen, record, watch recordings, and see the desktop without a watermark or a hidden one. They are written in [Cedar](https://www.cedarpolicy.com). An administrator's are in `/etc/fae/policy.cedar`. In
 `~/.config/fae/policy.cedar` you can forbid more for your own desktops. Changes apply within
 seconds, also to those who are connected:

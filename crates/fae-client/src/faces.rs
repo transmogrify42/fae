@@ -21,6 +21,9 @@ const EDGE: f32 = 12.0;
 /// Without news for this long, the last picture says nothing any more.
 const OLD: Duration = Duration::from_secs(3);
 
+/// Ours are much smaller. Graphics cards can't show just any size, and anyone could send it.
+const LARGEST: usize = 1920;
+
 struct Face {
     picture: TextureHandle,
     at: Instant,
@@ -198,7 +201,10 @@ pub fn watch(tell: impl Fn(u64, ColorImage) + Send + 'static) -> std::io::Result
                 camera.last = filmed.number;
                 camera.at = Instant::now();
                 match camera.decoder.decode(filmed.data) {
-                    Ok(Some(picture)) => tell(person, color(&picture)),
+                    Ok(Some(picture)) if picture.width.max(picture.height) <= LARGEST => {
+                        tell(person, color(&picture));
+                    }
+                    Ok(Some(_)) => {}
                     Ok(None) => {}
                     Err(_) => {
                         cameras.remove(&person);

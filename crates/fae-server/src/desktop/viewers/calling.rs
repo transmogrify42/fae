@@ -17,8 +17,8 @@ const TICK: Duration = Duration::from_micros(FRAME as u64 * 1_000_000 / RATE as 
 /// If the computer was too busy for longer than this, the call goes on from now.
 const LATE: Duration = Duration::from_millis(100);
 
-/// How much of what the microphones hear may wait to be mixed.
-const VOICES_WAITING: usize = 512;
+/// How much of what a microphone hears may wait to be mixed. Nobody takes the others' places.
+const VOICES_WAITING: usize = 64;
 
 /// A packet of ours is much smaller.
 const LARGEST_VOICE: usize = 1500;
@@ -191,7 +191,8 @@ impl Viewers {
     /// Keeps what someone's microphone hears for the others in the call.
     pub fn talk(&self, id: u64, number: u64, packet: &[u8]) {
         let mut list = self.list();
-        if packet.len() > LARGEST_VOICE || list.call.voices.len() >= VOICES_WAITING {
+        let waiting = list.call.voices.iter().filter(|voice| voice.person == id);
+        if packet.len() > LARGEST_VOICE || waiting.count() >= VOICES_WAITING {
             return;
         }
         let now = list.find(id).map(|viewer| viewer.member.calling.now);

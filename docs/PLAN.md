@@ -1248,7 +1248,7 @@ The native clients and the browser get their own screens:
   off and on while recording, a tone that the desktop plays, and Chromium's own test microphone in the browser client.
 - Not tested: a real microphone and voice, echoes, unplugging it, macOS and Windows, where the
   packages also have to say why they need it, Firefox and Safari, and the delay in browsers. The
-  native client doesn't remove echoes. Browsers do that themselves.
+  native client doesn't remove echoes until Phase 11.5. Browsers do that themselves.
 - Done: rich text and images on the clipboard, in both directions, in the browser and in the native
   client. Policies tell them apart by `contentType`: "text", "richText" and "image". They go in parts
   behind everything else, up to 256 KiB at once. Copied files stay out of the clipboard, because
@@ -2154,12 +2154,45 @@ Phase 7 brings the microphone and camera that this needs.
 - Test: eight people talk without echo, and with less than 200 ms of delay on a good connection.
   The desktop stays as quick as without a call.
 - Consider: live captions, and a transcript that searching can use when the call is recorded. They have to be
-  made on the desktop's own server or on people's computers, so that no voices leave them. One candidate
-  is NVIDIA's Nemotron 3.5 ASR Streaming: 0.6 billion parameters, 40 languages, and weights under
-  OpenMDW-1.1, which still has to be checked at the source. Others have converted it to ONNX, and
-  one reports 3.8 times real time on a CPU. Try it from Rust, and measure errors, load and size.
+  made on the desktop's own server or on people's computers, so that no voices leave them.
 - Build: recordings have the voices of a call too, and everyone in it knows that before they speak.
 - Test: policies can turn off voice and video separately, and everyone sees who can hear them.
+- Done: calls in browsers and in the native client. The desktop mixes the voices, so everyone gets a single sound
+  with all the others in it, and never themselves. Cameras are passed on as they are, smaller when there are more than two,
+  and not over connections below 1.5 Mbit/s. Policies decide with the actions `joinCall` and `showCamera`, and everyone may
+  do both by default. A change applies at once, also to a call that goes on.
+- Done: the native client removes echo and noise, and evens out how loud people are, like browsers do. That is
+  `sonora`, which is written in Rust. Microphones for apps in the desktop get the same.
+- Done: what microphones hear goes to the desktop in datagrams, each with the one before, as sound does in the other
+  direction. Lost data doesn't hold it up any more.
+- Measured on 4 cores, with virtual speakers and microphones and recorded speech, from one person's microphone to
+  another's speakers, with the devices' own buffers:
+
+  | | Delay |
+  | --- | --- |
+  | Two people, native client, same computer | 88 to 103 ms |
+  | Eight people, native client, same computer | 109 ms |
+  | Browser and native client, same computer | 137 to 144 ms, either way |
+  | Native client, 80 ms round trip, 1% loss | 153 ms, and 270 before datagrams |
+  | Native client, 200 ms round trip, 3% loss | 219 ms, and 321 before datagrams |
+  | Browser, 80 ms round trip, 1% loss | 175 ms to it, and 211 from it |
+
+  - Echo: with the speakers as loud in the microphone as they play, 26 to 65 dB less comes back.
+  - Eight people in a call cost the desktop 17% of one core. A key press took 11.4 ms to the decoded picture
+    during that, and 11.7 without a call.
+- Tested: a call that was recorded has its voices in both players. Whoever is asked to join reads first that the desktop is
+  recorded, and whoever is in a call is told when a recording starts.
+- Speech to text was tried and isn't built. NVIDIA's Nemotron 3.5 ASR Streaming has 0.6 billion parameters and
+  weights under OpenMDW-1.1, as its page says. Its version in ONNX with 8 bits had 7.4% wrong words in 501 words of
+  read English, with punctuation. It is a download of 750 MB and needs 1.2 GB of memory.
+  - `rten`, the engine in Rust that already reads the screen, runs it unchanged. But it needs two cores and
+    254 ms for each 320 ms of speech. ONNX Runtime, which is C++, needs one core and 151 ms.
+  - Live captions would therefore take more than one core from each desktop with a call, and the desktop should stay
+    as quick as without one. A transcript that is made after a recorded call, when nothing else needs the CPU, would work with
+    `rten` today. It is the way to go on, as an option that administrators turn on, because of its size.
+  - Only read English was measured, not real calls, accents or other languages.
+- Not tested: real microphones, speakers, cameras and rooms; the camera of the native client; Safari and Firefox; calls on a Mac
+  and on Windows; eight people with cameras; people who really talk at the same time.
 
 ### Phase 12: Release
 

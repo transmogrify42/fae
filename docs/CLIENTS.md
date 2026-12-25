@@ -1,6 +1,6 @@
 # What works in which client
 
-From real runs on one Linux computer, up to Phase 8, and on one Mac in Phase 11. Devices were made up in
+From real runs on one Linux computer, up to Phase 8 and for calls in Phase 11.5, and on one Mac in Phase 11. Devices were made up in
 software, because no real ones were at hand. `docs/PLAN.md` says how each was tested, and its limits.
 
 - **Yes**: it was run and works.
@@ -13,6 +13,7 @@ software, because no real ones were at hand. `docs/PLAN.md` says how each was te
 | Sound | Yes | Untested | Untested | Yes | Yes | Untested |
 | Microphone | Yes | Untested | Untested | Yes | Yes | Untested |
 | Camera | Yes | Untested | Untested | Yes | Yes | Untested |
+| Calls | Yes | Untested | Untested | Yes | Untested | Untested |
 | Copy and paste text | Yes | Untested | Untested | Yes | Yes | Untested |
 | Copy and paste rich text and images | Yes | Untested | Untested | Yes | Untested | Untested |
 | Upload and download files | Yes | Untested | Untested | Yes | Yes | Untested |
