@@ -2,7 +2,7 @@
 Type=Application
 Name=Fae
 Comment=Open a desktop on another computer
-Exec=fae %u
+Exec=fae --open %u
 Icon=fae
 StartupWMClass=fae
 Categories=Network;RemoteAccess;

@@ -46,6 +46,9 @@ fae url work --browser   # for a browser
 Open it within a day. The computer that opens it first can come back for as long as the desktop runs. The link doesn't
 work on any other computer.
 
+If you click a link in another program, such as an email, the app asks before it connects. A desktop gets what you type and copy,
+so connect only to people you trust.
+
 To go on with your phone or another computer, open the settings and choose **Show code** next to **Another device**.
 Scan the code there.
 

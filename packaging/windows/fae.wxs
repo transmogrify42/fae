@@ -23,7 +23,7 @@
               <RegistryValue Root="HKCU" Key="Software\Classes\fae" Type="string" Value="Fae desktop" KeyPath="yes"/>
               <RegistryValue Root="HKCU" Key="Software\Classes\fae" Name="URL Protocol" Type="string" Value=""/>
               <RegistryValue Root="HKCU" Key="Software\Classes\fae\shell\open\command" Type="string"
-                  Value="&quot;[INSTALLDIR]fae.exe&quot; &quot;%1&quot;"/>
+                  Value="&quot;[INSTALLDIR]fae.exe&quot; --open &quot;%1&quot;"/>
             </Component>
           </Directory>
         </Directory>

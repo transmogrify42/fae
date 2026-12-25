@@ -38,8 +38,11 @@ static ABOUT: [u8; include_bytes!("Info.plist").len()] = *include_bytes!("Info.p
 /// `fae` alone opens a window where you can choose a desktop. `fae server:32` is short for
 /// `fae connect server:32`.
 #[derive(Parser)]
-#[command(name = "fae", version)]
+#[command(name = "fae", version, args_conflicts_with_subcommands = true)]
 struct Cli {
+    /// For links that people click in other programs. It asks before it connects.
+    #[arg(long, hide = true, num_args = 0..=1, value_name = "LINK")]
+    open: Option<Option<String>>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -122,8 +125,9 @@ fn main() -> ExitCode {
     if let Some(answer) = fae_client::answer_ssh(std::env::args_os()) {
         return finish(answer.ok_or_else(|| "Nobody has answered".into()));
     }
-    let Some(command) = Cli::parse_from(arguments(std::env::args_os())).command else {
-        return start();
+    let given = Cli::parse_from(arguments(std::env::args_os()));
+    let Some(command) = given.command else {
+        return start(given.open.flatten());
     };
     match command {
         Command::Probe { json, sessions } => {
@@ -185,13 +189,13 @@ fn leave_console() {
 }
 
 /// Opens the start window. Without a screen, such as over SSH, the help is more useful.
-fn start() -> ExitCode {
+fn start(link: Option<String>) -> ExitCode {
     let has = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
     let has_screen = cfg!(not(target_os = "linux")) || has("DISPLAY") || has("WAYLAND_DISPLAY");
     if !has_screen {
         return finish(Ok(Cli::command().render_help().to_string()));
     }
-    let shown = fae_client::start(find_local, Options::default());
+    let shown = fae_client::start(find_local, link);
     finish(shown.map(|()| String::new()))
 }
 
@@ -425,6 +429,19 @@ mod tests {
         assert_eq!(read("fae fae://a:1/#x"), "fae connect fae://a:1/#x");
         assert_eq!(read("fae start :32"), "fae start :32");
         assert_eq!(read("fae --x=a:b"), "fae --x=a:b");
+    }
+
+    /// Anyone can write one, and Windows leaves its quotes as they are.
+    #[test]
+    fn a_link_brings_no_options() {
+        let read = |all: &[&str]| Cli::try_parse_from(all).map(|given| given.open.flatten());
+        assert_eq!(
+            read(&["fae", "--open", "fae://a:1/#x"]).unwrap().as_deref(),
+            Some("fae://a:1/#x")
+        );
+        assert_eq!(read(&["fae", "--open"]).unwrap(), None);
+        assert!(read(&["fae", "--open", "fae://a", "connect", "--channel", "a=b"]).is_err());
+        assert!(read(&["fae", "--open", "fae://a", "b"]).is_err());
     }
 
     #[cfg(target_os = "linux")]

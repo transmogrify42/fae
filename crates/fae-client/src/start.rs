@@ -344,6 +344,8 @@ pub enum Wish {
 
 enum Stage {
     Choosing,
+    /// Another program has opened a link.
+    Offered,
     /// Nothing to ask at the moment.
     Waiting,
     /// The computer sleeps, and has been told to wake up.
@@ -384,6 +386,10 @@ struct Content {
     hidden: f32,
     answers: Option<Sender<Answer>>,
 }
+
+/// Anyone can put a link into an email or on a website.
+const OFFERED: &str = "You opened a link to it. A desktop gets what you type and copy, so connect only if you \
+                       trust whoever sent you the link.";
 
 fn cancels(ui: &mut Ui) -> bool {
     button(ui, "Cancel") || ui.input(|input| input.key_pressed(egui::Key::Escape))
@@ -481,6 +487,13 @@ impl StartWindow {
 
     pub fn wake(&mut self) {
         self.go_to(Stage::Waking);
+    }
+
+    /// Asks before connecting to a link that another program has opened.
+    pub fn offer(&mut self, link: String) {
+        self.go_back(None);
+        self.content.address = link;
+        self.go_to(Stage::Offered);
     }
 
     /// Lets the person choose again.
@@ -583,6 +596,15 @@ impl Content {
         let stage = std::mem::replace(&mut self.stage, Stage::Waiting);
         let (wish, answer) = match &stage {
             Stage::Choosing => (self.choose(ui), None),
+            Stage::Offered => {
+                let (mut wish, answer) = self.ask(ui, &Question::Confirm(OFFERED.into()));
+                if answer.is_some() {
+                    wish = Some(Wish::Connect(self.address.clone()));
+                } else if wish.is_some() {
+                    self.address.clear();
+                }
+                (wish, None)
+            }
             Stage::Waiting => (self.wait(ui, "Connecting"), None),
             Stage::Waking => (self.wait(ui, "Waking the computer"), None),
             Stage::Asking(question) => self.ask(ui, question),

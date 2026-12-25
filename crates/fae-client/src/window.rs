@@ -55,17 +55,18 @@ use winit::window::{
 /// Shows the desktop that `found` leads to, until the person closes the window or the
 /// session ends. Must be called on the program's main thread.
 pub fn show(found: Found, options: Options) -> Result<(), String> {
-    run(Some(found), None, options)
+    run(Some(found), None, None, options)
 }
 
 /// Lets someone choose a desktop in a window, and shows it.
-pub fn start(find_local: FindLocal, options: Options) -> Result<(), String> {
-    run(None, Some(find_local), options)
+pub fn start(find_local: FindLocal, link: Option<String>) -> Result<(), String> {
+    run(None, Some(find_local), link, Options::default())
 }
 
 fn run(
     found: Option<Found>,
     find_local: Option<FindLocal>,
+    offered: Option<String>,
     options: Options,
 ) -> Result<(), String> {
     let mut events = EventLoop::with_user_event();
@@ -87,6 +88,7 @@ fn run(
         find_local,
         channels: options.channels,
         address: options.address,
+        offered,
         is_remembered: false,
         start: None,
         desktop: None,
@@ -268,6 +270,8 @@ struct Program {
     channels: Arc<[ForChannel]>,
     /// What the person has typed there, or on the command line.
     address: String,
+    /// A link that another program has opened, and nobody has been asked about.
+    offered: Option<String>,
     /// The desktop that shows is in the list of recent ones.
     is_remembered: bool,
     /// It stays until the desktop shows.
@@ -334,11 +338,14 @@ impl Program {
         self.leave();
         if let Some(start) = &mut self.start {
             start.go_back(problem);
-            return;
+        } else {
+            match StartWindow::open(events, self.proxy.clone(), self.address.clone(), problem) {
+                Ok(start) => self.start = Some(start),
+                Err(reason) => return self.finish(events, Err(reason)),
+            }
         }
-        match StartWindow::open(events, self.proxy.clone(), self.address.clone(), problem) {
-            Ok(start) => self.start = Some(start),
-            Err(reason) => self.finish(events, Err(reason)),
+        if let (Some(link), Some(start)) = (self.offered.take(), &mut self.start) {
+            start.offer(link);
         }
     }
 
@@ -396,21 +403,17 @@ impl Program {
     }
 
     #[cfg(target_os = "macos")]
-    fn go_to(&mut self, events: &ActiveEventLoop, address: String) {
-        self.leave();
-        self.address.clone_from(&address);
-        self.choose_again(events, None);
-        self.do_wish(events, Wish::Connect(address));
-    }
-
-    #[cfg(target_os = "macos")]
     fn choose(&mut self, events: &ActiveEventLoop, choice: menu::Choice) {
         match choice {
             menu::Choice::Recent(place) => {
                 let recent = self.menus.as_ref().and_then(|menus| menus.recent(place));
-                if let Some(address) = recent.map(|recent| recent.address.clone()) {
-                    self.go_to(events, address);
-                }
+                let Some(address) = recent.map(|recent| recent.address.clone()) else {
+                    return;
+                };
+                self.leave();
+                self.address.clone_from(&address);
+                self.choose_again(events, None);
+                self.do_wish(events, Wish::Connect(address));
             }
             menu::Choice::Disconnect if self.find_local.is_some() => {
                 self.choose_again(events, None)
@@ -529,7 +532,10 @@ impl ApplicationHandler<Happened> for Program {
             #[cfg(target_os = "macos")]
             Happened::Menu(choice) => self.choose(events, choice),
             #[cfg(target_os = "macos")]
-            Happened::Link(address) => self.go_to(events, address),
+            Happened::Link(link) => {
+                self.offered = Some(link);
+                self.choose_again(events, None);
+            }
             Happened::NoDevice(kind) => {
                 if let Some(Desktop { app, .. }) = &mut self.desktop
                     && let Some(shown) = &mut app.shown
