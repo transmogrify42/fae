@@ -16,7 +16,7 @@ pub struct Shares {
     pub processors: usize,
     pub processor: Option<f32>,
     pub memory: Option<f32>,
-    /// None without an NVIDIA GPU.
+    /// None without a GPU from NVIDIA or AMD. Intel's drivers don't say.
     pub graphics: Option<f32>,
     pub encoder: Option<f32>,
 }
@@ -73,9 +73,41 @@ fn share_in(meminfo: &str) -> Option<f32> {
     Some(1.0 - find("MemAvailable")? / find("MemTotal")?)
 }
 
-/// The same for NVIDIA GPUs with their memory, and for their encoders. The average of all of them, or
-/// None without any.
+/// The same for GPUs with their memory, and for their encoders. The average of all of them, or None
+/// without any.
 fn graphics_shares() -> Option<(f32, f32)> {
+    let mut shares = nvidia_shares().unwrap_or_default();
+    shares.extend(amd_shares(Path::new("/sys/class/drm")));
+    let mean = |sum: f32| sum / shares.len() as f32;
+    (!shares.is_empty()).then(|| {
+        (
+            mean(shares.iter().map(|share| share.0).sum()),
+            mean(shares.iter().map(|share| share.1).sum()),
+        )
+    })
+}
+
+/// AMD's driver has files for this. Older kernels have none for the encoder.
+fn amd_shares(cards: &Path) -> Vec<(f32, f32)> {
+    let share = |entry: fs::DirEntry| {
+        let name = entry.file_name().into_string().ok()?;
+        // The others are the monitors of a card, or the card again.
+        name.strip_prefix("card")?.parse::<u32>().ok()?;
+        let read = |file: &str| -> Option<f32> {
+            let text = fs::read_to_string(entry.path().join("device").join(file));
+            text.ok()?.trim().parse().ok()
+        };
+        let busy = read("gpu_busy_percent")? / 100.0;
+        let memory = read("mem_info_vram_used").zip(read("mem_info_vram_total"));
+        let memory = memory.map_or(0.0, |(used, total)| used / total.max(1.0));
+        let encoding = read("vcn_busy_percent").unwrap_or(0.0) / 100.0;
+        Some((busy.max(memory), encoding))
+    };
+    let cards = fs::read_dir(cards).into_iter().flatten().flatten();
+    cards.filter_map(share).collect()
+}
+
+fn nvidia_shares() -> Option<Vec<(f32, f32)>> {
     let library = Nvml::init().ok()?;
     let count = library.device_count().ok()?;
     let shares = (0..count).filter_map(|index| {
@@ -87,14 +119,7 @@ fn graphics_shares() -> Option<(f32, f32)> {
         let memory = memory.used as f32 / memory.total as f32;
         Some((memory.max(busy as f32 / 100.0), encoding as f32 / 100.0))
     });
-    let shares: Vec<_> = shares.collect();
-    let mean = |sum: f32| sum / shares.len() as f32;
-    (!shares.is_empty()).then(|| {
-        (
-            mean(shares.iter().map(|share| share.0).sum()),
-            mean(shares.iter().map(|share| share.1).sum()),
-        )
-    })
+    Some(shares.collect())
 }
 
 /// What the programs of an account use.
@@ -214,6 +239,33 @@ fn graphics_of(programs: &HashMap<u32, u64>, seconds: f64) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn amd_gpus_say_how_busy_they_are() {
+        let folder = std::env::temp_dir().join(format!("fae-amd-{}", std::process::id()));
+        for (card, files) in [
+            (
+                "card0",
+                &[
+                    ("gpu_busy_percent", "30\n"),
+                    ("mem_info_vram_used", "600\n"),
+                    ("mem_info_vram_total", "1000\n"),
+                    ("vcn_busy_percent", "20\n"),
+                ][..],
+            ),
+            ("card0-DP-1", &[("gpu_busy_percent", "90\n")]),
+            ("card1", &[("vendor", "0x8086\n")]),
+        ] {
+            let device = folder.join(card).join("device");
+            fs::create_dir_all(&device).unwrap();
+            for (file, text) in files {
+                fs::write(device.join(file), text).unwrap();
+            }
+        }
+        let shares = amd_shares(&folder);
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(shares, [(0.6, 0.2)]);
+    }
 
     #[test]
     fn a_meter_sees_what_programs_do() {

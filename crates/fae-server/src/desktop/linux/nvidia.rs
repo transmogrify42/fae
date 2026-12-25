@@ -3,6 +3,7 @@
 use super::Size;
 use super::converting::{Converted, Later};
 use super::encoders::{DataEncoder, Pixels};
+use super::gpu::OnGpu;
 use super::shader::Shaders;
 use fae_nvenc::{Context, Encoder, Memory, Settings, Texture};
 use smithay::backend::renderer::gles::GlesRenderer;
@@ -154,7 +155,7 @@ pub struct Nvenc {
 
 impl DataEncoder for Nvenc {
     fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
-        let Pixels::OnGpu(pixels) = pixels else {
+        let Pixels::OnGpu(OnGpu::Nvidia(pixels)) = pixels else {
             return Err("The picture isn't on the GPU".into());
         };
         self.stored.copy_from(&pixels.stored)?;

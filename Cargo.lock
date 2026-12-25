@@ -2384,6 +2384,7 @@ dependencies = [
  "fae-protocol",
  "fae-reading",
  "fae-sound",
+ "fae-va",
  "fae-vaapi",
  "fae-web",
  "fae-x264",

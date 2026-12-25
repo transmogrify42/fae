@@ -2044,7 +2044,16 @@ The native clients and the browser get their own screens:
   - Moving 3D over 2 Mbit/s: 28 pictures per second instead of 21. The viewer ran on the same four processors.
   - The price is CPU time: 1.4 to 1.6 processors while the whole screen moves, instead of 0.4. Nothing while it is still.
   - Not tested: real slow networks, Firefox and Safari, Windows and macOS, and many people with AV1 on one server.
-- Next: AV1 on GPUs that have it.
+- Written but never run on a GPU: H.264 on AMD and Intel (`fae-va`).
+  - It uses VA-API, which has worked with older GPUs and drivers for longer than Vulkan Video. It is loaded if it is there.
+  - The desktop is drawn into the encoder's own memory, so no picture is copied. The CPU only reads the pixels it needs.
+  - The GPU gets a fixed quality for each picture. Fae chooses it from the size of the last ones, and encodes a picture
+    again if it became too large, at most three times. That works the same with every driver.
+  - Without a GPU, only these were tested: that choice, the headers of the video with FFmpeg, and the drawing with Mesa on the CPU.
+  - Red Hat, Rocky and Fedora leave H.264 out of Mesa, so AMD GPUs there need another driver package. Until then the CPU encodes.
+  - The console shows the load of AMD GPUs. Intel's drivers have no simple way to ask.
+- Not measured again: the encoder of `rusty_h264`. Version 1.0 is still the newest one.
+- Next: run it on real GPUs with the list in `docs/GPU-TESTS.md`. Then AV1 on GPUs that have it.
 - Test: each format against H.264 on the same recordings, for size, sharpness of text, delay and
   load. A format that isn't better at anything is left out.
 - Test: every earlier GPU test, on real AMD and Intel machines, including RHEL 8.

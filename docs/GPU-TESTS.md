@@ -28,3 +28,19 @@ All of the first list ran on December 23, 2026 ([results](results/streaming-t4.m
 15. A desktop in a container with `fae start --image`: whether OpenGL and Vulkan use the GPU, without a
     privileged container, and how fast it is next to one without a container.
 16. A watermark with NVENC: whether it shows, and the frame rate and the delay with and without it.
+
+## On AMD and on Intel
+
+The encoder for these GPUs (`fae-va`) was written without one, so all of it is untested. In this order:
+
+1. `cargo test -p fae-va -- --ignored --test-threads=1`: the driver accepts the settings, and OpenGL gets its memory.
+2. Whether the video can be decoded, with `scripts/test-gpu.sh`: its colors, sharp text once the screen is still, and only
+   the changed rows getting better.
+3. How often a picture is encoded again because it was too large, and how long one takes.
+4. The frame rate, the delay and the CPU's load next to NVIDIA, at 1080p and 4K.
+5. A size that isn't a multiple of 16, and a new size while the desktop runs.
+6. Chrome, for WebGL and for decoding video on the GPU. It may need the same start options as on NVIDIA.
+7. `fae start --image`, and Vulkan in the desktop.
+8. The load in the console. On Intel, nothing is shown.
+9. Rocky Linux 8 with the driver packages that have H.264. Red Hat leaves it out of Mesa.
+10. A computer with GPUs from two vendors, with `--gpu` for each of them.

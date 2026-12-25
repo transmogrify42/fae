@@ -4,7 +4,7 @@
 #
 #   scripts/test-gpu.sh [FOLDER WITH fae AND examples/viewer] [FOLDER FOR RESULTS]
 #
-# It needs an NVIDIA GPU, Xfce, Chrome, xterm, glxgears and Python 3. It takes about four
+# It needs an NVIDIA, AMD or Intel GPU, Xfce, Chrome, xterm, glxgears and Python 3. It takes about four
 # minutes and keeps going after a failure, so that one run answers everything.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -28,14 +28,19 @@ finished() { # FILE: waits for the last line of a check
 
 echo "== The computer"
 "$built/fae" probe
-nvidia-smi --query-gpu=name,driver_version,utilization.encoder --format=csv
+if command -v nvidia-smi >/dev/null; then
+    encoder=fae-nvenc
+    nvidia-smi --query-gpu=name,driver_version,utilization.encoder --format=csv
+else
+    encoder=fae-va
+fi
 
 echo "== The encoder alone"
-if [ -x "$built/fae-nvenc-tests" ]; then
+if [ -x "$built/$encoder-tests" ]; then
     # Built on another computer, for a machine without Rust.
-    "$built/fae-nvenc-tests" --ignored --test-threads=1 --nocapture
+    "$built/$encoder-tests" --ignored --test-threads=1 --nocapture
 elif command -v cargo >/dev/null; then
-    (cd "$here/.." && cargo test --release -p fae-nvenc -- --ignored --test-threads=1 --nocapture)
+    (cd "$here/.." && cargo test --release -p "$encoder" -- --ignored --test-threads=1 --nocapture)
 else
     echo "Not tested: cargo is not installed"
 fi
@@ -76,7 +81,7 @@ done
 sleep 1
 for number in 91 92; do view $number "wait 500\nwait 6000\n" >"$results/both-$number.txt" & done
 sleep 3
-nvidia-smi --query-gpu=utilization.gpu,utilization.encoder,encoder.stats.sessionCount --format=csv
+[ $encoder = fae-nvenc ] && nvidia-smi --query-gpu=utilization.gpu,utilization.encoder,encoder.stats.sessionCount --format=csv
 wait
 for number in 91 92; do
     grep frames "$results/both-$number.txt" | tail -1
