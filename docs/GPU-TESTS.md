@@ -35,6 +35,9 @@ Any PC with Linux and a graphics chip from AMD or Intel will do, also one inside
 Colfax lends computers over SSH for free, for 7 days, to people it accepts, and only for evaluation: one with a Radeon AI PRO R9700
 or a Radeon PRO W7900 (its pages differ), and one with an Intel Arc Pro B70. Their pages don't say whether programs can be installed there.
 
+Azure's NGads V620 has a quarter of a Radeon PRO V620 for about 0.64 dollars an hour, with Ubuntu 24.04 and Microsoft's own build of AMD's
+driver. That installs AMF. Whether VA-API can encode there isn't known.
+
 The encoder for these GPUs (`fae-va`) was written without one, so all of it is untested. In this order:
 
 1. `cargo test -p fae-va -- --ignored --test-threads=1`: the driver accepts the settings, and OpenGL gets its memory.
