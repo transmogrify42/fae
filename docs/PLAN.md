@@ -527,7 +527,8 @@ SSH tunnel:
   system keyboard shortcuts and better multi-monitor support.
 - Browser client: WebCodecs decoding in a worker, drawn with WebGPU or WebGL.
 - The first encoder is x264 and the first decoder `rusty_h264`, both built into `fae`, because
-  H.264 works everywhere. AV1, H.265 and JPEG XS follow in Phase 11.
+  H.264 works everywhere. AV1 is for slow connections. H.265 and JPEG XS were measured in
+  Phase 11 and left out.
   `rusty_h264` decodes the same pictures as OpenH264, in 4.7 instead of 7.2 ms at 1080p.
 - Messages use Cap'n Proto, for control and video alike. Its libraries for Rust and
   TypeScript read each other's messages, and a 500 KB frame sent in one piece can be
