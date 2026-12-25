@@ -2061,7 +2061,9 @@ The native clients and the browser get their own screens:
 - Open until there is a computer for it: AMD and Intel GPUs, with the list in `docs/GPU-TESTS.md`. EC2 in us-west-2 offers neither anymore.
   An AMD server from Hetzner has a setup fee of 49 euros, which was too much. An Intel one costs a few euros for a day.
   Colfax lends both kinds for free, if it accepts the request.
-  AV1 and H.265 on GPUs, Vulkan Video and a computer with GPUs of two vendors wait for the same.
+  AV1 on GPUs and a computer with GPUs of two vendors wait for the same. The T4 can't encode AV1.
+- Next, on the NVIDIA machine: Vulkan Video against NVENC for H.264 and H.265, and H.265 against H.264, for size, sharpness,
+  delay and load. Then decoding with Vulkan Video in the native client.
 - NVIDIA works as before after these changes, also with several monitors and watermarks ([results](results/streaming-t4.md)). 4K had fewer
   frames than before, with the viewer on the same CPUs, and needs one on another computer.
 - AMD's own library, AMF, isn't used. On Linux it needs a runtime from AMD that is installed separately, and Mesa's VA-API needs nothing more.
