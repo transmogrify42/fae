@@ -29,7 +29,6 @@ rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 rustls.workspace = true
 rustls-native-certs = "0.8"
 rustls-webpki = { version = "0.103", default-features = false, features = ["std"] }
-rusty_h264.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 socket2 = "0.6"
@@ -61,6 +60,7 @@ object.workspace = true
 openidconnect = { version = "4.1", default-features = false }
 pollster = "0.4"
 pulseaudio = "0.3"
+rusty_h264.workspace = true
 smithay.workspace = true
 ua-cryptography-xml-c14n = "0.1.6"
 wayland-scanner.workspace = true

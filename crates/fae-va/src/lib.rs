@@ -1,6 +1,8 @@
 //! Encodes H.264 on AMD's and Intel's GPUs, with Vulkan or with VA-API. Whoever uses this doesn't
 //! need to know which.
 
+#![cfg(target_os = "linux")]
+
 mod headers;
 mod quality;
 mod va;
