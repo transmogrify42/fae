@@ -167,7 +167,9 @@ function drawTimes(
 ): void {
   const hours = (to - from) / 3600;
   const fits = Math.max(Math.floor((right - left) / 80), 1);
-  const every = [3, 6, 12, 24, 48, 24 * 3, 24 * 7, 24 * 14, 24 * 28].find((every) => hours / every <= fits)!;
+  // Over several days, the time alone doesn't say when that was.
+  const steps = [3, 6, 12, 24, 48, 24 * 3, 24 * 7, 24 * 14, 24 * 28].filter((every) => every >= 24 || hours <= 48);
+  const every = steps.find((every) => hours / every <= fits)!;
   const start = new Date(from * 1000);
   start.setHours(0, 0, 0, 0);
   // Days can be an hour longer or shorter, so this counts in the person's own time.

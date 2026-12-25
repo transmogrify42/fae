@@ -268,10 +268,10 @@ const desktops = new Table<Row>(
           cell.replaceChildren();
           return;
         }
-        const what = name || `desktop ${display}`;
+        const what = name ? `desktop \u201c${name}\u201d` : `desktop ${display}`;
         const place = { server, display };
         offer(cell, "Message", people.length > 0, `Message ${owner} on ${what}`, () => message(owner, place));
-        button(cell, "End", `End ${what} of ${owner}`, () => end(owner, what, place));
+        button(cell, "End", `End ${owner}\u2019s ${what}`, () => end(owner, what, place));
       },
     },
   ],
@@ -378,7 +378,7 @@ find("#message-all").addEventListener("click", () => message("everyone", {}));
 
 function end(owner: string, what: string, place: object): void {
   ask({
-    title: `End ${what} of ${owner}?`,
+    title: `End ${owner}\u2019s ${what}?`,
     about: "Its apps close, and work that isn\u2019t saved is lost.",
     also: `Also sign ${owner} out everywhere`,
     button: "End desktop",

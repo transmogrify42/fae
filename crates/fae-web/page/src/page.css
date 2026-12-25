@@ -3600,7 +3600,8 @@ main fieldset {
           var(--field)
         )
         0 0 / 100% 40vh no-repeat,
-      linear-gradient(var(--field) 0 0) 0 40vh no-repeat,
+      /* A little higher, or a line of the photo shows between the two. */
+      linear-gradient(var(--field) 0 0) 0 calc(40vh - 2px) no-repeat,
       var(--above) var(--field);
   }
 
