@@ -7,7 +7,7 @@ sidebar:
 
 ## Record
 
-Open the settings, choose **Recording**, and turn on **Record this desktop**. A red mark shows everyone in the desktop that it is being recorded.
+Open the settings and turn on **Record this desktop**. In the app, it is under **Recording**. A red mark shows everyone in the desktop that it is being recorded.
 
 A recording has the picture, the sound, the pointers and drawings, and the voices of calls. It doesn't have the chat, the
 whiteboard, cameras or your keystrokes. Anything that an app shows on the screen is in the recording, including passwords.
@@ -18,6 +18,11 @@ You can play recordings only in Fae. There is no export yet.
 
 Turn on **Time travel** in the same place to keep the last minutes or hours, so that you can look at something again. Everything
 is deleted when the desktop ends.
+
+To look back, choose **Show** next to **Recordings**, and then the time travel of this desktop. Hold the pointer over the timeline to see
+what was open at that time:
+
+![A timeline at the bottom of the picture. It shows which app was in front, with a preview of a terminal.](../../../assets/time-travel.webp)
 
 ## Search
 

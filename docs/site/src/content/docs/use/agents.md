@@ -20,8 +20,11 @@ Guests can ask an agent only while they have control of the desktop.
 ## Let an agent see or use the desktop
 
 ```sh
-fae agent add Claude --desktop see --mode default -- npx -y @agentclientprotocol/claude-agent-acp   # only see it
-fae agent add Claude --desktop use --mode default -- npx -y @agentclientprotocol/claude-agent-acp   # also click and type
+# Only see it
+fae agent add Claude --desktop see --mode default -- npx -y @agentclientprotocol/claude-agent-acp
+
+# Also click and type
+fae agent add Claude --desktop use --mode default -- npx -y @agentclientprotocol/claude-agent-acp
 ```
 
 An agent can do this only while it answers someone. Each answer needs your permission before the first click. Everyone sees the

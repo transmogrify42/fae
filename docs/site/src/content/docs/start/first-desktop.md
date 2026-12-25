@@ -30,6 +30,10 @@ From another computer that can reach the first one over SSH:
 fae connect zoe@server:work
 ```
 
+Or open the app without a command, and enter `server:32` or a link:
+
+![The start window of the app, with a field for an address or a link.](../../../assets/connect.webp)
+
 From a browser, with nothing to install, open the link that this command prints:
 
 ```sh

@@ -39,3 +39,12 @@
     0 0 0 1px rgb(0 0 0 / 0.12),
     0 0.5rem 1.5rem rgb(0 0 0 / 0.12);
 }
+
+kbd {
+  padding: 0.1em 0.4em;
+  border: 1px solid var(--sl-color-gray-5);
+  border-bottom-width: 2px;
+  border-radius: 0.3em;
+  font-family: var(--sl-font);
+  font-size: 0.875em;
+}

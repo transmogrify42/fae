@@ -12,7 +12,7 @@ dist=$(realpath "${1:?the folder with the program}")
 shift
 images=("$@")
 if [ ${#images[@]} = 0 ]; then
-    images=(debian:11 debian:13 ubuntu:20.04 ubuntu:24.04 rockylinux/rockylinux:8 rockylinux/rockylinux:10 fedora:43)
+    images=(debian:12 debian:13 ubuntu:22.04 ubuntu:24.04 rockylinux/rockylinux:8 rockylinux/rockylinux:10 fedora:43)
 fi
 
 work=$(mktemp -d)

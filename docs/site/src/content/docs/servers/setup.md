@@ -20,11 +20,18 @@ browser.
 
 3. Allow port 443 in the firewall, for TCP and UDP.
 
-People can now open `https://server`, or use the app:
+People can now open `https://server` and sign in:
+
+![The sign-in page, with fields for the username and the password.](../../../assets/sign-in.webp)
+
+Or they use the app:
 
 ```sh
-fae connect fae://zoe@server        # Zoe's desktop. Starts one if there is none
-fae connect fae://zoe@server/work   # one of several
+# Zoe's desktop. Starts one if there is none
+fae connect fae://zoe@server
+
+# One of several
+fae connect fae://zoe@server/work
 ```
 
 ## Next steps

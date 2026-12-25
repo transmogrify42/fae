@@ -44,6 +44,14 @@ cp target/x86_64-pc-windows-gnu/release/fae.exe dist/
 scripts/package-windows.sh dist
 ```
 
+On Linux, use the variant of MinGW-w64 with POSIX threads, and set this first:
+
+```sh
+export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc-posix
+export CXX_x86_64_pc_windows_gnu=x86_64-w64-mingw32-g++-posix
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc-posix
+```
+
 Sign `fae.exe` before you make the installer, and then the installer. Without that, Windows warns people about both.
 
 ## Publish

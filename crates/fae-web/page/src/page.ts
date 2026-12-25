@@ -79,6 +79,8 @@ let canvas = document.querySelector("canvas")!;
 const writing = document.querySelector("textarea")!;
 /** Covers the desktop while there is something to say. */
 const cover = document.querySelector("main")!;
+/** Nobody can reach the desktop while the cover is there. */
+const screen = document.querySelector<HTMLElement>("#screen")!;
 const status = document.querySelector("main [role=status]")!;
 const notice = document.querySelector("aside")!;
 const announcement = document.querySelector<HTMLElement>("#announcement")!;
@@ -616,6 +618,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       shape(() => people.setDesktop(data));
       if (!isActive()) {
         cover.hidden = true;
+        screen.inert = false;
         writing.focus();
         // It can show itself now.
         shape();
@@ -882,6 +885,7 @@ function showCover(): void {
   document.title = "Fae";
   cover.classList.remove("quiet");
   cover.hidden = false;
+  screen.inert = true;
 }
 
 /** Shows why there is no desktop, and asks for a password if that can help. */

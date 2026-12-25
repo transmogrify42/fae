@@ -10,8 +10,11 @@ sidebar:
 Make a link for each person:
 
 ```sh
-fae share Ana                       # Ana can watch
-fae share Ben --control --browser   # Ben can use the mouse and keyboard, in a browser
+# Ana can watch
+fae share Ana
+
+# Ben can use the mouse and keyboard, in a browser
+fae share Ben --control --browser
 ```
 
 :::caution
@@ -30,6 +33,8 @@ fae people work --remove Ana
 
 You can do the same in the panel. Guests can ask for control there, and you can give it or take it back.
 
+![The panel, open at the top of a desktop. Ana can control, and Ben can only watch.](../../../assets/panel.webp)
+
 ## Point and draw
 
 Everyone sees the pointers of the others, with their names. In the panel, choose how your own pointer looks to the others.
@@ -42,6 +47,8 @@ Everyone sees the pointers of the others, with their names. In the panel, choose
 
 **Chat** reaches the people who are in the desktop. Someone who joins later can read what was written before. You can use
 Markdown and paste images. The chat is gone when the desktop ends.
+
+![The chat, open over a desktop, with messages from three people.](../../../assets/chat.webp)
 
 If your organization has set up [rooms for teams](/fae/servers/chat-rooms/), they are in the chat too, and their messages stay.
 

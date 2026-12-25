@@ -9,7 +9,7 @@ The same package has the server and the app. To connect from a browser, you need
 
 ## Debian and Ubuntu
 
-For Debian 11, Ubuntu 20.04 and later versions, on x86-64:
+For Debian 12, Ubuntu 22.04 and later versions, on x86-64:
 
 ```sh
 sudo mkdir -p /etc/apt/keyrings

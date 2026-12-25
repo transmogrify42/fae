@@ -14,6 +14,8 @@ Open `https://server/console`, or `/console` at the gateway's address. Administr
 
 The console never shows what is on a desktop.
 
+![The console with six servers, their load, and how many desktops each one has.](../../../assets/console.webp)
+
 ## Choose administrators
 
 Nobody is an administrator until a policy permits it. [Start from the default policies](/fae/servers/policies/#start-from-the-defaults),

@@ -143,7 +143,7 @@ fae connect [OPTIONS] [DESKTOP]
 | `[DESKTOP]` | Its name or number, such as work or 32. For one on another computer, put what you would give to ssh in front, such as server:32. A link from `fae url` works too, and so does fae://server:8032 if the desktop has a password. fae://me@server signs in to the managed service there, and fae://me@server/work opens one of several desktops. Default: your only desktop. |
 | `--less-data` | Send less data over a slow connection: thin colored lines and small colored text look less sharp, and still pictures are close to the original but not exact. |
 | `--limit <MBIT/S>` | Never use more than this many megabits per second for the picture. |
-| `--channel <NAME=COMMAND>` | Let programs in the desktop talk to a program on this computer, such as notes=my-program. In the desktop, `fae channel notes` gets what my-program prints, and my-program what is written there. It runs with your rights, so choose one that is careful with what it gets. Can be given several times. |
+| `--channel <NAME=COMMAND>` | Connect programs in the desktop with a program on this computer, such as notes=my-program. In the desktop, `fae channel notes` gets what my-program prints, and my-program what is written there. It runs with your rights, so choose one that is careful with what it gets. Can be given several times. |
 | `--certificate <FILE>` | Sign in to the managed service with the certificate in this PEM file. |
 | `--key <FILE>` | The certificate's key, if another file has it. |
 | `--smart-card[=<LIBRARY>]` | Sign in to the managed service with your smart card. If yours isn't found, say which PKCS #11 library knows it. |
