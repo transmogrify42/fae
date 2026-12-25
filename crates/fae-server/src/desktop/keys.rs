@@ -20,14 +20,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-
 /// How long links can be used, and the tokens of guests. For a token this starts again whenever
 /// it is used, and when that connection ends.
-const VALID: Duration = DAY;
-
-/// The same for the owner's own computers, so that they still know the desktop after a holiday.
-const OWNER_VALID: Duration = DAY.saturating_mul(30);
+const VALID: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The same for a code that someone scans.
 const CODE_VALID: Duration = Duration::from_secs(10 * 60);
@@ -219,7 +214,7 @@ impl Keys {
     pub fn admit(&self, secret: &[u8]) -> Option<(Secret, Grant)> {
         let secret = Secret::try_from(secret).ok()?;
         let link = self.path("link", &secret);
-        let grant = is_fresh(&link, VALID).then(|| read(&link)).flatten();
+        let grant = is_fresh(&link).then(|| read(&link)).flatten();
         // Only one of several who try at once can remove it.
         if fs::remove_file(&link).is_ok()
             && let Some(grant) = grant
@@ -235,8 +230,8 @@ impl Keys {
     pub fn granted(&self, token: &Secret) -> Option<Grant> {
         let token = self.path("token", token);
         let grant: Grant = read(&token)?;
-        let is_owner = grant.access == Access::Owner;
-        is_fresh(&token, if is_owner { OWNER_VALID } else { VALID }).then_some(grant)
+        // The owner's own computers can come back for as long as the desktop exists.
+        (grant.access == Access::Owner || is_fresh(&token)).then_some(grant)
     }
 
     /// Changes what a token allows, unless it is gone.
@@ -292,10 +287,10 @@ fn read<T: DeserializeOwned>(file: &Path) -> Option<T> {
     serde_json::from_slice(&fs::read(file).ok()?).ok()
 }
 
-fn is_fresh(file: &Path, valid: Duration) -> bool {
+fn is_fresh(file: &Path) -> bool {
     let changed = fs::metadata(file).and_then(|about| about.modified());
     // Without an answer, the clock was set back since then.
-    changed.is_ok_and(|time| time.elapsed().is_ok_and(|age| age < valid))
+    changed.is_ok_and(|time| time.elapsed().is_ok_and(|age| age < VALID))
 }
 
 #[cfg(test)]
@@ -316,11 +311,11 @@ mod tests {
         Keys::new(Record { folder })
     }
 
-    fn age(keys: &Keys, kind: &str, secret: &Secret, valid: Duration) {
+    fn age(keys: &Keys, kind: &str, secret: &Secret) {
         let file = fs::File::options()
             .write(true)
             .open(keys.path(kind, secret));
-        let long_ago = SystemTime::now() - valid - Duration::from_secs(1);
+        let long_ago = SystemTime::now() - VALID - Duration::from_secs(1);
         file.unwrap().set_modified(long_ago).unwrap();
     }
 
@@ -407,17 +402,14 @@ mod tests {
     fn old_links_and_tokens_stop_working() {
         let keys = keys("old");
         let link = keys.new_link(&guest()).unwrap();
-        age(&keys, "link", &link, VALID);
+        age(&keys, "link", &link);
         assert_eq!(keys.admit(&link), None);
         let token = keys.new_token(&guest()).unwrap();
-        age(&keys, "token", &token, VALID);
+        age(&keys, "token", &token);
         assert_eq!(keys.admit(&token), None);
-        // The owner's own computers are remembered for longer.
         let token = keys.new_token(&Grant::owner()).unwrap();
-        age(&keys, "token", &token, VALID);
+        age(&keys, "token", &token);
         assert_eq!(keys.admit(&token), Some((token, Grant::owner())));
-        age(&keys, "token", &token, OWNER_VALID);
-        assert_eq!(keys.admit(&token), None);
         fs::remove_dir_all(&keys.record.folder).unwrap();
     }
 }

@@ -19,6 +19,12 @@ pub fn recall(link: &Link) -> Option<Vec<u8>> {
     (*desktop == link.fingerprint).then(|| token.to_vec())
 }
 
+/// For when the desktop is no longer in the list of recent ones, so that nothing is left behind.
+/// Returns at once, as `keep` does.
+pub fn forget(link: Link) {
+    std::thread::spawn(move || entry(&link.place)?.delete_credential().ok());
+}
+
 /// Returns at once, because the keychain may first ask the person to unlock it.
 pub fn keep(link: &Link, token: &[u8]) {
     let place = link.place.clone();

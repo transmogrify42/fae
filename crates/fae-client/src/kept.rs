@@ -3,9 +3,10 @@
 //!
 //! This is a convenience. If the files can't be read or written, everything else still works.
 
+use crate::keychain;
 use crate::settings::{Choices, Place};
 use fae_protocol::Look;
-use fae_protocol::link;
+use fae_protocol::link::{self, Link};
 use fae_protocol::names::Address;
 use std::io::Write;
 use std::path::PathBuf;
@@ -65,13 +66,29 @@ pub fn recent() -> Vec<Recent> {
 
 /// Puts one at the top.
 pub fn remember(address: &str, title: &str) {
-    write_recent(&with(recent(), address, title));
+    let before = recent();
+    let now = with(before.clone(), address, title);
+    write_recent(&now);
+    tidy(&before, &now);
 }
 
 pub fn forget(address: &str) {
-    let mut all = recent();
-    all.retain(|one| one.address != address);
-    write_recent(&all);
+    let before = recent();
+    let mut now = before.clone();
+    now.retain(|one| one.address != address);
+    write_recent(&now);
+    tidy(&before, &now);
+}
+
+/// Removes the keys of desktops that aren't in the list any more.
+fn tidy(before: &[Recent], now: &[Recent]) {
+    gone(before, now).for_each(keychain::forget);
+}
+
+fn gone(before: &[Recent], now: &[Recent]) -> impl Iterator<Item = Link> {
+    let is_gone = |one: &&Recent| now.iter().all(|other| other.place() != one.place());
+    let gone = before.iter().filter(is_gone);
+    gone.filter_map(|one| one.address.parse().ok())
 }
 
 fn with(mut all: Vec<Recent>, address: &str, title: &str) -> Vec<Recent> {
@@ -245,6 +262,7 @@ fn write(name: &str, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fae_protocol::link::Place as Address;
 
     #[test]
     fn the_last_desktop_is_first_and_only_once() {
@@ -257,6 +275,25 @@ mod tests {
         assert_eq!(all[1].title, "two lines");
         let all = (0..20).fold(all, |all, number| with(all, &format!("a:{number}"), ""));
         assert_eq!((all.len(), all[0].place()), (MOST, "a:19"));
+    }
+
+    #[test]
+    fn only_desktops_that_left_the_list_lose_their_key() {
+        let link = |port| Link {
+            place: Address {
+                computer: "server".into(),
+                port,
+            },
+            secret: [1; 16],
+            fingerprint: [2; 32],
+        };
+        let before = with(Vec::new(), "server:32", "over SSH");
+        let before = with(before, &link(8032).to_string(), "work");
+        let before = with(before, &link(8033).to_string(), "play");
+        assert_eq!(gone(&before, &before).count(), 0);
+        let now = with(Vec::new(), "fae://server:8033", "play");
+        let gone: Vec<_> = gone(&before, &now).map(|link| link.place.port).collect();
+        assert_eq!(gone, [8032]);
     }
 
     #[test]
