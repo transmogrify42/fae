@@ -2191,7 +2191,9 @@ Phase 7 brings the microphone and camera that this needs.
     as quick as without one. A transcript that is made after a recorded call, when nothing else needs the CPU, would work with
     `rten` today. It is the way to go on, as an option that administrators turn on, because of its size.
   - Only read English was measured, not real calls, accents or other languages.
-- Not tested: real microphones, speakers, cameras and rooms; the camera of the native client; Safari and Firefox; calls on a Mac
+- Tested: cameras of the browser and of the native client, with pictures made up in software. The native client was in a
+  second desktop for that, which gave it a camera.
+- Not tested: real microphones, speakers, cameras and rooms; Safari and Firefox; calls on a Mac
   and on Windows; eight people with cameras; people who really talk at the same time.
 
 ### Phase 12: Release
