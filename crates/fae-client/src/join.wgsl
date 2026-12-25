@@ -1,0 +1,54 @@
+// Makes the desktop's picture, in its own size, from its two videos and the original pixels.
+// The page's painter.ts does the same.
+
+@group(0) @binding(0) var luma: texture_2d<f32>;
+@group(0) @binding(1) var blue: texture_2d<f32>;
+@group(0) @binding(2) var red: texture_2d<f32>;
+// The second video, or smaller than the picture if there is none. The schema says what it has
+// where, under Picture.color.
+@group(0) @binding(3) var places: texture_2d<f32>;
+@group(0) @binding(4) var blue_diagonal: texture_2d<f32>;
+@group(0) @binding(5) var red_diagonal: texture_2d<f32>;
+// The original pixels, or 0 where there are none.
+@group(0) @binding(6) var exact: texture_2d<f32>;
+// 1 for each block whose second video is out of date.
+@group(0) @binding(7) var coarse: texture_2d<u32>;
+
+@vertex
+fn corner(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+    let place = vec2f(f32((index << 1u) & 2u), f32(index & 2u));
+    return vec4f(place.x * 2.0 - 1.0, 1.0 - place.y * 2.0, 0.0, 1.0);
+}
+
+fn value(plane: texture_2d<f32>, at: vec2u) -> f32 {
+    return round(textureLoad(plane, at, 0).r * 255.0);
+}
+
+@fragment
+fn color(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let at = vec2u(position.xy);
+    let original = textureLoad(exact, at, 0);
+    if original.a == 1.0 {
+        return original;
+    }
+    let size = textureDimensions(luma);
+    let pair = at / 2u;
+    let place = select(pair, at, all(textureDimensions(blue) == size));
+    var uv = vec2f(value(blue, place), value(red, place));
+    if all(textureDimensions(places) == size) && textureLoad(coarse, at / 16u, 0).r == 0u {
+        let half = size / 2u;
+        let right = pair + vec2u(half.x, 0u);
+        let below = vec2u(0u, half.y);
+        let across = vec2f(value(places, pair), value(places, right)) - 128.0;
+        let down = vec2f(value(places, pair + below), value(places, right + below)) - 128.0;
+        let diagonal = vec2f(value(blue_diagonal, pair), value(red_diagonal, pair)) - 128.0;
+        let side = 1.0 - 2.0 * vec2f(at & vec2u(1u));
+        uv += side.x * across + side.y * down + side.x * side.y * diagonal;
+        uv = clamp(uv, vec2f(), vec2f(255.0));
+    }
+    // From BT.709 with limited range to red, green and blue.
+    let y = (value(luma, at) - 16.0) / 219.0;
+    uv = (uv - 128.0) / 224.0;
+    let video = vec3f(y + 1.5748 * uv.y, y - 0.1873 * uv.x - 0.4681 * uv.y, y + 1.8556 * uv.x);
+    return vec4f(video, 1.0);
+}

@@ -15,6 +15,7 @@ use fae_protocol::{
     Recording, Said, Shake, Shown, ToClient, ToServer, VERSION, receive, send,
 };
 use rusty_h264::{DecodeError, Decoder};
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::future::pending;
@@ -118,23 +119,71 @@ pub enum Event {
     Ended(String),
 }
 
-/// A picture of the desktop in BT.709 color with limited range.
+/// A picture of the desktop in BT.709 color with limited range. `color.rs` in the protocol says
+/// how its parts belong together.
 #[derive(Debug)]
 pub struct Frame {
     pub width: u32,
     pub height: u32,
-    /// Y, U and V. One that hasn't changed may be the same as in the last frame.
-    pub planes: [Arc<Vec<u8>>; 3],
-    /// Bytes from one row to the next in each of them.
-    pub strides: [u32; 3],
-    /// Every pixel has its own color. Otherwise four share one, and U and V are half as wide
-    /// and half as high.
-    pub full_color: bool,
-    /// Original pixels for rows of blocks, which cover the others. One that hasn't changed is
-    /// the same as in the last frame.
+    /// The same as in the last frame if it hasn't changed, like the other parts.
+    pub average: Arc<Planes>,
+    /// The second video. None if there is only one.
+    pub details: Option<Arc<Planes>>,
+    /// Where the second video is out of date, as `color::count` writes it.
+    pub coarse: Arc<[u8]>,
+    /// Original pixels for rows of blocks, which cover the others.
     pub exact: Vec<Option<Row>>,
     /// How much of the connection it took.
     pub bytes: usize,
+}
+
+/// What a video shows.
+#[derive(Debug)]
+pub struct Planes {
+    pub size: (usize, usize),
+    /// Y, U and V.
+    pub data: [Vec<u8>; 3],
+    /// Bytes from one row to the next in each of them.
+    pub strides: [usize; 3],
+    /// Every pixel has its own U and V. Otherwise four share one, and U and V are half as wide
+    /// and half as high.
+    pub full_color: bool,
+}
+
+impl Planes {
+    fn plane(&self, index: usize) -> Plane<'_> {
+        Plane {
+            data: &self.data[index],
+            stride: self.strides[index],
+        }
+    }
+}
+
+impl Frame {
+    /// Every pixel has its own color.
+    pub fn has_full_color(&self) -> bool {
+        self.details.is_some() || self.average.full_color
+    }
+
+    /// Puts both videos together without a GPU. Returns Y, U and V, and what is from one row to
+    /// the next in each.
+    pub fn join(&self) -> ([Cow<'_, [u8]>; 3], [usize; 3]) {
+        let average = &self.average;
+        let mut planes = average.data.each_ref().map(|data| Cow::from(&data[..]));
+        let mut strides = average.strides;
+        if let Some(details) = &self.details {
+            let size = average.size;
+            let details = [0, 1, 2].map(|index| details.plane(index));
+            for (channel, index) in [(Channel::Blue, 1), (Channel::Red, 2)] {
+                let average = average.plane(index);
+                let mut full = merge(channel, average, details, size);
+                soften(&mut full, average, &self.coarse, size);
+                planes[index] = full.into();
+                strides[index] = size.0;
+            }
+        }
+        (planes, strides)
+    }
 }
 
 /// The mouse cursor, as RGBA rows. Color is not multiplied by alpha. Empty when hidden.
@@ -688,32 +737,13 @@ pub(crate) struct Decoders {
     /// For slow connections. None until it is needed.
     small: Option<Av1>,
     /// The last picture of each. The second one is None if there is only one video.
-    average: Option<Decoded>,
-    details: Option<Decoded>,
+    average: Option<Arc<Planes>>,
+    details: Option<Arc<Planes>>,
     /// Where they are out of date.
-    coarse: Vec<u8>,
-    /// U and V as a frame has them, if they are still right.
-    colors: Option<[Arc<Vec<u8>>; 2]>,
+    coarse: Arc<[u8]>,
     exact: Exact,
     /// Something was damaged, so that only a whole picture can be right again.
     is_lost: bool,
-}
-
-struct Decoded {
-    size: (usize, usize),
-    planes: [Arc<Vec<u8>>; 3],
-    strides: [usize; 3],
-    /// U and V have a value for each pixel.
-    has_full_color: bool,
-}
-
-impl Decoded {
-    fn plane(&self, index: usize) -> Plane<'_> {
-        Plane {
-            data: &self.planes[index],
-            stride: self.strides[index],
-        }
-    }
 }
 
 impl Decoders {
@@ -724,8 +754,7 @@ impl Decoders {
             small: None,
             average: None,
             details: None,
-            coarse: Vec::new(),
-            colors: None,
+            coarse: Arc::default(),
             exact: Exact::default(),
             is_lost: false,
         }
@@ -745,7 +774,6 @@ impl Decoders {
         if picture.whole {
             self.average = None;
             self.details = None;
-            self.colors = None;
         }
         // Decoding one of them doesn't have to wait for the other.
         let (data, color) = std::thread::scope(|scope| {
@@ -763,19 +791,13 @@ impl Decoders {
             return Err(());
         };
         if let Some(data) = data {
-            let old = self.average.as_ref();
-            if old.is_none_or(|old| old.planes[1..] != data.planes[1..]) {
-                self.colors = None;
-            }
-            self.average = Some(data);
+            self.average = Some(data.into());
         }
-        if color.is_some() {
-            self.details = color;
-            self.colors = None;
+        if let Some(color) = color {
+            self.details = Some(color.into());
         }
-        if self.coarse != picture.coarse {
+        if *self.coarse != *picture.coarse {
             self.coarse = picture.coarse.into();
-            self.colors = None;
         }
         // Otherwise the exact pixels wouldn't fit.
         let size = (picture.width.into(), picture.height.into());
@@ -786,29 +808,33 @@ impl Decoders {
             let details = self.details.as_ref();
             let details = details.filter(|details| details.size == average.size);
             Frame {
+                width: picture.width.into(),
+                height: picture.height.into(),
+                average: Arc::clone(average),
+                details: details.map(Arc::clone),
+                coarse: Arc::clone(&self.coarse),
                 exact,
                 bytes: picture.data.len() + picture.color.len(),
-                ..join(average, details, &self.coarse, &mut self.colors)
             }
         }))
     }
 }
 
 /// Returns None if there is nothing to decode.
-fn decode(decoder: &mut Decoder, data: &[u8]) -> Result<Option<Decoded>, DecodeError> {
+fn decode(decoder: &mut Decoder, data: &[u8]) -> Result<Option<Planes>, DecodeError> {
     if data.is_empty() {
         return Ok(None);
     }
-    Ok(decoder.decode(data)?.map(|decoded| Decoded {
+    Ok(decoder.decode(data)?.map(|decoded| Planes {
         size: (decoded.width, decoded.height),
         strides: [decoded.width, decoded.width / 2, decoded.width / 2],
-        planes: [decoded.y, decoded.u, decoded.v].map(Arc::new),
-        has_full_color: false,
+        data: [decoded.y, decoded.u, decoded.v],
+        full_color: false,
     }))
 }
 
 /// The same for AV1.
-fn decode_small(decoder: &mut Option<Av1>, data: &[u8]) -> Result<Option<Decoded>, ()> {
+fn decode_small(decoder: &mut Option<Av1>, data: &[u8]) -> Result<Option<Planes>, ()> {
     if data.is_empty() {
         return Ok(None);
     }
@@ -817,48 +843,12 @@ fn decode_small(decoder: &mut Option<Av1>, data: &[u8]) -> Result<Option<Decoded
     }
     let decoded = decoder.as_mut().and_then(|decoder| decoder.decode(data));
     let decoded = decoded.ok_or(())?;
-    Ok(Some(Decoded {
+    Ok(Some(Planes {
         size: decoded.size,
-        planes: decoded.planes.map(Arc::new),
+        data: decoded.planes,
         strides: decoded.strides,
-        has_full_color: true,
+        full_color: true,
     }))
-}
-
-fn join(
-    average: &Decoded,
-    details: Option<&Decoded>,
-    coarse: &[u8],
-    colors: &mut Option<[Arc<Vec<u8>>; 2]>,
-) -> Frame {
-    let size = average.size;
-    let [y, blue, red] = &average.planes;
-    let [blue, red] = colors.get_or_insert_with(|| {
-        let Some(details) = details else {
-            return [Arc::clone(blue), Arc::clone(red)];
-        };
-        let details = [0, 1, 2].map(|index| details.plane(index));
-        let merge = |channel, index| {
-            let average = average.plane(index);
-            let mut full = merge(channel, average, details, size);
-            soften(&mut full, average, coarse, size);
-            full
-        };
-        [merge(Channel::Blue, 1), merge(Channel::Red, 2)].map(Arc::new)
-    });
-    let mut strides = average.strides;
-    if details.is_some() {
-        strides[1..].fill(size.0);
-    }
-    Frame {
-        width: size.0 as u32,
-        height: size.1 as u32,
-        planes: [y, blue, red].map(Arc::clone),
-        strides: strides.map(|stride| stride as u32),
-        full_color: details.is_some() || average.has_full_color,
-        exact: Vec::new(),
-        bytes: 0,
-    }
 }
 
 fn read_cursor(cursor: &Cursor) -> CursorImage {

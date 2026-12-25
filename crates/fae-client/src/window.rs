@@ -1577,12 +1577,12 @@ impl App {
             }
             Event::Frame(frame) => {
                 self.set_desktop((frame.width, frame.height));
-                if self.full_color != frame.full_color {
-                    self.full_color = frame.full_color;
+                if self.full_color != frame.has_full_color() {
+                    self.full_color = frame.has_full_color();
                     self.show_title();
                 }
                 if let Some(shown) = &mut self.shown {
-                    shown.panel.count(frame.bytes, frame.full_color);
+                    shown.panel.count(frame.bytes, frame.has_full_color());
                     if !shown.is_watching {
                         shown.painter.set(&frame);
                     }

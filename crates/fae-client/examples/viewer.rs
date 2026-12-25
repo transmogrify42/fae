@@ -458,7 +458,8 @@ fn main() {
 
 fn save(frame: &Frame, file: &str) {
     let mut pixels = Vec::new();
-    let shared = if frame.full_color { 0 } else { 1 };
+    let shared = if frame.has_full_color() { 0 } else { 1 };
+    let (planes, strides) = frame.join();
     for y in 0..frame.height {
         let row = frame.exact[y as usize / 16].as_deref();
         for x in 0..frame.width {
@@ -469,8 +470,8 @@ fn save(frame: &Frame, file: &str) {
             }
             let [luma, blue, red] =
                 [(0, 0), (1, shared), (2, shared)].map(|(plane, shift): (usize, u32)| {
-                    let at = (y >> shift) * frame.strides[plane] + (x >> shift);
-                    f32::from(frame.planes[plane][at as usize])
+                    let at = (y >> shift) as usize * strides[plane] + (x >> shift) as usize;
+                    f32::from(planes[plane][at])
                 });
             let (l, b, r) = ((luma - 16.0) * 1.1644, blue - 128.0, red - 128.0);
             for color in [l + 1.7927 * r, l - 0.2132 * b - 0.5329 * r, l + 2.1124 * b] {
