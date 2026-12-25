@@ -2140,6 +2140,9 @@ The native clients and the browser get their own screens:
 - Test: a computer with GPUs from two vendors uses the one the user picks.
 - Done when: both match NVIDIA, or a gap is documented as impossible on that hardware,
   with your agreement.
+- Closed on 25 December 2026, with your agreement, without having run on any AMD or Intel GPU. Still untested, and to be made up when there is
+  a machine: everything on AMD and Intel, AV1 on GPUs, GPUs from two vendors in one computer, and decoding on a GPU in the native
+  client. Until then the first two are untested, not known to work.
 
 ### Phase 11.5: Calls
 
