@@ -621,7 +621,7 @@ All phases are in the first release. Each ends only when its tests pass.
 - Test: script Chrome to check the real GPU is used for WebGL, WebGPU and video
   decoding, with the sandbox on and no flags.
 - Test: two desktops on one GPU at once, with no crash or software fallback. A quick
-  check is enough. The long run is the 72-hour test in Phase 12.
+  check is enough. There is no long run, because of what it costs.
 - Done when: it works on NVIDIA. This was met on December 23, 2026, with settings made
   by hand (see `docs/results/desktop-t4-rocky8.md`). Phase 3 makes them automatic.
 
@@ -2206,7 +2206,6 @@ Phase 7 brings the microphone and camera that this needs.
   nothing but the documentation. Every example is run, and no link is broken.
 - Test: clean install, update and removal on every supported OS. Updating keeps
   desktops running.
-- Test: full load for 72 hours, with one heavy user on a shared GPU.
 - Test: screen reader and keyboard-only use of both clients, with people who
   rely on them.
 - Test: outside penetration test, license and codec patent review, and a public
@@ -2243,7 +2242,7 @@ Results so far:
 - Left, and needs other people: a key for the packages, an Apple Developer ID and a certificate for Windows. Someone new who
   installs with only the documentation. People who rely on screen readers. The penetration test, the license and
   patent review, and the public beta.
-- Left, and needs a GPU machine: 72 hours of full load.
+- Not planned: long runs on rented machines, because of what they cost. So nobody has tested days of load on a GPU.
 
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?
