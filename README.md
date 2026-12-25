@@ -1,15 +1,15 @@
 # Fae
 
-Fae runs full desktops on a server and shows them in an app or a browser. It is open source, written in Rust, and
-aims to be an alternative to Amazon DCV.
+**Work together on any computer, from anywhere.** Fae opens the desktop of another computer in a window on yours. Everyone
+you invite sees the same screen, and can work in it with you. It is open source, written in Rust, and aims to be an
+alternative to Amazon DCV.
 
-- **Fast.** The server's GPU draws the picture and encodes the video. Without a GPU, the CPU does both well.
-- **Always there.** Desktops need no monitor, and keep running after you disconnect.
-- **Made for working together.** Several people can use one desktop, point, draw, chat and call.
+- **Any computer.** Use the Linux, Windows or macOS computer that you already have, from the app or a browser.
+- **Made for working together.** Invite people with a link. They need only a browser. Point, draw, chat and call.
+- **New desktops too.** On Linux, start as many as you like. They need no monitor, and keep running after you disconnect.
+- **Fast.** The computer's GPU draws the picture and encodes the video. Without a GPU, the CPU does both well.
 - **Sharp.** Text has full color, and still pictures are exact.
 - **Ready for organizations.** Single sign-on, policies, an audit log, recordings, and many servers behind one address.
-
-Fae runs desktops on Linux, and shares the open desktop of Linux, Windows and macOS computers. The app runs on all three.
 
 ## Start
 
