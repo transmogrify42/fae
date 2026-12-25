@@ -261,6 +261,10 @@ impl Command {
                 control,
                 browser,
             } => {
+                // Easy to forget. Everyone would see this person as ":32" then.
+                if person.starts_with(':') {
+                    return Err(format!("Who is it for? Try `fae share NAME {person}`"));
+                }
                 let guest = Grant::guest(&person, guest_access(control))?;
                 link(desktop.as_ref(), &guest, browser)
             }

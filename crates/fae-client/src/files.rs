@@ -1,6 +1,6 @@
 //! The window with the desktop's files, drawn over the desktop, and what is on its way.
 
-use crate::chat::when;
+use crate::chat::{day, when};
 use crate::courier::{News, State, Transfer, Wish};
 use crate::session::Remote;
 use crate::ui::{Colors, Icon, bold, button, card, cross, icon_button, ring, row};
@@ -535,7 +535,7 @@ fn entry_row(ui: &mut Ui, entry: &Entry) -> bool {
         let font = FontId::proportional(15.0);
         painter.text(pos2(x, y), how, text, font, colors.dim);
     };
-    let changed = when(entry.changed);
+    let changed = day(entry.changed).unwrap_or_else(|| when(entry.changed));
     dim(area.right() - CHANGED - 10.0, Align2::LEFT_CENTER, changed);
     if !entry.is_folder {
         dim(area.right() - 10.0, Align2::RIGHT_CENTER, size(entry.size));

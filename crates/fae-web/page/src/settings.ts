@@ -73,6 +73,8 @@ export class Settings {
       ...SIZES.map(([width, height]) => new Option(`${width} × ${height}`, `${width} ${height}`)),
     );
     this.#window.querySelector("#full-keys")!.textContent = fullScreenKeys;
+    // Not in Safari on an iPhone.
+    this.#full.closest("label")!.hidden = !document.fullscreenEnabled;
     this.#resolution.value = localStorage.getItem(KEPT.resolution) ?? "";
     this.#limit.value = localStorage.getItem(KEPT.limit) ?? "0";
     // An older page can have kept something that isn't there anymore.

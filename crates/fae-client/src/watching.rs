@@ -9,7 +9,7 @@ use crate::picture;
 use crate::player::{News, Play, Player, Watched};
 use crate::session::{Frame, Remote};
 use crate::timeline::{self, Only, Timeline, Wish, point_out};
-use crate::ui::{Colors, Icon, bold, card, cross, icon_button, ring, row};
+use crate::ui::{Colors, Icon, bold, card, cross, icon_button, main_icon_button, ring, row};
 use egui::{
     Align, Align2, Area, Color32, ComboBox, Context, Id, Key, Layout, Modifiers, Order, Rect,
     RichText, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2, vec2,
@@ -519,7 +519,7 @@ impl Watching {
         } else {
             (Icon::Play, "Play")
         };
-        if icon_button(ui, icon, label, 36.0).clicked() {
+        if main_icon_button(ui, icon, label, 36.0).clicked() {
             play.is_on = !play.is_on;
         }
         let Some(now) = self.now else {

@@ -374,8 +374,9 @@ pub fn card(colors: &Colors, radius: u8) -> Frame {
         .corner_radius(radius)
         .stroke(Stroke::new(1.0, colors.edge))
         .shadow(Shadow {
-            offset: [0, 12],
-            blur: 40,
+            offset: [0, if radius < 20 { 6 } else { 12 }],
+            // One that is wider than what is round leaves thin lines around small cards.
+            blur: radius.min(20) * 2 - 8 * u8::from(radius < 20),
             spread: 0,
             color: Color32::from_black_alpha(56),
         })
@@ -526,7 +527,9 @@ pub enum Icon {
     CardOff,
     Key,
     KeyOff,
+    /// A mark for something that goes on now.
     Record,
+    Recording,
     Past,
     Play,
     Pause,
@@ -616,6 +619,10 @@ impl Icon {
             }
             Self::Record => {
                 painter.circle_filled(middle, 4.5 * scale, stroke.color);
+            }
+            Self::Recording => {
+                painter.circle_stroke(middle, 7.0 * scale, stroke);
+                painter.circle_filled(middle, 3.5 * scale, stroke.color);
             }
             Self::Past => {
                 arc(10.0, 10.0, 7.0, 0.55, 1.4);
@@ -782,12 +789,29 @@ impl Icon {
 /// A round button with only an icon.
 pub fn icon_button(ui: &mut Ui, icon: Icon, label: &str, size: f32) -> Response {
     let colors = Colors::of(ui.ctx());
+    round(ui, icon, label, size, (None, colors.dim))
+}
+
+/// For what most people want to do there.
+pub fn main_icon_button(ui: &mut Ui, icon: Icon, label: &str, size: f32) -> Response {
+    let colors = Colors::of(ui.ctx());
+    round(ui, icon, label, size, (Some(colors.text), colors.panel))
+}
+
+fn round(
+    ui: &mut Ui,
+    icon: Icon,
+    label: &str,
+    size: f32,
+    (fill, color): (Option<Color32>, Color32),
+) -> Response {
     let (area, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-    if response.hovered() {
-        (ui.painter()).circle_filled(area.center(), size / 2.0, colors.fill_more);
+    let hovered = response.hovered().then_some(Colors::of(ui.ctx()).fill_more);
+    if let Some(fill) = fill.or(hovered) {
+        (ui.painter()).circle_filled(area.center(), size / 2.0, fill);
     }
-    let stroke = Stroke::new(1.4, colors.dim);
+    let stroke = Stroke::new(1.4, color);
     icon.paint(ui.painter(), area.center(), 18.0, stroke);
     ring(ui, &response, size / 2.0);
     response.on_hover_text(label)

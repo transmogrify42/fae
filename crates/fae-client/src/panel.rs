@@ -777,6 +777,12 @@ impl Panel {
         let mut surface = None;
         let scale = window.scale_factor() as f32;
         self.pen.flush(&context);
+        // A recording is dark for everyone, so that nobody takes it for the desktop.
+        context.set_theme(if self.open == Some(Open::Player) {
+            egui::ThemePreference::Dark
+        } else {
+            egui::ThemePreference::System
+        });
         let output = context.run_ui(input, |ui| {
             let context = ui.ctx().clone();
             if self.open == Some(Open::Player) {

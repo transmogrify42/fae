@@ -39,11 +39,14 @@ const FULL_SCREEN_KEYS: &str = if cfg!(target_os = "macos") {
 /// How wide the names of the pages are, and what is on one.
 const SIDE: f32 = 184.0;
 const CONTENT: f32 = 384.0;
-/// The same for every page, so that nothing jumps.
+/// The same for every page, so that nothing jumps. Only a list of recordings needs more.
 const HEIGHT: f32 = 364.0;
+const WITH_LIST: f32 = 540.0;
 /// The space inside, and around the window.
 const INSIDE: f32 = 24.0;
 const AROUND: f32 = 16.0;
+/// How far the bar for scrolling is outside of what scrolls.
+const BESIDE: f32 = 14.0;
 const RADIUS: u8 = 28;
 
 /// What this person has chosen.
@@ -129,7 +132,7 @@ impl Page {
             Self::General | Self::AnotherDevice => Icon::Gear,
             Self::Connection => Icon::Connection,
             Self::Devices => Icon::Plug,
-            Self::Recording => Icon::Record,
+            Self::Recording => Icon::Recording,
         }
     }
 }
@@ -208,7 +211,8 @@ impl Settings {
         self.state_now = [
             state.into(),
             format!("{} ms", delay.as_millis()),
-            round_trip.map_or("Unknown".into(), |time| format!("{} ms", time.as_millis())),
+            // Not every way to a desktop says it.
+            round_trip.map_or(String::new(), |time| format!("{} ms", time.as_millis())),
             format!(
                 "{} per second",
                 (f64::from(count.frames) / seconds).round() as u32
@@ -235,7 +239,8 @@ impl Settings {
             .frame(card(colors, RADIUS))
             .show(context, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
-                let height = room.y.min(HEIGHT);
+                let has_list = self.page == Page::Recording && parts.recordings.has_some();
+                let height = room.y.min(if has_list { WITH_LIST } else { HEIGHT });
                 if is_wide {
                     ui.horizontal_top(|ui| {
                         self.side(ui, pages, height);
@@ -341,7 +346,7 @@ impl Settings {
     /// What is on the page that this person has chosen.
     fn page(&mut self, ui: &mut Ui, parts: &mut Parts) {
         let page = self.page;
-        let content = |ui: &mut Ui| {
+        let mut content = |ui: &mut Ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
             match page {
                 Page::General => self.general(ui, parts),
@@ -352,7 +357,17 @@ impl Settings {
             }
         };
         // Only in small windows, or with many devices.
-        ScrollArea::vertical().id_salt(page).show(ui, content);
+        let room = ui.available_rect_before_wrap();
+        // The bar is beside what someone clicks.
+        let wide = room.with_max_x(room.right() + BESIDE);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(wide), |ui| {
+            let area = ScrollArea::vertical().id_salt(page);
+            let area = area.auto_shrink([false, true]);
+            area.show(ui, |ui| {
+                ui.set_max_width(room.width());
+                content(ui);
+            });
+        });
     }
 
     fn general(&mut self, ui: &mut Ui, parts: &mut Parts) {
@@ -363,7 +378,7 @@ impl Settings {
                 Some((width, height)) => format!("{width} × {height}"),
             };
             let all = std::iter::once(None).chain(SIZES.map(Some));
-            choice(ui, "Resolution", &mut choices.size, all, name);
+            choice(ui, "Resolution", "", &mut choices.size, all, name);
             // On several, the desktop would become too large for encoders on GPUs.
             let is_on_all = self.has_several && choices.all_monitors && choices.full_screen;
             if choices.size.is_none() && self.scale > 1.0 && !is_on_all {
@@ -403,7 +418,7 @@ impl Settings {
         };
         let limit = &mut choices.limit;
         let all = std::iter::once(0).chain(LIMITS.map(|limit| limit * 1000));
-        choice(ui, "Speed limit", limit, all, name);
+        choice(ui, "Speed limit", "", limit, all, name);
         let about = "Colored text and fine lines look softer";
         switch(ui, "Use less data", about, &mut choices.less_data);
         let about = "In a corner while you work";
@@ -455,10 +470,16 @@ impl Settings {
             ui.add_space(6.0);
             let left = ui.max_rect().left();
             let top = ui.cursor().top();
-            let places = [0.0, 53.0, 120.0, 222.0, 304.0];
+            // Without the second one, there is more room.
+            let places = if values[1].is_empty() {
+                [0.0, 0.0, 80.0, 192.0, 304.0]
+            } else {
+                [0.0, 56.0, 120.0, 222.0, 304.0]
+            };
             let names = ["Delay", "Network", "Frames", "Data", "Encoder"];
             // They stay where they are, however long the numbers get.
-            for ((x, name), value) in places.into_iter().zip(names).zip(values) {
+            let all = places.into_iter().zip(names).zip(values);
+            for ((x, name), value) in all.filter(|(_, value)| !value.is_empty()) {
                 let area = Rect::from_min_size(pos2(left + x, top), vec2(124.0, 38.0));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
@@ -527,33 +548,40 @@ fn describe(limit: Limit, less_data: bool, full_color: bool) -> &'static str {
     }
 }
 
+/// `about` can be empty.
 pub fn choice<T: Copy + PartialEq>(
     ui: &mut Ui,
     label: &str,
+    about: &str,
     chosen: &mut T,
     all: impl Iterator<Item = T>,
     name: impl Fn(T) -> String,
 ) {
-    row(ui, 44.0, |ui| {
-        ui.label(label);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let list = ComboBox::from_id_salt(label)
-                .width(152.0)
-                .height(460.0)
-                .selected_text(name(*chosen))
-                .show_ui(ui, |ui| {
-                    for one in all {
-                        ui.selectable_value(chosen, one, name(one));
-                    }
-                });
-            ring(ui, &list.response, 12.0);
-            list.response.widget_info(|| {
-                let mut info = WidgetInfo::labeled(Role::ComboBox, true, label);
-                info.current_text_value = Some(name(*chosen));
-                info
+    let list = |ui: &mut Ui| {
+        let list = ComboBox::from_id_salt(label)
+            .width(152.0)
+            .height(460.0)
+            .selected_text(name(*chosen))
+            .show_ui(ui, |ui| {
+                for one in all {
+                    ui.selectable_value(chosen, one, name(one));
+                }
             });
+        ring(ui, &list.response, 12.0);
+        list.response.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::ComboBox, true, label);
+            info.current_text_value = Some(name(*chosen));
+            info
         });
-    });
+    };
+    if about.is_empty() {
+        row(ui, 44.0, |ui| {
+            ui.label(label);
+            ui.with_layout(Layout::right_to_left(Align::Center), list);
+        });
+    } else {
+        setting(ui, label, about, list);
+    }
 }
 
 pub fn switch(ui: &mut Ui, label: &str, about: &str, is_on: &mut bool) {

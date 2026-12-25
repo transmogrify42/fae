@@ -137,7 +137,9 @@ impl Keys {
     fn password(&self) -> Result<(password::Record, Password), String> {
         let kept: Option<Password> = read(&self.record.folder.join(PASSWORD));
         let kept = kept.and_then(|kept| Some((password::Record::from_bytes(&kept.check)?, kept)));
-        kept.ok_or_else(|| "This desktop has no password. `fae password` there sets one".into())
+        kept.ok_or_else(|| {
+            "This desktop has no password. To set one, run “fae password” on its computer.".into()
+        })
     }
 
     /// Counts a try. It is given back if it was right.
