@@ -5,7 +5,7 @@ use super::converting::{Converted, Later};
 use super::encoders::{DataEncoder, Pixels};
 use super::gpu::OnGpu;
 use super::shader::{Shader, Shaders};
-use fae_va::{Display, Encoder, Reader, Settings, Surface};
+use fae_va::{Encoder, Gpu, Picture, Settings, full};
 use smithay::backend::allocator::dmabuf::{Dmabuf, DmabufFlags};
 use smithay::backend::allocator::{Fourcc, Modifier};
 use smithay::backend::renderer::ImportDma;
@@ -21,14 +21,9 @@ pub struct OnVa {
     changed: Vec<u8>,
 }
 
-/// A picture in the encoder's memory.
-struct Picture {
-    video: Surface,
-    screen: Surface,
-}
-
 pub struct Va {
-    display: Arc<Display>,
+    /// The ways to encode that haven't failed yet. The best one is first.
+    ways: Vec<Gpu>,
     /// For the current size. Exists after `start`.
     drawing: Option<Drawing>,
 }
@@ -51,32 +46,20 @@ struct Place {
 }
 
 impl Place {
-    fn new(
-        display: &Arc<Display>,
-        renderer: &mut GlesRenderer,
-        size: Size,
-    ) -> Result<Self, String> {
-        let picture = Picture {
-            video: Encoder::picture(display, size.width, size.height)?,
-            screen: Surface::screen(display, size.width, size.height)?,
-        };
+    fn new(gpu: &Gpu, renderer: &mut GlesRenderer, size: Size) -> Result<Self, String> {
+        let picture = gpu.picture(size.width, size.height)?;
         let sources = [
             include_str!("light.frag"),
             include_str!("colors.frag"),
             include_str!("screen.frag"),
         ];
-        let (full, exact) = (
-            (picture.video.width.into(), picture.video.height.into()),
+        let (larger, exact) = (
+            (full(size.width).into(), full(size.height).into()),
             (size.width.into(), size.height.into()),
         );
-        let sizes = [full, (full.0 / 2, full.1 / 2), exact];
-        let mut planes = picture.video.planes()?;
-        planes.extend(picture.screen.planes()?);
-        if planes.len() != sources.len() {
-            return Err("The driver has pictures of an unknown kind".into());
-        }
+        let sizes = [larger, (larger.0 / 2, larger.1 / 2), exact];
         let mut textures = Vec::new();
-        for (plane, size) in planes.into_iter().zip(sizes) {
+        for (plane, size) in picture.planes()?.into_iter().zip(sizes) {
             let format = Fourcc::try_from(plane.format).map_err(|reason| reason.to_string())?;
             let modifier = Modifier::from(plane.modifier);
             let mut memory = Dmabuf::builder(size, format, modifier, DmabufFlags::empty());
@@ -126,7 +109,7 @@ impl Va {
     /// Uses the GPU that has this file in /dev/dri.
     pub fn open(render_node: &Path) -> Result<Self, String> {
         Ok(Self {
-            display: Display::open(render_node)?,
+            ways: Gpu::open(render_node)?,
             drawing: None,
         })
     }
@@ -138,7 +121,26 @@ impl Va {
         size: Size,
         frames_per_second: u16,
     ) -> Result<(OnVa, VaEncoder), String> {
+        loop {
+            let started = self.start_first(renderer, size, frames_per_second);
+            match started {
+                Err(reason) if self.ways.len() > 1 => {
+                    let way = self.ways.remove(0).name();
+                    log!("{way} can't encode the desktop: {reason}");
+                }
+                _ => return started,
+            }
+        }
+    }
+
+    fn start_first(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        size: Size,
+        frames_per_second: u16,
+    ) -> Result<(OnVa, VaEncoder), String> {
         self.stop(renderer);
+        let gpu = &self.ways[0];
         let settings = Settings {
             width: size.width,
             height: size.height,
@@ -146,12 +148,10 @@ impl Va {
         };
         let (across, down) = size.blocks();
         let encoder = VaEncoder {
-            encoder: Encoder::new(&self.display, settings)?,
-            reader: Reader::new(&self.display, size.width, size.height)?,
-            loaded: None,
+            encoder: gpu.encoder(settings)?,
             picture: Later::new(size),
         };
-        let place = Place::new(&self.display, renderer, size)?;
+        let place = Place::new(gpu, renderer, size)?;
         let shaders = renderer.with_context(|gl| {
             // SAFETY: the context is current in here. `stop` deletes them.
             unsafe { Shaders::new(gl, size) }
@@ -161,6 +161,7 @@ impl Va {
             shaders: shaders.map_err(|reason| reason.to_string())??,
             places: vec![place],
         });
+        log!("The GPU encodes with {}", gpu.name());
         let pixels = OnVa {
             picture: None,
             changed: vec![0; across * down],
@@ -183,7 +184,7 @@ impl Va {
         let free = match places.iter().position(is_free) {
             Some(free) => free,
             None => {
-                places.push(Place::new(&self.display, renderer, drawing.size)?);
+                places.push(Place::new(&self.ways[0], renderer, drawing.size)?);
                 places.len() - 1
             }
         };
@@ -224,20 +225,16 @@ impl Va {
 /// The encoder of an AMD or Intel GPU, with the original pixels for whoever needs them.
 pub struct VaEncoder {
     encoder: Encoder,
-    reader: Reader,
-    /// The last one from `OnVa`.
-    loaded: Option<Arc<Picture>>,
     picture: Later,
 }
-
-const NOTHING: &str = "There is no picture yet";
 
 impl DataEncoder for VaEncoder {
     fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
         let Pixels::OnGpu(OnGpu::Va(pixels)) = pixels else {
             return Err("The picture isn't on this GPU".into());
         };
-        self.loaded.clone_from(&pixels.picture);
+        let picture = pixels.picture.as_ref().ok_or("There is no picture yet")?;
+        self.encoder.load(picture)?;
         self.picture.load(&pixels.changed);
         Ok(())
     }
@@ -248,20 +245,17 @@ impl DataEncoder for VaEncoder {
     }
 
     fn converted(&mut self) -> Result<&Converted, String> {
-        let screen = &self.loaded.as_ref().ok_or(NOTHING)?.screen;
-        let reader = &self.reader;
+        let encoder = &self.encoder;
         self.picture
-            .converted(|rows, pixels| reader.read(screen, rows, pixels))
+            .converted(|rows, pixels| encoder.read(rows, pixels))
     }
 
     fn show(&mut self, whole: bool, largest: usize) -> Result<&[u8], String> {
-        let picture = self.loaded.as_ref().ok_or(NOTHING)?;
-        self.encoder.show(&picture.video, whole, largest)
+        self.encoder.show(whole, largest)
     }
 
     fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String> {
-        let picture = self.loaded.as_ref().ok_or(NOTHING)?;
-        self.encoder.improve(&picture.video, rows, quantizer)
+        self.encoder.improve(rows, quantizer)
     }
 }
 

@@ -1,6 +1,6 @@
 //! The driver of a GPU.
 
-use crate::sys::*;
+use super::sys::*;
 use libloading::Library;
 use std::ffi::{CStr, c_int, c_void};
 use std::fs::{File, OpenOptions};

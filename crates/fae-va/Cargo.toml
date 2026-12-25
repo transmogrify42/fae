@@ -7,4 +7,6 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
 libloading.workspace = true
+rustix.workspace = true

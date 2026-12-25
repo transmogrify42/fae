@@ -22,6 +22,26 @@ pub struct Place {
 }
 
 impl Place {
+    /// Where a picture goes after `last`, which `after` has made.
+    pub fn next(last: Option<Self>, whole: bool) -> Self {
+        match last {
+            Some(place) if !whole => place,
+            last => Self {
+                number: 0,
+                whole: last.map_or(0, |last| last.whole.wrapping_add(1)),
+            },
+        }
+    }
+
+    /// The place of the picture that is based on this one.
+    pub fn after(self) -> Self {
+        Self {
+            // Never 0 again by itself, because that is a whole picture.
+            number: self.number.checked_add(1).unwrap_or(1 << COUNTER_BITS),
+            ..self
+        }
+    }
+
     /// The number as the video has it.
     pub fn counter(self) -> u16 {
         (self.number % (1 << COUNTER_BITS)) as u16

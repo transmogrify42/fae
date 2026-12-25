@@ -1,7 +1,8 @@
 //! Pictures in the encoder's memory. OpenGL can draw there.
 
-use crate::display::{Display, call};
-use crate::sys::*;
+use super::display::{Display, call};
+use super::sys::*;
+use crate::Plane;
 use std::ops::Range;
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::ptr::null_mut;
@@ -12,18 +13,6 @@ pub struct Surface {
     pub(crate) id: VASurfaceID,
     pub width: u16,
     pub height: u16,
-}
-
-/// A part of a picture, as OpenGL can use it.
-pub struct Plane {
-    /// The kind of its pixels, as in drm_fourcc.h.
-    pub format: u32,
-    /// How the driver arranges them.
-    pub modifier: u64,
-    pub memory: OwnedFd,
-    /// Where it starts, and how far its rows are apart.
-    pub offset: u32,
-    pub pitch: u32,
 }
 
 impl Surface {

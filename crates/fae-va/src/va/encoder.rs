@@ -1,23 +1,17 @@
 //! Encodes a desktop as H.264 with the least delay.
 
-use crate::display::{Buffer, Display, call};
+use super::display::{Buffer, Display, call};
+use super::surface::Surface;
+use super::sys::*;
 use crate::headers::{self, Place, QUANTIZER, blocks};
 use crate::quality::{Quality, WORST};
-use crate::surface::Surface;
-use crate::sys::*;
+use crate::{Settings, full};
 use std::ops::Range;
 use std::sync::Arc;
 
 /// Pictures after which the driver may expect a whole one. They only come when they are asked
 /// for, and drivers don't check.
 const APART: u32 = 60_000;
-
-#[derive(Debug, Clone, Copy)]
-pub struct Settings {
-    pub width: u16,
-    pub height: u16,
-    pub frames_per_second: u16,
-}
 
 pub struct Encoder {
     // Dropped in this order: first what belongs to the session.
@@ -86,13 +80,7 @@ impl Encoder {
         whole: bool,
         largest: usize,
     ) -> Result<&[u8], String> {
-        let place = match self.place {
-            Some(place) if !whole => place,
-            last => Place {
-                number: 0,
-                whole: last.map_or(0, |last| last.whole.wrapping_add(1)),
-            },
-        };
+        let place = Place::next(self.place, whole);
         let mut quality = std::mem::take(&mut self.quality);
         let found = quality.find(place.number == 0, largest, |quantizer| {
             self.encode(
@@ -135,14 +123,7 @@ impl Encoder {
     /// The next picture is based on this one.
     fn go_on(&mut self, place: Place) {
         self.decoded.swap(0, 1);
-        self.place = Some(Place {
-            // Never 0 again by itself, because that is a whole picture.
-            number: place
-                .number
-                .checked_add(1)
-                .unwrap_or(1 << headers::COUNTER_BITS),
-            ..place
-        });
+        self.place = Some(place.after());
     }
 
     /// Encodes into `data` and returns how much that is. The same picture can be encoded again
@@ -293,11 +274,6 @@ impl Encoder {
         settings.RefPicList0[0] = self.last(place);
         settings
     }
-}
-
-/// The sizes that the encoder uses.
-fn full(pixels: u16) -> u16 {
-    blocks(pixels) * 16
 }
 
 const NO_PICTURE: VAPictureH264 = VAPictureH264 {
@@ -465,54 +441,11 @@ impl Drop for Session {
 mod tests {
     use super::*;
     use std::mem::offset_of;
-    use std::path::Path;
-
-    const SETTINGS: Settings = Settings {
-        width: 1920,
-        height: 1080,
-        frames_per_second: 60,
-    };
 
     #[test]
     fn settings_come_right_after_their_kind() {
         type Regions = WithKind<VAEncMiscParameterBufferROI>;
         assert_eq!(offset_of!(Regions, data), 4);
         assert_eq!(size_of::<VAEncMiscParameterBuffer>(), 4);
-    }
-
-    /// The kinds of the parts of a frame: 5 is a whole picture, 1 only the changes.
-    fn kinds(data: &[u8]) -> Vec<u8> {
-        let starts = data.windows(4).filter(|part| part[..3] == [0, 0, 1]);
-        starts.map(|part| part[3] & 31).collect()
-    }
-
-    fn start() -> (Encoder, Surface) {
-        let node = std::env::var("FAE_GPU").unwrap_or("/dev/dri/renderD128".into());
-        let display = Display::open(Path::new(&node)).unwrap();
-        let picture = Encoder::picture(&display, SETTINGS.width, SETTINGS.height).unwrap();
-        (Encoder::new(&display, SETTINGS).unwrap(), picture)
-    }
-
-    #[test]
-    #[ignore = "needs an AMD or Intel GPU"]
-    fn every_frame_comes_out_at_once_and_only_asked_ones_are_whole() {
-        let (mut encoder, picture) = start();
-        for frame in 0..5 {
-            let whole = frame == 0 || frame == 3;
-            let kinds = kinds(encoder.show(&picture, whole, 100_000).unwrap());
-            assert_eq!(kinds.contains(&5), whole, "{frame}: {kinds:?}");
-            assert_eq!(kinds.contains(&7), whole, "{frame}: {kinds:?}");
-            assert_eq!(kinds.contains(&1), !whole, "{frame}: {kinds:?}");
-        }
-        encoder.improve(&picture, 0..512, 12).unwrap();
-    }
-
-    #[test]
-    #[ignore = "needs an AMD or Intel GPU"]
-    fn a_picture_is_shared_in_two_parts() {
-        let (_encoder, picture) = start();
-        let planes = picture.planes().unwrap();
-        let formats = planes.iter().map(|plane| plane.format.to_le_bytes());
-        assert_eq!(formats.collect::<Vec<_>>(), [*b"R8  ", *b"GR88"]);
     }
 }

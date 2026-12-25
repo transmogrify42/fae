@@ -2045,8 +2045,15 @@ The native clients and the browser get their own screens:
   - The price is CPU time: 1.4 to 1.6 processors while the whole screen moves, instead of 0.4. Nothing while it is still.
   - Not tested: real slow networks, Firefox and Safari, Windows and macOS, and many people with AV1 on one server.
 - Written but never run on a GPU: H.264 on AMD and Intel (`fae-va`).
-  - It uses VA-API, which has worked with older GPUs and drivers for longer than Vulkan Video. It is loaded if it is there.
-  - The desktop is drawn into the encoder's own memory, so no picture is copied. The CPU only reads the pixels it needs.
+  - One small interface opens the GPU, holds pictures and encodes them. Behind it are Vulkan Video and VA-API, and nothing else in
+    Fae knows which one is used. Vulkan comes first. If it can't start, VA-API is tried, and then the CPU.
+  - Vulkan needs a map that says which rows get better. AMD's driver in Mesa has had it since version 26, for GPUs since the RX 5000 series
+    and Ryzen processors of that time. Intel's driver for Linux has no such map, and hides encoding behind a debug switch in Mesa
+    26.2, so Intel gets VA-API.
+  - The Vulkan side was run against a driver that does nothing, with the checks of Khronos on: 900 pictures in three sizes, without a
+    mistake against the specification. No GPU has encoded with it yet, so whether the pictures are right is unknown.
+  - With VA-API, the desktop is drawn into the encoder's own memory, so no picture is copied. With Vulkan, the GPU copies it once. The
+    CPU only reads the pixels it needs.
   - The GPU gets a fixed quality for each picture. Fae chooses it from the size of the last ones, and encodes a picture
     again if it became too large, at most three times. That works the same with every driver.
   - Without a GPU, only these were tested: that choice, the headers of the video with FFmpeg, and the drawing with Mesa on the CPU.
@@ -2062,6 +2069,7 @@ The native clients and the browser get their own screens:
   An AMD server from Hetzner has a setup fee of 49 euros, which was too much. An Intel one costs a few euros for a day.
   Colfax lends both kinds for free, if it accepts the request.
   AV1 on GPUs and a computer with GPUs of two vendors wait for the same. The T4 can't encode AV1.
+- Nobody here has a computer with Intel graphics, and none is expected. That part stays untested and says so.
 - Decided: on AMD and Intel, Fae encodes with Vulkan Video if the driver has what Fae needs, and otherwise with VA-API, and
   otherwise on the CPU. NVIDIA keeps NVENC unless Vulkan Video measures as well. What Fae needs: low delay, a quality chosen for each
   picture, and a better quality for only some rows.

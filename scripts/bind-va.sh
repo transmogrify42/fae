@@ -22,4 +22,4 @@ bindgen "$all" --dynamic-loading Va --with-derive-default --no-layout-tests --no
     --allowlist-function "va($functions)" --allowlist-type "$types" --allowlist-var "$values" \
     -- -Icrates/fae-vaapi/libva |
     # The newer libloading asks for more than bindgen knows.
-    sed 's/P: AsRef<::std::ffi::OsStr>,/P: ::libloading::AsFilename,/' > crates/fae-va/src/sys.rs
+    sed 's/P: AsRef<::std::ffi::OsStr>,/P: ::libloading::AsFilename,/' > crates/fae-va/src/va/sys.rs
