@@ -5,6 +5,11 @@ sidebar:
   order: 1
 ---
 
+:::caution[There is no release yet]
+The downloads on this page don't work until the first release. Until then,
+[build Fae from source](/fae/develop/building/).
+:::
+
 The same package has the server and the app. To connect from a browser, you need no installation.
 
 ## Debian and Ubuntu
