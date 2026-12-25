@@ -2121,8 +2121,8 @@ The native clients and the browser get their own screens:
 - Decided: on AMD and Intel, Fae encodes with Vulkan Video if the driver has what Fae needs, and otherwise with VA-API, and
   otherwise on the CPU. NVIDIA keeps NVENC unless Vulkan Video measures as well. What Fae needs: low delay, a quality chosen for each
   picture, and a better quality for only some rows.
-- Next, on the NVIDIA machine: Vulkan Video against NVENC for H.264 and H.265, and H.265 against H.264, for size, sharpness,
-  delay and load. Then decoding with Vulkan Video in the native client.
+- Decided: H.265 is left out for now. It would be better with NVENC, but few can decode it. `gpu-video` 0.5 only offers a decoder for H.264, and browsers play
+  H.265 only on some computers. AV1 already helps slow connections. Worth another look once `gpu-video` decodes it.
 - NVIDIA works as before after these changes, also with several monitors and watermarks ([results](results/streaming-t4.md)). 4K had fewer
   frames than before, with the viewer on the same CPUs, and needs one on another computer.
 - AMD's own library, AMF, isn't used. On Linux it needs a runtime from AMD that is installed separately, and Mesa's VA-API needs nothing more.
