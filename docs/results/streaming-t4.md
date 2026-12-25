@@ -38,3 +38,26 @@ NVENC encoded everything here. Frames are those that the viewer had decoded.
   and decodes video on the CPU.
 
 Not tested: a slow connection to a GPU desktop, other GPUs, and a viewer on another computer.
+
+## Again on December 25, 2026
+
+The same computer and script, after the changes for recordings, watermarks, lost packets and AMD and Intel GPUs. The first run
+also had the test viewer on the same 4 CPUs.
+
+| | 1920x1080 | before | 3840x2160 | before |
+| --- | --- | --- | --- | --- |
+| 3D over the whole screen | 59 frames/s | 54 | 16 frames/s | 23 |
+| Text scrolling over the whole screen | 60 frames/s | 60 | 17 frames/s | 24 |
+| Key press to decoded picture | 13.5 ms | 13.8 ms | 47.4 ms | 57.9 ms |
+| Encoding a frame | 5.4 ms | 5.4 ms | 20.2 ms | 19.4 ms |
+
+- 4K has fewer frames, but they arrive sooner: 50 instead of 98 ms from sending to confirming, for 3D. The likely reason is that
+  Fae now sends no more than the viewer can decode, and that its pictures are three to five times as large. The viewer decodes on the CPU.
+  What Fae itself can do in 4K still needs a viewer on another computer.
+- A still picture is exact again, and Chrome uses the GPU for WebGL and H.264 as before.
+- Two desktops with 3D had 49 and 40 frames/s at once, before 50 and 47.
+- Two monitors, 3840x1080 together: 30 frames/s with NVENC. Three monitors, 5760x1080: 20 frames/s, encoded by the CPU, because
+  NVENC takes no H.264 wider than 4096.
+- 1366x768, 1500x900 and 1922x1082, changed while it ran: 53 to 59 frames/s with NVENC.
+- Watermarks with NVENC cost nothing that could be measured: 59 frames/s and 13.8 ms with the visible one, 57 and 13.7 ms with the
+  hidden one, 59 and 13.7 ms with none. The visible one was looked at in a saved picture. The hidden one wasn't looked for.

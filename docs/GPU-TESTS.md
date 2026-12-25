@@ -4,7 +4,8 @@ The GPU machine starts once, when the code for every test below is written. New 
 on this list, so that they don't start it by themselves. The code for all of these is
 ready, and `scripts/test-gpu.sh` runs them in one go.
 
-All of the first list ran on December 23, 2026 ([results](results/streaming-t4.md)). Next:
+All of the first list ran on December 23, 2026 ([results](results/streaming-t4.md)). `scripts/test-gpu.sh`, several monitors and
+watermarks ran on December 25. Next:
 
 1. A slow and lossy connection to a GPU desktop, and a second person on a fast one.
 2. 4K with the viewer on another computer, to see what Fae itself can do.
@@ -22,17 +23,17 @@ All of the first list ran on December 23, 2026 ([results](results/streaming-t4.m
 11. `fae start :0` with KDE on Wayland: the picture, several monitors and the question at the monitor.
     KDE 5.27 gives no picture without a graphics card.
 12. `fae start :0` with GNOME on Wayland and NVENC: the frame rate and the CPU's load.
-13. Two and three monitors in one desktop: the frame rate below a width of 4096 with NVENC, and above it,
-    where the CPU encodes.
-14. The console's GPU and encoder load, for servers and for each person, while two people use the GPU.
-15. A desktop in a container with `fae start --image`: whether OpenGL and Vulkan use the GPU, without a
+13. The console's GPU and encoder load, for servers and for each person, while two people use the GPU.
+14. A desktop in a container with `fae start --image`: whether OpenGL and Vulkan use the GPU, without a
     privileged container, and how fast it is next to one without a container.
-16. A watermark with NVENC: whether it shows, and the frame rate and the delay with and without it.
 
 ## On AMD and on Intel
 
 EC2 can't be used for this. In us-west-2 it no longer offers its machines with AMD GPUs (G4ad), and it has none with Intel's.
 Any PC with Linux and a graphics chip from AMD or Intel will do, also one inside the processor.
+
+Colfax lends computers over SSH for free, for 7 days, to people it accepts, and only for evaluation: one with a Radeon AI PRO R9700
+or a Radeon PRO W7900 (its pages differ), and one with an Intel Arc Pro B70. Their pages don't say whether programs can be installed there.
 
 The encoder for these GPUs (`fae-va`) was written without one, so all of it is untested. In this order:
 

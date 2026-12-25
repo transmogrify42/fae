@@ -1889,7 +1889,7 @@ The native clients and the browser get their own screens:
   - Text is laid out with `cosmic-text`, which is Rust, for names in every script. It adds about 2.4 MB. If the
     computer has no font for a name, boxes stand for its letters.
   - It says who made a photo, but doesn't stop anyone from making one, and someone with patience can paint it over.
-    Not tested: on a GPU with NVENC, on Windows and on a Mac.
+    It works with NVENC. Not tested: on Windows and on a Mac.
 - A second watermark that nobody sees is done, off by default. A policy turns it on with the action `skipHiddenWatermark`, and
   `fae watermark` says whose picture it was.
   - It makes half of the pixels darker by one step of 255, in blots of about five pixels. The pattern repeats every 512
@@ -2060,8 +2060,11 @@ The native clients and the browser get their own screens:
 - Not measured again: the encoder of `rusty_h264`. Version 1.0 is still the newest one.
 - Open until there is a computer for it: AMD and Intel GPUs, with the list in `docs/GPU-TESTS.md`. EC2 in us-west-2 offers neither anymore.
   An AMD server from Hetzner has a setup fee of 49 euros, which was too much. An Intel one costs a few euros for a day.
+  Colfax lends both kinds for free, if it accepts the request.
   AV1 and H.265 on GPUs, Vulkan Video and a computer with GPUs of two vendors wait for the same.
-- Next: NVIDIA once more, because the drawing for its encoder was changed too.
+- NVIDIA works as before after these changes, also with several monitors and watermarks ([results](results/streaming-t4.md)). 4K had fewer
+  frames than before, with the viewer on the same CPUs, and needs one on another computer.
+- AMD's own library, AMF, isn't used. On Linux it needs a runtime from AMD that is installed separately, and Mesa's VA-API needs nothing more.
 - Test: each format against H.264 on the same recordings, for size, sharpness of text, delay and
   load. A format that isn't better at anything is left out.
 - Test: every earlier GPU test, on real AMD and Intel machines, including RHEL 8.
