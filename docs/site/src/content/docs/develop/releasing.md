@@ -56,16 +56,16 @@ Sign `fae.exe` before you make the installer, and then the installer. Without th
 
 ## Publish
 
+Before the first release, remove the note about it from the [installation page](/fae/start/install/).
+
 1. Make a release on GitHub with the tag that the address above has. Upload everything in `dist/linux`, `Fae.dmg` and `Fae.msi`.
-2. Build this documentation, and add the lists for `dnf`, which point to the release:
+2. Publish this documentation, with the lists for `dnf`, which point to the release:
 
    ```sh
-   cd docs/site
-   npm ci
-   npm run build
-   cp -r ../../dist/rpm dist/
+   scripts/publish-docs.sh
    ```
 
-3. Publish `docs/site/dist` as the project's GitHub Pages.
+The script puts the pages on the branch `gh-pages`. In the repository's settings, under **Pages**, that branch and its folder
+`/ (root)` have to be chosen once.
 
 `apt` reads its lists from the latest release, and `dnf` from this documentation. So publish both on the same day.
