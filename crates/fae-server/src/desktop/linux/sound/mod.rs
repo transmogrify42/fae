@@ -7,11 +7,11 @@ mod format;
 mod recording;
 mod speakers;
 mod stream;
-mod voices;
 
 use super::packets::Packets;
 use super::sockets::Served;
 use super::viewers::Viewers;
+use super::voices::{Voices, mix};
 use app::{App, Facility, Kind, Source};
 use fae_sound::{FRAME, RATE, Sample};
 use pulseaudio::protocol::{ChannelVolume, Command, Request, Underflow};
@@ -26,7 +26,6 @@ use std::time::Duration;
 use stream::Stream;
 use tokio::sync::Notify;
 use tokio::time::MissedTickBehavior;
-use voices::Voices;
 
 /// How long one packet is.
 const TICK: Duration = Duration::from_micros(FRAME as u64 * 1_000_000 / RATE as u64);
@@ -143,7 +142,7 @@ impl Mixer {
                     for voice in viewers.take_voices() {
                         voices.hear(&voice);
                     }
-                    spoken = voices.mix();
+                    spoken = mix(voices.take().iter().map(|(_, sound)| sound));
                 }
                 self.all().record(&sound, &mut spoken);
                 packets.send(&sound, (!recorder.is_empty()).then_some(&spoken));

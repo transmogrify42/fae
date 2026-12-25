@@ -3,7 +3,7 @@
 
 use crate::exact::SIDE;
 use crate::session::{Decoders, Frame, Remote};
-use crate::sound::Speakers;
+use crate::sound::{Lane, Speakers};
 use egui::{Color32, ColorImage};
 use fae_protocol::{Person, Received, RecordingsTold, RecordingsWanted, Shown, ToClient, ToServer};
 use std::collections::{HashMap, VecDeque};
@@ -194,6 +194,23 @@ fn shrink(frame: &Frame) -> Option<ColorImage> {
     Some(ColorImage::new([across, down], pixels.collect()))
 }
 
+/// Sounds get new numbers, because the numbers of those that play must go up.
+#[derive(Default)]
+struct Numbers {
+    last: u64,
+    /// How much more they are. None after a jump.
+    more: Option<u64>,
+}
+
+impl Numbers {
+    fn next(&mut self, number: u64) -> u64 {
+        let after = self.last + 100;
+        let more = *self.more.get_or_insert(after.wrapping_sub(number));
+        self.last = number.wrapping_add(more);
+        self.last
+    }
+}
+
 struct Reel {
     recording: String,
     remote: Remote,
@@ -222,10 +239,8 @@ struct Reel {
     /// The newest one that the window doesn't have.
     frame: Option<Frame>,
     sent_frame: Instant,
-    /// Sounds get new numbers, because the numbers of those that play must go up. This is the
-    /// last one, and how much more they are. None after a jump.
-    last_sound: u64,
-    more: Option<u64>,
+    /// Of the desktop, and of a call in it.
+    sounds: [Numbers; 2],
     peek: Option<Peek>,
     /// The first piece whose apps can still be new.
     known: u32,
@@ -258,8 +273,7 @@ impl Reel {
             decoders: Decoders::new(Arc::default()),
             frame: None,
             sent_frame: Instant::now(),
-            last_sound: 0,
-            more: None,
+            sounds: Default::default(),
             peek: None,
             known: 0,
         }
@@ -347,7 +361,9 @@ impl Reel {
             }
             Order::Play(play) => {
                 self.go_to(self.now());
-                self.more = None;
+                for numbers in &mut self.sounds {
+                    numbers.more = None;
+                }
                 if play.is_on && !self.play.is_on && !self.is_on && self.at >= self.end.into() {
                     self.wanted.get_or_insert(0);
                 }
@@ -561,7 +577,9 @@ impl Reel {
         }
         self.wanted = None;
         self.is_waiting = false;
-        self.more = None;
+        for numbers in &mut self.sounds {
+            numbers.more = None;
+        }
         self.go_to(target.into());
         self.say();
         self.send_frame();
@@ -603,6 +621,13 @@ impl Reel {
         false
     }
 
+    fn sound(&mut self, is_playing: bool, lane: Lane, number: u64, packet: &[u8]) {
+        if is_playing && self.play.is_heard && self.play.speed == 1.0 {
+            let numbers = &mut self.sounds[usize::from(lane != Lane::Desktop)];
+            self.sound.play(lane, numbers.next(number), packet.to_vec());
+        }
+    }
+
     fn show(&mut self, taped: &Taped, is_playing: bool) {
         self.reached = taped.at;
         match taped.message.to_client() {
@@ -613,12 +638,10 @@ impl Reel {
                 }
             }
             Ok(Some(ToClient::Sound { number, packet })) => {
-                if is_playing && self.play.is_heard && self.play.speed == 1.0 {
-                    let after = self.last_sound + 100;
-                    let more = *self.more.get_or_insert(after.wrapping_sub(number));
-                    self.last_sound = number.wrapping_add(more);
-                    self.sound.play(self.last_sound, packet.to_vec());
-                }
+                self.sound(is_playing, Lane::Desktop, number, packet);
+            }
+            Ok(Some(ToClient::Voices { number, packet })) => {
+                self.sound(is_playing, Lane::RecordedCall, number, packet);
             }
             Ok(Some(ToClient::Shown(shown))) => (self.tell)(News::Shown(shown)),
             Ok(Some(ToClient::People(people))) => {

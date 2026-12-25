@@ -6,7 +6,7 @@ use aws_lc_rs::digest::{SHA256, digest};
 use fae_protocol::ALPN;
 use fae_protocol::link::{Fingerprint, Place};
 use fae_protocol::web::{HTTP, WebSocket};
-use lanes::Gathered;
+use lanes::{Gathered, Speaking};
 use quinn::congestion::BbrConfig;
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::{ClientConfig, ConnectionError, TransportErrorCode};
@@ -177,8 +177,8 @@ async fn with_quic(
         certificate: chain.and_then(|chain| chain.first().map(fingerprint)),
         endpoint: Some(endpoint),
         pulse: Pulse(Some(connection.clone())),
-        from: Box::new(Gathered::new(connection, from)),
-        to: Box::new(to),
+        from: Box::new(Gathered::new(connection.clone(), from)),
+        to: Box::new(Speaking::new(connection, to)),
     })
 }
 

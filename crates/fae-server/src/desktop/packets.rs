@@ -15,20 +15,20 @@ pub struct Packets {
     with_voices: Track,
 }
 
-struct Track {
+/// Sound for the same ears.
+pub struct Track {
     encoder: Encoder,
     /// How many packets were silent, one after another.
     silent: u32,
 }
 
 impl Track {
-    fn new() -> Result<Self, String> {
-        let encoder = Encoder::new().map_err(|reason| reason.to_string())?;
-        Ok(Self { encoder, silent: 0 })
+    pub fn new(encoder: Encoder) -> Self {
+        Self { encoder, silent: 0 }
     }
 
     /// Returns nothing after a while of silence.
-    fn next(&mut self, sound: &[Sample; FRAME], is_needed: bool) -> Option<Vec<u8>> {
+    pub fn next(&mut self, sound: &[Sample; FRAME], is_needed: bool) -> Option<Vec<u8>> {
         let is_silent = sound.as_flattened().iter().all(|sample| *sample == 0.0);
         self.silent = if is_silent { self.silent + 1 } else { 0 };
         (self.silent < HANGS_ON && is_needed).then(|| self.encoder.encode(sound))
@@ -40,8 +40,8 @@ impl Packets {
         Ok(Self {
             viewers,
             number: 0,
-            desktop: Track::new()?,
-            with_voices: Track::new()?,
+            desktop: Track::new(Encoder::new()?),
+            with_voices: Track::new(Encoder::new()?),
         })
     }
 

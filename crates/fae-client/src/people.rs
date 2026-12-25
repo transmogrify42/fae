@@ -12,7 +12,7 @@ use egui::{
     Align, Align2, FontId, Label, Layout, Response, RichText, Role, ScrollArea, Sense, Stroke,
     TextWrapMode, TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
-use fae_protocol::{Access, Fit, Look, Person, ToServer};
+use fae_protocol::{Access, Caller, Fit, Look, Person, ToServer};
 use std::collections::HashMap;
 
 /// How many faces fit before the rest is a number.
@@ -41,6 +41,7 @@ fn is_too_large(desktop: Size, fit: Size) -> bool {
 pub enum Wish {
     Settings,
     Chat,
+    Call,
     Draw,
     Board,
     Files,
@@ -55,6 +56,8 @@ pub struct Offer {
     pub unread: usize,
     pub board: bool,
     pub files: bool,
+    /// What the button for the call says. None if there is no call to have.
+    pub call: Option<&'static str>,
     pub clear: bool,
 }
 
@@ -196,7 +199,7 @@ impl People {
         }
     }
 
-    pub fn faces(&self, ui: &mut Ui, unread: usize) -> Response {
+    pub fn faces(&self, ui: &mut Ui, unread: usize, callers: &[Caller]) -> Response {
         let colors = Colors::of(ui.ctx());
         let count = self.others().count();
         let shown = if count > MOST_FACES {
@@ -232,7 +235,11 @@ impl People {
             face
         };
         for (index, person) in self.others().take(shown).enumerate() {
-            self.face_of(person).paint(painter, place(index));
+            let face = place(index);
+            self.face_of(person).paint(painter, face);
+            if talks(callers, person.number) {
+                talk_ring(painter, face, colors);
+            }
         }
         if shown < count {
             let face = place(shown);
@@ -303,6 +310,7 @@ impl People {
         remote: &Remote,
         choices: &mut Choices,
         offer: Offer,
+        callers: &[Caller],
     ) -> Option<Wish> {
         let colors = Colors::of(ui.ctx());
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -337,7 +345,7 @@ impl People {
                 ui.push_id(person.number, |ui| {
                     row(ui, 52.0, |ui| {
                         let face = self.face_of(person);
-                        let new = line(ui, person, face, is_owner, &mut leaving, remote);
+                        let new = line(ui, person, face, is_owner, callers, &mut leaving, remote);
                         wish = wish.or(new);
                     });
                 });
@@ -356,6 +364,12 @@ impl People {
                 (true, Icon::Edit, "Draw", Wish::Draw),
                 (offer.board, Icon::Board, "Whiteboard", Wish::Board),
                 (offer.chat, Icon::Chat, &*chat, Wish::Chat),
+                (
+                    offer.call.is_some(),
+                    Icon::Phone,
+                    offer.call.unwrap_or_default(),
+                    Wish::Call,
+                ),
                 (offer.files, Icon::Folder, "Files", Wish::Files),
             ];
             let tiles = tiles.into_iter().filter(|(may, ..)| *may);
@@ -406,12 +420,27 @@ impl People {
     }
 }
 
+fn talks(callers: &[Caller], person: u64) -> bool {
+    let mut callers = callers.iter();
+    callers.any(|caller| caller.person == person && caller.is_talking)
+}
+
+/// A green ring in the face of whoever talks. The gap keeps it apart from a green face.
+fn talk_ring(painter: &egui::Painter, face: egui::Rect, colors: &Colors) {
+    let radius = face.width() / 2.0;
+    let gap = Stroke::new(2.0, colors.panel);
+    painter.circle_stroke(face.center(), radius - 3.0, gap);
+    let edge = Stroke::new(2.0, colors.on);
+    painter.circle_stroke(face.center(), radius - 1.0, edge);
+}
+
 /// One of the people.
 fn line(
     ui: &mut Ui,
     person: &Person,
     face: Face,
     is_owner: bool,
+    callers: &[Caller],
     leaving: &mut Option<u64>,
     remote: &Remote,
 ) -> Option<Wish> {
@@ -419,6 +448,9 @@ fn line(
     let number = person.number;
     let (area, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
     face.paint(ui.painter(), area);
+    if talks(callers, number) {
+        talk_ring(ui.painter(), area, colors);
+    }
     ui.add_space(12.0);
     ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
     if *leaving == Some(number) {
@@ -473,6 +505,20 @@ fn line(
                 ui.add(Label::new(RichText::new(&*person.name).font(bold(15.0))).truncate());
                 if person.is_you {
                     ui.label(RichText::new(" (you)").color(colors.dim));
+                }
+                if let Some(caller) = callers.iter().find(|one| one.person == number) {
+                    ui.add_space(6.0);
+                    let (area, response) =
+                        ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                    let (icon, label) = if caller.is_muted {
+                        (Icon::MicrophoneOff, "In the call, muted")
+                    } else {
+                        (Icon::Microphone, "In the call")
+                    };
+                    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, label));
+                    let stroke = Stroke::new(1.25, colors.dim);
+                    icon.paint(ui.painter(), area.center(), 16.0, stroke);
+                    response.on_hover_text(label);
                 }
             });
             let about = match person.access {

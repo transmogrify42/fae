@@ -6,7 +6,9 @@ const HELLO = 0;
 const ASK = 1;
 const PART = 2;
 const SOUND = 3;
+const VOICES = 5;
 const PARITY = 4;
+const TALK = 6;
 
 /** What is in front of a part: its kind, its number, and how long a packet takes there and back. */
 const HEAD = 7;
@@ -72,6 +74,33 @@ const inverse = (a: number): number => powers[255 - logarithms[a]!]!;
 /** What the part with this number counts in the parity with this index. */
 const weightOf = (parity: number, part: number): number =>
   inverse((MOST + (parity % MOST)) ^ (part % MOST));
+
+/** All networks for WebTransport carry packets of this size. */
+const LARGEST = 1150;
+
+/** Puts what a microphone hears in packets. Each has the message before as well, in case that was lost. */
+export class Repeating {
+  #count = 0;
+  #last: Uint8Array = new Uint8Array();
+
+  /** Undefined if the message is too large. */
+  packet(message: Uint8Array): Uint8Array | undefined {
+    const size = 5 + message.length;
+    this.#count++;
+    if (size > LARGEST) {
+      this.#last = new Uint8Array();
+      return undefined;
+    }
+    const before = size + this.#last.length > LARGEST ? new Uint8Array() : this.#last;
+    const packet = new Uint8Array(size + before.length);
+    packet[0] = TALK;
+    new DataView(packet.buffer).setUint32(1, this.#count, true);
+    packet.set(message, 5);
+    packet.set(before, size);
+    this.#last = message;
+    return packet;
+  }
+}
 
 /** What some missing parts add up to. */
 class Sum {
@@ -198,7 +227,11 @@ export class Gatherer {
   #end = 1;
   #last = 0;
   #solver = new Solver();
-  #sounds = 0;
+  /** The number of the last one of each kind. */
+  #sounds = new Map([
+    [SOUND, 0],
+    [VOICES, 0],
+  ]);
   #roundTrip = 0;
   /** Whether the other side should hear what has arrived. */
   #owes = false;
@@ -229,7 +262,7 @@ export class Gatherer {
       this.#part(packet);
     } else if (packet[0] === PARITY) {
       this.#parity(packet);
-    } else if (packet[0] === SOUND) {
+    } else {
       this.#sound(packet);
     }
     this.#plan();
@@ -317,17 +350,21 @@ export class Gatherer {
 
   /** The first message is the new one, and the second one, if any, the one before. */
   #sound(packet: Uint8Array): void {
+    const last = this.#sounds.get(packet[0]!);
+    if (last === undefined) {
+      return;
+    }
     const head = new DataView(packet.buffer, packet.byteOffset);
     const number = head.getUint32(1, true);
-    if (number <= this.#sounds) {
+    if (number <= last) {
       return;
     }
     const end = 13 + head.getUint32(9, true) * 8;
-    if (number > this.#sounds + 1 && end < packet.length) {
+    if (number > last + 1 && end < packet.length) {
       this.#onMessage(packet.slice(end));
     }
     this.#onMessage(packet.slice(5, end));
-    this.#sounds = number;
+    this.#sounds.set(packet[0]!, number);
   }
 
   /** Pictures only make sense one after the other. */

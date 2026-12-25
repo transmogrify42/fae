@@ -93,14 +93,7 @@ export abstract class Device {
     } catch (reason) {
       if (!isOver()) {
         console.warn(`Can't use the ${this.kind}:`, reason);
-        const name = reason instanceof DOMException ? reason.name : "";
-        this.#fail(
-          name === "NotAllowedError"
-            ? `Your browser blocks the ${this.kind}. Allow it in the settings for this site`
-            : name === "NotFoundError"
-              ? `No ${this.kind} was found`
-              : `The ${this.kind} couldn’t be used`,
-        );
+        this.#fail(problemWith(this.kind, reason));
       }
     }
   }
@@ -118,6 +111,16 @@ export abstract class Device {
   }
 }
 
-function stopAll(stream: MediaStream | undefined): void {
+/** Says why it doesn't work. */
+export function problemWith(kind: Kind, reason: unknown): string {
+  const name = reason instanceof DOMException ? reason.name : "";
+  return name === "NotAllowedError"
+    ? `Your browser blocks the ${kind}. Allow it in the settings for this site`
+    : name === "NotFoundError"
+      ? `No ${kind} was found`
+      : `The ${kind} couldn’t be used`;
+}
+
+export function stopAll(stream: MediaStream | undefined): void {
   stream?.getTracks().forEach((track) => track.stop());
 }

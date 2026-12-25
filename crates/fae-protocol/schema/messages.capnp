@@ -136,6 +136,9 @@ struct ToServer {
     decodesAv1 @77 :Bool;
     # Whether this client can decode AV1 with a color for each pixel, from now on. A desktop may then use
     # that where the connection is slow.
+    call @78 :InCall;          # Joins the call, changes something about it, or leaves it.
+    talk @79 :Sound;           # What this person's microphone hears, for the call.
+    showFace @80 :Filmed;      # What this person's camera sees, for the call.
   }
 }
 
@@ -214,6 +217,12 @@ struct ToClient {
     recording @50 :Recording;  # At the start, and whenever it changes.
     recordings @51 :RecordingsTold;
     channel @52 :Channel;
+    mayCall @53 :MayCall;      # False for both until this comes.
+    callers @54 :List(Caller); # Everyone in the call. Empty if there is none. It comes whenever this changes.
+    voices @55 :Sound;         # Of the others in the call, already mixed, only for those who are in it.
+    face @56 :Face;
+    faceArrived @57 :UInt64;   # The number of the `showFace` that has just arrived. The next can follow.
+    wantFace @58 :Void;        # Someone needs the next `showFace` to be whole.
   }
 }
 
@@ -1134,4 +1143,28 @@ struct Recorded {
   bytes @5 :UInt64;
   isOn @6 :Bool;               # It still goes on.
   isMemory @7 :Bool;           # It is what a desktop remembers of its past.
+}
+
+struct InCall {
+  isIn @0 :Bool;
+  isMuted @1 :Bool;            # Then nothing from this person's microphone is sent.
+  hasCamera @2 :Bool;
+}
+
+struct MayCall {
+  joins @0 :Bool;
+  showsCamera @1 :Bool;
+}
+
+struct Caller {
+  person @0 :UInt64;           # As in `Person`.
+  isMuted @1 :Bool;
+  hasCamera @2 :Bool;
+  isTalking @3 :Bool;          # Something can be heard from them now.
+}
+
+struct Face {
+  # What the camera of someone in the call sees.
+  person @0 :UInt64;
+  picture @1 :Filmed;
 }

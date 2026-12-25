@@ -3,16 +3,19 @@
 //!
 //! So sound goes in packets of its own as soon as the other side has shown that they arrive. Pictures
 //! do too, once the network has lost something. They have parity then, as much as the network usually
-//! loses. Until then a stream is cheaper. All other messages stay in the stream.
+//! loses. Until then a stream is cheaper. What a microphone hears goes to the other side like that too.
+//! All other messages stay in the stream.
 
 mod coding;
 mod receiving;
 mod sending;
+mod speaking;
 
 use fae_protocol::{Received, ToClient};
 use quinn::{Connection, SendDatagramError, SendStream};
 use receiving::Receiving;
 use sending::Sending;
+pub use speaking::{Heard, Mouth, Speaking};
 use std::collections::VecDeque;
 use std::io;
 use std::pin::Pin;
@@ -28,6 +31,12 @@ const ASK: u8 = 1;
 const PART: u8 = 2;
 const SOUND: u8 = 3;
 const PARITY: u8 = 4;
+const VOICES: u8 = 5;
+/// From the client again.
+const TALK: u8 = 6;
+
+/// Sound of different kinds. Each is numbered for itself, because each packet repeats the one before.
+const SOUNDS: [u8; 2] = [SOUND, VOICES];
 
 /// What is in front of the data of each part: how many pictures came over the stream before, how much
 /// of the picture is left from here on, and how much of that is in here. Parity covers this too.
@@ -82,14 +91,16 @@ impl Packets {
 
 enum Kind {
     Picture,
-    Sound,
+    /// One of `SOUNDS`.
+    Sound(u8),
     Other,
 }
 
 fn kind(message: &[u8]) -> Kind {
     match Received::read(message).as_ref().map(Received::to_client) {
         Some(Ok(Some(ToClient::Picture(_)))) => Kind::Picture,
-        Some(Ok(Some(ToClient::Sound { .. }))) => Kind::Sound,
+        Some(Ok(Some(ToClient::Sound { .. }))) => Kind::Sound(SOUND),
+        Some(Ok(Some(ToClient::Voices { .. }))) => Kind::Sound(VOICES),
         _ => Kind::Other,
     }
 }
@@ -107,12 +118,13 @@ fn split(bytes: &mut Vec<u8>) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(std::mem::replace(bytes, rest)))
 }
 
-/// Sends messages to a client until `from` ends.
+/// Sends messages to a client until `from` ends, and gives `mouth` what it says.
 pub async fn send(
     connection: &Connection,
     packets: Packets,
     mut from: impl AsyncRead + Unpin,
     to: &mut SendStream,
+    mut mouth: Mouth,
 ) -> io::Result<()> {
     let mut sending = Sending::new();
     let mut can_receive = false;
@@ -131,7 +143,7 @@ pub async fn send(
             let room = room.saturating_sub(packets.wrap(Vec::new()).len());
             let is_possible = can_receive && room >= SMALLEST;
             match kind(&message) {
-                Kind::Sound if is_possible => match sending.sound(&message, room) {
+                Kind::Sound(kind) if is_possible => match sending.sound(kind, &message, room) {
                     // Sound can't wait for pictures.
                     Some(packet) => {
                         waiting_bytes += packet.len();
@@ -168,6 +180,7 @@ pub async fn send(
         tokio::select! {
             asked = connection.read_datagram() => {
                 let asked = asked?;
+                mouth.hear(packets, &asked);
                 let asked = packets.unwrap(&asked);
                 can_receive = true;
                 for packet in sending.answer(asked, connection.rtt(), WAITING.saturating_sub(waiting_bytes)) {

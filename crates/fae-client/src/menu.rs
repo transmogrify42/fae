@@ -23,6 +23,10 @@ pub enum Choice {
     People,
     Chat,
     Draw,
+    Join,
+    Leave,
+    MuteCall,
+    Camera,
     Panel(Place),
     FullScreen,
     Numbers,
@@ -147,6 +151,11 @@ impl Menus {
         items.plain(&people, "Show People", Choice::People, None)?;
         items.plain(&people, "Chat", Choice::Chat, None)?;
         items.plain(&people, "Draw for Everyone", Choice::Draw, None)?;
+        people.append(&line())?;
+        items.plain(&people, "Call", Choice::Join, None)?;
+        items.checked(&people, "Mute Microphone", Choice::MuteCall)?;
+        items.checked(&people, "Show Camera", Choice::Camera)?;
+        items.plain(&people, "Leave Call", Choice::Leave, None)?;
 
         let view = menu("View")?;
         items.plain(&view, "Full Screen", Choice::FullScreen, Some(Code::KeyF))?;

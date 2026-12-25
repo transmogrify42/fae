@@ -357,7 +357,22 @@ export const ToServer_Which = {
 * that where the connection is slow.
 *
 */
-  DECODES_AV1: 77
+  DECODES_AV1: 77,
+  /**
+* Joins the call, changes something about it, or leaves it.
+*
+*/
+  CALL: 78,
+  /**
+* What this person's microphone hears, for the call.
+*
+*/
+  TALK: 79,
+  /**
+* What this person's camera sees, for the call.
+*
+*/
+  SHOW_FACE: 80
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -439,6 +454,9 @@ export class ToServer extends $.Struct {
   static readonly CHANNELS = ToServer_Which.CHANNELS;
   static readonly CHANNEL = ToServer_Which.CHANNEL;
   static readonly DECODES_AV1 = ToServer_Which.DECODES_AV1;
+  static readonly CALL = ToServer_Which.CALL;
+  static readonly TALK = ToServer_Which.TALK;
+  static readonly SHOW_FACE = ToServer_Which.SHOW_FACE;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -2086,6 +2104,93 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 77, this);
     $.utils.setBit(64, value, this);
   }
+  _adoptCall(value: $.Orphan<InCall>): void {
+    $.utils.setUint16(0, 78, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCall(): $.Orphan<InCall> {
+    return $.utils.disown(this.call);
+  }
+  /**
+* Joins the call, changes something about it, or leaves it.
+*
+*/
+  get call(): InCall {
+    $.utils.testWhich("call", $.utils.getUint16(0, this), 78, this);
+    return $.utils.getStruct(0, InCall, this);
+  }
+  _hasCall(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCall(): InCall {
+    $.utils.setUint16(0, 78, this);
+    return $.utils.initStructAt(0, InCall, this);
+  }
+  get _isCall(): boolean {
+    return $.utils.getUint16(0, this) === 78;
+  }
+  set call(value: InCall) {
+    $.utils.setUint16(0, 78, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptTalk(value: $.Orphan<Sound>): void {
+    $.utils.setUint16(0, 79, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownTalk(): $.Orphan<Sound> {
+    return $.utils.disown(this.talk);
+  }
+  /**
+* What this person's microphone hears, for the call.
+*
+*/
+  get talk(): Sound {
+    $.utils.testWhich("talk", $.utils.getUint16(0, this), 79, this);
+    return $.utils.getStruct(0, Sound, this);
+  }
+  _hasTalk(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initTalk(): Sound {
+    $.utils.setUint16(0, 79, this);
+    return $.utils.initStructAt(0, Sound, this);
+  }
+  get _isTalk(): boolean {
+    return $.utils.getUint16(0, this) === 79;
+  }
+  set talk(value: Sound) {
+    $.utils.setUint16(0, 79, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptShowFace(value: $.Orphan<Filmed>): void {
+    $.utils.setUint16(0, 80, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownShowFace(): $.Orphan<Filmed> {
+    return $.utils.disown(this.showFace);
+  }
+  /**
+* What this person's camera sees, for the call.
+*
+*/
+  get showFace(): Filmed {
+    $.utils.testWhich("showFace", $.utils.getUint16(0, this), 80, this);
+    return $.utils.getStruct(0, Filmed, this);
+  }
+  _hasShowFace(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initShowFace(): Filmed {
+    $.utils.setUint16(0, 80, this);
+    return $.utils.initStructAt(0, Filmed, this);
+  }
+  get _isShowFace(): boolean {
+    return $.utils.getUint16(0, this) === 80;
+  }
+  set showFace(value: Filmed) {
+    $.utils.setUint16(0, 80, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -2334,7 +2439,33 @@ export const ToClient_Which = {
 */
   RECORDING: 50,
   RECORDINGS: 51,
-  CHANNEL: 52
+  CHANNEL: 52,
+  /**
+* False for both until this comes.
+*
+*/
+  MAY_CALL: 53,
+  /**
+* Everyone in the call. Empty if there is none. It comes whenever this changes.
+*
+*/
+  CALLERS: 54,
+  /**
+* Of the others in the call, already mixed, only for those who are in it.
+*
+*/
+  VOICES: 55,
+  FACE: 56,
+  /**
+* The number of the `showFace` that has just arrived. The next can follow.
+*
+*/
+  FACE_ARRIVED: 57,
+  /**
+* Someone needs the next `showFace` to be whole.
+*
+*/
+  WANT_FACE: 58
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -2391,6 +2522,12 @@ export class ToClient extends $.Struct {
   static readonly RECORDING = ToClient_Which.RECORDING;
   static readonly RECORDINGS = ToClient_Which.RECORDINGS;
   static readonly CHANNEL = ToClient_Which.CHANNEL;
+  static readonly MAY_CALL = ToClient_Which.MAY_CALL;
+  static readonly CALLERS = ToClient_Which.CALLERS;
+  static readonly VOICES = ToClient_Which.VOICES;
+  static readonly FACE = ToClient_Which.FACE;
+  static readonly FACE_ARRIVED = ToClient_Which.FACE_ARRIVED;
+  static readonly WANT_FACE = ToClient_Which.WANT_FACE;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -2400,6 +2537,7 @@ export class ToClient extends $.Struct {
   static _Said: $.ListCtor<Said>;
   static _Monitors: $.ListCtor<Monitor>;
   static _Notes: $.ListCtor<Note>;
+  static _Callers: $.ListCtor<Caller>;
   _adoptWelcome(value: $.Orphan<Welcome>): void {
     $.utils.setUint16(0, 0, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
@@ -3573,6 +3711,139 @@ export class ToClient extends $.Struct {
   set channel(value: Channel) {
     $.utils.setUint16(0, 52, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptMayCall(value: $.Orphan<MayCall>): void {
+    $.utils.setUint16(0, 53, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownMayCall(): $.Orphan<MayCall> {
+    return $.utils.disown(this.mayCall);
+  }
+  /**
+* False for both until this comes.
+*
+*/
+  get mayCall(): MayCall {
+    $.utils.testWhich("mayCall", $.utils.getUint16(0, this), 53, this);
+    return $.utils.getStruct(0, MayCall, this);
+  }
+  _hasMayCall(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initMayCall(): MayCall {
+    $.utils.setUint16(0, 53, this);
+    return $.utils.initStructAt(0, MayCall, this);
+  }
+  get _isMayCall(): boolean {
+    return $.utils.getUint16(0, this) === 53;
+  }
+  set mayCall(value: MayCall) {
+    $.utils.setUint16(0, 53, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptCallers(value: $.Orphan<$.List<Caller>>): void {
+    $.utils.setUint16(0, 54, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownCallers(): $.Orphan<$.List<Caller>> {
+    return $.utils.disown(this.callers);
+  }
+  /**
+* Everyone in the call. Empty if there is none. It comes whenever this changes.
+*
+*/
+  get callers(): $.List<Caller> {
+    $.utils.testWhich("callers", $.utils.getUint16(0, this), 54, this);
+    return $.utils.getList(0, ToClient._Callers, this);
+  }
+  _hasCallers(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initCallers(length: number): $.List<Caller> {
+    $.utils.setUint16(0, 54, this);
+    return $.utils.initList(0, ToClient._Callers, length, this);
+  }
+  get _isCallers(): boolean {
+    return $.utils.getUint16(0, this) === 54;
+  }
+  set callers(value: $.List<Caller>) {
+    $.utils.setUint16(0, 54, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptVoices(value: $.Orphan<Sound>): void {
+    $.utils.setUint16(0, 55, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownVoices(): $.Orphan<Sound> {
+    return $.utils.disown(this.voices);
+  }
+  /**
+* Of the others in the call, already mixed, only for those who are in it.
+*
+*/
+  get voices(): Sound {
+    $.utils.testWhich("voices", $.utils.getUint16(0, this), 55, this);
+    return $.utils.getStruct(0, Sound, this);
+  }
+  _hasVoices(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initVoices(): Sound {
+    $.utils.setUint16(0, 55, this);
+    return $.utils.initStructAt(0, Sound, this);
+  }
+  get _isVoices(): boolean {
+    return $.utils.getUint16(0, this) === 55;
+  }
+  set voices(value: Sound) {
+    $.utils.setUint16(0, 55, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptFace(value: $.Orphan<Face>): void {
+    $.utils.setUint16(0, 56, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownFace(): $.Orphan<Face> {
+    return $.utils.disown(this.face);
+  }
+  get face(): Face {
+    $.utils.testWhich("face", $.utils.getUint16(0, this), 56, this);
+    return $.utils.getStruct(0, Face, this);
+  }
+  _hasFace(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initFace(): Face {
+    $.utils.setUint16(0, 56, this);
+    return $.utils.initStructAt(0, Face, this);
+  }
+  get _isFace(): boolean {
+    return $.utils.getUint16(0, this) === 56;
+  }
+  set face(value: Face) {
+    $.utils.setUint16(0, 56, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* The number of the `showFace` that has just arrived. The next can follow.
+*
+*/
+  get faceArrived(): bigint {
+    $.utils.testWhich("faceArrived", $.utils.getUint16(0, this), 57, this);
+    return $.utils.getUint64(8, this);
+  }
+  get _isFaceArrived(): boolean {
+    return $.utils.getUint16(0, this) === 57;
+  }
+  set faceArrived(value: bigint) {
+    $.utils.setUint16(0, 57, this);
+    $.utils.setUint64(8, value, this);
+  }
+  get _isWantFace(): boolean {
+    return $.utils.getUint16(0, this) === 58;
+  }
+  set wantFace(_: true) {
+    $.utils.setUint16(0, 58, this);
   }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
@@ -10334,6 +10605,132 @@ export class Recorded extends $.Struct {
   }
   toString(): string { return "Recorded_" + super.toString(); }
 }
+export class InCall extends $.Struct {
+  static readonly _capnp = {
+    displayName: "InCall",
+    id: "ff319dddf7b601f7",
+    size: new $.ObjectSize(8, 0),
+  };
+  get isIn(): boolean {
+    return $.utils.getBit(0, this);
+  }
+  set isIn(value: boolean) {
+    $.utils.setBit(0, value, this);
+  }
+  /**
+* Then nothing from this person's microphone is sent.
+*
+*/
+  get isMuted(): boolean {
+    return $.utils.getBit(1, this);
+  }
+  set isMuted(value: boolean) {
+    $.utils.setBit(1, value, this);
+  }
+  get hasCamera(): boolean {
+    return $.utils.getBit(2, this);
+  }
+  set hasCamera(value: boolean) {
+    $.utils.setBit(2, value, this);
+  }
+  toString(): string { return "InCall_" + super.toString(); }
+}
+export class MayCall extends $.Struct {
+  static readonly _capnp = {
+    displayName: "MayCall",
+    id: "b479008fdc4452f2",
+    size: new $.ObjectSize(8, 0),
+  };
+  get joins(): boolean {
+    return $.utils.getBit(0, this);
+  }
+  set joins(value: boolean) {
+    $.utils.setBit(0, value, this);
+  }
+  get showsCamera(): boolean {
+    return $.utils.getBit(1, this);
+  }
+  set showsCamera(value: boolean) {
+    $.utils.setBit(1, value, this);
+  }
+  toString(): string { return "MayCall_" + super.toString(); }
+}
+export class Caller extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Caller",
+    id: "ea7ddd9b368e6597",
+    size: new $.ObjectSize(16, 0),
+  };
+  /**
+* As in `Person`.
+*
+*/
+  get person(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set person(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  get isMuted(): boolean {
+    return $.utils.getBit(64, this);
+  }
+  set isMuted(value: boolean) {
+    $.utils.setBit(64, value, this);
+  }
+  get hasCamera(): boolean {
+    return $.utils.getBit(65, this);
+  }
+  set hasCamera(value: boolean) {
+    $.utils.setBit(65, value, this);
+  }
+  /**
+* Something can be heard from them now.
+*
+*/
+  get isTalking(): boolean {
+    return $.utils.getBit(66, this);
+  }
+  set isTalking(value: boolean) {
+    $.utils.setBit(66, value, this);
+  }
+  toString(): string { return "Caller_" + super.toString(); }
+}
+/**
+* What the camera of someone in the call sees.
+*
+*/
+export class Face extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Face",
+    id: "cf8787090a032cbc",
+    size: new $.ObjectSize(8, 1),
+  };
+  get person(): bigint {
+    return $.utils.getUint64(0, this);
+  }
+  set person(value: bigint) {
+    $.utils.setUint64(0, value, this);
+  }
+  _adoptPicture(value: $.Orphan<Filmed>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPicture(): $.Orphan<Filmed> {
+    return $.utils.disown(this.picture);
+  }
+  get picture(): Filmed {
+    return $.utils.getStruct(0, Filmed, this);
+  }
+  _hasPicture(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPicture(): Filmed {
+    return $.utils.initStructAt(0, Filmed, this);
+  }
+  set picture(value: Filmed) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  toString(): string { return "Face_" + super.toString(); }
+}
 ToServer._Characters = $.CompositeList(Character);
 ToServer._CardReaders = $.CompositeList(CardReader);
 ToServer._SecurityKeys = $.CompositeList(SecurityKey);
@@ -10343,6 +10740,7 @@ ToClient._People = $.CompositeList(Person);
 ToClient._Said = $.CompositeList(Said);
 ToClient._Monitors = $.CompositeList(Monitor);
 ToClient._Notes = $.CompositeList(Note);
+ToClient._Callers = $.CompositeList(Caller);
 SignedIn._Desktops = $.CompositeList(Desktop);
 Picture._Strips = $.CompositeList(Strip);
 Shown._Lines = $.CompositeList(Line);

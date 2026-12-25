@@ -1,7 +1,8 @@
 //! Puts packets together again, and says what is missing.
 
 use super::coding::{MOST, Solver, Sum, add, weight};
-use super::{ASK, PARITY, PARITY_HEAD, PART, PART_HEAD, SOUND};
+use super::speaking::Newest;
+use super::{ASK, PARITY, PARITY_HEAD, PART, PART_HEAD, SOUNDS};
 use fae_protocol::LARGEST;
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
@@ -42,7 +43,7 @@ pub struct Receiving {
     end: u32,
     last: Option<Instant>,
     solver: Solver,
-    sounds: u32,
+    sounds: [Newest; SOUNDS.len()],
     round_trip: Duration,
     /// Whether the other side should hear what has arrived.
     owes: bool,
@@ -72,7 +73,7 @@ impl Default for Receiving {
             end: 1,
             last: None,
             solver: Solver::default(),
-            sounds: 0,
+            sounds: Default::default(),
             round_trip: Duration::ZERO,
             owes: false,
             told: 1,
@@ -111,10 +112,9 @@ impl Receiving {
             Some(&PARITY) => {
                 self.parity(packet, now);
             }
-            Some(&SOUND) => {
+            _ => {
                 self.sound(packet);
             }
-            _ => {}
         }
     }
 
@@ -203,20 +203,11 @@ impl Receiving {
         self.parts.insert(number, part);
     }
 
-    /// The first message is the new one, and the second one, if any, the one before.
     fn sound(&mut self, packet: &[u8]) -> Option<()> {
-        let number = u32::from_le_bytes(*packet[1..].first_chunk()?);
-        let messages = &packet[5..];
-        let length = fae_protocol::length(messages)?;
-        let (new, before) = messages.split_at_checked(length)?;
-        if number <= self.sounds {
-            return None;
-        }
-        if number > self.sounds + 1 && fae_protocol::length(before) == Some(before.len()) {
-            self.ready.push_back(before.to_vec());
-        }
-        self.ready.push_back(new.to_vec());
-        self.sounds = number;
+        let kind = packet.first()?;
+        let place = SOUNDS.iter().position(|one| one == kind)?;
+        let new = self.sounds[place].take(packet);
+        self.ready.extend(new.map(<[u8]>::to_vec));
         Some(())
     }
 
@@ -304,6 +295,7 @@ impl Receiving {
 #[cfg(test)]
 mod tests {
     use super::super::sending::Sending;
+    use super::super::{SOUND, VOICES};
     use super::*;
     use fae_protocol::ToClient;
 
@@ -415,17 +407,25 @@ mod tests {
     #[test]
     fn sound_that_was_lost_comes_with_the_next() {
         let (mut sending, mut receiving) = (Sending::new(), Receiving::default());
+        // Both kinds at once, which must not get into each other's way.
         for number in 1..=20 {
-            let packet = sending
-                .sound(&message(number, 100), LARGEST_PACKET)
-                .unwrap();
-            if number % 4 != 0 {
-                receiving.packet(&packet, Instant::now());
+            for (kind, length, lost) in [(SOUND, 100, 0), (VOICES, 90, 1)] {
+                let sound = message(number, length);
+                let packet = sending.sound(kind, &sound, LARGEST_PACKET).unwrap();
+                if number % 4 != lost {
+                    receiving.packet(&packet, Instant::now());
+                }
             }
         }
         let heard: Vec<_> = std::iter::from_fn(|| receiving.next()).collect();
-        let sent: Vec<_> = (1..20).map(|number| message(number, 100)).collect();
-        assert_eq!(heard, sent);
+        for (length, last) in [(100, 19), (90, 20)] {
+            let sent: Vec<_> = (1..=last).map(|number| message(number, length)).collect();
+            let of_kind = |one: &&Vec<u8>| one.len() == sent[0].len();
+            assert_eq!(
+                heard.iter().filter(of_kind).collect::<Vec<_>>(),
+                sent.iter().collect::<Vec<_>>()
+            );
+        }
     }
 
     #[test]
@@ -494,7 +494,7 @@ mod tests {
                 .map(|_| (0..8).fold(0, |byte, _| byte << 1 | u8::from(random())))
                 .collect();
             if let Some(first) = packet.first_mut() {
-                *first = if i % 2 == 0 { PART } else { SOUND };
+                *first = if i % 2 == 0 { PART } else { SOUNDS[i / 2 % 2] };
             }
             if packet.len() > 13 && i % 3 == 0 {
                 packet[0] = PARITY - PARITY * (i % 2) as u8 / 2;

@@ -20,6 +20,7 @@ pub type Sample = [f32; 2];
 
 /// More than hearing can tell from the original, also in music.
 const BITS_PER_SECOND: i32 = 128_000;
+const BITS_FOR_VOICES: i32 = 64_000;
 
 /// A packet at that rate has about 160 bytes.
 const LARGEST: usize = 1000;
@@ -28,11 +29,20 @@ pub struct Encoder(OpusEncoder);
 
 impl Encoder {
     pub fn new() -> Result<Self, String> {
+        Self::with(BITS_PER_SECOND)
+    }
+
+    /// For people who talk. Both ears hear the same, and that needs less.
+    pub fn for_voices() -> Result<Self, String> {
+        Self::with(BITS_FOR_VOICES)
+    }
+
+    fn with(bits_per_second: i32) -> Result<Self, String> {
         // The other modes look ahead for longer.
         let mode = Application::RestrictedLowDelay;
         let encoder = OpusEncoder::new(RATE as i32, 2, mode);
         let mut encoder = encoder.map_err(|reason| format!("Can't encode sound: {reason}"))?;
-        encoder.bitrate_bps = BITS_PER_SECOND;
+        encoder.bitrate_bps = bits_per_second;
         Ok(Self(encoder))
     }
 

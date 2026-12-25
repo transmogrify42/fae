@@ -4,7 +4,7 @@
 //! This is a convenience. If the files can't be read or written, everything else still works.
 
 use crate::keychain;
-use crate::settings::{Choices, Place};
+use crate::settings::{Choices, Corner, Place};
 use crate::themes::Theme;
 use aws_lc_rs::digest::{SHA256, digest};
 use fae_protocol::Look;
@@ -238,6 +238,12 @@ fn parse_choices(text: &str) -> Choices {
             Some(("panel", "hide")) => choices.place = Place::Hide,
             Some(("pointer", "arrow")) => choices.look = Look::Arrow,
             Some(("pointer", "dot")) => choices.look = Look::Dot,
+            Some(("call-corner", corner)) => {
+                choices.corner = Corner {
+                    is_left: corner.ends_with("left"),
+                    is_bottom: corner.starts_with("bottom"),
+                };
+            }
             Some(("panel-side", side)) => {
                 let side = side.parse().ok().filter(|side: &f32| side.is_finite());
                 choices.side = side.unwrap_or(0.0).clamp(-1.0, 1.0);
@@ -282,6 +288,12 @@ fn print_choices(choices: &Choices) -> String {
         Look::Arrow => "pointer arrow\n",
         Look::Dot => "pointer dot\n",
     };
+    if choices.corner != Corner::default() {
+        let Corner { is_left, is_bottom } = choices.corner;
+        let down = if is_bottom { "bottom" } else { "top" };
+        let across = if is_left { "left" } else { "right" };
+        text += &format!("call-corner {down} {across}\n");
+    }
     if choices.side != 0.0 {
         text += &format!("panel-side {}\n", choices.side);
     }
@@ -356,6 +368,10 @@ mod tests {
             all_monitors: true,
             place: Place::Dock,
             side: -0.25,
+            corner: Corner {
+                is_left: true,
+                is_bottom: false,
+            },
             look: Look::Dot,
         };
         assert_eq!(parse_choices(&print_choices(&choices)), choices);

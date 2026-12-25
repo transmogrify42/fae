@@ -2,7 +2,8 @@
 //! there, an answer to someone, the list of people, the chat, what to draw with, or the settings.
 
 use crate::another_device::AnotherDevice;
-use crate::camera;
+use crate::call::Call;
+use crate::camera::{self, Filming};
 use crate::cards::Cards;
 use crate::chat::News;
 use crate::chats::Chats;
@@ -21,21 +22,20 @@ use crate::session::{Event, Frame as Picture, Remote};
 #[cfg(target_os = "macos")]
 use crate::settings;
 use crate::settings::{Choices, Page, Parts, Place, Settings};
-use crate::sound;
+use crate::sound::{self, For};
 use crate::start::Helpers;
 use crate::ui::{Colors, Icon, Layer, Screen, bold, button, card, ring};
 use crate::window::{Happened, Loaded, Loader};
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Align2, Area, FontId, Frame, Id, Margin, Order, Pos2, Rect, Response, Role, Sense, Stroke, Ui,
-    Vec2, WidgetInfo, pos2, vec2,
+    Align2, Area, ColorImage, FontId, Frame, Id, Margin, Order, Pos2, Rect, Response, Role, Sense,
+    Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use egui_winit::accesskit_winit;
-use fae_protocol::{Code, Fit, Person, Quality, Received, Recording, Said, Shown};
+use fae_protocol::{Caller, Code, Fit, MayCall, Person, Quality, Received, Recording, Said, Shown};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use winit::dpi::{LogicalPosition, PhysicalPosition};
 use winit::event::{ElementState, WindowEvent};
@@ -90,6 +90,8 @@ enum Shape {
     /// Whether an app may hear or see this person.
     Device,
     News,
+    /// How to join a call.
+    Call,
     List,
     Chat,
 }
@@ -108,7 +110,8 @@ pub struct Panel {
     /// The size that the app wants from the camera.
     filmed_size: Rc<Cell<(u16, u16)>>,
     /// The number of the last picture from the camera that the desktop has.
-    filmed: Arc<AtomicU64>,
+    filming: Arc<Filming>,
+    pub call: Call,
     cards: Cards,
     keys: SecurityKeys,
     connecting: Connecting,
@@ -155,18 +158,21 @@ impl Panel {
         };
         let microphone = Device::new(Kind::Microphone, {
             let (remote, failed) = (remote.clone(), failed(Kind::Microphone));
-            move || sound::record(remote.clone(), failed.clone())
+            let speakers = helpers.sound.clone();
+            move || sound::record(For::Apps, remote.clone(), &speakers, failed.clone())
         });
         let filmed_size = Rc::new(Cell::default());
-        let filmed = Arc::new(AtomicU64::new(camera::NOTHING));
+        let filming = Arc::new(Filming::default());
         let camera = Device::new(Kind::Camera, {
             let (remote, failed) = (remote.clone(), failed(Kind::Camera));
-            let (size, filmed) = (Rc::clone(&filmed_size), Arc::clone(&filmed));
+            let (size, filming) = (Rc::clone(&filmed_size), Arc::clone(&filming));
             move || {
                 camera::film(
+                    For::Apps,
                     remote.clone(),
                     size.get(),
-                    Arc::clone(&filmed),
+                    Arc::clone(&filming),
+                    |_| {},
                     failed.clone(),
                 )
             }
@@ -178,7 +184,8 @@ impl Panel {
             microphone,
             camera,
             filmed_size,
-            filmed,
+            filming,
+            call: Call::new(remote.clone(), helpers.sound.clone(), loader.clone()),
             cards: Cards::new(remote.clone(), {
                 let loader = loader.clone();
                 move || loader.cards_are_gone()
@@ -226,6 +233,7 @@ impl Panel {
             self.tell(news.into());
         }
         self.chats.has_others = self.has_others();
+        self.call.set_has_others(self.has_others());
         self.chats.desktop.set_people(&self.people);
         self.is_stale = true;
     }
@@ -296,7 +304,7 @@ impl Panel {
     /// The same for one that films, and the size that it wants.
     pub fn set_filmer(&mut self, app: String, size: (u16, u16)) {
         // That also comes again after the connection was lost.
-        self.filmed.store(camera::NOTHING, Ordering::Relaxed);
+        self.filming.start_over();
         if self.filmed_size.replace(size) != size && !app.is_empty() {
             self.camera.restart();
         }
@@ -306,7 +314,7 @@ impl Panel {
 
     /// The desktop has this picture from the camera.
     pub fn has_filmed(&self, number: u64) {
-        self.filmed.store(number, Ordering::Relaxed);
+        self.filming.has_arrived(number);
     }
 
     pub fn set_wants_cards(&mut self, are_wanted: bool) {
@@ -353,7 +361,38 @@ impl Panel {
                 device.has_failed();
             }
         }
-        self.tell(format!("The {} couldn’t be used", kind.name()));
+        self.tell_of_problem(kind);
+    }
+
+    fn tell_of_problem(&mut self, kind: Kind) {
+        let name = kind.name();
+        self.tell(format!(
+            "The {name} couldn’t be used. Check that it’s connected and not in use elsewhere"
+        ));
+    }
+
+    pub fn call_failed(&mut self, kind: Kind) {
+        self.call.has_failed(kind);
+        self.tell_of_problem(kind);
+    }
+
+    pub fn set_may_call(&mut self, may: MayCall) {
+        self.call.set_may(may);
+        self.is_stale = true;
+    }
+
+    /// Returns whether someone has just started a call.
+    pub fn set_callers(&mut self, callers: Vec<Caller>) -> bool {
+        let asked = self.call.asks();
+        self.call.set_callers(callers);
+        self.is_stale = true;
+        !asked && self.call.asks()
+    }
+
+    /// A picture from someone's camera. None for this person's own.
+    pub fn see(&mut self, person: Option<u64>, picture: ColorImage) {
+        self.call.see(&self.screen.context, person, picture);
+        self.is_stale = true;
     }
 
     fn devices_mut(&mut self) -> [&mut Device; 4] {
@@ -382,6 +421,14 @@ impl Panel {
 
     pub fn set_recording(&mut self, now: Recording<'static>) {
         self.recordings.set_now(now);
+        let warning = self.recordings.warning();
+        if self.call.is_in()
+            && self.call.warning != warning
+            && let Some(warning) = warning
+        {
+            self.tell(warning.into());
+        }
+        self.call.warning = warning;
         self.is_stale = true;
     }
 
@@ -543,6 +590,10 @@ impl Panel {
             (self.pen.may_use_board, Choice::Board),
             (self.chats.is_useful(), Choice::Chat),
             (has_others, Choice::People),
+            (self.call.may_join() && !self.call.is_in(), Choice::Join),
+            (self.call.is_in(), Choice::Leave),
+            (self.call.is_in(), Choice::MuteCall),
+            (self.call.may_show_camera(), Choice::Camera),
             (has_others, Choice::Draw),
             (has_others, Choice::Panel(Place::Float)),
             (has_others, Choice::Panel(Place::Dock)),
@@ -560,6 +611,8 @@ impl Panel {
         let some = [
             (recordings.is_on(), Choice::Record),
             (self.choices.is_muted, Choice::Mute),
+            (self.call.is_in() && self.call.is_muted(), Choice::MuteCall),
+            (self.call.shows_camera(), Choice::Camera),
             (self.choices.shows_numbers, Choice::Numbers),
         ];
         on.extend(
@@ -590,6 +643,12 @@ impl Panel {
             Choice::Chat => self.show(window, Some(Open::Chat)),
             Choice::Board => self.draw_on(window, Surface::Board),
             Choice::Draw => self.draw_on(window, Surface::Desktop),
+            Choice::Join | Choice::Leave => {
+                self.show(window, None);
+                self.call.press();
+            }
+            Choice::MuteCall => self.call.switch_microphone(),
+            Choice::Camera => self.call.switch_camera(),
             Choice::Mute => self.choices.is_muted ^= true,
             Choice::Numbers => self.choices.shows_numbers ^= true,
             Choice::Panel(place) => self.choices.place = place,
@@ -634,6 +693,9 @@ impl Panel {
     }
 
     fn shape(&self) -> Option<Shape> {
+        if self.call.asks() {
+            return Some(Shape::Call);
+        }
         if self.pen.is_up() {
             return Some(Shape::Pen);
         }
@@ -663,6 +725,7 @@ impl Panel {
             || self.notice.is_some()
             || self.announcement.is_some()
             || self.buttons() > 0
+            || self.call.is_in()
             || self.choices.shows_numbers
             || self.shape().is_some()
     }
@@ -867,6 +930,10 @@ impl Panel {
                 self.float(&context, window, shape, &mut next, &mut surface);
             }
             let mut place = self.beside(window);
+            self.call.draw_buttons(&context, place);
+            if self.call.is_in() {
+                place.x += self.call.width() + GAP;
+            }
             for device in self.devices_mut() {
                 if device.has_button() {
                     device.draw(&context, place);
@@ -881,6 +948,8 @@ impl Panel {
                 }
                 Err(reason) => self.tell(reason),
             }
+            let top = self.strip().max(EDGE + device::SIZE) + EDGE;
+            (self.call).draw_faces(&context, &self.people, top, &mut self.choices.corner);
             self.pen.draw_note(&context, scale);
             self.files.draw_over(&context);
             if self.open == Some(Open::Files) {
@@ -913,7 +982,7 @@ impl Panel {
             if self.notice.is_some() || self.announcement.is_some() {
                 let mut below = if self.shape().is_some() {
                     self.area.bottom()
-                } else if self.buttons() > 0 {
+                } else if self.buttons() > 0 || self.call.is_in() {
                     EDGE + device::SIZE
                 } else {
                     0.0
@@ -990,6 +1059,8 @@ impl Panel {
         if (area.width() - self.area.width()).abs() > 0.5 {
             // Its place depends on that.
             context.request_discard("the panel has another width");
+            // If that was one time too many for this picture, the next one has it right.
+            context.request_repaint();
         }
         self.area = area;
     }
@@ -1002,7 +1073,10 @@ impl Panel {
             EDGE
         };
         let count = self.buttons() as f32;
-        let wide = count * (device::SIZE + GAP) - GAP;
+        let mut wide = count * (device::SIZE + GAP) - GAP;
+        if self.call.is_in() {
+            wide += self.call.width() + GAP;
+        }
         if self.shape().is_none() {
             return pos2(self.middle(window) - wide / 2.0, top);
         }
@@ -1064,7 +1138,7 @@ impl Panel {
                 }
             }
             Shape::Faces => {
-                let response = self.people.faces(ui, self.chats.unread());
+                let response = (self.people).faces(ui, self.chats.unread(), self.call.callers());
                 self.follow_drag(ui, &response);
                 if response.clicked() {
                     *next = Some(Open::List);
@@ -1072,6 +1146,9 @@ impl Panel {
             }
             Shape::Question => {
                 ui.horizontal(|ui| self.people.question(ui, &self.remote));
+            }
+            Shape::Call => {
+                ui.horizontal(|ui| self.call.question(ui, &self.people));
             }
             Shape::Device => {
                 let device = self.devices_mut().into_iter().find(|device| device.asks());
@@ -1104,10 +1181,12 @@ impl Panel {
                         unread: self.chats.unread(),
                         board: self.pen.may_use_board,
                         files: self.files.is_allowed(),
+                        call: self.call.label(),
                         clear: self.pen.can_clear_desktop(),
                     };
                     let list = &mut self.people;
-                    let wish = list.list(ui, &self.remote, &mut self.choices, offer);
+                    let callers = self.call.callers();
+                    let wish = list.list(ui, &self.remote, &mut self.choices, offer, callers);
                     if self.choices.place != had && self.choices.place == Place::Hide {
                         // Someone who hides it wants to see that.
                         *next = None;
@@ -1116,6 +1195,10 @@ impl Panel {
                         Some(Wish::Settings) => *next = Some(Open::Settings),
                         Some(Wish::Files) => *next = Some(Open::Files),
                         Some(Wish::Chat) => *next = Some(Open::Chat),
+                        Some(Wish::Call) => {
+                            *next = None;
+                            self.call.press();
+                        }
                         Some(Wish::Draw) => *surface = Some(Surface::Desktop),
                         Some(Wish::Board) => *surface = Some(Surface::Board),
                         Some(Wish::Clear) => self.pen.clear(),

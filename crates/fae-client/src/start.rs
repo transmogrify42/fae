@@ -81,6 +81,13 @@ pub fn begin(route: impl Route + Send + 'static) -> Begin {
         let (events, for_files) = (proxy.clone(), files.clone());
         let sound = Speakers::new()?;
         let live = sound.clone();
+        let faces = {
+            let events = proxy.clone();
+            crate::faces::watch(move |person, picture| {
+                // This only fails after the window has closed.
+                let _ = events.send_event(Happened::Session(number, Event::Seen(person, picture)));
+            })?
+        };
         let devices = Threads::default();
         let for_devices = devices.clone();
         let running = session::start(route, channels, move |event| {
@@ -90,8 +97,12 @@ pub fn begin(route: impl Route + Send + 'static) -> Begin {
                     let _ = for_files.send(courier::Wish::Heard(message));
                     return;
                 }
-                Event::Sound(number, packet) => {
-                    live.play_live(number, packet);
+                Event::Sound(lane, number, packet) => {
+                    live.play_live(lane, number, packet);
+                    return;
+                }
+                Event::Face(message) => {
+                    let _ = faces.send(message);
                     return;
                 }
                 Event::AtDevice(message) => return for_devices.tell(&message),

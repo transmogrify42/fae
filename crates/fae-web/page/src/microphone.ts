@@ -5,15 +5,32 @@ import { Device } from "./device.ts";
 import { RATE } from "./playing.ts";
 import { WORKLETS } from "./sound.ts";
 
+/** The desktop's sound comes out of the speakers next to it. */
+export const VOICE: MediaStreamConstraints = {
+  audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+};
+
+/** Gives what is heard there to a port, 10 ms at a time, until the context is closed. */
+export async function record(stream: MediaStream, context: AudioContext): Promise<MessagePort> {
+  await context.audioWorklet.addModule(WORKLETS);
+  const recorder = new AudioWorkletNode(context, "recorder", {
+    numberOfOutputs: 0,
+    channelCount: 1,
+    channelCountMode: "explicit",
+  });
+  context.createMediaStreamSource(stream).connect(recorder);
+  const { port1, port2 } = new MessageChannel();
+  recorder.port.postMessage(port1, [port1]);
+  await context.resume();
+  return port2;
+}
+
 export class Microphone extends Device {
   protected readonly isPossible =
     "AudioEncoder" in globalThis &&
     "AudioWorklet" in globalThis &&
     navigator.mediaDevices !== undefined;
-  // The desktop's sound comes out of the speakers next to it.
-  protected readonly wish = {
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-  };
+  protected readonly wish = VOICE;
   #tell: (message: ToWorker, transfer?: Transferable[]) => void;
   #context: AudioContext | undefined;
 
@@ -25,20 +42,10 @@ export class Microphone extends Device {
   protected async use(stream: MediaStream, isOver: () => boolean): Promise<void> {
     const context = new AudioContext({ sampleRate: RATE, latencyHint: "interactive" });
     this.#context = context;
-    await context.audioWorklet.addModule(WORKLETS);
-    if (isOver()) {
-      return;
+    const from = await record(stream, context);
+    if (!isOver()) {
+      this.#tell({ does: "speak", from }, [from]);
     }
-    const recorder = new AudioWorkletNode(context, "recorder", {
-      numberOfOutputs: 0,
-      channelCount: 1,
-      channelCountMode: "explicit",
-    });
-    context.createMediaStreamSource(stream).connect(recorder);
-    const { port1, port2 } = new MessageChannel();
-    recorder.port.postMessage(port1, [port1]);
-    this.#tell({ does: "speak", from: port2 }, [port2]);
-    await context.resume();
   }
 
   protected override stop(): void {

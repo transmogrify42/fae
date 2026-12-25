@@ -5,7 +5,7 @@
 // in one.
 
 import { Message } from "capnp-es";
-import { Gatherer } from "./lanes.ts";
+import { Gatherer, Repeating } from "./lanes.ts";
 import { ToClient, ToServer } from "./messages.ts";
 
 /** The number of pieces and the length of the first one, which is the only one. */
@@ -200,6 +200,7 @@ export class Connection {
   #looking: number | undefined;
   #greeting: number | undefined;
   #gatherer: Gatherer;
+  #repeating = new Repeating();
   #heard = 0;
   #hasEnded = false;
   /** In bytes. */
@@ -277,6 +278,19 @@ export class Connection {
       this.close();
     } else if (silence > LOOK / 2) {
       this.send((message) => (message.areYouThere = true));
+    }
+  }
+
+  /** For what a microphone hears, which shouldn't wait for what was lost before it. */
+  say(write: (message: ToServer) => void): void {
+    const message = new Message();
+    write(message.initRoot(ToServer));
+    const bytes = message.toArrayBuffer();
+    const packet = this.#way?.sendPacket && this.#repeating.packet(new Uint8Array(bytes));
+    if (packet) {
+      this.#way?.sendPacket?.(packet);
+    } else {
+      this.#way?.send(bytes);
     }
   }
 

@@ -4,6 +4,7 @@
 //! Anyone can build a compatible client with this crate, so don't add GPL or LGPL code or
 //! dependencies to it.
 
+mod calls;
 mod cards;
 pub mod color;
 mod copies;
@@ -24,6 +25,7 @@ mod security_keys;
 mod usb;
 pub mod web;
 
+pub use calls::{Caller, Filmed, InCall, MayCall};
 pub use cards::{CardAction, CardAnswer, CardCall, CardReader};
 pub use channels::{Channel, ChannelEvent};
 pub use copies::{Clipboard, CopiedPart, Gathering, Kind};
@@ -251,6 +253,15 @@ pub enum ToServer<'a> {
     LessData(bool),
     /// Whether this client can decode `Format::Av1`, from now on.
     DecodesAv1(bool),
+    /// Joins the call, changes something about it, or leaves it.
+    Call(InCall),
+    /// 10 ms of what this person's microphone hears, for the call.
+    Talk {
+        number: u64,
+        packet: &'a [u8],
+    },
+    /// What this person's camera sees, for the call.
+    ShowFace(Filmed<'a>),
     /// The most that pictures may take, in kilobits per second. Zero for no limit.
     Limit(u32),
     /// What keys type, from a client that only learns that from pressing them.
@@ -1063,6 +1074,23 @@ pub enum ToClient<'a> {
     Serial(Serial<'a>),
     Usb(Usb<'a>),
     Channel(Channel<&'a str>),
+    MayCall(MayCall),
+    /// Everyone in the call. Empty if there is none.
+    Callers(Vec<Caller>),
+    /// 10 ms of the others in the call, already mixed.
+    Voices {
+        number: u64,
+        packet: &'a [u8],
+    },
+    /// What the camera of someone in the call sees.
+    Face {
+        person: u64,
+        filmed: Filmed<'a>,
+    },
+    /// The number of the [`ToServer::ShowFace`] that has just arrived.
+    FaceArrived(u64),
+    /// Someone needs the next [`ToServer::ShowFace`] to be whole.
+    WantFace,
     /// 10 ms of it. Numbers count on while there is silence, which isn't sent.
     Sound {
         number: u64,
@@ -1541,6 +1569,15 @@ impl Received {
             Which::LayoutInKeymap(number) => ToServer::LayoutInKeymap(number),
             Which::LessData(less) => ToServer::LessData(less),
             Which::DecodesAv1(can) => ToServer::DecodesAv1(can),
+            Which::Call(call) => ToServer::Call(InCall::read(call?)),
+            Which::Talk(sound) => {
+                let sound = sound?;
+                ToServer::Talk {
+                    number: sound.get_number(),
+                    packet: sound.get_packet()?,
+                }
+            }
+            Which::ShowFace(filmed) => ToServer::ShowFace(Filmed::read(filmed?)?),
             Which::Limit(limit) => ToServer::Limit(limit),
             Which::AreYouThere(()) => ToServer::AreYouThere,
             Which::Text(text) => ToServer::Text(text?.to_str()?),
@@ -1895,6 +1932,26 @@ impl Received {
             }
             Which::Filmed(number) => ToClient::Filmed(number),
             Which::WantCards(want) => ToClient::WantCards(want),
+            Which::MayCall(may) => ToClient::MayCall(MayCall::read(may?)),
+            Which::Callers(callers) => {
+                ToClient::Callers(callers?.iter().map(Caller::read).collect())
+            }
+            Which::Voices(sound) => {
+                let sound = sound?;
+                ToClient::Voices {
+                    number: sound.get_number(),
+                    packet: sound.get_packet()?,
+                }
+            }
+            Which::Face(face) => {
+                let face = face?;
+                ToClient::Face {
+                    person: face.get_person(),
+                    filmed: Filmed::read(face.get_picture()?)?,
+                }
+            }
+            Which::FaceArrived(number) => ToClient::FaceArrived(number),
+            Which::WantFace(()) => ToClient::WantFace,
             Which::WantKeys(want) => ToClient::WantKeys(want),
             Which::KeyCall(call) => return Ok(KeyCall::read(call?)?.map(ToClient::KeyCall)),
             Which::MayConnect(may) => ToClient::MayConnect(may),
@@ -2061,7 +2118,8 @@ impl ToServer<'_> {
             Self::Decide { choice, .. } => choice.len(),
             Self::Files(what) => what.bytes(),
             Self::Copied(what) => what.bytes(),
-            Self::Speak { packet, .. } => packet.len(),
+            Self::Speak { packet, .. } | Self::Talk { packet, .. } => packet.len(),
+            Self::ShowFace(filmed) => filmed.data.len(),
             Self::Film { data, .. } => data.len(),
             Self::CardReaders(readers) => readers.iter().map(CardReader::bytes).sum(),
             Self::CardAnswer(answer) => answer.data.len(),
@@ -2130,6 +2188,13 @@ impl ToServer<'_> {
             Self::LayoutInKeymap(number) => message.set_layout_in_keymap(number),
             Self::LessData(less) => message.set_less_data(less),
             Self::DecodesAv1(can) => message.set_decodes_av1(can),
+            Self::Call(call) => call.write(message.init_call()),
+            Self::Talk { number, packet } => {
+                let mut sound = message.init_talk();
+                sound.set_number(number);
+                sound.set_packet(packet);
+            }
+            Self::ShowFace(filmed) => filmed.write(message.init_show_face()),
             Self::Limit(limit) => message.set_limit(limit),
             Self::AreYouThere => message.set_are_you_there(()),
             Self::Text(text) => message.set_text(text),
@@ -2349,7 +2414,9 @@ impl ToServer<'_> {
 impl ToClient<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
-            Self::Sound { packet, .. } => packet.len(),
+            Self::Sound { packet, .. } | Self::Voices { packet, .. } => packet.len(),
+            Self::Face { filmed, .. } => filmed.data.len(),
+            Self::Callers(callers) => callers.len() * 16,
             Self::Files(what) => what.bytes(),
             Self::Copied(what) => what.bytes(),
             Self::Welcome {
@@ -2362,6 +2429,9 @@ impl ToClient<'_> {
             | Self::Filmed(_)
             | Self::Shake(_)
             | Self::WantCards(_)
+            | Self::MayCall(_)
+            | Self::FaceArrived(_)
+            | Self::WantFace
             | Self::WantKeys(_)
             | Self::MayConnect(_)
             | Self::Fit(_)
@@ -2551,6 +2621,25 @@ impl ToClient<'_> {
             }
             Self::Filmed(number) => message.set_filmed(number),
             Self::WantCards(want) => message.set_want_cards(want),
+            Self::MayCall(may) => may.write(message.init_may_call()),
+            Self::Callers(ref callers) => {
+                let mut list = message.init_callers(callers.len() as u32);
+                for (index, caller) in (0..).zip(callers) {
+                    caller.write(list.reborrow().get(index));
+                }
+            }
+            Self::Voices { number, packet } => {
+                let mut sound = message.init_voices();
+                sound.set_number(number);
+                sound.set_packet(packet);
+            }
+            Self::Face { person, filmed } => {
+                let mut face = message.init_face();
+                face.set_person(person);
+                filmed.write(face.init_picture());
+            }
+            Self::FaceArrived(number) => message.set_face_arrived(number),
+            Self::WantFace => message.set_want_face(()),
             Self::CardCall(ref call) => call.write(message.init_card_call()),
             Self::WantKeys(want) => message.set_want_keys(want),
             Self::KeyCall(ref call) => call.write(message.init_key_call()),
@@ -2777,6 +2866,20 @@ mod tests {
             ToServer::LayoutInKeymap(3),
             ToServer::LessData(true),
             ToServer::DecodesAv1(true),
+            ToServer::Call(InCall {
+                is_in: true,
+                is_muted: true,
+                has_camera: true,
+            }),
+            ToServer::Talk {
+                number: 1 << 41,
+                packet: &[3; 160],
+            },
+            ToServer::ShowFace(Filmed {
+                number: 4,
+                is_whole: true,
+                data: &[8; 9000],
+            }),
             ToServer::Limit(5000),
             ToServer::AreYouThere,
             ToServer::Text("\u{65e5}\u{672c}"),
@@ -3197,6 +3300,30 @@ mod tests {
             }),
             ToClient::Filmed(1 << 40),
             ToClient::WantCards(true),
+            ToClient::MayCall(MayCall {
+                joins: true,
+                shows_camera: false,
+            }),
+            ToClient::Callers(vec![Caller {
+                person: 5,
+                is_muted: false,
+                has_camera: true,
+                is_talking: true,
+            }]),
+            ToClient::Voices {
+                number: 6,
+                packet: &[7; 160],
+            },
+            ToClient::Face {
+                person: 5,
+                filmed: Filmed {
+                    number: 2,
+                    is_whole: false,
+                    data: &[1; 700],
+                },
+            },
+            ToClient::FaceArrived(1 << 40),
+            ToClient::WantFace,
             ToClient::WantKeys(true),
             ToClient::MayConnect(true),
             ToClient::Channel(Channel {

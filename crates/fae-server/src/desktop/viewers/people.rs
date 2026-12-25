@@ -1,5 +1,6 @@
 //! Who everyone is to the others, and what each of them may do.
 
+use super::calling::Calling;
 use super::channels::OwnChannels;
 use super::connecting::OwnDevices;
 use super::identifying::OwnCards;
@@ -14,7 +15,9 @@ use crate::desktop::policies::{Action, Subject, What, role};
 use crate::desktop::strangers::Origin;
 use crate::desktop::system;
 use fae_protocol::link::Secret;
-use fae_protocol::{Access, Code, FilesTold, Kind, MayUseFiles, Person, ToClient, WantedCamera};
+use fae_protocol::{
+    Access, Code, FilesTold, Kind, MayCall, MayUseFiles, Person, ToClient, WantedCamera,
+};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -52,6 +55,7 @@ pub(super) struct Member {
     pub may_film: bool,
     /// Whether they have since an app began to film.
     pub has_filmed: bool,
+    pub calling: Calling,
     pub cards: OwnCards,
     pub keys: OwnKeys,
     pub devices: OwnDevices,
@@ -99,6 +103,7 @@ impl Member {
             has_spoken: false,
             may_film: false,
             has_filmed: false,
+            calling: Calling::default(),
             cards: OwnCards::default(),
             keys: OwnKeys::default(),
             devices: OwnDevices::default(),
@@ -206,6 +211,8 @@ impl List {
         for viewer in &self.viewers {
             viewer.tell(&ToClient::People(self.people(Some(viewer.id))));
         }
+        // Someone in the call may have left.
+        self.tell_callers();
         self.offer_fit();
         // Someone may have left with their readers, security keys and devices.
         self.cards.changed.send_replace(());
@@ -323,6 +330,7 @@ impl Viewers {
         let mut list = self.list();
         let mut has_changed = false;
         let mut sent_away = Vec::new();
+        let callers = list.callers();
         let List {
             viewers,
             board,
@@ -375,6 +383,12 @@ impl Viewers {
             let could_speak = std::mem::replace(&mut member.may_speak, may_speak);
             let may_film = may(Action::Film);
             let could_film = std::mem::replace(&mut member.may_film, may_film);
+            let may_join = may(Action::JoinCall);
+            let may_call = MayCall {
+                joins: may_join,
+                shows_camera: may_join && may(Action::ShowCamera),
+            };
+            let changes_call = member.calling.set_may(may_call);
             member.channels.set_may_use(may(Action::UseChannel));
             let may_connect = may(Action::ConnectDevice);
             let could_connect = member.devices.may_connect;
@@ -398,6 +412,12 @@ impl Viewers {
             }
             if could_connect != may_connect {
                 viewer.tell(&ToClient::MayConnect(may_connect));
+            }
+            if changes_call {
+                viewer.tell(&ToClient::MayCall(may_call));
+                if !callers.is_empty() {
+                    viewer.tell(&ToClient::Callers(callers.clone()));
+                }
             }
             if could_chat != may_chat {
                 viewer.tell(&ToClient::MayChat(may_chat));
@@ -443,6 +463,7 @@ impl Viewers {
         if has_changed {
             list.announce();
         }
+        list.tell_callers();
         has_changed
     }
 

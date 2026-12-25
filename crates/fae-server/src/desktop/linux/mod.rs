@@ -60,7 +60,7 @@ pub use sound::record_speakers;
 // The modules here use these as if they were next to them.
 use super::{
     Drawing, Options, Size, account, connections, converting, encoders, input, listening, mark,
-    packets, policies, records, screen, streams, tell, viewers,
+    packets, policies, records, screen, streams, tell, viewers, voices,
 };
 
 use calloop::channel::Channel;

@@ -72,8 +72,17 @@ pub struct Choices {
     pub place: Place,
     /// How far the panel is from the middle, from -1 at the left to 1 at the right.
     pub side: f32,
+    /// Where the cameras of a call are.
+    pub corner: Corner,
     /// How others see this person's pointer.
     pub look: Look,
+}
+
+/// Which corner of the window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Corner {
+    pub is_left: bool,
+    pub is_bottom: bool,
 }
 
 /// Where the panel with the people is.

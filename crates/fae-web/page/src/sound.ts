@@ -1,4 +1,4 @@
-// Lets the person hear the desktop. Browsers only allow that after they have clicked or typed.
+// Lets the person hear the desktop, and the others in a call. Browsers only allow that after they have clicked or typed.
 
 import type { ToWorker } from "./between.ts";
 import { RATE } from "./playing.ts";
@@ -12,8 +12,9 @@ export const CAN_PLAY = "AudioDecoder" in globalThis && "AudioWorklet" in global
 export class Sound {
   #tell: (message: ToWorker, transfer?: Transferable[]) => void;
   #context: AudioContext | undefined;
-  /** Whether the person wants to hear it, and may. */
+  /** Whether the person wants to hear the desktop, and may. */
   #isWanted = false;
+  #isInCall = false;
   /** Everything is there that it takes. */
   #isReady = false;
   /** What the desktop has been told. */
@@ -33,19 +34,24 @@ export class Sound {
     this.#say();
   }
 
+  set isInCall(isInCall: boolean) {
+    this.#isInCall = isInCall;
+    this.#start();
+  }
+
   /** The desktop knows nothing about this person yet. */
   sayAll(): void {
     this.#listens = false;
     this.#say();
   }
 
-  /** The speakers rest while the desktop is silent. */
+  /** The speakers rest while nothing can be heard. */
   set isPlaying(isPlaying: boolean) {
     void (isPlaying ? this.#context?.resume() : this.#context?.suspend());
   }
 
   #start(): void {
-    if (!this.#isWanted || this.#context) {
+    if (!(this.#isWanted || this.#isInCall) || this.#context) {
       return;
     }
     // Before, it would only fail, and the browser would complain.

@@ -44,7 +44,11 @@ impl Screen {
         proxy: EventLoopProxy<T>,
     ) -> Self {
         let context = egui::Context::default();
-        context.options_mut(|options| options.fallback_theme = Theme::Light);
+        context.options_mut(|options| {
+            options.fallback_theme = Theme::Light;
+            // A new shape of the panel needs one to find its width, and one for its place.
+            options.max_passes = 3.try_into().expect("it isn't zero");
+        });
         add_fonts(&context);
         context.style_mut_of(Theme::Light, |style| dress(style, &LIGHT));
         context.style_mut_of(Theme::Dark, |style| dress(style, &DARK));
@@ -495,6 +499,49 @@ fn initials(name: &str) -> String {
     letters.flat_map(char::to_uppercase).collect()
 }
 
+/// The outline of a telephone's handset.
+const PHONE: [(f32, f32); 39] = [
+    (4.2, 3.2),
+    (6.3, 2.5),
+    (6.8, 2.5),
+    (7.2, 2.7),
+    (7.5, 3.1),
+    (8.6, 5.8),
+    (8.7, 6.2),
+    (8.5, 6.6),
+    (8.3, 6.9),
+    (7.1, 8.0),
+    (7.6, 9.1),
+    (8.3, 10.0),
+    (9.1, 10.9),
+    (10.0, 11.7),
+    (10.9, 12.4),
+    (12.0, 12.9),
+    (13.1, 11.7),
+    (13.4, 11.5),
+    (13.8, 11.3),
+    (14.2, 11.4),
+    (16.9, 12.5),
+    (17.3, 12.8),
+    (17.5, 13.2),
+    (17.5, 13.7),
+    (16.8, 15.8),
+    (16.4, 16.4),
+    (15.8, 16.8),
+    (15.1, 16.9),
+    (12.8, 16.4),
+    (10.6, 15.6),
+    (8.7, 14.5),
+    (7.0, 13.0),
+    (5.5, 11.3),
+    (4.4, 9.4),
+    (3.6, 7.2),
+    (3.1, 4.9),
+    (3.2, 4.2),
+    (3.6, 3.6),
+    (4.2, 3.2),
+];
+
 #[derive(Clone, Copy)]
 pub enum Icon {
     Gear,
@@ -527,6 +574,8 @@ pub enum Icon {
     CardOff,
     Key,
     KeyOff,
+    Phone,
+    HangUp,
     /// A mark for something that goes on now.
     Record,
     Recording,
@@ -616,6 +665,13 @@ impl Icon {
                 if matches!(self, Self::MicrophoneOff) {
                     line(&[(3.5, 3.5), (16.5, 16.5)]);
                 }
+            }
+            Self::Phone => line(&PHONE),
+            Self::HangUp => {
+                // It lies flat, with both ends down.
+                let turn = egui::emath::Rot2::from_angle(0.75 * std::f32::consts::PI);
+                let points = PHONE.map(|(x, y)| middle + turn * (at(x, y) - middle));
+                painter.line(points.to_vec(), stroke);
             }
             Self::Record => {
                 painter.circle_filled(middle, 4.5 * scale, stroke.color);

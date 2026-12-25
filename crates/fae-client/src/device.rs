@@ -7,10 +7,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// How large its button is.
 /// Between two of these buttons, and between them and the panel.
 pub const GAP: f32 = 6.0;
 
+/// How large such a button is.
 pub const SIZE: f32 = 36.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -228,4 +228,4 @@ pub fn round_button(
 }
 
 /// White has to be readable on it.
-const ON: Color32 = Color32::from_rgb(0x1f, 0x8f, 0x4e);
+pub const ON: Color32 = Color32::from_rgb(0x1f, 0x8f, 0x4e);

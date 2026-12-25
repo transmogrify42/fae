@@ -7,13 +7,15 @@ use crate::decoder::{self, Decoded, Gpu};
 use crate::exact::{Exact, Row};
 use crate::kept;
 use crate::rooms::Rooms;
+use crate::sound::Lane;
 use crate::wake::Sleeper;
+use egui::ColorImage;
 use fae_protocol::color::{Channel, Plane, merge, soften};
 use fae_protocol::link::{Fingerprint, Place};
 use fae_protocol::password::Login;
 use fae_protocol::{
-    App, Code, Cursor, Direct, Fit, Format, InRoom, Monitor, Person, Picture, Quality, Received,
-    Recording, Said, Shake, Shown, ToClient, ToServer, VERSION, receive, send,
+    App, Caller, Code, Cursor, Direct, Fit, Format, InRoom, MayCall, Monitor, Person, Picture,
+    Quality, Received, Recording, Said, Shake, Shown, ToClient, ToServer, VERSION, receive, send,
 };
 use rusty_h264::Decoder;
 use std::borrow::Cow;
@@ -88,8 +90,19 @@ pub enum Event {
     Filmed(u64),
     /// A game wants to shake a gamepad.
     Shake(Shake),
-    /// 10 ms of its sound, as `ToClient::Sound` says it.
-    Sound(u64, Vec<u8>),
+    /// 10 ms of its sound, or of the voices in the call.
+    Sound(Lane, u64, Vec<u8>),
+    /// What this person may do in the call.
+    MayCall(MayCall),
+    /// Everyone in the call, whenever that changes.
+    Callers(Vec<Caller>),
+    /// What someone's camera sees, for the call, as `ToClient::Face` says it, and then decoded.
+    Face(Received),
+    Seen(u64, ColorImage),
+    /// The desktop has this picture for the call.
+    FaceArrived(u64),
+    /// Someone in the call needs a whole picture.
+    WantFace,
     /// Something about the clipboard, as `ToClient::Copied` says it.
     Clipboard(Received),
     /// Something this person tried isn't allowed, and why.
@@ -678,8 +691,16 @@ impl Session {
                 Ok(Some(ToClient::Filmed(number))) => on_event(Event::Filmed(number)),
                 Ok(Some(ToClient::Shake(shake))) => on_event(Event::Shake(shake)),
                 Ok(Some(ToClient::Sound { number, packet })) => {
-                    on_event(Event::Sound(number, packet.to_vec()));
+                    on_event(Event::Sound(Lane::Desktop, number, packet.to_vec()));
                 }
+                Ok(Some(ToClient::Voices { number, packet })) => {
+                    on_event(Event::Sound(Lane::Call, number, packet.to_vec()));
+                }
+                Ok(Some(ToClient::MayCall(may))) => on_event(Event::MayCall(may)),
+                Ok(Some(ToClient::Callers(callers))) => on_event(Event::Callers(callers)),
+                Ok(Some(ToClient::Face { .. })) => passes_on = Some(Event::Face),
+                Ok(Some(ToClient::FaceArrived(number))) => on_event(Event::FaceArrived(number)),
+                Ok(Some(ToClient::WantFace)) => on_event(Event::WantFace),
                 Ok(Some(ToClient::Files(_))) => passes_on = Some(Event::Files),
                 Ok(Some(ToClient::WantCards(want))) => on_event(Event::WantCards(want)),
                 Ok(Some(ToClient::CardCall(_))) => passes_on = Some(Event::CardCall),

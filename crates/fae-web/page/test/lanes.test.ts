@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Gatherer } from "../src/lanes.ts";
+import { Gatherer, Repeating } from "../src/lanes.ts";
 
 /** What the server sends for a picture with 3000 bytes, then two parities, and then for a question. */
 const packets = readFileSync(new URL("packets.txt", import.meta.url), "utf8")
@@ -46,4 +46,12 @@ test("what was asked for completes the picture", () => {
   }
   gatherer.close();
   assert.deepEqual(messages, [picture]);
+});
+
+test("what someone says is in the next packet too", () => {
+  const repeating = new Repeating();
+  assert.deepEqual(repeating.packet(Uint8Array.of(7, 8)), Uint8Array.of(6, 1, 0, 0, 0, 7, 8));
+  assert.deepEqual(repeating.packet(Uint8Array.of(9)), Uint8Array.of(6, 2, 0, 0, 0, 9, 7, 8));
+  assert.equal(repeating.packet(new Uint8Array(1200)), undefined);
+  assert.deepEqual(repeating.packet(Uint8Array.of(5)), Uint8Array.of(6, 4, 0, 0, 0, 5));
 });
