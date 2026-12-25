@@ -62,6 +62,8 @@ pub struct Gpu {
     pub render_node: Option<PathBuf>,
     /// Why the CPU encodes the video although there is a GPU.
     pub on_cpu_because: Option<String>,
+    /// The size for which the GPU's encoder has failed. It may work again for another one.
+    failed_at: Option<Size<i32, Physical>>,
     screen: GlesTexture,
     size: Size<i32, Physical>,
     /// The last watermark, on the GPU.
@@ -173,6 +175,7 @@ impl Gpu {
             render_node,
             hardware,
             on_cpu_because,
+            failed_at: None,
             screen,
             size,
             mark: None,
@@ -190,14 +193,16 @@ impl Gpu {
     /// Starts the best encoder for the desktop's size, with room for a picture.
     pub fn encoder(&mut self, frames_per_second: u16) -> Result<(Pixels, Encoder), String> {
         let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
-        if let Some(hardware) = &mut self.hardware {
+        if let Some(hardware) = &mut self.hardware
+            && self.failed_at != Some(self.size)
+        {
             match hardware.start(&mut self.renderer, size, frames_per_second) {
                 Ok((pixels, encoder)) => {
                     log!("The GPU encodes the video");
                     self.on_cpu_because = None;
+                    self.failed_at = None;
                     return Ok((Pixels::OnGpu(pixels), encoder));
                 }
-                // It may work again for the next size.
                 Err(reason) => self.on_cpu_because = Some(reason),
             }
         }
@@ -218,10 +223,11 @@ impl Gpu {
         Ok((pixels, Encoder::new(size, frames_per_second, data)?))
     }
 
-    /// Uses the CPU from the next `encoder` on.
+    /// Uses the CPU from the next `encoder` on, until the desktop's size changes.
     pub fn give_up_encoding(&mut self, reason: String) {
-        if let Some(mut hardware) = self.hardware.take() {
+        if let Some(hardware) = &mut self.hardware {
             hardware.stop(&mut self.renderer);
+            self.failed_at = Some(self.size);
             self.on_cpu_because = Some(reason);
         }
     }
