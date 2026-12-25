@@ -1,4 +1,4 @@
-//! A map says how much worse or better each part of a picture gets. `ash` doesn't have this part of Vulkan yet,
+//! A map says how much worse each part of a picture gets. `ash` doesn't have this part of Vulkan yet,
 //! which is called VK_KHR_video_encode_quantization_map.
 
 use super::device::{Device, Work, with_profile};
@@ -160,13 +160,13 @@ impl Map {
         Tagged::new(2, shown)
     }
 
-    /// Changes the quantizer by `step` for these rows of pixels.
+    /// Adds `step` to the quantizer, except for these rows of pixels.
     pub fn draw(&mut self, work: &Work, rows: Range<u32>, step: i32) -> Result<(), String> {
         let line = self.size.width as usize * self.kind.bytes;
         let texel = self.kind.texel.height;
         let rows = rows.start / texel..rows.end.div_ceil(texel);
         for (row, bytes) in (0..).zip(self.bytes.chunks_exact_mut(line)) {
-            let step = if rows.contains(&row) { step } else { 0 };
+            let step = if rows.contains(&row) { 0 } else { step };
             for part in bytes.chunks_exact_mut(self.kind.bytes) {
                 // The numbers that fit are the same with fewer bytes.
                 part.copy_from_slice(&step.to_le_bytes()[..self.kind.bytes]);

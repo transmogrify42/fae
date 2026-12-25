@@ -45,8 +45,8 @@ pub(super) struct Limits {
     /// The video's memory is given in steps of this many bytes.
     pub video_step: u64,
     pub level: vk::native::StdVideoH264LevelIdc,
-    /// How much better a part of a picture can be than the rest. It is negative.
-    pub best: i32,
+    /// How much worse a part of a picture can be than the rest.
+    pub worst: i32,
     pub header: vk::ExtensionProperties,
 }
 
@@ -71,10 +71,11 @@ pub(super) fn failed(what: &str) -> impl Fn(vk::Result) -> String {
 
 /// Runs something with the kind of video that Fae makes. Everything that has to do with the video needs it.
 pub(super) fn with_profile<T>(run: impl FnOnce(&vk::VideoProfileInfoKHR) -> T) -> T {
+    // NVIDIA's driver refuses `ULTRA_LOW_LATENCY`, and AMD's does the same with both.
     let mut hints = vk::VideoEncodeUsageInfoKHR::default()
         .video_usage_hints(vk::VideoEncodeUsageFlagsKHR::STREAMING)
         .video_content_hints(vk::VideoEncodeContentFlagsKHR::DESKTOP)
-        .tuning_mode(vk::VideoEncodeTuningModeKHR::ULTRA_LOW_LATENCY);
+        .tuning_mode(vk::VideoEncodeTuningModeKHR::LOW_LATENCY);
     let mut kind = vk::VideoEncodeH264ProfileInfoKHR::default()
         .std_profile_idc(vk::native::StdVideoH264ProfileIdc_STD_VIDEO_H264_PROFILE_IDC_HIGH);
     let profile = vk::VideoProfileInfoKHR::default()
@@ -226,7 +227,7 @@ impl Device {
             video_step: all.min_bitstream_buffer_size_alignment.max(1),
             header: all.std_header_version,
             level: h264.max_level_idc,
-            best: steps.value.least,
+            worst: steps.value.most,
         };
         let fixed = vk::VideoEncodeRateControlModeFlagsKHR::DISABLED;
         // Some rows get better while the others stay as they are.

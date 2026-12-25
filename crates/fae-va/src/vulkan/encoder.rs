@@ -225,11 +225,13 @@ impl Encoder {
     /// quantizer sets the quality, from 0 (best) to 51.
     pub fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String> {
         let place = self.place.ok_or("There is no picture to improve")?;
-        let step = i32::from(quantizer) - i32::from(WORST);
-        let step = step.clamp(self.session.device.limits.best, 0);
+        let quantizer = quantizer.min(WORST);
+        // The others get worse, because NVIDIA's driver can't make parts better.
+        let step = i32::from(WORST - quantizer);
+        let step = step.min(self.session.device.limits.worst);
         let rows = rows.start.into()..rows.end.into();
         self.map.draw(&self.copying, rows, step)?;
-        self.encode(place, WORST, true)?;
+        self.encode(place, quantizer, true)?;
         self.go_on(place);
         Ok(&self.data)
     }
