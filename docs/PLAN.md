@@ -2058,7 +2058,10 @@ The native clients and the browser get their own screens:
   - Someone alone on a slow connection without AV1 doesn't get it. x264 can't switch to it later, and starting with a setting
     that can made pictures on fast connections slower and up to 3 dB worse.
 - Not measured again: the encoder of `rusty_h264`. Version 1.0 is still the newest one.
-- Next: run it on real GPUs with the list in `docs/GPU-TESTS.md`. Then AV1 on GPUs that have it.
+- Open until there is a computer for it: AMD and Intel GPUs, with the list in `docs/GPU-TESTS.md`. EC2 in us-west-2 offers neither anymore.
+  An AMD server from Hetzner has a setup fee of 49 euros, which was too much. An Intel one costs a few euros for a day.
+  AV1 and H.265 on GPUs, Vulkan Video and a computer with GPUs of two vendors wait for the same.
+- Next: NVIDIA once more, because the drawing for its encoder was changed too.
 - Test: each format against H.264 on the same recordings, for size, sharpness of text, delay and
   load. A format that isn't better at anything is left out.
 - Test: every earlier GPU test, on real AMD and Intel machines, including RHEL 8.
