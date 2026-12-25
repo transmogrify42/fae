@@ -3,16 +3,19 @@
 //!
 //! So sound goes in packets of its own as soon as the other side has shown that they arrive. Pictures
 //! do too, once the network has lost something. They have parity then, as much as the network usually
-//! loses. Until then a stream is cheaper. All other messages stay in the stream.
+//! loses. Until then a stream is cheaper. What a microphone hears goes to the other side like that too.
+//! All other messages stay in the stream.
 
 mod coding;
 mod receiving;
 mod sending;
+mod speaking;
 
 use fae_protocol::{Received, ToClient};
 use quinn::{Connection, SendDatagramError, SendStream};
 use receiving::Receiving;
 use sending::Sending;
+pub use speaking::{Heard, Mouth, Speaking};
 use std::collections::VecDeque;
 use std::io;
 use std::pin::Pin;
@@ -29,6 +32,8 @@ const PART: u8 = 2;
 const SOUND: u8 = 3;
 const PARITY: u8 = 4;
 const VOICES: u8 = 5;
+/// From the client again.
+const TALK: u8 = 6;
 
 /// Sound of different kinds. Each is numbered for itself, because each packet repeats the one before.
 const SOUNDS: [u8; 2] = [SOUND, VOICES];
@@ -113,12 +118,13 @@ fn split(bytes: &mut Vec<u8>) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(std::mem::replace(bytes, rest)))
 }
 
-/// Sends messages to a client until `from` ends.
+/// Sends messages to a client until `from` ends, and gives `mouth` what it says.
 pub async fn send(
     connection: &Connection,
     packets: Packets,
     mut from: impl AsyncRead + Unpin,
     to: &mut SendStream,
+    mut mouth: Mouth,
 ) -> io::Result<()> {
     let mut sending = Sending::new();
     let mut can_receive = false;
@@ -174,6 +180,7 @@ pub async fn send(
         tokio::select! {
             asked = connection.read_datagram() => {
                 let asked = asked?;
+                mouth.hear(packets, &asked);
                 let asked = packets.unwrap(&asked);
                 can_receive = true;
                 for packet in sending.answer(asked, connection.rtt(), WAITING.saturating_sub(waiting_bytes)) {

@@ -133,14 +133,14 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
 };
 
 const speaking = new Speaking((number, packet) => {
-  current?.send((message) => writeSound(message._initSpeak(), number, packet));
+  current?.say((message) => writeSound(message._initSpeak(), number, packet));
 });
 
 /** For the call. What is left of the last sound after someone muted themselves isn't sent. */
 let isMuted = true;
 const talking = new Speaking((number, packet) => {
   if (!isMuted) {
-    current?.send((message) => writeSound(message._initTalk(), number, packet));
+    current?.say((message) => writeSound(message._initTalk(), number, packet));
   }
 });
 

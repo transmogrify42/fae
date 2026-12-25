@@ -1,6 +1,7 @@
 //! Puts packets together again, and says what is missing.
 
 use super::coding::{MOST, Solver, Sum, add, weight};
+use super::speaking::Newest;
 use super::{ASK, PARITY, PARITY_HEAD, PART, PART_HEAD, SOUNDS};
 use fae_protocol::LARGEST;
 use std::collections::{BTreeMap, VecDeque};
@@ -42,8 +43,7 @@ pub struct Receiving {
     end: u32,
     last: Option<Instant>,
     solver: Solver,
-    /// The number of the last one of each kind.
-    sounds: [u32; SOUNDS.len()],
+    sounds: [Newest; SOUNDS.len()],
     round_trip: Duration,
     /// Whether the other side should hear what has arrived.
     owes: bool,
@@ -73,7 +73,7 @@ impl Default for Receiving {
             end: 1,
             last: None,
             solver: Solver::default(),
-            sounds: [0; SOUNDS.len()],
+            sounds: Default::default(),
             round_trip: Duration::ZERO,
             owes: false,
             told: 1,
@@ -203,23 +203,11 @@ impl Receiving {
         self.parts.insert(number, part);
     }
 
-    /// The first message is the new one, and the second one, if any, the one before.
     fn sound(&mut self, packet: &[u8]) -> Option<()> {
         let kind = packet.first()?;
         let place = SOUNDS.iter().position(|one| one == kind)?;
-        let last = &mut self.sounds[place];
-        let number = u32::from_le_bytes(*packet[1..].first_chunk()?);
-        let messages = &packet[5..];
-        let length = fae_protocol::length(messages)?;
-        let (new, before) = messages.split_at_checked(length)?;
-        if number <= *last {
-            return None;
-        }
-        if number > *last + 1 && fae_protocol::length(before) == Some(before.len()) {
-            self.ready.push_back(before.to_vec());
-        }
-        self.ready.push_back(new.to_vec());
-        *last = number;
+        let new = self.sounds[place].take(packet);
+        self.ready.extend(new.map(<[u8]>::to_vec));
         Some(())
     }
 

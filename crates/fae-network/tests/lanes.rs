@@ -1,6 +1,6 @@
 //! Pictures and sound over a network that loses some of it, with real connections.
 
-use fae_network::lanes::{self, Packets};
+use fae_network::lanes::{self, Heard, Packets};
 use fae_network::{connect, fingerprint};
 use fae_protocol::link::Place;
 use fae_protocol::{ALPN, Format, Picture, ToClient, ToServer, receive, send};
@@ -11,10 +11,11 @@ use rustls::pki_types::PrivateKeyDer;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::duplex;
+use tokio::io::{AsyncRead, duplex};
 use tokio::net::UdpSocket;
 
 const PICTURES: u64 = 300;
+const TALKS: u64 = 250;
 
 /// Passes packets on, 10 ms later, but not all of them. Returns where.
 async fn bad_network(server: SocketAddr, one_in: u64) -> SocketAddr {
@@ -52,6 +53,25 @@ async fn bad_network(server: SocketAddr, one_in: u64) -> SocketAddr {
     address
 }
 
+/// Reads what the client says, until it leaves.
+async fn hear(from: &mut (impl AsyncRead + Unpin)) {
+    let (mut talks, mut texts, mut last) = (0, 0, 0);
+    while let Ok(Some(message)) = receive(from).await {
+        match message.to_server().unwrap().unwrap() {
+            ToServer::Talk { number, .. } => {
+                assert!(number > last, "{number} after {last}");
+                last = number;
+                talks += 1;
+            }
+            ToServer::Text(_) => texts += 1,
+            _ => panic!("nobody sent that"),
+        }
+    }
+    assert!(talks > TALKS * 9 / 10, "{talks}");
+    // The last ones may still be on the way when the client leaves.
+    assert!(texts > TALKS * 9 / 10, "{texts}");
+}
+
 async fn pass(one_in: u64) {
     let made = rcgen::generate_simple_self_signed(vec!["fae".into()]).unwrap();
     let certificate = made.cert.der().clone();
@@ -76,7 +96,8 @@ async fn pass(one_in: u64) {
 
     let serving = tokio::spawn(async move {
         let connection = server.accept().await.unwrap().await.unwrap();
-        let (mut to, mut from) = connection.accept_bi().await.unwrap();
+        let (mut to, from) = connection.accept_bi().await.unwrap();
+        let (mut from, mouth) = Heard::new(from);
         receive(&mut from).await.unwrap().unwrap();
         let (mut messages, out) = duplex(64 << 10);
         let desktop = async {
@@ -107,8 +128,9 @@ async fn pass(one_in: u64) {
             let _ = connection.closed().await;
             drop(messages);
         };
-        let sending = lanes::send(&connection, Packets::Plain, out, &mut to);
-        let _ = tokio::join!(desktop, sending);
+        let hearing = hear(&mut from);
+        let sending = lanes::send(&connection, Packets::Plain, out, &mut to, mouth);
+        let _ = tokio::join!(desktop, sending, hearing);
     });
 
     let place = Place {
@@ -119,6 +141,20 @@ async fn pass(one_in: u64) {
     send(&mut connected.to, &ToServer::StartOver.to_bytes())
         .await
         .unwrap();
+    let mut to = connected.to;
+    let talking = tokio::spawn(async move {
+        for number in 1..=TALKS {
+            let packet = &[number as u8; 90];
+            let talk = ToServer::Talk { number, packet };
+            send(&mut to, &talk.to_bytes()).await.unwrap();
+            // Something in between that isn't sound.
+            send(&mut to, &ToServer::Text("text").to_bytes())
+                .await
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        to
+    });
     let (mut pictures, mut sounds, mut last, mut late) = (0, 0, 0, 0);
     while pictures < PICTURES {
         let message = receive(&mut connected.from).await.unwrap().unwrap();
@@ -139,6 +175,7 @@ async fn pass(one_in: u64) {
         }
     }
     assert!(sounds > PICTURES * 9 / 10, "{sounds}");
+    let _to = talking.await.unwrap();
     fae_network::close(connected.endpoint.unwrap()).await;
     serving.await.unwrap();
 }

@@ -5,7 +5,7 @@ use super::network::{self, OfPeople, Port};
 use super::strangers::{Origin, Place, Places, Room};
 use super::system;
 use super::web_transport::{self, HTTP3};
-use fae_network::lanes::{self, Packets};
+use fae_network::lanes::{self, Heard, Packets};
 use fae_protocol::link::Fingerprint;
 use fae_web::{Asked, Call, Pages, Status};
 use quinn::crypto::rustls::HandshakeData;
@@ -194,7 +194,7 @@ async fn serve_quic(incoming: Incoming, origin: Origin, host: impl Host, place: 
         let (to, from) = connection.accept_bi().await.ok()?;
         Some((connection, None, from, to))
     };
-    let Ok(Some((connection, session, mut from, mut to))) = timeout(PATIENCE, connect).await else {
+    let Ok(Some((connection, session, from, mut to))) = timeout(PATIENCE, connect).await else {
         return;
     };
     let chain = connection.peer_identity();
@@ -209,12 +209,13 @@ async fn serve_quic(incoming: Incoming, origin: Origin, host: impl Host, place: 
         Packets::Plain
     };
     let (mut messages, out) = duplex(PASSING);
+    let (mut from, mouth) = Heard::new(from);
     let serving = async {
         let place = host.serve(&mut from, &mut messages, person, place).await;
         drop(messages);
         place
     };
-    let sending = lanes::send(&connection, packets, out, &mut to);
+    let sending = lanes::send(&connection, packets, out, &mut to, mouth);
     // If this fails, the connection has ended, and `serve` notices that too.
     let (_place, _) = tokio::join!(serving, sending);
     // Closing it at once would lose what is still on the way.
