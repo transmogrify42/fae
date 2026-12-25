@@ -161,38 +161,40 @@ pub async fn sign_in(
     };
     let known = Known::new(&place)?;
     let expected = known.certificate()?;
-    let connected = connect(
-        &place,
-        expected,
-        shown(identity.as_ref().or(device.as_ref())),
-    )
-    .await
-    .map_err(|reason| {
-        if expected.is_some() {
-            format!(
-                "{reason}. If its certificate was replaced, remove {}",
-                known.file.display()
-            )
-        } else {
-            reason
-        }
-    })?;
-    let Connected {
-        certificate,
-        endpoint,
-        from,
-        to,
-        // It only goes as far as the gateway.
-        pulse: _,
-    } = connected;
+    let device_shown = shown(identity.as_ref().or(device.as_ref()));
+    let mut connected = connect(&place, expected, device_shown.clone())
+        .await
+        .map_err(|reason| {
+            if expected.is_some() {
+                format!(
+                    "{reason}. If its certificate was replaced, remove {}",
+                    known.file.display()
+                )
+            } else {
+                reason
+            }
+        })?;
+    let certificate = connected.certificate;
     let certificate = certificate.ok_or("The server has no certificate")?;
     // Before the password goes there.
     if expected.is_none() {
+        // Comparing takes longer than servers wait for someone who says nothing.
+        if let Some(endpoint) = connected.endpoint.take() {
+            close(endpoint).await;
+        }
         if !terminal.trusts(&place.computer, &link::shown(&certificate))? {
             return Err("Not connected, because you didn't confirm the fingerprint".into());
         }
         known.keep(&certificate)?;
+        connected = connect(&place, Some(certificate), device_shown).await?;
     }
+    let Connected {
+        endpoint,
+        from,
+        to,
+        // The pulse only goes as far as the gateway.
+        ..
+    } = connected;
     let mut line = Line { from, to };
     let mut endpoint = endpoint;
     let browser = Browser::new().await?;

@@ -2240,6 +2240,8 @@ Results so far:
 - Tested: the daemon as an ordinary user with the bare environment of `cron`, with both clients: sign in, start, choose
   between two, wrong names and passwords, a changed password, and a restart while someone was connected, after which the page
   came back by itself.
+- Fixed: the app lost its first connection to a server when someone took more than ten seconds to compare the
+  fingerprint. It now connects again once they have confirmed it.
 - Size: the program is 89 MB, and was 99 MB before each crate became one unit of code. The build takes as long. Thin LTO doesn't
   make it smaller.
 - Tested: the release build of Rocky Linux 8 passes `scripts/test-cluster.sh` with 120 people. A lost server's 18 people have
