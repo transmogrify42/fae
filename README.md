@@ -45,6 +45,8 @@ cargo build
 cargo run -p fae-cli -- probe
 ```
 
+On a Mac, `xcode-select --install` brings the compiler, and `cmake` comes from [Homebrew](https://brew.sh) or cmake.org.
+
 On Windows, build with the `x86_64-pc-windows-gnu` toolchain in [MSYS2](https://www.msys2.org), which has
 the C compiler, `make`, `cmake`, `nasm` and `perl`.
 
