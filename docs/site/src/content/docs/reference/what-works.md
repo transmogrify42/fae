@@ -5,8 +5,8 @@ sidebar:
   order: 5
 ---
 
-From real runs on one Linux computer, up to Phase 8 and for calls in Phase 11.5, and on one Mac in Phase 11. Devices were made up in
-software, because no real ones were at hand. [The plan](https://github.com/transmogrify42/fae/blob/main/docs/PLAN.md) says how each was tested, and its limits.
+These results come from one Linux computer and one Mac. The Windows app has run only in Wine. Cameras, microphones and
+other devices were simulated. [The plan](https://github.com/transmogrify42/fae/blob/main/docs/PLAN.md) says how each was tested, and its limits.
 
 - **Yes**: it was run and works.
 - **Untested**: it is built, but nobody has run it there.
@@ -16,7 +16,7 @@ software, because no real ones were at hand. [The plan](https://github.com/trans
 
 | Feature | Linux | macOS | Windows | Chromium | Firefox | Safari |
 | --- | --- | --- | --- | --- | --- | --- |
-| Picture, keyboard and mouse | Yes | Picture only, the rest untested | Untested | Yes | Yes | Untested |
+| Picture, keyboard and mouse | Yes | Picture only, the rest untested | Yes, in Wine | Yes | Yes | Untested |
 | Sound | Yes | Untested | Untested | Yes | Yes | Untested |
 | Microphone | Yes | Untested | Untested | Yes | Yes | Untested |
 | Camera | Yes | Untested | Untested | Yes | Yes | Untested |

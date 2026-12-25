@@ -2219,7 +2219,8 @@ Results so far:
 - Done: a `.deb` and an `.rpm` for Linux, `Fae.app` and `Fae.dmg` for macOS, and `Fae.msi` for Windows, which needs no
   administrator. All are made by a script in `scripts`. The Linux packages and their lists are signed, so `apt` and `dnf`
   update Fae like everything else. An update restarts the service and leaves desktops running.
-- Done: `fae://` links open the app on all systems.
+- Done: `fae://` links open the app on all systems. It asks before it connects, because anyone can send a link and a
+  desktop gets what people type and copy. A link can't bring options for the program.
 - Done: documentation in `docs/site`, with pictures of the real program. Tests check that every command in it exists, that
   every policy and settings file in it can be read, and that every policy action is explained. The build fails on a broken
   link.
