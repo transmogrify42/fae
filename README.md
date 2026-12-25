@@ -267,7 +267,8 @@ into the microphone while an app in the desktop uses it. It doesn't have the cha
 what someone types, except where that shows on the screen. A password that an app shows is in the recording like
 everything else. You can play a recording in Fae, but not in other programs.
 Fae reads the text on the screen while it records, on the desktop's own computer. So you can search a
-recording, or all of them, for something you saw, an app or a window, and the timeline shows which app was in front. An
+recording, or all of them, for something you saw, an app or a window, and the timeline shows which app was in front. The
+magnifying glass at the top, or Ctrl+F while you watch, opens the search. An
 administrator can turn reading off with `read-text = false`.
 
 If the desktop has an AI agent, drag over a part of the timeline and choose **Ask an agent** to ask what

@@ -313,6 +313,10 @@ impl Watching {
             let turns = key(Key::Space, !is_busy);
             (by, turns, key(Key::Escape, true), stirs)
         });
+        // Command on a Mac.
+        if context.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::F)) {
+            self.open_beside(Some(Beside::Search));
+        }
         if by != 0
             && let Some(now) = self.now
         {
