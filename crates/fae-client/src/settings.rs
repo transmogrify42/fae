@@ -364,7 +364,9 @@ impl Settings {
             };
             let all = std::iter::once(None).chain(SIZES.map(Some));
             choice(ui, "Resolution", &mut choices.size, all, name);
-            if choices.size.is_none() && self.scale > 1.0 {
+            // On several, the desktop would become too large for encoders on GPUs.
+            let is_on_all = self.has_several && choices.all_monitors && choices.full_screen;
+            if choices.size.is_none() && self.scale > 1.0 && !is_on_all {
                 let percent = (self.scale * 100.0).round();
                 let about = format!("Text is small until the desktop’s scaling is {percent}%");
                 switch(ui, "Sharper text", &about, &mut choices.all_pixels);

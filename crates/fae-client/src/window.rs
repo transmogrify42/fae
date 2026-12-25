@@ -1478,6 +1478,7 @@ impl App {
         if let Some(scale) = scale.filter(|scale| *scale > 1.0)
             && self.choices.size.is_none()
             && self.choices.all_pixels
+            && !self.monitors.are_several()
             && monitors::counts_units(events)
         {
             cursor = images::shrink_cursor(cursor, scale);

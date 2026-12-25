@@ -2072,7 +2072,8 @@ The native clients and the browser get their own screens:
     start, XFCE enlarges its text but not its panel, and KDE 5.27 removes it. GNOME wasn't measured.
   - The pointer gets as many pixels as the desktop's scaling gives it, and stays as large as others on the screen. On a Mac, that
     wasn't tested. Chromium was, with a simulated screen. Firefox and Safari weren't.
-  - Not done: a desktop on several monitors.
+  - Left out for a desktop on several monitors. With all their pixels, it would be too large for NVENC, which stops at 4096 a side.
+    A single screen that is wider, such as 5K, loses NVENC too, and the CPU encodes.
 - Done: the native client's start window has the same eight themes as the page for signing in, and the list of recent desktops has
   a small picture of each. The client takes it when someone leaves the desktop, and keeps it on their own computer, for them
   only. Where the administrator blocks capturing, there is none. It goes when the desktop leaves the list.
