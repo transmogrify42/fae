@@ -31,6 +31,7 @@ aws-lc-rs.workspace = true
 png.workspace = true
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 gilrs.workspace = true
+gpu-video = "0.5"
 libloading.workspace = true
 oximedia-capture.workspace = true
 oximedia-core.workspace = true

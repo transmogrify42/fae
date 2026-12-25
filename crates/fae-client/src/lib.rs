@@ -14,6 +14,7 @@ mod clipboard;
 mod composer;
 mod connecting;
 mod courier;
+mod decoder;
 mod device;
 mod exact;
 mod files;

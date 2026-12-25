@@ -27,6 +27,8 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
 14. The console's GPU and encoder load, for servers and for each person, while two people use the GPU.
 15. A desktop in a container with `fae start --image`: whether OpenGL and Vulkan use the GPU, without a
     privileged container, and how fast it is next to one without a container.
+16. Decoding on the GPU in the native client: `scripts/test-gpu.sh` compares its pictures with the CPU's. Then a desktop at 4K,
+    and the delay and the CPU's load with and without it.
 
 ## On AMD and on Intel
 

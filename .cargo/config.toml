@@ -1,0 +1,5 @@
+# Part of decoding on the GPU is C++. Its library goes into the program, so that computers don't
+# need it.
+[env]
+CXXSTDLIB_STATIC_x86_64_unknown_linux_gnu = "1"
+CXXSTDLIB_STATIC_aarch64_unknown_linux_gnu = "1"

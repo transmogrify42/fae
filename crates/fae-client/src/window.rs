@@ -825,6 +825,9 @@ impl App {
         }
         panel.set_desktop(self.desktop);
         let painter = Painter::new(Arc::clone(&window), display)?;
+        if let Some(gpu) = painter.decoder() {
+            self.remote.decode_on(gpu);
+        }
         window.set_visible(true);
         self.shown = Some(Shown {
             shortcuts: Shortcuts::default(),

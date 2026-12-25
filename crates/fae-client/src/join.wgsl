@@ -13,6 +13,9 @@
 @group(0) @binding(6) var exact: texture_2d<f32>;
 // 1 for each block whose second video is out of date.
 @group(0) @binding(7) var coarse: texture_2d<u32>;
+// Not 0 for each of the two videos that has blue and red together, as GPUs decode them. Both are the
+// same texture then.
+@group(0) @binding(8) var<uniform> pairs: vec2u;
 
 @vertex
 fn corner(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -22,6 +25,11 @@ fn corner(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 
 fn value(plane: texture_2d<f32>, at: vec2u) -> f32 {
     return round(textureLoad(plane, at, 0).r * 255.0);
+}
+
+fn red_value(plane: texture_2d<f32>, at: vec2u, is_pair: u32) -> f32 {
+    let both = textureLoad(plane, at, 0).rg;
+    return round(select(both.r, both.g, is_pair != 0u) * 255.0);
 }
 
 @fragment
@@ -34,14 +42,14 @@ fn color(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let size = textureDimensions(luma);
     let pair = at / 2u;
     let place = select(pair, at, all(textureDimensions(blue) == size));
-    var uv = vec2f(value(blue, place), value(red, place));
+    var uv = vec2f(value(blue, place), red_value(red, place, pairs.x));
     if all(textureDimensions(places) == size) && textureLoad(coarse, at / 16u, 0).r == 0u {
         let half = size / 2u;
         let right = pair + vec2u(half.x, 0u);
         let below = vec2u(0u, half.y);
         let across = vec2f(value(places, pair), value(places, right)) - 128.0;
         let down = vec2f(value(places, pair + below), value(places, right + below)) - 128.0;
-        let diagonal = vec2f(value(blue_diagonal, pair), value(red_diagonal, pair)) - 128.0;
+        let diagonal = vec2f(value(blue_diagonal, pair), red_value(red_diagonal, pair, pairs.y)) - 128.0;
         let side = 1.0 - 2.0 * vec2f(at & vec2u(1u));
         uv += side.x * across + side.y * down + side.x * side.y * diagonal;
         uv = clamp(uv, vec2f(), vec2f(255.0));

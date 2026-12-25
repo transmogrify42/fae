@@ -8,6 +8,7 @@ use egui::{Color32, ColorImage};
 use fae_protocol::{Person, Received, RecordingsTold, RecordingsWanted, Shown, ToClient, ToServer};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -146,12 +147,12 @@ struct Peek {
 }
 
 /// Makes a small picture of a large one.
-fn shrink(frame: &Frame) -> ColorImage {
+fn shrink(frame: &Frame) -> Option<ColorImage> {
     let size = [frame.width, frame.height].map(|side| side as usize);
     let across = SMALL.min(size[0]).max(1);
     let down = (across * size[1] / size[0].max(1)).max(1);
     let shift = usize::from(!frame.has_full_color());
-    let (planes, strides) = frame.join();
+    let (planes, strides) = frame.join()?;
     let pixel = |x: usize, y: usize| -> [f32; 3] {
         if let Some(Some(row)) = frame.exact.get(y / SIDE) {
             let from = ((y % SIDE) * size[0] + x) * 4;
@@ -190,7 +191,7 @@ fn shrink(frame: &Frame) -> ColorImage {
         let [red, green, blue] = sum.map(|sum| (sum / (POINTS * POINTS) as f32) as u8);
         Color32::from_rgb(red, green, blue)
     });
-    ColorImage::new([across, down], pixels.collect())
+    Some(ColorImage::new([across, down], pixels.collect()))
 }
 
 struct Reel {
@@ -254,7 +255,7 @@ impl Reel {
             since: Instant::now(),
             is_waiting: false,
             wanted: None,
-            decoders: Decoders::new(),
+            decoders: Decoders::new(Arc::default()),
             frame: None,
             sent_frame: Instant::now(),
             last_sound: 0,
@@ -338,7 +339,7 @@ impl Reel {
                             since: Instant::now(),
                             messages: None,
                             next: 0,
-                            decoders: Decoders::new(),
+                            decoders: Decoders::new(Arc::default()),
                             frame: None,
                         });
                     }
@@ -596,8 +597,8 @@ impl Reel {
             self.peek = Some(peek);
             return true;
         }
-        if let Some(frame) = &peek.frame {
-            (self.tell)(News::Peek(peek.at, shrink(frame)));
+        if let Some(small) = peek.frame.as_ref().and_then(shrink) {
+            (self.tell)(News::Peek(peek.at, small));
         }
         false
     }

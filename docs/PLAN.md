@@ -2062,7 +2062,7 @@ The native clients and the browser get their own screens:
   - The console shows the load of AMD GPUs. Intel's drivers have no simple way to ask.
 - Measured: NVIDIA keeps NVENC. For scrolling text, Vulkan's H.264 needs twice the data of NVENC's. H.265 is 1.8 to 2.6 dB better than
   H.264 at about the same data or less, with NVENC ([results](results/streaming-t4.md)).
-- Measured: decoding H.264 on the GPU with `gpu-video`, which is Rust, takes 5.5 ms for a 4K picture instead of 14 on the CPU, and next
+- Measured: decoding H.264 on the GPU with `gpu-video`, which is mostly Rust, takes 5.5 ms for a 4K picture instead of 14 on the CPU, and next
   to no CPU time. It also uses VideoToolbox on a Mac.
 - Done in the native client: sharp text on screens with two pixels for one, such as Retina. The desktop has half of their pixels
   otherwise and is stretched, so all its text is soft. The first person who used a Mac for this saw it at once. A switch
@@ -2079,7 +2079,11 @@ The native clients and the browser get their own screens:
 - Done: menus at the top of a Mac's screen, with each page of the settings, full screen, and the frame rate and delay. Those can stay
   in a corner of the desktop, on every system. The first person with a Mac has used the last one. The others passed the compiler's checks only.
 - Done: the native client puts the two videos together on the GPU, which decoding there needs.
-- Build: decoding on the GPU in the native client with it. The CPU stays for computers that can't.
+- Built, not tested on a GPU: decoding there in the native client, with `gpu-video`. Pictures stay on the GPU until they are on the
+  screen. The CPU starts, and hands over at the next whole picture once there is a window. It takes over for good if the GPU fails.
+  - A test compares the GPU's pictures with the CPU's, on Linux, macOS and Windows. It does nothing without a GPU that can decode.
+    Drawing such pictures was tested with Mesa on the CPU.
+  - `gpu-video` uses a small C++ library for memory. The C++ library it needs is linked into `fae`, so computers don't need it.
 - Done: the native client's start window looks like the page for signing in. Seen on Linux only.
 - Done: the owner's own computers can come back for as long as the desktop exists, and a desktop that leaves the client's list
   takes its key in the keychain with it.

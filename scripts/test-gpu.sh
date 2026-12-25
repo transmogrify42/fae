@@ -45,6 +45,9 @@ else
     echo "Not tested: cargo is not installed"
 fi
 
+echo "== Decoding in the client"
+(cd "$here/.." && cargo test --release -p fae-client the_gpu_decodes -- --nocapture)
+
 echo "== One desktop at 1080p"
 "$here/benchmark.sh" "$built" 1920x1080
 echo "== One desktop at 3840x2160"

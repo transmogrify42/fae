@@ -3,6 +3,7 @@
 use crate::av1::Av1;
 use crate::capture;
 use crate::channels::{Channels, ForChannel};
+use crate::decoder::{self, Decoded, Gpu};
 use crate::exact::{Exact, Row};
 use crate::kept;
 use crate::rooms::Rooms;
@@ -14,13 +15,13 @@ use fae_protocol::{
     App, Code, Cursor, Direct, Fit, Format, InRoom, Monitor, Person, Picture, Quality, Received,
     Recording, Said, Shake, Shown, ToClient, ToServer, VERSION, receive, send,
 };
-use rusty_h264::{DecodeError, Decoder};
+use rusty_h264::Decoder;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::future::pending;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -127,9 +128,9 @@ pub struct Frame {
     pub width: u32,
     pub height: u32,
     /// The same as in the last frame if it hasn't changed, like the other parts.
-    pub average: Arc<Planes>,
+    pub average: Arc<Video>,
     /// The second video. None if there is only one.
-    pub details: Option<Arc<Planes>>,
+    pub details: Option<Arc<Video>>,
     /// Where the second video is out of date, as `color::count` writes it.
     pub coarse: Arc<[u8]>,
     /// Original pixels for rows of blocks, which cover the others.
@@ -139,6 +140,33 @@ pub struct Frame {
 }
 
 /// What a video shows.
+#[derive(Debug)]
+pub enum Video {
+    Here(Planes),
+    OnGpu(Decoded),
+}
+
+impl Video {
+    pub fn size(&self) -> (usize, usize) {
+        match self {
+            Self::Here(planes) => planes.size,
+            Self::OnGpu(decoded) => decoded.size,
+        }
+    }
+
+    pub fn has_full_color(&self) -> bool {
+        matches!(self, Self::Here(planes) if planes.full_color)
+    }
+
+    fn here(&self) -> Option<&Planes> {
+        match self {
+            Self::Here(planes) => Some(planes),
+            Self::OnGpu(_) => None,
+        }
+    }
+}
+
+/// A picture in memory.
 #[derive(Debug)]
 pub struct Planes {
     pub size: (usize, usize),
@@ -160,19 +188,22 @@ impl Planes {
     }
 }
 
+/// Y, U and V, and how much is from one row to the next in each.
+type Joined<'a> = ([Cow<'a, [u8]>; 3], [usize; 3]);
+
 impl Frame {
     /// Every pixel has its own color.
     pub fn has_full_color(&self) -> bool {
-        self.details.is_some() || self.average.full_color
+        self.details.is_some() || self.average.has_full_color()
     }
 
-    /// Puts both videos together without a GPU. Returns Y, U and V, and what is from one row to
-    /// the next in each.
-    pub fn join(&self) -> ([Cow<'_, [u8]>; 3], [usize; 3]) {
-        let average = &self.average;
+    /// Puts both videos together without a GPU. None if they are on the GPU.
+    pub fn join(&self) -> Option<Joined<'_>> {
+        let average = self.average.here()?;
         let mut planes = average.data.each_ref().map(|data| Cow::from(&data[..]));
         let mut strides = average.strides;
         if let Some(details) = &self.details {
+            let details = details.here()?;
             let size = average.size;
             let details = [0, 1, 2].map(|index| details.plane(index));
             for (channel, index) in [(Channel::Blue, 1), (Channel::Red, 2)] {
@@ -183,7 +214,7 @@ impl Frame {
                 strides[index] = size.0;
             }
         }
-        (planes, strides)
+        Some((planes, strides))
     }
 }
 
@@ -202,13 +233,19 @@ pub struct Remote {
     messages: UnboundedSender<Vec<u8>>,
     /// None for the desktop.
     room: Option<Arc<str>>,
+    /// Set once a window shows the desktop, if its GPU can decode.
+    gpu: Arc<OnceLock<Gpu>>,
 }
 
 impl Remote {
     pub fn new() -> (Self, UnboundedReceiver<Vec<u8>>) {
         let (messages, sent) = unbounded_channel();
-        let room = None;
-        (Self { messages, room }, sent)
+        let remote = Self {
+            messages,
+            room: None,
+            gpu: Arc::default(),
+        };
+        (remote, sent)
     }
 
     /// Sends what someone writes in this room.
@@ -216,7 +253,14 @@ impl Remote {
         Self {
             messages: self.messages.clone(),
             room: Some(name.into()),
+            gpu: Arc::clone(&self.gpu),
         }
+    }
+
+    /// Decodes there from the next whole picture on. This only counts once.
+    pub fn decode_on(&self, gpu: Gpu) {
+        let _ = self.gpu.set(gpu);
+        self.send(ToServer::StartOver);
     }
 
     pub fn send(&self, message: ToServer) {
@@ -528,7 +572,7 @@ impl Session {
         mut from: impl AsyncRead + Unpin + Send + 'static,
         on_event: &mut impl FnMut(Event),
     ) -> End {
-        let mut decoders = Decoders::new();
+        let mut decoders = Decoders::new(Arc::clone(&self.remote.gpu));
         // Apart from decoding, to know when each message arrived. This ends with the set.
         let (to, mut messages) = mpsc::channel(UNREAD);
         let mut reading = JoinSet::new();
@@ -740,13 +784,16 @@ async fn say_hello<R: Route>(
 
 /// Puts the two videos of the desktop back together.
 pub(crate) struct Decoders {
-    data: Decoder,
-    color: Decoder,
+    gpu: Arc<OnceLock<Gpu>>,
+    /// The GPU has failed, so the CPU does it from now on.
+    gpu_failed: bool,
+    data: H264,
+    color: H264,
     /// For slow connections. None until it is needed.
     small: Option<Av1>,
     /// The last picture of each. The second one is None if there is only one video.
-    average: Option<Arc<Planes>>,
-    details: Option<Arc<Planes>>,
+    average: Option<Arc<Video>>,
+    details: Option<Arc<Video>>,
     /// Where they are out of date.
     coarse: Arc<[u8]>,
     exact: Exact,
@@ -755,10 +802,13 @@ pub(crate) struct Decoders {
 }
 
 impl Decoders {
-    pub(crate) fn new() -> Self {
+    /// They use the GPU as soon as there is one.
+    pub(crate) fn new(gpu: Arc<OnceLock<Gpu>>) -> Self {
         Self {
-            data: Decoder::new(),
-            color: Decoder::new(),
+            gpu,
+            gpu_failed: false,
+            data: H264::default(),
+            color: H264::default(),
             small: None,
             average: None,
             details: None,
@@ -775,20 +825,39 @@ impl Decoders {
         }
         let result = self.decode_next(picture);
         self.is_lost = result.is_err();
+        if self.is_lost && self.data.is_on_gpu() {
+            self.gpu_failed = true;
+            self.data = H264::default();
+            self.color = H264::default();
+        }
         result
+    }
+
+    /// Only a whole picture can start a new decoder.
+    fn use_gpu(&mut self) {
+        if self.gpu_failed || self.data.is_on_gpu() {
+            return;
+        }
+        let Some(gpu) = self.gpu.get() else { return };
+        let new = || decoder::Decoder::new(gpu).map(H264::Gpu);
+        match new().zip(new()) {
+            Some((data, color)) => (self.data, self.color) = (data, color),
+            None => self.gpu_failed = true,
+        }
     }
 
     fn decode_next(&mut self, picture: &Picture) -> Result<Option<Frame>, ()> {
         if picture.whole {
             self.average = None;
             self.details = None;
+            self.use_gpu();
         }
         // Decoding one of them doesn't have to wait for the other.
         let (data, color) = std::thread::scope(|scope| {
             let color = (!picture.color.is_empty())
-                .then(|| scope.spawn(|| decode(&mut self.color, picture.color)));
+                .then(|| scope.spawn(|| self.color.decode(picture.color)));
             let data = match picture.format {
-                Format::H264 => decode(&mut self.data, picture.data).map_err(drop),
+                Format::H264 => self.data.decode(picture.data),
                 Format::Av1 => decode_small(&mut self.small, picture.data),
             };
             let color = color.map(|thread| thread.join().expect("decoding doesn't panic"));
@@ -809,12 +878,12 @@ impl Decoders {
         }
         // Otherwise the exact pixels wouldn't fit.
         let size = (picture.width.into(), picture.height.into());
-        if (self.average.as_ref()).is_some_and(|average| average.size != size) {
+        if (self.average.as_ref()).is_some_and(|average| average.size() != size) {
             return Err(());
         }
         Ok(self.average.as_ref().map(|average| {
             let details = self.details.as_ref();
-            let details = details.filter(|details| details.size == average.size);
+            let details = details.filter(|details| details.size() == average.size());
             Frame {
                 width: picture.width.into(),
                 height: picture.height.into(),
@@ -828,21 +897,45 @@ impl Decoders {
     }
 }
 
-/// Returns None if there is nothing to decode.
-fn decode(decoder: &mut Decoder, data: &[u8]) -> Result<Option<Planes>, DecodeError> {
-    if data.is_empty() {
-        return Ok(None);
+/// Decodes one of the videos.
+enum H264 {
+    Cpu(Box<Decoder>),
+    Gpu(decoder::Decoder),
+}
+
+impl Default for H264 {
+    fn default() -> Self {
+        Self::Cpu(Box::default())
     }
-    Ok(decoder.decode(data)?.map(|decoded| Planes {
-        size: (decoded.width, decoded.height),
-        strides: [decoded.width, decoded.width / 2, decoded.width / 2],
-        data: [decoded.y, decoded.u, decoded.v],
-        full_color: false,
-    }))
+}
+
+impl H264 {
+    fn is_on_gpu(&self) -> bool {
+        matches!(self, Self::Gpu(_))
+    }
+
+    /// Returns None if there is nothing to decode.
+    fn decode(&mut self, data: &[u8]) -> Result<Option<Video>, ()> {
+        if data.is_empty() {
+            return Ok(None);
+        }
+        let decoded = match self {
+            Self::Cpu(decoder) => decoder.decode(data).map_err(drop)?,
+            Self::Gpu(decoder) => return decoder.decode(data).map(Video::OnGpu).map(Some),
+        };
+        Ok(decoded.map(|decoded| {
+            Video::Here(Planes {
+                size: (decoded.width, decoded.height),
+                strides: [decoded.width, decoded.width / 2, decoded.width / 2],
+                data: [decoded.y, decoded.u, decoded.v],
+                full_color: false,
+            })
+        }))
+    }
 }
 
 /// The same for AV1.
-fn decode_small(decoder: &mut Option<Av1>, data: &[u8]) -> Result<Option<Planes>, ()> {
+fn decode_small(decoder: &mut Option<Av1>, data: &[u8]) -> Result<Option<Video>, ()> {
     if data.is_empty() {
         return Ok(None);
     }
@@ -851,12 +944,12 @@ fn decode_small(decoder: &mut Option<Av1>, data: &[u8]) -> Result<Option<Planes>
     }
     let decoded = decoder.as_mut().and_then(|decoder| decoder.decode(data));
     let decoded = decoded.ok_or(())?;
-    Ok(Some(Planes {
+    Ok(Some(Video::Here(Planes {
         size: decoded.size,
         data: decoded.planes,
         strides: decoded.strides,
         full_color: true,
-    }))
+    })))
 }
 
 fn read_cursor(cursor: &Cursor) -> CursorImage {
@@ -897,7 +990,7 @@ mod tests {
     #[test]
     fn after_damage_only_a_whole_picture_counts() {
         let mut encoder = small_encoder();
-        let mut decoders = Decoders::new();
+        let mut decoders = Decoders::new(Arc::default());
         let (light, color) = ([90; 64 * 64], [128; 32 * 32]);
         let mut decode = |number, whole, color_is_damaged: bool| {
             let picture = fae_x264::Picture {
@@ -949,7 +1042,7 @@ mod tests {
         };
         let data = encoder.show(picture, true, 10_000).unwrap().data;
         for (height, is_right) in [(64, true), (128, false)] {
-            let result = Decoders::new().decode(&Picture {
+            let result = Decoders::new(Arc::default()).decode(&Picture {
                 number: 0,
                 whole: true,
                 width: 64,

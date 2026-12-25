@@ -38,7 +38,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the full plan.
 
 With a current stable [Rust toolchain](https://rustup.rs) and a C and C++ compiler. Linux
 also needs `make`, `cmake`, `nasm`, `perl` and the development files for xkbcommon (`libxkbcommon-devel`
-or `libxkbcommon-dev`):
+or `libxkbcommon-dev`). Red Hat, Rocky and Fedora also need `libstdc++-static`:
 
 ```sh
 cargo build
