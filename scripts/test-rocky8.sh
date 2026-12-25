@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 dnf -y --setopt=install_weak_deps=False --enablerepo=powertools install \
-    gcc gcc-c++ make cmake nasm libxkbcommon-devel
+    gcc gcc-c++ make cmake nasm perl-interpreter libxkbcommon-devel
 if ! command -v cargo; then
     curl --proto '=https' --tlsv1.2 -sSfo /tmp/rustup-init \
         https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init

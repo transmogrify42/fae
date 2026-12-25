@@ -2444,6 +2444,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fae-va"
+version = "0.0.0"
+dependencies = [
+ "libloading 0.9.1",
+]
+
+[[package]]
 name = "fae-vaapi"
 version = "0.0.0"
 dependencies = [

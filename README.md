@@ -37,7 +37,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the full plan.
 ## Building
 
 With a current stable [Rust toolchain](https://rustup.rs) and a C and C++ compiler. Linux
-also needs `make`, `cmake`, `nasm` and the development files for xkbcommon (`libxkbcommon-devel`
+also needs `make`, `cmake`, `nasm`, `perl` and the development files for xkbcommon (`libxkbcommon-devel`
 or `libxkbcommon-dev`):
 
 ```sh
@@ -46,7 +46,7 @@ cargo run -p fae-cli -- probe
 ```
 
 On Windows, build with the `x86_64-pc-windows-gnu` toolchain in [MSYS2](https://www.msys2.org), which has
-the C compiler, `make`, `cmake` and `nasm`.
+the C compiler, `make`, `cmake`, `nasm` and `perl`.
 
 ## Desktops
 

@@ -28,6 +28,7 @@ is done, tested and left. Read the current phase there first.
 - `crates/fae-kerberos`: Kerberos tickets.
 - `crates/fae-x264` and `crates/fae-nvenc`: encoders on the CPU and on NVIDIA GPUs.
 - `crates/fae-aom`: AV1 on the CPU, for slow connections.
+- `crates/fae-va`: encoding on AMD and Intel GPUs.
 - `crates/fae-devices`: cameras and gamepads for programs in the desktop, without root.
 - `crates/fae-udev`: the part of libudev that finding gamepads needs, loaded only if it is there.
 - `crates/fae-vaapi`: video decoding for Chrome on NVIDIA GPUs.
