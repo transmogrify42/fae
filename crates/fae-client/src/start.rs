@@ -439,6 +439,11 @@ impl StartWindow {
         &self.content.address
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn minimize(&self) {
+        self.window.set_minimized(true);
+    }
+
     pub fn id(&self) -> WindowId {
         self.window.id()
     }

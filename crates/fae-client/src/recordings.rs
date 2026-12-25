@@ -81,8 +81,33 @@ impl Recordings {
         self.all.as_ref().is_some_and(|all| !all.is_empty())
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn may_record(&self) -> bool {
+        self.now.may_record
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn is_on(&self) -> bool {
+        !self.now.by.is_empty()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn switch(&self) {
+        self.remote.send(ToServer::Record(!self.is_on()));
+    }
+
     pub fn is_useful(&self) -> bool {
         self.now.may_record || self.now.may_watch
+    }
+
+    /// Shows what was on the screen before. Returns false if that isn't kept, or not for this person.
+    pub fn go_back(&mut self) -> bool {
+        let can = self.now.may_watch && self.now.remembers > 0;
+        if can {
+            self.goes_back = true;
+            self.ask_for_list();
+        }
+        can
     }
 
     fn ask_for_list(&self) {
@@ -227,13 +252,10 @@ impl Recordings {
                 format!("This desktop keeps what was seen and heard in the last {last}")
             };
             let color = Colors::of(context).dim;
-            if round_button(context, "past", place, Icon::Past, &label, color, None) {
-                if self.now.may_watch {
-                    self.goes_back = true;
-                    self.ask_for_list();
-                } else {
-                    result = Err(format!("{label}."));
-                }
+            if round_button(context, "past", place, Icon::Past, &label, color, None)
+                && !self.go_back()
+            {
+                result = Err(format!("{label}."));
             }
         }
         result

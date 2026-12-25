@@ -21,6 +21,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+/// What macOS shows in the menu bar is otherwise the name of the command.
+// SAFETY: This is where the system looks for it in a program without a bundle, and nothing else
+// is in there.
+#[cfg(target_os = "macos")]
+#[used]
+#[unsafe(link_section = "__TEXT,__info_plist")]
+static ABOUT: [u8; include_bytes!("Info.plist").len()] = *include_bytes!("Info.plist");
+
 /// Fae virtual desktops. Early development.
 ///
 /// `fae` alone opens a window where you can choose a desktop. `fae server:32` is short for

@@ -264,6 +264,20 @@ struct Desktop {
     _runtime: Option<Runtime>,
 }
 
+#[cfg(target_os = "macos")]
+const HOME: &str = "https://github.com/transmogrify42/fae";
+
+/// In the browser that this person uses.
+#[cfg(target_os = "macos")]
+fn open_page(address: &str) {
+    if let Err(reason) = std::process::Command::new("/usr/bin/open")
+        .arg(address)
+        .status()
+    {
+        eprintln!("Can't open {address}: {reason}");
+    }
+}
+
 impl Program {
     fn begin(&mut self, found: Found) -> Result<(), String> {
         // They are for the desktop that they were named with, and not for others after it.
@@ -356,10 +370,52 @@ impl Program {
     #[cfg(target_os = "macos")]
     fn update_menus(&mut self) {
         let shown = self.desktop.as_ref().and_then(|it| it.app.shown.as_ref());
-        let pages = shown.map(|shown| shown.panel.settings_pages());
+        let state = shown.map_or_else(menu::State::default, |shown| shown.panel.menus());
         if let Some(menus) = &mut self.menus {
-            let choices = shown.map_or(&self.choices, |shown| &shown.panel.choices);
-            menus.follow(pages, choices);
+            menus.follow(state);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn list_recent(&mut self) {
+        if let Some(menus) = &mut self.menus {
+            menus.list_recent();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn choose(&mut self, events: &ActiveEventLoop, choice: menu::Choice) {
+        match choice {
+            menu::Choice::Recent(place) => {
+                let recent = self.menus.as_ref().and_then(|menus| menus.recent(place));
+                let Some(address) = recent.map(|recent| recent.address.clone()) else {
+                    return;
+                };
+                self.leave();
+                self.address.clone_from(&address);
+                self.choose_again(events, None);
+                self.do_wish(events, Wish::Connect(address));
+            }
+            menu::Choice::Disconnect if self.find_local.is_some() => {
+                self.choose_again(events, None)
+            }
+            menu::Choice::Disconnect => self.finish(events, Ok(())),
+            menu::Choice::Help => open_page(HOME),
+            menu::Choice::Problem => open_page(&format!("{HOME}/issues")),
+            menu::Choice::Minimize => {
+                if let Some(start) = &self.start {
+                    start.minimize();
+                } else if let Some(Desktop { app, .. }) = &self.desktop
+                    && let Some(shown) = &app.shown
+                {
+                    shown.window.set_minimized(true);
+                }
+            }
+            _ => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop {
+                    app.choose(choice);
+                }
+            }
         }
     }
 
@@ -375,6 +431,10 @@ impl Program {
             }
             if !self.is_remembered && !self.address.is_empty() {
                 kept::remember(&self.address, &app.name);
+                #[cfg(target_os = "macos")]
+                if let Some(menus) = &mut self.menus {
+                    menus.list_recent();
+                }
             }
             self.is_remembered = true;
         }
@@ -405,7 +465,10 @@ impl ApplicationHandler<Happened> for Program {
             let proxy = self.proxy.clone();
             let tell = move |choice| drop(proxy.send_event(Happened::Menu(choice)));
             match menu::Menus::show(tell) {
-                Ok(menus) => self.menus = Some(menus),
+                Ok(menus) => {
+                    self.menus = Some(menus);
+                    self.list_recent();
+                }
                 Err(reason) => eprintln!("{reason}"),
             }
         }
@@ -448,11 +511,7 @@ impl ApplicationHandler<Happened> for Program {
             }
             Happened::Session(..) | Happened::Start(..) | Happened::Files(..) => {}
             #[cfg(target_os = "macos")]
-            Happened::Menu(choice) => {
-                if let Some(Desktop { app, .. }) = &mut self.desktop {
-                    app.choose(choice);
-                }
-            }
+            Happened::Menu(choice) => self.choose(events, choice),
             Happened::NoDevice(kind) => {
                 if let Some(Desktop { app, .. }) = &mut self.desktop
                     && let Some(shown) = &mut app.shown
@@ -530,6 +589,14 @@ impl ApplicationHandler<Happened> for Program {
                 self.finish(events, Ok(()));
             } else if let Some(wish) = start.hear(&event) {
                 self.do_wish(events, wish);
+            }
+            // Someone can forget a desktop there.
+            #[cfg(target_os = "macos")]
+            if matches!(
+                event,
+                WindowEvent::MouseInput { .. } | WindowEvent::Focused(_)
+            ) {
+                self.list_recent();
             }
             return;
         }
@@ -1062,15 +1129,11 @@ impl App {
             return self.switch_full_screen();
         }
         self.let_go();
-        let Some(shown) = &mut self.shown else { return };
-        match choice {
-            menu::Choice::Settings(None) => shown.panel.open_settings(&shown.window),
-            menu::Choice::Settings(Some(page)) => {
-                shown.panel.open_settings_at(&shown.window, page);
-            }
-            menu::Choice::FullScreen => {}
-            menu::Choice::Numbers => shown.panel.switch_numbers(),
+        if choice == menu::Choice::People {
+            return self.open_people();
         }
+        let Some(shown) = &mut self.shown else { return };
+        shown.panel.choose(&shown.window, choice);
         shown.window.request_redraw();
     }
 

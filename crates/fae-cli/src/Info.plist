@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Fae</string>
+	<key>CFBundleDisplayName</key>
+	<string>Fae</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Apps in your desktops can hear you, once you allow it there.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Apps in your desktops can see you, once you allow it there.</string>
+</dict>
+</plist>

@@ -1,8 +1,9 @@
-//! The menus at the top of a Mac's screen.
+//! The menus at the top of a Mac's screen. Everything that people can do with Fae is there too.
 
-use crate::settings::{Choices, Page};
+use crate::kept::{self, Recent};
+use crate::settings::{Page, Place};
 use muda::accelerator::{Accelerator, Code, Modifiers};
-use muda::{AboutMetadata, CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem};
+use muda::{AboutMetadata, CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem};
 use muda::{PredefinedMenuItem, Submenu};
 use std::sync::Arc;
 
@@ -11,28 +12,86 @@ use std::sync::Arc;
 pub enum Choice {
     /// None for the page that was open last.
     Settings(Option<Page>),
+    /// A desktop from the list, by its place there.
+    Recent(usize),
+    Disconnect,
+    Record,
+    Past,
+    Files,
+    Board,
+    Mute,
+    People,
+    Chat,
+    Draw,
+    Panel(Place),
     FullScreen,
-    /// Whether to keep the frame rate and the like in view.
     Numbers,
+    Minimize,
+    Help,
+    Problem,
 }
 
-const PAGES: [Page; 4] = [
-    Page::General,
-    Page::Connection,
-    Page::Devices,
-    Page::Recording,
-];
+/// What is possible now.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct State {
+    pub can: Vec<Choice>,
+    /// These have a check mark.
+    pub on: Vec<Choice>,
+}
+
+/// For these, there is always an answer.
+const ALWAYS: [Choice; 3] = [Choice::Minimize, Choice::Help, Choice::Problem];
+
+/// Desktops in the list have their place behind this.
+const RECENT: &str = "recent ";
 
 pub struct Menus {
     /// The system uses it for as long as the program runs.
     _all: Menu,
-    /// These are only for when a desktop shows.
-    settings: MenuItem,
-    pages: [MenuItem; PAGES.len()],
-    full_screen: MenuItem,
-    numbers: CheckMenuItem,
-    /// What `follow` was told last.
-    now: Option<(Option<Vec<Page>>, bool)>,
+    items: Items,
+    recent: Submenu,
+    /// What is in there.
+    known: Vec<Recent>,
+    state: Option<State>,
+}
+
+#[derive(Default)]
+struct Items {
+    plain: Vec<(MenuItem, Choice)>,
+    checked: Vec<(CheckMenuItem, Choice)>,
+}
+
+impl Items {
+    fn plain(
+        &mut self,
+        to: &Submenu,
+        name: &str,
+        choice: Choice,
+        key: Option<Code>,
+    ) -> muda::Result<()> {
+        // Command alone belongs to the programs in the desktop.
+        let keys = key.map(|key| Accelerator::new(Modifiers::CONTROL | Modifiers::META, key));
+        let item = MenuItem::new(name, ALWAYS.contains(&choice), keys);
+        to.append(&item)?;
+        self.plain.push((item, choice));
+        Ok(())
+    }
+
+    fn checked(&mut self, to: &Submenu, name: &str, choice: Choice) -> muda::Result<()> {
+        let item = CheckMenuItem::new(name, false, false, None);
+        to.append(&item)?;
+        self.checked.push((item, choice));
+        Ok(())
+    }
+
+    fn all(&self) -> Vec<(MenuId, Choice)> {
+        let plain = self.plain.iter();
+        let checked = self.checked.iter();
+        plain
+            .map(|(item, choice)| (item.id().clone(), *choice))
+            .chain(checked.map(|(item, choice)| (item.id().clone(), *choice)))
+            .collect()
+    }
 }
 
 impl Menus {
@@ -42,79 +101,150 @@ impl Menus {
     }
 
     fn build(tell: impl Fn(Choice) + Send + Sync + 'static) -> muda::Result<Self> {
-        // Command alone belongs to the programs in the desktop.
-        let keys = |code| Some(Accelerator::new(Modifiers::CONTROL | Modifiers::META, code));
-        let settings = MenuItem::new("Settings…", false, keys(Code::Comma));
-        let pages = PAGES.map(|page| MenuItem::new(page.name(), false, None));
-        let full_screen = MenuItem::new("Full Screen", false, keys(Code::KeyF));
-        let numbers = CheckMenuItem::new("Show Frame Rate and Delay", false, false, None);
-
         let line = PredefinedMenuItem::separator;
+        let mut items = Items::default();
+        let all = Menu::new();
+        let menu = |name: &str| {
+            let menu = Submenu::new(name, true);
+            all.append(&menu).map(|()| menu)
+        };
+
+        let program = menu("Fae")?;
         let about = AboutMetadata {
             name: Some("Fae".into()),
             version: Some(env!("CARGO_PKG_VERSION").into()),
             ..Default::default()
         };
-        let program = Submenu::with_items(
-            "Fae",
-            true,
-            &[
-                &PredefinedMenuItem::about(Some("About Fae"), Some(about)),
-                &line(),
-                &settings,
-                &line(),
-                &PredefinedMenuItem::services(None),
-                &line(),
-                &PredefinedMenuItem::hide(Some("Hide Fae")),
-                &PredefinedMenuItem::hide_others(None),
-                &PredefinedMenuItem::show_all(None),
-                &line(),
-                &PredefinedMenuItem::quit(Some("Quit Fae")),
-            ],
-        )?;
-        let view = Submenu::with_items("View", true, &[&full_screen, &numbers])?;
-        let items = pages.each_ref().map(|page| page as &dyn IsMenuItem);
-        let all_settings = Submenu::with_items("Settings", true, &items)?;
-        let all = Menu::with_items(&[&program, &view, &all_settings])?;
-        all.init_for_nsapp();
+        program.append(&PredefinedMenuItem::about(Some("About Fae"), Some(about)))?;
+        program.append(&line())?;
+        let comma = Some(Code::Comma);
+        items.plain(&program, "Settings…", Choice::Settings(None), comma)?;
+        program.append_items(&[
+            &line(),
+            &PredefinedMenuItem::services(None),
+            &line(),
+            &PredefinedMenuItem::hide(Some("Hide Fae")),
+            &PredefinedMenuItem::hide_others(None),
+            &PredefinedMenuItem::show_all(None),
+            &line(),
+            &PredefinedMenuItem::quit(Some("Quit Fae")),
+        ])?;
 
-        let mut choices = vec![
-            (settings.id().clone(), Choice::Settings(None)),
-            (full_screen.id().clone(), Choice::FullScreen),
-            (numbers.id().clone(), Choice::Numbers),
-        ];
-        let settings_pages = pages.iter().zip(PAGES);
-        choices.extend(
-            settings_pages.map(|(item, page)| (item.id().clone(), Choice::Settings(Some(page)))),
-        );
+        let desktop = menu("Desktop")?;
+        let recent = Submenu::new("Open Recent", false);
+        desktop.append_items(&[&recent, &line()])?;
+        items.plain(&desktop, "Files", Choice::Files, None)?;
+        items.plain(&desktop, "Whiteboard", Choice::Board, None)?;
+        desktop.append(&line())?;
+        items.checked(&desktop, "Record This Desktop", Choice::Record)?;
+        items.plain(&desktop, "Go Back in Time", Choice::Past, None)?;
+        desktop.append(&line())?;
+        items.checked(&desktop, "Mute Sound", Choice::Mute)?;
+        desktop.append(&line())?;
+        items.plain(&desktop, "Disconnect", Choice::Disconnect, None)?;
+
+        let people = menu("People")?;
+        items.plain(&people, "Show People", Choice::People, None)?;
+        items.plain(&people, "Chat", Choice::Chat, None)?;
+        items.plain(&people, "Draw for Everyone", Choice::Draw, None)?;
+
+        let view = menu("View")?;
+        items.plain(&view, "Full Screen", Choice::FullScreen, Some(Code::KeyF))?;
+        view.append(&line())?;
+        for (name, place) in [
+            ("Float Panel", Place::Float),
+            ("Dock Panel", Place::Dock),
+            ("Hide Panel", Place::Hide),
+        ] {
+            items.checked(&view, name, Choice::Panel(place))?;
+        }
+        view.append(&line())?;
+        items.checked(&view, "Show Frame Rate and Delay", Choice::Numbers)?;
+
+        let settings = menu("Settings")?;
+        for page in [
+            Page::General,
+            Page::Connection,
+            Page::Devices,
+            Page::Recording,
+        ] {
+            items.plain(&settings, page.name(), Choice::Settings(Some(page)), None)?;
+        }
+
+        let window = menu("Window")?;
+        items.plain(&window, "Minimize", Choice::Minimize, Some(Code::KeyM))?;
+        window.append_items(&[
+            &PredefinedMenuItem::maximize(Some("Zoom")),
+            &line(),
+            &PredefinedMenuItem::bring_all_to_front(None),
+        ])?;
+
+        let help = menu("Help")?;
+        items.plain(&help, "Fae Help", Choice::Help, None)?;
+        items.plain(&help, "Report a Problem", Choice::Problem, None)?;
+
+        all.init_for_nsapp();
+        // The system adds its own to these, such as the open windows and a search.
+        window.set_as_windows_menu_for_nsapp();
+        help.set_as_help_menu_for_nsapp();
+
+        let choices = items.all();
         MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
-            if let Some((_, choice)) = choices.iter().find(|(id, _)| *id == event.id) {
+            let place = event.id.as_ref().strip_prefix(RECENT);
+            if let Some(place) = place.and_then(|place| place.parse().ok()) {
+                tell(Choice::Recent(place));
+            } else if let Some((_, choice)) = choices.iter().find(|(id, _)| *id == event.id) {
                 tell(*choice);
             }
         })));
         Ok(Self {
             _all: all,
-            settings,
-            pages,
-            full_screen,
-            numbers,
-            now: None,
+            items,
+            recent,
+            known: Vec::new(),
+            state: None,
         })
     }
 
-    /// `pages` are those that the settings have now. None without a desktop.
-    pub fn follow(&mut self, pages: Option<Vec<Page>>, choices: &Choices) {
-        let now = Some((pages.clone(), choices.shows_numbers));
-        if self.now == now {
+    pub fn follow(&mut self, state: State) {
+        for (item, choice) in &self.items.checked {
+            // The system changes it when someone chooses it, also if nothing comes of that.
+            let is_on = state.on.contains(choice);
+            if item.is_checked() != is_on {
+                item.set_checked(is_on);
+            }
+        }
+        if self.state.as_ref() == Some(&state) {
             return;
         }
-        self.now = now;
-        self.settings.set_enabled(pages.is_some());
-        self.full_screen.set_enabled(pages.is_some());
-        self.numbers.set_enabled(pages.is_some());
-        self.numbers.set_checked(choices.shows_numbers);
-        for (item, page) in self.pages.iter().zip(PAGES) {
-            item.set_enabled(pages.as_ref().is_some_and(|pages| pages.contains(&page)));
+        let can = |choice| ALWAYS.contains(choice) || state.can.contains(choice);
+        for (item, choice) in &self.items.plain {
+            item.set_enabled(can(choice));
         }
+        for (item, choice) in &self.items.checked {
+            item.set_enabled(can(choice));
+        }
+        self.state = Some(state);
+    }
+
+    /// Reads which desktops someone had last.
+    pub fn list_recent(&mut self) {
+        let recent = kept::recent();
+        if recent == self.known {
+            return;
+        }
+        while self.recent.remove_at(0).is_some() {}
+        for (place, one) in recent.iter().enumerate() {
+            let item = MenuItem::with_id(format!("{RECENT}{place}"), &one.title, true, None);
+            if let Err(reason) = self.recent.append(&item) {
+                eprintln!("Can't list a desktop in the menu: {reason}");
+            }
+        }
+        self.recent.set_enabled(!recent.is_empty());
+        self.known = recent;
+    }
+
+    pub fn recent(&self, place: usize) -> Option<&Recent> {
+        self.known.get(place)
     }
 }

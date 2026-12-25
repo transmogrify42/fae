@@ -10,6 +10,8 @@ use crate::connecting::Connecting;
 use crate::courier;
 use crate::device::{self, Device, GAP, Kind};
 use crate::files::{Done, Files};
+#[cfg(target_os = "macos")]
+use crate::menu::{Choice, State};
 use crate::pen::{Pen, Surface};
 use crate::people::{self, Offer, People, Wish};
 use crate::player;
@@ -516,21 +518,84 @@ impl Panel {
     }
 
     #[cfg(target_os = "macos")]
-    pub fn open_settings_at(&mut self, window: &Window, page: Page) {
+    fn open_settings_at(&mut self, window: &Window, page: Page) {
         self.open_settings(window);
         self.settings.turn_to(page);
         self.is_stale = true;
     }
 
+    /// What the menus can do with it.
     #[cfg(target_os = "macos")]
-    pub fn switch_numbers(&mut self) {
-        self.choices.shows_numbers ^= true;
-        self.is_stale = true;
+    pub fn menus(&self) -> State {
+        let recordings = &self.recordings;
+        let has_others = self.has_others();
+        let mut can = vec![
+            Choice::Settings(None),
+            Choice::Disconnect,
+            Choice::Mute,
+            Choice::FullScreen,
+            Choice::Numbers,
+        ];
+        let some = [
+            (recordings.may_record(), Choice::Record),
+            (recordings.is_useful(), Choice::Past),
+            (self.files.is_allowed(), Choice::Files),
+            (self.pen.may_use_board, Choice::Board),
+            (self.chats.is_useful(), Choice::Chat),
+            (has_others, Choice::People),
+            (has_others, Choice::Draw),
+            (has_others, Choice::Panel(Place::Float)),
+            (has_others, Choice::Panel(Place::Dock)),
+            (has_others, Choice::Panel(Place::Hide)),
+        ];
+        can.extend(
+            some.into_iter()
+                .filter(|(is_there, _)| *is_there)
+                .map(|(_, choice)| choice),
+        );
+        let pages = settings::pages(&self.connecting, recordings);
+        can.extend(pages.into_iter().map(|page| Choice::Settings(Some(page))));
+
+        let mut on = vec![Choice::Panel(self.choices.place)];
+        let some = [
+            (recordings.is_on(), Choice::Record),
+            (self.choices.is_muted, Choice::Mute),
+            (self.choices.shows_numbers, Choice::Numbers),
+        ];
+        on.extend(
+            some.into_iter()
+                .filter(|(is_on, _)| *is_on)
+                .map(|(_, choice)| choice),
+        );
+        State { can, on }
     }
 
+    /// Does what someone has chosen in the menus, if it is something in here.
     #[cfg(target_os = "macos")]
-    pub fn settings_pages(&self) -> Vec<Page> {
-        settings::pages(&self.connecting, &self.recordings)
+    pub fn choose(&mut self, window: &Window, choice: Choice) {
+        if matches!(
+            choice,
+            Choice::Settings(_) | Choice::Past | Choice::Files | Choice::Chat
+        ) {
+            self.pen.put_down();
+        }
+        match choice {
+            Choice::Settings(None) => self.open_settings(window),
+            Choice::Settings(Some(page)) => self.open_settings_at(window, page),
+            Choice::Record => self.recordings.switch(),
+            Choice::Past if self.open == Some(Open::Player) || self.recordings.go_back() => {}
+            // It can be turned on there.
+            Choice::Past => self.open_settings_at(window, Page::Recording),
+            Choice::Files => self.show(window, Some(Open::Files)),
+            Choice::Chat => self.show(window, Some(Open::Chat)),
+            Choice::Board => self.draw_on(window, Surface::Board),
+            Choice::Draw => self.draw_on(window, Surface::Desktop),
+            Choice::Mute => self.choices.is_muted ^= true,
+            Choice::Numbers => self.choices.shows_numbers ^= true,
+            Choice::Panel(place) => self.choices.place = place,
+            _ => {}
+        }
+        self.is_stale = true;
     }
 
     fn draw_on(&mut self, window: &Window, surface: Surface) {

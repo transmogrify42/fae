@@ -502,7 +502,7 @@ impl Timeline {
             .interactable(false)
             .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(above);
-        there.show(ui.ctx(), |ui| {
+        let shown = there.show(ui.ctx(), |ui| {
             card(colors, 16).inner_margin(12).show(ui, |ui| {
                 ui.set_max_width(PICTURE);
                 ui.spacing_mut().item_spacing.y = 4.0;
@@ -524,6 +524,14 @@ impl Timeline {
                 ui.label(RichText::new(time(at)).color(colors.dim));
             })
         });
+        keep_above(ui.ctx(), &shown.inner.response, above);
+    }
+}
+
+/// The place of something with its lower edge there depends on how high it was the last time.
+fn keep_above(context: &Context, shown: &egui::Response, above: Pos2) {
+    if (shown.rect.bottom() - above.y).abs() > 1.0 {
+        context.request_discard("it has another height");
     }
 }
 

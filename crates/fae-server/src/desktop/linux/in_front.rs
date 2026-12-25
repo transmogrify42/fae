@@ -106,9 +106,14 @@ impl InFront {
         if title.is_empty() {
             title = read(window, AtomEnum::WM_NAME.into())?.value;
         }
+        let app = self.kinds.of(&[&name, &first]);
         Ok(Front {
-            kind: self.kinds.of(&[&name, &first]).into(),
-            app: name.into_owned(),
+            kind: app.kind.into(),
+            app: if app.name.is_empty() {
+                name.into_owned()
+            } else {
+                app.name
+            },
             title: String::from_utf8_lossy(&title).into_owned(),
         })
     }
