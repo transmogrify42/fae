@@ -1277,7 +1277,7 @@ dialog .close,
     }
 
     :is(code, pre) {
-      font-family: ui-monospace, monospace;
+      font-family: atkinson-mono, monospace;
       font-size: 0.8125rem;
       background: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.12));
       border-radius: 0.3125rem;

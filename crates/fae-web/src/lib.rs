@@ -163,6 +163,7 @@ fn file<'a>(
         "/worker.js" => ("text/javascript", include_bytes!("../built/worker.js")),
         "/atkinson.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson.woff2")),
         "/atkinson-ext.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson-ext.woff2")),
+        "/atkinson-mono.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson-mono.woff2")),
         "/foxglove.webp" => ("image/webp", include_bytes!("../pictures/foxglove.webp")),
         "/coast.webp" => ("image/webp", include_bytes!("../pictures/coast.webp")),
         "/mist.webp" => ("image/webp", include_bytes!("../pictures/mist.webp")),

@@ -1021,7 +1021,8 @@ All phases are in the first release. Each ends only when its tests pass.
   `/etc/fae/page.toml`, and people can pick another in their browser. The page of a single
   desktop starts with the foxglove. Panels over a desktop look the same in all, and are solid.
 - The typeface is Atkinson Hyperlegible Next, where a 1 can't be taken for an l. It is a part of the
-  program. Letters it lacks, such as Cyrillic ones, come from the computer's own typefaces.
+  program. Letters it lacks, such as Cyrillic ones, come from the computer's own typefaces. Code in the chat has the
+  monospaced typeface of the same family.
 - The capsule with the others can be dragged along the top, or moved with the arrow keys. In its
   panel people choose between Float, Dock (a strip above the desktop, so that it covers nothing) and
   Hide. A thin line stays then, so that nobody is watched without a sign. Pointing at the line,
