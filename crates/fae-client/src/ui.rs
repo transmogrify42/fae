@@ -44,7 +44,11 @@ impl Screen {
         proxy: EventLoopProxy<T>,
     ) -> Self {
         let context = egui::Context::default();
-        context.options_mut(|options| options.fallback_theme = Theme::Light);
+        context.options_mut(|options| {
+            options.fallback_theme = Theme::Light;
+            // A new shape of the panel needs one to find its width, and one for its place.
+            options.max_passes = 3.try_into().expect("it isn't zero");
+        });
         add_fonts(&context);
         context.style_mut_of(Theme::Light, |style| dress(style, &LIGHT));
         context.style_mut_of(Theme::Dark, |style| dress(style, &DARK));

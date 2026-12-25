@@ -238,7 +238,7 @@ impl People {
             let face = place(index);
             self.face_of(person).paint(painter, face);
             if talks(callers, person.number) {
-                painter.circle_stroke(face.center(), FACE / 2.0 - 1.0, Stroke::new(2.0, colors.on));
+                talk_ring(painter, face, colors);
             }
         }
         if shown < count {
@@ -364,13 +364,13 @@ impl People {
                 (true, Icon::Edit, "Draw", Wish::Draw),
                 (offer.board, Icon::Board, "Whiteboard", Wish::Board),
                 (offer.chat, Icon::Chat, &*chat, Wish::Chat),
-                (offer.files, Icon::Folder, "Files", Wish::Files),
                 (
                     offer.call.is_some(),
                     Icon::Phone,
                     offer.call.unwrap_or_default(),
                     Wish::Call,
                 ),
+                (offer.files, Icon::Folder, "Files", Wish::Files),
             ];
             let tiles = tiles.into_iter().filter(|(may, ..)| *may);
             let widths: Vec<f32> = tiles
@@ -425,6 +425,15 @@ fn talks(callers: &[Caller], person: u64) -> bool {
     callers.any(|caller| caller.person == person && caller.is_talking)
 }
 
+/// A green ring in the face of whoever talks. The gap keeps it apart from a green face.
+fn talk_ring(painter: &egui::Painter, face: egui::Rect, colors: &Colors) {
+    let radius = face.width() / 2.0;
+    let gap = Stroke::new(2.0, colors.panel);
+    painter.circle_stroke(face.center(), radius - 3.0, gap);
+    let edge = Stroke::new(2.0, colors.on);
+    painter.circle_stroke(face.center(), radius - 1.0, edge);
+}
+
 /// One of the people.
 fn line(
     ui: &mut Ui,
@@ -440,8 +449,7 @@ fn line(
     let (area, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
     face.paint(ui.painter(), area);
     if talks(callers, number) {
-        let edge = Stroke::new(2.0, colors.on);
-        ui.painter().circle_stroke(area.center(), 17.0, edge);
+        talk_ring(ui.painter(), area, colors);
     }
     ui.add_space(12.0);
     ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);

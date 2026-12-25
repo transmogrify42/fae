@@ -420,7 +420,7 @@ mod tests {
             };
             viewers.show_face(ana.id, filmed);
         };
-        let mut seen = |messages: &mut Receiver<_>| {
+        let seen = |messages: &mut Receiver<_>| {
             let mut numbers = Vec::new();
             told(messages, |message| {
                 if let ToClient::Face { filmed, .. } = message {

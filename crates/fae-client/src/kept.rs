@@ -368,6 +368,10 @@ mod tests {
             all_monitors: true,
             place: Place::Dock,
             side: -0.25,
+            corner: Corner {
+                is_left: true,
+                is_bottom: false,
+            },
             look: Look::Dot,
         };
         assert_eq!(parse_choices(&print_choices(&choices)), choices);

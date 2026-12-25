@@ -54,7 +54,7 @@ pub mod session;
 mod settings;
 mod shapes;
 mod shortcuts;
-mod sound;
+pub mod sound;
 pub mod ssh;
 mod ssh_questions;
 mod start;

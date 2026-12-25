@@ -1,6 +1,6 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
 //! `wait MS`, `move X Y`, `click`, `right-click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
-//! `text TEXT`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`,
+//! `text TEXT`, `call`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`,
 //! `no-av1`, `record on`, `record off`, `remember MINUTES`, `ask`, `draw X Y X Y...`, `clear`, `offer TEXT`, `offer-bytes COUNT`, `offer-image FILE`, `silent-offer`. Prints what it measured.
 //!
 //! viewer SOCKET-OR-ADDRESS < commands
@@ -10,13 +10,15 @@ use fae_client::local::Local;
 use fae_client::network::Network;
 use fae_client::service;
 use fae_client::session::{self, Event, Frame, Remote};
+use fae_client::sound::Lane;
 use fae_client::ssh::Ssh;
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Address;
 use fae_protocol::{
-    Access, Clipboard, CopiedPart, Gathering, Kind, Light, Line, Monitor, Person, Point, ToClient,
-    ToServer, Tool,
+    Access, Clipboard, CopiedPart, Gathering, InCall, Kind, Light, Line, Monitor, Person, Point,
+    ToClient, ToServer, Tool,
 };
+use fae_sound::Encoder;
 use std::io::BufRead;
 #[cfg(windows)]
 use std::net::TcpStream as Socket;
@@ -147,7 +149,7 @@ impl Seen {
                         println!("{}: {}", said.name, said.text);
                     }
                 }
-                Event::Sound(number, packet) => {
+                Event::Sound(Lane::Desktop, number, packet) => {
                     println!("sound {number}: {} bytes", packet.len());
                 }
                 Event::Fit(_)
@@ -169,6 +171,13 @@ impl Seen {
                 | Event::Board(_)
                 | Event::Rooms(..)
                 | Event::InRoom(..)
+                | Event::Sound(..)
+                | Event::MayCall(_)
+                | Event::Callers(_)
+                | Event::Face(_)
+                | Event::Seen(..)
+                | Event::FaceArrived(_)
+                | Event::WantFace
                 | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),
                 Event::Ended(reason) => {
@@ -178,6 +187,30 @@ impl Seen {
             }
         }
     }
+}
+
+/// Joins the call, and says something quiet that never ends.
+fn talk(remote: Remote) {
+    remote.send(ToServer::Call(InCall {
+        is_in: true,
+        is_muted: false,
+        has_camera: false,
+    }));
+    std::thread::spawn(move || {
+        let mut encoder = Encoder::for_voices().unwrap();
+        let start = Instant::now();
+        let mut noise = 1_u32;
+        for number in 0_u64.. {
+            let sound = std::array::from_fn(|_| {
+                noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                [(noise >> 16) as f32 / 65536.0 * 0.0004; 2]
+            });
+            let packet = &encoder.encode(&sound);
+            remote.send(ToServer::Talk { number, packet });
+            let next = start + Duration::from_millis(10 * (number + 1));
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+        }
+    });
 }
 
 /// Signs in with what is in PASSWORD, and trusts every computer.
@@ -210,7 +243,12 @@ fn main() {
     // Such as `notes=cat`, for `fae channel notes`.
     let channels = std::env::var("CHANNEL").map(|one| vec![one.parse().unwrap()]);
     let channels = channels.unwrap_or_default().into();
-    let session = if let Ok(link) = place.parse::<Link>() {
+    // On Windows, it is a place on this computer.
+    let is_socket = place.starts_with('/') || cfg!(windows) && !place.contains("//");
+    let session = if is_socket {
+        let socket = Socket::connect(place).expect("the desktop is running");
+        session::start(Local(Some(socket)), channels, on_event)
+    } else if let Ok(link) = place.parse::<Link>() {
         session::start(Network::new(link), channels, on_event)
     } else if let Ok(place) = place.parse::<Place>() {
         let password = std::env::var("PASSWORD").expect("the password in PASSWORD");
@@ -261,8 +299,7 @@ fn main() {
         });
         session::start(service, channels, on_event)
     } else {
-        let socket = Socket::connect(place).expect("the desktop is running");
-        session::start(Local(Some(socket)), channels, on_event)
+        panic!("{place} is no socket, link or address");
     }
     .unwrap();
     let remote = session.remote.clone();
@@ -378,6 +415,7 @@ fn main() {
                 kinds: vec![Kind::Text],
             })),
             ["text", text] => remote.send(ToServer::Text(text)),
+            ["call"] => talk(remote.clone()),
             ["listen"] => remote.send(ToServer::Listen(true)),
             ["no-av1"] => remote.send(ToServer::DecodesAv1(false)),
             ["less"] => remote.send(ToServer::LessData(true)),

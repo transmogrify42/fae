@@ -361,12 +361,19 @@ impl Panel {
                 device.has_failed();
             }
         }
-        self.tell(format!("The {} couldn’t be used", kind.name()));
+        self.tell_of_problem(kind);
+    }
+
+    fn tell_of_problem(&mut self, kind: Kind) {
+        let name = kind.name();
+        self.tell(format!(
+            "The {name} couldn’t be used. Check that it’s connected and not in use elsewhere"
+        ));
     }
 
     pub fn call_failed(&mut self, kind: Kind) {
         self.call.has_failed(kind);
-        self.tell(format!("The {} couldn’t be used", kind.name()));
+        self.tell_of_problem(kind);
     }
 
     pub fn set_may_call(&mut self, may: MayCall) {
@@ -1052,6 +1059,8 @@ impl Panel {
         if (area.width() - self.area.width()).abs() > 0.5 {
             // Its place depends on that.
             context.request_discard("the panel has another width");
+            // If that was one time too many for this picture, the next one has it right.
+            context.request_repaint();
         }
         self.area = area;
     }
