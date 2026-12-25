@@ -74,7 +74,7 @@ also had the test viewer on the same 4 CPUs.
 | Gears | Vulkan | 4.50 Mbit/s, 53.3 dB | 3.93 Mbit/s, 56.0 dB |
 
 - NVIDIA keeps NVENC. Vulkan's H.264 needs twice the data for scrolling text.
-- H.265 is 1.8 to 2.6 dB better at about the same data or less.
+- With NVENC, H.265 is 1.8 to 2.6 dB better at about the same data or less.
 - Fae's own encoder for Vulkan passes its tests on the T4, without a complaint from the checks of Khronos. Whether its pictures
   are right wasn't checked. A desktop can't use it on NVIDIA, because OpenGL there can't draw into one of the formats it needs.
 

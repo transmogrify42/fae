@@ -2044,14 +2044,15 @@ The native clients and the browser get their own screens:
   - Moving 3D over 2 Mbit/s: 28 pictures per second instead of 21. The viewer ran on the same four processors.
   - The price is CPU time: 1.4 to 1.6 processors while the whole screen moves, instead of 0.4. Nothing while it is still.
   - Not tested: real slow networks, Firefox and Safari, Windows and macOS, and many people with AV1 on one server.
-- Written but never run on a GPU: H.264 on AMD and Intel (`fae-va`).
+- Written, but never run on AMD or Intel: H.264 on their GPUs (`fae-va`).
   - One small interface opens the GPU, holds pictures and encodes them. Behind it are Vulkan Video and VA-API, and nothing else in
     Fae knows which one is used. Vulkan comes first. If it can't start, VA-API is tried, and then the CPU.
   - Vulkan needs a map that says which rows get better. AMD's driver in Mesa has had it since version 26, for GPUs since the RX 5000 series
     and Ryzen processors of that time. Intel's driver for Linux has no such map, and hides encoding behind a debug switch in Mesa
     26.2, so Intel gets VA-API.
   - The Vulkan side was run against a driver that does nothing, with the checks of Khronos on: 900 pictures in three sizes, without a
-    mistake against the specification. No GPU has encoded with it yet, so whether the pictures are right is unknown.
+    mistake against the specification. On December 25, NVIDIA's T4 encoded with it too, also without a complaint. Whether the
+    pictures are right is still unknown.
   - With VA-API, the desktop is drawn into the encoder's own memory, so no picture is copied. With Vulkan, the GPU copies it once. The
     CPU only reads the pixels it needs.
   - The GPU gets a fixed quality for each picture. Fae chooses it from the size of the last ones, and encodes a picture
@@ -2059,6 +2060,16 @@ The native clients and the browser get their own screens:
   - Without a GPU, only these were tested: that choice, the headers of the video with FFmpeg, and the drawing with Mesa on the CPU.
   - Red Hat, Rocky and Fedora leave H.264 out of Mesa, so AMD GPUs there need another driver package. Until then the CPU encodes.
   - The console shows the load of AMD GPUs. Intel's drivers have no simple way to ask.
+- Measured: NVIDIA keeps NVENC. For scrolling text, Vulkan's H.264 needs twice the data of NVENC's. H.265 is 1.8 to 2.6 dB better than
+  H.264 at about the same data or less, with NVENC ([results](results/streaming-t4.md)).
+- Measured: decoding H.264 on the GPU with `gpu-video`, which is Rust, takes 5.5 ms for a 4K picture instead of 14 on the CPU, and next
+  to no CPU time. It also uses VideoToolbox on a Mac.
+- Build: decoding on the GPU in the native client with it. The CPU stays for computers that can't.
+- Done: the native client's start window looks like the page for signing in. Seen on Linux only.
+- Done: the owner's own computers can come back for as long as the desktop exists, and a desktop that leaves the client's list
+  takes its key in the keychain with it.
+- Fixed: a desktop with NVENC crashed now and then when its size changed. The first Mac that connected to one found it. NVIDIA's driver
+  has threads of its own, which crash if an encoder ends while there is another, so now the old one ends first.
 - Done: more effort in H.264 for people whose connection is much worse than that of the others, if they don't get AV1. At
   1920x1080, text that scrolls is 5 to 7 dB better at 1 to 2 Mbit/s, and at 10 Mbit/s it is 3 dB better with 29% less data. Moving 3D gains
   1 to 3 dB. A picture takes 7 ms instead of 3.6. It isn't used above 2560x1600 or with fewer than four processors.

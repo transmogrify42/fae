@@ -4,30 +4,28 @@ The GPU machine starts once, when the code for every test below is written. New 
 on this list, so that they don't start it by themselves. The code for all of these is
 ready, and `scripts/test-gpu.sh` runs them in one go.
 
-All of the first list ran on December 23, 2026 ([results](results/streaming-t4.md)). `scripts/test-gpu.sh`, several monitors and
-watermarks ran on December 25. Next:
+All of the first list ran on December 23, 2026 ([results](results/streaming-t4.md)). `scripts/test-gpu.sh`, several monitors,
+watermarks, Vulkan Video and H.265 ran on December 25. Next:
 
-1. Vulkan Video in `fae-va` on an NVIDIA GPU, because its driver has it too: the crate's own tests with the validation layers, then
-   `scripts/test-gpu.sh` with a build that uses it instead of NVENC.
-2. H.264 and H.265 with NVENC and with Vulkan Video on the same recordings: size, sharpness, delay and load.
-3. A slow and lossy connection to a GPU desktop, and a second person on a fast one.
-4. 4K with the viewer on another computer, to see what Fae itself can do.
-5. One-pixel color lines and small colored text with NVENC while something moves.
-6. Everything in `scripts/test-gpu.sh` again after larger changes to drawing or encoding.
-7. Four people in one desktop, one on the poor link, with the viewers on another computer: the
+1. The pictures of Vulkan Video in `fae-va`: decoded, and compared with what went in.
+2. A slow and lossy connection to a GPU desktop, and a second person on a fast one.
+3. 4K with the viewer on another computer, to see what Fae itself can do.
+4. One-pixel color lines and small colored text with NVENC while something moves.
+5. Everything in `scripts/test-gpu.sh` again after larger changes to drawing or encoding.
+6. Four people in one desktop, one on the poor link, with the viewers on another computer: the
    others keep their frame rate.
-8. `scripts/test-map.html` in Chrome: a map in 3D from MapLibre that never stops moving, with a video on it.
-9. A film in 1080p60 and 4K, with Chrome decoding on the GPU, and how far its sound is from the picture.
-10. GravityMark and Unigine Heaven or Superposition in Fae and on a plain X server with the same GPU:
+7. `scripts/test-map.html` in Chrome: a map in 3D from MapLibre that never stops moving, with a video on it.
+8. A film in 1080p60 and 4K, with Chrome decoding on the GPU, and how far its sound is from the picture.
+9. GravityMark and Unigine Heaven or Superposition in Fae and on a plain X server with the same GPU:
    the score, and the frame rate that arrives.
-11. Blender's Open Data benchmark in Fae and without it. It mostly measures rendering, so this shows
+10. Blender's Open Data benchmark in Fae and without it. It mostly measures rendering, so this shows
    whether programs lose speed in Fae.
-12. `fae start :0` with an X server on the GPU and NVENC: the picture, the frame rate and the CPU's load.
-13. `fae start :0` with KDE on Wayland: the picture, several monitors and the question at the monitor.
+11. `fae start :0` with an X server on the GPU and NVENC: the picture, the frame rate and the CPU's load.
+12. `fae start :0` with KDE on Wayland: the picture, several monitors and the question at the monitor.
     KDE 5.27 gives no picture without a graphics card.
-14. `fae start :0` with GNOME on Wayland and NVENC: the frame rate and the CPU's load.
-15. The console's GPU and encoder load, for servers and for each person, while two people use the GPU.
-16. A desktop in a container with `fae start --image`: whether OpenGL and Vulkan use the GPU, without a
+13. `fae start :0` with GNOME on Wayland and NVENC: the frame rate and the CPU's load.
+14. The console's GPU and encoder load, for servers and for each person, while two people use the GPU.
+15. A desktop in a container with `fae start --image`: whether OpenGL and Vulkan use the GPU, without a
     privileged container, and how fast it is next to one without a container.
 
 ## On AMD and on Intel

@@ -89,6 +89,23 @@ for number in 91 92; do
     stop $number
 done
 
+# A window that someone drags larger does this. NVIDIA's driver once crashed the desktop within 20 of them.
+echo "== 120 new sizes"
+start_xfce 94 true >/dev/null
+sleep 4
+sizes="wait 1000\n"
+for number in $(seq 120); do
+    sizes+="resize $((700 + number * 7919 % 1850 / 2 * 2)) $((500 + number * 6101 % 900 / 2 * 2))\n"
+    sizes+="wait $((60 + number % 4 * 110))\n"
+done
+view 94 "$sizes" | grep ended
+if "$built/fae" list | grep -q :94; then
+    echo "PASS the desktop still runs"
+else
+    echo "FAIL the desktop is gone"
+fi
+stop 94
+
 # Chrome allows WebGPU next to OpenGL only in Wayland, so X11 needs another way.
 echo "== WebGPU and video together in X11"
 attempt() { # NAME FLAGS
