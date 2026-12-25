@@ -2244,7 +2244,7 @@ dependencies = [
 
 [[package]]
 name = "fae-aom"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "libaom-sys",
  "rusty_av1d",
@@ -2252,7 +2252,7 @@ dependencies = [
 
 [[package]]
 name = "fae-cli"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "clap",
  "fae-client",
@@ -2266,7 +2266,7 @@ dependencies = [
 
 [[package]]
 name = "fae-client"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "async-hid",
  "aws-lc-rs",
@@ -2327,7 +2327,7 @@ dependencies = [
 
 [[package]]
 name = "fae-clipboard"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "arboard",
  "fae-protocol",
@@ -2336,7 +2336,7 @@ dependencies = [
 
 [[package]]
 name = "fae-devices"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "cc",
  "libc",
@@ -2344,7 +2344,7 @@ dependencies = [
 
 [[package]]
 name = "fae-kerberos"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "libloading 0.9.1",
  "windows 0.62.2",
@@ -2352,7 +2352,7 @@ dependencies = [
 
 [[package]]
 name = "fae-network"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "aws-lc-rs",
  "fae-protocol",
@@ -2365,14 +2365,14 @@ dependencies = [
 
 [[package]]
 name = "fae-nvenc"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "libloading 0.9.1",
 ]
 
 [[package]]
 name = "fae-protocol"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "capnp",
@@ -2388,7 +2388,7 @@ dependencies = [
 
 [[package]]
 name = "fae-reading"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "ab_glyph",
  "image",
@@ -2399,7 +2399,7 @@ dependencies = [
 
 [[package]]
 name = "fae-server"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "ab_glyph",
  "aws-lc-rs",
@@ -2474,14 +2474,14 @@ dependencies = [
 
 [[package]]
 name = "fae-sound"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "rusty-opus",
 ]
 
 [[package]]
 name = "fae-va"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "ash",
  "libloading 0.9.1",
@@ -2490,7 +2490,7 @@ dependencies = [
 
 [[package]]
 name = "fae-vaapi"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "cc",
  "libloading 0.9.1",
@@ -2498,7 +2498,7 @@ dependencies = [
 
 [[package]]
 name = "fae-web"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "fae-protocol",
  "flate2",
@@ -2511,7 +2511,7 @@ dependencies = [
 
 [[package]]
 name = "fae-x264"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "cc",
 ]
