@@ -310,7 +310,7 @@ pub enum ToServer<'a> {
     JoinRooms(&'a [u8]),
     /// Starts or ends the recording of the desktop.
     Record(bool),
-    /// How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
+    /// How many minutes of its past the desktop keeps from now on. Zero stops that.
     Remember(u32),
     Recordings(RecordingsWanted<'a>),
     /// `Say`, `React`, `Unsay` or `Typing`.

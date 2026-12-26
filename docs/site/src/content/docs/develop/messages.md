@@ -88,7 +88,7 @@ Exactly one of these at a time.
 | 69 | `joinRooms` | `Data` | Instead of `signIn`: the token of someone who has signed in, to chat in the rooms of their teams. The answer is `rooms`. |
 | 70 | `inRoom` | [`InRoom`](#inroom) | `say`, `react`, `unsay` or `typing`. |
 | 71 | `record` | `Bool` | Starts or ends the recording of the desktop. |
-| 72 | `remember` | `UInt32` | How many minutes of its past the desktop keeps from now on. Zero forgets all of it. |
+| 72 | `remember` | `UInt32` | How many minutes of its past the desktop keeps from now on. Zero stops that, and what there is stays until it is too old. |
 | 73 | `recordings` | [`RecordingsWanted`](#recordingswanted) |  |
 | 74 | `arrived` | [`Arrived`](#arrived) |  |
 | 75 | `channels` | List of `Text` | The names of those for which this person's client has a program. |

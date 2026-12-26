@@ -336,7 +336,8 @@ export const ToServer_Which = {
 */
   RECORD: 71,
   /**
-* How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
+* How many minutes of its past the desktop keeps from now on. Zero stops that, and
+* what there is stays until it is too old.
 *
 */
   REMEMBER: 72,
@@ -1973,7 +1974,8 @@ export class ToServer extends $.Struct {
     $.utils.setBit(64, value, this);
   }
   /**
-* How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
+* How many minutes of its past the desktop keeps from now on. Zero stops that, and
+* what there is stays until it is too old.
 *
 */
   get remember(): number {

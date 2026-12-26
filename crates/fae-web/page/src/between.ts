@@ -103,7 +103,7 @@ export type Input =
   | { does: "download"; path: string; size: number }
   | { does: "stop copying"; key: number }
   | { does: "record"; isOn: boolean }
-  /** How much of its past the desktop keeps. Zero forgets all of it. */
+  /** How much of its past the desktop keeps. Zero stops that. */
   | { does: "remember"; minutes: number }
   | { does: "list recordings" }
   | { does: "delete recording"; id: string }

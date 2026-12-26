@@ -22,7 +22,9 @@ use fae_protocol::{
 };
 
 /// In minutes.
-const REMEMBERS: [u32; 5] = [0, 60, 4 * 60, 8 * 60, 24 * 60];
+const REMEMBERS: [u32; 7] = [0, 60, 4 * 60, 8 * 60, DAY, 7 * DAY, 30 * DAY];
+
+const DAY: u32 = 24 * 60;
 
 /// The red of the mark, in the light and in the dark.
 const RED: [Color32; 2] = [
@@ -366,6 +368,10 @@ impl Recordings {
 fn hours(minutes: u32) -> String {
     match minutes {
         60 => "hour".into(),
+        DAY => "day".into(),
+        minutes if minutes == 7 * DAY => "week".into(),
+        minutes if minutes == 30 * DAY => "month".into(),
+        minutes if minutes % DAY == 0 => format!("{} days", minutes / DAY),
         minutes if minutes % 60 == 0 => format!("{} hours", minutes / 60),
         minutes => format!("{minutes} minutes"),
     }
@@ -373,7 +379,12 @@ fn hours(minutes: u32) -> String {
 
 /// The same for a choice of its own.
 fn capital(hours: &str) -> String {
-    if hours == "hour" { "1 hour" } else { hours }.to_owned()
+    let starts_with_number = hours.starts_with(|first: char| first.is_ascii_digit());
+    if starts_with_number {
+        hours.to_owned()
+    } else {
+        format!("1 {hours}")
+    }
 }
 
 /// Such as "1 hour 5 minutes".
@@ -475,5 +486,9 @@ mod tests {
         assert_eq!(hours(60), "hour");
         assert_eq!(hours(240), "4 hours");
         assert_eq!(hours(90), "90 minutes");
+        assert_eq!(hours(7 * DAY), "week");
+        assert_eq!(hours(3 * DAY), "3 days");
+        assert_eq!(capital("month"), "1 month");
+        assert_eq!(capital("4 hours"), "4 hours");
     }
 }

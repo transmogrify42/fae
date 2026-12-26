@@ -62,6 +62,16 @@ export function length(milliseconds: number): string {
     : `${minutes}:${two(seconds % 60)}`;
 }
 
+/** Such as "4 hours", after "the last". */
+export function period(minutes: number): string {
+  const names: [number, string][] = [[43200, "month"], [10080, "week"], [1440, "day"], [60, "hour"]];
+  const name = names.find(([length]) => length === minutes)?.[1];
+  if (name) {
+    return name;
+  }
+  return minutes % 1440 === 0 ? `${minutes / 1440} days` : `${Math.round(minutes / 6) / 10} hours`;
+}
+
 /** Such as "1 hour 5 minutes". */
 function lasted(milliseconds: number): string {
   const seconds = Math.max(1, Math.floor(milliseconds / 1000));
@@ -134,8 +144,7 @@ export class Recordings {
     this.#recorded.hidden = now.by === "";
     this.#recorded.title = this.#recorded.ariaLabel = `${now.by} is recording this desktop and what people say in it`;
     this.#past.hidden = now.remembers === 0;
-    const hours = now.remembers / 60;
-    const many = hours === 1 ? "hour" : `${Math.round(hours * 10) / 10} hours`;
+    const many = period(now.remembers);
     this.#past.title = this.#past.ariaLabel = now.mayWatch
       ? `Go back in time, up to the last ${many}`
       : `This desktop keeps what was seen and heard in the last ${many}`;

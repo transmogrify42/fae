@@ -127,7 +127,8 @@ struct ToServer {
     inRoom @70 :InRoom;        # `say`, `react`, `unsay` or `typing`.
     record @71 :Bool;          # Starts or ends the recording of the desktop.
     remember @72 :UInt32;
-    # How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
+    # How many minutes of its past the desktop keeps from now on. Zero stops that, and
+    # what there is stays until it is too old.
     recordings @73 :RecordingsWanted;
     arrived @74 :Arrived;
     channels @75 :List(Text);  # The names of those for which this person's client has a program.
