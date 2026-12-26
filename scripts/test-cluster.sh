@@ -55,7 +55,7 @@ boot() { # COMPUTER
     nsenter --net="/run/netns/fae-$1" unshare --mount --uts --pid --fork bash -c '
         own=$0
         mount --make-rprivate /
-        mkdir -p /etc/fae /var/lib/fae /var/log/fae /run/fae /run/user
+        mkdir -p /var/lib/fae /var/log/fae /run/fae /run/user
         mount --bind "$own/etc" /etc
         mount --bind "$own/home" /home
         mount --bind "$own/lib" /var/lib/fae

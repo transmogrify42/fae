@@ -131,7 +131,8 @@ fn quoted(name: &str) -> String {
     let is_plain = |letter: char| letter.is_alphanumeric() || "-_.@".contains(letter);
     match name.chars().all(is_plain) {
         true => name.into(),
-        false => format!("\"{name}\""),
+        // Someone else may have chosen the name, and nothing in it may do anything.
+        false => format!("'{}'", name.replace('\'', r"'\''")),
     }
 }
 

@@ -126,11 +126,20 @@ impl People {
     }
 
     /// The name of someone who has signed in. The same name from two ways is two people, so what
-    /// others vouch for says so if it could be mistaken for someone here.
-    fn identity(&self, proven: &Proven, owner: &str) -> String {
+    /// others vouch for says so if it could be mistaken for someone here, or for someone from the other.
+    /// People can often choose their name at a provider.
+    pub fn identity(&self, proven: &Proven, owner: &str) -> String {
         let name = &proven.name;
+        let looks_marked = || {
+            let mut ways = [Way::OAuth, Way::Pki].into_iter();
+            ways.any(|way| name.ends_with(&format!(" ({way})")))
+        };
+        // Without a mark, only a certificate's whole name has this.
+        let is_unusual = (proven.way == Way::Pki) != name.contains('=');
         match proven.way {
-            Way::OAuth | Way::Pki if name == owner || self.is_taken(name) => {
+            Way::OAuth | Way::Pki
+                if is_unusual || looks_marked() || name == owner || self.is_taken(name) =>
+            {
                 format!("{name} ({})", proven.way)
             }
             // An account can be called guest, too.
@@ -274,6 +283,14 @@ impl People {
         }
     }
 
+    /// Whether the settings are about someone with this name.
+    fn mentions(&self, name: &str) -> bool {
+        self.allowed.iter().any(|allowed| allowed.who == name)
+            || self.blocked.contains(name)
+            || self.groups.values().any(|members| members.contains(name))
+            || self.aliases.values().any(|those| those.contains(name))
+    }
+
     /// Fails if this can't be a new user, alias or group.
     pub fn check_new(&self, name: &str) -> Result<(), String> {
         let is_fine = |letter: char| letter.is_alphanumeric() || "-_.@".contains(letter);
@@ -282,6 +299,12 @@ impl People {
         }
         if self.is_taken(name) || self.groups.contains_key(name) {
             return Err(format!("{name} is in use already"));
+        }
+        if self.mentions(name) {
+            // What was decided about them would be about the new one from now on.
+            return Err(format!(
+                "{name} is in use already, for someone who signs in with OAuth or PKI"
+            ));
         }
         Ok(())
     }
@@ -297,6 +320,12 @@ impl People {
         }
         self.blocked.remove(word);
     }
+}
+
+/// Whether an identity comes from PKI, or else from OAuth. This reads what [`People::identity`] makes.
+pub fn is_from_pki(identity: &str) -> bool {
+    let ends_with = |way: Way| identity.ends_with(&format!(" ({way})"));
+    ends_with(Way::Pki) || identity.contains('=') && !ends_with(Way::OAuth)
 }
 
 /// Writes the name in a certificate as Fae does: `CN=Andy,O=Example`, whatever program someone has
@@ -402,6 +431,31 @@ mod tests {
             let other = people.know(&proven(Way::OAuth, name, &[]), "jdf");
             assert_eq!(other.name, format!("{name} (OAuth)"));
         }
+    }
+
+    #[test]
+    fn nobody_can_choose_the_name_of_someone_else() {
+        let people = people();
+        let name = |way, name| people.know(&proven(way, name, &[]), "jdf").name;
+        assert_eq!(name(Way::OAuth, "bo@x.com"), "bo@x.com");
+        assert_eq!(name(Way::Pki, "CN=Bo,O=Example"), "CN=Bo,O=Example");
+        // This is an alias of the owner.
+        let dn = "CN=Jeremy,O=Example";
+        assert_eq!(name(Way::OAuth, dn), format!("{dn} (OAuth)"));
+        assert_eq!(name(Way::OAuth, "jdf (OAuth)"), "jdf (OAuth) (OAuth)");
+        assert_eq!(name(Way::Pki, "bo@x.com"), "bo@x.com (PKI)");
+        for (way, name) in [
+            (Way::OAuth, "jdf"),
+            (Way::OAuth, "bo@x.com"),
+            (Way::OAuth, dn),
+            (Way::Pki, "bo@x.com"),
+            (Way::Pki, dn),
+        ] {
+            let identity = people.identity(&proven(way, name, &[]), "jdf");
+            assert_eq!(is_from_pki(&identity), way == Way::Pki, "{identity}");
+        }
+        // They are blocked, and wouldn't be any more if someone else got the name.
+        assert!(people.check_new("eve@example.com").is_err());
     }
 
     #[test]

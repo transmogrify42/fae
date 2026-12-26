@@ -1,7 +1,7 @@
 //! Changes to who can sign in here, how, and what they may do. The commands and the console both come
 //! here, so both follow the same rules.
 
-use super::people::{Allowed, GROUP, GUEST, Known, People, distinguished};
+use super::people::{Allowed, GROUP, GUEST, Known, People, distinguished, is_from_pki};
 use super::signing_in::Ways;
 use super::{
     Proven, Recognized, Way, change, everyone, folder, is_for_everyone, own_people, read_passwords,
@@ -524,7 +524,7 @@ pub fn add_oauth(
         "sign-in added",
         json!({ "way": Way::OAuth, "provider": issuer }),
     );
-    name_owner(account)
+    name_owner(Way::OAuth, account)
 }
 
 /// Turns PKI on, after reading the authority's certificate. `dn` is the name in the owner's.
@@ -541,7 +541,7 @@ pub fn add_pki(authority: &std::path::Path, dn: Option<&str>) -> Result<(), Stri
         "sign-in added",
         json!({ "way": Way::Pki, "authority": authority }),
     );
-    name_owner(dn)
+    name_owner(Way::Pki, dn)
 }
 
 /// The same with the certificate itself, which is kept next to the settings.
@@ -564,13 +564,13 @@ pub fn add_pki_with(authority: &[u8], dn: Option<&str>) -> Result<(), String> {
 /// What the provider or the authority calls the owner. Where Fae is for many people, everyone has an
 /// account of their own instead.
 #[cfg(target_os = "linux")]
-fn name_owner(identity: Option<&str>) -> Result<(), String> {
-    match identity.filter(|_| !is_for_everyone()) {
-        // The same name from someone else is someone else, unless the owner says so.
-        Some(name) if name == own_name() => Err("Fae needs the whole name".into()),
-        Some(identity) => add_alias(&own_name(), &[identity.to_owned()]),
-        None => Ok(()),
-    }
+fn name_owner(way: Way, name: Option<&str>) -> Result<(), String> {
+    let Some(name) = name.filter(|_| !is_for_everyone()) else {
+        return Ok(());
+    };
+    let proven = Proven::local(way, &distinguished(name.trim()));
+    let identity = own_people()?.identity(&proven, &own_name());
+    add_alias(&own_name(), &[identity])
 }
 
 /// Whether a way works, as far as Fae can find out by itself.
@@ -602,9 +602,9 @@ pub fn remove_way(way: Way) -> Result<(), String> {
     }
     left.retain(|method| method.way != way);
     let (people, owner) = (own_people()?, own_name());
-    let has_alias = |is_dn: bool| {
+    let has_alias = |is_pki: bool| {
         let theirs = people.aliases.get(&owner).into_iter().flatten();
-        let mut theirs = theirs.filter(|identity| identity.contains('=') == is_dn);
+        let mut theirs = theirs.filter(|identity| is_from_pki(identity) == is_pki);
         theirs.next().is_some()
     };
     let passwords = read_passwords(&folder()?)?;
