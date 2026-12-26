@@ -1,0 +1,424 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Policies | Fae</title><link rel="canonical" href="https://transmogrify42.github.io/fae/reference/policies/"/><link rel="sitemap" href="/fae/sitemap-index.xml"/><link rel="shortcut icon" href="/fae/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.5.3"/><meta name="generator" content="Starlight v0.43.4"/><meta property="og:title" content="Policies"/><meta property="og:type" content="article"/><meta property="og:url" content="https://transmogrify42.github.io/fae/reference/policies/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Every action that a policy can permit or forbid, and everything that it can ask about."/><meta property="og:site_name" content="Fae"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Every action that a policy can permit or forbid, and everything that it can ask about."/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/fae/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/fae/_astro/common.wHtQZ3Qa.css"><script type="module" src="/fae/_astro/page.Bqi_3Aqh.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>Skip to content</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/fae/" class="site-title sl-flex" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>Fae</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;Search&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="Search" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>Search</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>Cancel</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/fae/_astro/Search.astro_astro_type_script_index_0_lang.CBopTepT.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><a href="https://github.com/transmogrify42/fae" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e)),r=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function i(t){document.querySelectorAll(`starlight-theme-select select`).forEach(e=>{e.value=t}),document.documentElement.dataset.theme=t===`auto`?r():t,function(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}(t)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&i(`auto`)});var a=class extends HTMLElement{constructor(){super(),i(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&i(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,a);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="06ys2p2" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Getting Started</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/start/install/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Installation</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/start/first-desktop/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Quick start</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Virtual Desktops</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/desktops/managing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Managing desktops</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/desktops/display/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Display</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/desktops/files/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Files and clipboard</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/desktops/devices/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Devices</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/desktops/recordings/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Time travel and recording</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/desktops/agents/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>AI agents</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/desktops/single-apps/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Single apps</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/desktops/accessibility/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Accessibility</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Collaboration</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/collaboration/sharing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Sharing</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/collaboration/chat/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Chat</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/collaboration/calls/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Calls</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/collaboration/drawing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Drawing and whiteboard</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Administration</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Server</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/administration/server/setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Shared server setup</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/server/certificates/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Certificates</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/server/gpu-drivers/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>GPU drivers</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/server/desktop-types/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Desktop types</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/server/admin-console/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Admin console</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/server/api/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>API</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Users</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Authentication</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/administration/users/authentication/oauth/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>OAuth</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/users/authentication/pki/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>PKI</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/users/authentication/password/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Username and password</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/users/authentication/ssh-keys/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>SSH keys</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/users/authentication/saml/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>SAML</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/users/authentication/kerberos/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Kerberos</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/users/managing-users/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Managing users</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/users/groups/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Groups</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Security</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/administration/security/policies/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Policies</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/security/watermarks/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Watermarks</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/security/recording-settings/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Recording settings</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/security/audit-log/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Audit log</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Clusters</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="8"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/administration/clusters/gateway/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Gateway</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/clusters/autoscaling/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Autoscaling</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/administration/clusters/kubernetes/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Kubernetes</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><a href="/fae/troubleshooting/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting</span></a></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Reference</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="9"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/reference/commands/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Commands</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/reference/policies/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Policies</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/reference/shortcuts/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Keyboard shortcuts</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/reference/configuration-files/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Configuration files</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/reference/ports/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Ports</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/reference/compatibility/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Compatibility</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Development</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="10"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/fae/development/building/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Building</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/development/testing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Testing</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/development/protocol/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Protocol</span></a></li><li data-astro-cid-rmhv4bp6><a href="/fae/development/releasing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Releasing</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><a href="https://github.com/transmogrify42/fae" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>On this page<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#who" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Who</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-someone-does-in-a-desktop" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What someone does in a desktop</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-someone-does-on-a-server" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What someone does on a server</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#conditions" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Conditions</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#desktops-and-computers" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Desktops and computers</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#messages-and-names" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Messages and names</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/fae/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.Dzdv2VBQ.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#who" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Who</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-someone-does-in-a-desktop" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What someone does in a desktop</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-someone-does-on-a-server" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What someone does on a server</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#conditions" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Conditions</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#desktops-and-computers" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Desktops and computers</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#messages-and-names" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Messages and names</span></a></li></ul></nav></starlight-toc><script type="module" src="/fae/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>Policies</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><p>This page is for looking things up while you write a policy. <a href="/fae/administration/security/policies/">Policies</a> under Security explains what they are for and where
+they go, and has examples. <code dir="auto">fae policy schema</code> prints the same as this page in Cedar’s own form.</p>
+<p>A policy has three parts: who does something, what they do, and in which desktop or on which computer. Conditions can follow:</p>
+<div class="expressive-code"><link rel="stylesheet" href="/fae/_astro/ec.mx3f3.css"><script type="module" src="/fae/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="cedar" class="wrap" style="--ecMaxLine:70ch"><code><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">forbid</span><span style="--0:#D6DEEB;--1:#403F53"> (</span></div></div><div class="ec-line" style="--ecIndent:2ch"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">principal</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">in</span><span style="--0:#D6DEEB;--1:#403F53"> Fae::Group::</span><span style="--0:#ECC48D;--1:#984E4D">"students"</span><span style="--0:#D6DEEB;--1:#403F53">,       </span><span style="--0:#919F9F;--1:#5F636F">// who</span></div></div><div class="ec-line" style="--ecIndent:2ch"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">action</span><span style="--0:#D6DEEB;--1:#403F53"> == Fae::Action::</span><span style="--0:#ECC48D;--1:#984E4D">"fileDownload"</span><span style="--0:#D6DEEB;--1:#403F53">,     </span><span style="--0:#919F9F;--1:#5F636F">// what</span></div></div><div class="ec-line" style="--ecIndent:2ch"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">resource</span><span style="--0:#D6DEEB;--1:#403F53">                                   </span><span style="--0:#919F9F;--1:#5F636F">// where, here everywhere</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">)</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">when</span><span style="--0:#D6DEEB;--1:#403F53"> { </span><span style="--0:#7FDBCA;--1:#096E72">context</span><span style="--0:#D6DEEB;--1:#403F53">.sizeBytes &gt; </span><span style="--0:#F78C6C;--1:#AA0982">1000000</span><span style="--0:#D6DEEB;--1:#403F53"> };        </span><span style="--0:#919F9F;--1:#5F636F">// only then</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="forbid (  principal in Fae::Group::&quot;students&quot;,       // who  action == Fae::Action::&quot;fileDownload&quot;,     // what  resource                                   // where, here everywhere)when { context.sizeBytes > 1000000 };        // only then"><div></div></button></div></figure></div>
+<p>If no policy permits something, it isn’t allowed. If one policy permits it and another forbids it, it isn’t allowed either.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="who">Who</h2><a class="sl-anchor-link" href="#who"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Who”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Written as</th>
+<th>Who that is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">principal == Fae::Person::"zoe"</code></td>
+<td>Someone who has signed in, by the name that Fae knows them by: a username, an OAuth account, the name in a certificate, or an alias</td>
+</tr>
+<tr>
+<td><code dir="auto">principal in Fae::Group::"engineers"</code></td>
+<td>Everyone in a <a href="/fae/administration/users/groups/">group</a>, of Fae itself or of the sign-in provider</td>
+</tr>
+<tr>
+<td><code dir="auto">principal is Fae::Guest</code></td>
+<td>Everyone who came with a link from <code dir="auto">fae share</code>, or without signing in</td>
+</tr>
+<tr>
+<td><code dir="auto">principal == Fae::Guest::"Ana"</code></td>
+<td>A guest with this name. The desktop’s owner chose it, so it doesn’t prove who they are</td>
+</tr>
+<tr>
+<td><code dir="auto">principal is Fae::Agent</code></td>
+<td>Every <a href="/fae/desktops/agents/">AI agent</a></td>
+</tr>
+<tr>
+<td><code dir="auto">principal == Fae::Agent::"Claude"</code></td>
+<td>The agent that the desktop’s owner has given this name</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="what-someone-does-in-a-desktop">What someone does in a desktop</h2><a class="sl-anchor-link" href="#what-someone-does-in-a-desktop"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “What someone does in a desktop”</span></a></div>
+<p>“By default” is what Fae allows if an administrator hasn’t written any policies.</p>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>What it allows</th>
+<th>By default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">join</code></td>
+<td>Connect and see the desktop</td>
+<td>Whoever the owner lets in</td>
+</tr>
+<tr>
+<td><code dir="auto">control</code></td>
+<td>Use the mouse and keyboard</td>
+<td>Everyone with control</td>
+</tr>
+<tr>
+<td><code dir="auto">clipboardCopyOut</code></td>
+<td>Copy from the desktop</td>
+<td>The owner</td>
+</tr>
+<tr>
+<td><code dir="auto">clipboardPasteIn</code></td>
+<td>Paste into the desktop</td>
+<td>The owner</td>
+</tr>
+<tr>
+<td><code dir="auto">fileDownload</code></td>
+<td>Download files, and look into folders</td>
+<td>The owner</td>
+</tr>
+<tr>
+<td><code dir="auto">fileUpload</code></td>
+<td>Upload files</td>
+<td>The owner</td>
+</tr>
+<tr>
+<td><code dir="auto">print</code></td>
+<td>Print on their own printer</td>
+<td>The owner</td>
+</tr>
+<tr>
+<td><code dir="auto">listen</code></td>
+<td>Hear the desktop’s sound</td>
+<td>Everyone</td>
+</tr>
+<tr>
+<td><code dir="auto">speak</code></td>
+<td>Let programs in the desktop use their microphone</td>
+<td>The owner</td>
+</tr>
+<tr>
+<td><code dir="auto">film</code></td>
+<td>Let programs in the desktop use their camera</td>
+<td>The owner</td>
+</tr>
+<tr>
+<td><code dir="auto">identify</code></td>
+<td>Use their smart cards and security keys in the desktop</td>
+<td>The owner</td>
+</tr>
+<tr>
+<td><code dir="auto">connectDevice</code></td>
+<td>Use devices such as serial ports in the desktop</td>
+<td>The owner</td>
+</tr>
+<tr>
+<td><code dir="auto">useChannel</code></td>
+<td>Connect programs in the desktop with programs on their own computer, with <a href="/fae/reference/commands/#fae-channel"><code dir="auto">fae channel</code></a></td>
+<td>The owner</td>
+</tr>
+<tr>
+<td><code dir="auto">draw</code></td>
+<td>Draw over the desktop</td>
+<td>Everyone</td>
+</tr>
+<tr>
+<td><code dir="auto">chat</code></td>
+<td>Read and write in the chat</td>
+<td>Everyone</td>
+</tr>
+<tr>
+<td><code dir="auto">whiteboard</code></td>
+<td>See and use the whiteboard</td>
+<td>Everyone</td>
+</tr>
+<tr>
+<td><code dir="auto">joinCall</code></td>
+<td>Join the call</td>
+<td>Everyone</td>
+</tr>
+<tr>
+<td><code dir="auto">showCamera</code></td>
+<td>Show their camera in the call</td>
+<td>Everyone</td>
+</tr>
+<tr>
+<td><code dir="auto">askAgent</code></td>
+<td>Ask AI agents, and answer their questions. They also need <code dir="auto">control</code> and <code dir="auto">chat</code></td>
+<td>Everyone with control</td>
+</tr>
+<tr>
+<td><code dir="auto">record</code></td>
+<td>Record the desktop, and turn on time travel</td>
+<td>The owner</td>
+</tr>
+<tr>
+<td><code dir="auto">watchRecordings</code></td>
+<td>Watch and search recordings. To delete one, they also need <code dir="auto">record</code></td>
+<td>The owner</td>
+</tr>
+<tr>
+<td><code dir="auto">captureScreen</code></td>
+<td>Connect with an app that lets other programs capture its window. Only the app on Windows can prevent that, so without this action, nothing else can connect</td>
+<td>Everyone</td>
+</tr>
+<tr>
+<td><code dir="auto">skipWatermark</code></td>
+<td>See the picture without their name over it</td>
+<td>Everyone</td>
+</tr>
+<tr>
+<td><code dir="auto">skipHiddenWatermark</code></td>
+<td>See the picture without a hidden pattern</td>
+<td>Everyone</td>
+</tr>
+</tbody>
+</table>
+<p>For AI agents, only <code dir="auto">join</code> and <code dir="auto">control</code> count: seeing the desktop, and using its mouse and keyboard.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="what-someone-does-on-a-server">What someone does on a server</h2><a class="sl-anchor-link" href="#what-someone-does-on-a-server"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “What someone does on a server”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>What it allows</th>
+<th>By default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">start</code></td>
+<td>Start a desktop on a shared server</td>
+<td>Everyone who can sign in</td>
+</tr>
+<tr>
+<td><code dir="auto">observe</code></td>
+<td>See all servers and desktops in the <a href="/fae/administration/server/admin-console/">admin console</a></td>
+<td>Nobody</td>
+</tr>
+<tr>
+<td><code dir="auto">manage</code></td>
+<td>End desktops, send messages, sign people out and turn servers on and off</td>
+<td>Nobody</td>
+</tr>
+<tr>
+<td><code dir="auto">administer</code></td>
+<td>Change users, groups and the ways to sign in</td>
+<td>Nobody</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="conditions">Conditions</h2><a class="sl-anchor-link" href="#conditions"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Conditions”</span></a></div>
+<p>What stands after <code dir="auto">when</code> or <code dir="auto">unless</code> can ask about these. Those marked as optional aren’t always there, so ask first, such as
+<code dir="auto">context has address &amp;&amp; …</code>.</p>
+<p>For every action in a desktop:</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">context.role</code></td>
+<td>Text</td>
+<td><code dir="auto">"owner"</code>, <code dir="auto">"control"</code> or <code dir="auto">"watching"</code>, as the desktop’s owner has decided. For AI agents, <code dir="auto">"agent"</code></td>
+</tr>
+<tr>
+<td><code dir="auto">context.address</code></td>
+<td>IP address, optional</td>
+<td>Where they connect from. It is missing for SSH and on the desktop’s own computer. For IPv6, only the first half counts</td>
+</tr>
+<tr>
+<td><code dir="auto">context.managedDevice</code></td>
+<td>Yes or no</td>
+<td>Whether their computer is <a href="/fae/administration/security/policies/#examples">managed by your organization</a></td>
+</tr>
+<tr>
+<td><code dir="auto">context.oneTimeLink</code></td>
+<td>Yes or no</td>
+<td>Whether a one-time link has said who they are, instead of a way to sign in</td>
+</tr>
+</tbody>
+</table>
+<p>Also for <code dir="auto">clipboardCopyOut</code> and <code dir="auto">clipboardPasteIn</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">context.contentType</code></td>
+<td>Text</td>
+<td><code dir="auto">"text"</code>, <code dir="auto">"richText"</code> or <code dir="auto">"image"</code></td>
+</tr>
+<tr>
+<td><code dir="auto">context.sizeBytes</code></td>
+<td>Number</td>
+<td>How much it is. Zero when someone has only said that they copied something</td>
+</tr>
+</tbody>
+</table>
+<p>Also for <code dir="auto">fileUpload</code> and <code dir="auto">fileDownload</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">context.sizeBytes</code></td>
+<td>Number</td>
+<td>How large the file is</td>
+</tr>
+<tr>
+<td><code dir="auto">context.file</code></td>
+<td>Optional</td>
+<td>The file. It is missing when Fae asks whether to offer transfers to someone at all</td>
+</tr>
+<tr>
+<td><code dir="auto">context.file.path</code></td>
+<td>Text</td>
+<td>Where it is on the desktop’s computer, such as <code dir="auto">"/home/zoe/plan.pdf"</code>. A folder ends with a slash</td>
+</tr>
+<tr>
+<td><code dir="auto">context.file.type</code></td>
+<td>Text</td>
+<td>The end of its name in small letters, such as <code dir="auto">"pdf"</code></td>
+</tr>
+</tbody>
+</table>
+<p>For <code dir="auto">start</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">context.address</code></td>
+<td>IP address, optional</td>
+<td>Where they connect from</td>
+</tr>
+<tr>
+<td><code dir="auto">context.managedDevice</code></td>
+<td>Yes or no</td>
+<td>Whether their computer is managed</td>
+</tr>
+<tr>
+<td><code dir="auto">context.desktopsOnComputer</code></td>
+<td>Number</td>
+<td>How many desktops there are on the server already</td>
+</tr>
+<tr>
+<td><code dir="auto">context.ownDesktops</code></td>
+<td>Number</td>
+<td>How many of them are theirs. With a gateway, those on all servers count</td>
+</tr>
+<tr>
+<td><code dir="auto">context.pool</code></td>
+<td>Text, optional</td>
+<td>The <a href="/fae/administration/server/desktop-types/">desktop type</a> that they want</td>
+</tr>
+</tbody>
+</table>
+<p>For <code dir="auto">observe</code>, <code dir="auto">manage</code> and <code dir="auto">administer</code>, there are <code dir="auto">context.address</code> and <code dir="auto">context.managedDevice</code>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="desktops-and-computers">Desktops and computers</h2><a class="sl-anchor-link" href="#desktops-and-computers"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Desktops and computers”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">resource.owner</code></td>
+<td>Whose desktop it is, such as <code dir="auto">resource.owner == Fae::Person::"zoe"</code></td>
+</tr>
+<tr>
+<td><code dir="auto">resource.display</code></td>
+<td>Its number</td>
+</tr>
+<tr>
+<td><code dir="auto">resource.name</code></td>
+<td>Its name, if it has one. Ask with <code dir="auto">resource has name</code> first</td>
+</tr>
+<tr>
+<td><code dir="auto">resource == Fae::Computer::"render-1"</code></td>
+<td>The server, for the actions on a server</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="messages-and-names">Messages and names</h2><a class="sl-anchor-link" href="#messages-and-names"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Messages and names”</span></a></div>
+<p>Two notes can stand in front of a policy:</p>
+<ul>
+<li><code dir="auto">@message("…")</code> is what people read when the policy keeps them from something.</li>
+<li><code dir="auto">@id("…")</code> is the policy’s name in the audit log and in <code dir="auto">fae policy test</code>.</li>
+</ul>
+</div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/transmogrify42/fae/edit/main/docs/site/src/content/docs/reference/policies.md" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/fae/reference/commands/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Commands</span></span></a><a href="/fae/reference/shortcuts/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Keyboard shortcuts</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
