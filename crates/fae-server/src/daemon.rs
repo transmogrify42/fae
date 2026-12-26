@@ -399,8 +399,6 @@ impl<T: AsyncWrite + Unpin + Send> Visit<'_, T> {
     ) -> Result<Option<UnixStream>, String> {
         let sign_in = match first.to_server() {
             Ok(Some(ToServer::SignIn(sign_in))) => sign_in,
-            // There are none. The client doesn't ask again.
-            Ok(Some(ToServer::JoinRooms(_))) => return Err("There are no chat rooms here".into()),
             _ => {
                 let reason = "This address is for signing in. Links to desktops don't work here.";
                 return Err(reason.into());

@@ -1,0 +1,78 @@
+---
+title: API
+description: Watch and manage your servers from a script or another program.
+---
+
+Everything that the [admin console](/fae/administration/server/admin-console/) does also works from a program. That is useful for your monitoring, or
+for a script that empties a server before an update.
+
+## Get access
+
+1. Create a token on the server. The name is up to you:
+
+   ```sh
+   sudo fae service token monitoring
+   ```
+
+2. Allow what the program needs. In policies, a token is a person with the token's name:
+
+   ```cedar title="/etc/fae/policy.cedar"
+   permit (
+     principal == Fae::Person::"monitoring",
+     action == Fae::Action::"observe",
+     resource
+   );
+   ```
+
+   `observe` is for reading, `manage` for orders, and `administer` for people.
+
+3. Send the token with each request:
+
+   ```sh
+   curl -H "Authorization: Bearer $TOKEN" https://server/api/status
+   ```
+
+When you no longer need it, `sudo fae service token monitoring --remove` ends it.
+
+## Read
+
+| Address | Response |
+| --- | --- |
+| `/api/status` | All servers and desktops now, with their load and who is connected |
+| `/api/history?days=30` | How much desktops and servers were used |
+| `/api/people` | Everyone, the groups and the ways to sign in. This needs `administer` |
+
+## Give orders
+
+Send one of these to `/api/orders`:
+
+| Order | Effect |
+| --- | --- |
+| `{"does": "end", "server": "render-1", "display": 3}` | Ends a desktop and its programs |
+| `{"does": "announce", "text": "…"}` | Shows a message on all desktops. `server` and `display` limit it |
+| `{"does": "rest", "server": "render-1", "rests": true}` | Keeps new desktops away from a server, until `false` |
+| `{"does": "turn", "server": "render-1", "on": false}` | Turns a server off or on |
+| `{"does": "sign-out", "person": "zoe"}` | Makes someone sign in again everywhere |
+
+For example:
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" https://server/api/orders \
+  -d '{"does": "announce", "text": "The servers restart at 18:00."}'
+```
+
+`server` is only needed with a gateway. If an order fails, the status isn't 200, and `problem` in the response says why.
+
+## Change people
+
+Send one of these to `/api/people`:
+
+| Change | Effect |
+| --- | --- |
+| `{"does": "block", "who": "andy"}` | Ends someone's connections and keeps them out, until `unblock` |
+| `{"does": "add-to-group", "group": "team", "members": ["andy"]}` | Puts people into a group |
+| `{"does": "remove-from-group", "group": "team", "members": ["andy"]}` | Takes them out. With an empty list, the group goes |
+| `{"does": "add-alias", "name": "andy", "identities": ["andy@example.com"]}` | Says who is the same person |
+| `{"does": "remove-alias", "name": "andy", "identities": []}` | Takes that back |
+
+Where a person or a group could be meant, write a group as `group:team`.

@@ -1,8 +1,8 @@
 //! Checks the examples of settings in the documentation, so that they keep working when copied.
 
+use super::saml;
 use super::{accounts, certificates, devices, front, gateway, history, kerberos, openid, pools};
-use super::{profiles, rooms, saml};
-use crate::desktop::policies::{Action, Policies};
+use crate::desktop::policies::Policies;
 use serde::de::DeserializeOwned;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -61,9 +61,7 @@ fn examples_of_settings_are_right() {
                 "openid.toml" => read::<openid::Settings>(&code),
                 "page.toml" => read::<front::Page>(&code),
                 "pools.toml" => read::<pools::Pools>(&code),
-                "profiles.toml" => read::<profiles::Settings>(&code),
                 "recordings.toml" => read::<crate::desktop::recordings::Settings>(&code),
-                "rooms.toml" => read::<rooms::Settings>(&code),
                 "saml.toml" => read::<saml::Settings>(&code),
                 "servers.toml" => read::<gateway::Servers>(&code),
                 _ => continue,
@@ -77,11 +75,38 @@ fn examples_of_settings_are_right() {
     assert!(checked > 20, "only {checked}");
 }
 
+/// The names in the schema that policies can use: actions, kinds of people and things, and what these have.
+fn names_in_the_schema() -> Vec<String> {
+    let mut all = Vec::new();
+    for line in crate::desktop::policies::SCHEMA.lines().map(str::trim) {
+        if line.starts_with("//") {
+            continue;
+        }
+        if let Some(entity) = line.strip_prefix("entity ") {
+            let end = entity.find([' ', ';']).unwrap();
+            all.push(format!("Fae::{}", &entity[..end]));
+        } else if let Some((name, _)) = line.split_once(": ") {
+            all.push(name.trim_end_matches('?').to_owned());
+        }
+        all.extend(line.split('"').skip(1).step_by(2).map(str::to_owned));
+    }
+    all
+}
+
 #[test]
-fn every_action_is_documented() {
-    let page = fs::read_to_string(Path::new(PAGES).join("servers/policies.md")).unwrap();
-    let others = ["start", "observe", "manage", "administer"];
-    for name in Action::ALL.map(Action::name).into_iter().chain(others) {
-        assert!(page.contains(&format!("\n| `{name}` |")), "{name}");
+fn everything_in_policies_is_documented() {
+    let page = fs::read_to_string(Path::new(PAGES).join("reference/policies.md")).unwrap();
+    let names = names_in_the_schema();
+    assert!(names.len() > 50, "only {}", names.len());
+    for name in names {
+        // They are about what the others can be used with.
+        if ["principal", "resource", "context", "Fae::Desktop"].contains(&&*name) {
+            continue;
+        }
+        let is_there = page.match_indices(&*name).any(|(at, _)| {
+            let next = page[at + name.len()..].chars().next();
+            next.is_some_and(|next| !next.is_alphanumeric())
+        });
+        assert!(is_there, "{name}");
     }
 }

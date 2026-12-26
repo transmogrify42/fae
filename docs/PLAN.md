@@ -474,8 +474,7 @@ user can choose 4:2:0 to save bandwidth, but Fae never drops to it silently.
 - AI agents that join as named participants, limited by Cedar policies, shown in
   the list of connected people, and stopped by the owner at any time
 - Picking up the desktop already open on a physical Linux machine
-- Desktop pools, templates, roaming profiles, containers and Kubernetes, and a web
-  admin console
+- Desktop pools, templates, containers and Kubernetes, and a web admin console
 
 ## Running it safely
 - Audit log: who joined, who had control, which files moved and which actions a
@@ -1466,7 +1465,7 @@ The native clients and the browser get their own screens:
 - Limits: no browsers as clients. Programs that only know the maker's own driver, which speaks
   through X11, don't see the mouse. On macOS and Windows, buttons have the numbers that the mouse
   gives them, where `spacenavd` changes a few.
-- Done: which features work in which client, in `docs/site/src/content/docs/reference/what-works.md`. macOS, Windows and Safari haven't
+- Done: which features work in which client, in `docs/site/src/content/docs/reference/compatibility.md`. macOS, Windows and Safari haven't
   run at all. That is part of Phase 8, on real computers.
 - Done: Firefox as a client. Before, it never got past "Connecting…", because it only gives decoded
   video as finished colors. The page makes the original values out of them again: brightness is off by at
@@ -1653,17 +1652,11 @@ The native clients and the browser get their own screens:
 
 ### Phase 9: Running many desktops
 
-- Build: chat rooms for teams, which stay when a desktop ends. Until then a chat belongs to
-  one desktop.
 - Build: gateway, session management API, web admin console, desktop pools,
-  templates, roaming profiles, containers and Kubernetes, per-user limits.
-- Design: rooms belong to the service that people sign in to, and are in `/etc/fae/rooms.toml`. Clients open a second
-  connection there with the person's token, because whoever owns a desktop, or runs a server behind a gateway, could read
-  or change what goes through it. The root part says who someone is and in which groups, and the part that the network
-  can reach keeps the rooms: a file for each, with a line for every change. The chat panel shows a list of rooms once
-  there are any. What people write while the connection is lost waits for it. Done. Tested in Chromium and the native client
-  on Linux with a gateway: two people, news from another room, and a restart of the gateway. Not tested: images in rooms
-  live, and the native client on Windows and macOS.
+  templates, containers and Kubernetes, per-user limits.
+- Taken out again: chat rooms that stay when a desktop ends, and copying home folders between servers. Both were built and
+  worked, but they are other products. Chat belongs to a desktop. Home folders of several servers belong on storage that
+  the servers share.
 - Design: a gateway is the same `fae service` as on every server, with a list of the servers in
   `/etc/fae/servers.toml`. It signs people in. For each server it signs a note that says who they are.
   The note works once, for a minute, and only at that server. Servers know the gateway's public key from
@@ -1699,16 +1692,10 @@ The native clients and the browser get their own screens:
   runs it as the person, so nobody needs root. Fae's compositor stays outside, and the container gets the X11 socket, the
   desktop's own folder with its sound and devices, the person's home and the GPU. Done. Tested without a GPU:
   two versions of an image and back, nothing left over, sound, and an image that isn't there.
-- Design: roaming profiles are a small tool of our own. We looked at rustic, but its merge brings removed files back,
-  and each person would need a key. Fae copies files when the first desktop starts and after the last one ends,
-  so it can merge three sides: how the home was, how it is, and the newest version. A version is a list of files that
-  are named after their contents, and is only there once all of them are. Everything comes to one place first, so a full
-  disk changes nothing. With 20,000 files and 1.2 GB on a local disk, the first save takes 2.3 s, a new server gets them in
-  1.8 s, and 0.3 s are enough if nothing has changed. Untested over NFS.
 - Design: Kubernetes needs no code of its own. A pod is a server that the gateway turns on and off with `kubectl`, and
   all pods have one certificate. Pods have no accounts, so servers can make them, with user IDs that come from
-  the names. Tested on one node with Kubernetes 1.34: two people get a pod each, a deleted pod saves the files first,
-  and an idle one goes away. Untested: several nodes, a GPU, and shared storage from a cloud.
+  the names. Tested on one node with Kubernetes 1.34: two people get a pod each, and an idle one goes away. Homes
+  are now on a volume that all pods share. Untested: that volume, several nodes and a GPU.
 - Measured with `scripts/test-cluster.sh`: a gateway and ten servers in namespaces on one machine with four processors
   and 16 GB, without a GPU. 200 people who come half a second apart and type for 15 s all have a desktop after 119 s, and
   each waits 1.4 s besides typing. The gateway needs 54 MB for them. If a server is lost, its 30 people have another
@@ -1833,9 +1820,9 @@ The native clients and the browser get their own screens:
     loss. Selkies uses one WebSocket by default, and WebRTC if asked. Media over QUIC is still a draft
     (23, November 2026), is about sending to many, and leaves repairing losses to others. It wasn't measured.
   - Not measured: real networks, a really slow decoder, and time for each step on a GPU since these changes.
-- Done: a chapter about the protocol for the developer guide, `docs/site/src/content/docs/develop/protocol.md`, until the Starlight site of
+- Done: a chapter about the protocol for the developer guide, `docs/site/src/content/docs/development/protocol.md`, until the Starlight site of
   Phase 12 takes it. It says how connections, sign-in and lost packets work, and has the numbers of the audit with
-  what wasn't tested. `docs/site/src/content/docs/develop/messages.md` has every message in both directions. It is made from
+  what wasn't tested. The end of that page has every message in both directions. It is made from
   the schema and its comments, and a test fails if it is out of date.
 - Design of recordings: a recording holds the messages that clients get anyway: the video, sound,
   cursor, pointers and drawings, each with its time. So nothing is encoded a second time, and clients
@@ -2286,8 +2273,8 @@ Results so far:
   desktop with its sound arriving at the viewer.
 - Done: `fae daemon` gives one person an address for all their desktops, without root. They sign in from either client with
   a password of the daemon's own, because only root can check the password of an account. Then they open a desktop or
-  start one. It speaks the managed service's protocol, so no client had to change. Unlike the service, it has no pools,
-  chat rooms or console.
+  start one. It speaks the managed service's protocol, so no client had to change. Unlike the service, it has no pools or
+  console.
 - Tested: the daemon as an ordinary user with the bare environment of `cron`, with both clients: sign in, start, choose
   between two, wrong names and passwords, a changed password, and a restart while someone was connected, after which the page
   came back by itself.

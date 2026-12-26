@@ -16,11 +16,59 @@ const cedar = {
   ],
 };
 
-const folder = (label, directory) => ({ label, items: [{ autogenerate: { directory } }] });
+const group = (label, ...items) => ({ label, items });
+const pages = (folder, ...names) => names.map((name) => `${folder}/${name}`);
+
+// Where pages were before.
+const moved = {
+  "develop/building": "development/building",
+  "develop/messages": "development/protocol",
+  "develop/protocol": "development/protocol",
+  "develop/releasing": "development/releasing",
+  "develop/testing": "development/testing",
+  "many-servers/files-that-follow": "administration/clusters/gateway",
+  "many-servers/kubernetes": "administration/clusters/kubernetes",
+  "many-servers/power": "administration/clusters/autoscaling",
+  "many-servers/several-servers": "administration/clusters/gateway",
+  "reference/gpus": "administration/server/gpu-drivers",
+  "reference/settings-files": "reference/configuration-files",
+  "reference/troubleshooting": "troubleshooting",
+  "reference/what-works": "reference/compatibility",
+  "servers/api": "administration/server/api",
+  "servers/audit": "administration/security/audit-log",
+  "servers/certificates": "administration/server/certificates",
+  "servers/chat-rooms": "collaboration/chat",
+  "servers/console": "administration/server/admin-console",
+  "servers/desktop-kinds": "administration/server/desktop-types",
+  "servers/policies": "administration/security/policies",
+  "servers/recordings": "administration/security/recording-settings",
+  "servers/setup": "administration/server/setup",
+  "servers/watermarks": "administration/security/watermarks",
+  "sign-in/kerberos": "administration/users/authentication/kerberos",
+  "sign-in/managed-computers": "administration/security/policies",
+  "sign-in/openid": "administration/users/authentication/oauth",
+  "sign-in/overview": "administration/server/setup",
+  "sign-in/personal-certificates": "administration/users/authentication/pki",
+  "sign-in/saml": "administration/users/authentication/saml",
+  "use/accessibility": "desktops/accessibility",
+  "use/agents": "desktops/agents",
+  "use/apps": "desktops/single-apps",
+  "use/connecting": "start/first-desktop",
+  "use/devices": "desktops/devices",
+  "use/files": "desktops/files",
+  "use/open-desktop": "desktops/managing",
+  "use/people": "collaboration/sharing",
+  "use/recordings": "desktops/recordings",
+  "use/service": "desktops/managing",
+  "use/sharing": "collaboration/sharing",
+  "use/signing-in": "start/first-desktop",
+  "use/window": "desktops/display",
+};
 
 export default defineConfig({
   site: "https://transmogrify42.github.io",
   base: "/fae",
+  redirects: Object.fromEntries(Object.entries(moved).map(([from, to]) => [`/${from}`, `/fae/${to}/`])),
   integrations: [
     starlight({
       title: "Fae",
@@ -43,13 +91,38 @@ export default defineConfig({
       // Every link has to lead somewhere.
       plugins: [links()],
       sidebar: [
-        folder("Get started", "start"),
-        folder("Use a desktop", "use"),
-        folder("Set up a server", "servers"),
-        folder("Sign-in", "sign-in"),
-        folder("Many servers", "many-servers"),
-        folder("Reference", "reference"),
-        folder("Develop", "develop"),
+        group("Getting Started", ...pages("start", "install", "first-desktop")),
+        group(
+          "Virtual Desktops",
+          ...pages("desktops", "managing", "display", "files", "devices", "recordings", "agents", "single-apps", "accessibility"),
+        ),
+        group("Collaboration", ...pages("collaboration", "sharing", "chat", "calls", "drawing")),
+        group(
+          "Administration",
+          group(
+            "Server",
+            ...pages("administration/server", "setup", "certificates", "gpu-drivers", "desktop-types", "admin-console", "api"),
+          ),
+          group(
+            "Users",
+            group(
+              "Authentication",
+              ...pages("administration/users/authentication", "oauth", "pki", "password", "ssh-keys", "saml", "kerberos"),
+            ),
+            ...pages("administration/users", "managing-users", "groups"),
+          ),
+          group(
+            "Security",
+            ...pages("administration/security", "policies", "watermarks", "recording-settings", "audit-log"),
+          ),
+          group("Clusters", ...pages("administration/clusters", "gateway", "autoscaling", "kubernetes")),
+        ),
+        "troubleshooting",
+        group(
+          "Reference",
+          ...pages("reference", "commands", "policies", "shortcuts", "configuration-files", "ports", "compatibility"),
+        ),
+        group("Development", ...pages("development", "building", "testing", "protocol", "releasing")),
       ],
     }),
   ],

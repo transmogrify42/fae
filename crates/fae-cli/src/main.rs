@@ -8,8 +8,6 @@ mod documented;
 mod people;
 mod policy;
 #[cfg(target_os = "linux")]
-mod profile;
-#[cfg(target_os = "linux")]
 mod service;
 mod watermark;
 
@@ -94,10 +92,6 @@ enum Command {
     /// Set up AI agents that people can talk to in the chat of your desktops
     #[command(subcommand)]
     Agent(agent::Command),
-    /// Look at the files that follow you between servers, and go back to how they were
-    #[cfg(target_os = "linux")]
-    #[command(subcommand)]
-    Profile(profile::Command),
     /// Check and test the policies that say who may do what
     #[command(subcommand)]
     Policy(policy::Command),
@@ -174,8 +168,6 @@ fn main() -> ExitCode {
         Command::Auth(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
         Command::Service(command) => finish(command.run()),
-        #[cfg(target_os = "linux")]
-        Command::Profile(command) => finish(command.run()),
         Command::Desktops(command) => finish(command.run()),
     }
 }

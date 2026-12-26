@@ -319,17 +319,8 @@ export const ToServer_Which = {
 *
 */
   ANNOUNCE: 68,
-  /**
-* Instead of `signIn`: the token of someone who has signed in, to chat in the rooms of their teams.
-* The answer is `rooms`.
-*
-*/
-  JOIN_ROOMS: 69,
-  /**
-* `say`, `react`, `unsay` or `typing`.
-*
-*/
-  IN_ROOM: 70,
+  UNUSED69: 69,
+  UNUSED70: 70,
   /**
 * Starts or ends the recording of the desktop.
 *
@@ -468,8 +459,8 @@ export class ToServer extends $.Struct {
   static readonly OPEN_DESKTOP_ON = ToServer_Which.OPEN_DESKTOP_ON;
   static readonly ASK = ToServer_Which.ASK;
   static readonly ANNOUNCE = ToServer_Which.ANNOUNCE;
-  static readonly JOIN_ROOMS = ToServer_Which.JOIN_ROOMS;
-  static readonly IN_ROOM = ToServer_Which.IN_ROOM;
+  static readonly UNUSED69 = ToServer_Which.UNUSED69;
+  static readonly UNUSED70 = ToServer_Which.UNUSED70;
   static readonly RECORD = ToServer_Which.RECORD;
   static readonly REMEMBER = ToServer_Which.REMEMBER;
   static readonly RECORDINGS = ToServer_Which.RECORDINGS;
@@ -1918,62 +1909,53 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 68, this);
     $.utils.setText(0, value, this);
   }
-  _adoptJoinRooms(value: $.Orphan<$.Data>): void {
+  _adoptUnused69(value: $.Orphan<$.Data>): void {
     $.utils.setUint16(0, 69, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
   }
-  _disownJoinRooms(): $.Orphan<$.Data> {
-    return $.utils.disown(this.joinRooms);
+  _disownUnused69(): $.Orphan<$.Data> {
+    return $.utils.disown(this.unused69);
   }
-  /**
-* Instead of `signIn`: the token of someone who has signed in, to chat in the rooms of their teams.
-* The answer is `rooms`.
-*
-*/
-  get joinRooms(): $.Data {
-    $.utils.testWhich("joinRooms", $.utils.getUint16(0, this), 69, this);
+  get unused69(): $.Data {
+    $.utils.testWhich("unused69", $.utils.getUint16(0, this), 69, this);
     return $.utils.getData(0, this);
   }
-  _hasJoinRooms(): boolean {
+  _hasUnused69(): boolean {
     return !$.utils.isNull($.utils.getPointer(0, this));
   }
-  _initJoinRooms(length: number): $.Data {
+  _initUnused69(length: number): $.Data {
     $.utils.setUint16(0, 69, this);
     return $.utils.initData(0, length, this);
   }
-  get _isJoinRooms(): boolean {
+  get _isUnused69(): boolean {
     return $.utils.getUint16(0, this) === 69;
   }
-  set joinRooms(value: $.Data) {
+  set unused69(value: $.Data) {
     $.utils.setUint16(0, 69, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
-  _adoptInRoom(value: $.Orphan<InRoom>): void {
+  _adoptUnused70(value: $.Orphan<$.Data>): void {
     $.utils.setUint16(0, 70, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
   }
-  _disownInRoom(): $.Orphan<InRoom> {
-    return $.utils.disown(this.inRoom);
+  _disownUnused70(): $.Orphan<$.Data> {
+    return $.utils.disown(this.unused70);
   }
-  /**
-* `say`, `react`, `unsay` or `typing`.
-*
-*/
-  get inRoom(): InRoom {
-    $.utils.testWhich("inRoom", $.utils.getUint16(0, this), 70, this);
-    return $.utils.getStruct(0, InRoom, this);
+  get unused70(): $.Data {
+    $.utils.testWhich("unused70", $.utils.getUint16(0, this), 70, this);
+    return $.utils.getData(0, this);
   }
-  _hasInRoom(): boolean {
+  _hasUnused70(): boolean {
     return !$.utils.isNull($.utils.getPointer(0, this));
   }
-  _initInRoom(): InRoom {
+  _initUnused70(length: number): $.Data {
     $.utils.setUint16(0, 70, this);
-    return $.utils.initStructAt(0, InRoom, this);
+    return $.utils.initData(0, length, this);
   }
-  get _isInRoom(): boolean {
+  get _isUnused70(): boolean {
     return $.utils.getUint16(0, this) === 70;
   }
-  set inRoom(value: InRoom) {
+  set unused70(value: $.Data) {
     $.utils.setUint16(0, 70, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
@@ -2541,16 +2523,8 @@ export const ToClient_Which = {
 *
 */
   WAITING: 47,
-  /**
-* What the rooms are called. What was written there follows.
-*
-*/
-  ROOMS: 48,
-  /**
-* `said`, `typing`, `people` or `blocked`.
-*
-*/
-  IN_ROOM: 49,
+  UNUSED48: 48,
+  UNUSED49: 49,
   /**
 * At the start, and whenever it changes.
 *
@@ -2647,8 +2621,8 @@ export class ToClient extends $.Struct {
   static readonly REPORT = ToClient_Which.REPORT;
   static readonly ANNOUNCEMENT = ToClient_Which.ANNOUNCEMENT;
   static readonly WAITING = ToClient_Which.WAITING;
-  static readonly ROOMS = ToClient_Which.ROOMS;
-  static readonly IN_ROOM = ToClient_Which.IN_ROOM;
+  static readonly UNUSED48 = ToClient_Which.UNUSED48;
+  static readonly UNUSED49 = ToClient_Which.UNUSED49;
   static readonly RECORDING = ToClient_Which.RECORDING;
   static readonly RECORDINGS = ToClient_Which.RECORDINGS;
   static readonly CHANNEL = ToClient_Which.CHANNEL;
@@ -3708,61 +3682,53 @@ export class ToClient extends $.Struct {
     $.utils.setUint16(0, 47, this);
     $.utils.setText(0, value, this);
   }
-  _adoptRooms(value: $.Orphan<$.List<string>>): void {
+  _adoptUnused48(value: $.Orphan<$.Data>): void {
     $.utils.setUint16(0, 48, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
   }
-  _disownRooms(): $.Orphan<$.List<string>> {
-    return $.utils.disown(this.rooms);
+  _disownUnused48(): $.Orphan<$.Data> {
+    return $.utils.disown(this.unused48);
   }
-  /**
-* What the rooms are called. What was written there follows.
-*
-*/
-  get rooms(): $.List<string> {
-    $.utils.testWhich("rooms", $.utils.getUint16(0, this), 48, this);
-    return $.utils.getList(0, $.TextList, this);
+  get unused48(): $.Data {
+    $.utils.testWhich("unused48", $.utils.getUint16(0, this), 48, this);
+    return $.utils.getData(0, this);
   }
-  _hasRooms(): boolean {
+  _hasUnused48(): boolean {
     return !$.utils.isNull($.utils.getPointer(0, this));
   }
-  _initRooms(length: number): $.List<string> {
+  _initUnused48(length: number): $.Data {
     $.utils.setUint16(0, 48, this);
-    return $.utils.initList(0, $.TextList, length, this);
+    return $.utils.initData(0, length, this);
   }
-  get _isRooms(): boolean {
+  get _isUnused48(): boolean {
     return $.utils.getUint16(0, this) === 48;
   }
-  set rooms(value: $.List<string>) {
+  set unused48(value: $.Data) {
     $.utils.setUint16(0, 48, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
-  _adoptInRoom(value: $.Orphan<InRoom>): void {
+  _adoptUnused49(value: $.Orphan<$.Data>): void {
     $.utils.setUint16(0, 49, this);
     $.utils.adopt(value, $.utils.getPointer(0, this));
   }
-  _disownInRoom(): $.Orphan<InRoom> {
-    return $.utils.disown(this.inRoom);
+  _disownUnused49(): $.Orphan<$.Data> {
+    return $.utils.disown(this.unused49);
   }
-  /**
-* `said`, `typing`, `people` or `blocked`.
-*
-*/
-  get inRoom(): InRoom {
-    $.utils.testWhich("inRoom", $.utils.getUint16(0, this), 49, this);
-    return $.utils.getStruct(0, InRoom, this);
+  get unused49(): $.Data {
+    $.utils.testWhich("unused49", $.utils.getUint16(0, this), 49, this);
+    return $.utils.getData(0, this);
   }
-  _hasInRoom(): boolean {
+  _hasUnused49(): boolean {
     return !$.utils.isNull($.utils.getPointer(0, this));
   }
-  _initInRoom(): InRoom {
+  _initUnused49(length: number): $.Data {
     $.utils.setUint16(0, 49, this);
-    return $.utils.initStructAt(0, InRoom, this);
+    return $.utils.initData(0, length, this);
   }
-  get _isInRoom(): boolean {
+  get _isUnused49(): boolean {
     return $.utils.getUint16(0, this) === 49;
   }
-  set inRoom(value: InRoom) {
+  set unused49(value: $.Data) {
     $.utils.setUint16(0, 49, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
@@ -4081,42 +4047,6 @@ export class Sign extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(1, this));
   }
   toString(): string { return "Sign_" + super.toString(); }
-}
-export class InRoom extends $.Struct {
-  static readonly _capnp = {
-    displayName: "InRoom",
-    id: "a786782ba40c0b50",
-    size: new $.ObjectSize(0, 2),
-  };
-  get room(): string {
-    return $.utils.getText(0, this);
-  }
-  set room(value: string) {
-    $.utils.setText(0, value, this);
-  }
-  _adoptMessage(value: $.Orphan<$.Data>): void {
-    $.utils.adopt(value, $.utils.getPointer(1, this));
-  }
-  _disownMessage(): $.Orphan<$.Data> {
-    return $.utils.disown(this.message);
-  }
-  /**
-* Another message, as it would be on its own.
-*
-*/
-  get message(): $.Data {
-    return $.utils.getData(1, this);
-  }
-  _hasMessage(): boolean {
-    return !$.utils.isNull($.utils.getPointer(1, this));
-  }
-  _initMessage(length: number): $.Data {
-    return $.utils.initData(1, length, this);
-  }
-  set message(value: $.Data) {
-    $.utils.copyFrom(value, $.utils.getPointer(1, this));
-  }
-  toString(): string { return "InRoom_" + super.toString(); }
 }
 export class Spot extends $.Struct {
   static readonly _capnp = {

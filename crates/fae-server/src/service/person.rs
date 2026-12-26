@@ -3,7 +3,8 @@
 
 use crate::desktop::Account;
 use crate::desktop::certificates::hash_of;
-use std::path::PathBuf;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// What it takes to run something as someone.
@@ -20,7 +21,12 @@ pub struct Person {
 impl Person {
     /// Makes an account with a home and without a password.
     pub fn create(name: &str) -> Result<Self, String> {
-        let id = uid_for(name).to_string();
+        let uid = uid_for(name);
+        if let Some(other) = other_home(Path::new("/home"), name, uid) {
+            log!("{name} would have the files in {}", other.display());
+            return Err("Your account couldn't be created. Contact your administrator.".into());
+        }
+        let id = uid.to_string();
         let run = |program: &str, arguments: &[&str]| {
             let mut command = Command::new(program);
             command.args(arguments).args(["--", name]);
@@ -81,6 +87,16 @@ pub fn uid_for(name: &str) -> u32 {
     1_000_000_000 + u32::try_from(number % 1_000_000_000).expect("it is smaller")
 }
 
+/// Two names can stand for the same user ID, although that is very rare. Homes can be on storage that
+/// several servers share. Then the second person must not get the files of the first.
+fn other_home(homes: &Path, name: &str, uid: u32) -> Option<PathBuf> {
+    let homes = homes.read_dir().ok()?.flatten();
+    homes
+        .filter(|home| home.file_name() != name)
+        .find(|home| home.metadata().is_ok_and(|about| about.uid() == uid))
+        .map(|home| home.path())
+}
+
 /// Something that changes when the account's password does, or when it is locked. None if this
 /// computer doesn't have the password. Only root can ask.
 pub fn password_mark(name: &str) -> Option<[u8; 32]> {
@@ -112,6 +128,17 @@ mod tests {
     fn user_ids_never_change() {
         assert_ne!(uid_for("ana"), uid_for("bo"));
         assert_eq!(uid_for("ana"), 1_311_283_018);
+    }
+
+    #[test]
+    fn nobody_gets_the_home_of_someone_else() {
+        let homes = std::env::temp_dir().join(format!("fae-homes-{}", std::process::id()));
+        std::fs::create_dir_all(homes.join("ana")).unwrap();
+        let uid = homes.metadata().unwrap().uid();
+        assert_eq!(other_home(&homes, "ana", uid), None);
+        assert_eq!(other_home(&homes, "bo", uid), Some(homes.join("ana")));
+        assert_eq!(other_home(&homes, "bo", uid + 1), None);
+        std::fs::remove_dir_all(homes).unwrap();
     }
 
     #[test]

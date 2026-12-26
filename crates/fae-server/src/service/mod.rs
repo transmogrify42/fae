@@ -30,8 +30,6 @@ pub(crate) mod people;
 pub(crate) mod person;
 mod pools;
 mod power;
-pub mod profiles;
-mod rooms;
 mod saml;
 mod setup;
 mod signed_xml;

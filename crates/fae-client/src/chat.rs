@@ -1,5 +1,4 @@
-//! What the people in one place write to each other: in a desktop, whose apps never see it, or in a
-//! room of their team.
+//! What the people in a desktop write to each other. The apps there never see it.
 
 use crate::composer::Composer;
 use crate::images;
@@ -7,15 +6,16 @@ use crate::markdown::{Block, Kind, Piece, parse, plain};
 use crate::people::People;
 use crate::prose::{Ink, draw_block};
 use crate::session::Remote;
+use crate::settings::ChatPlace;
 use crate::ui::{
     Colors, Face, Icon, bold, button, card, color_of, cross, icon_button, opaque, pressed, ring,
     row,
 };
 use crate::window::{Loaded, Loader};
 use egui::{
-    Align, Color32, ColorImage, EventFilter, FontId, Frame, Grid, Id, Image, Key, Label, Layout,
-    Margin, Modal, Popup, PopupCloseBehavior, Rect, Response, RichText, Role, ScrollArea, Sense,
-    Stroke, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, ColorImage, EventFilter, FontId, Frame, Grid, Id, Image, Key, Label,
+    Layout, Margin, Modal, Popup, PopupCloseBehavior, Rect, Response, RichText, Role, ScrollArea,
+    Sense, Stroke, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use fae_protocol::{Answer, AnswerState, Permission, Said, ToServer};
 use std::time::{Duration, Instant};
@@ -57,6 +57,51 @@ const FACE: f32 = 28.0;
 /// From the left to where the text of others begins, and how far one's own stays from there.
 const INDENT: f32 = FACE + 10.0;
 const HIGHEST_IMAGE: f32 = 224.0;
+
+const PLACES: [(ChatPlace, Icon, &str); 4] = [
+    (ChatPlace::Right, Icon::DockRight, "Right"),
+    (ChatPlace::Left, Icon::DockLeft, "Left"),
+    (ChatPlace::Bottom, Icon::DockBottom, "Bottom"),
+    (ChatPlace::Window, Icon::Window, "Separate window"),
+];
+
+/// A button that opens the places where the chat can be.
+fn choose_place(ui: &mut Ui, place: &mut ChatPlace) {
+    let colors = Colors::of(ui.ctx());
+    let now = PLACES.iter().find(|one| one.0 == *place);
+    let icon = now.map_or(Icon::DockRight, |one| one.1);
+    let button = icon_button(ui, icon, "Move the chat", 28.0);
+    let popup = Popup::menu(&button)
+        .gap(6.0)
+        .frame(card(colors, 14).inner_margin(6));
+    popup.show(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (one, icon, label) in PLACES {
+            let (area, response) = ui.allocate_exact_size(vec2(180.0, 32.0), Sense::click());
+            let is_current = one == *place;
+            response
+                .widget_info(|| WidgetInfo::selected(Role::MenuItemRadio, true, is_current, label));
+            if response.hovered() || is_current {
+                let fill = if response.hovered() {
+                    colors.fill_more
+                } else {
+                    colors.fill
+                };
+                ui.painter().rect_filled(area, 8.0, fill);
+            }
+            let middle = area.left_center() + vec2(20.0, 0.0);
+            let stroke = Stroke::new(1.4, colors.text);
+            icon.paint(ui.painter(), middle, 18.0, stroke);
+            let start = area.left_center() + vec2(38.0, 0.0);
+            let font = FontId::proportional(15.0);
+            (ui.painter()).text(start, Align2::LEFT_CENTER, label, font, colors.text);
+            ring(ui, &response, 8.0);
+            if response.clicked() {
+                *place = one;
+            }
+        }
+    });
+}
 
 /// Whether it needs a name and a time above it.
 fn begins(before: Option<&Said>, said: &Said) -> bool {
@@ -163,22 +208,19 @@ enum Do {
 
 /// What to show in the pill when someone writes.
 pub struct News {
-    /// Where. Empty for the desktop.
-    pub room: String,
     pub person: u64,
     pub name: String,
     pub text: String,
     pub is_agent: bool,
     /// It is about the whiteboard, and not a message.
     pub is_board: bool,
-    pub until: Instant,
+    until: Instant,
 }
 
 impl News {
     /// Someone has begun to draw on the whiteboard.
     pub fn board(person: u64, name: &str) -> Self {
         Self {
-            room: String::new(),
             person,
             name: name.to_owned(),
             text: "is using the whiteboard".into(),
@@ -191,11 +233,12 @@ impl News {
 
 #[derive(Default)]
 pub struct Chat {
-    /// Empty for the desktop.
-    pub name: String,
+    /// Whether this person may write here.
+    pub is_allowed: bool,
+    /// Whether there is someone to write to.
+    pub has_others: bool,
     pub unread: usize,
-    /// What is older than this isn't new, in seconds since 1970.
-    read_until: u64,
+    pub news: Option<News>,
     is_open: bool,
     /// In the order of their numbers.
     all: Vec<Shown>,
@@ -218,32 +261,13 @@ pub struct Chat {
 }
 
 impl Chat {
-    /// A room, after its service has said again what is there. What someone has begun to write stays.
-    pub fn of_room(name: String, read_until: u64, old: Option<&mut Self>) -> Self {
-        let old = old.map(std::mem::take).unwrap_or_default();
-        Self {
-            name,
-            read_until,
-            is_open: old.is_open,
-            goes_to_end: true,
-            composer: old.composer,
-            ..Self::default()
-        }
+    pub fn is_useful(&self) -> bool {
+        self.is_allowed && self.has_others
     }
 
-    /// Someone has read all of it. Returns when the last one was written, if there are any.
-    pub fn see(&mut self) -> Option<u64> {
-        self.unread = 0;
-        let last = self.all.last()?.said.time;
-        (last > self.read_until).then(|| {
-            self.read_until = last;
-            last
-        })
-    }
-
-    /// Returns the last thing that someone else has written and this person hasn't seen.
-    pub fn add(&mut self, more: Vec<Said<'static>>, people: &People) -> Option<News> {
-        let mut news = None;
+    /// Returns whether someone else has written something that this person hasn't seen.
+    pub fn add(&mut self, more: Vec<Said<'static>>, people: &People) -> bool {
+        let mut has_news = false;
         let last = more.last().map(|said| said.number);
         for said in more {
             let old = self.all.iter().find(|one| one.said.number == said.number);
@@ -251,10 +275,9 @@ impl Chat {
             if is_news && said.is_you && Some(said.number) == last {
                 self.goes_to_end = true;
             }
-            if is_news && !said.is_you && !self.is_open && said.time > self.read_until {
+            if is_news && !said.is_you && !self.is_open {
                 self.unread += 1;
-                news = Some(News {
-                    room: self.name.clone(),
+                self.news = Some(News {
                     person: said.person,
                     name: said.name.to_string(),
                     text: brief(&said),
@@ -262,10 +285,11 @@ impl Chat {
                     is_board: false,
                     until: Instant::now() + NOTICE,
                 });
+                has_news = true;
             }
             self.put(said, people);
         }
-        news
+        has_news
     }
 
     /// Adds, changes or removes one.
@@ -327,6 +351,8 @@ impl Chat {
 
     pub fn open(&mut self) {
         self.is_open = true;
+        self.unread = 0;
+        self.news = None;
         self.goes_to_end = true;
         self.composer.focus();
     }
@@ -337,11 +363,21 @@ impl Chat {
         self.looking = None;
     }
 
+    /// Forgets a new message after a while. Returns whether that changes something.
+    pub fn fade(&mut self) -> bool {
+        let now = Instant::now();
+        self.news.take_if(|news| news.until <= now).is_some()
+    }
+
+    pub fn next_fade(&self) -> Option<Instant> {
+        self.news.as_ref().map(|news| news.until)
+    }
+
     pub fn has_loaded(&mut self, context: &egui::Context, loaded: Loaded) {
         let texture =
             |image: ColorImage| context.load_texture("image", image, TextureOptions::LINEAR);
         match loaded {
-            Loaded::Small(_, number, image) => {
+            Loaded::Small(number, image) => {
                 let shown = self.all.iter_mut().find(|one| one.said.number == number);
                 if let Some(shown) = shown {
                     shown.height = None;
@@ -349,7 +385,7 @@ impl Chat {
                         image.map_or(Picture::Broken, |one| Picture::Here(texture(one)));
                 }
             }
-            Loaded::Large(_, number, image) => {
+            Loaded::Large(number, image) => {
                 if let Some((looking, large)) = &mut self.looking
                     && *looking == number
                 {
@@ -364,14 +400,13 @@ impl Chat {
         }
     }
 
-    /// Returns whether to close it.
+    /// `place` is where the chat is, if there is a choice.
     #[expect(clippy::too_many_arguments, reason = "They only pass through here")]
     pub fn draw(
         &mut self,
         ui: &mut Ui,
-        title: impl FnOnce(&mut Ui),
-        menu: impl FnOnce(&mut Ui),
         room: Room,
+        place: Option<&mut ChatPlace>,
         people: &People,
         remote: &Remote,
         loader: &Loader,
@@ -395,10 +430,12 @@ impl Chat {
         };
         let head = margin(18, 12, 12, 6).show(ui, |ui| {
             row(ui, 28.0, |ui| {
-                title(ui);
+                ui.label(RichText::new("Chat").font(bold(15.0)));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let closes = cross(ui, "Close", true).clicked();
-                    menu(ui);
+                    if let Some(place) = place {
+                        choose_place(ui, place);
+                    }
                     closes
                 })
                 .inner
@@ -508,8 +545,8 @@ impl Chat {
             }
             if matches!(shown.picture, Picture::Waiting) {
                 shown.picture = Picture::Loading;
-                let (name, file) = (self.name.clone(), shown.said.image.clone());
-                loader.load(move || Loaded::Small(name, number, images::show(&file, SMALL)));
+                let file = shown.said.image.clone();
+                loader.load(move || Loaded::Small(number, images::show(&file, SMALL)));
             }
             let reply = shown.said.reply_to;
             let quoted = before.iter().find(|one| one.said.number == reply);
@@ -733,9 +770,8 @@ impl Chat {
             Do::GoTo(other) => self.goes_to = Some(other),
             Do::Look => {
                 self.looking = Some((number, None));
-                let name = self.name.clone();
                 let file = shown.said.image.clone();
-                loader.load(move || Loaded::Large(name, number, images::show(&file, LARGE)));
+                loader.load(move || Loaded::Large(number, images::show(&file, LARGE)));
             }
             // The keyboard was on something that goes away now.
             Do::Stop => {

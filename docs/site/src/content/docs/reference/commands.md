@@ -1,8 +1,6 @@
 ---
 title: Commands
 description: Every command of fae, and its options.
-sidebar:
-  order: 1
 tableOfContents:
   maxHeadingLevel: 2
 ---
@@ -212,26 +210,6 @@ Show your agents and their commands.
 
 ```sh
 fae agent list
-```
-
-## fae profile
-
-Look at the files that follow you between servers, and go back to how they were.
-
-## fae profile versions
-
-List how your files were before.
-
-```sh
-fae profile versions
-```
-
-## fae profile back
-
-Make your files as they were in an older version.
-
-```sh
-fae profile back <VERSION>
 ```
 
 ## fae policy

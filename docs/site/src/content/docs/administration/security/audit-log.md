@@ -1,0 +1,26 @@
+---
+title: Audit log
+description: Find out who connected to a desktop, who controlled it, and what was copied.
+---
+
+Fae writes down who did what, so that you can answer questions afterwards. The log is always on.
+
+It says:
+
+- who signed in and connected, and from where
+- who had control
+- which files were copied, and how much text
+- who wrote in the chat, and what people allowed agents to do
+- what a policy denied
+- what administrators did in the console
+
+It never has the content of files, text or messages.
+
+On a shared server, it is `/var/log/fae/audit.jsonl`, which only root can read and change. For your own desktops, there is an `audit.jsonl` for each computer
+in `~/.local/state/fae`.
+
+Each line is one event, as JSON. This shows the latest ones as they happen:
+
+```sh
+sudo tail -f /var/log/fae/audit.jsonl
+```

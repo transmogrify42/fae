@@ -1,0 +1,54 @@
+---
+title: Autoscaling
+description: Start servers when people need them, and stop them when nobody does.
+---
+
+A server with a GPU costs money for every hour that it runs, also when nobody uses it. The [gateway](/fae/administration/clusters/gateway/) knows when a
+server is empty and when all are full. So it can stop those that nobody needs, and start one when someone is waiting.
+
+Fae doesn't know how your servers are started. You give it a command that does that, so this works with any cloud, with virtual machines and with real ones.
+
+## Set it up
+
+Add this to the list of servers on the gateway:
+
+```toml title="/etc/fae/servers.toml"
+[power]
+command = ["/usr/local/sbin/power"] # gets "on" or "off", and the server's name
+ready = 1                           # servers of each kind that stay on with room for a desktop
+idle-minutes = 30                   # how long a server has no desktops before it is turned off
+desktops = 20                       # how many a server takes. Default: no limit
+
+[[servers]]
+name = "render-1"
+address = "fae://render-1:443"
+fingerprint = "78a387cf115fdae40e72de06e75b97fa31574529d052d53a9be9ea41fdab275f"
+```
+
+Then write the command. For Amazon EC2, it could be this script:
+
+```sh title="/usr/local/sbin/power"
+#!/bin/sh
+case "$2" in
+    render-1) id=i-0123456789abcdef0 ;;
+    render-2) id=i-0fedcba9876543210 ;;
+esac
+case "$1" in
+    on) aws ec2 start-instances --instance-ids "$id" ;;
+    off) aws ec2 stop-instances --instance-ids "$id" ;;
+esac
+```
+
+It runs as root. It only has to begin the change, and has to exit with an error if that fails.
+
+## What happens then
+
+- When someone starts a desktop and no server has room, the gateway starts another one. The person reads that it takes a few minutes, and gets their desktop when
+  it is ready.
+- A server is full when it has as many desktops as `desktops` allows, or when it uses more than 80% of its processors, memory or GPU.
+- A server that has had no desktops for `idle-minutes` is turned off, unless it is one of those that stay `ready`.
+
+A server that hasn't answered for ten minutes counts as off. So the list can also have servers that don't exist yet, and your command creates them when they
+are needed.
+
+You can turn servers on and off yourself in the [admin console](/fae/administration/server/admin-console/).

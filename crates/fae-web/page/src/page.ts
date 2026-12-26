@@ -750,17 +750,11 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "printed":
       print(data.file);
       break;
-    case "rooms":
-      shape(() => chat.setRooms(data.names));
-      break;
-    case "people in a room":
-      chat.setPeople(data.room, data.people);
-      break;
     case "typing":
-      chat.showTyping(data.room, data.people);
+      chat.showTyping(data.people);
       break;
     case "said":
-      chat.add(data.room, data.said) ? showNews("chat") : shape();
+      chat.add(data.said) ? showNews("chat") : shape();
       break;
     case "shown":
       showDrawings(data.on, data.shown);

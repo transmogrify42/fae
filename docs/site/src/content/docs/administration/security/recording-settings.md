@@ -1,0 +1,31 @@
+---
+title: Recording settings
+description: Decide who may record desktops, where recordings are kept, and for how long.
+---
+
+People can [record their desktops and turn on time travel](/fae/desktops/recordings/) themselves. On a shared server, you may want to limit how much
+they keep, put it on another disk, or turn it off.
+
+## Where and for how long
+
+```toml title="/etc/fae/recordings.toml"
+# All of these are optional.
+folder = "/recordings"  # instead of people's homes
+days = 30               # how long recordings are kept
+remember-hours = 168    # how far back time travel can go. Without this, as far as people want
+read-text = false       # don't read the text on the screen for the search
+```
+
+Fae deletes what is older within an hour while its owner has a desktop open, and otherwise when they start the next one.
+
+## Who may record and watch
+
+By default, only the owner of a desktop can do either. [Policies](/fae/administration/security/policies/) decide it, with the actions `record` and
+`watchRecordings`. This one turns recording and time travel off for everyone:
+
+```cedar
+forbid (principal, action == Fae::Action::"record", resource);
+```
+
+If you let other people watch, they can see the recordings of the desktop that is running now, but none from before. Deleting a recording needs both
+actions.

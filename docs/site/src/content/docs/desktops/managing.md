@@ -1,0 +1,127 @@
+---
+title: Managing desktops
+description: Start, name, list and stop desktops, and reach all of them at one address.
+---
+
+You can have as many desktops as you like on one computer, for example one for each project. They run on their own, whether you are connected
+or not, until you stop them or the computer restarts. This page shows how to keep track of them.
+
+## Start and stop
+
+Run these on the computer that has the desktops:
+
+```sh
+fae start          # with the next free number
+fae start :40      # with a number of your choice
+fae list           # shows yours
+fae stop 40        # ends it and every program in it
+```
+
+Fae starts the desktop environment that is installed. If you want another program instead, put it at the end, such as
+`fae start -- xterm`.
+
+## Give a desktop a name
+
+A name is easier to remember than a number. You can use it wherever the number would go:
+
+```sh
+fae start --name work
+fae server:work
+```
+
+On the computer that has the desktop, `fae connect work` is enough.
+
+## Choose from all your desktops
+
+You don't have to know a desktop's name or number to open it. Leave it out, and Fae shows you all your desktops on that computer, and lets you start
+a new one:
+
+```sh
+fae connect server
+```
+
+In a browser, open `https://server:8443`.
+
+A small service that belongs to you answers there. `fae start` starts it, so there is nothing to set up. If you ever need to look after it:
+
+```sh
+fae service status
+fae service stop
+fae service start
+```
+
+While it is stopped, your desktops keep running, and you can still open them by number. After an update of Fae, stop it and start it again.
+
+If port 8443 is taken, because someone else on the same computer uses Fae too, choose another one. You then need it in the address:
+
+```sh
+fae service start --port 9443
+fae connect fae://server:9443/work
+```
+
+After the computer restarts, the service comes back with your next `fae start`. To have it there right away, run `crontab -e` and add
+this line, with the full path to `fae`:
+
+```text
+@reboot $HOME/.local/bin/fae service start
+```
+
+Some computers end all your programs when you sign out. Then ask an administrator to run `loginctl enable-linger zoe`, with your
+username.
+
+## Open a desktop where you can't sign in
+
+You may be at a computer that doesn't have your SSH key or your certificate. Make a one-time link on the server, and open it there:
+
+```sh
+fae url 32             # opens in the app
+fae url 32 --browser   # opens in a browser
+```
+
+The link works once, within a day, and tells Fae that you are the one who opened it. That computer can come back to this desktop later, but
+can't open your others. Don't pass the link on, because whoever opens it is you as far as Fae knows. To let someone else in,
+[share the desktop](/fae/collaboration/sharing/).
+
+## Protect a desktop with a password
+
+If a desktop has something sensitive in it, you can give it a password of its own:
+
+```sh
+fae password 32
+fae password 32 --remove
+```
+
+Everyone has to enter it when they connect, after they have signed in, and so do you. Fae doesn't ask again after a short loss of the
+network.
+
+## Use what is on the computer's monitor
+
+Sometimes you want the desktop that is already open on a computer, for example the one that you left in the office this morning. Fae can
+show you that too.
+
+**On Linux**, it is number 0:
+
+```sh
+fae start :0
+fae url :0
+```
+
+What people at the computer see depends on its display system, which `echo $XDG_SESSION_TYPE` prints:
+
+- With **X11**, the monitor is dark while you are connected, and the mouse and keyboard there do nothing. The screen locks when you leave. To
+  help someone who sits there, add `--keep-monitor`, and it stays on.
+- With **Wayland**, the monitor stays on, and you can't see or unlock the lock screen. GNOME works without a question. Others, such as
+  KDE, ask for permission on the monitor the first time, so someone has to be there.
+
+**On Windows and macOS**, open a terminal at the computer itself, because this doesn't work over SSH:
+
+```sh
+fae start
+fae url
+```
+
+The monitor stays on. On a Mac, allow your terminal to record the screen and to control the computer, in System Settings under
+**Privacy & Security**, and then open the terminal again.
+
+The app can also wake a computer that it has connected to before. Turn on Wake-on-LAN there. Both computers have to be in the same
+network.

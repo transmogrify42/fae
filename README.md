@@ -25,12 +25,12 @@ The [documentation](https://transmogrify42.github.io/fae/) explains everything e
 ## State
 
 Fae hasn't had a release yet. It is tested on Linux, mostly without a GPU and on one NVIDIA GPU. The documentation says
-[what works where](https://transmogrify42.github.io/fae/reference/what-works/), and [docs/PLAN.md](docs/PLAN.md) what is
+[what works where](https://transmogrify42.github.io/fae/reference/compatibility/), and [docs/PLAN.md](docs/PLAN.md) what is
 done, measured and left.
 
 ## Build it
 
-[Build from source](docs/site/src/content/docs/develop/building.md) has the steps. The other pages about development are next to it.
+[Build from source](docs/site/src/content/docs/development/building.md) has the steps. The other pages about development are next to it.
 
 ## License
 

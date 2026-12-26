@@ -1,8 +1,11 @@
-//! Keeps the page about messages in `docs/site` in step with the schema and its comments. After changing the
+//! Keeps the list of messages in `docs/site` in step with the schema and its comments. After changing the
 //! schema, run `UPDATE=1 cargo test -p fae-protocol --test documented`.
 
 use std::fmt::Write;
 use std::path::Path;
+
+/// What the list is under.
+const HEADING: &str = "\n## Messages\n\n";
 
 /// A struct or an enum.
 struct Part<'a> {
@@ -129,16 +132,14 @@ fn linked(kind: &str, inside: &str, names: &[&str]) -> String {
 
 fn written(parts: &[Part]) -> String {
     let mut text = String::from(
-        "---\ntitle: Messages\ndescription: Every message of the protocol, and its fields.\n\
-        sidebar:\n  order: 3\ntableOfContents: false\n---\n\n\
-        <!-- Made from crates/fae-protocol/schema/messages.capnp by \
+        "<!-- Made from crates/fae-protocol/schema/messages.capnp by \
         `UPDATE=1 cargo test -p fae-protocol --test documented`. Don't change it here. -->\n\n\
-        [The protocol](/fae/develop/protocol/) explains how these are used. Clients send [`ToServer`](#toserver), \
-        and desktops send [`ToClient`](#toclient). All others are parts of these two.\n",
+        Clients send [`ToServer`](#toserver), and desktops send [`ToClient`](#toclient). All others are \
+        parts of these two.\n",
     );
     let names: Vec<&str> = parts.iter().map(|part| &*part.name).collect();
     for part in parts {
-        write!(text, "\n## {}\n\n", part.name).unwrap();
+        write!(text, "\n### {}\n\n", part.name).unwrap();
         if !part.about.is_empty() {
             write!(text, "{}\n\n", part.about.join(" ")).unwrap();
         }
@@ -173,11 +174,13 @@ fn the_list_of_messages_matches_the_schema() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
     let schema = std::fs::read_to_string(folder.join("schema/messages.capnp")).unwrap();
     let new = written(&read(&schema));
-    let kept = folder.join("../../docs/site/src/content/docs/develop/messages.md");
+    let page = folder.join("../../docs/site/src/content/docs/development/protocol.md");
+    let kept = std::fs::read_to_string(&page).unwrap();
+    // The list is at the end, after what people have written.
+    let begin = kept.rfind(HEADING).unwrap() + HEADING.len();
     if std::env::var_os("UPDATE").is_some() {
-        std::fs::write(kept, new).unwrap();
+        std::fs::write(page, kept[..begin].to_owned() + &new).unwrap();
     } else {
-        let kept = std::fs::read_to_string(kept).unwrap_or_default();
-        assert!(new == kept, "it is out of date");
+        assert!(new == kept[begin..], "it is out of date");
     }
 }

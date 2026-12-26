@@ -50,7 +50,6 @@ import { Speaking } from "./speaking.ts";
 import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
 import { Player } from "./player.ts";
-import { Rooms } from "./rooms.ts";
 import { watchScreen } from "./screen.ts";
 import { Service } from "./service.ts";
 import type { Lane } from "./speaker.ts";
@@ -77,7 +76,6 @@ let current: Connection | undefined;
 let asked = 0;
 
 /** Of the managed service. */
-let rooms: Rooms | undefined;
 
 /** None for someone with a link. */
 let service: Service | undefined;
@@ -126,11 +124,7 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     } else if (data.does === "call") {
       isMuted = data.isMuted;
     }
-    if ("room" in data && data.room !== "") {
-      rooms?.send(data.room, (message) => write(data, message));
-    } else {
-      current?.send((message) => write(data, message));
-    }
+    current?.send((message) => write(data, message));
   } else if (isWish(data)) {
     courier.wish(data);
   } else if (service) {
@@ -491,29 +485,6 @@ function readPerson({ number, name, access, isYou, asksForControl, picture, isAg
   };
 }
 
-/** What comes from the rooms. */
-function readInRoom(message: ToClient): void {
-  if (message.which() === ToClient.ROOMS) {
-    tell({ tells: "rooms", names: message.rooms.map((name) => name) });
-    return;
-  }
-  const { room } = message.inRoom;
-  const inner = Rooms.inside(message.inRoom);
-  switch (inner.which()) {
-    case ToClient.PEOPLE:
-      tell({ tells: "people in a room", room, people: inner.people.map(readPerson) });
-      break;
-    case ToClient.TYPING:
-      tell({ tells: "typing", room, people: [...inner.typing] });
-      break;
-    case ToClient.SAID:
-      tell({ tells: "said", room, said: inner.said.map(readSaid) });
-      break;
-    case ToClient.BLOCKED:
-      tell({ tells: "blocked", reason: inner.blocked });
-  }
-}
-
 function readAnswer(answer: AnswerMessage): Answer {
   const { state, steps, mayDecide } = answer;
   // Whatever is new, nothing goes on.
@@ -611,9 +582,6 @@ async function connect(
   async function handle(message: ToClient, arrivedAt: number): Promise<End | undefined> {
     if (service?.handle(message)) {
       const which = message.which();
-      if (which === ToClient.SIGNED_IN) {
-        rooms ??= new Rooms(address, showsCertificate, () => service!.token, readInRoom);
-      }
       if (which === ToClient.OPENED_DESKTOP || which === ToClient.OPENED_DESKTOP_ON) {
         sayHello();
       }
@@ -738,10 +706,10 @@ async function connect(
         }
         break;
       case ToClient.TYPING:
-        tell({ tells: "typing", room: "", people: [...message.typing] });
+        tell({ tells: "typing", people: [...message.typing] });
         break;
       case ToClient.SAID:
-        tell({ tells: "said", room: "", said: message.said.map(readSaid) });
+        tell({ tells: "said", said: message.said.map(readSaid) });
         break;
       case ToClient.QUALITY: {
         const now = performance.now();

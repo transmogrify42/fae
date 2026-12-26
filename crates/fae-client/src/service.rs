@@ -4,7 +4,6 @@ use crate::browser::{self, Browser};
 use crate::identity::{Identity, Proof};
 use crate::kept;
 use crate::keychain;
-use crate::rooms::Rooms;
 use crate::session::{Problem, Route};
 use crate::signing::Signer;
 use fae_network::{Endpoint, From, To, close, connect};
@@ -564,15 +563,6 @@ impl Route for Service {
         };
         line.open(&ToServer::OpenDesktop(spot), |_| {}).await?;
         Ok((line.from, line.to))
-    }
-
-    fn rooms(&self) -> Option<Rooms> {
-        Some(Rooms {
-            place: self.place.clone(),
-            certificate: self.certificate,
-            token: self.token.clone(),
-            device: self.device.clone(),
-        })
     }
 
     /// The token is the service's, so the desktop needs none.

@@ -121,10 +121,8 @@ struct ToServer {
     # to know or do, as JSON.
     announce @68 :Text;
     # Instead of hello, from the owner's own programs: a message for everyone who is connected.
-    joinRooms @69 :Data;
-    # Instead of `signIn`: the token of someone who has signed in, to chat in the rooms of their teams.
-    # The answer is `rooms`.
-    inRoom @70 :InRoom;        # `say`, `react`, `unsay` or `typing`.
+    unused69 @69 :Data;
+    unused70 @70 :Data;
     record @71 :Bool;          # Starts or ends the recording of the desktop.
     remember @72 :UInt32;
     # How many minutes of its past the desktop keeps from now on. Zero stops that, and
@@ -221,8 +219,8 @@ struct ToClient {
     report @45 :Text;          # The answer to `ask`, as JSON, and to a note with an administrator's order.
     announcement @46 :Text;    # From the administrator. It stays until the person has read it.
     waiting @47 :Text;         # Why a new desktop takes longer than usual.
-    rooms @48 :List(Text);     # What the rooms are called. What was written there follows.
-    inRoom @49 :InRoom;        # `said`, `typing`, `people` or `blocked`.
+    unused48 @48 :Data;
+    unused49 @49 :Data;
     recording @50 :Recording;  # At the start, and whenever it changes.
     recordings @51 :RecordingsTold;
     channel @52 :Channel;
@@ -245,11 +243,6 @@ struct Sign {
   challenge @1 :Data;
   # The client signs this after the SHA-256 hash of the certificate that it sees, for the namespace
   # `fae`. So nobody in between can use the signature.
-}
-
-struct InRoom {
-  room @0 :Text;
-  message @1 :Data;            # Another message, as it would be on its own.
 }
 
 struct Spot {

@@ -17,10 +17,8 @@ export function started(before: string): string | undefined {
   return /(?:^|[\s(])@([^@\n]{0,40})$/u.exec(before)?.[1];
 }
 
-/** What it sends. The chat knows where to. */
-type Written =
-  | Omit<Extract<Input, { does: "say" }>, "room">
-  | Omit<Extract<Input, { does: "type in the chat" }>, "room">;
+/** What it sends. */
+type Written = Extract<Input, { does: "say" | "type in the chat" }>;
 
 export class Composer {
   #field: HTMLTextAreaElement;
@@ -70,14 +68,6 @@ export class Composer {
 
   focus(): void {
     this.#field.focus();
-  }
-
-  get draft(): string {
-    return this.#changes ? "" : this.#field.value;
-  }
-
-  set draft(text: string) {
-    this.#field.value = text;
   }
 
   /** From the chat, where someone has dropped it. */

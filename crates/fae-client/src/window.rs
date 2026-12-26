@@ -147,9 +147,9 @@ pub enum Happened {
 
 /// What another thread has read. None if it isn't an image.
 pub enum Loaded {
-    /// The one in this room and the message with this number, small and large.
-    Small(String, u64, Option<ColorImage>),
-    Large(String, u64, Option<ColorImage>),
+    /// The one in the message with this number, small and large.
+    Small(u64, Option<ColorImage>),
+    Large(u64, Option<ColorImage>),
     /// The file that someone wants to send.
     Attached(Option<Vec<u8>>),
 }
@@ -1046,7 +1046,7 @@ impl App {
             Some(title) => title.to_owned(),
             None => format!("{} - Fae", self.name),
         };
-        let unread = (self.shown.as_ref()).map_or(0, |shown| shown.panel.chats.unread());
+        let unread = (self.shown.as_ref()).map_or(0, |shown| shown.panel.chat.unread);
         if unread > 0 {
             title = format!("({unread}) {title}");
         }
@@ -1353,7 +1353,7 @@ impl App {
         if std::mem::replace(&mut shown.free, free) != free {
             self.fit_at = Some(Instant::now());
         }
-        shown.unread = shown.panel.chats.unread();
+        shown.unread = shown.panel.chat.unread;
         let has_read = shown.unread != had_unread;
         let changes_cursor = had_pointer || had_pen != shown.panel.pen.is_up();
         if shown.panel.has_keyboard() {
@@ -1779,8 +1779,6 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::People(people) => panel.set_people(people),
         Event::MayChat(may) => panel.set_may_chat(may),
         Event::Said(said) => return panel.add_said(said),
-        Event::Rooms(service, names, remote) => panel.set_rooms(service, names, &remote),
-        Event::InRoom(room, event) => return panel.hear_in_room(&room, *event),
         Event::Writing(writing) => panel.set_writing(writing),
         Event::Shown(shown) => panel.show_drawings(shown),
         Event::MayUseBoard(may) => panel.set_may_use_board(may),
@@ -1954,8 +1952,6 @@ impl App {
             }
             Event::MayChat(_)
             | Event::Said(_)
-            | Event::Rooms(..)
-            | Event::InRoom(..)
             | Event::Writing(_)
             | Event::Shown(_)
             | Event::MayUseBoard(_)

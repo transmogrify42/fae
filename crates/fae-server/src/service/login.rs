@@ -5,12 +5,11 @@ use super::gateway::{Notes, Server, Servers};
 use super::limits::Known;
 use super::load::Meter;
 use super::notes::{self, Trusted};
-use super::orders::{ANNOUNCE, Order, is_resting, program_with};
+use super::orders::{Order, is_resting, program_with};
 use super::pam::Pam;
-use super::person::{self, Person, password_mark};
+use super::person::{Person, password_mark};
 use super::pools::{self, Pool};
-use super::rooms::Member;
-use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people as running, profiles};
+use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people as running};
 use super::{Ways, load, now, openid, saml};
 use crate::desktop::Account;
 use crate::desktop::audit::{self, Audit};
@@ -40,7 +39,6 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use tokio::time::timeout;
 
@@ -404,17 +402,6 @@ fn sign_in(
         let mut line = line.borrow_mut();
         line.send(&notes_of(&notes));
         line.send(&ToClient::Report(&report.to_string()));
-        return Ok(());
-    }
-    if let Ok(Some(ToServer::JoinRooms(token))) = next.to_server() {
-        let (session, groups) = session_with_groups(token, &Ways::load().map_err(broken)?)?;
-        let known = known(session.person(), groups)?;
-        let member = serde_json::to_string(&Member {
-            person: known.name,
-            groups: known.groups,
-        });
-        let member = member.expect("it has only text");
-        line.borrow_mut().send(&ToClient::Report(&member));
         return Ok(());
     }
     let Ok(Some(ToServer::SignIn(SignIn {
@@ -1155,7 +1142,6 @@ fn make_account(name: &str) -> Result<Option<Person>, String> {
     if !accounts::are_made()? {
         return Ok(None);
     }
-    profiles::check_owner(name, person::uid_for(name))?;
     Person::create(name).map(Some)
 }
 
@@ -1296,46 +1282,6 @@ impl SignedIn<'_> {
             .map_err(|reason| format!("The connection has ended: {reason}"))
     }
 
-    /// Brings what is new to this home, and what is new in it to the other servers.
-    fn sync_files(&self, fae: &Path, environment: &[(String, String)]) -> Result<(), String> {
-        if !profiles::are_used()? {
-            return Ok(());
-        }
-        profiles::make_folder(&self.person)?;
-        let problem = |reason| format!("Can't run fae as {}: {reason}", self.who.name);
-        let mut process = running::command(&self.person, fae)
-            .envs(environment.iter().cloned())
-            .args(["profile", profiles::SYNC])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(problem)?;
-        let errors = process.stderr.take().expect("it is piped");
-        let (send, said) = mpsc::channel();
-        std::thread::spawn(move || {
-            let mut text = String::new();
-            let _ = errors.take(LONGEST).read_to_string(&mut text);
-            let _ = send.send(text);
-        });
-        // Nobody needs to read about what takes a moment.
-        let mut patience = Duration::from_secs(2);
-        let said = loop {
-            match said.recv_timeout(patience) {
-                Ok(said) => break said,
-                Err(_) => {
-                    let why = "Getting your files. This can take a few minutes the first time.";
-                    self.line.borrow_mut().send(&ToClient::Waiting(why));
-                    patience = Duration::from_secs(60);
-                }
-            }
-        };
-        if process.wait().map_err(problem)?.success() {
-            return Ok(());
-        }
-        Err(said.trim_end().lines().last().unwrap_or_default().into())
-    }
-
     /// Gets a container's image if it isn't here yet. The person can read why it takes so long.
     fn fetch(&self, image: &str, environment: &[(String, String)]) -> Result<(), String> {
         let podman = |arguments: &[&str]| {
@@ -1385,7 +1331,6 @@ impl SignedIn<'_> {
             self.obey(verdict, None, "start", reason)
         })?;
         let environment = self.pam.open_session()?;
-        let files = self.sync_files(fae, &environment);
         let container = pool.and_then(Pool::container);
         if let Some(container) = &container {
             self.fetch(&container.image, &environment)?;
@@ -1445,16 +1390,6 @@ impl SignedIn<'_> {
             // The desktop is there for the next time.
             self.line.borrow_mut().send(&ToClient::Refused(&reason));
         }
-        if let Err(reason) = files {
-            log!("Can't bring the files of {}: {reason}", self.who.name);
-            // Working without them is better than not at all.
-            let text = "Your files from other servers aren't here right now. What you change here goes \
-                        there later.";
-            let mut announce = running::command(&self.person, fae);
-            announce.args([ANNOUNCE, &desktop.display.to_string(), text]);
-            // It has nothing to say, and whether it worked shows in the desktop.
-            let _ = announce.stdin(Stdio::null()).stdout(Stdio::null()).status();
-        }
         // Reading ends with the desktop's process, because nothing else has the other end.
         let mut lines = BufReader::new(process.stderr.take().expect("it is piped"));
         let mut line = Vec::new();
@@ -1474,9 +1409,6 @@ impl SignedIn<'_> {
         }
         let _ = process.wait();
         audit.write("ended", json!({}));
-        if let Err(reason) = self.sync_files(fae, &environment) {
-            log!("Can't take the files of {}: {reason}", self.who.name);
-        }
         Ok(())
     }
 }

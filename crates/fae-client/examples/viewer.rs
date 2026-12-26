@@ -174,8 +174,6 @@ impl Seen {
                 | Event::Recording(_)
                 | Event::Recordings(_)
                 | Event::Board(_)
-                | Event::Rooms(..)
-                | Event::InRoom(..)
                 | Event::Sound(..)
                 | Event::MayCall(_)
                 | Event::Callers(_)
