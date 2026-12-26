@@ -231,8 +231,8 @@ impl Pen {
     }
 
     /// `picture` is where the desktop is, in pixels of the window.
-    pub fn place(&mut self, picture: Option<Area>, window: (u32, u32), scale: f32) {
-        let [width, height] = [window.0, window.1].map(|side| side as f32 / scale);
+    pub fn place(&mut self, picture: Option<Area>, free: egui::Rect, scale: f32) {
+        let (width, height) = (free.width(), free.height());
         let room = [
             (width - 2.0 * EDGE).max(1.0),
             (height - TOP - EDGE).max(1.0),
@@ -240,8 +240,8 @@ impl Pen {
         let size = [BOARD.0 as f32, BOARD.1 as f32];
         let fit = (room[0] / size[0]).min(room[1] / size[1]);
         let board = Area {
-            x: (width - size[0] * fit) / 2.0 * scale,
-            y: (TOP + (room[1] - size[1] * fit) / 2.0) * scale,
+            x: (free.left() + (width - size[0] * fit) / 2.0) * scale,
+            y: (free.top() + TOP + (room[1] - size[1] * fit) / 2.0) * scale,
             width: size[0] * fit * scale,
             height: size[1] * fit * scale,
         };

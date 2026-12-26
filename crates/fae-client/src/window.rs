@@ -4,6 +4,7 @@ use crate::Options;
 use crate::browser;
 use crate::capture;
 use crate::channels::ForChannel;
+use crate::chat_window::ChatWindow;
 use crate::clipboard::{self, Change};
 use crate::courier::{News, Wish as FilesWish, safe_name};
 use crate::device;
@@ -23,7 +24,7 @@ use crate::pen::Pen;
 use crate::picture::Painter;
 use crate::player;
 use crate::session::{CursorImage, Event, Frame, Remote, Running};
-use crate::settings::Choices;
+use crate::settings::{ChatPlace, Choices};
 use crate::shortcuts::Shortcuts;
 use crate::start::{self, Begun, FindLocal, Found, Helpers, StartWindow, Step, Wish};
 use crate::ui::Layer;
@@ -610,8 +611,13 @@ impl ApplicationHandler<Happened> for Program {
                 } else if let Some(shown) =
                     (self.desktop.as_mut()).and_then(|desktop| desktop.app.shown.as_mut())
                 {
-                    shown.panel.read(event.window_event);
-                    shown.window.request_redraw();
+                    let chat = shown.chat.as_mut();
+                    if let Some(chat) = chat.filter(|chat| chat.id() == event.window_id) {
+                        chat.read(event.window_event);
+                    } else {
+                        shown.panel.read(event.window_event);
+                        shown.window.request_redraw();
+                    }
                 }
             }
         }
@@ -640,7 +646,7 @@ impl ApplicationHandler<Happened> for Program {
         if let Some(desktop) = &mut self.desktop {
             if desktop.app.has_window(id) {
                 desktop.app.hear(event);
-            } else {
+            } else if !desktop.app.hear_chat(id, &event) {
                 desktop.app.hear_beside(id, event);
             }
         }
@@ -750,6 +756,11 @@ struct Shown {
     panel: Panel,
     /// The windows on other monitors.
     beside: Vec<Beside>,
+    chat: Option<ChatWindow>,
+    /// How many messages the title says are new.
+    unread: usize,
+    /// The part of the window that the desktop has.
+    free: egui::Rect,
     /// What the panel looks like now.
     layer: Option<Layer>,
     /// The desktop's last picture.
@@ -847,6 +858,43 @@ impl App {
 
     fn spread_now(&mut self) {
         self.look_at = Some(Instant::now());
+    }
+
+    /// Opens or closes the window of the chat.
+    fn place_chat(&mut self, events: &ActiveEventLoop) {
+        let Some(shown) = &mut self.shown else { return };
+        if !shown.panel.has_chat_window() {
+            shown.chat = None;
+            return;
+        }
+        if shown.chat.is_some() {
+            return;
+        }
+        let proxy = self.proxy.clone();
+        let blocks = self.blocks_capture;
+        match ChatWindow::open(events, &shown.panel, &shown.painter, proxy, blocks) {
+            Ok(chat) => shown.chat = Some(chat),
+            Err(reason) => {
+                shown.panel.choices.chat = ChatPlace::Right;
+                self.tell(reason);
+            }
+        }
+    }
+
+    /// Returns whether this is the window of the chat.
+    fn hear_chat(&mut self, id: WindowId, event: &WindowEvent) -> bool {
+        let Some(shown) = &mut self.shown else {
+            return false;
+        };
+        let chat = shown.chat.as_mut().filter(|chat| chat.id() == id);
+        let Some(chat) = chat else { return false };
+        if chat.hear(event, &mut shown.panel) {
+            shown.panel.close_chat();
+        }
+        if shown.panel.is_stale() {
+            shown.window.request_redraw();
+        }
+        true
     }
 
     /// Takes in what happens in a window on another monitor, as if it were in the main one.
@@ -948,6 +996,9 @@ impl App {
             painter,
             panel,
             beside: Vec::new(),
+            chat: None,
+            unread: 0,
+            free: egui::Rect::ZERO,
             layer: None,
             live: None,
             is_watching: false,
@@ -998,22 +1049,19 @@ impl App {
     fn fit_desktop(&self) {
         let Some(shown) = &self.shown else { return };
         let window = &shown.window;
-        let size: LogicalSize<f32> = window.inner_size().to_logical(window.scale_factor());
-        let size = (
-            size.width as u16,
-            (size.height - shown.panel.strip()) as u16,
-        );
+        let all = logical(window);
+        let free = shown.panel.free(all).size();
+        let size = (free.x as u16, free.y as u16);
         if self.monitors.are_several() {
-            let wanted = (self.monitors).wanted(window, shown.panel.strip(), &shown.beside);
+            let wanted = (self.monitors).wanted(window, (all - free).into(), &shown.beside);
             self.remote.send(ToServer::Arrange(wanted));
             return;
         }
         let (width, height) = match self.choices.size {
             Some(size) => size,
             None if self.choices.all_pixels => {
-                let all = window.inner_size();
-                let strip = f64::from(shown.panel.strip()) * window.scale_factor();
-                (all.width as u16, (f64::from(all.height) - strip) as u16)
+                let pixels = free * window.scale_factor() as f32;
+                (pixels.x.round() as u16, pixels.y.round() as u16)
             }
             None => size,
         };
@@ -1213,20 +1261,31 @@ impl App {
     fn paint(&mut self) {
         let Some(shown) = &mut self.shown else { return };
         let had_pointer = shown.panel.has_pointer();
-        let had_strip = shown.panel.strip();
         let had_pen = shown.panel.pen.is_up();
+        let had_unread = shown.unread;
         let scale = shown.window.scale_factor() as f32;
-        let window: (u32, u32) = shown.window.inner_size().into();
-        shown.panel.pen.place(shown.painter.area(), window, scale);
-        let taken = shown.panel.recordings.taken(window.0 as f32 / scale);
-        shown.painter.left = (taken * scale).round() as u32;
+        let all = logical(&shown.window);
+        let free = shown.panel.free(all);
+        (shown.panel.pen).place(shown.painter.area(), free, scale);
+        let taken = shown.panel.recordings.taken(all.x);
+        if shown.panel.is_stale()
+            && let Some(chat) = &mut shown.chat
+        {
+            chat.refresh();
+        }
         if !shown.panel.is_visible() {
             shown.layer = None;
+            shown.panel.rest();
         } else if shown.panel.is_stale() {
             shown.layer = Some(shown.panel.draw(&shown.window));
         }
-        let strip = shown.panel.strip();
-        shown.painter.top = (f64::from(strip) * shown.window.scale_factor()).round() as u32;
+        let has_moved =
+            taken != shown.panel.recordings.taken(all.x) || free != shown.panel.free(all);
+        let free = shown.panel.free(all);
+        let sides = free.with_min_x(free.left() + taken) * scale;
+        let [left, top] = sides.min.to_vec2().into();
+        let [width, height] = sides.size().into();
+        shown.painter.free = Some([left, top, width, height].map(|side| side.round() as u32));
         if std::mem::take(&mut shown.panel.pen.wants_picture)
             && let Some(picture) = shown.painter.save(shown.panel.pen.board())
         {
@@ -1252,16 +1311,17 @@ impl App {
             let pen = Some(&shown.panel.pen);
             shown.painter.paint(&shown.window, pen, layer)
         };
-        let has_moved = taken != shown.panel.recordings.taken(window.0 as f32 / scale);
         if tries_again || has_moved || shown.panel.is_stale() {
             shown.window.request_redraw();
         }
         for beside in &shown.beside {
             beside.window.request_redraw();
         }
-        if strip != had_strip {
+        if std::mem::replace(&mut shown.free, free) != free {
             self.fit_at = Some(Instant::now());
         }
+        shown.unread = shown.panel.chats.unread();
+        let has_read = shown.unread != had_unread;
         let changes_cursor = had_pointer || had_pen != shown.panel.pen.is_up();
         if shown.panel.has_keyboard() {
             // It may just have opened, and then the desktop doesn't hear when these go up.
@@ -1269,6 +1329,9 @@ impl App {
         }
         if changes_cursor {
             self.show_cursor();
+        }
+        if has_read {
+            self.show_title();
         }
         self.follow_choices();
     }
@@ -1639,6 +1702,12 @@ pub fn attributes(title: &str) -> WindowAttributes {
     attributes
 }
 
+/// The window's size in the units that apps use.
+fn logical(window: &Window) -> egui::Vec2 {
+    let size = window.inner_size().to_logical(window.scale_factor());
+    egui::vec2(size.width, size.height)
+}
+
 fn dialog(window: &Window) -> rfd::AsyncFileDialog {
     rfd::AsyncFileDialog::new().set_parent(window)
 }
@@ -1719,6 +1788,7 @@ impl App {
             self.spread_now();
             self.tell(reason);
         }
+        self.place_chat(events);
         if self.fit_at.is_some_and(|time| time <= Instant::now()) {
             self.fit_at = None;
             self.fit_desktop();
@@ -1742,6 +1812,10 @@ impl App {
             asks = shown.panel.wait();
             draws = shown.panel.is_stale();
             panel_next = shown.panel.next();
+            if let Some(chat) = &mut shown.chat {
+                chat.wait();
+                panel_next = panel_next.into_iter().chain(chat.next()).min();
+            }
         }
         if draws {
             self.redraw();
@@ -1908,7 +1982,8 @@ impl App {
                 self.blocks_capture = is_on;
                 let blocked = self.shown.as_ref().map(|shown| {
                     let beside = shown.beside.iter().map(|beside| &beside.window);
-                    let mut windows = beside.chain([&shown.window]);
+                    let chat = shown.chat.iter().map(|chat| &chat.window);
+                    let mut windows = beside.chain(chat).chain([&shown.window]);
                     windows.try_for_each(|window| capture::block(window, is_on))
                 });
                 if let Some(Err(reason)) = blocked {
@@ -1918,8 +1993,9 @@ impl App {
             Event::App(app) => {
                 if let Some(shown) = &mut self.shown {
                     shown.panel.is_one_app = true;
-                    let strip = shown.panel.strip().into();
-                    let size = self.one_app.hear(&app, &shown.window, strip);
+                    let all = logical(&shown.window);
+                    let taken = all - shown.panel.free(all).size();
+                    let size = self.one_app.hear(&app, &shown.window, taken.into());
                     self.show_title();
                     if let Some(size) = size {
                         self.hear(WindowEvent::Resized(size));

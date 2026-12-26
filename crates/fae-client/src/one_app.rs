@@ -38,9 +38,14 @@ impl OneApp {
         self.title.as_deref() == Some("")
     }
 
-    /// Takes in what the app says. `strip` is what the window needs for something else. Returns
+    /// Takes in what the app says. `taken` is what the window needs for something else. Returns
     /// the window's new size if it has that already. Otherwise, the window hears of it later.
-    pub fn hear(&mut self, app: &App, window: &Window, strip: f64) -> Option<PhysicalSize<u32>> {
+    pub fn hear(
+        &mut self,
+        app: &App,
+        window: &Window,
+        taken: [f32; 2],
+    ) -> Option<PhysicalSize<u32>> {
         self.title = Some(app.title.clone().into_owned());
         if !app.icon.is_empty() {
             window.set_window_icon(read_icon(&app.icon));
@@ -53,7 +58,10 @@ impl OneApp {
             && window.fullscreen().is_none()
             && !window.is_maximized()
         {
-            let wanted = LogicalSize::new(f64::from(width), f64::from(height) + strip);
+            let wanted = LogicalSize::new(
+                f64::from(width) + f64::from(taken[0]),
+                f64::from(height) + f64::from(taken[1]),
+            );
             return window.request_inner_size(match window.current_monitor() {
                 Some(monitor) => shrink(wanted, &monitor),
                 None => wanted,

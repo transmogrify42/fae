@@ -5,7 +5,7 @@ use crate::another_device::AnotherDevice;
 use crate::call::Call;
 use crate::camera::{self, Filming};
 use crate::cards::Cards;
-use crate::chat::News;
+use crate::chat::{Leaves, News, Room};
 use crate::chats::Chats;
 use crate::connecting::Connecting;
 use crate::courier;
@@ -21,7 +21,7 @@ use crate::security_keys::SecurityKeys;
 use crate::session::{Event, Frame as Picture, Remote};
 #[cfg(target_os = "macos")]
 use crate::settings;
-use crate::settings::{Choices, Page, Parts, Place, Settings};
+use crate::settings::{ChatPlace, Choices, Page, Parts, Place, Settings};
 use crate::sound::{self, For};
 use crate::start::Helpers;
 use crate::ui::{Colors, Icon, Layer, Screen, bold, button, card, ring};
@@ -68,11 +68,16 @@ const EDGE: f32 = 8.0;
 const LINE: Vec2 = vec2(36.0, 12.0);
 const WIDTH: f32 = 352.0;
 
+/// How high the chat is below the desktop.
+const CHAT: f32 = 288.0;
+
+/// In a narrower window than this, the chat is over the desktop.
+const NARROW: f32 = 768.0;
+
 /// What someone has opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Open {
     List,
-    Chat,
     Settings,
     Files,
     /// A recording, instead of the desktop.
@@ -93,7 +98,6 @@ enum Shape {
     /// How to join a call.
     Call,
     List,
-    Chat,
 }
 
 pub struct Panel {
@@ -121,6 +125,7 @@ pub struct Panel {
     /// The desktop shows only one app, which stays on one monitor.
     pub is_one_app: bool,
     open: Option<Open>,
+    has_chat: bool,
     /// Something has changed since it was drawn.
     is_stale: bool,
     /// It shows until then, even if nobody looks for it.
@@ -208,6 +213,7 @@ impl Panel {
             chats: Chats::default(),
             choices,
             open: None,
+            has_chat: false,
             is_one_app: false,
             is_stale: true,
             until: Some(Instant::now() + HELLO),
@@ -535,9 +541,6 @@ impl Panel {
         if what == self.open {
             return;
         }
-        if self.open == Some(Open::Chat) {
-            self.chats.close();
-        }
         self.recordings.forget_list();
         // An answer is still there after someone has looked at a moment in it.
         if self.open == Some(Open::Settings) && what != Some(Open::Player) {
@@ -561,7 +564,6 @@ impl Panel {
                 self.connecting.look();
             }
             Some(Open::Files) => self.files.open(),
-            Some(Open::Chat) => self.chats.open(),
             Some(Open::List | Open::Player) => {}
             None => self.give_up_keyboard(),
         }
@@ -569,6 +571,63 @@ impl Panel {
             window.set_cursor_visible(true);
             window.set_cursor(CursorIcon::Default);
         }
+    }
+
+    pub fn screen(&self) -> &Screen {
+        &self.screen
+    }
+
+    fn open_chat(&mut self, window: &Window) {
+        self.show(window, None);
+        self.has_chat = true;
+        self.is_stale = true;
+        self.chats.open();
+        self.was_clicked = !self.has_chat_window();
+    }
+
+    pub fn close_chat(&mut self) {
+        self.has_chat = false;
+        self.is_stale = true;
+        self.chats.close();
+        self.give_up_keyboard();
+    }
+
+    /// Whether the chat wants a window of its own.
+    pub fn has_chat_window(&self) -> bool {
+        self.has_chat && self.choices.chat == ChatPlace::Window
+    }
+
+    /// Where the chat is in a window of this size, if it is there.
+    fn dock(&self, size: Vec2) -> Option<Rect> {
+        if !self.has_chat || self.has_chat_window() || self.open == Some(Open::Player) {
+            return None;
+        }
+        let all = Rect::from_min_size(Pos2::ZERO, size);
+        if size.x < NARROW {
+            let width = WIDTH.min(size.x - 2.0 * EDGE);
+            let top = self.strip() + EDGE;
+            let size = vec2(width, (size.y - top - EDGE).min(544.0));
+            return Some(Align2::CENTER_TOP.anchor_size(pos2(all.center().x, top), size));
+        }
+        Some(match self.choices.chat {
+            ChatPlace::Left => all.with_max_x(WIDTH),
+            ChatPlace::Bottom => all.with_min_y(size.y - CHAT.min(size.y * 0.45)),
+            _ => all.with_min_x(size.x - WIDTH),
+        })
+    }
+
+    /// The part of a window of this size that the desktop gets.
+    pub fn free(&self, size: Vec2) -> Rect {
+        let mut free = Rect::from_min_size(Pos2::ZERO, size);
+        if let Some(dock) = self.dock(size).filter(|_| size.x >= NARROW) {
+            match self.choices.chat {
+                ChatPlace::Left => free.min.x = dock.right(),
+                ChatPlace::Bottom => free.max.y = dock.top(),
+                _ => free.max.x = dock.left(),
+            }
+        }
+        free.min.y += self.strip();
+        free
     }
 
     pub fn open_settings(&mut self, window: &Window) {
@@ -637,10 +696,7 @@ impl Panel {
     /// Does what someone has chosen in the menus, if it is something in here.
     #[cfg(target_os = "macos")]
     pub fn choose(&mut self, window: &Window, choice: Choice) {
-        if matches!(
-            choice,
-            Choice::Settings(_) | Choice::Past | Choice::Files | Choice::Chat
-        ) {
+        if matches!(choice, Choice::Settings(_) | Choice::Past | Choice::Files) {
             self.pen.put_down();
         }
         match choice {
@@ -651,7 +707,7 @@ impl Panel {
             // It can be turned on there.
             Choice::Past => self.open_settings_at(window, Page::Recording),
             Choice::Files => self.show(window, Some(Open::Files)),
-            Choice::Chat => self.show(window, Some(Open::Chat)),
+            Choice::Chat => self.open_chat(window),
             Choice::Board => self.draw_on(window, Surface::Board),
             Choice::Draw => self.draw_on(window, Surface::Desktop),
             Choice::Join | Choice::Leave => {
@@ -711,16 +767,15 @@ impl Panel {
             return Some(Shape::Pen);
         }
         let asks = self.devices().iter().any(|device| device.asks());
-        if asks && !matches!(self.open, Some(Open::List | Open::Chat)) {
+        if asks && self.open != Some(Open::List) {
             return Some(Shape::Device);
         }
         let is_alone = !self.has_others();
-        if is_alone && self.open != Some(Open::Chat) && self.chats.news.is_none() {
+        if is_alone && self.chats.news.is_none() {
             return self.is_wanted().then_some(Shape::Alone);
         }
         Some(match self.open {
             Some(Open::List) => Shape::List,
-            Some(Open::Chat) => Shape::Chat,
             _ if self.people.has_question() => Shape::Question,
             _ if self.chats.news.is_some() => Shape::News,
             _ if self.choices.place == Place::Hide && !self.is_wanted() => Shape::Line,
@@ -738,7 +793,13 @@ impl Panel {
             || self.buttons() > 0
             || self.call.is_in()
             || self.choices.shows_numbers
+            || self.has_chat && !self.has_chat_window()
             || self.shape().is_some()
+    }
+
+    /// Nothing of it shows, so there is nothing to draw either.
+    pub fn rest(&mut self) {
+        self.is_stale = false;
     }
 
     /// Whether the mouse is on it, and not on the desktop.
@@ -757,7 +818,7 @@ impl Panel {
 
     /// Whether what the person types is for it.
     pub fn has_keyboard(&self) -> bool {
-        self.open.is_some() && self.was_clicked
+        (self.open.is_some() || self.has_chat) && self.was_clicked
             || self.is_called
             || self.has_window()
             || self.pen.has_keyboard()
@@ -850,9 +911,9 @@ impl Panel {
 
     /// Where its middle is, from the left. It always stays inside.
     fn middle(&self, window: &Window) -> f32 {
-        let size = window.inner_size().to_logical::<f32>(window.scale_factor());
-        let free = (size.width - self.area.width().max(0.0) - 2.0 * EDGE).max(0.0);
-        size.width / 2.0 + self.choices.side * free / 2.0
+        let room = self.free(size_of(window));
+        let free = (room.width() - self.area.width().max(0.0) - 2.0 * EDGE).max(0.0);
+        room.center().x + self.choices.side * free / 2.0
     }
 
     /// Does what is due. Returns whether to ask the desktop how the picture arrives.
@@ -917,6 +978,9 @@ impl Panel {
         let context = self.screen.context.clone();
         let mut next = self.open;
         let mut surface = None;
+        let mut opens_chat = false;
+        let mut leaves = Leaves::Nothing;
+        let free = self.free(size_of(window));
         let scale = window.scale_factor() as f32;
         self.pen.flush(&context);
         // A recording is dark for everyone, so that nobody takes it for the desktop.
@@ -927,6 +991,9 @@ impl Panel {
         });
         let output = context.run_ui(input, |ui| {
             let context = ui.ctx().clone();
+            if self.has_chat_window() {
+                Screen::keep_beside(&context);
+            }
             if std::mem::take(&mut self.focuses) {
                 context.memory_mut(|memory| memory.move_focus(egui::FocusDirection::Next));
             }
@@ -938,13 +1005,20 @@ impl Panel {
             }
             self.pen.paint(&context, &self.people, scale);
             if self.strip() > 0.0 && !self.pen.is_on_board() {
-                draw_strip(ui);
+                draw_strip(ui, free);
             }
             if self.choices.shows_numbers {
-                self.settings.draw_numbers(&context);
+                self.settings.draw_numbers(&context, free);
             }
             if let Some(shape) = self.shape() {
-                self.float(&context, window, shape, &mut next, &mut surface);
+                self.float(
+                    &context,
+                    window,
+                    shape,
+                    &mut next,
+                    &mut surface,
+                    &mut opens_chat,
+                );
             }
             let mut place = self.beside(window);
             self.call.draw_buttons(&context, place);
@@ -965,8 +1039,12 @@ impl Panel {
                 }
                 Err(reason) => self.tell(reason),
             }
-            let top = self.strip().max(EDGE + device::SIZE) + EDGE;
-            (self.call).draw_faces(&context, &self.people, top, &mut self.choices.corner);
+            let top = (EDGE + device::SIZE).max(free.top()) + EDGE;
+            let room = free.with_min_y(top);
+            (self.call).draw_faces(&context, &self.people, room, &mut self.choices.corner);
+            if let Some(dock) = self.dock(context.content_rect().size()) {
+                leaves = self.draw_chat(&context, dock);
+            }
             self.pen.draw_note(&context, scale);
             self.files.draw_over(&context);
             if self.open == Some(Open::Files) {
@@ -1006,10 +1084,10 @@ impl Panel {
                 };
                 below += EDGE;
                 if let Some((notice, _)) = &self.notice {
-                    below += draw_notice(&context, notice, below) + GAP;
+                    below += draw_notice(&context, notice, below, free) + GAP;
                 }
                 if let Some(text) = &self.announcement
-                    && draw_announcement(&context, text, below)
+                    && draw_announcement(&context, text, below, free)
                 {
                     self.announcement = None;
                 }
@@ -1032,14 +1110,102 @@ impl Panel {
         }
         next = next.filter(|open| match open {
             Open::List => self.has_others(),
-            Open::Chat => self.chats.is_useful(),
             Open::Files => self.files.is_allowed(),
             Open::Settings => true,
             Open::Player => self.recordings.is_watching(),
         });
         self.show(window, next);
+        if opens_chat {
+            self.open_chat(window);
+        }
+        match leaves {
+            Leaves::Nothing => {}
+            Leaves::Keyboard if window_is_wide(window) => {
+                self.give_up_keyboard();
+                self.is_stale = true;
+            }
+            Leaves::Keyboard | Leaves::Chat => self.close_chat(),
+        }
+        if self.has_chat && !self.chats.is_useful() {
+            self.close_chat();
+        }
         self.is_stale |= next != self.open;
         self.screen.finish(window, output)
+    }
+
+    /// The chat beside the desktop, or over it.
+    fn draw_chat(&mut self, context: &egui::Context, dock: Rect) -> Leaves {
+        let was = self.choices.chat;
+        let colors = Colors::of(context);
+        let is_over = context.content_rect().width() < NARROW;
+        let mut frame = Frame::NONE.fill(colors.panel);
+        if is_over {
+            frame = card(colors, 22);
+        }
+        let area = Area::new(Id::unique("chat"))
+            .order(Order::Middle)
+            .fixed_pos(dock.min)
+            .constrain(false);
+        let room = Room {
+            width: dock.width(),
+            height: dock.height(),
+            fills: !is_over,
+        };
+        let is_read = self.screen.is_read;
+        let shown = area.show(context, |ui| {
+            let place = (!is_over).then_some(&mut self.choices.chat);
+            let (people, chats) = (&self.people, &mut self.chats);
+            let (remote, loader) = (&self.remote, &self.loader);
+            let shown = frame.show(ui, |ui| {
+                chats.draw(ui, room, place, people, remote, loader, is_read)
+            });
+            if !is_over {
+                let line = Stroke::new(1.0, colors.fill_more);
+                let kind = egui::StrokeKind::Outside;
+                ui.painter().rect_stroke(dock, 0.0, line, kind);
+            }
+            shown.inner
+        });
+        if was != self.choices.chat {
+            // Someone who has moved it goes on writing there.
+            self.chats.open();
+            self.is_stale = true;
+        }
+        shown.inner
+    }
+
+    /// The same in a window of its own.
+    pub fn draw_chat_in(&mut self, screen: &mut Screen, window: &Window) -> Layer {
+        let (news, was) = (self.chats.unread(), self.choices.chat);
+        let input = screen.start(window);
+        let context = screen.context.clone();
+        let mut leaves = Leaves::Nothing;
+        let output = context.run_ui(input, |ui| {
+            let area = ui.ctx().content_rect();
+            let colors = Colors::of(ui.ctx());
+            ui.painter().rect_filled(area, 0.0, colors.panel);
+            let room = Room {
+                width: area.width(),
+                height: area.height(),
+                fills: true,
+            };
+            let place = Some(&mut self.choices.chat);
+            let (people, chats) = (&self.people, &mut self.chats);
+            let (remote, loader) = (&self.remote, &self.loader);
+            leaves = chats.draw(ui, room, place, people, remote, loader, screen.is_read);
+        });
+        if leaves == Leaves::Chat {
+            self.close_chat();
+        }
+        if was != self.choices.chat {
+            // It goes back into the main window.
+            self.chats.open();
+        }
+        // What the main window shows can use them too.
+        self.is_stale |= !output.textures_delta.is_empty()
+            || news != self.chats.unread()
+            || was != self.choices.chat;
+        screen.finish(window, output)
     }
 
     fn float(
@@ -1049,9 +1215,10 @@ impl Panel {
         shape: Shape,
         next: &mut Option<Open>,
         surface: &mut Option<Surface>,
+        opens_chat: &mut bool,
     ) {
         let colors = Colors::of(context);
-        let is_large = matches!(shape, Shape::List | Shape::Chat);
+        let is_large = shape == Shape::List;
         let is_docked = self.strip() > 0.0;
         // It comes out of the edge, so there is no gap where the mouse would lose it.
         let is_at_edge = self.choices.place == Place::Hide && self.has_others();
@@ -1068,13 +1235,12 @@ impl Panel {
         if shape == Shape::Line {
             frame = Frame::NONE;
         }
-        let most = context.content_rect().height() - top - EDGE;
         let area = Area::new(Id::unique("panel"))
             .pivot(Align2::CENTER_TOP)
             .fixed_pos(pos2(self.middle(window), top))
             .constrain(false);
         let shown = area.show(context, |ui| {
-            frame.show(ui, |ui| self.fill(ui, shape, most, next, surface));
+            frame.show(ui, |ui| self.fill(ui, shape, next, surface, opens_chat));
         });
         let area = shown.response.rect;
         if (area.width() - self.area.width()).abs() > 0.5 {
@@ -1102,12 +1268,9 @@ impl Panel {
             return pos2(self.middle(window) - wide / 2.0, top);
         }
         let right = self.area.right() + GAP;
-        let width = window
-            .inner_size()
-            .to_logical::<f32>(window.scale_factor())
-            .width;
+        let end = self.free(size_of(window)).right();
         let left = self.area.left() - GAP - wide;
-        let is_inside = right + wide + EDGE <= width;
+        let is_inside = right + wide + EDGE <= end;
         pos2(if is_inside { right } else { left }, top)
     }
 
@@ -1115,9 +1278,9 @@ impl Panel {
         &mut self,
         ui: &mut Ui,
         shape: Shape,
-        most: f32,
         next: &mut Option<Open>,
         surface: &mut Option<Surface>,
+        opens_chat: &mut bool,
     ) {
         match shape {
             Shape::Alone => {
@@ -1137,7 +1300,7 @@ impl Panel {
                             unread => format!("Chat ({unread})"),
                         };
                         if labeled_button(ui, Icon::Chat, &label).clicked() {
-                            *next = Some(Open::Chat);
+                            *opens_chat = true;
                         }
                     }
                     if self.files.is_allowed()
@@ -1183,7 +1346,7 @@ impl Panel {
                     if is_board {
                         *surface = Some(Surface::Board);
                     } else {
-                        *next = Some(Open::Chat);
+                        *opens_chat = true;
                     }
                 }
             }
@@ -1215,7 +1378,7 @@ impl Panel {
                     match wish {
                         Some(Wish::Settings) => *next = Some(Open::Settings),
                         Some(Wish::Files) => *next = Some(Open::Files),
-                        Some(Wish::Chat) => *next = Some(Open::Chat),
+                        Some(Wish::Chat) => *opens_chat = true,
                         Some(Wish::Call) => {
                             *next = None;
                             self.call.press();
@@ -1227,20 +1390,13 @@ impl Panel {
                     }
                 });
             }
-            Shape::Chat => {
-                let is_read = self.screen.is_read;
-                let chats = &mut self.chats;
-                let most = most.min(544.0);
-                if chats.draw(ui, most, &self.people, &self.remote, &self.loader, is_read) {
-                    *next = None;
-                }
-            }
         }
     }
 
     /// People can move it to the side.
     fn follow_drag(&mut self, ui: &Ui, response: &Response) {
-        let free = ui.ctx().content_rect().width() - self.area.width() - 2.0 * EDGE;
+        let free =
+            self.free(ui.ctx().content_rect().size()).width() - self.area.width() - 2.0 * EDGE;
         if response.dragged() && free > 0.0 {
             let side = self.choices.side + 2.0 * response.drag_delta().x / free;
             self.choices.side = side.clamp(-1.0, 1.0);
@@ -1287,10 +1443,19 @@ impl Panel {
     }
 }
 
-fn draw_strip(ui: &Ui) {
+fn size_of(window: &Window) -> Vec2 {
+    let size = window.inner_size().to_logical(window.scale_factor());
+    vec2(size.width, size.height)
+}
+
+fn window_is_wide(window: &Window) -> bool {
+    size_of(window).x >= NARROW
+}
+
+/// Above the free part of the window.
+fn draw_strip(ui: &Ui, free: Rect) {
     let context = ui.ctx();
-    let mut area = context.content_rect();
-    area.max.y = area.top() + STRIP;
+    let area = free.with_min_y(0.0).with_max_y(free.top());
     let painter = context.layer_painter(egui::LayerId::background());
     let colors = Colors::of(context);
     painter.rect_filled(area, 0.0, colors.panel.lerp_to_gamma(colors.fill_more, 0.6));
@@ -1317,10 +1482,12 @@ fn draw_line(ui: &Ui, area: Rect, has_news: bool) {
 }
 
 /// Returns whether the person has read it.
-fn draw_announcement(context: &egui::Context, text: &str, top: f32) -> bool {
+fn draw_announcement(context: &egui::Context, text: &str, top: f32, free: Rect) -> bool {
     const TITLE: &str = "Message from your administrator";
     let colors = Colors::of(context);
-    let area = Area::new(Id::unique("announcement")).anchor(Align2::CENTER_TOP, vec2(0.0, top));
+    let area = Area::new(Id::unique("announcement"))
+        .anchor(Align2::CENTER_TOP, vec2(0.0, top))
+        .constrain_to(free.with_min_y(0.0));
     let shown = area.show(context, |ui| {
         let frame = card(colors, 18).inner_margin(Margin::same(16));
         frame
@@ -1342,10 +1509,11 @@ fn draw_announcement(context: &egui::Context, text: &str, top: f32) -> bool {
 }
 
 /// Returns how high it is.
-fn draw_notice(context: &egui::Context, notice: &str, top: f32) -> f32 {
+fn draw_notice(context: &egui::Context, notice: &str, top: f32, free: Rect) -> f32 {
     let colors = Colors::of(context);
     Area::new(Id::unique("notice"))
         .anchor(Align2::CENTER_TOP, vec2(0.0, top))
+        .constrain_to(free.with_min_y(0.0))
         .interactable(false)
         .show(context, |ui| {
             let frame = card(colors, 18).inner_margin(Margin::symmetric(16, 8));

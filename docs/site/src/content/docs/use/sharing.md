@@ -48,7 +48,10 @@ Everyone sees the pointers of the others, with their names. In the panel, choose
 **Chat** reaches the people who are in the desktop. Someone who joins later can read what was written before. You can use
 Markdown and paste images. The chat is gone when the desktop ends.
 
-![The chat, open over a desktop, with messages from three people.](../../../assets/chat.webp)
+The chat opens at the right of the desktop. The button beside its close button moves it to the left or the bottom, or into a
+window of its own, for example for another monitor. Fae remembers what you choose. On a phone, the chat is over the desktop.
+
+![The chat at the right of a desktop, with messages from three people.](../../../assets/chat.webp)
 
 If your organization has set up [rooms for teams](/fae/servers/chat-rooms/), they are in the chat too, and their messages stay.
 

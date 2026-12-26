@@ -61,13 +61,13 @@ impl Faces {
         self.faces.remove(&None);
     }
 
-    /// `top` is how much of the window the panel needs.
+    /// `window` is the part of the window that is free for them.
     pub fn draw(
         &mut self,
         context: &egui::Context,
         callers: &[Caller],
         people: &People,
-        top: f32,
+        window: Rect,
         corner: &mut Corner,
     ) {
         let you = people.you().map(|you| you.number);
@@ -77,8 +77,7 @@ impl Faces {
         if shown.is_empty() {
             return;
         }
-        let window = context.content_rect();
-        let rows = ((window.height() - top - EDGE + GAP) / (TILE.y + GAP)).max(1.0) as usize;
+        let rows = ((window.height() - EDGE + GAP) / (TILE.y + GAP)).max(1.0) as usize;
         let rows = rows.min(shown.len());
         let columns = shown.len().div_ceil(rows);
         let size = vec2(columns as f32, rows as f32) * (TILE + Vec2::splat(GAP)) - Vec2::splat(GAP);
@@ -91,7 +90,7 @@ impl Faces {
             if corner.is_bottom {
                 window.bottom() - EDGE - size.y
             } else {
-                window.top() + top
+                window.top()
             },
         );
         let area = Area::new(Id::unique("cameras"))

@@ -70,6 +70,7 @@ pub struct Choices {
     /// On all of this computer's monitors.
     pub all_monitors: bool,
     pub place: Place,
+    pub chat: ChatPlace,
     /// How far the panel is from the middle, from -1 at the left to 1 at the right.
     pub side: f32,
     /// Where the cameras of a call are.
@@ -83,6 +84,17 @@ pub struct Choices {
 pub struct Corner {
     pub is_left: bool,
     pub is_bottom: bool,
+}
+
+/// Where the chat is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ChatPlace {
+    #[default]
+    Right,
+    Left,
+    Bottom,
+    /// In a window of its own.
+    Window,
 }
 
 /// Where the panel with the people is.
@@ -449,7 +461,7 @@ impl Settings {
     }
 
     /// The numbers in the lower right corner. The mouse goes through them.
-    pub fn draw_numbers(&self, context: &egui::Context) {
+    pub fn draw_numbers(&self, context: &egui::Context, free: Rect) {
         let [_, delay, _, frames, data, _] = &self.state_now;
         if delay.is_empty() {
             return;
@@ -457,7 +469,7 @@ impl Settings {
         let colors = Colors::of(context);
         let layer = egui::LayerId::new(egui::Order::Background, Id::unique("numbers"));
         let painter = context.layer_painter(layer);
-        let corner = context.content_rect().right_bottom() - vec2(12.0, 12.0);
+        let corner = free.right_bottom() - vec2(12.0, 12.0);
         // Each has its place, so that nothing moves when a number changes.
         let widths = [88.0, 154.0, 88.0];
         let size = vec2(widths.iter().sum::<f32>() + 12.0, 30.0);

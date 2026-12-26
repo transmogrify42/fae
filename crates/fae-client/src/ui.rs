@@ -6,8 +6,8 @@ use egui::epaint::text::{
 };
 use egui::{
     Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Layout, Margin, Painter, Pos2,
-    Rect, Response, Role, Sense, Shadow, Stroke, StrokeKind, Theme, Ui, Vec2, WidgetInfo, pos2,
-    vec2,
+    Rect, Response, Role, Sense, Shadow, Stroke, StrokeKind, Theme, Ui, Vec2, ViewportId,
+    WidgetInfo, pos2, vec2,
 };
 use egui_system_font_provider::SystemFontProvider;
 use egui_winit::accesskit_winit;
@@ -29,6 +29,8 @@ pub struct Layer {
 pub struct Screen {
     pub context: egui::Context,
     state: egui_winit::State,
+    /// Which of the context's windows this is.
+    id: ViewportId,
     /// Someone uses a screen reader, which has to know what is here.
     pub is_read: bool,
     /// When it wants to be drawn again.
@@ -52,9 +54,41 @@ impl Screen {
         add_fonts(&context);
         context.style_mut_of(Theme::Light, |style| dress(style, &LIGHT));
         context.style_mut_of(Theme::Dark, |style| dress(style, &DARK));
+        // Another window is really one, and not something in the first.
+        context.set_embed_viewports(false);
+        Self::with(context, ViewportId::ROOT, events, display, window, proxy)
+    }
+
+    /// For another window that shows the same images. While it is open, `keep_beside` has to run in each
+    /// frame of this one.
+    pub fn beside<T: From<accesskit_winit::Event> + Send>(
+        &self,
+        events: &ActiveEventLoop,
+        display: &OwnedDisplayHandle,
+        window: &Window,
+        proxy: EventLoopProxy<T>,
+    ) -> Self {
+        let id = ViewportId::from_hash_of("beside");
+        Self::with(self.context.clone(), id, events, display, window, proxy)
+    }
+
+    /// Otherwise egui forgets what it knows about the window beside this one.
+    pub fn keep_beside(context: &egui::Context) {
+        let id = ViewportId::from_hash_of("beside");
+        context.show_viewport_deferred(id, egui::ViewportBuilder::default(), |_, _| {});
+    }
+
+    fn with<T: From<accesskit_winit::Event> + Send>(
+        context: egui::Context,
+        id: ViewportId,
+        events: &ActiveEventLoop,
+        display: &OwnedDisplayHandle,
+        window: &Window,
+        proxy: EventLoopProxy<T>,
+    ) -> Self {
         let mut state = egui_winit::State::new(
             context.clone(),
-            egui::ViewportId::ROOT,
+            id,
             display,
             Some(window.scale_factor() as f32),
             window.theme(),
@@ -64,6 +98,7 @@ impl Screen {
         Self {
             context,
             state,
+            id,
             is_read: false,
             again: None,
         }
@@ -113,7 +148,7 @@ impl Screen {
                 node.set_label(title.as_str());
             }
         }
-        let again = output.viewport_output.get(&egui::ViewportId::ROOT);
+        let again = output.viewport_output.get(&self.id);
         let delay = again.map_or(Duration::MAX, |again| again.repaint_delay);
         // It says a very long time if it doesn't need to.
         self.again = Instant::now()
@@ -306,6 +341,8 @@ impl FontProvider for Emoji {
 }
 
 fn dress(style: &mut egui::Style, colors: &Colors) {
+    // Otherwise longer lists of choices would scroll.
+    style.spacing.default_area_size.y = 480.0;
     for font in style.text_styles.values_mut() {
         font.size = 15.0;
     }
@@ -602,6 +639,10 @@ pub enum Icon {
     Play,
     Pause,
     Search,
+    DockLeft,
+    DockRight,
+    DockBottom,
+    Window,
 }
 
 impl Icon {
@@ -851,6 +892,27 @@ impl Icon {
             Self::Search => {
                 painter.circle_stroke(at(8.5, 8.5), 5.5 * scale, stroke);
                 line(&[(12.5, 12.5), (17.0, 17.0)]);
+            }
+            Self::DockLeft | Self::DockRight | Self::DockBottom => {
+                rectangle((2.5, 3.5), (17.5, 16.5), 2.0);
+                let (from, to) = match self {
+                    Self::DockLeft => (at(4.5, 5.5), at(8.0, 14.5)),
+                    Self::DockRight => (at(12.0, 5.5), at(15.5, 14.5)),
+                    _ => (at(4.5, 11.5), at(15.5, 14.5)),
+                };
+                painter.rect_filled(Rect::from_min_max(from, to), scale, stroke.color);
+            }
+            Self::Window => {
+                line(&[
+                    (10.0, 5.0),
+                    (4.5, 5.0),
+                    (3.5, 6.0),
+                    (3.5, 15.5),
+                    (4.5, 16.5),
+                ]);
+                line(&[(4.5, 16.5), (14.0, 16.5), (15.0, 15.5), (15.0, 10.0)]);
+                line(&[(12.5, 3.0), (17.0, 3.0), (17.0, 7.5)]);
+                line(&[(17.0, 3.0), (10.0, 10.0)]);
             }
             Self::Chat => {
                 rectangle((2.5, 3.5), (17.5, 14.0), 2.5);
