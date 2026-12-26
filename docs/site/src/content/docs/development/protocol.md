@@ -20,7 +20,7 @@ A desktop and its clients exchange messages. The same messages travel over every
 | Unix socket | Programs on the desktop's own computer | None. File permissions protect it |
 
 A desktop listens on port 8000 plus its display number, so desktop `:32` uses 8032. QUIC and WebTransport use the
-UDP port, and HTTPS uses the TCP port with the same number. The managed service listens on 443.
+UDP port, and HTTPS uses the TCP port with the same number. A shared server listens on 443.
 
 The messages are defined in
 [`messages.capnp`](https://github.com/transmogrify42/fae/blob/main/crates/fae-protocol/schema/messages.capnp). There are two at the top: `ToServer` for everything that a client
@@ -78,9 +78,9 @@ A connection proves this in one of four ways:
 A client that connects over SSH can set `wantsDirect`. `welcome` then contains the port, the certificate and a token, and
 the client moves to QUIC, which copes better with lost packets.
 
-### The managed service
+### Shared servers
 
-With the managed service, `signIn` comes before `hello`. The service answers with `question` as often as it needs to, or with
+With a shared server, `signIn` comes before `hello`. The service answers with `question` as often as it needs to, or with
 `signInAt`, which is the page of an identity provider. After `signedIn`, the client chooses a desktop with
 `openDesktop`, or starts one with `startDesktop`. It then sends `hello` over the same connection, and from
 there on everything is as above. A gateway passes the connection on to the server with the desktop.
@@ -284,12 +284,12 @@ Exactly one of these at a time.
 | 20 | `offerText` | `Void` | Not used any more. `copied` has taken its place. |
 | 21 | `paste` | `Text` | The same. |
 | 22 | `clipboard` | `Text` | The same. |
-| 23 | `signIn` | [`SignIn`](#signin) | Always first with the managed service. Someone signs in there, picks a desktop, and then says hello to that desktop over the same connection. |
+| 23 | `signIn` | [`SignIn`](#signin) | Always first with a shared server. Someone signs in there, picks a desktop, and then says hello to that desktop over the same connection. |
 | 24 | `answer` | `Text` | To `question`. |
 | 25 | `openDesktop` | `UInt32` | The display number of one from `signedIn`. |
 | 26 | `startDesktop` | [`NewDesktop`](#newdesktop) |  |
 | 27 | `comesFrom` | `Text` | The IP address of the person, before hello. Only from programs on the desktop's own computer, which pass a connection on. |
-| 28 | `certificates` | List of `Data` | Between the two parts of the managed service, after `comesFrom`: the certificate whose key the person has, and those that vouch for it. |
+| 28 | `certificates` | List of `Data` | Between the two parts of a shared server, after `comesFrom`: the certificate whose key the person has, and those that vouch for it. |
 | 29 | `askForControl` | `Void` | The owner sees that this person asks, in the list of people. |
 | 30 | `draw` | [`Line`](#line) | Over the desktop, for everyone else. The person is always this one. |
 | 31 | `clearDrawings` | `Void` | This person's own, or everyone's if the desktop's owner asks. |
@@ -297,8 +297,8 @@ Exactly one of these at a time.
 | 33 | `light` | [`Light`](#light) |  |
 | 34 | `pointAs` | [`Look`](#look) | How the others see this person's pointer from now on. |
 | 35 | `fitEveryone` | `Bool` | Whether the desktop may only be as large as `Fit` says. Only the owner decides this. |
-| 36 | `managedDevice` | `Void` | Only from the managed service, before `comesFrom`: the person's computer is managed. |
-| 37 | `samlForm` | `Data` | Between the two parts of the managed service, after `comesFrom`: what a browser has brought from the organization's SAML provider. The answer is `signInAt`, for that browser. |
+| 36 | `managedDevice` | `Void` | Only from a shared server, before `comesFrom`: the person's computer is managed. |
+| 37 | `samlForm` | `Data` | Between the two parts of a shared server, after `comesFrom`: what a browser has brought from the organization's SAML provider. The answer is `signInAt`, for that browser. |
 | 38 | `askForQuality` | `Void` | The answer is `quality`. |
 | 39 | `say` | [`Message`](#message) | In the chat, for everyone who may use it. |
 | 40 | `react` | [`Reaction`](#reaction) | To a message in the chat. |
@@ -328,7 +328,7 @@ Exactly one of these at a time.
 | 64 | `closeApp` | `Void` | Someone has closed the window where they see an app. The app may ask something before it ends. |
 | 65 | `makeCode` | `Text` | The owner wants to go on with another device. This is where this one has reached the desktop, such as `fae://server:8032`, or empty if that was in another way than over the network. |
 | 66 | `openDesktopOn` | [`Spot`](#spot) | Like `openDesktop`, to a gateway. |
-| 67 | `ask` | `Text` | Between the two parts of the managed service, instead of `signIn`: what an administrator wants to know or do, as JSON. |
+| 67 | `ask` | `Text` | Between the two parts of a shared server, instead of `signIn`: what an administrator wants to know or do, as JSON. |
 | 68 | `announce` | `Text` | Instead of hello, from the owner's own programs: a message for everyone who is connected. |
 | 69 | `unused69` | `Data` |  |
 | 70 | `unused70` | `Data` |  |

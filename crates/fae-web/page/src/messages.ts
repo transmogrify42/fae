@@ -114,7 +114,7 @@ export const ToServer_Which = {
 */
   CLIPBOARD: 22,
   /**
-* Always first with the managed service. Someone signs in there, picks a desktop, and then
+* Always first with a shared server. Someone signs in there, picks a desktop, and then
 * says hello to that desktop over the same connection.
 *
 */
@@ -137,7 +137,7 @@ export const ToServer_Which = {
 */
   COMES_FROM: 27,
   /**
-* Between the two parts of the managed service, after `comesFrom`: the certificate whose key
+* Between the two parts of a shared server, after `comesFrom`: the certificate whose key
 * the person has, and those that vouch for it.
 *
 */
@@ -174,12 +174,12 @@ export const ToServer_Which = {
 */
   FIT_EVERYONE: 35,
   /**
-* Only from the managed service, before `comesFrom`: the person's computer is managed.
+* Only from a shared server, before `comesFrom`: the person's computer is managed.
 *
 */
   MANAGED_DEVICE: 36,
   /**
-* Between the two parts of the managed service, after `comesFrom`: what a browser has brought
+* Between the two parts of a shared server, after `comesFrom`: what a browser has brought
 * from the organization's SAML provider. The answer is `signInAt`, for that browser.
 *
 */
@@ -309,7 +309,7 @@ export const ToServer_Which = {
 */
   OPEN_DESKTOP_ON: 66,
   /**
-* Between the two parts of the managed service, instead of `signIn`: what an administrator wants
+* Between the two parts of a shared server, instead of `signIn`: what an administrator wants
 * to know or do, as JSON.
 *
 */
@@ -922,7 +922,7 @@ export class ToServer extends $.Struct {
     return $.utils.disown(this.signIn);
   }
   /**
-* Always first with the managed service. Someone signs in there, picks a desktop, and then
+* Always first with a shared server. Someone signs in there, picks a desktop, and then
 * says hello to that desktop over the same connection.
 *
 */
@@ -1023,7 +1023,7 @@ export class ToServer extends $.Struct {
     return $.utils.disown(this.certificates);
   }
   /**
-* Between the two parts of the managed service, after `comesFrom`: the certificate whose key
+* Between the two parts of a shared server, after `comesFrom`: the certificate whose key
 * the person has, and those that vouch for it.
 *
 */
@@ -1161,7 +1161,7 @@ export class ToServer extends $.Struct {
     return $.utils.disown(this.samlForm);
   }
   /**
-* Between the two parts of the managed service, after `comesFrom`: what a browser has brought
+* Between the two parts of a shared server, after `comesFrom`: what a browser has brought
 * from the organization's SAML provider. The answer is `signInAt`, for that browser.
 *
 */
@@ -1879,7 +1879,7 @@ export class ToServer extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   /**
-* Between the two parts of the managed service, instead of `signIn`: what an administrator wants
+* Between the two parts of a shared server, instead of `signIn`: what an administrator wants
 * to know or do, as JSON.
 *
 */

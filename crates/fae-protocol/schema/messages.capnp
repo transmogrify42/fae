@@ -52,7 +52,7 @@ struct ToServer {
     paste @21 :Text;           # The same.
     clipboard @22 :Text;       # The same.
     signIn @23 :SignIn;
-    # Always first with the managed service. Someone signs in there, picks a desktop, and then
+    # Always first with a shared server. Someone signs in there, picks a desktop, and then
     # says hello to that desktop over the same connection.
     answer @24 :Text;          # To `question`.
     openDesktop @25 :UInt32;   # The display number of one from `signedIn`.
@@ -61,7 +61,7 @@ struct ToServer {
     # The IP address of the person, before hello. Only from programs on the desktop's own
     # computer, which pass a connection on.
     certificates @28 :List(Data);
-    # Between the two parts of the managed service, after `comesFrom`: the certificate whose key
+    # Between the two parts of a shared server, after `comesFrom`: the certificate whose key
     # the person has, and those that vouch for it.
     askForControl @29 :Void;   # The owner sees that this person asks, in the list of people.
     draw @30 :Line;            # Over the desktop, for everyone else. The person is always this one.
@@ -72,9 +72,9 @@ struct ToServer {
     fitEveryone @35 :Bool;
     # Whether the desktop may only be as large as `Fit` says. Only the owner decides this.
     managedDevice @36 :Void;
-    # Only from the managed service, before `comesFrom`: the person's computer is managed.
+    # Only from a shared server, before `comesFrom`: the person's computer is managed.
     samlForm @37 :Data;
-    # Between the two parts of the managed service, after `comesFrom`: what a browser has brought
+    # Between the two parts of a shared server, after `comesFrom`: what a browser has brought
     # from the organization's SAML provider. The answer is `signInAt`, for that browser.
     askForQuality @38 :Void;   # The answer is `quality`.
     say @39 :Message;          # In the chat, for everyone who may use it.
@@ -117,7 +117,7 @@ struct ToServer {
     # such as `fae://server:8032`, or empty if that was in another way than over the network.
     openDesktopOn @66 :Spot;   # Like `openDesktop`, to a gateway.
     ask @67 :Text;
-    # Between the two parts of the managed service, instead of `signIn`: what an administrator wants
+    # Between the two parts of a shared server, instead of `signIn`: what an administrator wants
     # to know or do, as JSON.
     announce @68 :Text;
     # Instead of hello, from the owner's own programs: a message for everyone who is connected.

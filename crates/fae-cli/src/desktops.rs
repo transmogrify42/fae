@@ -156,10 +156,10 @@ pub enum Command {
     #[command(name = RELAY, hide = true)]
     Relay {
         desktop: Option<Which>,
-        /// Where the connection comes from, if this is part of the managed service
+        /// Where the connection comes from, if this is part of a shared server
         #[arg(long)]
         from: Option<IpAddr>,
-        /// Who it is, as the managed service knows them
+        /// Who it is, as a shared server knows them
         #[arg(long, hide = true)]
         who: Option<String>,
         /// The computer there is managed
@@ -171,7 +171,7 @@ pub enum Command {
     },
     #[command(name = SERVE, hide = true)]
     Serve,
-    /// Show everyone in a desktop a message from the administrator. The managed service runs this
+    /// Show everyone in a desktop a message from the administrator. A shared server runs this
     #[cfg(target_os = "linux")]
     #[command(name = fae_server::service::ANNOUNCE, hide = true)]
     Announce {

@@ -29,7 +29,7 @@ namespace Fae {
     // of an IPv6 address counts, and the rest is zero.
     address?: ipaddr,
     // Whether a certificate from a device manager, or the provider where they signed in, says that
-    // their computer is managed. /etc/fae/devices.toml sets this up. Only the managed service
+    // their computer is managed. /etc/fae/devices.toml sets this up. Only a shared server
     // knows it, so it is false for everyone else.
     managedDevice: Bool,
     // Whether a one-time link has said who they are, instead of a way to sign in.
@@ -80,14 +80,14 @@ namespace Fae {
     context: Connection,
   };
 
-  // Starting a desktop with the managed service.
+  // Starting a desktop on a shared server.
   action "start" appliesTo {
     principal: Person,
     resource: Computer,
     context: {
       address?: ipaddr,
       managedDevice: Bool,
-      // How many there are already. Only those that the managed service has started count.
+      // How many there are already. Only those that a shared server has started count.
       desktopsOnComputer: Long,
       ownDesktops: Long,
       // The kind of desktop, as pools.toml calls it. None if there are no kinds.
