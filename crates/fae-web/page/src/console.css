@@ -154,14 +154,24 @@ textarea {
   color: inherit;
 }
 
-button {
+button,
+::file-selector-button {
   padding: 0.375rem 0.875rem;
   border: 0;
   border-radius: 0.5rem;
+  font: inherit;
   font-weight: 600;
+  color: inherit;
   background: var(--fill);
   cursor: pointer;
+  white-space: nowrap;
+}
 
+::file-selector-button {
+  margin-right: 0.75rem;
+}
+
+button {
   &:hover {
     background: var(--fill-more);
   }
@@ -660,6 +670,7 @@ dialog {
 
   footer {
     display: flex;
+    flex-wrap: wrap;
     justify-content: end;
     gap: 0.5rem;
     margin-top: 1.5rem;
@@ -671,6 +682,10 @@ dialog {
 }
 
 @media (max-width: 40rem) {
+  #others:not(:empty) {
+    flex-basis: 100%;
+  }
+
   body > header > *,
   main {
     padding-inline: 1rem;

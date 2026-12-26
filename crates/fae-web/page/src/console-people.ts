@@ -180,7 +180,7 @@ export class People {
       find("#authentication table"),
       [
         { title: "Sign in with", show: (cell, { way }) => write(cell, NAMES[way] ?? way) },
-        { title: "", show: (cell, { about }) => write(cell, about) },
+        { title: "Details", show: (cell, { about }) => write(cell, about) },
         {
           title: "",
           show: (cell, { way }) => {
