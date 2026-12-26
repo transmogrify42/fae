@@ -3,6 +3,7 @@
 import { save } from "./save.ts";
 import { BOARD, type Place, type Shown } from "./between.ts";
 import { Overlay } from "./overlay.ts";
+import * as side from "./side.ts";
 
 /** In pixels of the window, around the page, and above it for the tools. */
 const EDGE = 24;
@@ -70,11 +71,12 @@ export class Board {
 
   /** As large as the window allows. */
   place(): void {
-    const [across, down] = [innerWidth - 2 * EDGE, innerHeight - TOP - EDGE];
+    const free = side.room();
+    const [across, down] = [free.width - 2 * EDGE, free.height - TOP - EDGE];
     const scale = Math.max(0, Math.min(across / BOARD.width, down / BOARD.height));
     const [width, height] = [BOARD.width * scale, BOARD.height * scale];
     const style = {
-      left: `${(innerWidth - width) / 2}px`,
+      left: `${free.left + (free.width - width) / 2}px`,
       top: `${TOP + (down - height) / 2}px`,
       width: `${width}px`,
       height: `${height}px`,

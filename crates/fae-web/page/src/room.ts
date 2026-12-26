@@ -243,7 +243,7 @@ export class Room {
     parts.push(this.#actions(said, row));
     // What someone has opened, or is about to press, stays.
     const isOpen = row.querySelector("details")?.open;
-    const focused = row.contains(document.activeElement) ? document.activeElement : undefined;
+    const focused = row.contains(row.ownerDocument.activeElement) ? row.ownerDocument.activeElement : undefined;
     const label = focused?.ariaLabel || focused?.textContent;
     row.replaceChildren(...parts);
     if (isOpen) {
@@ -396,11 +396,13 @@ export class Room {
       }),
     );
     this.#picker.showPopover();
+    // The chat can have a window of its own.
+    const there = this.#picker.ownerDocument.defaultView!;
     const { left, width, bottom } = from.getBoundingClientRect();
     const middle = left + width / 2 - this.#picker.offsetWidth / 2;
-    const inside = Math.min(Math.max(8, middle), innerWidth - this.#picker.offsetWidth - 8);
+    const inside = Math.min(Math.max(8, middle), there.innerWidth - this.#picker.offsetWidth - 8);
     this.#picker.style.left = `${inside}px`;
-    this.#picker.style.top = `${Math.min(bottom + 6, innerHeight - this.#picker.offsetHeight - 8)}px`;
+    this.#picker.style.top = `${Math.min(bottom + 6, there.innerHeight - this.#picker.offsetHeight - 8)}px`;
     this.#picker.querySelector("button")!.focus();
   }
 
