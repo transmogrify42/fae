@@ -5,7 +5,7 @@ use super::gpu::{Image, Source};
 use super::keyboard::Keys;
 use super::monitors::{Monitors, Wish};
 use super::outputs::Outputs;
-use super::streams::{FRAME, Streams};
+use super::streams::Streams;
 use super::touching::Touching;
 use super::windows::Windows;
 use fae_protocol::{Cursor, ToClient};
@@ -134,21 +134,23 @@ impl Compositor {
             if self.keys.typing.is_done() && !self.touching.has_early() {
                 wait
             } else {
-                wait.min(FRAME)
+                wait.min(self.streams.frame())
             },
         )
     }
 
     fn draw(&mut self) -> Result<Duration, Box<dyn Error>> {
         let since_last = self.last_frame.elapsed();
-        if since_last < FRAME {
-            return Ok(FRAME - since_last);
+        let frame = self.streams.frame();
+        if since_last < frame {
+            return Ok(frame - since_last);
         }
+        self.outputs.set_rate(self.streams.viewers.screen_rate());
         if self.committed {
             self.committed = false;
-            self.last_frame += FRAME;
+            self.last_frame += frame;
             // Being a little late must not slow down all later frames.
-            if self.last_frame.elapsed() > FRAME {
+            if self.last_frame.elapsed() > frame {
                 self.last_frame = Instant::now();
             }
             // Apps draw their next frame when they get this.
@@ -159,7 +161,11 @@ impl Compositor {
         }
         let windows = self.windows();
         self.streams.send(&Source::Windows(&windows))?;
-        Ok(REST)
+        Ok(if self.streams.has_early() {
+            frame
+        } else {
+            REST
+        })
     }
 
     pub fn screenshot(&mut self, path: &Path) -> Result<(), Box<dyn Error>> {

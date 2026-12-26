@@ -714,6 +714,7 @@ async fn listen(
             ToServer::StartOver => viewers.start_over(id),
             ToServer::LessData(less) => viewers.want_less_data(id, less),
             ToServer::DecodesAv1(can) => viewers.decodes_av1(id, can),
+            ToServer::ScreenRate(rate) => viewers.has_screen(id, rate),
             ToServer::Limit(limit) => viewers.limit(id, limit),
             ToServer::Key { code, down } => {
                 held.press(

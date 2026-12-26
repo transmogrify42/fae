@@ -5,18 +5,26 @@ use super::encoders::Pixels;
 use super::encoding::Encoding;
 use super::system::{Gpu, Source};
 use super::timing::Timing;
-use super::viewers::{Group, Viewers};
+use super::viewers::{Group, SLOWEST_SCREEN, Viewers};
 use std::error::Error;
-use std::time::Duration;
-
-pub const FRAMES_PER_SECOND: u32 = 60;
-pub const FRAME: Duration = Duration::from_nanos(1_000_000_000 / FRAMES_PER_SECOND as u64);
+use std::time::{Duration, Instant};
 
 struct Stream {
     group: Group,
     encoding: Encoding,
     /// Whether the picture has changed since the encoder last got it.
     changed: bool,
+    /// When the encoder got the last one.
+    offered: Option<Instant>,
+}
+
+impl Stream {
+    /// The CPU encodes all but the main one, so those get no more pictures than usual.
+    fn is_early(&self) -> bool {
+        let offered = self.offered.filter(|_| self.group != Group::Main);
+        // Pictures come at a steady pace, and a little too soon is not one too many.
+        offered.is_some_and(|at| at.elapsed() < time_for(SLOWEST_SCREEN) * 3 / 4)
+    }
 }
 
 pub struct Streams {
@@ -42,6 +50,16 @@ impl Streams {
         self.gpu.resize(size)?;
         self.viewers.set_size(size);
         Ok(())
+    }
+
+    /// How long each picture is there at the moment.
+    pub fn frame(&self) -> Duration {
+        time_for(self.viewers.drawing_rate())
+    }
+
+    /// Whether a change is still to be sent because it came too early for someone.
+    pub fn has_early(&self) -> bool {
+        self.streams.iter().any(|s| s.changed && s.is_early())
     }
 
     pub fn picture_changed(&mut self) {
@@ -78,10 +96,13 @@ impl Streams {
             let Some(whole) = self.viewers.whole_needed(group) else {
                 continue;
             };
-            if stream.changed || whole || stream.encoding.is_broken() {
+            if (stream.changed && !stream.is_early()) || whole || stream.encoding.is_broken() {
                 let (gpu, timing) = (&mut self.gpu, &mut self.drawing);
                 let taken = stream.encoding.offer(size, gpu, picture, mark, timing)?;
                 stream.changed &= !taken;
+                if taken {
+                    stream.offered = Some(Instant::now());
+                }
             }
         }
         Ok(())
@@ -107,12 +128,18 @@ impl Streams {
     }
 }
 
+fn time_for(rate: u16) -> Duration {
+    Duration::from_secs(1) / u32::from(rate)
+}
+
 fn start(gpu: &mut Gpu, viewers: &Viewers, group: Group) -> Result<Stream, String> {
-    let rate = FRAMES_PER_SECOND as u16;
+    // Each picture has its own limit, so encoders needn't know when there are more of them.
+    let rate = SLOWEST_SCREEN;
     let encoding = Encoding::start(viewers.size(), rate, gpu, viewers.clone(), group)?;
     Ok(Stream {
         group,
         encoding,
         changed: true,
+        offered: None,
     })
 }

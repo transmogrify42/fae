@@ -16,10 +16,20 @@ import { convert } from "../src/plain.ts";
 import { FRAME, Playing, RATE } from "../src/playing.ts";
 import { describe } from "../src/quality.ts";
 import { ON_THE_WAY, Rate } from "../src/rate.ts";
+import { rate } from "../src/screen.ts";
 import { fold, hits, outline } from "../src/shapes.ts";
 import { Fingers, stylus } from "../src/touch.ts";
 import { read } from "../src/gamepads.ts";
 import { type Planes, codec, codecOfAv1, planes } from "../src/video.ts";
+
+test("a screen's speed shows in when pictures are drawn", () => {
+  const drawn = (each: number) => Array.from({ length: 41 }, (_, index) => index * each);
+  assert.equal(rate(drawn(1000 / 60)), 60);
+  assert.equal(rate(drawn(1000 / 144).map(Math.round)), 144);
+  // One of them was late.
+  assert.equal(rate(drawn(1000 / 120).toSpliced(20, 2)), 120);
+  assert.equal(rate([5]), undefined);
+});
 
 test("messages come back from parts of any size", () => {
   const messages = ["", "The desktop has ended", "x".repeat(1000)].map((reason) => {

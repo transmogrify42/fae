@@ -139,6 +139,9 @@ struct ToServer {
     call @78 :InCall;          # Joins the call, changes something about it, or leaves it.
     talk @79 :Sound;           # What this person's microphone hears, for the call.
     showFace @80 :Filmed;      # What this person's camera sees, for the call.
+    screenRate @81 :UInt16;
+    # How many pictures per second this person's screen can show, whenever that changes. The desktop
+    # may then draw as many. Clients that don't say it have 60.
   }
 }
 

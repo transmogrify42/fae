@@ -253,6 +253,8 @@ pub enum ToServer<'a> {
     LessData(bool),
     /// Whether this client can decode `Format::Av1`, from now on.
     DecodesAv1(bool),
+    /// How many pictures per second this person's screen can show.
+    ScreenRate(u16),
     /// Joins the call, changes something about it, or leaves it.
     Call(InCall),
     /// 10 ms of what this person's microphone hears, for the call.
@@ -1569,6 +1571,7 @@ impl Received {
             Which::LayoutInKeymap(number) => ToServer::LayoutInKeymap(number),
             Which::LessData(less) => ToServer::LessData(less),
             Which::DecodesAv1(can) => ToServer::DecodesAv1(can),
+            Which::ScreenRate(rate) => ToServer::ScreenRate(rate),
             Which::Call(call) => ToServer::Call(InCall::read(call?)),
             Which::Talk(sound) => {
                 let sound = sound?;
@@ -2188,6 +2191,7 @@ impl ToServer<'_> {
             Self::LayoutInKeymap(number) => message.set_layout_in_keymap(number),
             Self::LessData(less) => message.set_less_data(less),
             Self::DecodesAv1(can) => message.set_decodes_av1(can),
+            Self::ScreenRate(rate) => message.set_screen_rate(rate),
             Self::Call(call) => call.write(message.init_call()),
             Self::Talk { number, packet } => {
                 let mut sound = message.init_talk();
@@ -2866,6 +2870,7 @@ mod tests {
             ToServer::LayoutInKeymap(3),
             ToServer::LessData(true),
             ToServer::DecodesAv1(true),
+            ToServer::ScreenRate(144),
             ToServer::Call(InCall {
                 is_in: true,
                 is_muted: true,

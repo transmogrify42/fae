@@ -15,7 +15,7 @@ use super::listening::Listening;
 use super::mouse3d::Mice;
 use super::records::Record;
 use super::screen::{Screen, Started};
-use super::streams::{FRAME, Streams};
+use super::streams::Streams;
 use super::translating::{Here, KEYS, Meaning, StandIns, Theirs};
 use super::typing::{Step, Typing};
 use super::viewers::Viewers;
@@ -285,7 +285,8 @@ impl OpenScreen {
 
     fn draw(&mut self) -> Result<Duration> {
         let is_wanted = self.is_damaged && self.streams.are_wanted();
-        if is_wanted && self.last_frame.elapsed() >= FRAME {
+        let frame = self.streams.frame();
+        if is_wanted && self.last_frame.elapsed() >= frame {
             self.last_frame = Instant::now();
             self.is_damaged = false;
             self.connection
@@ -303,7 +304,9 @@ impl OpenScreen {
         // Answers can have brought news along.
         self.hear()?;
         Ok(if self.is_damaged && self.streams.are_wanted() {
-            FRAME.saturating_sub(self.last_frame.elapsed())
+            frame.saturating_sub(self.last_frame.elapsed())
+        } else if self.streams.has_early() {
+            frame
         } else {
             REST
         })
@@ -353,7 +356,7 @@ impl OpenScreen {
         Ok(if self.typing.is_done() {
             wait
         } else {
-            wait.min(FRAME)
+            wait.min(self.streams.frame())
         })
     }
 

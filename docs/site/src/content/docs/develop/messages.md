@@ -97,6 +97,7 @@ Exactly one of these at a time.
 | 78 | `call` | [`InCall`](#incall) | Joins the call, changes something about it, or leaves it. |
 | 79 | `talk` | [`Sound`](#sound) | What this person's microphone hears, for the call. |
 | 80 | `showFace` | [`Filmed`](#filmed) | What this person's camera sees, for the call. |
+| 81 | `screenRate` | `UInt16` | How many pictures per second this person's screen can show, whenever that changes. The desktop may then draw as many. Clients that don't say it have 60. |
 
 ## Arrived
 

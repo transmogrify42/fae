@@ -1,7 +1,7 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
 //! `wait MS`, `move X Y`, `click`, `right-click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
 //! `text TEXT`, `call`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`,
-//! `no-av1`, `record on`, `record off`, `remember MINUTES`, `ask`, `draw X Y X Y...`, `clear`, `offer TEXT`, `offer-bytes COUNT`, `offer-image FILE`, `silent-offer`. Prints what it measured.
+//! `no-av1`, `screen RATE`, `record on`, `record off`, `remember MINUTES`, `ask`, `draw X Y X Y...`, `clear`, `offer TEXT`, `offer-bytes COUNT`, `offer-image FILE`, `silent-offer`. Prints what it measured.
 //!
 //! viewer SOCKET-OR-ADDRESS < commands
 
@@ -418,6 +418,7 @@ fn main() {
             ["call"] => talk(remote.clone()),
             ["listen"] => remote.send(ToServer::Listen(true)),
             ["no-av1"] => remote.send(ToServer::DecodesAv1(false)),
+            ["screen", _] => remote.send(ToServer::ScreenRate(number(1) as u16)),
             ["less"] => remote.send(ToServer::LessData(true)),
             ["size"] => {
                 let frame = seen.last.as_ref().expect("a frame");
