@@ -1141,6 +1141,10 @@ The native clients and the browser get their own screens:
   dropped, and who is writing. The owner can delete any message. Other files come with file
   transfer in Phase 7. It doesn't get channels, direct messages, scheduled messages or a search
   over many desktops. Done in the browser and the native client.
+- Build: the chat is at the right of the desktop, at its left, below it, or in a window of its own, in the browser and in
+  the native client. Right is the default, and the desktop gets the rest of the window. In a narrow window, the chat is over
+  the desktop. Done and tried on Linux, in Chromium and in the native client. Not tried: Safari, Firefox, macOS, Windows
+  and Wayland. Some browsers only allow the window after the person has allowed pop-ups.
 - Build: AI agents in the chat. An owner adds one, and it is in the list of people with a mark
   that says it is an agent. It gets a message when someone mentions it, with what was written
   before. People see that it works on something, its answer appears while it is written, and
@@ -2259,7 +2263,7 @@ Results so far:
   Xwayland 23.2.6.
 - Not planned: long runs on rented machines, because of what they cost. So nobody has tested days of load on a GPU.
 
-- Time travel keeps up to a month, and one question goes through all of it.
+- Time travel keeps as much as its owner wants, also forever, and one question goes through all of it.
   - What a desktop remembers stays when it ends, and expires by age. The owner's choice is in `time-travel.toml` in the state folder, and
     the account's next desktops go on with it. Turning it off stops it, and deletes nothing.
   - One recording for each day, so that opening one stays quick. The new one starts when nobody does anything.

@@ -1,11 +1,12 @@
 //! Where people write to each other: in the desktop, and in the rooms of their teams, which stay
 //! when the desktop ends.
 
-use crate::chat::{Chat, News};
+use crate::chat::{Chat, Leaves, News, Room as Space};
 use crate::kept;
 use crate::people::People;
 use crate::session::{Event, Remote};
-use crate::ui::{Colors, bold, card, ring};
+use crate::settings::ChatPlace;
+use crate::ui::{Colors, Icon, bold, card, icon_button, ring};
 use crate::window::{Loaded, Loader};
 use egui::{Align2, Context, FontId, Popup, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use fae_protocol::Said;
@@ -193,16 +194,18 @@ impl Chats {
         }
     }
 
-    /// Returns whether to close it.
+    /// `place` is where the chat is, if there is a choice.
+    #[expect(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         ui: &mut Ui,
-        most: f32,
+        space: Space,
+        place: Option<&mut ChatPlace>,
         people: &People,
         remote: &Remote,
         loader: &Loader,
         is_read: bool,
-    ) -> bool {
+    ) -> Leaves {
         if !self.all().any(|chat| chat.name == self.current) {
             let name = std::mem::take(&mut self.current);
             self.enter(name);
@@ -219,25 +222,75 @@ impl Chats {
                 ui.label(egui::RichText::new("Chat").font(bold(15.0)));
             }
         };
-        let closes = if self.current.is_empty() {
+        let menu = |ui: &mut Ui| {
+            if let Some(place) = place {
+                choose_place(ui, place);
+            }
+        };
+        let leaves = if self.current.is_empty() {
             let chat = &mut self.desktop;
-            chat.draw(ui, title, most, people, remote, loader, is_read)
+            chat.draw(ui, title, menu, space, people, remote, loader, is_read)
         } else if let Some(room) = self.room(&current) {
             let Room {
                 chat,
                 people,
                 remote,
             } = room;
-            chat.draw(ui, title, most, people, remote, loader, is_read)
+            chat.draw(ui, title, menu, space, people, remote, loader, is_read)
         } else {
-            true
+            Leaves::Chat
         };
         if let Some(name) = chosen {
             self.enter(name);
             ui.request_repaint();
         }
-        closes
+        leaves
     }
+}
+
+const PLACES: [(ChatPlace, Icon, &str); 4] = [
+    (ChatPlace::Right, Icon::DockRight, "Right"),
+    (ChatPlace::Left, Icon::DockLeft, "Left"),
+    (ChatPlace::Bottom, Icon::DockBottom, "Bottom"),
+    (ChatPlace::Window, Icon::Window, "Separate window"),
+];
+
+/// A button that opens the places where the chat can be.
+fn choose_place(ui: &mut Ui, place: &mut ChatPlace) {
+    let colors = Colors::of(ui.ctx());
+    let now = PLACES.iter().find(|one| one.0 == *place);
+    let icon = now.map_or(Icon::DockRight, |one| one.1);
+    let button = icon_button(ui, icon, "Move the chat", 28.0);
+    let popup = Popup::menu(&button)
+        .gap(6.0)
+        .frame(card(colors, 14).inner_margin(6));
+    popup.show(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (one, icon, label) in PLACES {
+            let (area, response) = ui.allocate_exact_size(vec2(180.0, ROW), Sense::click());
+            let is_current = one == *place;
+            response
+                .widget_info(|| WidgetInfo::selected(Role::MenuItemRadio, true, is_current, label));
+            if response.hovered() || is_current {
+                let fill = if response.hovered() {
+                    colors.fill_more
+                } else {
+                    colors.fill
+                };
+                ui.painter().rect_filled(area, 8.0, fill);
+            }
+            let middle = area.left_center() + vec2(20.0, 0.0);
+            let stroke = Stroke::new(1.4, colors.text);
+            icon.paint(ui.painter(), middle, 18.0, stroke);
+            let start = area.left_center() + vec2(38.0, 0.0);
+            let font = FontId::proportional(15.0);
+            (ui.painter()).text(start, Align2::LEFT_CENTER, label, font, colors.text);
+            ring(ui, &response, 8.0);
+            if response.clicked() {
+                *place = one;
+            }
+        }
+    });
 }
 
 fn title_of(name: &str) -> &str {

@@ -9,7 +9,7 @@ sidebar:
 # All of these are optional.
 folder = "/recordings"
 days = 30               # how long recordings are kept
-remember-hours = 168    # how far back time travel can go. Without this, a month
+remember-hours = 168    # how far back time travel can go. Without this, as far as people want
 read-text = false       # don't read the text on the screen for the search
 ```
 

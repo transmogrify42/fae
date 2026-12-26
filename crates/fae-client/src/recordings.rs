@@ -12,7 +12,7 @@ use crate::session::Remote;
 use crate::settings::{choice, switch};
 use crate::sound::Speakers;
 use crate::timeline::Only;
-use crate::ui::{Colors, Icon, bold, button, ring};
+use crate::ui::{Colors, Icon, bold, button, field, ring};
 use crate::watching::{Watching, clock};
 use crate::window::Loader;
 use egui::{
@@ -25,7 +25,23 @@ use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// In minutes.
-const REMEMBERS: [u32; 7] = [0, 60, 4 * 60, 8 * 60, DAY, 7 * DAY, 30 * DAY];
+const REMEMBERS: [u32; 9] = [
+    0,
+    60,
+    4 * 60,
+    8 * 60,
+    DAY,
+    7 * DAY,
+    30 * DAY,
+    365 * DAY,
+    FOREVER,
+];
+
+/// It means that nothing expires.
+const FOREVER: u32 = u32::MAX;
+
+/// Someone wants to type the days. Nobody gets this much.
+const OTHER: u32 = FOREVER - 1;
 
 const DAY: u32 = 24 * 60;
 
@@ -49,6 +65,8 @@ pub struct Recordings {
     sure: Option<String>,
     /// Someone wants to see what the desktop remembers, once it is clear which one that is.
     goes_back: bool,
+    /// How many days to keep, while someone types that.
+    days: Option<String>,
     /// In all of them.
     search: Search,
     /// About all of them.
@@ -73,6 +91,7 @@ impl Recordings {
             problem: String::new(),
             sure: None,
             goes_back: false,
+            days: None,
             search: Search::default(),
             agents: Vec::new(),
             watching: None,
@@ -285,11 +304,15 @@ impl Recordings {
             place.x += device::SIZE + device::GAP;
         }
         if self.now.remembers > 0 {
+            let is_forever = self.now.remembers == FOREVER;
             let last = hours(self.now.remembers);
-            let label = if self.now.may_watch {
-                format!("Go back in time, up to the last {last}")
-            } else {
-                format!("This desktop keeps what was seen and heard in the last {last}")
+            let label = match (self.now.may_watch, is_forever) {
+                (true, true) => "Go back in time".into(),
+                (true, false) => format!("Go back in time, up to the last {last}"),
+                (false, true) => "This desktop keeps what was seen and heard".into(),
+                (false, false) => {
+                    format!("This desktop keeps what was seen and heard in the last {last}")
+                }
             };
             let color = Colors::of(context).dim;
             if round_button(context, "past", place, Icon::Past, &label, color, None)
@@ -311,16 +334,39 @@ impl Recordings {
                 self.remote.send(ToServer::Record(is_on));
             }
             let most = self.now.most_remembered;
-            let mut minutes = self.now.remembers;
+            let now = self.now.remembers;
+            let before = if self.days.is_some() { OTHER } else { now };
+            let mut minutes = before;
             let all = REMEMBERS.into_iter().filter(|minutes| *minutes <= most);
+            let own = Some(now).filter(|now| !REMEMBERS.contains(now));
+            let all = all.chain(own).chain([OTHER]);
             let name = |minutes| match minutes {
                 0 => "Off".to_owned(),
+                FOREVER => "Forever".to_owned(),
+                OTHER => "Other".to_owned(),
                 minutes => capital(&hours(minutes)),
             };
             let about = "Go back to what was on the screen";
             choice(ui, "Time travel", about, &mut minutes, all, name);
-            if minutes != self.now.remembers {
-                self.remote.send(ToServer::Remember(minutes));
+            if minutes != before {
+                self.days = (minutes == OTHER).then(String::new);
+                if minutes != OTHER {
+                    self.remote.send(ToServer::Remember(minutes));
+                }
+            }
+            if let Some(days) = &mut self.days {
+                let field = field(ui, days, "Days to keep", false);
+                if field.lost_focus() {
+                    // Without a number, it stays as it was.
+                    let days = days.trim().parse().ok().filter(|days| *days > 0);
+                    if let Some(days) = days {
+                        let minutes = DAY.saturating_mul(days).min(most);
+                        self.remote.send(ToServer::Remember(minutes));
+                    }
+                    self.days = None;
+                } else if minutes != before {
+                    field.request_focus();
+                }
             }
         }
         if !self.now.may_watch {
@@ -454,6 +500,7 @@ fn hours(minutes: u32) -> String {
         DAY => "day".into(),
         minutes if minutes == 7 * DAY => "week".into(),
         minutes if minutes == 30 * DAY => "month".into(),
+        minutes if minutes == 365 * DAY => "year".into(),
         minutes if minutes % DAY == 0 => format!("{} days", minutes / DAY),
         minutes if minutes % 60 == 0 => format!("{} hours", minutes / 60),
         minutes => format!("{minutes} minutes"),

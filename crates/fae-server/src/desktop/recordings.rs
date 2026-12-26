@@ -77,8 +77,8 @@ pub struct Store {
     pub reads_text: bool,
 }
 
-/// Unless the administrator says something else.
-const REMEMBERS_AT_MOST: u32 = 30 * 24;
+/// The most that clients can ask for, which is thousands of years. It means that nothing expires.
+pub const FOREVER: Duration = Duration::from_secs(60 * u32::MAX as u64);
 
 const HOUR: Duration = Duration::from_secs(60 * 60);
 
@@ -98,7 +98,10 @@ impl Store {
         .map_err(|reason| format!("Can't use {}: {reason}", file.display()))?;
         let folder = settings.folder.map(|folder| folder.join(own_name()));
         let keeps = settings.days.map(|days| DAY * days);
-        let remembers = HOUR * settings.remember_hours.unwrap_or(REMEMBERS_AT_MOST);
+        // How much to keep is up to each person, unless the administrator has a limit.
+        let remembers = settings
+            .remember_hours
+            .map_or(FOREVER, |hours| HOUR * hours);
         Ok(Self {
             folder: folder.unwrap_or_else(|| state.join("recordings")),
             keys: state.join("recording-keys"),
@@ -215,7 +218,11 @@ impl Store {
         recording.look();
         // What a desktop remembers counts from the last moment, and other recordings from the first.
         let (since, keeps) = match recording.about.remembers {
-            Some(remembers) => (recording.end, Some(remembers)),
+            // Whoever wants more now wants that for the days before as well.
+            Some(remembers) => (
+                recording.end,
+                Some(remembers.max(self.wish().min(self.remembers_at_most))),
+            ),
             None => (Duration::ZERO, self.keeps),
         };
         let age = recording.about.started.elapsed().unwrap_or_default();
@@ -930,6 +937,17 @@ pub(super) mod tests {
         let left: Vec<_> = store.list().into_iter().map(|one| one.id).collect();
         assert_eq!(left, [kept]);
         assert!(!store.keys.join(gone).exists());
+
+        // With another choice, days from before stay longer, and never shorter.
+        let store = Store {
+            remembers_at_most: FOREVER,
+            ..store
+        };
+        let old = store.record(hour_ago(HOUR / 2)).unwrap().id.clone();
+        store.set_wish(u32::MAX).unwrap();
+        assert!(store.find(&old).is_ok());
+        store.set_wish(1).unwrap();
+        assert_eq!(store.list().len(), 1);
     }
 
     #[test]

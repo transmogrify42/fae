@@ -9,6 +9,8 @@ use crate::ui::{Layer, plain_context};
 use fae_protocol::color::chosen;
 use fae_protocol::{BOARD, Monitor};
 use image::RgbaImage;
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use wgpu::{CurrentSurfaceTexture, PresentMode, TextureFormat};
 use winit::dpi::PhysicalSize;
@@ -32,17 +34,17 @@ pub struct Painter {
     joiner: Joiner,
     pipeline: wgpu::RenderPipeline,
     brush: Brush,
-    panels: egui_wgpu::Renderer,
+    /// Windows that show the same images share it.
+    panels: Rc<RefCell<egui_wgpu::Renderer>>,
     sampler: wgpu::Sampler,
     picture: Option<Picture>,
     /// The only part of the picture that this window shows, if there is one, and where the shader
     /// finds it.
     part: Option<Monitor>,
     part_there: wgpu::Buffer,
-    /// How much of the window is for something else, above the picture.
-    pub top: u32,
-    /// The same on its left.
-    pub left: u32,
+    /// The part of the window that the picture gets, from the left and from the top, and its size.
+    /// None for all of it.
+    pub free: Option<[u32; 4]>,
 }
 
 /// The last frame, on the GPU.
@@ -178,6 +180,16 @@ impl Painter {
         Self::with(self.gpu.clone(), surface, &window)
     }
 
+    /// One for another window, which draws with the same images as this one.
+    pub fn with_same_images(&self, window: Arc<Window>) -> Result<Self, String> {
+        let mut painter = self.beside(window)?;
+        if painter.config.format != self.config.format {
+            return Err("Another window has other colors".into());
+        }
+        painter.panels = Rc::clone(&self.panels);
+        Ok(painter)
+    }
+
     fn with(gpu: Gpu, surface: wgpu::Surface<'static>, window: &Window) -> Result<Self, String> {
         let size = window.inner_size();
         let (adapter, device) = (&gpu.adapter, &gpu.device);
@@ -221,7 +233,11 @@ impl Painter {
         });
         Ok(Self {
             brush: Brush::new(device, config.format),
-            panels: egui_wgpu::Renderer::new(device, config.format, Default::default()),
+            panels: Rc::new(RefCell::new(egui_wgpu::Renderer::new(
+                device,
+                config.format,
+                Default::default(),
+            ))),
             surface,
             config,
             gpu,
@@ -231,8 +247,7 @@ impl Painter {
             pipeline,
             sampler,
             picture: None,
-            top: 0,
-            left: 0,
+            free: None,
         })
     }
 
@@ -255,14 +270,12 @@ impl Painter {
         let size = self.picture.as_ref()?.size;
         let part = self.part();
         let size = part.map_or(size, |part| (part.width.into(), part.height.into()));
-        let window = (
-            self.config.width.saturating_sub(self.left),
-            self.config.height.saturating_sub(self.top),
-        );
-        let area = Area::fit(size, window);
+        let whole = [0, 0, self.config.width, self.config.height];
+        let [left, top, width, height] = self.free.unwrap_or(whole);
+        let area = Area::fit(size, (width, height));
         Some(Area {
-            x: area.x + self.left as f32,
-            y: area.y + self.top as f32,
+            x: area.x + left as f32,
+            y: area.y + top as f32,
             ..area
         })
     }
@@ -358,13 +371,17 @@ impl Painter {
         let mut textures = std::mem::take(&mut layer.textures);
         for (id, changes) in &textures.set {
             for change in changes {
-                self.panels
-                    .update_texture(&self.gpu.device, &self.gpu.queue, *id, change);
+                self.panels.borrow_mut().update_texture(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    *id,
+                    change,
+                );
             }
         }
         let retry = self.show(window, strokes, has_picture, Some(layer));
         for id in &textures.free {
-            self.panels.free_texture(id);
+            self.panels.borrow_mut().free_texture(id);
         }
         textures.clear();
         retry
@@ -394,7 +411,8 @@ impl Painter {
             pixels_per_point: layer.map_or(1.0, |layer| layer.pixels_per_point),
         };
         let shapes = layer.map_or(&[][..], |layer| &layer.shapes);
-        self.panels.update_buffers(
+        let mut panels = self.panels.borrow_mut();
+        panels.update_buffers(
             &self.gpu.device,
             &self.gpu.queue,
             &mut encoder,
@@ -445,7 +463,7 @@ impl Painter {
             0.0,
             1.0,
         );
-        self.panels.render(&mut pass, shapes, &screen);
+        panels.render(&mut pass, shapes, &screen);
         drop(pass);
         self.gpu.queue.submit([encoder.finish()]);
         window.pre_present_notify();

@@ -10,6 +10,7 @@ mod capture;
 mod cards;
 mod channels;
 mod chat;
+mod chat_window;
 mod chats;
 mod clipboard;
 mod composer;

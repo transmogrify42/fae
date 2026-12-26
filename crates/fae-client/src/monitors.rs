@@ -87,14 +87,17 @@ impl Monitors {
     }
 
     /// How the desktop should be arranged for them. Windows know the size of their monitor best.
-    /// `strip` of the main one is for something else.
-    pub fn wanted(&self, main: &Window, strip: f32, beside: &[Beside]) -> Vec<Monitor> {
+    /// `taken` of the main one is for something else.
+    pub fn wanted(&self, main: &Window, taken: [f32; 2], beside: &[Beside]) -> Vec<Monitor> {
         let mut places = self.places.clone();
-        let windows = beside.iter().map(|beside| (&*beside.window, 0.0));
-        for (window, strip) in windows.chain([(main, strip)]) {
+        let windows = beside.iter().map(|beside| (&*beside.window, [0.0; 2]));
+        for (window, taken) in windows.chain([(main, taken)]) {
             let size: LogicalSize<f64> = window.inner_size().to_logical(window.scale_factor());
             if let Some(index) = self.of(window) {
-                places[index].units = [size.width, size.height - f64::from(strip)];
+                places[index].units = [
+                    size.width - f64::from(taken[0]),
+                    size.height - f64::from(taken[1]),
+                ];
             }
         }
         arrange(&places)

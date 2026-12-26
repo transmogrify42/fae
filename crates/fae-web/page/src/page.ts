@@ -24,6 +24,7 @@ import { Files } from "./files.ts";
 import { Form, type Other } from "./form.ts";
 import { Gamepads } from "./gamepads.ts";
 import * as island from "./island.ts";
+import * as side from "./side.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
 import { Layout } from "./layout.ts";
 import { colorOf, Overlay } from "./overlay.ts";
@@ -111,6 +112,7 @@ function isActive(event?: Event): boolean {
   const isElsewhere =
     event &&
     (island.has(event.target) ||
+      side.has(event.target) ||
       writer.has(event.target) ||
       softKeys.has(event.target) ||
       document.querySelector("dialog[open]"));
@@ -126,11 +128,11 @@ const writer = new Writer();
 const hanging = document.querySelector<HTMLElement>("#island")!;
 const faces = island.find<HTMLButtonElement>("#faces");
 /** What someone has opened there. */
-let open: "list" | "chat" | undefined;
+let open: "list" | undefined;
 /** What it shows for a moment, and until when. */
 let news: { about: "chat" | "board"; timer: number } | undefined;
-/** The part of the window above the desktop that it doesn't get. */
-let strip = 0;
+/** The part of the window that the desktop gets. */
+let room = { left: 0, top: 0, width: innerWidth, height: innerHeight };
 
 /** Gives it the shape that fits now. */
 function shape(change = (): void => {}): void {
@@ -140,8 +142,7 @@ function shape(change = (): void => {}): void {
     const isLookedFor = isActive() && island.isWanted();
     const asking = devices.find((device) => device.asks);
     chat.hasOthers = people.hasOthers;
-    const isNeeded = open === "chat" ? chat.isUseful : people.hasOthers;
-    if (!isNeeded || pen.isUp) {
+    if (!people.hasOthers || pen.isUp) {
       open = undefined;
     }
     hanging.hidden = !people.hasOthers && !open && !news && !pen.isUp && !asking && !call.asks && !isLookedFor;
@@ -164,7 +165,10 @@ function shape(change = (): void => {}): void {
       island.setShape(island.isAway() ? "line" : "faces");
     }
   });
-  open === "chat" ? chat.open() : chat.close();
+  if (side.isOpen() && !chat.isUseful) {
+    side.close();
+  }
+  side.isOpen() ? chat.open() : chat.close();
   // Its style shows the number.
   chat.unread > 0 ? (faces.dataset.unread = String(chat.unread)) : delete faces.dataset.unread;
   for (const button of toChat) {
@@ -176,8 +180,11 @@ function shape(change = (): void => {}): void {
   }
   offerKeys();
   const now = people.hasOthers ? island.strip() : 0;
-  if (strip !== now) {
-    strip = now;
+  const { left, width, height } = side.room();
+  const free = { left, top: now, width, height: height - now };
+  if ((["left", "top", "width", "height"] as const).some((edge) => free[edge] !== room[edge])) {
+    room = free;
+    board.place();
     place();
     fitDesktop();
   }
@@ -191,6 +198,25 @@ function show(what: typeof open): void {
     }
   }
 }
+
+function openChat(): void {
+  show(undefined);
+  side.open(closeChat, say);
+  shape();
+}
+
+function closeChat(): void {
+  side.close();
+  shape();
+  takeKeyboard();
+}
+
+side.setUp(shape, closeChat, say);
+side.find("#chat").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    side.isOver() ? closeChat() : takeKeyboard();
+  }
+});
 
 /** Gives the keyboard back to what is behind the panel. */
 function takeKeyboard(): void {
@@ -230,7 +256,7 @@ function undoes(event: KeyboardEvent): boolean {
 const people = new People(island.find, tell);
 const toChat = document.querySelectorAll<HTMLButtonElement>(".to-chat");
 const chat = new Chat(
-  island.find,
+  <Kind extends HTMLElement>(what: string) => document.querySelector<Kind>(what)!,
   {
     face: (person, name, isAgent) => people.faceOf(person, name, isAgent),
     names: () => people.names,
@@ -240,14 +266,14 @@ const chat = new Chat(
   },
   tell,
   say,
-  () => show(undefined),
+  closeChat,
 );
 const said = island.find("#said");
 for (const button of [...toChat, said]) {
   button.addEventListener("click", () => {
     // The desktop doesn't hear when these go up.
     letGo();
-    button === said && news?.about === "board" ? openBoard() : show("chat");
+    button === said && news?.about === "board" ? openBoard() : openChat();
   });
 }
 
@@ -531,17 +557,17 @@ function place(): void {
   if (width === 0 || height === 0) {
     return;
   }
-  const all = innerHeight - strip;
-  let scale = Math.min(innerWidth / width, all / height);
+  let scale = Math.min(room.width / width, room.height / height);
   // Desktops have even sizes. Pixels stay sharp if one row or column of the window is empty.
   for (const own of [1, 1 / devicePixelRatio]) {
     const isClose = (side: number, room: number): boolean => Math.abs(room - side * own) < 2;
-    if (isClose(width, innerWidth) && isClose(height, all) && scale > own) {
+    if (isClose(width, room.width) && isClose(height, room.height) && scale > own) {
       scale = own;
     }
   }
-  const room = { left: 0, top: strip, width: innerWidth, height: softKeys.edge - strip };
-  const area = view.place(desktop, scale, room);
+  // The keyboard of a phone can cover some of it.
+  const uncovered = Math.min(room.height, softKeys.edge - room.top);
+  const area = view.place(desktop, scale, { ...room, height: uncovered });
   canvas.style.width = `${area.width}px`;
   canvas.style.height = `${area.height}px`;
   canvas.style.left = `${area.left}px`;
@@ -552,8 +578,8 @@ function place(): void {
 function fitDesktop(): void {
   const { density } = settings;
   const { width, height } = settings.size ?? {
-    width: Math.floor(innerWidth * density),
-    height: Math.floor((innerHeight - strip) * density),
+    width: Math.floor(room.width * density),
+    height: Math.floor(room.height * density),
   };
   if (width > 0 && height > 0) {
     tell({ does: "resize", width, height });
@@ -563,6 +589,8 @@ function fitDesktop(): void {
 let fitting: number | undefined;
 addEventListener("resize", () => {
   writer.finish();
+  const { left, width, height } = side.room();
+  room = { left, top: room.top, width, height: height - room.top };
   board.place();
   place();
   clearTimeout(fitting);
@@ -1152,7 +1180,7 @@ addEventListener("keydown", (event) => {
   if (!pastes && !board.isOpen) {
     event.preventDefault();
   }
-  if (event.key === "Escape" && (pen.isUp || open === "list")) {
+  if (event.key === "Escape" && (pen.isUp || open)) {
     pen.putDown();
     show(undefined);
     return;
@@ -1268,9 +1296,7 @@ function touch(event: MouseEvent, down: boolean): boolean {
   event.preventDefault();
   void clipboard.write();
   // The chat stays, because people talk about what they do.
-  if (open === "list") {
-    show(undefined);
-  }
+  show(undefined);
   if (pen.isUp) {
     const place = find(event);
     if (event.button === 0 && (!down || !board.isOpen || board.has(place))) {

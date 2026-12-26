@@ -3,6 +3,7 @@
 import type { Input, Quality, Recording } from "./between.ts";
 import * as dialog from "./dialog.ts";
 import { describe } from "./quality.ts";
+import { period } from "./recordings.ts";
 import { CAN_PLAY } from "./sound.ts";
 
 type Size = { width: number; height: number };
@@ -22,6 +23,9 @@ const SIZES = [
 
 /** How often to look how the picture arrives, while someone sees it. */
 const LOOK = 1000;
+
+/** In minutes. */
+const DAY = 1440;
 
 /** Where the browser keeps what this person has chosen. */
 const KEPT = {
@@ -52,6 +56,9 @@ export class Settings {
   #full = this.#find<HTMLInputElement>("full");
   #record = this.#find<HTMLInputElement>("record");
   #remember = this.#find<HTMLSelectElement>("remember");
+  /** For another time than those in the list. */
+  #days = this.#find<HTMLInputElement>("days");
+  #remembers = 0;
   #tell: (input: Input) => void;
   #looking: number | undefined;
   #canResize = false;
@@ -115,7 +122,27 @@ export class Settings {
       this.#tell({ does: "record", isOn: this.#record.checked });
     });
     this.#remember.addEventListener("change", () => {
-      this.#tell({ does: "remember", minutes: Number(this.#remember.value) });
+      const isOther = this.#remember.value === "other";
+      this.#days.closest("label")!.hidden = !isOther;
+      if (isOther) {
+        this.#days.value = "";
+        this.#days.focus();
+      } else {
+        this.#tell({ does: "remember", minutes: Number(this.#remember.value) });
+      }
+    });
+    this.#days.addEventListener("change", () => {
+      if (this.#days.value !== "" && this.#days.checkValidity()) {
+        this.#days.closest("label")!.hidden = true;
+        this.#tell({ does: "remember", minutes: Number(this.#days.value) * DAY });
+      }
+    });
+    // Without a number, it stays as it was.
+    this.#days.addEventListener("blur", () => {
+      if (!this.#days.checkValidity() || this.#days.value === "") {
+        this.#days.closest("label")!.hidden = true;
+        this.#remember.value = String(this.#remembers);
+      }
     });
     this.#window.querySelector(".to-recordings button")!.addEventListener("click", () => {
       this.close();
@@ -173,12 +200,21 @@ export class Settings {
     }
     section.querySelector<HTMLElement>(".to-recordings")!.hidden = !mayWatch;
     this.#record.checked = by !== "";
+    this.#remembers = remembers;
+    this.#remember.querySelector(".own")?.remove();
     for (const option of this.#remember.options) {
       option.hidden = Number(option.value) > mostRemembered;
     }
-    // Another client can offer other times.
-    const now = [...this.#remember.options].findLast(({ value }) => Number(value) <= remembers);
-    this.#remember.value = now!.value;
+    this.#days.max = String(Math.floor(mostRemembered / DAY));
+    if (![...this.#remember.options].some(({ value }) => value === String(remembers))) {
+      const own = new Option(period(remembers), String(remembers));
+      own.className = "own";
+      this.#remember.add(own, this.#remember.options.length - 1);
+    }
+    // Someone may be typing another number.
+    if (this.#days.closest("label")!.hidden) {
+      this.#remember.value = String(remembers);
+    }
   }
 
   /** Only the owner can go on with another device. */

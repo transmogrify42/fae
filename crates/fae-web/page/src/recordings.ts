@@ -62,9 +62,12 @@ export function length(milliseconds: number): string {
     : `${minutes}:${two(seconds % 60)}`;
 }
 
+/** It means that nothing expires. */
+const FOREVER = 0xffff_ffff;
+
 /** Such as "4 hours", after "the last". */
 export function period(minutes: number): string {
-  const names: [number, string][] = [[43200, "month"], [10080, "week"], [1440, "day"], [60, "hour"]];
+  const names: [number, string][] = [[525600, "year"], [43200, "month"], [10080, "week"], [1440, "day"], [60, "hour"]];
   const name = names.find(([length]) => length === minutes)?.[1];
   if (name) {
     return name;
@@ -181,10 +184,10 @@ export class Recordings {
     this.#recorded.hidden = now.by === "";
     this.#recorded.title = this.#recorded.ariaLabel = `${now.by} is recording this desktop and what people say in it`;
     this.#past.hidden = now.remembers === 0;
-    const many = period(now.remembers);
+    const last = now.remembers === FOREVER ? "" : ` the last ${period(now.remembers)}`;
     this.#past.title = this.#past.ariaLabel = now.mayWatch
-      ? `Go back in time, up to the last ${many}`
-      : `This desktop keeps what was seen and heard in the last ${many}`;
+      ? `Go back in time${last && `, up to${last}`}`
+      : `This desktop keeps what was seen and heard${last && ` in${last}`}`;
     if (this.#list.open) {
       this.#tell({ does: "list recordings" });
     }

@@ -358,11 +358,11 @@ impl Call {
         &mut self,
         context: &egui::Context,
         people: &People,
-        top: f32,
+        room: egui::Rect,
         corner: &mut Corner,
     ) {
         if self.is_in {
-            (self.faces).draw(context, &self.callers, people, top, corner);
+            (self.faces).draw(context, &self.callers, people, room, corner);
         }
     }
 }

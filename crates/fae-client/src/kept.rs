@@ -4,7 +4,7 @@
 //! This is a convenience. If the files can't be read or written, everything else still works.
 
 use crate::keychain;
-use crate::settings::{Choices, Corner, Place};
+use crate::settings::{ChatPlace, Choices, Corner, Place};
 use crate::themes::Theme;
 use aws_lc_rs::digest::{SHA256, digest};
 use fae_protocol::Look;
@@ -236,6 +236,9 @@ fn parse_choices(text: &str) -> Choices {
             Some(("monitors", "all")) => choices.all_monitors = true,
             Some(("panel", "dock")) => choices.place = Place::Dock,
             Some(("panel", "hide")) => choices.place = Place::Hide,
+            Some(("chat", "left")) => choices.chat = ChatPlace::Left,
+            Some(("chat", "bottom")) => choices.chat = ChatPlace::Bottom,
+            Some(("chat", "window")) => choices.chat = ChatPlace::Window,
             Some(("pointer", "arrow")) => choices.look = Look::Arrow,
             Some(("pointer", "dot")) => choices.look = Look::Dot,
             Some(("call-corner", corner)) => {
@@ -282,6 +285,12 @@ fn print_choices(choices: &Choices) -> String {
         Place::Float => "",
         Place::Dock => "panel dock\n",
         Place::Hide => "panel hide\n",
+    };
+    text += match choices.chat {
+        ChatPlace::Right => "",
+        ChatPlace::Left => "chat left\n",
+        ChatPlace::Bottom => "chat bottom\n",
+        ChatPlace::Window => "chat window\n",
     };
     text += match choices.look {
         Look::Name => "",
@@ -367,6 +376,7 @@ mod tests {
             full_screen: false,
             all_monitors: true,
             place: Place::Dock,
+            chat: ChatPlace::Bottom,
             side: -0.25,
             corner: Corner {
                 is_left: true,

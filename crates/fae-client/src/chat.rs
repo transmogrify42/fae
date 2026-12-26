@@ -35,7 +35,24 @@ const NOTICE: Duration = Duration::from_secs(6);
 const SMALL: u32 = 640;
 const LARGE: u32 = 4096;
 
-const WIDTH: f32 = 316.0;
+/// How much room the chat has.
+#[derive(Clone, Copy)]
+pub struct Room {
+    pub width: f32,
+    /// At most.
+    pub height: f32,
+    /// It takes all of that, also with only a few messages.
+    pub fills: bool,
+}
+
+/// What the person leaves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Leaves {
+    Nothing,
+    /// With the keyboard only.
+    Keyboard,
+    Chat,
+}
 const FACE: f32 = 28.0;
 /// From the left to where the text of others begins, and how far one's own stays from there.
 const INDENT: f32 = FACE + 10.0;
@@ -194,6 +211,8 @@ pub struct Chat {
     goes_to_end: bool,
     /// How far the list scrolled to be there, in the last frame.
     end: f32,
+    /// How wide the messages are.
+    width: f32,
     /// The image that someone looks at.
     looking: Option<(u64, Option<TextureHandle>)>,
 }
@@ -351,13 +370,19 @@ impl Chat {
         &mut self,
         ui: &mut Ui,
         title: impl FnOnce(&mut Ui),
-        most: f32,
+        menu: impl FnOnce(&mut Ui),
+        room: Room,
         people: &People,
         remote: &Remote,
         loader: &Loader,
         is_read: bool,
-    ) -> bool {
-        ui.set_width(WIDTH + 36.0);
+    ) -> Leaves {
+        let width = room.width - 36.0;
+        if self.width != width {
+            self.width = width;
+            self.all.iter_mut().for_each(|one| one.height = None);
+        }
+        ui.set_width(room.width);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         ui.spacing_mut().interact_size.y = 20.0;
         let margin = |left, right, top, bottom| {
@@ -372,22 +397,24 @@ impl Chat {
             row(ui, 28.0, |ui| {
                 title(ui);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    cross(ui, "Close", true).clicked()
+                    let closes = cross(ui, "Close", true).clicked();
+                    menu(ui);
+                    closes
                 })
                 .inner
             })
         });
-        let mut closes = head.inner;
+        let closes = head.inner;
         let has_more_open = self.looking.is_some() || Popup::is_any_open(ui.ctx());
         let below = ui
             .data(|data| data.get_temp::<f32>(Id::unique("below")))
             .unwrap_or(68.0);
-        let most = (most - head.response.rect.height() - below).max(144.0);
+        let most = (room.height - head.response.rect.height() - below).max(144.0);
         let mut done = Vec::new();
         let list = ScrollArea::vertical()
             .max_height(most)
             .min_scrolled_height(most)
-            .auto_shrink([false, true]);
+            .auto_shrink([false, !room.fills]);
         let list = if self.goes_to_end {
             list.vertical_scroll_offset(self.end)
         } else {
@@ -396,7 +423,7 @@ impl Chat {
         let list = list.show(ui, |ui| {
             ui.set_min_height(144.0);
             margin(18, 18, 0, 8).show(ui, |ui| {
-                ui.set_width(WIDTH);
+                ui.set_width(width);
                 self.messages(ui, people, loader, is_read, &mut done);
             });
         });
@@ -428,14 +455,21 @@ impl Chat {
             let last = self.all.iter().rfind(|one| one.said.is_you);
             let last = last.map(|one| &one.said);
             let length = self.composer.length();
-            closes |= self.composer.draw(ui, &names, last, remote, loader);
+            let escapes = self.composer.draw(ui, &names, last, remote, loader);
             let has_typed = self.composer.length() > length;
             self.composer.tell(remote, has_typed);
+            escapes
         });
         let below = foot.response.rect.height();
         ui.data_mut(|data| data.insert_temp(Id::unique("below"), below));
         self.large(ui);
-        closes || !has_more_open && pressed(ui, Key::Escape)
+        if closes {
+            Leaves::Chat
+        } else if foot.inner || !has_more_open && pressed(ui, Key::Escape) {
+            Leaves::Keyboard
+        } else {
+            Leaves::Nothing
+        }
     }
 
     fn messages(
@@ -466,7 +500,7 @@ impl Chat {
                 && !is_wanted
                 && !is_read
             {
-                let area = Rect::from_min_size(top, vec2(WIDTH, height));
+                let area = Rect::from_min_size(top, vec2(self.width, height));
                 if !visible.intersects(area) {
                     ui.allocate_rect(area, Sense::hover());
                     continue;
@@ -487,7 +521,7 @@ impl Chat {
             let id = Id::unique(("message", number));
             let area = ui.push_id(number, |ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(WIDTH);
+                    ui.set_width(self.width);
                     if has_head {
                         ui.add_space(if index == 0 { 0.0 } else { 10.0 });
                     }
@@ -779,7 +813,8 @@ fn draw_message(
     let colors = Colors::of(ui.ctx());
     let is_you = shown.said.is_you;
     let own = opaque(color_of(shown.said.person));
-    let (left, right) = (ui.max_rect().left(), ui.max_rect().left() + WIDTH);
+    let width = ui.max_rect().width();
+    let (left, right) = (ui.max_rect().left(), ui.max_rect().right());
     if let Some(face) = face {
         let top = ui.cursor().top();
         let name = if is_you { "You" } else { &shown.said.name };
@@ -820,7 +855,7 @@ fn draw_message(
             code: colors.fill_more,
         }
     };
-    let most = WIDTH - INDENT;
+    let most = width - INDENT;
     let x = if is_you {
         // As wide as it was in the last frame.
         right - if shown.width > 0.0 { shown.width } else { most }
@@ -1111,9 +1146,10 @@ fn draw_reactions(ui: &mut Ui, shown: &Shown, act: &mut impl FnMut(Do)) {
     } else {
         Layout::left_to_right(Align::Min)
     };
-    let size = vec2(WIDTH, 26.0);
+    let width = ui.max_rect().width();
+    let size = vec2(width, 26.0);
     ui.allocate_ui_with_layout(size, layout.with_main_wrap(true), |ui| {
-        ui.set_min_width(WIDTH);
+        ui.set_min_width(width);
         ui.spacing_mut().item_spacing = Vec2::splat(4.0);
         if !shown.said.is_you {
             ui.add_space(INDENT);

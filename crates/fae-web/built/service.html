@@ -72,24 +72,6 @@
           </fieldset>
         </div>
         <button type="button" id="said" aria-live="polite"></button>
-        <div id="chat" role="group" aria-label="Chat">
-          <header role="none">
-            <h2>Chat</h2>
-            <span><select aria-label="Room" hidden></select></span>
-            <button type="button" class="close" aria-label="Close" title="Close"></button>
-          </header>
-          <div id="messages"></div>
-          <footer role="none">
-            <p id="typing" role="status"></p>
-            <div id="about" hidden></div>
-            <ul id="names" role="listbox" aria-label="People"></ul>
-            <button type="button" class="attach" aria-label="Add an image" title="Add an image"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
-            <input type="file" accept="image/*" hidden>
-            <textarea rows="1" maxlength="4000" placeholder="Message" aria-label="Message"></textarea>
-            <button type="button" class="send main" aria-label="Send" title="Send"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4.500M5 9l5-5 5 5"/></svg></button>
-          </footer>
-          <div id="reactions" popover role="group" aria-label="Reactions"></div>
-        </div>
         <div id="pen">
           <fieldset aria-label="Tools">
             <label title="Pen"><input type="radio" name="tool" value="pen" checked aria-label="Pen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 16.5l.9-3.6L13.6 3.7a1.6 1.6 0 012.3 0l.4.4a1.6 1.6 0 010 2.3l-9.2 9.2z"/><path d="M11.8 5.5l2.7 2.7"/></svg></label>
@@ -186,7 +168,13 @@
             <option value="1440">1 day</option>
             <option value="10080">1 week</option>
             <option value="43200">1 month</option>
+            <option value="525600">1 year</option>
+            <option value="4294967295">Forever</option>
+            <option value="other">Other</option>
           </select>
+        </label>
+        <label class="days" hidden>Days to keep
+          <input type="number" name="days" min="1" step="1" inputmode="numeric">
         </label>
         <div class="to-recordings">
           <span>Recordings <small>Watch or delete them</small></span>
@@ -298,6 +286,33 @@
         <button type="button" class="copy">Copy link</button>
       </div>
     </dialog>
+  </div>
+  <div id="side" role="region" aria-label="Chat" hidden>
+    <div id="chat">
+      <header role="none">
+        <h2>Chat</h2>
+        <span><select aria-label="Room" hidden></select></span>
+        <button type="button" class="where" popovertarget="where" aria-label="Move the chat" title="Move the chat"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="3.500" width="15" height="13" rx="2"/><path class="part" d="M12 4h3.500a1.500 1.500 0 011.500 1.500v9a1.500 1.500 0 01-1.500 1.500H12z"/></svg></button>
+        <button type="button" class="close" aria-label="Close" title="Close"></button>
+      </header>
+      <div id="messages"></div>
+      <footer role="none">
+        <p id="typing" role="status"></p>
+        <div id="about" hidden></div>
+        <ul id="names" role="listbox" aria-label="People"></ul>
+        <button type="button" class="attach" aria-label="Add an image" title="Add an image"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
+        <input type="file" accept="image/*" hidden>
+        <textarea rows="1" maxlength="4000" placeholder="Message" aria-label="Message"></textarea>
+        <button type="button" class="send main" aria-label="Send" title="Send"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4.500M5 9l5-5 5 5"/></svg></button>
+      </footer>
+      <div id="where" popover role="group" aria-label="Where the chat is">
+        <button type="button" value="right"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="3.500" width="15" height="13" rx="2"/><path class="part" d="M12 4h3.500a1.500 1.500 0 011.500 1.500v9a1.500 1.500 0 01-1.500 1.500H12z"/></svg>Right</button>
+        <button type="button" value="left"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="3.500" width="15" height="13" rx="2"/><path class="part" d="M8 4H4.500A1.500 1.500 0 003 5.500v9A1.500 1.500 0 004.500 16H8z"/></svg>Left</button>
+        <button type="button" value="bottom"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="3.500" width="15" height="13" rx="2"/><path class="part" d="M3 11h14v3.500a1.500 1.500 0 01-1.500 1.500h-11A1.500 1.500 0 013 14.500z"/></svg>Bottom</button>
+        <button type="button" value="window"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10.500 4.500H5a2 2 0 00-2 2V15a2 2 0 002 2h8.500a2 2 0 002-2V9.500M12.500 3H17v4.500M17 3l-7 7"/></svg>Separate window</button>
+      </div>
+      <div id="reactions" popover role="group" aria-label="Reactions"></div>
+    </div>
   </div>
   <div id="keys" role="toolbar" aria-label="More keys" hidden>
     <button type="button" value="Escape">Esc</button>
