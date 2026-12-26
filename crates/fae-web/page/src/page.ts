@@ -631,7 +631,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "people":
       showPeople(data.people);
-      recordings.player.agents = data.people.filter(({ isAgent }) => isAgent).map(({ name }) => name);
+      recordings.agents = data.people.filter(({ isAgent }) => isAgent).map(({ name }) => name);
       if (!people.canControl) {
         held.clear();
       }
@@ -755,7 +755,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       recordings.find(data.words, data.moments);
       break;
     case "answered":
-      recordings.player.asking.hear(data);
+      recordings.hear(data);
       break;
     case "watched apps":
       recordings.player.setApps(data.stretches, data.icons, data.busy);

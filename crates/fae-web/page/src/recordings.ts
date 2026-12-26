@@ -1,7 +1,7 @@
 // The windows with the recordings, and with one of them while someone watches it.
 
 import type { Busy, Input, Moment, Only, Person, Recorded, Recording, Shown, Stretch, ToWorker, Watched } from "./between.ts";
-import { Asking } from "./asking.ts";
+import { Asking, Talk } from "./asking.ts";
 import * as dialog from "./dialog.ts";
 import { size } from "./files.ts";
 import { Overlay } from "./overlay.ts";
@@ -91,6 +91,15 @@ function when(seconds: number): string {
   return `${isToday ? "Today" : date.toLocaleDateString(undefined, { dateStyle: "medium" })} at ${time}`;
 }
 
+/** Such as 2026-12-26T09:12:00+01:00. */
+export function clock(date: Date): string {
+  const minutes = -date.getTimezoneOffset();
+  const local = new Date(date.getTime() + minutes * 60_000).toISOString().slice(0, 19);
+  const two = (number: number): string => String(Math.floor(number)).padStart(2, "0");
+  const ahead = Math.abs(minutes);
+  return `${local}${minutes < 0 ? "-" : "+"}${two(ahead / 60)}:${two(ahead % 60)}`;
+}
+
 export class Recordings {
   #list = document.querySelector<HTMLDialogElement>("#recordings")!;
   #player: Player;
@@ -101,6 +110,9 @@ export class Recordings {
   #search = this.#list.querySelector("input")!;
   #all: Recorded[] = [];
   #typing: number | undefined;
+  /** Those that someone can ask, with a button for each. */
+  #askers = this.#list.querySelector<HTMLElement>(".askers")!;
+  #talk: Talk;
   /** Someone wants to see what the desktop remembers, once it is clear which one that is. */
   #goesBack = false;
   onClose = (): void => {};
@@ -111,8 +123,33 @@ export class Recordings {
     this.#tell = tell;
     this.#player = new Player(tell);
     this.#player.onClose = () => this.onClose();
-    dialog.setUp(this.#list, () => this.#player.isOpen || this.onClose());
+    dialog.setUp(this.#list, () => {
+      if (!this.#player.isOpen) {
+        this.#talk.clear();
+        this.onClose();
+      }
+    });
+    this.#talk = new Talk(this.#list.querySelector(".talk")!, tell);
+    this.#talk.time = (at, id) => {
+      const recording = this.#all.find((one) => one.id === id);
+      return recording ? when(recording.started + at / 1000) : "a deleted recording";
+    };
+    this.#talk.onSeek = (at, id) => {
+      const recording = this.#all.find((one) => one.id === id);
+      if (recording) {
+        this.#player.open(recording, at);
+        this.#list.close();
+      }
+    };
+    this.#list.querySelector(".all")!.addEventListener("click", () => {
+      this.#talk.clear();
+      this.show(this.#all);
+    });
+    this.#search.addEventListener("keydown", ({ key }) => {
+      key === "Enter" && this.#ask(this.#askers.querySelector("button")?.dataset.name);
+    });
     this.#search.addEventListener("input", () => {
+      this.#arrange();
       clearTimeout(this.#typing);
       this.#typing = setTimeout(() => this.#look(), TYPING);
     });
@@ -157,13 +194,61 @@ export class Recordings {
   leave(): void {
     this.#player.close();
     this.#list.close();
+    this.#talk.clear();
     this.#recorded.hidden = this.#past.hidden = true;
   }
 
   open(): void {
     this.#search.value = "";
+    this.#arrange();
     this.#tell({ does: "list recordings" });
     this.#list.showModal();
+  }
+
+  /** Those that someone can ask. */
+  set agents(names: string[]) {
+    this.#player.agents = names;
+    const buttons = names.map((name) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = `Ask ${name}`;
+      button.dataset.name = name;
+      button.addEventListener("click", () => this.#ask(name));
+      return button;
+    });
+    this.#askers.replaceChildren(...buttons);
+    this.#search.placeholder = names.length > 0 ? "Search, or ask a question" : "Search all recordings";
+    this.#search.ariaLabel = this.#search.placeholder;
+    this.#arrange();
+  }
+
+  /** The answers show until someone types again. */
+  #arrange(): void {
+    const isTyping = this.#search.value.trim() !== "";
+    const isTalking = !isTyping && !this.#talk.isEmpty;
+    this.#askers.hidden = !isTyping || this.#askers.childElementCount === 0;
+    for (const [part, isShown] of [[".talk", isTalking], [".all", isTalking], ["ul", !isTalking], [".about", !isTalking]] as const) {
+      this.#list.querySelector<HTMLElement>(part)!.hidden = !isShown;
+    }
+  }
+
+  /** About everything that there is. */
+  #ask(agent: string | undefined): void {
+    const text = this.#search.value.trim();
+    if (agent === undefined || text === "") {
+      return;
+    }
+    clearTimeout(this.#typing);
+    this.#search.value = "";
+    this.#talk.ask({ agent, recording: "", since: 0, until: 0, clock: clock(new Date()), text });
+    this.#arrange();
+    this.#search.focus();
+  }
+
+  /** What an agent says. */
+  hear(answer: Parameters<Talk["hear"]>[0]): void {
+    this.#talk.hear(answer);
+    this.#player.asking.talk.hear(answer);
   }
 
   show(recordings: Recorded[]): void {
@@ -175,6 +260,7 @@ export class Recordings {
     }
     this.#all = recordings;
     this.#search.hidden = recordings.length === 0;
+    this.#arrange();
     if (this.#search.value.trim() !== "") {
       return;
     }
@@ -211,7 +297,8 @@ export class Recordings {
     const rows = moments.flatMap((moment) => {
       const recording = this.#all.find(({ id }) => id === moment.recording);
       const go = (): void => {
-        this.#player.open(recording!, moment);
+        this.#player.open(recording!, moment.at);
+        this.#player.pointOut(moment);
         this.#list.close();
       };
       return recording ? [found(moment, when(recording.started + moment.at / 1000), go)] : [];
@@ -317,8 +404,8 @@ class Player {
     this.#run.addEventListener("click", () => this.#turn());
     this.#speed.addEventListener("change", () => this.#say(this.#now?.isPlaying ?? false));
     this.asking = new Asking(this.#window.querySelector<HTMLElement>("aside.ask")!, tell);
-    this.asking.time = (at) => this.#time(at);
-    this.asking.onSeek = (at) => {
+    this.asking.talk.time = (at) => this.#time(at);
+    this.asking.talk.onSeek = (at) => {
       this.#say(false);
       this.#go(at);
     };
@@ -353,7 +440,7 @@ class Player {
   }
 
   /** Starts at this moment, if there is one. */
-  open(recording: Recorded, moment?: Moment): void {
+  open(recording: Recorded, moment?: number): void {
     this.#recording = recording;
     this.#now = undefined;
     this.#size = { width: 0, height: 0 };
@@ -378,9 +465,8 @@ class Player {
     this.#tell({ does: "watch", canvas, recording: recording.id }, [canvas]);
     // Whoever goes back looks around first.
     const looksAround = recording.isMemory || moment !== undefined;
-    this.#tell({ does: "seek", at: moment?.at ?? (recording.isMemory ? -BACK : 0) });
+    this.#tell({ does: "seek", at: moment ?? (recording.isMemory ? -BACK : 0) });
     this.#say(!looksAround);
-    moment && this.#pointOut(moment);
     this.#window.showModal();
     this.#run.focus();
     this.#wake();
@@ -524,7 +610,7 @@ class Player {
           this.#last = [words, ...this.#last.filter((one) => one !== words)].slice(0, LAST);
           this.#say(false);
           this.#go(moment.at);
-          this.#pointOut(moment);
+          this.pointOut(moment);
         };
         return found(moment, this.#time(moment.at), go, this.#timeline.badge(moment.app));
       }),
@@ -532,7 +618,7 @@ class Player {
   }
 
   /** Shows where the words are, for a moment. */
-  #pointOut({ text, place }: Moment): void {
+  pointOut({ text, place }: Moment): void {
     this.#window.querySelector(".spot")?.remove();
     clearTimeout(this.#pointing);
     if (text === "") {

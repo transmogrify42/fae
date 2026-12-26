@@ -1,4 +1,4 @@
-//! Questions to an agent about a part of a recording. Only the person who asks gets the answers.
+//! Questions to an agent about a part of a recording, or about all of them. Only the person who asks gets the answers.
 
 use crate::markdown::{Block, Kind, Piece, parse};
 use crate::prose::{Ink, draw_block};
@@ -6,14 +6,28 @@ use crate::session::Remote;
 use crate::ui::{Colors, bold, button, field};
 use egui::{ComboBox, Key, Label, RichText, Role, ScrollArea, Ui, WidgetInfo, vec2};
 use fae_protocol::{Question, RecordingsWanted, ToServer};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 const IDEAS: [&str; 2] = ["What happened here?", "List what was done, and when"];
+
+/// Of the last question, whatever it was about.
+static LAST: AtomicU32 = AtomicU32::new(0);
+
+/// In milliseconds since that recording started. The name is empty if there is only one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    pub recording: String,
+    pub at: u32,
+}
 
 struct Turn {
     /// The part, if the question before was about another one.
     about: Option<String>,
     question: String,
+    agent: String,
     answer: Vec<Block>,
+    /// Those that the answer mentions.
+    places: Vec<Place>,
     is_done: bool,
     problem: String,
 }
@@ -29,18 +43,15 @@ pub struct About<'a> {
     pub name: &'a str,
 }
 
-pub struct Asking {
+/// Questions and answers, one after the other.
+pub struct Talk {
     remote: Remote,
-    question: String,
-    agent: String,
     turns: Vec<Turn>,
-    about: String,
-    /// Of the last question.
+    /// Of the last question here.
     number: u32,
-    has_focus: bool,
 }
 
-impl Drop for Asking {
+impl Drop for Talk {
     fn drop(&mut self) {
         if self.number > 0 {
             (self.remote).send(ToServer::Recordings(RecordingsWanted::StopAsking));
@@ -48,15 +59,103 @@ impl Drop for Asking {
     }
 }
 
-impl Asking {
+impl Talk {
     pub fn new(remote: Remote) -> Self {
         Self {
             remote,
+            turns: Vec::new(),
+            number: 0,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.turns.is_empty()
+    }
+
+    /// Whether the last question here has this number.
+    pub fn is_last(&self, number: u32) -> bool {
+        self.number == number
+    }
+
+    /// `time` is how to write a place.
+    pub fn hear(
+        &mut self,
+        number: u32,
+        text: &str,
+        is_done: bool,
+        problem: &str,
+        time: impl Fn(&Place) -> String,
+    ) {
+        if !self.is_last(number) {
+            return;
+        }
+        if let Some(turn) = self.turns.last_mut() {
+            turn.answer = parse(text, &[]);
+            turn.places = find_times(&mut turn.answer, time);
+            turn.is_done = is_done;
+            turn.problem = problem.to_owned();
+        }
+    }
+
+    /// `part` is what it is about, if the question before was about something else.
+    pub fn ask(&mut self, agent: &str, text: &str, about: &About, part: Option<String>) {
+        self.number = LAST.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Some(last) = self.turns.last_mut() {
+            // Nothing more comes for that one.
+            last.is_done = true;
+        }
+        self.turns.push(Turn {
+            about: part,
+            question: text.to_owned(),
+            agent: agent.to_owned(),
+            answer: Vec::new(),
+            places: Vec::new(),
+            is_done: false,
+            problem: String::new(),
+        });
+        let question = Question {
+            number: self.number,
+            agent,
+            recording: about.recording,
+            since: about.since,
+            until: about.until,
+            clock: about.clock,
+            text,
+        };
+        (self.remote).send(ToServer::Recordings(RecordingsWanted::Ask(question)));
+    }
+
+    /// Returns the place that someone wants to see.
+    pub fn draw(&self, ui: &mut Ui) -> Option<Place> {
+        let mut wanted = None;
+        ui.set_width(ui.available_width());
+        for (index, turn) in self.turns.iter().enumerate() {
+            if index > 0 {
+                ui.add_space(10.0);
+            }
+            let seen = ui.push_id(index, |ui| draw_turn(ui, turn)).inner;
+            wanted = wanted.or(seen.and_then(|place| turn.places.get(place)));
+        }
+        wanted.cloned()
+    }
+}
+
+/// Beside a recording, for questions about a part of it.
+pub struct Asking {
+    pub talk: Talk,
+    question: String,
+    agent: String,
+    about: String,
+    has_focus: bool,
+}
+
+impl Asking {
+    pub fn new(remote: Remote) -> Self {
+        Self {
+            talk: Talk::new(remote),
             question: String::new(),
             agent: String::new(),
-            turns: Vec::new(),
             about: String::new(),
-            number: 0,
             has_focus: false,
         }
     }
@@ -66,51 +165,11 @@ impl Asking {
         self.has_focus = false;
     }
 
-    /// `time` is how to write one.
-    pub fn hear(
-        &mut self,
-        number: u32,
-        text: &str,
-        is_done: bool,
-        problem: &str,
-        time: impl Fn(u32) -> String,
-    ) {
-        if number != self.number {
-            return;
-        }
-        if let Some(turn) = self.turns.last_mut() {
-            turn.answer = parse(text, &[]);
-            find_times(&mut turn.answer, time);
-            turn.is_done = is_done;
-            turn.problem = problem.to_owned();
-        }
-    }
-
     fn ask(&mut self, text: &str, about: &About) {
-        self.number += 1;
-        if let Some(last) = self.turns.last_mut() {
-            // Nothing more comes for that one.
-            last.is_done = true;
-        }
-        let is_other = !self.turns.is_empty() && self.about != about.name;
+        let is_other = !self.talk.is_empty() && self.about != about.name;
         self.about = about.name.to_owned();
-        self.turns.push(Turn {
-            about: is_other.then(|| about.name.to_owned()),
-            question: text.to_owned(),
-            answer: Vec::new(),
-            is_done: false,
-            problem: String::new(),
-        });
-        let question = Question {
-            number: self.number,
-            agent: &self.agent,
-            recording: about.recording,
-            since: about.since,
-            until: about.until,
-            clock: about.clock,
-            text,
-        };
-        (self.remote).send(ToServer::Recordings(RecordingsWanted::Ask(question)));
+        let part = is_other.then(|| about.name.to_owned());
+        self.talk.ask(&self.agent, text, about, part);
     }
 
     /// Returns the moment that someone wants to see.
@@ -127,7 +186,7 @@ impl Asking {
         ui.spacing_mut().item_spacing.y = 10.0;
         ui.label(RichText::new(about.name).font(bold(16.0)));
         let mut wanted = None;
-        if self.turns.is_empty() {
+        if self.talk.is_empty() {
             for idea in IDEAS {
                 if button(ui, idea, false, vec2(0.0, 36.0)).clicked() {
                     self.ask(idea, about);
@@ -138,16 +197,8 @@ impl Asking {
                 .max_height(most)
                 .min_scrolled_height(most)
                 .stick_to_bottom(true);
-            list.show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                for (index, turn) in self.turns.iter().enumerate() {
-                    if index > 0 {
-                        ui.add_space(10.0);
-                    }
-                    let seen = ui.push_id(index, |ui| draw_turn(ui, turn, &self.agent));
-                    wanted = wanted.or(seen.inner);
-                }
-            });
+            let place = list.show(ui, |ui| self.talk.draw(ui)).inner;
+            wanted = place.map(|place| place.at);
         }
         const HINT: &str = "Ask about this part";
         let field = field(ui, &mut self.question, HINT, false);
@@ -181,7 +232,7 @@ impl Asking {
     }
 }
 
-fn draw_turn(ui: &mut Ui, turn: &Turn, agent: &str) -> Option<u32> {
+fn draw_turn(ui: &mut Ui, turn: &Turn) -> Option<usize> {
     let colors = Colors::of(ui.ctx());
     let ink = Ink {
         text: colors.text,
@@ -202,7 +253,7 @@ fn draw_turn(ui: &mut Ui, turn: &Turn, agent: &str) -> Option<u32> {
         wanted = wanted.or(draw_block(ui, block, ink));
     }
     if !turn.problem.is_empty() {
-        let text = format!("{agent} can’t answer. {}", turn.problem);
+        let text = format!("{} can’t answer. {}", turn.agent, turn.problem);
         ui.add(Label::new(RichText::new(text).color(colors.dim)).wrap());
     } else if turn.answer.is_empty() && !turn.is_done {
         ui.label(RichText::new("Reading…").color(colors.dim));
@@ -224,8 +275,18 @@ fn milliseconds(time: &str) -> Option<u32> {
     seconds.filter(|_| is_time)?.checked_mul(1000)
 }
 
+/// Such as 1:02:09, or the same with a recording and a slash in front.
+fn place(text: &str) -> Option<Place> {
+    let (recording, time) = text.rsplit_once('/').unwrap_or(("", text));
+    let is_name = |sign: u8| sign.is_ascii_hexdigit() || sign == b'-';
+    let at = milliseconds(time).filter(|_| recording.bytes().all(is_name))?;
+    let recording = recording.to_owned();
+    Some(Place { recording, at })
+}
+
 /// Agents write times in brackets. People can click on them.
-fn find_times(blocks: &mut [Block], time: impl Fn(u32) -> String) {
+fn find_times(blocks: &mut [Block], time: impl Fn(&Place) -> String) -> Vec<Place> {
+    let mut places = Vec::new();
     let mut change = |pieces: &mut Vec<Piece>| {
         let old = std::mem::take(pieces);
         for Piece { kind, text } in old {
@@ -237,7 +298,7 @@ fn find_times(blocks: &mut [Block], time: impl Fn(u32) -> String) {
             let mut from = 0;
             while let Some(start) = rest[from..].find('[').map(|start| from + start) {
                 let end = rest[start..].find(']').map(|end| start + end);
-                let at = end.and_then(|end| milliseconds(&rest[start + 1..end]));
+                let at = end.and_then(|end| place(&rest[start + 1..end]));
                 let (Some(end), Some(at)) = (end, at) else {
                     from = start + 1;
                     continue;
@@ -247,9 +308,10 @@ fn find_times(blocks: &mut [Block], time: impl Fn(u32) -> String) {
                     pieces.push(Piece { kind, text: before });
                 }
                 pieces.push(Piece {
-                    kind: Kind::Moment(at),
-                    text: time(at),
+                    kind: Kind::Moment(places.len()),
+                    text: time(&at),
                 });
+                places.push(at);
                 (rest, from) = (&rest[end + 1..], 0);
             }
             if !rest.is_empty() {
@@ -265,6 +327,7 @@ fn find_times(blocks: &mut [Block], time: impl Fn(u32) -> String) {
             Block::Code(_) => {}
         }
     }
+    places
 }
 
 #[cfg(test)]
@@ -278,8 +341,9 @@ mod tests {
         for other in ["7", "1:2", "a:07", "1:+7", "1:2:3:04"] {
             assert_eq!(milliseconds(other), None);
         }
-        let mut blocks = parse("At [0:07] and [1:02:05] in [this]", &[]);
-        find_times(&mut blocks, |at| format!("{at} ms"));
+        let mut blocks = parse("At [0:07] and [17-0a/1:02:05] in [this]", &[]);
+        let places = find_times(&mut blocks, |place| format!("{} ms", place.at));
+        assert_eq!(places[1].recording, "17-0a");
         let Block::Paragraph(pieces) = &blocks[0] else {
             panic!("{blocks:?}");
         };
@@ -290,9 +354,9 @@ mod tests {
             pieces,
             [
                 (Kind::Text, "At "),
-                (Kind::Moment(7000), "7000 ms"),
+                (Kind::Moment(0), "7000 ms"),
                 (Kind::Text, " and "),
-                (Kind::Moment(3_725_000), "3725000 ms"),
+                (Kind::Moment(1), "3725000 ms"),
                 (Kind::Text, " in [this]"),
             ]
         );

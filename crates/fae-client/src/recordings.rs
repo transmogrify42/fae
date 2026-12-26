@@ -1,6 +1,7 @@
 //! What the panel shows about recordings: that there is one, those that can be watched, and one of
 //! them while someone watches it.
 
+use crate::asking::{About, Place, Talk};
 use crate::chat::{day, time, when};
 use crate::device::{self, round_button};
 use crate::files::size;
@@ -12,14 +13,16 @@ use crate::settings::{choice, switch};
 use crate::sound::Speakers;
 use crate::timeline::Only;
 use crate::ui::{Colors, Icon, bold, button, ring};
-use crate::watching::Watching;
+use crate::watching::{Watching, clock};
 use crate::window::Loader;
 use egui::{
-    Align, Align2, Color32, Context, Layout, Pos2, RichText, Role, Sense, Ui, WidgetInfo, vec2,
+    Align, Align2, Color32, Context, Key, Layout, Pos2, RichText, Role, Sense, Ui, WidgetInfo, vec2,
 };
 use fae_protocol::{
     Moment, Received, Recorded, Recording, RecordingsTold, RecordingsWanted, ToClient, ToServer,
 };
+use std::collections::HashMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// In minutes.
 const REMEMBERS: [u32; 7] = [0, 60, 4 * 60, 8 * 60, DAY, 7 * DAY, 30 * DAY];
@@ -38,6 +41,8 @@ pub struct Recordings {
     loader: Loader,
     now: Recording<'static>,
     all: Option<Vec<Recorded<'static>>>,
+    /// When each one started. An answer can still come while there is no list.
+    starts: HashMap<String, u64>,
     /// Why there is no list.
     problem: String,
     /// The one that a click would delete for good now.
@@ -46,6 +51,8 @@ pub struct Recordings {
     goes_back: bool,
     /// In all of them.
     search: Search,
+    /// About all of them.
+    talk: Talk,
     /// Those that this person can ask.
     pub agents: Vec<String>,
     watching: Option<Watching>,
@@ -56,11 +63,13 @@ pub struct Recordings {
 impl Recordings {
     pub fn new(remote: Remote, sound: Speakers, loader: Loader) -> Self {
         Self {
+            talk: Talk::new(remote.clone()),
             remote,
             sound,
             loader,
             now: Recording::default(),
             all: None,
+            starts: HashMap::new(),
             problem: String::new(),
             sure: None,
             goes_back: false,
@@ -142,6 +151,8 @@ impl Recordings {
                     let memory = all.into_iter().find(|one| one.is_on && one.is_memory);
                     return Ok(memory.is_some_and(|memory| self.watch(memory, None)));
                 }
+                let starts = all.iter().map(|one| (one.id.to_string(), one.started));
+                self.starts = starts.collect();
                 // The newest is what most people look for.
                 all.reverse();
                 self.all = Some(all);
@@ -159,6 +170,18 @@ impl Recordings {
             }
             RecordingsTold::Found { words, moments } if self.watching.is_none() => {
                 self.search.hear(words, moments);
+            }
+            RecordingsTold::Answer {
+                number,
+                text,
+                is_done,
+                problem,
+            } if self.talk.is_last(number) => {
+                let time = |place: &Place| match self.starts.get(&place.recording) {
+                    Some(started) => when(started + u64::from(place.at / 1000)),
+                    None => "a deleted recording".into(),
+                };
+                self.talk.hear(number, text, is_done, problem, time);
             }
             told @ (RecordingsTold::Found { .. }
             | RecordingsTold::Apps { .. }
@@ -201,6 +224,11 @@ impl Recordings {
 
     pub fn is_watching(&self) -> bool {
         self.watching.is_some()
+    }
+
+    /// Nobody wants to know any more.
+    pub fn stop_asking(&mut self) {
+        self.talk = Talk::new(self.remote.clone());
     }
 
     /// Nobody looks at the list any more.
@@ -318,12 +346,63 @@ impl Recordings {
         }
         let (mut watch, mut delete) = (None, None);
         if !all.is_empty() {
-            self.search.draw_field(ui, "Search all recordings");
+            let hint = if self.agents.is_empty() {
+                "Search all recordings"
+            } else {
+                "Search, or ask a question"
+            };
+            let field = self.search.draw_field(ui, hint);
+            let is_enter = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+            let mut asked = self.agents.first().filter(|_| is_enter);
+            if !self.search.words().is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for agent in &self.agents {
+                        if button(ui, &format!("Ask {agent}"), false, vec2(0.0, 32.0)).clicked() {
+                            asked = Some(agent);
+                        }
+                    }
+                });
+            }
+            if let Some(agent) = asked.filter(|_| !self.search.words().is_empty()) {
+                let question = self.search.take();
+                let now = SystemTime::now().duration_since(UNIX_EPOCH);
+                let now = now.unwrap_or_default().as_secs();
+                let about = About {
+                    recording: "",
+                    since: 0,
+                    until: 0,
+                    clock: &clock(now, 0, "%Y-%m-%dT%H:%M:%S%:z"),
+                    name: "",
+                };
+                self.talk.ask(agent, question.trim(), &about, None);
+                field.request_focus();
+            }
             self.search.ask(ui, &self.remote, "", &Only::default());
         }
         let is_search = !self.search.words().is_empty();
+        // The answers show until someone types again.
+        if !is_search && !self.talk.is_empty() {
+            let place = self.talk.draw(ui);
+            ui.add_space(6.0);
+            if button(ui, "Show all recordings", false, vec2(0.0, 32.0)).clicked() {
+                self.talk = Talk::new(self.remote.clone());
+            }
+            let recording = place.and_then(|place| {
+                let recording = find(all, &place.recording)?.clone();
+                let at = place.at;
+                Some((
+                    recording,
+                    Moment {
+                        at,
+                        ..Moment::default()
+                    },
+                ))
+            });
+            return recording
+                .is_some_and(|(recording, moment)| self.watch(recording, Some(moment)));
+        }
         if is_search {
-            let of = |moment: &Moment| all.iter().find(|one| one.id == moment.recording);
+            let of = |moment: &Moment| find(all, &moment.recording);
             let time = |moment: &Moment| {
                 of(moment).map_or_else(String::new, |one| {
                     when(one.started + u64::from(moment.at / 1000))
@@ -362,6 +441,10 @@ impl Recordings {
         (self.watching.as_mut())
             .is_some_and(|watching| watching.draw(context, is_muted, &self.agents))
     }
+}
+
+fn find<'a>(all: &'a [Recorded<'static>], id: &str) -> Option<&'a Recorded<'static>> {
+    all.iter().find(|one| one.id == id)
 }
 
 /// Such as "4 hours", after "the last".

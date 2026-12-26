@@ -21,6 +21,7 @@ mod encoding;
 mod exact;
 mod files;
 mod hidden;
+mod history;
 mod input;
 pub(crate) mod keys;
 #[cfg(target_os = "linux")]

@@ -128,6 +128,13 @@ pub struct News {
     pub lines: Vec<String>,
 }
 
+/// What was new then, and in which window.
+pub struct Seen {
+    pub at: Duration,
+    pub front: Front,
+    pub lines: Vec<String>,
+}
+
 /// Where a search has found something.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Moment {
@@ -269,6 +276,32 @@ impl Recording {
         all
     }
 
+    /// Everything new, in order, with what was in front then. Something is new again once it was gone
+    /// for a while.
+    pub fn each_news(&self, mut each: impl FnMut(&Seen)) {
+        // Each piece starts with all that is still there from the one before.
+        let mut before = HashSet::new();
+        let mut front = Front::default();
+        for piece in &self.pieces {
+            let mut now = HashSet::new();
+            for note in self.notes(piece.number) {
+                let has_front = note.front.is_some();
+                front = note.front.unwrap_or(front);
+                let lines = note.lines.into_iter().map(|line| line.text);
+                let is_new = |line: &String| now.insert(line.clone()) && !before.contains(line);
+                let seen = Seen {
+                    at: Duration::from_millis(note.at.into()),
+                    front: front.clone(),
+                    lines: lines.filter(is_new).collect(),
+                };
+                if has_front || !seen.lines.is_empty() {
+                    each(&seen);
+                }
+            }
+            before = now;
+        }
+    }
+
     /// None of them if they are gone, or if there never were any.
     fn notes(&self, number: u64) -> Vec<Note> {
         let notes = self.read_file(number, true).unwrap_or_default();
@@ -281,7 +314,7 @@ impl Recording {
 
 /// Reading a picture gets spaces, small signs and letters that look the same wrong now and then,
 /// so they don't count.
-fn simple(text: &str) -> String {
+pub fn simple(text: &str) -> String {
     let letters = text.chars().filter(|sign| sign.is_alphanumeric());
     let letters = letters.flat_map(char::to_lowercase);
     letters

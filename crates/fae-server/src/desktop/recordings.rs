@@ -6,7 +6,7 @@ mod sealing;
 use super::account::{account, own_name};
 use super::system;
 use notes::{Busy, Note};
-pub use notes::{Front, Line, Screen};
+pub use notes::{Front, Line, Screen, simple};
 use sealing::{Keys, MOST_PIECES, Seal};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -708,6 +708,35 @@ pub(super) mod tests {
             length: None,
             remembers: None,
         }
+    }
+
+    /// A recording from this many days ago, with these windows one after the other: the app, the
+    /// title and the text.
+    pub fn noted(store: &Store, days: u32, windows: &[(&str, &str, &[&str])]) {
+        let recorder = store.record(About {
+            started: SystemTime::now() - DAY * days,
+            ..about()
+        });
+        let recorder = recorder.unwrap();
+        assert_eq!(recorder.keep(true, &message("whole")), Kept::Yes);
+        for (index, (app, title, lines)) in windows.iter().enumerate() {
+            let line = |text: &&str| Line {
+                text: (*text).into(),
+                place: [0; 4],
+            };
+            let screen = Screen {
+                front: Front {
+                    app: (*app).into(),
+                    title: (*title).into(),
+                    kind: String::new(),
+                },
+                icon: Arc::default(),
+                lines: lines.iter().map(line).collect(),
+            };
+            let at = Instant::now() + Duration::from_secs(1 + index as u64);
+            assert_eq!(recorder.note(at, &Arc::new(screen)), Kept::Yes);
+        }
+        recorder.end().unwrap();
     }
 
     fn message(text: &str) -> Arc<[u8]> {
