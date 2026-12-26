@@ -20,7 +20,7 @@ use super::mark::Mark;
 use super::policies::Action;
 use super::records::{self, Claim, Record};
 use super::screen::{Screen, Started};
-use super::streams::{FRAME, Streams};
+use super::streams::Streams;
 use super::system::{InFront, This};
 use super::viewers::Viewers;
 use super::{Drawing, Options, Size};
@@ -400,7 +400,7 @@ impl Attached {
             });
             self.streams.viewers.send_cursor(message.to_bytes().into());
         }
-        if self.streams.are_wanted() && self.last_frame.elapsed() >= FRAME {
+        if self.streams.are_wanted() && self.last_frame.elapsed() >= self.streams.frame() {
             self.last_frame = Instant::now();
             match self.computer.look(&mut self.canvas) {
                 Ok(is_new) => {
@@ -433,7 +433,8 @@ impl Screen for Attached {
 
     fn step(&mut self) -> Result<()> {
         let wait = if self.problem.is_none() && self.streams.are_wanted() {
-            FRAME.saturating_sub(self.last_frame.elapsed())
+            let frame = self.streams.frame();
+            frame.saturating_sub(self.last_frame.elapsed())
         } else {
             REST
         };

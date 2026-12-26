@@ -15,7 +15,7 @@ use super::pipewire::Stream;
 use super::records::Record;
 use super::screen::{Screen, Started};
 use super::sharing::{self, Picture, Problem, Session, Spot, Way};
-use super::streams::{FRAME, Streams};
+use super::streams::Streams;
 use super::translating::Theirs;
 use super::viewers::Viewers;
 use super::x_display::{XDisplay, programs_on};
@@ -522,8 +522,9 @@ impl WaylandScreen {
         if !is_wanted || !monitors.iter().any(|monitor| monitor.stream.has_picture()) {
             return Ok(REST);
         }
-        if self.last_frame.elapsed() < FRAME {
-            return Ok(FRAME.saturating_sub(self.last_frame.elapsed()));
+        let frame = self.streams.frame();
+        if self.last_frame.elapsed() < frame {
+            return Ok(frame.saturating_sub(self.last_frame.elapsed()));
         }
         self.last_frame = Instant::now();
         let row = usize::from(self.streams.viewers.size().width) * 4;
@@ -532,7 +533,7 @@ impl WaylandScreen {
         }
         self.streams.picture_changed();
         self.streams.drawing.add(self.last_frame.elapsed());
-        Ok(FRAME)
+        Ok(frame)
     }
 
     fn handle(&mut self, input: Input) -> Result<()> {

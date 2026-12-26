@@ -656,6 +656,9 @@ const SETTLED: Duration = Duration::from_millis(150);
 /// them.
 const LOOK: Duration = Duration::from_secs(2);
 
+/// How often to look whether the window is on another screen now. Not all systems tell.
+const SCREEN: Duration = Duration::from_secs(2);
+
 struct App {
     remote: Remote,
     helpers: Helpers,
@@ -669,6 +672,10 @@ struct App {
     layout: Layout,
     /// The keyboard layout that the desktop knows about.
     sent_layout: Option<Known>,
+    /// How many pictures per second the screen shows, as the desktop knows it.
+    sent_rate: u16,
+    /// When to look whether that is still true.
+    rate_at: Instant,
     /// The window opens once there is a desktop to show.
     shown: Option<Shown>,
     /// This computer's monitors, if the desktop should be on all of them, and when to look again.
@@ -780,6 +787,8 @@ impl App {
             full_color: true,
             layout: Layout::watch(display),
             sent_layout: None,
+            sent_rate: 0,
+            rate_at: Instant::now(),
             shown: None,
             monitors: Monitors::default(),
             look_at: None,
@@ -1011,6 +1020,24 @@ impl App {
         // Some systems do this to a window that is minimized.
         if width > 0 && height > 0 {
             self.remote.send(ToServer::Resize { width, height });
+        }
+    }
+
+    /// Tells the desktop how many pictures per second the fastest screen here can show.
+    fn send_rate(&mut self) {
+        self.rate_at = Instant::now() + SCREEN;
+        let Some(shown) = &self.shown else {
+            return;
+        };
+        let beside = shown.beside.iter().map(|beside| &beside.window);
+        let windows = beside.chain([&shown.window]);
+        let rates = windows.filter_map(|window| {
+            let rate = window.current_monitor()?.refresh_rate_millihertz()?;
+            u16::try_from((rate + 500) / 1000).ok()
+        });
+        if let Some(rate) = rates.max().filter(|rate| *rate != self.sent_rate) {
+            self.sent_rate = rate;
+            self.remote.send(ToServer::ScreenRate(rate));
         }
     }
 
@@ -1696,6 +1723,9 @@ impl App {
             self.fit_at = None;
             self.fit_desktop();
         }
+        if self.rate_at <= Instant::now() {
+            self.send_rate();
+        }
         let is_held = !self.held.is_empty() || !self.fingers.is_empty();
         if is_held && self.confirm_at <= Instant::now() {
             self.confirm_at = Instant::now() + STILL_DOWN;
@@ -1737,6 +1767,8 @@ impl App {
                 self.only_ssh = false;
                 self.sent_layout = None;
                 self.send_layout();
+                self.sent_rate = 0;
+                self.send_rate();
                 self.tell_clipboard(Change::Connected);
                 self.tell_gamepads(gamepads::Change::Connected);
                 self.mouse3d.tell(mouse3d::Change::Connected);

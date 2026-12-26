@@ -29,6 +29,8 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     privileged container, and how fast it is next to one without a container.
 16. Decoding on the GPU in the native client: `scripts/test-gpu.sh` compares its pictures with the CPU's. Then a desktop at 4K,
     and the delay and the CPU's load with and without it.
+17. A client on a screen with 120 or 144 Hz: what `xrandr` in the desktop says, how many frames per second arrive at 1080p and 4K,
+    and the load of the GPU next to 60.
 
 ## On AMD and on Intel
 

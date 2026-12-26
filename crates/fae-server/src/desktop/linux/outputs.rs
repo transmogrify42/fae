@@ -3,7 +3,7 @@
 //! name if there is a headset to lease, and then a part of the picture can be given that name.
 
 use super::compositor::Compositor;
-use super::streams::FRAMES_PER_SECOND;
+use super::viewers::SLOWEST_SCREEN;
 use fae_protocol::Monitor;
 use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::wayland_protocols::wp::drm_lease::v1::server::wp_drm_lease_connector_v1::WpDrmLeaseConnectorV1;
@@ -25,6 +25,8 @@ use std::os::fd::AsFd;
 
 pub struct Outputs {
     display: DisplayHandle,
+    /// How many pictures per second they show, as far as programs know.
+    rate: u16,
     /// One for each monitor.
     shown: Vec<(Output, GlobalId)>,
     /// What stands in for the graphics card that headsets are plugged into.
@@ -39,6 +41,7 @@ impl Outputs {
         display.create_global::<Compositor, WpDrmLeaseDeviceV1, ()>(1, ());
         let mut outputs = Self {
             display: display.clone(),
+            rate: SLOWEST_SCREEN,
             shown: Vec::new(),
             nothing: File::open("/dev/null")?,
             device: None,
@@ -72,12 +75,32 @@ impl Outputs {
             }
             let mode = Mode {
                 size: *size,
-                refresh: FRAMES_PER_SECOND as i32 * 1000,
+                refresh: i32::from(self.rate) * 1000,
             };
             let normal = Some(Transform::Normal);
             let (output, _) = &self.shown[index];
             output.change_current_state(Some(mode), normal, None, Some((*at).into()));
             output.set_preferred(mode);
+        }
+    }
+
+    /// Lets programs draw this many pictures per second.
+    pub fn set_rate(&mut self, rate: u16) {
+        if self.rate == rate {
+            return;
+        }
+        self.rate = rate;
+        for (output, _) in &self.shown {
+            let Some(old) = output.current_mode() else {
+                continue;
+            };
+            let mode = Mode {
+                refresh: i32::from(rate) * 1000,
+                ..old
+            };
+            output.change_current_state(Some(mode), None, None, None);
+            output.set_preferred(mode);
+            output.delete_mode(old);
         }
     }
 

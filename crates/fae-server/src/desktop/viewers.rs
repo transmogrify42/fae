@@ -193,6 +193,15 @@ struct List {
 /// others get them too.
 const WHOLE_PAUSE: Duration = Duration::from_secs(1);
 
+/// Screens don't count as slower than this. It is also what the CPU has to encode at most.
+pub const SLOWEST_SCREEN: u16 = 60;
+/// No desktop draws more pictures per second.
+const FASTEST_SCREEN: u16 = 240;
+
+/// More pictures than usual are only for connections that carry this many kilobits per second. On
+/// others, each picture would look worse.
+const FOR_FAST_SCREENS: u32 = 2 * PLENTY;
+
 struct Viewer {
     id: u64,
     member: Member,
@@ -214,6 +223,8 @@ struct Viewer {
     asks_again: bool,
     /// Their client can decode this.
     decodes_av1: bool,
+    /// How many pictures per second their screen can show.
+    screen_rate: u16,
     /// Gets only `Picture::data`.
     wants_less: bool,
     /// The same from the next whole one that they have asked for.
@@ -268,6 +279,11 @@ impl Viewer {
         }
     }
 
+    /// Whether their connection can carry more pictures than usual.
+    fn has_room_for_more(&self) -> bool {
+        !self.rate.is_below(FOR_FAST_SCREENS) && (self.limit == 0 || self.limit >= FOR_FAST_SCREENS)
+    }
+
     /// What their video should be, unless that is the main one.
     fn format(&self, may_have_av1: bool) -> Format {
         let has_av1 = matches!(
@@ -306,6 +322,15 @@ impl List {
         if self.viewers.len() < before {
             self.announce();
         }
+    }
+
+    /// Of those in the main group for whom `counts` is true. The other groups are encoded on the CPU,
+    /// which has more important work than extra pictures.
+    fn fastest_screen(&self, counts: impl Fn(&Viewer) -> bool) -> u16 {
+        let main = self.viewers.iter().filter(|v| v.group == Group::Main);
+        let rates = main.filter(|v| self.is_on_gpu && counts(v));
+        let fastest = rates.map(|viewer| viewer.screen_rate).max();
+        fastest.unwrap_or(SLOWEST_SCREEN)
     }
 
     /// The rate of the best connection in the main group.
@@ -583,6 +608,7 @@ impl Viewers {
             asked_whole: None,
             asks_again: false,
             decodes_av1: false,
+            screen_rate: SLOWEST_SCREEN,
             wants_less: false,
             wants_less_next: false,
             limit: 0,
@@ -867,6 +893,24 @@ impl Viewers {
         self.list().is_on_gpu = is_on_gpu;
     }
 
+    /// How many pictures per second this person's screen can show.
+    pub fn has_screen(&self, id: u64, rate: u16) {
+        if let Some(viewer) = self.list().find_mut(id) {
+            viewer.screen_rate = rate.clamp(SLOWEST_SCREEN, FASTEST_SCREEN);
+        }
+        self.wake();
+    }
+
+    /// How many pictures per second suit the fastest screen of those who watch.
+    pub fn screen_rate(&self) -> u16 {
+        self.list().fastest_screen(|_| true)
+    }
+
+    /// How many of them to draw now. Bad connections get fewer.
+    pub fn drawing_rate(&self) -> u16 {
+        self.list().fastest_screen(Viewer::has_room_for_more)
+    }
+
     pub fn limit(&self, id: u64, kilobits_per_second: u32) {
         let mut list = self.list();
         if let Some(viewer) = list.find_mut(id) {
@@ -1147,6 +1191,29 @@ pub(super) mod tests {
         hears(5_000, Limit::Nothing);
         viewers.limit(someone.id, 2_000);
         hears(2_000, Limit::Person);
+    }
+
+    #[test]
+    fn the_fastest_screen_counts_if_the_gpu_and_the_connection_can_follow() {
+        let viewers = nobody();
+        let rates = || (viewers.screen_rate(), viewers.drawing_rate());
+        assert_eq!(rates(), (60, 60));
+        let (ana, _to_ana) = join(&viewers);
+        let (ben, _to_ben) = join(&viewers);
+        viewers.has_screen(ana.id, 144);
+        viewers.has_screen(ben.id, 30);
+        assert_eq!(rates(), (60, 60));
+        viewers.encodes_on_gpu(true);
+        assert_eq!(rates(), (144, 144));
+
+        // Programs don't see that the monitor changes each time that a connection gets worse.
+        viewers.limit(ana.id, 5_000);
+        assert_eq!(rates(), (144, 60));
+        viewers.limit(ana.id, 0);
+        viewers.has_screen(ana.id, 1000);
+        assert_eq!(rates(), (240, 240));
+        drop(ana);
+        assert_eq!(rates(), (60, 60));
     }
 
     #[tokio::test]

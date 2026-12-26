@@ -372,7 +372,13 @@ export const ToServer_Which = {
 * What this person's camera sees, for the call.
 *
 */
-  SHOW_FACE: 80
+  SHOW_FACE: 80,
+  /**
+* How many pictures per second this person's screen can show, whenever that changes. The desktop
+* may then draw as many. Clients that don't say it have 60.
+*
+*/
+  SCREEN_RATE: 81
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -457,6 +463,7 @@ export class ToServer extends $.Struct {
   static readonly CALL = ToServer_Which.CALL;
   static readonly TALK = ToServer_Which.TALK;
   static readonly SHOW_FACE = ToServer_Which.SHOW_FACE;
+  static readonly SCREEN_RATE = ToServer_Which.SCREEN_RATE;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -2190,6 +2197,22 @@ export class ToServer extends $.Struct {
   set showFace(value: Filmed) {
     $.utils.setUint16(0, 80, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* How many pictures per second this person's screen can show, whenever that changes. The desktop
+* may then draw as many. Clients that don't say it have 60.
+*
+*/
+  get screenRate(): number {
+    $.utils.testWhich("screenRate", $.utils.getUint16(0, this), 81, this);
+    return $.utils.getUint16(8, this);
+  }
+  get _isScreenRate(): boolean {
+    return $.utils.getUint16(0, this) === 81;
+  }
+  set screenRate(value: number) {
+    $.utils.setUint16(0, 81, this);
+    $.utils.setUint16(8, value, this);
   }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {

@@ -52,6 +52,7 @@ import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
 import { Player } from "./player.ts";
 import { Rooms } from "./rooms.ts";
+import { watchScreen } from "./screen.ts";
 import { Service } from "./service.ts";
 import type { Lane } from "./speaker.ts";
 import { VERSION } from "./version.ts";
@@ -527,6 +528,10 @@ function readAnswer(answer: AnswerMessage): Answer {
 
 /** Returns why it ended. */
 async function run(start: Start): Promise<Final> {
+  void watchScreen((rate) => {
+    screenRate = rate;
+    tellScreenRate?.(rate);
+  });
   const { canvas, address, signIn, showsCertificate, comesBack } = start;
   let { proofs } = start;
   const painter = createPainter(canvas);
@@ -554,6 +559,11 @@ async function run(start: Start): Promise<Final> {
     }
   }
 }
+
+/** How many pictures per second this screen shows, once that is known. */
+let screenRate: number | undefined;
+/** Only once there is a desktop. */
+let tellScreenRate: ((rate: number) => void) | undefined;
 
 /** Uses one connection until it ends. */
 async function connect(
@@ -611,6 +621,10 @@ async function connect(
         tell({ tells: "connected", title, token: kept, sizeStays });
         courier.connected();
         connection.send((message) => (message.decodesAv1 = canAv1));
+        tellScreenRate = (rate) => connection.send((message) => (message.screenRate = rate));
+        if (screenRate) {
+          tellScreenRate(screenRate);
+        }
         break;
       }
       case ToClient.PICTURE: {

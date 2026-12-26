@@ -2251,6 +2251,12 @@ Results so far:
 - Left, and needs other people: a key for the packages, an Apple Developer ID and a certificate for Windows. Someone new who
   installs with only the documentation. People who rely on screen readers. The penetration test, the license and
   patent review, and the public beta.
+- Done: more than 60 frames/s. Each client says how many its screen can show, and the desktop draws as many as the fastest one, up to
+  240, if a GPU encodes the video and the connection carries 30 Mbit/s or more. What the CPU encodes stays at 60.
+- Tested: a desktop of 640x480 that was told to act as if it had a GPU sends 144.0 frames/s to a screen of 144 Hz, 239.5 to one of
+  240 Hz and 60.0 to one of 60 Hz, with glxgears.
+- Not tested: more than 60 frames/s with a real GPU, and in a client on a real screen. `xrandr` in the desktop still says 60 with
+  Xwayland 23.2.6.
 - Not planned: long runs on rented machines, because of what they cost. So nobody has tested days of load on a GPU.
 
 ## Open questions
