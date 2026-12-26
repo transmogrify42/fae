@@ -2267,6 +2267,8 @@ Results so far:
   - `ask` without a recording is about all of them. The agent gets an outline of the windows and what fits the question's words, and can
     search up to five times. Only Fae reads the recordings. The agent gets no tools and no files.
   - Tested: a question in one desktop about another one that had ended, in the page and in the native client, wide and narrow.
+  - A month with 412 MB of text, on 4 cores: 1.7 s for the outline, once, and 4.7 s for each search. One recording after the other, it
+    took 3.2 s and 6.9 s.
   - Not tested: a model behind the agent. The agent in the tests is a script. Nor weeks of real use, or a real full disk.
 
 ## Open questions
