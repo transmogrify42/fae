@@ -16,14 +16,15 @@ You can play recordings only in Fae. There is no export yet.
 
 ## Look back
 
-Turn on **Time travel** in the same place, and choose how much to keep: from the last hour to the last month. What you saw stays
-after a desktop ends, and your next desktops keep it too. Each day is one recording, and goes away when all of it is older than
-you chose.
+Turn on **Time travel** in the same place, and choose how much to keep: an hour, a week, a year, any number of days, or
+everything. What you saw stays after a desktop ends, and your next desktops keep it too. Each day is one recording, and goes away
+when all of it is older than you chose.
 
 Mostly text and little movement needs about 5 MB for a minute in which something happens on the screen. Video needs much more.
+If the disk gets full, the oldest days go first. The more you keep, the longer a question about everything takes.
 
-If you turn it off, nothing more is kept. What is there already stays as long as you chose before, or until you delete it in the
-list of recordings. If the disk gets full, the oldest days go first.
+You can choose something else at any time. More counts for the days that are already there as well. Less, or **Off**, counts
+only from then on, so that a wrong click never deletes your history. You can delete days in the list of recordings.
 
 To look back, choose **Show** next to **Recordings**, and then a day. Hold the pointer over the timeline to see
 what was open at that time:

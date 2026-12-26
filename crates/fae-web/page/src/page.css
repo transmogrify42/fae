@@ -1851,6 +1851,23 @@ dialog {
     color: var(--dim);
   }
 
+  .days[hidden] {
+    display: none;
+  }
+
+  [name="days"] {
+    box-sizing: border-box;
+    width: 6rem;
+    height: 2.25rem;
+    padding: 0 0.875rem;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    color: inherit;
+    background: var(--fill);
+    border: 0;
+    border-radius: 1.125rem;
+  }
+
   select {
     height: 2.25rem;
     min-width: 9.5rem;

@@ -186,7 +186,13 @@
             <option value="1440">1 day</option>
             <option value="10080">1 week</option>
             <option value="43200">1 month</option>
+            <option value="525600">1 year</option>
+            <option value="4294967295">Forever</option>
+            <option value="other">Other</option>
           </select>
+        </label>
+        <label class="days" hidden>Days to keep
+          <input type="number" name="days" min="1" step="1" inputmode="numeric">
         </label>
         <div class="to-recordings">
           <span>Recordings <small>Watch or delete them</small></span>

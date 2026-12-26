@@ -2259,7 +2259,7 @@ Results so far:
   Xwayland 23.2.6.
 - Not planned: long runs on rented machines, because of what they cost. So nobody has tested days of load on a GPU.
 
-- Time travel keeps up to a month, and one question goes through all of it.
+- Time travel keeps as much as its owner wants, also forever, and one question goes through all of it.
   - What a desktop remembers stays when it ends, and expires by age. The owner's choice is in `time-travel.toml` in the state folder, and
     the account's next desktops go on with it. Turning it off stops it, and deletes nothing.
   - One recording for each day, so that opening one stays quick. The new one starts when nobody does anything.
