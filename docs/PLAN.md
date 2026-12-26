@@ -1703,6 +1703,8 @@ The native clients and the browser get their own screens:
   60 s and has the same desktop. The whole test passes with 120 people. With 200, this machine runs out of memory
   when all services start again, because each desktop takes about 80 MB without a GPU. Fae has no database, so the test
   fills the gateway's disk instead. Processor and memory load are made up, and the GPU's and the encoder's are untested.
+- Run again after all sign-in became one service, with 120 people: all have a desktop after 76 s, a lost server's 18 people
+  have another one after 18 s, everyone is back 39 s after the gateway, and it needs 48 MB. All of it passes.
 - The test found and fixed: people waited for one server even if it had too few places or never came, only eight people
   behind one address could type their password at a time, two desktops that started together could get the same
   number, and one gateway key in 64 didn't work in the command that Fae shows.
