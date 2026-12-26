@@ -127,7 +127,8 @@ struct ToServer {
     inRoom @70 :InRoom;        # `say`, `react`, `unsay` or `typing`.
     record @71 :Bool;          # Starts or ends the recording of the desktop.
     remember @72 :UInt32;
-    # How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
+    # How many minutes of its past the desktop keeps from now on. Zero stops that, and
+    # what there is stays until it is too old.
     recordings @73 :RecordingsWanted;
     arrived @74 :Arrived;
     channels @75 :List(Text);  # The names of those for which this person's client has a program.
@@ -1021,6 +1022,9 @@ struct RecordingsWanted {
 
 struct AboutRecording {
   # A question for an agent, about a part of a recording. Nobody else gets to know what it says.
+  # Without a recording, it is about all of them. Then `since` and `until` don't matter, `clock` is
+  # what this person's clock says now, like 2026-12-26T09:12:00+01:00, and times in the answer have
+  # the recording in front, like [1766736720-0a1b2c3d/1:02:09].
   number @0 :UInt32;           # The client chooses it.
   agent @1 :Text;
   recording @2 :Text;

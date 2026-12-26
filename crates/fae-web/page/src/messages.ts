@@ -336,7 +336,8 @@ export const ToServer_Which = {
 */
   RECORD: 71,
   /**
-* How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
+* How many minutes of its past the desktop keeps from now on. Zero stops that, and
+* what there is stays until it is too old.
 *
 */
   REMEMBER: 72,
@@ -1973,7 +1974,8 @@ export class ToServer extends $.Struct {
     $.utils.setBit(64, value, this);
   }
   /**
-* How many minutes of its past the desktop keeps from now on. Zero forgets all of it.
+* How many minutes of its past the desktop keeps from now on. Zero stops that, and
+* what there is stays until it is too old.
 *
 */
   get remember(): number {
@@ -9636,6 +9638,9 @@ export class RecordingsWanted extends $.Struct {
 }
 /**
 * A question for an agent, about a part of a recording. Nobody else gets to know what it says.
+* Without a recording, it is about all of them. Then `since` and `until` don't matter, `clock` is
+* what this person's clock says now, like 2026-12-26T09:12:00+01:00, and times in the answer have
+* the recording in front, like [1766736720-0a1b2c3d/1:02:09].
 *
 */
 export class AboutRecording extends $.Struct {

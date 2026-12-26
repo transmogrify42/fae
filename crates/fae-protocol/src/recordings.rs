@@ -48,7 +48,9 @@ pub enum RecordingsWanted<'a> {
     StopAsking,
 }
 
-/// For an agent, about a part of a recording. Nobody else gets to know what it says.
+/// For an agent, about a part of a recording. Nobody else gets to know what it says. An empty
+/// recording means all of them. Then `clock` is what this person's clock says now, like
+/// 2026-12-26T09:12:00+01:00, and times in the answer have the recording in front.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Question<'a> {
     /// The client chooses it.

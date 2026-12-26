@@ -28,6 +28,11 @@ impl Search {
         self.words.trim()
     }
 
+    /// Takes them away, because they are for something else.
+    pub fn take(&mut self) -> String {
+        std::mem::take(self).words
+    }
+
     pub fn draw_field(&mut self, ui: &mut Ui, hint: &str) -> Response {
         let field = field(ui, &mut self.words, hint, false);
         if field.changed() {

@@ -1,6 +1,6 @@
 //! One recording while someone watches it: its controls, the search in it, and questions about it.
 
-use crate::asking::{About, Asking};
+use crate::asking::{About, Asking, Place};
 use crate::chat::when;
 use crate::finding::Search;
 use crate::overlay::{Overlay, View};
@@ -78,7 +78,7 @@ pub fn length(milliseconds: u32) -> String {
 }
 
 /// What the clock said, in this form.
-fn clock(started: u64, milliseconds: u32, form: &str) -> String {
+pub fn clock(started: u64, milliseconds: u32, form: &str) -> String {
     let milliseconds = started as i64 * 1000 + i64::from(milliseconds);
     let time = jiff::Timestamp::from_millisecond(milliseconds).unwrap_or_default();
     let time = time.to_zoned(jiff::tz::TimeZone::system());
@@ -171,8 +171,8 @@ impl Watching {
                 problem,
             } => {
                 let recording = &self.recording;
-                let time = |at| time(recording, at);
-                self.asking.hear(number, text, is_done, problem, time);
+                let time = |place: &Place| time(recording, place.at);
+                self.asking.talk.hear(number, text, is_done, problem, time);
             }
             _ => {}
         }

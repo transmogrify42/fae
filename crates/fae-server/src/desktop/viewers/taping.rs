@@ -4,7 +4,7 @@ use super::people::with;
 use super::{Group, List, Viewer, Viewers};
 use crate::desktop::noting::Still;
 use crate::desktop::policies::Action;
-use crate::desktop::recordings::{About, Kept, Recorder, Recording, Screen, Store};
+use crate::desktop::recordings::{About, DAY, Kept, Recorder, Recording, Screen, Store};
 use fae_protocol::{Access, Person, ToClient};
 use serde_json::json;
 use std::sync::Arc;
@@ -20,6 +20,13 @@ const STUCK: Duration = Duration::from_secs(1);
 /// The most that the video takes then, in kilobits per second.
 const ALONE: u32 = 8_000;
 
+/// What the desktop remembers has a new recording each day, so that opening one stays quick. It
+/// waits for a moment in which nobody does anything, but not longer than another day.
+const LONGEST: Duration = DAY.saturating_mul(2);
+
+/// How often recordings that have expired go away.
+const CLEAN: Duration = Duration::from_secs(60 * 60);
+
 /// Nobody who is connected has this number, so recordings get what everyone shows.
 pub(super) const NOBODY: u64 = u64::MAX;
 
@@ -34,6 +41,8 @@ pub(super) struct Tapes {
     running: Vec<Tape>,
     /// Where pictures go that are read. None if nobody reads them.
     stills: Option<SyncSender<Still>>,
+    /// When those that have expired went away.
+    cleaned: Option<Instant>,
 }
 
 struct Tape {
@@ -41,6 +50,7 @@ struct Tape {
     /// Who started it.
     by: String,
     started: SystemTime,
+    since: Instant,
     /// It is what the desktop remembers of its past, and this is how much.
     remembers: Option<Duration>,
     /// It has missed something, so the next picture must be whole.
@@ -76,6 +86,34 @@ impl Tapes {
     fn position(&self, is_memory: bool) -> Option<usize> {
         let mut tapes = self.running.iter();
         tapes.position(|tape| tape.is_memory() == is_memory)
+    }
+
+    /// Starts one, and returns its number.
+    fn start(&mut self, by: String, remembers: Option<Duration>) -> Result<String, String> {
+        let started = SystemTime::now();
+        let about = About {
+            title: self.title.clone(),
+            owner: crate::desktop::account().name.clone(),
+            by: by.clone(),
+            session: self.session.clone(),
+            started,
+            length: None,
+            remembers,
+        };
+        let recorder = self.store.as_ref().ok_or(NO_STORE)?.record(about)?;
+        let id = recorder.id.clone();
+        let now = Instant::now();
+        self.running.push(Tape {
+            recorder,
+            by,
+            started,
+            since: now,
+            remembers,
+            needs_whole: true,
+            piece: now,
+            picture: now,
+        });
+        Ok(id)
     }
 
     pub fn told(&self, viewer: &Viewer) -> fae_protocol::Recording<'_> {
@@ -191,6 +229,7 @@ impl Viewers {
             session: format!("{:016x}", u64::from_le_bytes(session)),
             running: Vec::new(),
             stills: None,
+            cleaned: Some(Instant::now()),
         };
     }
 
@@ -221,6 +260,33 @@ impl Viewers {
         if percent > 0 {
             for tape in &self.list().tapes.running {
                 tape.recorder.note_busy(since, percent);
+            }
+        }
+        self.start_new_day(percent == 0);
+    }
+
+    fn start_new_day(&self, is_quiet: bool) {
+        let mut list = self.list();
+        let Some(place) = list.tapes.position(true) else {
+            return;
+        };
+        let tape = &list.tapes.running[place];
+        let age = tape.since.elapsed();
+        if age < DAY || !is_quiet && age < LONGEST {
+            return;
+        }
+        let (by, remembers) = (tape.by.clone(), tape.remembers);
+        // Without a new one, the old one goes on.
+        match list.tapes.start(by, remembers) {
+            Ok(_) => {
+                let old = list.tapes.running.remove(place);
+                drop(list);
+                self.finish_later(old);
+            }
+            Err(reason) => {
+                log!("{reason}");
+                // Not again right away.
+                list.tapes.running[place].since += CLEAN;
             }
         }
     }
@@ -256,7 +322,25 @@ impl Viewers {
         }
     }
 
-    /// Someone decides how much of its past the desktop keeps. Zero forgets all of it.
+    /// Goes on with what the owner chose in an earlier desktop.
+    pub fn remember_as_before(&self, id: u64) {
+        let mut list = self.list();
+        let wants = list.find(id).is_some_and(|viewer| {
+            viewer.member.who.access == Access::Owner && viewer.member.may_record
+        });
+        if !wants || list.tapes.position(true).is_some() {
+            return;
+        }
+        let Some(store) = &list.tapes.store else {
+            return;
+        };
+        let remembers = store.wish().min(store.remembers_at_most);
+        if !remembers.is_zero() {
+            self.start_tape(&mut list, id, Some(remembers));
+        }
+    }
+
+    /// Someone decides how much of its past the desktop keeps from now on. Zero stops that.
     pub fn remember(&self, id: u64, minutes: u32) {
         let mut list = self.list();
         if !self.may_record(&mut list, id) {
@@ -266,6 +350,14 @@ impl Viewers {
         let most = most.map_or(Duration::ZERO, |store| store.remembers_at_most);
         let wanted = Duration::from_secs(60) * minutes;
         let remembers = wanted.min(most);
+        // Others decide only for this desktop.
+        if let Some(viewer) = list.find(id)
+            && viewer.member.who.access == Access::Owner
+            && let Some(store) = &list.tapes.store
+            && let Err(reason) = store.set_wish(minutes)
+        {
+            log!("{reason}");
+        }
         match list.tapes.position(true) {
             Some(_) if remembers.is_zero() => self.end_tape(&mut list, id, true),
             Some(place) => {
@@ -282,22 +374,12 @@ impl Viewers {
     fn start_tape(&self, list: &mut List, id: u64, remembers: Option<Duration>) {
         let Some(viewer) = list.find(id) else { return };
         let by = viewer.member.who.name.clone();
-        let started = SystemTime::now();
-        let about = About {
-            title: list.tapes.title.clone(),
-            owner: crate::desktop::account().name.clone(),
-            by: by.clone(),
-            session: list.tapes.session.clone(),
-            started,
-            length: None,
-            remembers,
-        };
-        let store = list.tapes.store.as_ref();
-        let recorder = store.map_or_else(|| Err(NO_STORE.into()), |store| store.record(about));
-        let recorder = match recorder {
-            Ok(recorder) => recorder,
+        let recording = match list.tapes.start(by, remembers) {
+            Ok(recording) => recording,
             Err(reason) => {
-                viewer.tell(&ToClient::Blocked(&reason));
+                if let Some(viewer) = list.find(id) {
+                    viewer.tell(&ToClient::Blocked(&reason));
+                }
                 return;
             }
         };
@@ -305,17 +387,9 @@ impl Viewers {
             Some(_) => "started to remember",
             None => "started a recording",
         };
-        self.note(viewer, event, json!({ "recording": recorder.id }));
-        let now = Instant::now();
-        list.tapes.running.push(Tape {
-            recorder,
-            by,
-            started,
-            remembers,
-            needs_whole: true,
-            piece: now,
-            picture: now,
-        });
+        if let Some(viewer) = list.find(id) {
+            self.note(viewer, event, json!({ "recording": recording }));
+        }
         list.tell_recording();
         self.wake();
     }
@@ -327,12 +401,16 @@ impl Viewers {
         let tape = list.tapes.running.remove(place);
         if let Some(viewer) = list.find(id) {
             let event = if is_memory {
-                "forgot the past"
+                "stopped to remember"
             } else {
                 "ended a recording"
             };
             self.note(viewer, event, json!({ "recording": tape.recorder.id }));
         }
+        self.finish_later(tape);
+    }
+
+    fn finish_later(&self, tape: Tape) {
         let viewers = self.clone();
         // The disk can be slow.
         std::thread::spawn(move || {
@@ -342,19 +420,12 @@ impl Viewers {
     }
 
     fn finish(&self, tape: Tape) {
-        let (id, is_memory) = (tape.recorder.id.clone(), tape.is_memory());
         if let Err(reason) = tape.recorder.end() {
             log!("{reason}");
             for viewer in &self.list().viewers {
                 if viewer.member.may_record {
                     viewer.tell(&ToClient::Blocked(&reason));
                 }
-            }
-        }
-        if is_memory {
-            let store = self.list().tapes.store.clone();
-            if let Some(Err(reason)) = store.map(|store| store.delete(&id)) {
-                log!("{reason}");
             }
         }
     }
@@ -367,6 +438,13 @@ impl Viewers {
             .running
             .extract_if(.., |tape| tape.recorder.has_ended())
             .collect();
+        let tapes = &mut list.tapes;
+        if tapes.cleaned.is_some_and(|at| at.elapsed() >= CLEAN)
+            && let Some(store) = tapes.store.clone()
+        {
+            tapes.cleaned = Some(Instant::now());
+            std::thread::spawn(move || store.list());
+        }
         drop(list);
         if !broken.is_empty() {
             for tape in broken {
@@ -552,6 +630,41 @@ mod tests {
         assert!(viewers.delete_recording(watching.id, &recording).is_err());
         viewers.delete_recording(owner.id, &recording).unwrap();
         assert!(viewers.recordings(owner.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn what_the_desktop_remembers_goes_on_in_a_new_recording_each_day() {
+        let viewers = nobody();
+        let store = store("days");
+        viewers.record_into(store.clone(), ":5");
+        let (owner, _to_owner) = join(&viewers);
+        viewers.remember_as_before(owner.id);
+        assert!(!viewers.is_taped());
+        viewers.remember(owner.id, 60);
+        let first = viewers.list().tapes.running[0].recorder.id.clone();
+        viewers.start_new_day(true);
+        assert!(viewers.is_taping(&first));
+
+        let Some(yesterday) = Instant::now().checked_sub(DAY) else {
+            return;
+        };
+        viewers.list().tapes.running[0].since = yesterday;
+        viewers.start_new_day(false);
+        assert!(viewers.is_taping(&first));
+        viewers.start_new_day(true);
+        assert!(!viewers.is_taping(&first) && viewers.is_taped());
+        viewers.end_tapes();
+        assert_eq!(viewers.recordings(owner.id).unwrap().len(), 2);
+
+        // The next desktop does the same, until the owner no longer wants that.
+        let next = nobody();
+        next.record_into(store, ":6");
+        let (owner, _to_owner) = join(&next);
+        next.remember_as_before(owner.id);
+        assert!(next.is_taped());
+        next.remember(owner.id, 0);
+        next.remember_as_before(owner.id);
+        assert!(!next.is_taped());
     }
 
     /// How loud each packet is, in what someone got or a recording has.

@@ -1,10 +1,12 @@
 //! Shows one connection the recordings that it asks for, one after the other. That has its own
 //! thread, because disks are slow.
 
-use super::asking::{self, tell_about};
+use super::asking::{self, About, tell_about};
+use super::history::History;
 use super::recordings::Recording;
 use super::viewers::Viewers;
 use fae_protocol::{Moment, PART, Recorded, RecordingsTold, RecordingsWanted, Stretch, ToClient};
+use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
@@ -30,7 +32,7 @@ enum Wish {
     StopAsking,
 }
 
-/// A question about a part of a recording.
+/// A question about a part of a recording, or about all of them if it has no name.
 struct Asked {
     number: u32,
     agent: String,
@@ -267,14 +269,25 @@ impl Work {
     }
 
     fn ask(&mut self, asked: &Asked) -> Result<(), String> {
-        let recording = self.viewers.recording(self.id, &asked.recording)?;
+        let about = if asked.recording.is_empty() {
+            let recordings = self.viewers.recordings(self.id)?;
+            About::Everything(Arc::new(History::new(recordings, &asked.clock)))
+        } else {
+            let recording = self.viewers.recording(self.id, &asked.recording)?;
+            About::Part(tell_about(
+                &recording,
+                asked.since,
+                asked.until,
+                &asked.clock,
+            ))
+        };
         let setup = self.viewers.agent_for_recording(self.id, &asked.agent)?;
         let question = asking::Question {
             number: asked.number,
             agent: asked.agent.clone(),
             setup,
             text: asked.text.clone(),
-            about: tell_about(&recording, asked.since, asked.until, &asked.clock),
+            about,
         };
         let questions = self.questions.get_or_insert_with(|| {
             let (questions, waiting) = mpsc::channel(1);

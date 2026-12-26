@@ -539,6 +539,10 @@ impl Panel {
             self.chats.close();
         }
         self.recordings.forget_list();
+        // An answer is still there after someone has looked at a moment in it.
+        if self.open == Some(Open::Settings) && what != Some(Open::Player) {
+            self.recordings.stop_asking();
+        }
         if what != Some(Open::Player) {
             self.recordings.close();
         }

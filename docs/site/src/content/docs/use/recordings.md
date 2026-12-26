@@ -16,10 +16,16 @@ You can play recordings only in Fae. There is no export yet.
 
 ## Look back
 
-Turn on **Time travel** in the same place to keep the last minutes or hours, so that you can look at something again. Everything
-is deleted when the desktop ends.
+Turn on **Time travel** in the same place, and choose how much to keep: from the last hour to the last month. What you saw stays
+after a desktop ends, and your next desktops keep it too. Each day is one recording, and goes away when all of it is older than
+you chose.
 
-To look back, choose **Show** next to **Recordings**, and then the time travel of this desktop. Hold the pointer over the timeline to see
+Mostly text and little movement needs about 5 MB for a minute in which something happens on the screen. Video needs much more.
+
+If you turn it off, nothing more is kept. What is there already stays as long as you chose before, or until you delete it in the
+list of recordings. If the disk gets full, the oldest days go first.
+
+To look back, choose **Show** next to **Recordings**, and then a day. Hold the pointer over the timeline to see
 what was open at that time:
 
 ![A timeline at the bottom of the picture. It shows which app was in front, with a preview of a terminal.](../../../assets/time-travel.webp)
@@ -32,6 +38,15 @@ front at each moment.
 
 If the desktop has an [AI agent](/fae/use/agents/), drag over a part of the timeline and choose **Ask an agent**. The agent gets
 the names of the apps and windows and the text from that part, but no pictures. Only you see the answer.
+
+## Ask about everything
+
+Open the list of recordings, type a question such as "What did the flight cost?" and choose **Ask**, or press
+<kbd>Enter</kbd>. The agent looks through all recordings that are there, also from desktops that have ended, and answers with the
+moments that it found. Choose one to see the screen as it was then.
+
+For this, the agent gets a list of the windows that were open and when, and the text around the words that it searches for. If your
+agent uses a model from another company, that company gets them too.
 
 ## Where recordings are
 

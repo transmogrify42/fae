@@ -103,7 +103,7 @@ export type Input =
   | { does: "download"; path: string; size: number }
   | { does: "stop copying"; key: number }
   | { does: "record"; isOn: boolean }
-  /** How much of its past the desktop keeps. Zero forgets all of it. */
+  /** How much of its past the desktop keeps. Zero stops that. */
   | { does: "remember"; minutes: number }
   | { does: "list recordings" }
   | { does: "delete recording"; id: string }
@@ -153,7 +153,7 @@ export type Watched = {
   isBusy: boolean;
 };
 
-/** For an agent, about a part of a recording. */
+/** For an agent, about a part of a recording, or about all of them if it has no name. */
 export type Question = {
   number: number;
   agent: string;
@@ -161,7 +161,7 @@ export type Question = {
   /** Both in milliseconds since the recording started. */
   since: number;
   until: number;
-  /** What this person's clock said when it started. */
+  /** What this person's clock said when it started, or says now if it is about all of them. */
   clock: string;
   text: string;
 };

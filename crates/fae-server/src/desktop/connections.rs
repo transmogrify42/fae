@@ -360,6 +360,7 @@ async fn talk(
             None => drop(shared.viewers.remove(joined.id)),
         }
     }
+    shared.viewers.remember_as_before(joined.id);
     // Few, because what waits here holds up the rest as well.
     let (to_files, mut from_files) = mpsc::channel(2);
     let (to_copies, mut from_copies) = mpsc::channel::<Vec<u8>>(PARTS);

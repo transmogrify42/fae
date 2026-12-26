@@ -17,7 +17,7 @@ pub struct Ink {
 }
 
 /// Returns the moment that someone wants to see.
-pub fn draw_block(ui: &mut Ui, block: &Block, ink: Ink) -> Option<u32> {
+pub fn draw_block(ui: &mut Ui, block: &Block, ink: Ink) -> Option<usize> {
     let mut wanted = None;
     match block {
         Block::Paragraph(pieces) => wanted = draw_pieces(ui, pieces, ink),
@@ -65,7 +65,7 @@ fn draw_code(ui: &mut Ui, text: &str, ink: Ink) {
     });
 }
 
-fn draw_pieces(ui: &mut Ui, pieces: &[Piece], ink: Ink) -> Option<u32> {
+fn draw_pieces(ui: &mut Ui, pieces: &[Piece], ink: Ink) -> Option<usize> {
     let mut wanted = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;

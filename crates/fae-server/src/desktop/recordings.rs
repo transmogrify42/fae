@@ -6,10 +6,10 @@ mod sealing;
 use super::account::{account, own_name};
 use super::system;
 use notes::{Busy, Note};
-pub use notes::{Front, Line, Screen};
+pub use notes::{Front, Line, Screen, simple};
 use sealing::{Keys, MOST_PIECES, Seal};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
@@ -31,7 +31,7 @@ const PART: usize = 1 << 20;
 /// This much space stays free for everything else.
 const SPACE: u64 = 1 << 30;
 
-const DAY: Duration = HOUR.saturating_mul(24);
+pub const DAY: Duration = HOUR.saturating_mul(24);
 
 /// What an administrator can decide.
 #[derive(Debug, Default, Deserialize)]
@@ -78,9 +78,12 @@ pub struct Store {
 }
 
 /// Unless the administrator says something else.
-const REMEMBERS_AT_MOST: u32 = 24;
+const REMEMBERS_AT_MOST: u32 = 30 * 24;
 
 const HOUR: Duration = Duration::from_secs(60 * 60);
+
+/// The file with how much of their past desktops keep.
+const WISHES: &str = "time-travel.toml";
 
 impl Store {
     pub fn open() -> Result<Self, String> {
@@ -94,13 +97,40 @@ impl Store {
         }
         .map_err(|reason| format!("Can't use {}: {reason}", file.display()))?;
         let folder = settings.folder.map(|folder| folder.join(own_name()));
+        let keeps = settings.days.map(|days| DAY * days);
+        let remembers = HOUR * settings.remember_hours.unwrap_or(REMEMBERS_AT_MOST);
         Ok(Self {
             folder: folder.unwrap_or_else(|| state.join("recordings")),
             keys: state.join("recording-keys"),
-            keeps: settings.days.map(|days| DAY * days),
-            remembers_at_most: HOUR * settings.remember_hours.unwrap_or(REMEMBERS_AT_MOST),
+            keeps,
+            remembers_at_most: keeps.map_or(remembers, |keeps| remembers.min(keeps)),
             reads_text: settings.read_text.unwrap_or(true),
         })
+    }
+
+    /// How much of their past this account's desktops keep, by owner and in minutes.
+    fn wishes(&self) -> BTreeMap<String, u32> {
+        let text = fs::read_to_string(self.keys.with_file_name(WISHES));
+        let wishes = text.ok().and_then(|text| toml::from_str(&text).ok());
+        wishes.unwrap_or_default()
+    }
+
+    /// How much this account's owner wants desktops to keep of their past.
+    pub fn wish(&self) -> Duration {
+        let minutes = self.wishes().get(&account().name).copied();
+        Duration::from_secs(60) * minutes.unwrap_or(0)
+    }
+
+    /// Remembers that for the next desktops.
+    pub fn set_wish(&self, minutes: u32) -> Result<(), String> {
+        let file = self.keys.with_file_name(WISHES);
+        let problem = |reason: String| format!("Can't write {}: {reason}", file.display());
+        let mut wishes = self.wishes();
+        wishes.insert(account().name.clone(), minutes);
+        let text = toml::to_string(&wishes).map_err(|reason| problem(reason.to_string()))?;
+        system::make_private_folder(&self.keys)
+            .and_then(|()| fs::write(&file, text))
+            .map_err(|reason| problem(reason.to_string()))
     }
 
     /// Starts one.
@@ -129,7 +159,7 @@ impl Store {
         };
         writing.save_keys().map_err(problem)?;
         writing.save_about()?;
-        writing.check_space()?;
+        writing.make_space()?;
         let (to, from) = sync_channel(WAITING);
         let thread = std::thread::Builder::new()
             .name("recording".into())
@@ -183,7 +213,7 @@ impl Store {
             folder,
         };
         recording.look();
-        // What a desktop remembers goes with it, unless it couldn't do that any more.
+        // What a desktop remembers counts from the last moment, and other recordings from the first.
         let (since, keeps) = match recording.about.remembers {
             Some(remembers) => (recording.end, Some(remembers)),
             None => (Duration::ZERO, self.keeps),
@@ -194,6 +224,24 @@ impl Store {
             return Err(GONE.into());
         }
         Ok(recording)
+    }
+
+    /// Deletes the oldest of what desktops have remembered, to free this many bytes. Returns false
+    /// and deletes nothing if there isn't that much.
+    fn make_space(&self, missing: u64) -> bool {
+        let mut freed = 0;
+        let mut old = Vec::new();
+        for recording in self.list() {
+            if freed >= missing {
+                break;
+            }
+            // Those without a length may still go on.
+            if recording.about.remembers.is_some() && recording.about.length.is_some() {
+                freed += recording.bytes;
+                old.push(recording.id);
+            }
+        }
+        freed >= missing && old.iter().all(|id| self.delete(id).is_ok())
     }
 
     /// The keys go first. Without them, nobody can use what is left.
@@ -533,7 +581,6 @@ impl Writing {
 
     fn start_piece(&mut self, start: Duration) -> Result<(), String> {
         self.piece = None;
-        self.check_space()?;
         let remembers = *self.remembers.lock().expect("nothing panics with it");
         if remembers != self.about.remembers {
             self.about.remembers = remembers;
@@ -542,6 +589,7 @@ impl Writing {
         if let Some(remembers) = remembers {
             self.forget(start.saturating_sub(remembers))?;
         }
+        self.make_space()?;
         let number = self.next;
         self.next += 1;
         if self.next >= MOST_PIECES {
@@ -616,9 +664,10 @@ impl Writing {
             .map_err(|reason| format!("Can't write {}: {reason}", new.display()))
     }
 
-    fn check_space(&self) -> Result<(), String> {
+    fn make_space(&self) -> Result<(), String> {
         let free = system::free_space(&self.folder());
-        if free.is_some_and(|free| free < SPACE) {
+        let missing = free.map_or(0, |free| SPACE.saturating_sub(free));
+        if missing > 0 && !self.store.make_space(missing) {
             return Err("The disk is almost full".into());
         }
         Ok(())
@@ -659,6 +708,35 @@ pub(super) mod tests {
             length: None,
             remembers: None,
         }
+    }
+
+    /// A recording from this many days ago, with these windows one after the other: the app, the
+    /// title and the text.
+    pub fn noted(store: &Store, days: u32, windows: &[(&str, &str, &[&str])]) {
+        let recorder = store.record(About {
+            started: SystemTime::now() - DAY * days,
+            ..about()
+        });
+        let recorder = recorder.unwrap();
+        assert_eq!(recorder.keep(true, &message("whole")), Kept::Yes);
+        for (index, (app, title, lines)) in windows.iter().enumerate() {
+            let line = |text: &&str| Line {
+                text: (*text).into(),
+                place: [0; 4],
+            };
+            let screen = Screen {
+                front: Front {
+                    app: (*app).into(),
+                    title: (*title).into(),
+                    kind: String::new(),
+                },
+                icon: Arc::default(),
+                lines: lines.iter().map(line).collect(),
+            };
+            let at = Instant::now() + Duration::from_secs(1 + index as u64);
+            assert_eq!(recorder.note(at, &Arc::new(screen)), Kept::Yes);
+        }
+        recorder.end().unwrap();
     }
 
     fn message(text: &str) -> Arc<[u8]> {
@@ -837,6 +915,54 @@ pub(super) mod tests {
         let files = fs::read_dir(store.folder.join(&id)).unwrap().count();
         assert_eq!(files, recording.pieces.len() * 2 + 1);
         assert_eq!(texts(&recording.read(5).unwrap()), ["5"]);
+    }
+
+    #[test]
+    fn the_past_outlives_its_desktop_until_it_is_too_old() {
+        let store = store("outlives");
+        let hour_ago = |remembers| About {
+            started: SystemTime::now() - HOUR,
+            remembers: Some(remembers),
+            ..about()
+        };
+        let kept = store.record(hour_ago(HOUR * 2)).unwrap().id.clone();
+        let gone = store.record(hour_ago(HOUR / 2)).unwrap().id.clone();
+        let left: Vec<_> = store.list().into_iter().map(|one| one.id).collect();
+        assert_eq!(left, [kept]);
+        assert!(!store.keys.join(gone).exists());
+    }
+
+    #[test]
+    fn the_oldest_past_makes_space_if_that_helps() {
+        let store = store("space");
+        let make = |age, remembers| {
+            let about = About {
+                started: SystemTime::now() - age,
+                remembers,
+                ..about()
+            };
+            let recorder = store.record(about).unwrap();
+            let id = recorder.id.clone();
+            assert_eq!(recorder.keep(true, &message("whole")), Kept::Yes);
+            recorder.end().unwrap();
+            id
+        };
+        let kept = make(HOUR * 3, None);
+        let old = make(HOUR * 2, Some(DAY));
+        let new = make(HOUR, Some(DAY));
+        let left = || -> Vec<_> { store.list().into_iter().map(|one| one.id).collect() };
+        assert!(!store.make_space(1 << 40));
+        assert_eq!(left(), [kept.clone(), old, new.clone()]);
+        assert!(store.make_space(1));
+        assert_eq!(left(), [kept, new]);
+    }
+
+    #[test]
+    fn the_next_desktop_knows_how_much_to_keep() {
+        let store = store("wish");
+        assert!(store.wish().is_zero());
+        store.set_wish(60).unwrap();
+        assert_eq!(store.wish(), HOUR);
     }
 
     #[test]

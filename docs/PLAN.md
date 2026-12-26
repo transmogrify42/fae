@@ -2259,6 +2259,18 @@ Results so far:
   Xwayland 23.2.6.
 - Not planned: long runs on rented machines, because of what they cost. So nobody has tested days of load on a GPU.
 
+- Time travel keeps up to a month, and one question goes through all of it.
+  - What a desktop remembers stays when it ends, and expires by age. The owner's choice is in `time-travel.toml` in the state folder, and
+    the account's next desktops go on with it. Turning it off stops it, and deletes nothing.
+  - One recording for each day, so that opening one stays quick. The new one starts when nobody does anything.
+  - On a full disk the oldest days go first, but only if that is enough. Otherwise it ends, as before.
+  - `ask` without a recording is about all of them. The agent gets an outline of the windows and what fits the question's words, and can
+    search up to five times. Only Fae reads the recordings. The agent gets no tools and no files.
+  - Tested: a question in one desktop about another one that had ended, in the page and in the native client, wide and narrow.
+  - A month with 412 MB of text, on 4 cores: 1.7 s for the outline, once, and 4.7 s for each search. One recording after the other, it
+    took 3.2 s and 6.9 s.
+  - Not tested: a model behind the agent. The agent in the tests is a script. Nor weeks of real use, or a real full disk.
+
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?
 2. Should RHEL 8 be a compatibility check rather than the first target?
