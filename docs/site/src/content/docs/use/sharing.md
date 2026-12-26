@@ -7,14 +7,15 @@ sidebar:
 
 ## Invite someone
 
-Make a link for each person:
+People who can sign in connect with `fae server:32` after you [let them in](/fae/use/people/). For everyone else, make a link for
+each person:
 
 ```sh
 # Ana can watch
-fae share Ana
+fae share Ana 32
 
 # Ben can use the mouse and keyboard, in a browser
-fae share Ben --control --browser
+fae share Ben 32 --control --browser
 ```
 
 :::caution
@@ -25,10 +26,10 @@ signed in.
 See who is connected, change what they may do, or end their connection:
 
 ```sh
-fae people work
-fae people work --control Ana
-fae people work --watch Ana
-fae people work --remove Ana
+fae people 32
+fae people 32 --control Ana
+fae people 32 --watch Ana
+fae people 32 --remove Ana
 ```
 
 You can do the same in the panel. Guests can ask for control there, and you can give it or take it back.

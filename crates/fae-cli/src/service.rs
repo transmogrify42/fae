@@ -1,6 +1,8 @@
 //! `fae service`.
 
+use crate::desktops::{self, certificate_files};
 use clap::Subcommand;
+use fae_server::daemon::{self, Daemon};
 use fae_server::desktop::CertificateFiles;
 use fae_server::service::{self, Settings};
 use std::num::NonZeroU16;
@@ -9,14 +11,44 @@ use std::path::PathBuf;
 /// Signs in one person.
 const LOGIN_ONE: &str = "login-one";
 
+/// Runs one person's service. `fae service start` starts it in the background.
+const SERVE: &str = "serve";
+
 /// Where the service keeps its own certificate.
 const FOLDER: &str = "/var/lib/fae";
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Install the service on this computer and start it
+    /// Start your own service, which needs no administrator
+    ///
+    /// `fae start` does this too. It gives all your desktops one address, and lets browsers start new
+    /// ones. Each desktop can also be reached without it.
+    Start {
+        /// The port for other computers. It is remembered. If several people run Fae on the same
+        /// computer, each needs another one [default: 8443]
+        #[arg(long)]
+        port: Option<NonZeroU16>,
+        /// A certificate for browsers, as a PEM file with everyone who vouches for it. Without one they
+        /// warn, because Fae makes its own. This is remembered
+        #[arg(long, value_name = "FILE", env = "FAE_CERTIFICATE")]
+        certificate: Option<PathBuf>,
+        /// The certificate's key, as a PEM file [default: it is in the same file]
+        #[arg(long, value_name = "FILE", env = "FAE_KEY", requires = "certificate")]
+        key: Option<PathBuf>,
+    },
+    /// Show whether your service is running, its address and its fingerprint
+    Status,
+    /// Stop your service
+    ///
+    /// Your desktops keep running.
+    Stop,
+    #[command(name = SERVE, hide = true)]
+    Serve,
+    /// Install the service for everyone on this computer, as an administrator
+    ///
+    /// It gives many people desktops, each with their own account.
     Setup,
-    /// Stop the service and remove it
+    /// Remove the service for everyone
     ///
     /// Desktops keep running.
     Remove,
@@ -85,6 +117,36 @@ impl Command {
     /// Returns what to print.
     pub fn run(self) -> Result<String, String> {
         match self {
+            Self::Start {
+                port,
+                certificate,
+                key,
+            } => {
+                if daemon::find()?.is_some() {
+                    return Err(
+                        "Your service is running already. `fae service status` shows its address"
+                            .into(),
+                    );
+                }
+                let mut settings = daemon::Settings::load()?;
+                settings.port = port.map_or(settings.port, NonZeroU16::get);
+                let files = certificate_files(certificate, key)?;
+                settings.certificate = files.or(settings.certificate);
+                let daemon = start(&settings)?;
+                settings.save()?;
+                return Ok(format!("Started your service\n\n{}", about(&daemon)));
+            }
+            Self::Status => {
+                return Ok(match daemon::find()? {
+                    Some(daemon) => format!("Your service is running\n\n{}", about(&daemon)),
+                    None => "Your service isn't running\n".into(),
+                });
+            }
+            Self::Stop => {
+                daemon::stop()?;
+                return Ok("Stopped your service. Your desktops keep running\n".into());
+            }
+            Self::Serve => daemon::serve(desktops::SERVE),
             Self::Setup => return service::setup(),
             Self::Remove => return service::remove(),
             Self::SignOut { name } => {
@@ -125,14 +187,37 @@ impl Command {
                     .zip(key)
                     .map(|(certificate, key)| CertificateFiles { certificate, key }),
                 folder,
-            }),
+            })?,
             Self::Login { folder } => {
-                service::login(&["service".as_ref(), LOGIN_ONE.as_ref(), folder.as_ref()])
+                service::login(&["service".as_ref(), LOGIN_ONE.as_ref(), folder.as_ref()])?;
             }
             Self::LoginOne { folder } => {
-                service::login_one(crate::desktops::SERVE, crate::desktops::RELAY, &folder)
+                service::login_one(desktops::SERVE, desktops::RELAY, &folder)?;
             }
         }
-        .map(|()| String::new())
+        Ok(String::new())
     }
+}
+
+/// Starts this person's own service in the background.
+pub fn start(settings: &daemon::Settings) -> Result<Daemon, String> {
+    let fae = std::env::current_exe()
+        .map_err(|reason| format!("Can't find the fae command: {reason}"))?;
+    let mut fae = std::process::Command::new(fae);
+    fae.args(["service", SERVE]);
+    daemon::start(settings, fae)
+}
+
+fn about(daemon: &Daemon) -> String {
+    let Daemon {
+        computer,
+        port,
+        fingerprint,
+        ..
+    } = daemon;
+    format!(
+        "Your desktops are at:\n\n  https://{computer}:{port}\n\n\
+         The first time, other computers may ask whether this fingerprint is right:\n\n  {}\n",
+        fae_protocol::link::shown(fingerprint)
+    )
 }

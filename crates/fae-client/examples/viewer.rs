@@ -12,7 +12,7 @@ use fae_client::service;
 use fae_client::session::{self, Event, Frame, Remote};
 use fae_client::sound::Lane;
 use fae_client::ssh::Ssh;
-use fae_protocol::link::{Link, Place};
+use fae_protocol::link::Link;
 use fae_protocol::names::Address;
 use fae_protocol::{
     Access, Clipboard, CopiedPart, Gathering, InCall, Kind, Light, Line, Monitor, Person, Point,
@@ -101,6 +101,11 @@ impl Seen {
         {
             match event {
                 Event::Files(_) | Event::Wakes => {}
+                Event::Asks(text) => {
+                    println!("asked: {text}");
+                    let password = std::env::var("DESKTOP_PASSWORD").unwrap_or_default();
+                    self.remote.send(ToServer::Answer(&password));
+                }
                 Event::Connected {
                     title,
                     width,
@@ -225,6 +230,8 @@ impl service::Terminal for Answers {
         println!("asked: {question}");
         Ok(if is_secret {
             std::env::var("PASSWORD").expect("the password in PASSWORD")
+        } else if question.contains("name") {
+            String::new()
         } else {
             "yes".into()
         })
@@ -250,9 +257,6 @@ fn main() {
         session::start(Local(Some(socket)), channels, on_event)
     } else if let Ok(link) = place.parse::<Link>() {
         session::start(Network::new(link), channels, on_event)
-    } else if let Ok(place) = place.parse::<Place>() {
-        let password = std::env::var("PASSWORD").expect("the password in PASSWORD");
-        session::start(Network::with_password(place, password), channels, on_event)
     } else if let Ok(Address::OverSsh { computer, desktop }) = place.parse() {
         session::start(
             Ssh::new(&computer, desktop.as_ref(), None),
@@ -263,7 +267,7 @@ fn main() {
         account,
         place,
         desktop,
-    }) = place.parse()
+    }) = place.parse().and_then(fae_client::find)
     {
         let mut answers = Answers;
         let identity = if let Ok(file) = std::env::var("CERTIFICATE") {

@@ -10,7 +10,6 @@ import {
   type Mark,
   type Person,
   type Place,
-  type Proof,
   type Recorded,
   type Said,
   type Shown,
@@ -80,8 +79,14 @@ let asked = 0;
 /** Of the managed service. */
 let rooms: Rooms | undefined;
 
-/** None if this is a single desktop. */
+/** None for someone with a link. */
 let service: Service | undefined;
+
+/** Tells the desktop its password, if it asks for that. */
+let answer: ((text: string) => void) | undefined;
+
+/** Shows that the person has entered it a moment ago. */
+let passed = new Uint8Array();
 
 /** The desktop counts in 256ths of a pixel. */
 function part(place: number): number {
@@ -128,8 +133,10 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     }
   } else if (isWish(data)) {
     courier.wish(data);
-  } else {
-    service?.hear(data);
+  } else if (service) {
+    service.hear(data);
+  } else if (data.does === "answer") {
+    answer?.(data.text);
   }
 };
 
@@ -569,8 +576,8 @@ let tellScreenRate: ((rate: number) => void) | undefined;
 async function connect(
   address: string,
   showsCertificate: boolean,
-  /** None for the managed service. */
-  proof: Proof | undefined,
+  /** None for someone who signs in. */
+  proof: Uint8Array | undefined,
   painter: Painter,
   onToken: (token: Uint8Array) => void,
 ): Promise<End> {
@@ -593,9 +600,8 @@ async function connect(
     connection.send((message) => {
       const hello = message._initHello();
       hello.version = VERSION;
-      if (typeof proof === "string") {
-        hello.plainPassword = proof;
-      } else if (proof) {
+      hello._initPassed(passed.length).copyBuffer(passed);
+      if (proof) {
         hello._initSecret(proof.length).copyBuffer(proof);
       }
     });
@@ -617,6 +623,7 @@ async function connect(
       case ToClient.WELCOME: {
         const { title, token, sizeStays } = message.welcome;
         const kept = token.toUint8Array().slice();
+        passed = new Uint8Array(message.welcome.passed.toUint8Array());
         onToken(kept);
         tell({ tells: "connected", title, token: kept, sizeStays });
         courier.connected();
@@ -625,6 +632,11 @@ async function connect(
         if (screenRate) {
           tellScreenRate(screenRate);
         }
+        break;
+      }
+      case ToClient.QUESTION: {
+        const { text, isSecret } = message.question;
+        tell({ tells: "question", text, isSecret });
         break;
       }
       case ToClient.PICTURE: {
@@ -788,6 +800,7 @@ async function connect(
   const ended = new Promise<End>((resolve) => (finish = resolve));
   // One after the other, in the order in which they came.
   let last = Promise.resolve();
+  answer = (text) => connection.send((message) => (message.answer = text));
   const connection = new Connection(
     address,
     showsCertificate,

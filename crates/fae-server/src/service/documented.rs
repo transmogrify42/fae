@@ -80,7 +80,7 @@ fn examples_of_settings_are_right() {
 #[test]
 fn every_action_is_documented() {
     let page = fs::read_to_string(Path::new(PAGES).join("servers/policies.md")).unwrap();
-    let others = ["start", "observe", "manage"];
+    let others = ["start", "observe", "manage", "administer"];
     for name in Action::ALL.map(Action::name).into_iter().chain(others) {
         assert!(page.contains(&format!("\n| `{name}` |")), "{name}");
     }

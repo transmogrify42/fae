@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-Use this if your provider doesn't support [OpenID Connect](/fae/sign-in/openid/).
+Use this if your provider doesn't support [OpenID Connect, which is what Fae calls OAuth](/fae/sign-in/openid/).
 
 1. Register a service at your provider:
 

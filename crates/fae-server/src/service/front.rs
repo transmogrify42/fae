@@ -186,6 +186,7 @@ impl Host for Front {
                     .is_some_and(|devices| devices.authorities().is_some()),
             has_kerberos: here.kerberos.is_some(),
             has_passwords: here.has_passwords(),
+            has_guests: false,
         };
         Pages {
             main: fae_web::service_page(banner().as_deref(), theme, &ways).into(),

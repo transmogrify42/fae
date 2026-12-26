@@ -6,7 +6,7 @@
 
 
 pub mod to_server {
-    pub use self::Which::{Hello,Key,Pointer,Button,Scroll,Received,StartOver,Resize,PasswordProof,Layout,Keymap,LayoutInKeymap,LessData,Limit,Characters,AreYouThere,Text,SetAccess,Remove,AskForPeople,OfferText,Paste,Clipboard,SignIn,Answer,OpenDesktop,StartDesktop,ComesFrom,Certificates,AskForControl,Draw,ClearDrawings,UndoDrawing,Light,PointAs,FitEveryone,ManagedDevice,SamlForm,AskForQuality,Say,React,Unsay,Typing,StopAnswer,Decide,Erase,OnBoard,Files,Listen,Speak,Copied,Film,Finger,Stylus,Gamepad,CardReaders,CardAnswer,SecurityKeys,KeyAnswer,Devices,Serial,Usb,Mouse3d,Arrange,CloseApp,MakeCode,OpenDesktopOn,Ask,Announce,JoinRooms,InRoom,Record,Remember,Recordings,Arrived,Channels,Channel,DecodesAv1,Call,Talk,ShowFace,ScreenRate};
+    pub use self::Which::{Hello,Key,Pointer,Button,Scroll,Received,StartOver,Resize,PasswordProof,Layout,Keymap,LayoutInKeymap,LessData,Limit,Characters,AreYouThere,Text,SetAccess,Remove,AskForPeople,OfferText,Paste,Clipboard,SignIn,Answer,OpenDesktop,StartDesktop,ComesFrom,Certificates,AskForControl,Draw,ClearDrawings,UndoDrawing,Light,PointAs,FitEveryone,ManagedDevice,SamlForm,AskForQuality,Say,React,Unsay,Typing,StopAnswer,Decide,Erase,OnBoard,Files,Listen,Speak,Copied,Film,Finger,Stylus,Gamepad,CardReaders,CardAnswer,SecurityKeys,KeyAnswer,Devices,Serial,Usb,Mouse3d,Arrange,CloseApp,MakeCode,OpenDesktopOn,Ask,Announce,JoinRooms,InRoom,Record,Remember,Recordings,Arrived,Channels,Channel,DecodesAv1,Call,Talk,ShowFace,ScreenRate,PasswordStart,Signature,Identified};
 
     #[derive(Copy, Clone)]
     pub struct Owned(());
@@ -346,6 +346,21 @@ pub mod to_server {
         #[inline]
         pub fn has_show_face(&self) -> bool {
             if self.reader.get_data_field::<u16>(0) != 80 { return false; }
+            !self.reader.get_pointer_field(0).is_null()
+        }
+        #[inline]
+        pub fn has_password_start(&self) -> bool {
+            if self.reader.get_data_field::<u16>(0) != 82 { return false; }
+            !self.reader.get_pointer_field(0).is_null()
+        }
+        #[inline]
+        pub fn has_signature(&self) -> bool {
+            if self.reader.get_data_field::<u16>(0) != 83 { return false; }
+            !self.reader.get_pointer_field(0).is_null()
+        }
+        #[inline]
+        pub fn has_identified(&self) -> bool {
+            if self.reader.get_data_field::<u16>(0) != 84 { return false; }
             !self.reader.get_pointer_field(0).is_null()
         }
         #[inline]
@@ -759,6 +774,21 @@ pub mod to_server {
                 81 => {
                     ::core::result::Result::Ok(ScreenRate(
                         self.reader.get_data_field::<u16>(4)
+                    ))
+                }
+                82 => {
+                    ::core::result::Result::Ok(PasswordStart(
+                        ::capnp::traits::FromPointerReader::get_from_pointer(&self.reader.get_pointer_field(0), ::core::option::Option::None)
+                    ))
+                }
+                83 => {
+                    ::core::result::Result::Ok(Signature(
+                        ::capnp::traits::FromPointerReader::get_from_pointer(&self.reader.get_pointer_field(0), ::core::option::Option::None)
+                    ))
+                }
+                84 => {
+                    ::core::result::Result::Ok(Identified(
+                        ::capnp::traits::FromPointerReader::get_from_pointer(&self.reader.get_pointer_field(0), ::core::option::Option::None)
                     ))
                 }
                 x => ::core::result::Result::Err(::capnp::NotInSchema(x))
@@ -1778,6 +1808,51 @@ pub mod to_server {
             self.builder.set_data_field::<u16>(4, value);
         }
         #[inline]
+        pub fn set_password_start(&mut self, value: ::capnp::data::Reader<'_>)  {
+            self.builder.set_data_field::<u16>(0, 82);
+            self.builder.reborrow().get_pointer_field(0).set_data(value);
+        }
+        #[inline]
+        pub fn init_password_start(self, size: u32) -> ::capnp::data::Builder<'a> {
+            self.builder.set_data_field::<u16>(0, 82);
+            self.builder.get_pointer_field(0).init_data(size)
+        }
+        #[inline]
+        pub fn has_password_start(&self) -> bool {
+            if self.builder.get_data_field::<u16>(0) != 82 { return false; }
+            !self.builder.is_pointer_field_null(0)
+        }
+        #[inline]
+        pub fn set_signature(&mut self, value: ::capnp::data::Reader<'_>)  {
+            self.builder.set_data_field::<u16>(0, 83);
+            self.builder.reborrow().get_pointer_field(0).set_data(value);
+        }
+        #[inline]
+        pub fn init_signature(self, size: u32) -> ::capnp::data::Builder<'a> {
+            self.builder.set_data_field::<u16>(0, 83);
+            self.builder.get_pointer_field(0).init_data(size)
+        }
+        #[inline]
+        pub fn has_signature(&self) -> bool {
+            if self.builder.get_data_field::<u16>(0) != 83 { return false; }
+            !self.builder.is_pointer_field_null(0)
+        }
+        #[inline]
+        pub fn set_identified(&mut self, value: impl ::capnp::traits::SetterInput<::capnp::text::Owned>)  {
+            self.builder.set_data_field::<u16>(0, 84);
+            ::capnp::traits::SetterInput::set_pointer_builder(self.builder.reborrow().get_pointer_field(0), value, false).unwrap()
+        }
+        #[inline]
+        pub fn init_identified(self, size: u32) -> ::capnp::text::Builder<'a> {
+            self.builder.set_data_field::<u16>(0, 84);
+            self.builder.get_pointer_field(0).init_text(size)
+        }
+        #[inline]
+        pub fn has_identified(&self) -> bool {
+            if self.builder.get_data_field::<u16>(0) != 84 { return false; }
+            !self.builder.is_pointer_field_null(0)
+        }
+        #[inline]
         pub fn which(self) -> ::core::result::Result<WhichBuilder<'a,>, ::capnp::NotInSchema> {
             match self.builder.get_data_field::<u16>(0) {
                 0 => {
@@ -2190,6 +2265,21 @@ pub mod to_server {
                         self.builder.get_data_field::<u16>(4)
                     ))
                 }
+                82 => {
+                    ::core::result::Result::Ok(PasswordStart(
+                        ::capnp::traits::FromPointerBuilder::get_from_pointer(self.builder.get_pointer_field(0), ::core::option::Option::None)
+                    ))
+                }
+                83 => {
+                    ::core::result::Result::Ok(Signature(
+                        ::capnp::traits::FromPointerBuilder::get_from_pointer(self.builder.get_pointer_field(0), ::core::option::Option::None)
+                    ))
+                }
+                84 => {
+                    ::core::result::Result::Ok(Identified(
+                        ::capnp::traits::FromPointerBuilder::get_from_pointer(self.builder.get_pointer_field(0), ::core::option::Option::None)
+                    ))
+                }
                 x => ::core::result::Result::Err(::capnp::NotInSchema(x))
             }
         }
@@ -2204,598 +2294,619 @@ pub mod to_server {
     impl Pipeline  {
     }
     mod _private {
-        pub(crate) static ENCODED_NODE: [::capnp::Word; 1313] = [
+        pub(crate) static ENCODED_NODE: [::capnp::Word; 1361] = [
             ::capnp::word(0, 0, 0, 0, 5, 0, 6, 0),
             ::capnp::word(159, 219, 48, 39, 16, 138, 75, 239),
             ::capnp::word(15, 0, 0, 0, 1, 0, 2, 0),
             ::capnp::word(222, 164, 240, 31, 250, 76, 43, 207),
-            ::capnp::word(1, 0, 7, 0, 0, 0, 82, 0),
+            ::capnp::word(1, 0, 7, 0, 0, 0, 85, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(21, 0, 0, 0, 194, 0, 0, 0),
             ::capnp::word(29, 0, 0, 0, 7, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(25, 0, 0, 0, 247, 17, 0, 0),
+            ::capnp::word(25, 0, 0, 0, 159, 18, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(109, 101, 115, 115, 97, 103, 101, 115),
             ::capnp::word(46, 99, 97, 112, 110, 112, 58, 84),
             ::capnp::word(111, 83, 101, 114, 118, 101, 114, 0),
             ::capnp::word(0, 0, 0, 0, 1, 0, 1, 0),
-            ::capnp::word(72, 1, 0, 0, 3, 0, 4, 0),
+            ::capnp::word(84, 1, 0, 0, 3, 0, 4, 0),
             ::capnp::word(0, 0, 255, 255, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(233, 8, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(61, 9, 0, 0, 50, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(228, 8, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(240, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(56, 9, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(68, 9, 0, 0, 2, 0, 1, 0),
             ::capnp::word(1, 0, 254, 255, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 1, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(237, 8, 0, 0, 34, 0, 0, 0),
+            ::capnp::word(65, 9, 0, 0, 34, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(232, 8, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(244, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(60, 9, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(72, 9, 0, 0, 2, 0, 1, 0),
             ::capnp::word(2, 0, 253, 255, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 2, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(241, 8, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(69, 9, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(236, 8, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(248, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(64, 9, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(76, 9, 0, 0, 2, 0, 1, 0),
             ::capnp::word(3, 0, 252, 255, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 3, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(245, 8, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(73, 9, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(240, 8, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(252, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(68, 9, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(80, 9, 0, 0, 2, 0, 1, 0),
             ::capnp::word(4, 0, 251, 255, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 4, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(249, 8, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(77, 9, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(244, 8, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(0, 9, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(72, 9, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(84, 9, 0, 0, 2, 0, 1, 0),
             ::capnp::word(5, 0, 250, 255, 1, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 5, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(253, 8, 0, 0, 74, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(252, 8, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(8, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(6, 0, 249, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 6, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(5, 9, 0, 0, 82, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(4, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(16, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(7, 0, 248, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 7, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(13, 9, 0, 0, 58, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(8, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(20, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(8, 0, 247, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 8, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(17, 9, 0, 0, 114, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(16, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(28, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(9, 0, 246, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 9, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(25, 9, 0, 0, 58, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(20, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(32, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(10, 0, 245, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 10, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(29, 9, 0, 0, 58, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(24, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(36, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(11, 0, 244, 255, 8, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 11, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(33, 9, 0, 0, 122, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(32, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(44, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(12, 0, 243, 255, 64, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 12, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(41, 9, 0, 0, 74, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(40, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(52, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(13, 0, 242, 255, 2, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 13, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(49, 9, 0, 0, 50, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(44, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(56, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(14, 0, 241, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 14, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(53, 9, 0, 0, 90, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(52, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(80, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(15, 0, 240, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 15, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(77, 9, 0, 0, 98, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(76, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(88, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(16, 0, 239, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 16, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(85, 9, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(81, 9, 0, 0, 74, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(80, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(92, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(17, 0, 238, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 17, 0, 0, 0),
+            ::capnp::word(6, 0, 249, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 6, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(89, 9, 0, 0, 82, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(88, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(100, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(18, 0, 237, 255, 1, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 18, 0, 0, 0),
+            ::capnp::word(7, 0, 248, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 7, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(97, 9, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(92, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(104, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(19, 0, 236, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 19, 0, 0, 0),
+            ::capnp::word(8, 0, 247, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 8, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(101, 9, 0, 0, 106, 0, 0, 0),
+            ::capnp::word(101, 9, 0, 0, 114, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(100, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(112, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(20, 0, 235, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 20, 0, 0, 0),
+            ::capnp::word(9, 0, 246, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 9, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(109, 9, 0, 0, 82, 0, 0, 0),
+            ::capnp::word(109, 9, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(104, 9, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(116, 9, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(10, 0, 245, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 10, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(113, 9, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(108, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(120, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(21, 0, 234, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 21, 0, 0, 0),
+            ::capnp::word(11, 0, 244, 255, 8, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 11, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(117, 9, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(117, 9, 0, 0, 122, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(112, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(124, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(22, 0, 233, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 22, 0, 0, 0),
+            ::capnp::word(116, 9, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(128, 9, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(12, 0, 243, 255, 64, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 12, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(121, 9, 0, 0, 82, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(120, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(132, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(23, 0, 232, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 23, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(129, 9, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(125, 9, 0, 0, 74, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(124, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(136, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(24, 0, 231, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 24, 0, 0, 0),
+            ::capnp::word(13, 0, 242, 255, 2, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 13, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(133, 9, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(133, 9, 0, 0, 50, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(128, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(140, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(25, 0, 230, 255, 2, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 25, 0, 0, 0),
+            ::capnp::word(14, 0, 241, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 14, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(137, 9, 0, 0, 98, 0, 0, 0),
+            ::capnp::word(137, 9, 0, 0, 90, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(136, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(148, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(26, 0, 229, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 26, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(145, 9, 0, 0, 106, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(144, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(156, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(27, 0, 228, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 27, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(153, 9, 0, 0, 82, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(152, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(164, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(28, 0, 227, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 28, 0, 0, 0),
+            ::capnp::word(15, 0, 240, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 15, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(161, 9, 0, 0, 106, 0, 0, 0),
+            ::capnp::word(161, 9, 0, 0, 98, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(160, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(188, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(29, 0, 226, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 29, 0, 0, 0),
+            ::capnp::word(172, 9, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(16, 0, 239, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 16, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(185, 9, 0, 0, 114, 0, 0, 0),
+            ::capnp::word(169, 9, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(164, 9, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(176, 9, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(17, 0, 238, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 17, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(173, 9, 0, 0, 82, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(172, 9, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(184, 9, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(18, 0, 237, 255, 1, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 18, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(181, 9, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(176, 9, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(188, 9, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(19, 0, 236, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 19, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(185, 9, 0, 0, 106, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(184, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(196, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(30, 0, 225, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 30, 0, 0, 0),
+            ::capnp::word(20, 0, 235, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 20, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(193, 9, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(193, 9, 0, 0, 82, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(188, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(200, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(31, 0, 224, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 31, 0, 0, 0),
+            ::capnp::word(192, 9, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(204, 9, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(21, 0, 234, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 21, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(197, 9, 0, 0, 114, 0, 0, 0),
+            ::capnp::word(201, 9, 0, 0, 50, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(196, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(208, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(32, 0, 223, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 32, 0, 0, 0),
+            ::capnp::word(22, 0, 233, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 22, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(205, 9, 0, 0, 98, 0, 0, 0),
+            ::capnp::word(205, 9, 0, 0, 82, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(204, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(216, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(33, 0, 222, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 33, 0, 0, 0),
+            ::capnp::word(23, 0, 232, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 23, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(213, 9, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(213, 9, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(208, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(220, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(34, 0, 221, 255, 4, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 34, 0, 0, 0),
+            ::capnp::word(24, 0, 231, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 24, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(217, 9, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(217, 9, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(212, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(224, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(35, 0, 220, 255, 64, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 35, 0, 0, 0),
+            ::capnp::word(25, 0, 230, 255, 2, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 25, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(221, 9, 0, 0, 98, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(220, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(232, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(36, 0, 219, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 36, 0, 0, 0),
+            ::capnp::word(26, 0, 229, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 26, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(229, 9, 0, 0, 114, 0, 0, 0),
+            ::capnp::word(229, 9, 0, 0, 106, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(228, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(240, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(37, 0, 218, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 37, 0, 0, 0),
+            ::capnp::word(27, 0, 228, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 27, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(237, 9, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(237, 9, 0, 0, 82, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(236, 9, 0, 0, 3, 0, 1, 0),
             ::capnp::word(248, 9, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(38, 0, 217, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 38, 0, 0, 0),
+            ::capnp::word(28, 0, 227, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 28, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(245, 9, 0, 0, 114, 0, 0, 0),
+            ::capnp::word(245, 9, 0, 0, 106, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(244, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(0, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(39, 0, 216, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 39, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(253, 9, 0, 0, 34, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(248, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(4, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(40, 0, 215, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 40, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(1, 10, 0, 0, 50, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(252, 9, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(8, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(41, 0, 214, 255, 1, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 41, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(5, 10, 0, 0, 50, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(0, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(12, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(42, 0, 213, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 42, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(9, 10, 0, 0, 58, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(4, 10, 0, 0, 3, 0, 1, 0),
             ::capnp::word(16, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(43, 0, 212, 255, 1, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 43, 0, 0, 0),
+            ::capnp::word(29, 0, 226, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 29, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(13, 10, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(13, 10, 0, 0, 114, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(12, 10, 0, 0, 3, 0, 1, 0),
             ::capnp::word(24, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(44, 0, 211, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 44, 0, 0, 0),
+            ::capnp::word(30, 0, 225, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 30, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(21, 10, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(21, 10, 0, 0, 42, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(16, 10, 0, 0, 3, 0, 1, 0),
             ::capnp::word(28, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(45, 0, 210, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 45, 0, 0, 0),
+            ::capnp::word(31, 0, 224, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 31, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(25, 10, 0, 0, 50, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(20, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(32, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(46, 0, 209, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 46, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(29, 10, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(25, 10, 0, 0, 114, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(24, 10, 0, 0, 3, 0, 1, 0),
             ::capnp::word(36, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(47, 0, 208, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 47, 0, 0, 0),
+            ::capnp::word(32, 0, 223, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 32, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(33, 10, 0, 0, 50, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(28, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(40, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(48, 0, 207, 255, 64, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 48, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(37, 10, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(33, 10, 0, 0, 98, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(32, 10, 0, 0, 3, 0, 1, 0),
             ::capnp::word(44, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(49, 0, 206, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 49, 0, 0, 0),
+            ::capnp::word(33, 0, 222, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 33, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(41, 10, 0, 0, 50, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(36, 10, 0, 0, 3, 0, 1, 0),
             ::capnp::word(48, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(50, 0, 205, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 50, 0, 0, 0),
+            ::capnp::word(34, 0, 221, 255, 4, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 34, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(45, 10, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(45, 10, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(40, 10, 0, 0, 3, 0, 1, 0),
             ::capnp::word(52, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(51, 0, 204, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 51, 0, 0, 0),
+            ::capnp::word(35, 0, 220, 255, 64, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 35, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(49, 10, 0, 0, 42, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(44, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(56, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(52, 0, 203, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 52, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(53, 10, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(49, 10, 0, 0, 98, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(48, 10, 0, 0, 3, 0, 1, 0),
             ::capnp::word(60, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(53, 0, 202, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 53, 0, 0, 0),
+            ::capnp::word(36, 0, 219, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 36, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(57, 10, 0, 0, 58, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(52, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(64, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(54, 0, 201, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 54, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(61, 10, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(57, 10, 0, 0, 114, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(56, 10, 0, 0, 3, 0, 1, 0),
             ::capnp::word(68, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(55, 0, 200, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 55, 0, 0, 0),
+            ::capnp::word(37, 0, 218, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 37, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(65, 10, 0, 0, 98, 0, 0, 0),
+            ::capnp::word(65, 10, 0, 0, 74, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(64, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(92, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(56, 0, 199, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 56, 0, 0, 0),
+            ::capnp::word(76, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(38, 0, 217, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 38, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(89, 10, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(73, 10, 0, 0, 114, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(72, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(84, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(39, 0, 216, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 39, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(81, 10, 0, 0, 34, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(76, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(88, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(40, 0, 215, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 40, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(85, 10, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(80, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(92, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(41, 0, 214, 255, 1, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 41, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(89, 10, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(84, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(96, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(42, 0, 213, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 42, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(93, 10, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(88, 10, 0, 0, 3, 0, 1, 0),
             ::capnp::word(100, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(57, 0, 198, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 57, 0, 0, 0),
+            ::capnp::word(43, 0, 212, 255, 1, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 43, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(97, 10, 0, 0, 106, 0, 0, 0),
+            ::capnp::word(97, 10, 0, 0, 90, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(96, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(124, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(58, 0, 197, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 58, 0, 0, 0),
+            ::capnp::word(108, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(44, 0, 211, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 44, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(121, 10, 0, 0, 82, 0, 0, 0),
+            ::capnp::word(105, 10, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(100, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(112, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(45, 0, 210, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 45, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(109, 10, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(104, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(116, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(46, 0, 209, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 46, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(113, 10, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(108, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(120, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(47, 0, 208, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 47, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(117, 10, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(112, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(124, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(48, 0, 207, 255, 64, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 48, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(121, 10, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(116, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(128, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(49, 0, 206, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 49, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(125, 10, 0, 0, 50, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(120, 10, 0, 0, 3, 0, 1, 0),
             ::capnp::word(132, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(50, 0, 205, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 50, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(129, 10, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(124, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(136, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(51, 0, 204, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 51, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(133, 10, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(128, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(140, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(52, 0, 203, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 52, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(137, 10, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(132, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(144, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(53, 0, 202, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 53, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(141, 10, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(136, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(148, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(54, 0, 201, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 54, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(145, 10, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(140, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(152, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(55, 0, 200, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 55, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(149, 10, 0, 0, 98, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(148, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(176, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(56, 0, 199, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 56, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(173, 10, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(172, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(184, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(57, 0, 198, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 57, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(181, 10, 0, 0, 106, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(180, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(208, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(58, 0, 197, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(205, 10, 0, 0, 82, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(204, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(216, 10, 0, 0, 2, 0, 1, 0),
             ::capnp::word(59, 0, 196, 255, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 59, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(129, 10, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(213, 10, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(124, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(152, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(208, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(236, 10, 0, 0, 2, 0, 1, 0),
             ::capnp::word(60, 0, 195, 255, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 60, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(149, 10, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(233, 10, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(144, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(156, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(228, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(240, 10, 0, 0, 2, 0, 1, 0),
             ::capnp::word(61, 0, 194, 255, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 61, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(153, 10, 0, 0, 34, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(148, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(160, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(62, 0, 193, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 62, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(157, 10, 0, 0, 66, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(152, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(164, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(63, 0, 192, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 63, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(161, 10, 0, 0, 66, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(156, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(184, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(64, 0, 191, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 64, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(181, 10, 0, 0, 74, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(180, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(192, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(65, 0, 190, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 65, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(189, 10, 0, 0, 74, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(188, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(200, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(66, 0, 189, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 66, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(197, 10, 0, 0, 114, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(196, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(208, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(67, 0, 188, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 67, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(205, 10, 0, 0, 34, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(200, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(212, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(68, 0, 187, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 68, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(209, 10, 0, 0, 74, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(208, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(220, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(69, 0, 186, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 69, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(217, 10, 0, 0, 82, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(216, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(228, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(70, 0, 185, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 70, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(225, 10, 0, 0, 58, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(220, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(232, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(71, 0, 184, 255, 64, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 71, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(229, 10, 0, 0, 58, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(224, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(236, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(72, 0, 183, 255, 2, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 72, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(233, 10, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(237, 10, 0, 0, 34, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(232, 10, 0, 0, 3, 0, 1, 0),
             ::capnp::word(244, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(73, 0, 182, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 73, 0, 0, 0),
+            ::capnp::word(62, 0, 193, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 62, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(241, 10, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(241, 10, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(236, 10, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(248, 10, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(63, 0, 192, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 63, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(245, 10, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(240, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(252, 10, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(74, 0, 181, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 74, 0, 0, 0),
+            ::capnp::word(12, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(64, 0, 191, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 64, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(249, 10, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(9, 11, 0, 0, 74, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(244, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(0, 11, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(75, 0, 180, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 75, 0, 0, 0),
+            ::capnp::word(8, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(20, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(65, 0, 190, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 65, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(253, 10, 0, 0, 74, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(252, 10, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(24, 11, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(76, 0, 179, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 76, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(21, 11, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(17, 11, 0, 0, 74, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(16, 11, 0, 0, 3, 0, 1, 0),
             ::capnp::word(28, 11, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(77, 0, 178, 255, 64, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 77, 0, 0, 0),
+            ::capnp::word(66, 0, 189, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(25, 11, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(25, 11, 0, 0, 114, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(24, 11, 0, 0, 3, 0, 1, 0),
             ::capnp::word(36, 11, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(78, 0, 177, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 78, 0, 0, 0),
+            ::capnp::word(67, 0, 188, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 67, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(33, 11, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(33, 11, 0, 0, 34, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(28, 11, 0, 0, 3, 0, 1, 0),
             ::capnp::word(40, 11, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(79, 0, 176, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 79, 0, 0, 0),
+            ::capnp::word(68, 0, 187, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 68, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(37, 11, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(37, 11, 0, 0, 74, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(32, 11, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(44, 11, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(80, 0, 175, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 80, 0, 0, 0),
+            ::capnp::word(36, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(48, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(69, 0, 186, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 69, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(41, 11, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(45, 11, 0, 0, 82, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(40, 11, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(52, 11, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(81, 0, 174, 255, 4, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 81, 0, 0, 0),
+            ::capnp::word(44, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(56, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(70, 0, 185, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 70, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(49, 11, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(53, 11, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(48, 11, 0, 0, 3, 0, 1, 0),
             ::capnp::word(60, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(71, 0, 184, 255, 64, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 71, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(57, 11, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(52, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(64, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(72, 0, 183, 255, 2, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 72, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(61, 11, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(60, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(72, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(73, 0, 182, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 73, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(69, 11, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(68, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(80, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(74, 0, 181, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 74, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(77, 11, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(72, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(84, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(75, 0, 180, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 75, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(81, 11, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(80, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(108, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(76, 0, 179, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 76, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(105, 11, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(100, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(112, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(77, 0, 178, 255, 64, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 77, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(109, 11, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(108, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(120, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(78, 0, 177, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 78, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(117, 11, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(112, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(124, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(79, 0, 176, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 79, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(121, 11, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(116, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(128, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(80, 0, 175, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 80, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(125, 11, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(124, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(136, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(81, 0, 174, 255, 4, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 81, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(133, 11, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(132, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(144, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(82, 0, 173, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 82, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(141, 11, 0, 0, 114, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(140, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(152, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(83, 0, 172, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 83, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(149, 11, 0, 0, 82, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(148, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(160, 11, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(84, 0, 171, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 84, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(157, 11, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(156, 11, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(168, 11, 0, 0, 2, 0, 1, 0),
             ::capnp::word(104, 101, 108, 108, 111, 0, 0, 0),
             ::capnp::word(16, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(137, 70, 27, 115, 253, 191, 94, 231),
@@ -3518,6 +3629,33 @@ pub mod to_server {
             ::capnp::word(7, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(112, 97, 115, 115, 119, 111, 114, 100),
+            ::capnp::word(83, 116, 97, 114, 116, 0, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(115, 105, 103, 110, 97, 116, 117, 114),
+            ::capnp::word(101, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(105, 100, 101, 110, 116, 105, 102, 105),
+            ::capnp::word(101, 100, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(12, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(12, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
         ];
         pub(crate) fn get_field_types(index: u16) -> ::capnp::introspect::Type  {
             match index {
@@ -3603,6 +3741,9 @@ pub mod to_server {
                 79 => <crate::messages_capnp::sound::Owned as ::capnp::introspect::Introspect>::introspect(),
                 80 => <crate::messages_capnp::filmed::Owned as ::capnp::introspect::Introspect>::introspect(),
                 81 => <u16 as ::capnp::introspect::Introspect>::introspect(),
+                82 => <::capnp::data::Owned as ::capnp::introspect::Introspect>::introspect(),
+                83 => <::capnp::data::Owned as ::capnp::introspect::Introspect>::introspect(),
+                84 => <::capnp::text::Owned as ::capnp::introspect::Introspect>::introspect(),
                 _ => ::capnp::introspect::panic_invalid_field_index(index),
             }
         }
@@ -3617,11 +3758,11 @@ pub mod to_server {
             MEMBERS_BY_NAME
         );
         pub(crate) static NONUNION_MEMBERS : &[u16] = &[];
-        pub(crate) static MEMBERS_BY_DISCRIMINANT : &[u16] = &[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81];
-        pub(crate) static MEMBERS_BY_NAME : &[u16] = &[68,24,15,63,74,67,29,19,38,3,78,56,55,28,76,75,14,31,22,64,27,50,44,77,59,30,45,47,51,52,35,54,0,70,69,1,58,10,9,11,12,33,13,48,65,36,62,20,46,25,66,8,21,34,2,40,5,71,73,72,18,7,37,39,81,4,57,60,17,80,23,49,26,6,43,53,79,16,42,32,41,61];
+        pub(crate) static MEMBERS_BY_DISCRIMINANT : &[u16] = &[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84];
+        pub(crate) static MEMBERS_BY_NAME : &[u16] = &[68,24,15,63,74,67,29,19,38,3,78,56,55,28,76,75,14,31,22,64,27,50,44,77,59,30,45,47,51,52,35,54,0,84,70,69,1,58,10,9,11,12,33,13,48,65,36,62,20,46,25,66,8,82,21,34,2,40,5,71,73,72,18,7,37,39,81,4,57,60,17,80,23,83,49,26,6,43,53,79,16,42,32,41,61];
         pub(crate) const TYPE_ID: u64 = 0xef4b_8a10_2730_db9f;
     }
-    pub enum Which<A0,A1,A2,A3,A4,A5,A6,A7,A8,A9,A10,A11,A12,A13,A14,A15,A16,A17,A18,A19,A20,A21,A22,A23,A24,A25,A26,A27,A28,A29,A30,A31,A32,A33,A34,A35,A36,A37,A38,A39,A40,A41,A42,A43,A44,A45,A46,A47,A48,A49,A50,A51,A52,A53,A54,A55> {
+    pub enum Which<A0,A1,A2,A3,A4,A5,A6,A7,A8,A9,A10,A11,A12,A13,A14,A15,A16,A17,A18,A19,A20,A21,A22,A23,A24,A25,A26,A27,A28,A29,A30,A31,A32,A33,A34,A35,A36,A37,A38,A39,A40,A41,A42,A43,A44,A45,A46,A47,A48,A49,A50,A51,A52,A53,A54,A55,A56,A57,A58> {
         Hello(A0),
         Key(A1),
         Pointer(A2),
@@ -3704,9 +3845,12 @@ pub mod to_server {
         Talk(A54),
         ShowFace(A55),
         ScreenRate(u16),
+        PasswordStart(A56),
+        Signature(A57),
+        Identified(A58),
     }
-    pub type WhichReader<'a,> = Which<::capnp::Result<crate::messages_capnp::hello::Reader<'a>>,::capnp::Result<crate::messages_capnp::key::Reader<'a>>,::capnp::Result<crate::messages_capnp::point::Reader<'a>>,::capnp::Result<crate::messages_capnp::button::Reader<'a>>,::capnp::Result<crate::messages_capnp::scroll::Reader<'a>>,::capnp::Result<crate::messages_capnp::extent::Reader<'a>>,::capnp::Result<::capnp::data::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::character::Owned>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::change::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::sign_in::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::new_desktop::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::data_list::Reader<'a>>,::capnp::Result<crate::messages_capnp::line::Reader<'a>>,::capnp::Result<crate::messages_capnp::light::Reader<'a>>,::capnp::Result<::capnp::data::Reader<'a>>,::capnp::Result<crate::messages_capnp::message::Reader<'a>>,::capnp::Result<crate::messages_capnp::reaction::Reader<'a>>,::capnp::Result<crate::messages_capnp::decision::Reader<'a>>,::capnp::Result<crate::messages_capnp::mark::Reader<'a>>,::capnp::Result<crate::messages_capnp::on_board::Reader<'a>>,::capnp::Result<crate::messages_capnp::files_wanted::Reader<'a>>,::capnp::Result<crate::messages_capnp::sound::Reader<'a>>,::capnp::Result<crate::messages_capnp::clipboard::Reader<'a>>,::capnp::Result<crate::messages_capnp::filmed::Reader<'a>>,::capnp::Result<crate::messages_capnp::finger::Reader<'a>>,::capnp::Result<crate::messages_capnp::stylus::Reader<'a>>,::capnp::Result<crate::messages_capnp::gamepad::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::card_reader::Owned>>,::capnp::Result<crate::messages_capnp::card_answer::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::security_key::Owned>>,::capnp::Result<crate::messages_capnp::key_answer::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::device::Owned>>,::capnp::Result<crate::messages_capnp::serial::Reader<'a>>,::capnp::Result<crate::messages_capnp::usb::Reader<'a>>,::capnp::Result<crate::messages_capnp::mouse3d::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::monitor::Owned>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::spot::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::data::Reader<'a>>,::capnp::Result<crate::messages_capnp::in_room::Reader<'a>>,::capnp::Result<crate::messages_capnp::recordings_wanted::Reader<'a>>,::capnp::Result<crate::messages_capnp::arrived::Reader<'a>>,::capnp::Result<::capnp::text_list::Reader<'a>>,::capnp::Result<crate::messages_capnp::channel::Reader<'a>>,::capnp::Result<crate::messages_capnp::in_call::Reader<'a>>,::capnp::Result<crate::messages_capnp::sound::Reader<'a>>,::capnp::Result<crate::messages_capnp::filmed::Reader<'a>>>;
-    pub type WhichBuilder<'a,> = Which<::capnp::Result<crate::messages_capnp::hello::Builder<'a>>,::capnp::Result<crate::messages_capnp::key::Builder<'a>>,::capnp::Result<crate::messages_capnp::point::Builder<'a>>,::capnp::Result<crate::messages_capnp::button::Builder<'a>>,::capnp::Result<crate::messages_capnp::scroll::Builder<'a>>,::capnp::Result<crate::messages_capnp::extent::Builder<'a>>,::capnp::Result<::capnp::data::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::character::Owned>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::change::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::sign_in::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::new_desktop::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::data_list::Builder<'a>>,::capnp::Result<crate::messages_capnp::line::Builder<'a>>,::capnp::Result<crate::messages_capnp::light::Builder<'a>>,::capnp::Result<::capnp::data::Builder<'a>>,::capnp::Result<crate::messages_capnp::message::Builder<'a>>,::capnp::Result<crate::messages_capnp::reaction::Builder<'a>>,::capnp::Result<crate::messages_capnp::decision::Builder<'a>>,::capnp::Result<crate::messages_capnp::mark::Builder<'a>>,::capnp::Result<crate::messages_capnp::on_board::Builder<'a>>,::capnp::Result<crate::messages_capnp::files_wanted::Builder<'a>>,::capnp::Result<crate::messages_capnp::sound::Builder<'a>>,::capnp::Result<crate::messages_capnp::clipboard::Builder<'a>>,::capnp::Result<crate::messages_capnp::filmed::Builder<'a>>,::capnp::Result<crate::messages_capnp::finger::Builder<'a>>,::capnp::Result<crate::messages_capnp::stylus::Builder<'a>>,::capnp::Result<crate::messages_capnp::gamepad::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::card_reader::Owned>>,::capnp::Result<crate::messages_capnp::card_answer::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::security_key::Owned>>,::capnp::Result<crate::messages_capnp::key_answer::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::device::Owned>>,::capnp::Result<crate::messages_capnp::serial::Builder<'a>>,::capnp::Result<crate::messages_capnp::usb::Builder<'a>>,::capnp::Result<crate::messages_capnp::mouse3d::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::monitor::Owned>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::spot::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::data::Builder<'a>>,::capnp::Result<crate::messages_capnp::in_room::Builder<'a>>,::capnp::Result<crate::messages_capnp::recordings_wanted::Builder<'a>>,::capnp::Result<crate::messages_capnp::arrived::Builder<'a>>,::capnp::Result<::capnp::text_list::Builder<'a>>,::capnp::Result<crate::messages_capnp::channel::Builder<'a>>,::capnp::Result<crate::messages_capnp::in_call::Builder<'a>>,::capnp::Result<crate::messages_capnp::sound::Builder<'a>>,::capnp::Result<crate::messages_capnp::filmed::Builder<'a>>>;
+    pub type WhichReader<'a,> = Which<::capnp::Result<crate::messages_capnp::hello::Reader<'a>>,::capnp::Result<crate::messages_capnp::key::Reader<'a>>,::capnp::Result<crate::messages_capnp::point::Reader<'a>>,::capnp::Result<crate::messages_capnp::button::Reader<'a>>,::capnp::Result<crate::messages_capnp::scroll::Reader<'a>>,::capnp::Result<crate::messages_capnp::extent::Reader<'a>>,::capnp::Result<::capnp::data::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::character::Owned>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::change::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::sign_in::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::new_desktop::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::data_list::Reader<'a>>,::capnp::Result<crate::messages_capnp::line::Reader<'a>>,::capnp::Result<crate::messages_capnp::light::Reader<'a>>,::capnp::Result<::capnp::data::Reader<'a>>,::capnp::Result<crate::messages_capnp::message::Reader<'a>>,::capnp::Result<crate::messages_capnp::reaction::Reader<'a>>,::capnp::Result<crate::messages_capnp::decision::Reader<'a>>,::capnp::Result<crate::messages_capnp::mark::Reader<'a>>,::capnp::Result<crate::messages_capnp::on_board::Reader<'a>>,::capnp::Result<crate::messages_capnp::files_wanted::Reader<'a>>,::capnp::Result<crate::messages_capnp::sound::Reader<'a>>,::capnp::Result<crate::messages_capnp::clipboard::Reader<'a>>,::capnp::Result<crate::messages_capnp::filmed::Reader<'a>>,::capnp::Result<crate::messages_capnp::finger::Reader<'a>>,::capnp::Result<crate::messages_capnp::stylus::Reader<'a>>,::capnp::Result<crate::messages_capnp::gamepad::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::card_reader::Owned>>,::capnp::Result<crate::messages_capnp::card_answer::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::security_key::Owned>>,::capnp::Result<crate::messages_capnp::key_answer::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::device::Owned>>,::capnp::Result<crate::messages_capnp::serial::Reader<'a>>,::capnp::Result<crate::messages_capnp::usb::Reader<'a>>,::capnp::Result<crate::messages_capnp::mouse3d::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::monitor::Owned>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::spot::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::data::Reader<'a>>,::capnp::Result<crate::messages_capnp::in_room::Reader<'a>>,::capnp::Result<crate::messages_capnp::recordings_wanted::Reader<'a>>,::capnp::Result<crate::messages_capnp::arrived::Reader<'a>>,::capnp::Result<::capnp::text_list::Reader<'a>>,::capnp::Result<crate::messages_capnp::channel::Reader<'a>>,::capnp::Result<crate::messages_capnp::in_call::Reader<'a>>,::capnp::Result<crate::messages_capnp::sound::Reader<'a>>,::capnp::Result<crate::messages_capnp::filmed::Reader<'a>>,::capnp::Result<::capnp::data::Reader<'a>>,::capnp::Result<::capnp::data::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>>;
+    pub type WhichBuilder<'a,> = Which<::capnp::Result<crate::messages_capnp::hello::Builder<'a>>,::capnp::Result<crate::messages_capnp::key::Builder<'a>>,::capnp::Result<crate::messages_capnp::point::Builder<'a>>,::capnp::Result<crate::messages_capnp::button::Builder<'a>>,::capnp::Result<crate::messages_capnp::scroll::Builder<'a>>,::capnp::Result<crate::messages_capnp::extent::Builder<'a>>,::capnp::Result<::capnp::data::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::character::Owned>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::change::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::sign_in::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::new_desktop::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::data_list::Builder<'a>>,::capnp::Result<crate::messages_capnp::line::Builder<'a>>,::capnp::Result<crate::messages_capnp::light::Builder<'a>>,::capnp::Result<::capnp::data::Builder<'a>>,::capnp::Result<crate::messages_capnp::message::Builder<'a>>,::capnp::Result<crate::messages_capnp::reaction::Builder<'a>>,::capnp::Result<crate::messages_capnp::decision::Builder<'a>>,::capnp::Result<crate::messages_capnp::mark::Builder<'a>>,::capnp::Result<crate::messages_capnp::on_board::Builder<'a>>,::capnp::Result<crate::messages_capnp::files_wanted::Builder<'a>>,::capnp::Result<crate::messages_capnp::sound::Builder<'a>>,::capnp::Result<crate::messages_capnp::clipboard::Builder<'a>>,::capnp::Result<crate::messages_capnp::filmed::Builder<'a>>,::capnp::Result<crate::messages_capnp::finger::Builder<'a>>,::capnp::Result<crate::messages_capnp::stylus::Builder<'a>>,::capnp::Result<crate::messages_capnp::gamepad::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::card_reader::Owned>>,::capnp::Result<crate::messages_capnp::card_answer::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::security_key::Owned>>,::capnp::Result<crate::messages_capnp::key_answer::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::device::Owned>>,::capnp::Result<crate::messages_capnp::serial::Builder<'a>>,::capnp::Result<crate::messages_capnp::usb::Builder<'a>>,::capnp::Result<crate::messages_capnp::mouse3d::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::monitor::Owned>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::spot::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::data::Builder<'a>>,::capnp::Result<crate::messages_capnp::in_room::Builder<'a>>,::capnp::Result<crate::messages_capnp::recordings_wanted::Builder<'a>>,::capnp::Result<crate::messages_capnp::arrived::Builder<'a>>,::capnp::Result<::capnp::text_list::Builder<'a>>,::capnp::Result<crate::messages_capnp::channel::Builder<'a>>,::capnp::Result<crate::messages_capnp::in_call::Builder<'a>>,::capnp::Result<crate::messages_capnp::sound::Builder<'a>>,::capnp::Result<crate::messages_capnp::filmed::Builder<'a>>,::capnp::Result<::capnp::data::Builder<'a>>,::capnp::Result<::capnp::data::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>>;
 }
 
 pub mod arrived {
@@ -3933,7 +4077,7 @@ pub mod arrived {
 }
 
 pub mod to_client {
-    pub use self::Which::{Welcome,Refused,Picture,Cursor,Ended,PasswordAnswer,Here,People,Clipboard,WantClipboard,Blocked,Question,SignedIn,Banner,OpenedDesktop,SignInAt,Shown,Fit,BlockCapture,Quality,MayChat,Said,Typing,MayUseBoard,Board,Files,MayListen,Sound,WantMicrophone,Copied,WantCamera,Filmed,Shake,WantCards,CardCall,WantKeys,KeyCall,MayConnect,Serial,Usb,Monitors,App,Code,OpenedDesktopOn,Notes,Report,Announcement,Waiting,Rooms,InRoom,Recording,Recordings,Channel,MayCall,Callers,Voices,Face,FaceArrived,WantFace};
+    pub use self::Which::{Welcome,Refused,Picture,Cursor,Ended,PasswordAnswer,Here,People,Clipboard,WantClipboard,Blocked,Question,SignedIn,Banner,OpenedDesktop,SignInAt,Shown,Fit,BlockCapture,Quality,MayChat,Said,Typing,MayUseBoard,Board,Files,MayListen,Sound,WantMicrophone,Copied,WantCamera,Filmed,Shake,WantCards,CardCall,WantKeys,KeyCall,MayConnect,Serial,Usb,Monitors,App,Code,OpenedDesktopOn,Notes,Report,Announcement,Waiting,Rooms,InRoom,Recording,Recordings,Channel,MayCall,Callers,Voices,Face,FaceArrived,WantFace,AskPassword,Sign,GoTo};
 
     #[derive(Copy, Clone)]
     pub struct Owned(());
@@ -4223,6 +4367,11 @@ pub mod to_client {
         #[inline]
         pub fn has_face(&self) -> bool {
             if self.reader.get_data_field::<u16>(0) != 56 { return false; }
+            !self.reader.get_pointer_field(0).is_null()
+        }
+        #[inline]
+        pub fn has_sign(&self) -> bool {
+            if self.reader.get_data_field::<u16>(0) != 60 { return false; }
             !self.reader.get_pointer_field(0).is_null()
         }
         #[inline]
@@ -4521,6 +4670,21 @@ pub mod to_client {
                 58 => {
                     ::core::result::Result::Ok(WantFace(
                         ()
+                    ))
+                }
+                59 => {
+                    ::core::result::Result::Ok(AskPassword(
+                        ()
+                    ))
+                }
+                60 => {
+                    ::core::result::Result::Ok(Sign(
+                        ::capnp::traits::FromPointerReader::get_from_pointer(&self.reader.get_pointer_field(0), ::core::option::Option::None)
+                    ))
+                }
+                61 => {
+                    ::core::result::Result::Ok(GoTo(
+                        self.reader.get_data_field::<u16>(2)
                     ))
                 }
                 x => ::core::result::Result::Err(::capnp::NotInSchema(x))
@@ -5333,6 +5497,30 @@ pub mod to_client {
             self.builder.set_data_field::<u16>(0, 58);
         }
         #[inline]
+        pub fn set_ask_password(&mut self, _value: ())  {
+            self.builder.set_data_field::<u16>(0, 59);
+        }
+        #[inline]
+        pub fn set_sign(&mut self, value: crate::messages_capnp::sign::Reader<'_>) -> ::capnp::Result<()> {
+            self.builder.set_data_field::<u16>(0, 60);
+            ::capnp::traits::SetterInput::set_pointer_builder(self.builder.reborrow().get_pointer_field(0), value, false)
+        }
+        #[inline]
+        pub fn init_sign(self, ) -> crate::messages_capnp::sign::Builder<'a> {
+            self.builder.set_data_field::<u16>(0, 60);
+            ::capnp::traits::FromPointerBuilder::init_pointer(self.builder.get_pointer_field(0), 0)
+        }
+        #[inline]
+        pub fn has_sign(&self) -> bool {
+            if self.builder.get_data_field::<u16>(0) != 60 { return false; }
+            !self.builder.is_pointer_field_null(0)
+        }
+        #[inline]
+        pub fn set_go_to(&mut self, value: u16)  {
+            self.builder.set_data_field::<u16>(0, 61);
+            self.builder.set_data_field::<u16>(2, value);
+        }
+        #[inline]
         pub fn which(self) -> ::core::result::Result<WhichBuilder<'a,>, ::capnp::NotInSchema> {
             match self.builder.get_data_field::<u16>(0) {
                 0 => {
@@ -5630,6 +5818,21 @@ pub mod to_client {
                         ()
                     ))
                 }
+                59 => {
+                    ::core::result::Result::Ok(AskPassword(
+                        ()
+                    ))
+                }
+                60 => {
+                    ::core::result::Result::Ok(Sign(
+                        ::capnp::traits::FromPointerBuilder::get_from_pointer(self.builder.get_pointer_field(0), ::core::option::Option::None)
+                    ))
+                }
+                61 => {
+                    ::core::result::Result::Ok(GoTo(
+                        self.builder.get_data_field::<u16>(2)
+                    ))
+                }
                 x => ::core::result::Result::Err(::capnp::NotInSchema(x))
             }
         }
@@ -5644,437 +5847,458 @@ pub mod to_client {
     impl Pipeline  {
     }
     mod _private {
-        pub(crate) static ENCODED_NODE: [::capnp::Word; 953] = [
+        pub(crate) static ENCODED_NODE: [::capnp::Word; 999] = [
             ::capnp::word(0, 0, 0, 0, 5, 0, 6, 0),
             ::capnp::word(200, 93, 226, 12, 251, 142, 65, 129),
             ::capnp::word(15, 0, 0, 0, 1, 0, 2, 0),
             ::capnp::word(222, 164, 240, 31, 250, 76, 43, 207),
-            ::capnp::word(1, 0, 7, 0, 0, 0, 59, 0),
+            ::capnp::word(1, 0, 7, 0, 0, 0, 62, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(21, 0, 0, 0, 194, 0, 0, 0),
             ::capnp::word(29, 0, 0, 0, 7, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(25, 0, 0, 0, 239, 12, 0, 0),
+            ::capnp::word(25, 0, 0, 0, 151, 13, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(109, 101, 115, 115, 97, 103, 101, 115),
             ::capnp::word(46, 99, 97, 112, 110, 112, 58, 84),
             ::capnp::word(111, 67, 108, 105, 101, 110, 116, 0),
             ::capnp::word(0, 0, 0, 0, 1, 0, 1, 0),
-            ::capnp::word(236, 0, 0, 0, 3, 0, 4, 0),
+            ::capnp::word(248, 0, 0, 0, 3, 0, 4, 0),
             ::capnp::word(0, 0, 255, 255, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(101, 6, 0, 0, 66, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(96, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(108, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(1, 0, 254, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 1, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(105, 6, 0, 0, 66, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(100, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(112, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(2, 0, 253, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 2, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(109, 6, 0, 0, 66, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(104, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(116, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(3, 0, 252, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 3, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(113, 6, 0, 0, 58, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(108, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(120, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(4, 0, 251, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 4, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(117, 6, 0, 0, 50, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(112, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(124, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(5, 0, 250, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 5, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(121, 6, 0, 0, 122, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(120, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(132, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(6, 0, 249, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 6, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(129, 6, 0, 0, 42, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(124, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(136, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(7, 0, 248, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 7, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(133, 6, 0, 0, 58, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(128, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(156, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(8, 0, 247, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 8, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(153, 6, 0, 0, 82, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(152, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(164, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(9, 0, 246, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 9, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(161, 6, 0, 0, 114, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(160, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(172, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(10, 0, 245, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 10, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(169, 6, 0, 0, 66, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(164, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(176, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(11, 0, 244, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 11, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(173, 6, 0, 0, 74, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(172, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(184, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(12, 0, 243, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 12, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(181, 6, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(185, 6, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(180, 6, 0, 0, 3, 0, 1, 0),
             ::capnp::word(192, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(13, 0, 242, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 13, 0, 0, 0),
+            ::capnp::word(1, 0, 254, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 1, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(189, 6, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(189, 6, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(184, 6, 0, 0, 3, 0, 1, 0),
             ::capnp::word(196, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(14, 0, 241, 255, 1, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 14, 0, 0, 0),
+            ::capnp::word(2, 0, 253, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 2, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(193, 6, 0, 0, 114, 0, 0, 0),
+            ::capnp::word(193, 6, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(188, 6, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(200, 6, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(3, 0, 252, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 3, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(197, 6, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(192, 6, 0, 0, 3, 0, 1, 0),
             ::capnp::word(204, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(15, 0, 240, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 15, 0, 0, 0),
+            ::capnp::word(4, 0, 251, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 4, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(201, 6, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(201, 6, 0, 0, 50, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(200, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(212, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(16, 0, 239, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 16, 0, 0, 0),
+            ::capnp::word(196, 6, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(208, 6, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(5, 0, 250, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 5, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(209, 6, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(205, 6, 0, 0, 122, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(204, 6, 0, 0, 3, 0, 1, 0),
             ::capnp::word(216, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(17, 0, 238, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 17, 0, 0, 0),
+            ::capnp::word(6, 0, 249, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 6, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(213, 6, 0, 0, 34, 0, 0, 0),
+            ::capnp::word(213, 6, 0, 0, 42, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(208, 6, 0, 0, 3, 0, 1, 0),
             ::capnp::word(220, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(18, 0, 237, 255, 32, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 18, 0, 0, 0),
+            ::capnp::word(7, 0, 248, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 7, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(217, 6, 0, 0, 106, 0, 0, 0),
+            ::capnp::word(217, 6, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(216, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(228, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(19, 0, 236, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 19, 0, 0, 0),
+            ::capnp::word(212, 6, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(240, 6, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(8, 0, 247, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 8, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(225, 6, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(237, 6, 0, 0, 82, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(220, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(232, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(20, 0, 235, 255, 32, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 20, 0, 0, 0),
+            ::capnp::word(236, 6, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(248, 6, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(9, 0, 246, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 9, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(229, 6, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(245, 6, 0, 0, 114, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(224, 6, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(236, 6, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(21, 0, 234, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 21, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(233, 6, 0, 0, 42, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(228, 6, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(244, 6, 0, 0, 3, 0, 1, 0),
             ::capnp::word(0, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(22, 0, 233, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 22, 0, 0, 0),
+            ::capnp::word(10, 0, 245, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 10, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(253, 6, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(253, 6, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(248, 6, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(4, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(11, 0, 244, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 11, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(1, 7, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(12, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(12, 0, 243, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 12, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(9, 7, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(8, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(20, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(23, 0, 232, 255, 32, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 23, 0, 0, 0),
+            ::capnp::word(13, 0, 242, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 13, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(17, 7, 0, 0, 98, 0, 0, 0),
+            ::capnp::word(17, 7, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(16, 7, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(28, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(24, 0, 231, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 24, 0, 0, 0),
+            ::capnp::word(12, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(24, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(14, 0, 241, 255, 1, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 14, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(25, 7, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(21, 7, 0, 0, 114, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(20, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(32, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(25, 0, 230, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 25, 0, 0, 0),
+            ::capnp::word(15, 0, 240, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 15, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(29, 7, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(29, 7, 0, 0, 74, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(24, 7, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(36, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(26, 0, 229, 255, 32, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 26, 0, 0, 0),
+            ::capnp::word(28, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(40, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(16, 0, 239, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 16, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(33, 7, 0, 0, 82, 0, 0, 0),
+            ::capnp::word(37, 7, 0, 0, 50, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(32, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(44, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(27, 0, 228, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 27, 0, 0, 0),
+            ::capnp::word(17, 0, 238, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 17, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(41, 7, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(41, 7, 0, 0, 34, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(36, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(48, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(28, 0, 227, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 28, 0, 0, 0),
+            ::capnp::word(18, 0, 237, 255, 32, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 18, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(45, 7, 0, 0, 122, 0, 0, 0),
+            ::capnp::word(45, 7, 0, 0, 106, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(44, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(56, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(29, 0, 226, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 29, 0, 0, 0),
+            ::capnp::word(19, 0, 236, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 19, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(53, 7, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(53, 7, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(48, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(60, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(30, 0, 225, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 30, 0, 0, 0),
+            ::capnp::word(20, 0, 235, 255, 32, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 20, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(57, 7, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(57, 7, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(52, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(64, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(21, 0, 234, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 21, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(61, 7, 0, 0, 42, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(56, 7, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(68, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(31, 0, 224, 255, 1, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 31, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(65, 7, 0, 0, 58, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(60, 7, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(72, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(32, 0, 223, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 32, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(69, 7, 0, 0, 50, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(64, 7, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(76, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(33, 0, 222, 255, 32, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 33, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(73, 7, 0, 0, 82, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(72, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(84, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(34, 0, 221, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 34, 0, 0, 0),
+            ::capnp::word(22, 0, 233, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 22, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(81, 7, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(81, 7, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(80, 7, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(92, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(35, 0, 220, 255, 32, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 35, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(89, 7, 0, 0, 74, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(88, 7, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(100, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(36, 0, 219, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 36, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(97, 7, 0, 0, 66, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(92, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(76, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(104, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(37, 0, 218, 255, 32, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 37, 0, 0, 0),
+            ::capnp::word(23, 0, 232, 255, 32, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 23, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(101, 7, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(101, 7, 0, 0, 98, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(100, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(112, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(38, 0, 217, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 38, 0, 0, 0),
+            ::capnp::word(24, 0, 231, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 24, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(109, 7, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(109, 7, 0, 0, 50, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(104, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(116, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(39, 0, 216, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 39, 0, 0, 0),
+            ::capnp::word(25, 0, 230, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 25, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(113, 7, 0, 0, 34, 0, 0, 0),
+            ::capnp::word(113, 7, 0, 0, 50, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(108, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(120, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(40, 0, 215, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 40, 0, 0, 0),
+            ::capnp::word(26, 0, 229, 255, 32, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 26, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(117, 7, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(117, 7, 0, 0, 82, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(116, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(128, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(27, 0, 228, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 27, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(125, 7, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(120, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(132, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(28, 0, 227, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 28, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(129, 7, 0, 0, 122, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(128, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(140, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(29, 0, 226, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 29, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(137, 7, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(132, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(144, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(41, 0, 214, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 41, 0, 0, 0),
+            ::capnp::word(30, 0, 225, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 30, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(141, 7, 0, 0, 34, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(136, 7, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(148, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(42, 0, 213, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 42, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(145, 7, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(141, 7, 0, 0, 90, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(140, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(152, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(43, 0, 212, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 43, 0, 0, 0),
+            ::capnp::word(31, 0, 224, 255, 1, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 31, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(149, 7, 0, 0, 130, 0, 0, 0),
+            ::capnp::word(149, 7, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(144, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(156, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(32, 0, 223, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 32, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(153, 7, 0, 0, 50, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(148, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(160, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(44, 0, 211, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 44, 0, 0, 0),
+            ::capnp::word(33, 0, 222, 255, 32, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 33, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(157, 7, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(157, 7, 0, 0, 82, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(152, 7, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(180, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(45, 0, 210, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 45, 0, 0, 0),
+            ::capnp::word(156, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(168, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(34, 0, 221, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 34, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(177, 7, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(165, 7, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(164, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(176, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(35, 0, 220, 255, 32, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 35, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(173, 7, 0, 0, 74, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(172, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(184, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(46, 0, 209, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 46, 0, 0, 0),
+            ::capnp::word(36, 0, 219, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 36, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(181, 7, 0, 0, 106, 0, 0, 0),
+            ::capnp::word(181, 7, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(180, 7, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(192, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(47, 0, 208, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 47, 0, 0, 0),
+            ::capnp::word(176, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(188, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(37, 0, 218, 255, 32, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 37, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(189, 7, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(185, 7, 0, 0, 90, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(184, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(196, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(48, 0, 207, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 48, 0, 0, 0),
+            ::capnp::word(38, 0, 217, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 38, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(193, 7, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(193, 7, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(188, 7, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(216, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(49, 0, 206, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 49, 0, 0, 0),
+            ::capnp::word(200, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(39, 0, 216, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 39, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(213, 7, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(197, 7, 0, 0, 34, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(208, 7, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(220, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(50, 0, 205, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 50, 0, 0, 0),
+            ::capnp::word(192, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(204, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(40, 0, 215, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 40, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(217, 7, 0, 0, 82, 0, 0, 0),
+            ::capnp::word(201, 7, 0, 0, 74, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(216, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(200, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(228, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(51, 0, 204, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 51, 0, 0, 0),
+            ::capnp::word(41, 0, 214, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 41, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(225, 7, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(225, 7, 0, 0, 34, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(220, 7, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(232, 7, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(42, 0, 213, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 42, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(229, 7, 0, 0, 42, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(224, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(236, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(52, 0, 203, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 52, 0, 0, 0),
+            ::capnp::word(43, 0, 212, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 43, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(233, 7, 0, 0, 66, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(228, 7, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(240, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(53, 0, 202, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 53, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(237, 7, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(233, 7, 0, 0, 130, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(232, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(244, 7, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(54, 0, 201, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 54, 0, 0, 0),
+            ::capnp::word(44, 0, 211, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 44, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(241, 7, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(241, 7, 0, 0, 50, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(236, 7, 0, 0, 3, 0, 1, 0),
             ::capnp::word(8, 8, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(55, 0, 200, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 55, 0, 0, 0),
+            ::capnp::word(45, 0, 210, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 45, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(5, 8, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 8, 0, 0, 3, 0, 1, 0),
             ::capnp::word(12, 8, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(56, 0, 199, 255, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 56, 0, 0, 0),
+            ::capnp::word(46, 0, 209, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 46, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(9, 8, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(9, 8, 0, 0, 106, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(4, 8, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(16, 8, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(57, 0, 198, 255, 1, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 57, 0, 0, 0),
+            ::capnp::word(8, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(20, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(47, 0, 208, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 47, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(13, 8, 0, 0, 98, 0, 0, 0),
+            ::capnp::word(17, 8, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(12, 8, 0, 0, 3, 0, 1, 0),
             ::capnp::word(24, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(48, 0, 207, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 48, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(21, 8, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(16, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(44, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(49, 0, 206, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 49, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(41, 8, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(36, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(48, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(50, 0, 205, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 50, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(45, 8, 0, 0, 82, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(44, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(56, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(51, 0, 204, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 51, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(53, 8, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(52, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(64, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(52, 0, 203, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 52, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(61, 8, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(56, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(68, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(53, 0, 202, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 53, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(65, 8, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(60, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(72, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(54, 0, 201, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 54, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(69, 8, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(64, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(92, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(55, 0, 200, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 55, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(89, 8, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(84, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(96, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(56, 0, 199, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 56, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(93, 8, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(88, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(100, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(57, 0, 198, 255, 1, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 57, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(97, 8, 0, 0, 98, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(96, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(108, 8, 0, 0, 2, 0, 1, 0),
             ::capnp::word(58, 0, 197, 255, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(21, 8, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(105, 8, 0, 0, 74, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(20, 8, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(32, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(104, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(116, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(59, 0, 196, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 59, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(113, 8, 0, 0, 98, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(112, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(124, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(60, 0, 195, 255, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 60, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(121, 8, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(116, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(128, 8, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(61, 0, 194, 255, 2, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 61, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(125, 8, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(120, 8, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(132, 8, 0, 0, 2, 0, 1, 0),
             ::capnp::word(119, 101, 108, 99, 111, 109, 101, 0),
             ::capnp::word(16, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(29, 114, 210, 220, 146, 220, 121, 174),
@@ -6598,6 +6822,31 @@ pub mod to_client {
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(97, 115, 107, 80, 97, 115, 115, 119),
+            ::capnp::word(111, 114, 100, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(115, 105, 103, 110, 0, 0, 0, 0),
+            ::capnp::word(16, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(90, 84, 86, 130, 5, 80, 245, 131),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(16, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(103, 111, 84, 111, 0, 0, 0, 0),
+            ::capnp::word(7, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(7, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
         ];
         pub(crate) fn get_field_types(index: u16) -> ::capnp::introspect::Type  {
             match index {
@@ -6660,6 +6909,9 @@ pub mod to_client {
                 56 => <crate::messages_capnp::face::Owned as ::capnp::introspect::Introspect>::introspect(),
                 57 => <u64 as ::capnp::introspect::Introspect>::introspect(),
                 58 => <() as ::capnp::introspect::Introspect>::introspect(),
+                59 => <() as ::capnp::introspect::Introspect>::introspect(),
+                60 => <crate::messages_capnp::sign::Owned as ::capnp::introspect::Introspect>::introspect(),
+                61 => <u16 as ::capnp::introspect::Introspect>::introspect(),
                 _ => ::capnp::introspect::panic_invalid_field_index(index),
             }
         }
@@ -6674,11 +6926,11 @@ pub mod to_client {
             MEMBERS_BY_NAME
         );
         pub(crate) static NONUNION_MEMBERS : &[u16] = &[];
-        pub(crate) static MEMBERS_BY_DISCRIMINANT : &[u16] = &[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58];
-        pub(crate) static MEMBERS_BY_NAME : &[u16] = &[46,41,13,18,10,24,54,34,52,8,42,29,3,4,56,57,25,31,17,6,49,36,53,20,37,26,23,40,44,14,43,5,7,2,19,11,50,51,1,45,48,21,38,32,16,15,12,27,22,39,55,47,30,33,9,58,35,28,0];
+        pub(crate) static MEMBERS_BY_DISCRIMINANT : &[u16] = &[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61];
+        pub(crate) static MEMBERS_BY_NAME : &[u16] = &[46,41,59,13,18,10,24,54,34,52,8,42,29,3,4,56,57,25,31,17,61,6,49,36,53,20,37,26,23,40,44,14,43,5,7,2,19,11,50,51,1,45,48,21,38,32,16,60,15,12,27,22,39,55,47,30,33,9,58,35,28,0];
         pub(crate) const TYPE_ID: u64 = 0x8141_8efb_0ce2_5dc8;
     }
-    pub enum Which<A0,A1,A2,A3,A4,A5,A6,A7,A8,A9,A10,A11,A12,A13,A14,A15,A16,A17,A18,A19,A20,A21,A22,A23,A24,A25,A26,A27,A28,A29,A30,A31,A32,A33,A34,A35,A36,A37,A38,A39,A40,A41,A42,A43,A44,A45> {
+    pub enum Which<A0,A1,A2,A3,A4,A5,A6,A7,A8,A9,A10,A11,A12,A13,A14,A15,A16,A17,A18,A19,A20,A21,A22,A23,A24,A25,A26,A27,A28,A29,A30,A31,A32,A33,A34,A35,A36,A37,A38,A39,A40,A41,A42,A43,A44,A45,A46> {
         Welcome(A0),
         Refused(A1),
         Picture(A2),
@@ -6738,9 +6990,260 @@ pub mod to_client {
         Face(A45),
         FaceArrived(u64),
         WantFace(()),
+        AskPassword(()),
+        Sign(A46),
+        GoTo(u16),
     }
-    pub type WhichReader<'a,> = Which<::capnp::Result<crate::messages_capnp::welcome::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::picture::Reader<'a>>,::capnp::Result<crate::messages_capnp::cursor::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::data::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::person::Owned>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::question::Reader<'a>>,::capnp::Result<crate::messages_capnp::signed_in::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::shown::Reader<'a>>,::capnp::Result<crate::messages_capnp::fit::Reader<'a>>,::capnp::Result<crate::messages_capnp::quality::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::said::Owned>>,::capnp::Result<::capnp::primitive_list::Reader<'a,u64>>,::capnp::Result<crate::messages_capnp::shown::Reader<'a>>,::capnp::Result<crate::messages_capnp::files_told::Reader<'a>>,::capnp::Result<crate::messages_capnp::sound::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::clipboard::Reader<'a>>,::capnp::Result<crate::messages_capnp::wanted_camera::Reader<'a>>,::capnp::Result<crate::messages_capnp::shake::Reader<'a>>,::capnp::Result<crate::messages_capnp::card_call::Reader<'a>>,::capnp::Result<crate::messages_capnp::key_call::Reader<'a>>,::capnp::Result<crate::messages_capnp::serial::Reader<'a>>,::capnp::Result<crate::messages_capnp::usb::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::monitor::Owned>>,::capnp::Result<crate::messages_capnp::app::Reader<'a>>,::capnp::Result<crate::messages_capnp::code::Reader<'a>>,::capnp::Result<crate::messages_capnp::spot::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::note::Owned>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text_list::Reader<'a>>,::capnp::Result<crate::messages_capnp::in_room::Reader<'a>>,::capnp::Result<crate::messages_capnp::recording::Reader<'a>>,::capnp::Result<crate::messages_capnp::recordings_told::Reader<'a>>,::capnp::Result<crate::messages_capnp::channel::Reader<'a>>,::capnp::Result<crate::messages_capnp::may_call::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::caller::Owned>>,::capnp::Result<crate::messages_capnp::sound::Reader<'a>>,::capnp::Result<crate::messages_capnp::face::Reader<'a>>>;
-    pub type WhichBuilder<'a,> = Which<::capnp::Result<crate::messages_capnp::welcome::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::picture::Builder<'a>>,::capnp::Result<crate::messages_capnp::cursor::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::data::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::person::Owned>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::question::Builder<'a>>,::capnp::Result<crate::messages_capnp::signed_in::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::shown::Builder<'a>>,::capnp::Result<crate::messages_capnp::fit::Builder<'a>>,::capnp::Result<crate::messages_capnp::quality::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::said::Owned>>,::capnp::Result<::capnp::primitive_list::Builder<'a,u64>>,::capnp::Result<crate::messages_capnp::shown::Builder<'a>>,::capnp::Result<crate::messages_capnp::files_told::Builder<'a>>,::capnp::Result<crate::messages_capnp::sound::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::clipboard::Builder<'a>>,::capnp::Result<crate::messages_capnp::wanted_camera::Builder<'a>>,::capnp::Result<crate::messages_capnp::shake::Builder<'a>>,::capnp::Result<crate::messages_capnp::card_call::Builder<'a>>,::capnp::Result<crate::messages_capnp::key_call::Builder<'a>>,::capnp::Result<crate::messages_capnp::serial::Builder<'a>>,::capnp::Result<crate::messages_capnp::usb::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::monitor::Owned>>,::capnp::Result<crate::messages_capnp::app::Builder<'a>>,::capnp::Result<crate::messages_capnp::code::Builder<'a>>,::capnp::Result<crate::messages_capnp::spot::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::note::Owned>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text_list::Builder<'a>>,::capnp::Result<crate::messages_capnp::in_room::Builder<'a>>,::capnp::Result<crate::messages_capnp::recording::Builder<'a>>,::capnp::Result<crate::messages_capnp::recordings_told::Builder<'a>>,::capnp::Result<crate::messages_capnp::channel::Builder<'a>>,::capnp::Result<crate::messages_capnp::may_call::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::caller::Owned>>,::capnp::Result<crate::messages_capnp::sound::Builder<'a>>,::capnp::Result<crate::messages_capnp::face::Builder<'a>>>;
+    pub type WhichReader<'a,> = Which<::capnp::Result<crate::messages_capnp::welcome::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::picture::Reader<'a>>,::capnp::Result<crate::messages_capnp::cursor::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::data::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::person::Owned>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::question::Reader<'a>>,::capnp::Result<crate::messages_capnp::signed_in::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::shown::Reader<'a>>,::capnp::Result<crate::messages_capnp::fit::Reader<'a>>,::capnp::Result<crate::messages_capnp::quality::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::said::Owned>>,::capnp::Result<::capnp::primitive_list::Reader<'a,u64>>,::capnp::Result<crate::messages_capnp::shown::Reader<'a>>,::capnp::Result<crate::messages_capnp::files_told::Reader<'a>>,::capnp::Result<crate::messages_capnp::sound::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<crate::messages_capnp::clipboard::Reader<'a>>,::capnp::Result<crate::messages_capnp::wanted_camera::Reader<'a>>,::capnp::Result<crate::messages_capnp::shake::Reader<'a>>,::capnp::Result<crate::messages_capnp::card_call::Reader<'a>>,::capnp::Result<crate::messages_capnp::key_call::Reader<'a>>,::capnp::Result<crate::messages_capnp::serial::Reader<'a>>,::capnp::Result<crate::messages_capnp::usb::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::monitor::Owned>>,::capnp::Result<crate::messages_capnp::app::Reader<'a>>,::capnp::Result<crate::messages_capnp::code::Reader<'a>>,::capnp::Result<crate::messages_capnp::spot::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::note::Owned>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text::Reader<'a>>,::capnp::Result<::capnp::text_list::Reader<'a>>,::capnp::Result<crate::messages_capnp::in_room::Reader<'a>>,::capnp::Result<crate::messages_capnp::recording::Reader<'a>>,::capnp::Result<crate::messages_capnp::recordings_told::Reader<'a>>,::capnp::Result<crate::messages_capnp::channel::Reader<'a>>,::capnp::Result<crate::messages_capnp::may_call::Reader<'a>>,::capnp::Result<::capnp::struct_list::Reader<'a,crate::messages_capnp::caller::Owned>>,::capnp::Result<crate::messages_capnp::sound::Reader<'a>>,::capnp::Result<crate::messages_capnp::face::Reader<'a>>,::capnp::Result<crate::messages_capnp::sign::Reader<'a>>>;
+    pub type WhichBuilder<'a,> = Which<::capnp::Result<crate::messages_capnp::welcome::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::picture::Builder<'a>>,::capnp::Result<crate::messages_capnp::cursor::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::data::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::person::Owned>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::question::Builder<'a>>,::capnp::Result<crate::messages_capnp::signed_in::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::shown::Builder<'a>>,::capnp::Result<crate::messages_capnp::fit::Builder<'a>>,::capnp::Result<crate::messages_capnp::quality::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::said::Owned>>,::capnp::Result<::capnp::primitive_list::Builder<'a,u64>>,::capnp::Result<crate::messages_capnp::shown::Builder<'a>>,::capnp::Result<crate::messages_capnp::files_told::Builder<'a>>,::capnp::Result<crate::messages_capnp::sound::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<crate::messages_capnp::clipboard::Builder<'a>>,::capnp::Result<crate::messages_capnp::wanted_camera::Builder<'a>>,::capnp::Result<crate::messages_capnp::shake::Builder<'a>>,::capnp::Result<crate::messages_capnp::card_call::Builder<'a>>,::capnp::Result<crate::messages_capnp::key_call::Builder<'a>>,::capnp::Result<crate::messages_capnp::serial::Builder<'a>>,::capnp::Result<crate::messages_capnp::usb::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::monitor::Owned>>,::capnp::Result<crate::messages_capnp::app::Builder<'a>>,::capnp::Result<crate::messages_capnp::code::Builder<'a>>,::capnp::Result<crate::messages_capnp::spot::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::note::Owned>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text::Builder<'a>>,::capnp::Result<::capnp::text_list::Builder<'a>>,::capnp::Result<crate::messages_capnp::in_room::Builder<'a>>,::capnp::Result<crate::messages_capnp::recording::Builder<'a>>,::capnp::Result<crate::messages_capnp::recordings_told::Builder<'a>>,::capnp::Result<crate::messages_capnp::channel::Builder<'a>>,::capnp::Result<crate::messages_capnp::may_call::Builder<'a>>,::capnp::Result<::capnp::struct_list::Builder<'a,crate::messages_capnp::caller::Owned>>,::capnp::Result<crate::messages_capnp::sound::Builder<'a>>,::capnp::Result<crate::messages_capnp::face::Builder<'a>>,::capnp::Result<crate::messages_capnp::sign::Builder<'a>>>;
+}
+
+pub mod sign {
+    #[derive(Copy, Clone)]
+    pub struct Owned(());
+    impl <> ::capnp::introspect::Introspect for Owned  { fn introspect() -> ::capnp::introspect::Type { ::capnp::introspect::TypeVariant::Struct(::capnp::introspect::RawBrandedStructSchema { generic: &_private::RAW_SCHEMA, field_types: _private::get_field_types, annotation_types: _private::get_annotation_types, type_id: ::core::any::TypeId::of::<Owned>() }).into() } }
+    impl <> ::capnp::traits::Owned for Owned  { type Reader<'a> = Reader<'a, >; type Builder<'a> = Builder<'a, >; }
+    impl <> ::capnp::traits::OwnedStruct for Owned  { type Reader<'a> = Reader<'a, >; type Builder<'a> = Builder<'a, >; }
+    impl <> ::capnp::traits::Pipelined for Owned  { type Pipeline = Pipeline; }
+
+    pub struct Reader<'a> { reader: ::capnp::private::layout::StructReader<'a> }
+    impl <> ::core::marker::Copy for Reader<'_,>  {}
+    impl <> ::core::clone::Clone for Reader<'_,>  {
+        fn clone(&self) -> Self { *self }
+    }
+
+    impl <> ::capnp::traits::HasTypeId for Reader<'_,>  {
+        const TYPE_ID: u64 = _private::TYPE_ID;
+    }
+    impl <'a,> ::core::convert::From<::capnp::private::layout::StructReader<'a>> for Reader<'a,>  {
+        fn from(reader: ::capnp::private::layout::StructReader<'a>) -> Self {
+            Self { reader,  }
+        }
+    }
+
+    impl <'a,> ::core::convert::From<Reader<'a,>> for ::capnp::dynamic_value::Reader<'a>  {
+        fn from(reader: Reader<'a,>) -> Self {
+            Self::Struct(::capnp::dynamic_struct::Reader::new(reader.reader, ::capnp::schema::StructSchema::new(::capnp::introspect::RawBrandedStructSchema { generic: &_private::RAW_SCHEMA, field_types: _private::get_field_types::<>, annotation_types: _private::get_annotation_types::<>, type_id: ::core::any::TypeId::of::<Owned<>>()})))
+        }
+    }
+
+    impl <> ::core::fmt::Debug for Reader<'_,>  {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::result::Result<(), ::core::fmt::Error> {
+            core::fmt::Debug::fmt(&::core::convert::Into::<::capnp::dynamic_value::Reader<'_>>::into(*self), f)
+        }
+    }
+
+    impl <'a,> ::capnp::traits::FromPointerReader<'a> for Reader<'a,>  {
+        fn get_from_pointer(reader: &::capnp::private::layout::PointerReader<'a>, default: ::core::option::Option<&'a [::capnp::Word]>) -> ::capnp::Result<Self> {
+            ::core::result::Result::Ok(reader.get_struct(default)?.into())
+        }
+    }
+
+    impl <'a,> ::capnp::traits::IntoInternalStructReader<'a> for Reader<'a,>  {
+        fn into_internal_struct_reader(self) -> ::capnp::private::layout::StructReader<'a> {
+            self.reader
+        }
+    }
+
+    impl <'a,> ::capnp::traits::Imbue<'a> for Reader<'a,>  {
+        fn imbue(&mut self, cap_table: &'a ::capnp::private::layout::CapTable) {
+            self.reader.imbue(cap_table)
+        }
+    }
+
+    impl <'a,> Reader<'a,>  {
+        pub fn reborrow(&self) -> Reader<'_,> {
+            Self { .. *self }
+        }
+
+        pub fn total_size(&self) -> ::capnp::Result<::capnp::MessageSize> {
+            self.reader.total_size()
+        }
+        #[inline]
+        pub fn get_key(self) -> ::capnp::Result<::capnp::data::Reader<'a>> {
+            ::capnp::traits::FromPointerReader::get_from_pointer(&self.reader.get_pointer_field(0), ::core::option::Option::None)
+        }
+        #[inline]
+        pub fn has_key(&self) -> bool {
+            !self.reader.get_pointer_field(0).is_null()
+        }
+        #[inline]
+        pub fn get_challenge(self) -> ::capnp::Result<::capnp::data::Reader<'a>> {
+            ::capnp::traits::FromPointerReader::get_from_pointer(&self.reader.get_pointer_field(1), ::core::option::Option::None)
+        }
+        #[inline]
+        pub fn has_challenge(&self) -> bool {
+            !self.reader.get_pointer_field(1).is_null()
+        }
+    }
+
+    pub struct Builder<'a> { builder: ::capnp::private::layout::StructBuilder<'a> }
+    impl <> ::capnp::traits::HasStructSize for Builder<'_,>  {
+        const STRUCT_SIZE: ::capnp::private::layout::StructSize = ::capnp::private::layout::StructSize { data: 0, pointers: 2 };
+    }
+    impl <> ::capnp::traits::HasTypeId for Builder<'_,>  {
+        const TYPE_ID: u64 = _private::TYPE_ID;
+    }
+    impl <'a,> ::core::convert::From<::capnp::private::layout::StructBuilder<'a>> for Builder<'a,>  {
+        fn from(builder: ::capnp::private::layout::StructBuilder<'a>) -> Self {
+            Self { builder,  }
+        }
+    }
+
+    impl <'a,> ::core::convert::From<Builder<'a,>> for ::capnp::dynamic_value::Builder<'a>  {
+        fn from(builder: Builder<'a,>) -> Self {
+            Self::Struct(::capnp::dynamic_struct::Builder::new(builder.builder, ::capnp::schema::StructSchema::new(::capnp::introspect::RawBrandedStructSchema { generic: &_private::RAW_SCHEMA, field_types: _private::get_field_types::<>, annotation_types: _private::get_annotation_types::<>, type_id: ::core::any::TypeId::of::<Owned<>>()})))
+        }
+    }
+
+    impl <'a,> ::capnp::traits::ImbueMut<'a> for Builder<'a,>  {
+        fn imbue_mut(&mut self, cap_table: &'a mut ::capnp::private::layout::CapTable) {
+            self.builder.imbue(cap_table)
+        }
+    }
+
+    impl <'a,> ::capnp::traits::FromPointerBuilder<'a> for Builder<'a,>  {
+        fn init_pointer(builder: ::capnp::private::layout::PointerBuilder<'a>, _size: u32) -> Self {
+            builder.init_struct(<Self as ::capnp::traits::HasStructSize>::STRUCT_SIZE).into()
+        }
+        fn get_from_pointer(builder: ::capnp::private::layout::PointerBuilder<'a>, default: ::core::option::Option<&'a [::capnp::Word]>) -> ::capnp::Result<Self> {
+            ::core::result::Result::Ok(builder.get_struct(<Self as ::capnp::traits::HasStructSize>::STRUCT_SIZE, default)?.into())
+        }
+    }
+
+    impl <> ::capnp::traits::SetterInput<Owned<>> for Reader<'_,>  {
+        fn set_pointer_builder(mut pointer: ::capnp::private::layout::PointerBuilder<'_>, value: Self, canonicalize: bool) -> ::capnp::Result<()> { pointer.set_struct(&value.reader, canonicalize) }
+    }
+
+    impl <'a,> Builder<'a,>  {
+        pub fn into_reader(self) -> Reader<'a,> {
+            self.builder.into_reader().into()
+        }
+        pub fn reborrow(&mut self) -> Builder<'_,> {
+            Builder { builder: self.builder.reborrow() }
+        }
+        pub fn reborrow_as_reader(&self) -> Reader<'_,> {
+            self.builder.as_reader().into()
+        }
+
+        pub fn total_size(&self) -> ::capnp::Result<::capnp::MessageSize> {
+            self.builder.as_reader().total_size()
+        }
+        #[inline]
+        pub fn get_key(self) -> ::capnp::Result<::capnp::data::Builder<'a>> {
+            ::capnp::traits::FromPointerBuilder::get_from_pointer(self.builder.get_pointer_field(0), ::core::option::Option::None)
+        }
+        #[inline]
+        pub fn set_key(&mut self, value: ::capnp::data::Reader<'_>)  {
+            self.builder.reborrow().get_pointer_field(0).set_data(value);
+        }
+        #[inline]
+        pub fn init_key(self, size: u32) -> ::capnp::data::Builder<'a> {
+            self.builder.get_pointer_field(0).init_data(size)
+        }
+        #[inline]
+        pub fn has_key(&self) -> bool {
+            !self.builder.is_pointer_field_null(0)
+        }
+        #[inline]
+        pub fn get_challenge(self) -> ::capnp::Result<::capnp::data::Builder<'a>> {
+            ::capnp::traits::FromPointerBuilder::get_from_pointer(self.builder.get_pointer_field(1), ::core::option::Option::None)
+        }
+        #[inline]
+        pub fn set_challenge(&mut self, value: ::capnp::data::Reader<'_>)  {
+            self.builder.reborrow().get_pointer_field(1).set_data(value);
+        }
+        #[inline]
+        pub fn init_challenge(self, size: u32) -> ::capnp::data::Builder<'a> {
+            self.builder.get_pointer_field(1).init_data(size)
+        }
+        #[inline]
+        pub fn has_challenge(&self) -> bool {
+            !self.builder.is_pointer_field_null(1)
+        }
+    }
+
+    pub struct Pipeline { _typeless: ::capnp::any_pointer::Pipeline }
+    impl ::capnp::capability::FromTypelessPipeline for Pipeline {
+        fn new(typeless: ::capnp::any_pointer::Pipeline) -> Self {
+            Self { _typeless: typeless,  }
+        }
+    }
+    impl Pipeline  {
+    }
+    mod _private {
+        pub(crate) static ENCODED_NODE: [::capnp::Word; 48] = [
+            ::capnp::word(0, 0, 0, 0, 5, 0, 6, 0),
+            ::capnp::word(90, 84, 86, 130, 5, 80, 245, 131),
+            ::capnp::word(15, 0, 0, 0, 1, 0, 0, 0),
+            ::capnp::word(222, 164, 240, 31, 250, 76, 43, 207),
+            ::capnp::word(2, 0, 7, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(21, 0, 0, 0, 162, 0, 0, 0),
+            ::capnp::word(29, 0, 0, 0, 7, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(25, 0, 0, 0, 119, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(109, 101, 115, 115, 97, 103, 101, 115),
+            ::capnp::word(46, 99, 97, 112, 110, 112, 58, 83),
+            ::capnp::word(105, 103, 110, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 1, 0, 1, 0),
+            ::capnp::word(8, 0, 0, 0, 3, 0, 4, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(41, 0, 0, 0, 34, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(36, 0, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(48, 0, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(1, 0, 0, 0, 1, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 1, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(45, 0, 0, 0, 82, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(44, 0, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(56, 0, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(107, 101, 121, 0, 0, 0, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(99, 104, 97, 108, 108, 101, 110, 103),
+            ::capnp::word(101, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+        ];
+        pub(crate) fn get_field_types(index: u16) -> ::capnp::introspect::Type  {
+            match index {
+                0 => <::capnp::data::Owned as ::capnp::introspect::Introspect>::introspect(),
+                1 => <::capnp::data::Owned as ::capnp::introspect::Introspect>::introspect(),
+                _ => ::capnp::introspect::panic_invalid_field_index(index),
+            }
+        }
+        pub(crate) fn get_annotation_types(child_index: Option<u16>, index: u32) -> ::capnp::introspect::Type  {
+            ::capnp::introspect::panic_invalid_annotation_indices(child_index, index)
+        }
+        pub(crate) static ARENA: ::capnp::private::arena::GeneratedCodeArena = ::capnp::private::arena::GeneratedCodeArena::new(&ENCODED_NODE);
+        pub(crate) static RAW_SCHEMA: ::capnp::introspect::RawStructSchema = ::capnp::introspect::RawStructSchema::new(
+            &ARENA,
+            NONUNION_MEMBERS,
+            MEMBERS_BY_DISCRIMINANT,
+            MEMBERS_BY_NAME
+        );
+        pub(crate) static NONUNION_MEMBERS : &[u16] = &[0,1];
+        pub(crate) static MEMBERS_BY_DISCRIMINANT : &[u16] = &[];
+        pub(crate) static MEMBERS_BY_NAME : &[u16] = &[1,0];
+        pub(crate) const TYPE_ID: u64 = 0x83f5_5005_8256_545a;
+    }
 }
 
 pub mod in_room {
@@ -8427,11 +8930,19 @@ pub mod hello {
         pub fn get_blocks_capture(self) -> bool {
             self.reader.get_bool_field(17)
         }
+        #[inline]
+        pub fn get_passed(self) -> ::capnp::Result<::capnp::data::Reader<'a>> {
+            ::capnp::traits::FromPointerReader::get_from_pointer(&self.reader.get_pointer_field(3), ::core::option::Option::None)
+        }
+        #[inline]
+        pub fn has_passed(&self) -> bool {
+            !self.reader.get_pointer_field(3).is_null()
+        }
     }
 
     pub struct Builder<'a> { builder: ::capnp::private::layout::StructBuilder<'a> }
     impl <> ::capnp::traits::HasStructSize for Builder<'_,>  {
-        const STRUCT_SIZE: ::capnp::private::layout::StructSize = ::capnp::private::layout::StructSize { data: 1, pointers: 3 };
+        const STRUCT_SIZE: ::capnp::private::layout::StructSize = ::capnp::private::layout::StructSize { data: 1, pointers: 4 };
     }
     impl <> ::capnp::traits::HasTypeId for Builder<'_,>  {
         const TYPE_ID: u64 = _private::TYPE_ID;
@@ -8553,6 +9064,22 @@ pub mod hello {
         pub fn set_blocks_capture(&mut self, value: bool)  {
             self.builder.set_bool_field(17, value);
         }
+        #[inline]
+        pub fn get_passed(self) -> ::capnp::Result<::capnp::data::Builder<'a>> {
+            ::capnp::traits::FromPointerBuilder::get_from_pointer(self.builder.get_pointer_field(3), ::core::option::Option::None)
+        }
+        #[inline]
+        pub fn set_passed(&mut self, value: ::capnp::data::Reader<'_>)  {
+            self.builder.reborrow().get_pointer_field(3).set_data(value);
+        }
+        #[inline]
+        pub fn init_passed(self, size: u32) -> ::capnp::data::Builder<'a> {
+            self.builder.get_pointer_field(3).init_data(size)
+        }
+        #[inline]
+        pub fn has_passed(&self) -> bool {
+            !self.builder.is_pointer_field_null(3)
+        }
     }
 
     pub struct Pipeline { _typeless: ::capnp::any_pointer::Pipeline }
@@ -8564,66 +9091,73 @@ pub mod hello {
     impl Pipeline  {
     }
     mod _private {
-        pub(crate) static ENCODED_NODE: [::capnp::Word; 111] = [
+        pub(crate) static ENCODED_NODE: [::capnp::Word; 126] = [
             ::capnp::word(0, 0, 0, 0, 5, 0, 6, 0),
             ::capnp::word(137, 70, 27, 115, 253, 191, 94, 231),
             ::capnp::word(15, 0, 0, 0, 1, 0, 1, 0),
             ::capnp::word(222, 164, 240, 31, 250, 76, 43, 207),
-            ::capnp::word(3, 0, 7, 0, 0, 0, 0, 0),
+            ::capnp::word(4, 0, 7, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(21, 0, 0, 0, 170, 0, 0, 0),
             ::capnp::word(29, 0, 0, 0, 7, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(25, 0, 0, 0, 87, 1, 0, 0),
+            ::capnp::word(25, 0, 0, 0, 143, 1, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(109, 101, 115, 115, 97, 103, 101, 115),
             ::capnp::word(46, 99, 97, 112, 110, 112, 58, 72),
             ::capnp::word(101, 108, 108, 111, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 1, 0, 1, 0),
-            ::capnp::word(24, 0, 0, 0, 3, 0, 4, 0),
+            ::capnp::word(28, 0, 0, 0, 3, 0, 4, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(153, 0, 0, 0, 66, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(148, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(160, 0, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(1, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 1, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(157, 0, 0, 0, 58, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(152, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(164, 0, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(2, 0, 0, 0, 1, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 2, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(161, 0, 0, 0, 74, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(160, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(172, 0, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(3, 0, 0, 0, 16, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 3, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(169, 0, 0, 0, 98, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(168, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(180, 0, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(4, 0, 0, 0, 2, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 4, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(177, 0, 0, 0, 114, 0, 0, 0),
+            ::capnp::word(181, 0, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(176, 0, 0, 0, 3, 0, 1, 0),
             ::capnp::word(188, 0, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(1, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 1, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(185, 0, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(180, 0, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(192, 0, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(2, 0, 0, 0, 1, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 2, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(189, 0, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(188, 0, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(200, 0, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(3, 0, 0, 0, 16, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 3, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(197, 0, 0, 0, 98, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(196, 0, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(208, 0, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(4, 0, 0, 0, 2, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 4, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(205, 0, 0, 0, 114, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(204, 0, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(216, 0, 0, 0, 2, 0, 1, 0),
             ::capnp::word(5, 0, 0, 0, 17, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 5, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(185, 0, 0, 0, 114, 0, 0, 0),
+            ::capnp::word(213, 0, 0, 0, 114, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(184, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(196, 0, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(212, 0, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(224, 0, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(6, 0, 0, 0, 3, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 6, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(221, 0, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(216, 0, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(228, 0, 0, 0, 2, 0, 1, 0),
             ::capnp::word(118, 101, 114, 115, 105, 111, 110, 0),
             ::capnp::word(7, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
@@ -8676,6 +9210,14 @@ pub mod hello {
             ::capnp::word(1, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(112, 97, 115, 115, 101, 100, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
         ];
         pub(crate) fn get_field_types(index: u16) -> ::capnp::introspect::Type  {
             match index {
@@ -8685,6 +9227,7 @@ pub mod hello {
                 3 => <bool as ::capnp::introspect::Introspect>::introspect(),
                 4 => <::capnp::text::Owned as ::capnp::introspect::Introspect>::introspect(),
                 5 => <bool as ::capnp::introspect::Introspect>::introspect(),
+                6 => <::capnp::data::Owned as ::capnp::introspect::Introspect>::introspect(),
                 _ => ::capnp::introspect::panic_invalid_field_index(index),
             }
         }
@@ -8698,9 +9241,9 @@ pub mod hello {
             MEMBERS_BY_DISCRIMINANT,
             MEMBERS_BY_NAME
         );
-        pub(crate) static NONUNION_MEMBERS : &[u16] = &[0,1,2,3,4,5];
+        pub(crate) static NONUNION_MEMBERS : &[u16] = &[0,1,2,3,4,5,6];
         pub(crate) static MEMBERS_BY_DISCRIMINANT : &[u16] = &[];
-        pub(crate) static MEMBERS_BY_NAME : &[u16] = &[5,2,4,1,0,3];
+        pub(crate) static MEMBERS_BY_NAME : &[u16] = &[5,6,2,4,1,0,3];
         pub(crate) const TYPE_ID: u64 = 0xe75e_bffd_731b_4689;
     }
 }
@@ -8818,11 +9361,19 @@ pub mod welcome {
         pub fn has_cards(&self) -> bool {
             !self.reader.get_pointer_field(3).is_null()
         }
+        #[inline]
+        pub fn get_passed(self) -> ::capnp::Result<::capnp::data::Reader<'a>> {
+            ::capnp::traits::FromPointerReader::get_from_pointer(&self.reader.get_pointer_field(4), ::core::option::Option::None)
+        }
+        #[inline]
+        pub fn has_passed(&self) -> bool {
+            !self.reader.get_pointer_field(4).is_null()
+        }
     }
 
     pub struct Builder<'a> { builder: ::capnp::private::layout::StructBuilder<'a> }
     impl <> ::capnp::traits::HasStructSize for Builder<'_,>  {
-        const STRUCT_SIZE: ::capnp::private::layout::StructSize = ::capnp::private::layout::StructSize { data: 2, pointers: 4 };
+        const STRUCT_SIZE: ::capnp::private::layout::StructSize = ::capnp::private::layout::StructSize { data: 2, pointers: 5 };
     }
     impl <> ::capnp::traits::HasTypeId for Builder<'_,>  {
         const TYPE_ID: u64 = _private::TYPE_ID;
@@ -8976,6 +9527,22 @@ pub mod welcome {
         pub fn has_cards(&self) -> bool {
             !self.builder.is_pointer_field_null(3)
         }
+        #[inline]
+        pub fn get_passed(self) -> ::capnp::Result<::capnp::data::Builder<'a>> {
+            ::capnp::traits::FromPointerBuilder::get_from_pointer(self.builder.get_pointer_field(4), ::core::option::Option::None)
+        }
+        #[inline]
+        pub fn set_passed(&mut self, value: ::capnp::data::Reader<'_>)  {
+            self.builder.reborrow().get_pointer_field(4).set_data(value);
+        }
+        #[inline]
+        pub fn init_passed(self, size: u32) -> ::capnp::data::Builder<'a> {
+            self.builder.get_pointer_field(4).init_data(size)
+        }
+        #[inline]
+        pub fn has_passed(&self) -> bool {
+            !self.builder.is_pointer_field_null(4)
+        }
     }
 
     pub struct Pipeline { _typeless: ::capnp::any_pointer::Pipeline }
@@ -8987,87 +9554,94 @@ pub mod welcome {
     impl Pipeline  {
     }
     mod _private {
-        pub(crate) static ENCODED_NODE: [::capnp::Word; 154] = [
+        pub(crate) static ENCODED_NODE: [::capnp::Word; 169] = [
             ::capnp::word(0, 0, 0, 0, 5, 0, 6, 0),
             ::capnp::word(29, 114, 210, 220, 146, 220, 121, 174),
             ::capnp::word(15, 0, 0, 0, 1, 0, 2, 0),
             ::capnp::word(222, 164, 240, 31, 250, 76, 43, 207),
-            ::capnp::word(4, 0, 7, 0, 0, 0, 0, 0),
+            ::capnp::word(5, 0, 7, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(21, 0, 0, 0, 186, 0, 0, 0),
             ::capnp::word(29, 0, 0, 0, 7, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(25, 0, 0, 0, 255, 1, 0, 0),
+            ::capnp::word(25, 0, 0, 0, 55, 2, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(109, 101, 115, 115, 97, 103, 101, 115),
             ::capnp::word(46, 99, 97, 112, 110, 112, 58, 87),
             ::capnp::word(101, 108, 99, 111, 109, 101, 0, 0),
             ::capnp::word(0, 0, 0, 0, 1, 0, 1, 0),
-            ::capnp::word(36, 0, 0, 0, 3, 0, 4, 0),
+            ::capnp::word(40, 0, 0, 0, 3, 0, 4, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(237, 0, 0, 0, 66, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(232, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(244, 0, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(1, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 1, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(241, 0, 0, 0, 50, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(236, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(248, 0, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(2, 0, 0, 0, 1, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 2, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(245, 0, 0, 0, 50, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(240, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(252, 0, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(3, 0, 0, 0, 2, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 3, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(249, 0, 0, 0, 58, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(244, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(0, 1, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(4, 0, 0, 0, 1, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 4, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(253, 0, 0, 0, 50, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(248, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(4, 1, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(5, 0, 0, 0, 3, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 5, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(1, 1, 0, 0, 42, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(252, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(8, 1, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(6, 0, 0, 0, 2, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 6, 0, 0, 0),
-            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(5, 1, 0, 0, 98, 0, 0, 0),
+            ::capnp::word(9, 1, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(4, 1, 0, 0, 3, 0, 1, 0),
             ::capnp::word(16, 1, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(7, 0, 0, 0, 64, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 7, 0, 0, 0),
+            ::capnp::word(1, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 1, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(13, 1, 0, 0, 82, 0, 0, 0),
+            ::capnp::word(13, 1, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(8, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(20, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(2, 0, 0, 0, 1, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 2, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(17, 1, 0, 0, 50, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(12, 1, 0, 0, 3, 0, 1, 0),
             ::capnp::word(24, 1, 0, 0, 2, 0, 1, 0),
-            ::capnp::word(8, 0, 0, 0, 3, 0, 0, 0),
-            ::capnp::word(0, 0, 1, 0, 8, 0, 0, 0),
+            ::capnp::word(3, 0, 0, 0, 2, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 3, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(21, 1, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(21, 1, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(16, 1, 0, 0, 3, 0, 1, 0),
             ::capnp::word(28, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(4, 0, 0, 0, 1, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 4, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(25, 1, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(20, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(32, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(5, 0, 0, 0, 3, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 5, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(29, 1, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(24, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(36, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(6, 0, 0, 0, 2, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 6, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(33, 1, 0, 0, 98, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(32, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(44, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(7, 0, 0, 0, 64, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 7, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(41, 1, 0, 0, 82, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(40, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(52, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(8, 0, 0, 0, 3, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 8, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(49, 1, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(44, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(56, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(9, 0, 0, 0, 4, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 9, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(53, 1, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(48, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(60, 1, 0, 0, 2, 0, 1, 0),
             ::capnp::word(118, 101, 114, 115, 105, 111, 110, 0),
             ::capnp::word(7, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
@@ -9142,6 +9716,14 @@ pub mod welcome {
             ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(112, 97, 115, 115, 101, 100, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
         ];
         pub(crate) fn get_field_types(index: u16) -> ::capnp::introspect::Type  {
             match index {
@@ -9154,6 +9736,7 @@ pub mod welcome {
                 6 => <::capnp::data::Owned as ::capnp::introspect::Introspect>::introspect(),
                 7 => <bool as ::capnp::introspect::Introspect>::introspect(),
                 8 => <::capnp::data::Owned as ::capnp::introspect::Introspect>::introspect(),
+                9 => <::capnp::data::Owned as ::capnp::introspect::Introspect>::introspect(),
                 _ => ::capnp::introspect::panic_invalid_field_index(index),
             }
         }
@@ -9167,9 +9750,9 @@ pub mod welcome {
             MEMBERS_BY_DISCRIMINANT,
             MEMBERS_BY_NAME
         );
-        pub(crate) static NONUNION_MEMBERS : &[u16] = &[0,1,2,3,4,5,6,7,8];
+        pub(crate) static NONUNION_MEMBERS : &[u16] = &[0,1,2,3,4,5,6,7,8,9];
         pub(crate) static MEMBERS_BY_DISCRIMINANT : &[u16] = &[];
-        pub(crate) static MEMBERS_BY_NAME : &[u16] = &[8,6,3,5,7,1,4,0,2];
+        pub(crate) static MEMBERS_BY_NAME : &[u16] = &[8,6,3,9,5,7,1,4,0,2];
         pub(crate) const TYPE_ID: u64 = 0xae79_dc92_dcd2_721d;
     }
 }
@@ -9295,11 +9878,23 @@ pub mod sign_in {
         pub fn has_note(&self) -> bool {
             !self.reader.get_pointer_field(5).is_null()
         }
+        #[inline]
+        pub fn get_keys(self) -> ::capnp::Result<::capnp::data::Reader<'a>> {
+            ::capnp::traits::FromPointerReader::get_from_pointer(&self.reader.get_pointer_field(6), ::core::option::Option::None)
+        }
+        #[inline]
+        pub fn has_keys(&self) -> bool {
+            !self.reader.get_pointer_field(6).is_null()
+        }
+        #[inline]
+        pub fn get_proves_password(self) -> bool {
+            self.reader.get_bool_field(17)
+        }
     }
 
     pub struct Builder<'a> { builder: ::capnp::private::layout::StructBuilder<'a> }
     impl <> ::capnp::traits::HasStructSize for Builder<'_,>  {
-        const STRUCT_SIZE: ::capnp::private::layout::StructSize = ::capnp::private::layout::StructSize { data: 1, pointers: 6 };
+        const STRUCT_SIZE: ::capnp::private::layout::StructSize = ::capnp::private::layout::StructSize { data: 1, pointers: 7 };
     }
     impl <> ::capnp::traits::HasTypeId for Builder<'_,>  {
         const TYPE_ID: u64 = _private::TYPE_ID;
@@ -9469,6 +10064,30 @@ pub mod sign_in {
         pub fn has_note(&self) -> bool {
             !self.builder.is_pointer_field_null(5)
         }
+        #[inline]
+        pub fn get_keys(self) -> ::capnp::Result<::capnp::data::Builder<'a>> {
+            ::capnp::traits::FromPointerBuilder::get_from_pointer(self.builder.get_pointer_field(6), ::core::option::Option::None)
+        }
+        #[inline]
+        pub fn set_keys(&mut self, value: ::capnp::data::Reader<'_>)  {
+            self.builder.reborrow().get_pointer_field(6).set_data(value);
+        }
+        #[inline]
+        pub fn init_keys(self, size: u32) -> ::capnp::data::Builder<'a> {
+            self.builder.get_pointer_field(6).init_data(size)
+        }
+        #[inline]
+        pub fn has_keys(&self) -> bool {
+            !self.builder.is_pointer_field_null(6)
+        }
+        #[inline]
+        pub fn get_proves_password(self) -> bool {
+            self.builder.get_bool_field(17)
+        }
+        #[inline]
+        pub fn set_proves_password(&mut self, value: bool)  {
+            self.builder.set_bool_field(17, value);
+        }
     }
 
     pub struct Pipeline { _typeless: ::capnp::any_pointer::Pipeline }
@@ -9480,87 +10099,101 @@ pub mod sign_in {
     impl Pipeline  {
     }
     mod _private {
-        pub(crate) static ENCODED_NODE: [::capnp::Word; 156] = [
+        pub(crate) static ENCODED_NODE: [::capnp::Word; 187] = [
             ::capnp::word(0, 0, 0, 0, 5, 0, 6, 0),
             ::capnp::word(151, 5, 249, 144, 157, 71, 174, 252),
             ::capnp::word(15, 0, 0, 0, 1, 0, 1, 0),
             ::capnp::word(222, 164, 240, 31, 250, 76, 43, 207),
-            ::capnp::word(6, 0, 7, 0, 0, 0, 0, 0),
+            ::capnp::word(7, 0, 7, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(21, 0, 0, 0, 178, 0, 0, 0),
             ::capnp::word(29, 0, 0, 0, 7, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(25, 0, 0, 0, 255, 1, 0, 0),
+            ::capnp::word(25, 0, 0, 0, 111, 2, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(109, 101, 115, 115, 97, 103, 101, 115),
             ::capnp::word(46, 99, 97, 112, 110, 112, 58, 83),
             ::capnp::word(105, 103, 110, 73, 110, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 1, 0, 1, 0),
-            ::capnp::word(36, 0, 0, 0, 3, 0, 4, 0),
+            ::capnp::word(44, 0, 0, 0, 3, 0, 4, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(237, 0, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(37, 1, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(232, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(244, 0, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(32, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(44, 1, 0, 0, 2, 0, 1, 0),
             ::capnp::word(1, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 1, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(241, 0, 0, 0, 66, 0, 0, 0),
+            ::capnp::word(41, 1, 0, 0, 66, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(236, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(248, 0, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(36, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(48, 1, 0, 0, 2, 0, 1, 0),
             ::capnp::word(2, 0, 0, 0, 1, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 2, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(245, 0, 0, 0, 50, 0, 0, 0),
+            ::capnp::word(45, 1, 0, 0, 50, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(240, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(252, 0, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(40, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(52, 1, 0, 0, 2, 0, 1, 0),
             ::capnp::word(3, 0, 0, 0, 2, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 3, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(249, 0, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(49, 1, 0, 0, 74, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(248, 0, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(4, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(48, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(60, 1, 0, 0, 2, 0, 1, 0),
             ::capnp::word(4, 0, 0, 0, 3, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 4, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(1, 1, 0, 0, 74, 0, 0, 0),
+            ::capnp::word(57, 1, 0, 0, 74, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(0, 1, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(12, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(56, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(68, 1, 0, 0, 2, 0, 1, 0),
             ::capnp::word(5, 0, 0, 0, 16, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 5, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(9, 1, 0, 0, 130, 0, 0, 0),
+            ::capnp::word(65, 1, 0, 0, 130, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(8, 1, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(20, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(64, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(76, 1, 0, 0, 2, 0, 1, 0),
             ::capnp::word(6, 0, 0, 0, 4, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 6, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(17, 1, 0, 0, 58, 0, 0, 0),
+            ::capnp::word(73, 1, 0, 0, 58, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(12, 1, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(24, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(68, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(80, 1, 0, 0, 2, 0, 1, 0),
             ::capnp::word(7, 0, 0, 0, 2, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 7, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(21, 1, 0, 0, 90, 0, 0, 0),
+            ::capnp::word(77, 1, 0, 0, 90, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(20, 1, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(32, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(76, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(88, 1, 0, 0, 2, 0, 1, 0),
             ::capnp::word(8, 0, 0, 0, 5, 0, 0, 0),
             ::capnp::word(0, 0, 1, 0, 8, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(29, 1, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(85, 1, 0, 0, 42, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
-            ::capnp::word(24, 1, 0, 0, 3, 0, 1, 0),
-            ::capnp::word(36, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(80, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(92, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(9, 0, 0, 0, 6, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 9, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(89, 1, 0, 0, 42, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(84, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(96, 1, 0, 0, 2, 0, 1, 0),
+            ::capnp::word(10, 0, 0, 0, 17, 0, 0, 0),
+            ::capnp::word(0, 0, 1, 0, 10, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(93, 1, 0, 0, 122, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(92, 1, 0, 0, 3, 0, 1, 0),
+            ::capnp::word(104, 1, 0, 0, 2, 0, 1, 0),
             ::capnp::word(118, 101, 114, 115, 105, 111, 110, 0),
             ::capnp::word(7, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
@@ -9637,6 +10270,23 @@ pub mod sign_in {
             ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
             ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(107, 101, 121, 115, 0, 0, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(13, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(112, 114, 111, 118, 101, 115, 80, 97),
+            ::capnp::word(115, 115, 119, 111, 114, 100, 0, 0),
+            ::capnp::word(1, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(1, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
+            ::capnp::word(0, 0, 0, 0, 0, 0, 0, 0),
         ];
         pub(crate) fn get_field_types(index: u16) -> ::capnp::introspect::Type  {
             match index {
@@ -9649,6 +10299,8 @@ pub mod sign_in {
                 6 => <::capnp::data::Owned as ::capnp::introspect::Introspect>::introspect(),
                 7 => <u16 as ::capnp::introspect::Introspect>::introspect(),
                 8 => <::capnp::data::Owned as ::capnp::introspect::Introspect>::introspect(),
+                9 => <::capnp::data::Owned as ::capnp::introspect::Introspect>::introspect(),
+                10 => <bool as ::capnp::introspect::Introspect>::introspect(),
                 _ => ::capnp::introspect::panic_invalid_field_index(index),
             }
         }
@@ -9662,9 +10314,9 @@ pub mod sign_in {
             MEMBERS_BY_DISCRIMINANT,
             MEMBERS_BY_NAME
         );
-        pub(crate) static NONUNION_MEMBERS : &[u16] = &[0,1,2,3,4,5,6,7,8];
+        pub(crate) static NONUNION_MEMBERS : &[u16] = &[0,1,2,3,4,5,6,7,8,9,10];
         pub(crate) static MEMBERS_BY_DISCRIMINANT : &[u16] = &[];
-        pub(crate) static MEMBERS_BY_NAME : &[u16] = &[1,7,8,4,3,6,2,5,0];
+        pub(crate) static MEMBERS_BY_NAME : &[u16] = &[1,7,9,8,10,4,3,6,2,5,0];
         pub(crate) const TYPE_ID: u64 = 0xfcae_479d_90f9_0597;
     }
 }

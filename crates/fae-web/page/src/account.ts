@@ -1,4 +1,4 @@
-// Signing in to the managed service, which can give people several desktops. For the page.
+// Signing in, at a service with several desktops or at a desktop's own port. For the page.
 
 import type { OwnDesktop, Spot, ToWorker } from "./between.ts";
 import type { Form } from "./form.ts";
@@ -9,6 +9,9 @@ const KEPT = "signed in";
 
 /** Which sign-in at the provider this tab has started. */
 const LEFT = "signing in";
+
+/** The desktop that someone wanted before another page sent them here to sign in. */
+const WANTED = "wanted";
 
 /** Set while someone signs in for the console. */
 export const TO_CONSOLE = "to console";
@@ -45,6 +48,24 @@ export class Account {
     sessionStorage.setItem(KEPT, JSON.stringify({ token: [...token] }));
     location.assign("/console");
     return true;
+  }
+
+  /** Whether a desktop's own page has sent the person here, because the provider only knows this
+   * address. Remembers which desktop that is. */
+  static isSent(): boolean {
+    const wanted = new URLSearchParams(location.search).get("open");
+    if (wanted === null) {
+      return false;
+    }
+    sessionStorage.setItem(WANTED, wanted);
+    history.replaceState(null, "", location.pathname);
+    return true;
+  }
+
+  static wanted(): Spot | undefined {
+    const wanted = sessionStorage.getItem(WANTED);
+    sessionStorage.removeItem(WANTED);
+    return wanted === null ? undefined : { server: "", display: Number(wanted) };
   }
 
   static forget(): void {
@@ -102,7 +123,7 @@ export class Account {
   answer(question: string, isSecret: boolean): void {
     this.#say("");
     // A second question is usually a code. Password managers leave it alone if it isn't.
-    this.#form.ask([{ label: question, isSecret, kind: "one-time-code" }], "Continue", ([text]) => {
+    this.#form.ask([{ label: question.replace(/:\s*$/, ""), isSecret, kind: "one-time-code" }], "Continue", ([text]) => {
       this.#say("Signing in\u2026");
       this.#tell({ does: "answer", text: text! });
     });
@@ -121,7 +142,7 @@ export class Account {
     const isClear = missing.length === 0 && kinds.length === 1 && !hasEnded;
     if (isClear && desktops.length === 0) {
       this.#start(kinds[0]!);
-    } else if (isClear && desktops.length === 1) {
+    } else if (isClear && desktops.length === 1 && !desktops[0]!.name.includes("/")) {
       this.#open(desktops[0]!);
     } else {
       const away = missing.join(", ");

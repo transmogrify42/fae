@@ -3,7 +3,6 @@
 
 use super::accounts::Identity;
 use super::gateway::Servers;
-use super::kept::make_secret;
 use super::limits::{self, Known};
 use super::load::Shares;
 use super::person::Person;
@@ -12,6 +11,8 @@ use crate::desktop::Origin;
 use crate::desktop::audit::Audit;
 use crate::desktop::certificates::hash_of;
 use crate::desktop::policies::Duty;
+use crate::identity::changing::{self, Change};
+use crate::identity::kept::make_secret;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
@@ -51,12 +52,17 @@ pub enum Order {
     Turn { on: bool },
     /// Makes someone sign in again.
     SignOut { person: String },
+    /// Who can sign in, how, and what is known about them. `address` is where they do.
+    People { address: String },
+    /// Changes something of that.
+    Change { change: Change },
 }
 
 impl Order {
     pub fn duty(&self) -> Duty {
         match self {
             Self::Status | Self::History => Duty::Observe,
+            Self::People { .. } | Self::Change { .. } => Duty::Administer,
             Self::End { .. }
             | Self::Announce { .. }
             | Self::Rest { .. }
@@ -69,7 +75,11 @@ impl Order {
     pub fn is_for_gateway(&self) -> bool {
         matches!(
             self,
-            Self::History | Self::SignOut { .. } | Self::Turn { .. }
+            Self::History
+                | Self::SignOut { .. }
+                | Self::Turn { .. }
+                | Self::People { .. }
+                | Self::Change { .. }
         )
     }
 
@@ -97,8 +107,12 @@ impl Order {
         server: Option<&str>,
     ) -> Result<Value, String> {
         let result = self.try_to_obey(fae, server);
-        if self.duty() == Duty::Manage {
-            let mut about = serde_json::to_value(self).expect("it has only text and numbers");
+        let about = match self {
+            Self::Status | Self::History | Self::People { .. } => None,
+            Self::Change { change } => Some(change.about()),
+            _ => Some(serde_json::to_value(self).expect("it has only text and numbers")),
+        };
+        if let Some(mut about) = about {
             about["server"] = server.into();
             about["address"] = origin.to_string().into();
             about["problem"] = result.as_ref().err().cloned().into();
@@ -119,7 +133,7 @@ impl Order {
                 return Ok(json!({
                     "load": Shares::now(),
                     "isResting": is_resting(),
-                    "desktops": desktops(),
+                    "desktops": desktops().into_iter().map(shown).collect::<Vec<_>>(),
                 }));
             }
             Self::End { display } => {
@@ -145,10 +159,21 @@ impl Order {
             Self::SignOut { person } => {
                 super::sign_out(person)?;
             }
+            Self::People { address } => return changing::status(address),
+            Self::Change { change } => change.make()?,
             Self::History => {}
         }
         Ok(json!({}))
     }
+}
+
+/// What administrators can see of a desktop. Whom its owner lets in isn't for them.
+fn shown(desktop: Known) -> Value {
+    let mut shown = serde_json::to_value(desktop).expect("it has only text and numbers");
+    if let Some(shown) = shown.as_object_mut() {
+        shown.remove("open");
+    }
+    shown
 }
 
 /// Runs `fae` as the desktop's owner.

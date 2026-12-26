@@ -28,10 +28,10 @@ Or they use the app:
 
 ```sh
 # Zoe's desktop. Starts one if there is none
-fae connect fae://zoe@server
+fae connect zoe@server
 
 # One of several
-fae connect fae://zoe@server/work
+fae connect zoe@server:work
 ```
 
 ## Next steps

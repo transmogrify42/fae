@@ -356,15 +356,13 @@ export type Quality = {
   isOnGpu: boolean;
 };
 
-export type Proof = Uint8Array | string;
-
-/** One that the managed service has. */
+/** One that someone can open. */
 export type OwnDesktop = Spot & { name: string; program: string };
 
 /** Where a desktop is. The server is empty without a gateway. */
 export type Spot = { server: string; display: number };
 
-/** How someone signs in to the managed service. */
+/** How someone signs in. */
 export type SignIn = {
   account: string;
   password: string;
@@ -382,7 +380,7 @@ export type SignIn = {
   spot?: Spot;
 };
 
-/** For the managed service: an answer to its question, and the desktop to open or start. */
+/** An answer to a question, and the desktop to open or start. */
 export type Choice =
   | { does: "answer"; text: string }
   | { does: "open"; spot: Spot }
@@ -393,9 +391,9 @@ export type ToWorker =
       does: "start";
       canvas: OffscreenCanvas;
       address: string;
-      /** What may let this page in, in the order to try. A text is a password. */
-      proofs: Proof[];
-      /** Instead of proofs, if this is the managed service. */
+      /** What may let this page in, in the order to try. */
+      proofs: Uint8Array[];
+      /** Instead of those, if the person signs in. */
       signIn?: SignIn;
       /** Whether the browser's certificate matters. It only sends one over a WebSocket. */
       showsCertificate: boolean;
@@ -502,6 +500,8 @@ export type ToPage =
   | { tells: "announcement"; text: string }
   | { tells: "opened"; token: Uint8Array; spot: Spot }
   | { tells: "sign in at"; address: string }
+  /** The person signs in at this port of the same computer instead. */
+  | { tells: "go to"; port: number }
   /** None hides it. */
   | { tells: "cursor"; image: Blob | undefined; x: number; y: number }
   /** It connects again by itself. */

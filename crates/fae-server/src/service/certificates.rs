@@ -7,6 +7,8 @@ use super::accounts::{self, Identity, Rule};
 use super::authorities::Authorities;
 use crate::desktop::certificates::provider;
 use crate::desktop::network::OfPeople;
+use crate::identity::people::distinguished;
+use crate::identity::{ADMINISTRATOR, Proven, Way};
 use rustls::client::danger::HandshakeSignatureValid;
 use rustls::crypto::{CryptoProvider, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, UnixTime};
@@ -20,7 +22,7 @@ use x509_parser::certificate::X509Certificate;
 use x509_parser::extensions::GeneralName;
 use x509_parser::x509::AttributeTypeAndValue;
 
-const FILE: &str = "/etc/fae/certificates.toml";
+pub const FILE: &str = "certificates.toml";
 
 /// Where Microsoft's directories put the name that someone signs in with.
 const PRINCIPAL: &str = "1.3.6.1.4.1.311.20.2.3";
@@ -60,9 +62,28 @@ enum Name {
 impl Settings {
     /// None if the administrator doesn't want people to use certificates.
     pub fn load() -> Result<Option<Self>, String> {
-        accounts::load(Path::new(FILE), |settings: &Self| {
+        Self::load_from(Path::new(ADMINISTRATOR))
+    }
+
+    /// The same from the folder with someone's own settings.
+    pub fn load_from(folder: &Path) -> Result<Option<Self>, String> {
+        accounts::load(&folder.join(FILE), |settings: &Self| {
             accounts::check(&settings.accounts)
         })
+    }
+
+    /// What the file has to have for this authority, if its certificate can be used.
+    pub fn written(authority: &Path) -> Result<String, String> {
+        let revoked = &[];
+        let authorities = Authorities {
+            file: authority,
+            revoked,
+        };
+        authorities.names()?;
+        let mut settings = toml::Table::new();
+        let file = authority.display().to_string();
+        settings.insert("authorities".into(), file.into());
+        Ok(settings.to_string())
     }
 
     pub fn authorities(&self) -> Authorities<'_> {
@@ -78,11 +99,12 @@ impl Settings {
         self.identify_at(UnixTime::now(), chain)
     }
 
-    fn identify_at(
+    /// Whether one of the authorities vouches for this certificate.
+    fn check_chain(
         &self,
         now: UnixTime,
         chain: &[CertificateDer],
-    ) -> Result<Result<Identity, String>, String> {
+    ) -> Result<Result<(), String>, String> {
         let Some((own, others)) = chain.split_first() else {
             return Ok(Err(
                 "No certificate arrived. Put in your smart card, or choose your certificate, \
@@ -102,6 +124,39 @@ impl Settings {
                 return Ok(Err(format!("{reason}. Ask your administrator for one.")));
             }
         }
+        Ok(Ok(()))
+    }
+
+    /// Says who has this certificate, by its whole name.
+    pub fn prove(&self, chain: &[CertificateDer]) -> Result<Result<Proven, String>, String> {
+        if let Err(reason) = self.check_chain(UnixTime::now(), chain)? {
+            return Ok(Err(reason));
+        }
+        let Ok((_, about)) = X509Certificate::from_der(&chain[0]) else {
+            return Err("Someone's certificate can't be read".into());
+        };
+        let name = distinguished(&about.subject().to_string());
+        if name.is_empty() || name.chars().any(char::is_control) {
+            return Ok(Err("Your certificate doesn't say who you are".into()));
+        }
+        let groups = about.subject().iter_organizational_unit();
+        Ok(Ok(Proven {
+            way: Way::Pki,
+            name,
+            groups: groups.filter_map(text).collect(),
+            picture: None,
+        }))
+    }
+
+    fn identify_at(
+        &self,
+        now: UnixTime,
+        chain: &[CertificateDer],
+    ) -> Result<Result<Identity, String>, String> {
+        if let Err(reason) = self.check_chain(now, chain)? {
+            return Ok(Err(reason));
+        }
+        let own = &chain[0];
         let Ok((_, about)) = X509Certificate::from_der(own) else {
             return Err("Someone's certificate can't be read".into());
         };
@@ -163,6 +218,21 @@ fn text(value: &AttributeTypeAndValue) -> Option<String> {
 pub fn verifier(names: Vec<DistinguishedName>) -> OfPeople {
     Arc::new(HasKey {
         names,
+        only_with: None,
+        provider: provider(),
+    })
+}
+
+/// The same for one person's Fae, as long as PKI is set up there. That can change at any time.
+pub fn own_verifier(folder: &Path) -> OfPeople {
+    let names = Settings::load_from(folder)
+        .and_then(|settings| settings.map_or(Ok(Vec::new()), |it| it.authorities().names()));
+    Arc::new(HasKey {
+        names: names.unwrap_or_else(|reason| {
+            log!("{reason}");
+            Vec::new()
+        }),
+        only_with: Some(folder.join(FILE)),
         provider: provider(),
     })
 }
@@ -173,10 +243,16 @@ pub fn verifier(names: Vec<DistinguishedName>) -> OfPeople {
 struct HasKey {
     /// Browsers only offer certificates from these.
     names: Vec<DistinguishedName>,
+    /// The settings without which it asks for nothing.
+    only_with: Option<PathBuf>,
     provider: CryptoProvider,
 }
 
 impl ClientCertVerifier for HasKey {
+    fn offer_client_auth(&self) -> bool {
+        self.only_with.as_ref().is_none_or(|file| file.exists())
+    }
+
     fn client_auth_mandatory(&self) -> bool {
         false
     }

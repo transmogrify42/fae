@@ -2,6 +2,7 @@
 
 use super::accounts::{self, Identity, Rule};
 use super::devices;
+use crate::identity::ADMINISTRATOR;
 use crate::web;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -20,7 +21,10 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use ureq::Agent;
 
-const FILE: &str = "/etc/fae/openid.toml";
+pub const FILE: &str = "openid.toml";
+
+/// What the provider has given to Fae, if it has.
+pub const SECRET: &str = "openid-secret";
 
 /// How large an answer from the provider may be.
 const LARGEST: u64 = 1 << 20;
@@ -82,7 +86,49 @@ pub struct Response {
 impl Settings {
     /// None if the administrator has set up no provider.
     pub fn load() -> Result<Option<Self>, String> {
-        accounts::load(Path::new(FILE), Self::check)
+        Self::load_from(Path::new(ADMINISTRATOR))
+    }
+
+    /// The same from the folder with someone's own settings.
+    pub fn load_from(folder: &Path) -> Result<Option<Self>, String> {
+        accounts::load(&folder.join(FILE), Self::check)
+    }
+
+    /// What the file has to have for this provider.
+    pub fn written(
+        issuer: &str,
+        client: &str,
+        secret_file: Option<&PathBuf>,
+    ) -> Result<String, String> {
+        let address = Url::parse(issuer).map_err(|_| "Write the provider as https://…")?;
+        let name = address
+            .host_str()
+            .ok_or("Write the provider as https://…")?;
+        let mut settings = toml::Table::new();
+        settings.insert("name".into(), name.into());
+        settings.insert("issuer".into(), issuer.into());
+        settings.insert("client".into(), client.into());
+        if let Some(file) = secret_file {
+            let file = file.display().to_string();
+            settings.insert("secret-file".into(), file.into());
+        }
+        Ok(settings.to_string())
+    }
+
+    /// Asks the provider about itself, before anyone depends on it.
+    pub fn try_out(text: &str) -> Result<(), String> {
+        let settings: Self = toml::from_str(text).map_err(|reason| reason.to_string())?;
+        settings.check()?;
+        settings.ask_about_provider().map(drop)
+    }
+
+    pub fn test(&self) -> Result<(), String> {
+        self.secret()?;
+        self.ask_about_provider().map(drop)
+    }
+
+    pub fn about(&self) -> String {
+        format!("{}, client {}", self.issuer, self.client)
     }
 
     fn check(&self) -> Result<(), String> {

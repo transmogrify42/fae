@@ -63,6 +63,15 @@ pub fn check() -> Result<(), String> {
     Ok(())
 }
 
+/// Fae is only for one person here.
+pub fn is_administrator() -> bool {
+    false
+}
+
+pub fn let_everyone_read(_: &std::fs::File) -> io::Result<()> {
+    Ok(())
+}
+
 /// The folder of the person's profile is private already, and what is in it too.
 pub fn private_file() -> OpenOptions {
     OpenOptions::new()

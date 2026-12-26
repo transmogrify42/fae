@@ -118,7 +118,10 @@ fn open_network(
         ),
         _ => format!("Can't use port {port}: {reason}"),
     })?;
-    Ok((socket, Arc::new(Certificates::new(certificate)?)))
+    Ok((
+        socket,
+        Arc::new(crate::identity::certificates(certificate)?),
+    ))
 }
 
 fn describe((socket, certificates): &(Port, Arc<Certificates>)) -> Result<Network> {

@@ -51,7 +51,7 @@ To connect to other computers, you need nothing else. To run desktops on this on
 Red Hat Enterprise Linux 8 and Rocky Linux 8 have both if they were installed with a graphical interface. If they are missing, ask
 your administrator to install them. `fae start` says what is missing.
 
-To reach all your desktops at one address, [run a daemon of your own](/fae/use/daemon/).
+To reach all your desktops at one address, [use your own service](/fae/use/service/).
 
 ## macOS
 

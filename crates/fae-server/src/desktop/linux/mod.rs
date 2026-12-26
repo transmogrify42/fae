@@ -30,7 +30,7 @@ mod printing;
 mod programs;
 mod security_keys;
 mod serial_ports;
-mod sessions;
+pub mod sessions;
 mod shader;
 mod sharing;
 mod sockets;

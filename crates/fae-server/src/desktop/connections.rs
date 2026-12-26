@@ -1,16 +1,16 @@
 //! Talks to the people who connect to a desktop.
 
+use super::admitting::{self, Admitted, Entrance, greet, order, receive_whole};
 use super::agents::{self, Watched};
 use super::certificates::Certificates;
-use super::client::Client;
 use super::files::Files;
 use super::input::{Input, Touch};
-use super::keys::{Grant, Keys, Password};
+use super::keys::Keys;
 use super::network::Port;
 use super::policies::Action;
 use super::records::Record;
-use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger, other_version};
-use super::strangers::{Origin, Place};
+use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
+use super::strangers::Place;
 use super::system::{
     self, Clipboard as OwnClipboard, Door, Gamepads, Inputs, Local, LocalTask, Mice,
 };
@@ -18,19 +18,18 @@ use super::viewers::showing::Surface;
 use super::viewers::{Room, Viewers};
 use super::watching::Watching;
 use super::{Desktop, Network, code};
+use crate::identity;
+use crate::identity::signing_in::Ways;
 use fae_protocol::channels::{MOST_WAITING, Until, carry};
-use fae_protocol::link::{Fingerprint, Secret};
 use fae_protocol::{
-    Access, Channel, ChannelEvent, Character, Clipboard, Code, Direct, Gamepad, Mouse3d, Person,
-    Point, Received, STILL_DOWN, ToClient, ToServer, VERSION, receive, receive_first,
-    receive_from_client, send,
+    Channel, ChannelEvent, Character, Clipboard, Code, Gamepad, Mouse3d, Person, Point, Received,
+    STILL_DOWN, ToClient, ToServer, receive, receive_from_client, send,
 };
-use fae_web::{DESKTOP, Pages};
+use fae_web::Pages;
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::io;
 use std::mem::discriminant;
-use std::net::IpAddr;
 use std::pin::pin;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -55,34 +54,16 @@ pub struct Controllers {
 
 /// What a connection needs to know about the desktop.
 #[derive(Clone)]
-struct Shared {
-    title: Arc<str>,
-    viewers: Viewers,
+pub struct Shared {
+    pub title: Arc<str>,
+    pub viewers: Viewers,
     input: Inputs,
     clipboard: OwnClipboard,
     controllers: Controllers,
-    keys: Arc<Keys>,
+    pub keys: Arc<Keys>,
+    pub entrance: Arc<Entrance>,
     /// None if the desktop isn't open to the network.
-    door: Option<Network>,
-}
-
-impl Shared {
-    /// Does what an owner wants with someone else.
-    fn obey(&self, order: Order) {
-        let kept = match order {
-            Order::SetAccess(person, access) => {
-                let token = self.viewers.set_access(person, access);
-                token.map_or(Ok(()), |token| self.keys.change(&token, access))
-            }
-            Order::Remove(person) => {
-                let token = self.viewers.remove(person);
-                token.map_or(Ok(()), |token| self.keys.revoke(&token))
-            }
-        };
-        if let Err(reason) = kept {
-            log!("{reason}");
-        }
-    }
+    pub door: Option<Network>,
 }
 
 /// Everything through which people can connect.
@@ -114,6 +95,11 @@ impl Connections {
             clipboard,
             controllers,
             keys: keys.into(),
+            entrance: Arc::new(Entrance::new(
+                desktop.display,
+                desktop.name.as_ref().map(ToString::to_string),
+                desktop.network.as_ref(),
+            )),
             door: desktop.network.clone(),
         };
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -125,7 +111,7 @@ impl Connections {
             let door = Door::open(record).map_err(problem)?;
             let remote = network
                 .map(|(port, certificates)| {
-                    Remote::listen(port, certificates, None, shared.clone())
+                    Remote::listen(port, certificates, identity::of_people(), shared.clone())
                 })
                 .transpose()
                 .map_err(|reason| format!("Can't accept connections: {reason}"))?;
@@ -136,7 +122,7 @@ impl Connections {
             .name("connections".into())
             .spawn(move || {
                 runtime.block_on(async {
-                    tokio::spawn(watch_settings(shared.viewers.clone(), shared.input.clone()));
+                    tokio::spawn(watch_settings(shared.clone()));
                     tokio::spawn(shared.viewers.clone().keep_showing());
                     let local = TaskTracker::new();
                     tokio::spawn(accept_local(door, shared, local.clone()));
@@ -170,19 +156,31 @@ impl Drop for Connections {
     }
 }
 
-/// Applies changes to the policies and the agents while people are connected.
-async fn watch_settings(viewers: Viewers, inputs: Inputs) {
+/// Applies changes to the policies, the agents and whom Fae lets in while people are connected.
+async fn watch_settings(shared: Shared) {
+    let (viewers, inputs) = (&shared.viewers, &shared.input);
     let mut agents = Watched::new(agents::file());
+    let mut seen = None;
     loop {
         tokio::time::sleep(LOOK).await;
         viewers.update_typing();
         viewers.look_after_tapes();
-        agents.update(&viewers, &inputs);
+        agents.update(viewers, inputs);
         let looking = viewers.clone();
         // The files can be on another computer that is slow or gone.
-        let changed = tokio::task::spawn_blocking(move || looking.update_policies()).await;
-        if changed.is_err() {
-            return;
+        let looked = tokio::task::spawn_blocking(move || {
+            looking.update_policies();
+            identity::everyone()
+        });
+        match looked.await {
+            Ok(Ok(people)) if seen.as_ref() == Some(&people) => {}
+            Ok(Ok(people)) => {
+                viewers.reconsider(|proven| shared.entrance.decide(&people, proven));
+                seen = Some(people);
+            }
+            // The last ones still apply.
+            Ok(Err(reason)) => log!("{reason}"),
+            Err(_) => return,
         }
     }
 }
@@ -215,9 +213,9 @@ async fn accept_local(mut door: Door, shared: Shared, running: TaskTracker) {
 }
 
 impl Host for Shared {
-    fn pages(&self, _: &Stranger) -> Pages<'static> {
+    fn pages(&self, person: &Stranger) -> Pages<'static> {
         Pages {
-            main: DESKTOP.into(),
+            main: Ways::page(person).into(),
             console: None,
         }
     }
@@ -229,8 +227,7 @@ impl Host for Shared {
         person: Stranger,
         place: Place,
     ) -> Option<Place> {
-        let first = receive_whole(from).await;
-        let Some(admitted) = greet(first, from, to, self, Some(person.origin)).await else {
+        let Some(admitted) = admitting::receive(from, to, self, &person).await else {
             return Some(place);
         };
         drop(place);
@@ -324,22 +321,6 @@ pub fn connect(record: &Record) -> Result<Local, String> {
     system::connect(record).map_err(|reason| format!("Can't connect to the desktop: {reason}"))
 }
 
-/// What an owner decides about someone else.
-enum Order {
-    SetAccess(u64, Access),
-    Remove(u64),
-}
-
-/// Someone who may use the desktop.
-struct Admitted {
-    who: Grant,
-    client: Client,
-    /// What they can come back with, if they need anything for that.
-    token: Option<Secret>,
-    /// Where, if they asked.
-    direct: Option<Direct>,
-}
-
 /// How many parts of what was copied may wait for a connection. Our clients never ask for as many.
 const PARTS: usize = 32;
 
@@ -349,13 +330,19 @@ async fn talk(
     to: &mut (impl AsyncWrite + Unpin + Send),
     shared: &Shared,
     Admitted {
-        who, client, token, ..
+        who,
+        client,
+        token,
+        passed,
+        ..
     }: Admitted,
 ) {
     let (joined, mut messages) = shared.viewers.join(who, client, token);
     // The owner may have decided something about them since they said hello.
     if let Some(token) = token {
         match shared.keys.granted(&token) {
+            // What those may do whom Fae knows is in its settings.
+            Some(grant) if grant.known.is_some() => {}
             Some(grant) => drop(shared.viewers.set_access(joined.id, grant.access)),
             None => drop(shared.viewers.remove(joined.id)),
         }
@@ -394,6 +381,9 @@ async fn talk(
                 log!("A connection ended: {reason}");
             }
         }
+    }
+    if let Some(passed) = passed {
+        shared.keys.has_left(&passed);
     }
 }
 
@@ -446,224 +436,6 @@ async fn connect_program(
         () = speaking => {}
         () = hearing => {}
     }
-}
-
-/// Lets the other side in, or tells it why not. It has no origin if it comes through the
-/// desktop's folder, which only the desktop's owner can open. That is proof enough.
-async fn greet(
-    first: Result<Received, String>,
-    from: &mut (impl AsyncRead + Unpin + Send),
-    to: &mut (impl AsyncWrite + Unpin + Send),
-    shared: &Shared,
-    origin: Option<Origin>,
-) -> Option<Admitted> {
-    match timeout(PATIENCE, admit(first, from, to, shared, origin)).await {
-        Ok(Ok(None)) => None,
-        Ok(Ok(Some(admitted))) => {
-            let size = shared.viewers.size();
-            let is_owner = admitted.who.access == Access::Owner;
-            let cards = is_owner.then(network_cards).unwrap_or_default();
-            let welcome = ToClient::Welcome {
-                version: VERSION,
-                title: &shared.title,
-                width: size.width,
-                height: size.height,
-                token: admitted.token.as_ref().map_or(&[], |token| &token[..]),
-                direct: admitted.direct,
-                size_stays: shared.viewers.keeps_size(),
-                cards: &cards,
-            };
-            let sent = timeout(PATIENCE, send(to, &welcome.to_bytes())).await;
-            sent.ok()?.ok()?;
-            Some(admitted)
-        }
-        Ok(Err(reason)) => {
-            // They may never read it.
-            let refused = ToClient::Refused(&reason).to_bytes();
-            let _ = timeout(FAREWELL, send(to, &refused)).await;
-            None
-        }
-        Err(_) => None,
-    }
-}
-
-async fn receive_whole(from: &mut (impl AsyncRead + Unpin + Send)) -> Result<Received, String> {
-    let received = timeout(PATIENCE, receive_first(from)).await;
-    let received = received
-        .map_err(|late| late.to_string())?
-        .map_err(|reason| reason.to_string())?;
-    received.ok_or_else(|| "Nothing was sent".into())
-}
-
-/// Checks that the other side is a Fae client that this version can talk to, and may
-/// connect. None if they only wanted something done, and have their answer.
-async fn admit(
-    first: Result<Received, String>,
-    from: &mut (impl AsyncRead + Unpin + Send),
-    to: &mut (impl AsyncWrite + Unpin + Send),
-    shared: &Shared,
-    mut origin: Option<Origin>,
-) -> Result<Option<Admitted>, String> {
-    let is_local = origin.is_none();
-    let mut first = first?;
-    let is_managed = is_local && matches!(first.to_server(), Ok(Some(ToServer::ManagedDevice)));
-    if is_managed {
-        first = receive_whole(from).await?;
-    }
-    if is_local && let Ok(Some(ToServer::ComesFrom(address))) = first.to_server() {
-        let address: IpAddr = address.parse().map_err(|_| "That is no IP address")?;
-        origin = Some(address.into());
-        first = receive_whole(from).await?;
-    }
-    let (version, secret, password, wants_direct, plain_password, blocks_capture) =
-        match first.to_server() {
-            Ok(Some(ToServer::Hello {
-                version,
-                secret,
-                password,
-                wants_direct,
-                plain_password,
-                blocks_capture,
-            })) => (
-                version,
-                secret,
-                password,
-                wants_direct,
-                plain_password,
-                blocks_capture,
-            ),
-            Ok(Some(message)) if is_local && let Some(order) = order(&message) => {
-                shared.obey(order);
-                let _ = send(to, &shared.viewers.people()).await;
-                return Ok(None);
-            }
-            Ok(Some(ToServer::Announce(text))) if is_local => {
-                shared.viewers.tell_everyone(&ToClient::Announcement(text));
-                let _ = send(to, &shared.viewers.people()).await;
-                return Ok(None);
-            }
-            Ok(Some(ToServer::AskForPeople)) if is_local => {
-                let _ = send(to, &shared.viewers.people()).await;
-                return Ok(None);
-            }
-            _ => return Err("The client did not say hello".into()),
-        };
-    if version != VERSION {
-        return Err(other_version("desktop", version));
-    }
-    let client = Client {
-        origin,
-        is_managed,
-        blocks_capture,
-    };
-    if is_local {
-        let who = Grant::owner();
-        shared.viewers.may_join(&who, client)?;
-        let door = shared.door.as_ref().filter(|_| wants_direct);
-        let token = door.and_then(|_| shared.keys.new_token(&who).ok());
-        return Ok(Some(Admitted {
-            who,
-            client,
-            token,
-            direct: door.map(|door| Direct {
-                port: door.port,
-                certificate: door.fingerprint,
-            }),
-        }));
-    }
-    let (Some(door), Some(origin)) = (&shared.door, origin) else {
-        return Err("The network can't reach this desktop".into());
-    };
-    let keys = &shared.keys;
-    let found = if !password.is_empty() {
-        check_password(password, from, to, keys, &door.fingerprint, origin).await
-    } else if !plain_password.is_empty() {
-        check_plain_password(plain_password.to_owned(), keys, origin).await
-    } else {
-        keys.admit(secret).ok_or_else(|| {
-            "This link was used already, or is too old. Ask whoever sent it for another, or run \
-             “fae url” on the desktop’s computer."
-                .into()
-        })
-    };
-    let (token, who) =
-        found.inspect_err(|reason: &String| shared.viewers.refused(origin, reason))?;
-    shared.viewers.may_join(&who, client)?;
-    shared.viewers.have_room(&who, &token)?;
-    Ok(Some(Admitted {
-        who,
-        client,
-        token: Some(token),
-        direct: None,
-    }))
-}
-
-/// The addresses of this computer's own network cards, one after another.
-fn network_cards() -> Vec<u8> {
-    let all = std::fs::read_dir("/sys/class/net").into_iter().flatten();
-    // Others, such as bridges, are only made up.
-    let real = all.flatten().map(|card| card.path());
-    let real = real.filter(|card| card.join("device").exists());
-    let addresses = real.filter_map(|card| {
-        let text = std::fs::read_to_string(card.join("address")).ok()?;
-        let bytes = text.trim().split(':');
-        let bytes: Option<Vec<u8>> = bytes
-            .map(|byte| u8::from_str_radix(byte, 16).ok())
-            .collect();
-        // Some kinds of networks have longer ones, and can't do this.
-        bytes.filter(|address| address.len() == 6)
-    });
-    addresses.flatten().collect()
-}
-
-fn order(message: &ToServer) -> Option<Order> {
-    match *message {
-        ToServer::SetAccess { person, access } => Some(Order::SetAccess(person, access)),
-        ToServer::Remove(person) => Some(Order::Remove(person)),
-        _ => None,
-    }
-}
-
-async fn check_password(
-    first: &[u8],
-    from: &mut (impl AsyncRead + Unpin + Send),
-    to: &mut (impl AsyncWrite + Unpin + Send),
-    keys: &Keys,
-    certificate: &Fingerprint,
-    origin: Origin,
-) -> Result<(Secret, Grant), String> {
-    let checked = keys.check_password(first, certificate, origin);
-    let (check, password, answer) = checked?;
-    let lost = |reason: io::Error| reason.to_string();
-    let answer = ToClient::PasswordAnswer(&answer).to_bytes();
-    send(to, &answer).await.map_err(lost)?;
-    let proof = receive_first(from).await.map_err(lost)?;
-    let is_right = proof.is_some_and(|proof| match proof.to_server() {
-        Ok(Some(ToServer::PasswordProof(proof))) => check.is_right(proof, certificate),
-        _ => false,
-    });
-    admit_with_password(is_right.then_some(password), keys, origin)
-}
-
-async fn check_plain_password(
-    password: String,
-    keys: &Arc<Keys>,
-    origin: Origin,
-) -> Result<(Secret, Grant), String> {
-    let checking = Arc::clone(keys);
-    // Others are served meanwhile.
-    let checked =
-        tokio::task::spawn_blocking(move || checking.is_password(&password, origin)).await;
-    let right = checked.map_err(|reason| reason.to_string())??;
-    admit_with_password(right, keys, origin)
-}
-
-fn admit_with_password(
-    right: Option<Password>,
-    keys: &Keys,
-    origin: Origin,
-) -> Result<(Secret, Grant), String> {
-    keys.admit_with_password(&right.ok_or("Incorrect password")?, origin)
 }
 
 async fn listen(
@@ -856,7 +628,10 @@ async fn listen(
             ToServer::AskForQuality => viewers.tell_quality(id),
             // These have no meaning now, or were looked at before.
             ToServer::Hello { .. }
+            | ToServer::PasswordStart(_)
             | ToServer::PasswordProof(_)
+            | ToServer::Signature(_)
+            | ToServer::Identified(_)
             | ToServer::SetAccess { .. }
             | ToServer::Remove(_)
             | ToServer::AskForPeople

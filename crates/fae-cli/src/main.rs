@@ -1,11 +1,11 @@
 //! The `fae` command.
 
 mod agent;
-#[cfg(target_os = "linux")]
-mod daemon;
+mod auth;
 mod desktops;
 #[cfg(all(test, target_os = "linux"))]
 mod documented;
+mod people;
 mod policy;
 #[cfg(target_os = "linux")]
 mod profile;
@@ -55,10 +55,10 @@ enum Command {
     Desktops(desktops::Command),
     /// Show a desktop in a window
     Connect {
-        /// Its name or number, such as work or 32. For one on another computer, put what
-        /// you would give to ssh in front, such as server:32. A link from `fae url` works
-        /// too, and so does fae://server:8032 if the desktop has a password. fae://me@server signs in to
-        /// the managed service there, and fae://me@server/work opens one of several desktops [default: your only desktop]
+        /// Its name or number, such as work or 32. For one on another computer, put that computer in
+        /// front, such as server:32 or me@server:work. A link from `fae url` works too.
+        /// ssh://me@server:work goes through SSH, and fae://me@server:9443/work to another port
+        /// [default: your only desktop]
         desktop: Option<Address>,
         /// Send less data over a slow connection: thin colored lines and small colored text
         /// look less sharp, and still pictures are close to the original but not exact
@@ -76,20 +76,19 @@ enum Command {
         #[command(flatten)]
         instead: Instead,
     },
-    /// Run one app on another computer, and show it in a window here
+    /// Run one app on another computer through SSH, and show it in a window here
     ///
     /// There is no desktop around it. Closing the window closes the app.
     Run {
-        /// What you would give to ssh, such as server or me@server
-        computer: String,
+        /// The computer, which this reaches through SSH, such as ssh://me@server
+        computer: Address,
         /// The app, and what to tell it, such as gimp picture.png
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         app: Vec<String>,
     },
     /// Show a desktop on another computer in your browser, through SSH
     Tunnel {
-        /// What you would give to ssh, and then the desktop's name or number, such as
-        /// server:work or server:32
+        /// The desktop, such as ssh://me@server:work or ssh://server:32
         desktop: Address,
     },
     /// Set up AI agents that people can talk to in the chat of your desktops
@@ -104,11 +103,12 @@ enum Command {
     Policy(policy::Command),
     /// Find out whose hidden watermark is in a picture that someone has passed on
     Watermark(watermark::Command),
-    /// Reach all your desktops on this computer at one address, without being an administrator
-    #[cfg(target_os = "linux")]
+    #[command(flatten)]
+    People(people::Command),
+    /// Choose how people sign in: OAuth, PKI, passwords or SSH keys
     #[command(subcommand)]
-    Daemon(daemon::Command),
-    /// Give many people desktops on this computer, for administrators
+    Auth(auth::Command),
+    /// Run Fae's service, for yourself or for everyone on this computer
     #[cfg(target_os = "linux")]
     #[command(subcommand)]
     Service(service::Command),
@@ -165,16 +165,13 @@ fn main() -> ExitCode {
             );
             finish(shown.map(|()| String::new()))
         }
-        Command::Run { computer, app } => {
-            let shown = fae_client::run_over_ssh(&computer, &app, Options::default());
-            finish(shown.map(|()| String::new()))
-        }
+        Command::Run { computer, app } => finish(run(&computer, &app).map(|()| String::new())),
         Command::Tunnel { desktop } => finish(tunnel(&desktop).map(|()| String::new())),
         Command::Policy(command) => finish(command.run()),
         Command::Watermark(command) => finish(command.run()),
         Command::Agent(command) => finish(command.run()),
-        #[cfg(target_os = "linux")]
-        Command::Daemon(command) => finish(command.run()),
+        Command::People(command) => finish(command.run()),
+        Command::Auth(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
         Command::Service(command) => finish(command.run()),
         #[cfg(target_os = "linux")]
@@ -226,13 +223,13 @@ fn arguments(given: impl Iterator<Item = OsString>) -> Vec<OsString> {
 /// What people can sign in with instead of a password.
 #[derive(clap::Args)]
 struct Instead {
-    /// Sign in to the managed service with the certificate in this PEM file
+    /// Sign in with the certificate in this PEM file
     #[arg(long, value_name = "FILE")]
     certificate: Option<PathBuf>,
     /// The certificate's key, if another file has it
     #[arg(long, value_name = "FILE", requires = "certificate")]
     key: Option<PathBuf>,
-    /// Sign in to the managed service with your smart card. If yours isn't found, say which
+    /// Sign in with your smart card. If yours isn't found, say which
     /// PKCS #11 library knows it
     #[arg(
         long,
@@ -242,10 +239,10 @@ struct Instead {
         conflicts_with = "certificate"
     )]
     smart_card: Option<Option<PathBuf>>,
-    /// Sign in to the managed service with your Kerberos ticket
+    /// Sign in with your Kerberos ticket
     #[arg(long, conflicts_with_all = ["certificate", "smart_card"])]
     kerberos: bool,
-    /// Show the managed service that this computer is managed, with the certificate and key in
+    /// Show that this computer is managed, with the certificate and key in
     /// this PEM file from your device manager
     #[arg(
         long,
@@ -253,11 +250,11 @@ struct Instead {
         conflicts_with_all = ["certificate", "smart_card"]
     )]
     device_certificate: Option<PathBuf>,
-    /// Sign in to the managed service with a certificate of yours that this computer keeps
+    /// Sign in with a certificate of yours that this computer keeps
     #[cfg(any(target_os = "macos", windows))]
     #[arg(long, conflicts_with_all = ["certificate", "smart_card", "kerberos", "device_certificate"])]
     my_certificate: bool,
-    /// Show the managed service that this computer is managed, with the certificate that your
+    /// Show that this computer is managed, with the certificate that your
     /// device manager has put on it
     #[cfg(any(target_os = "macos", windows))]
     #[arg(long, conflicts_with_all = ["certificate", "smart_card", "device_certificate", "my_certificate"])]
@@ -307,24 +304,12 @@ impl Instead {
 fn connect(address: Option<Address>, instead: Instead, mut options: Options) -> Result<(), String> {
     let address = address.unwrap_or(Address::Here(None));
     options.address = address.to_string();
+    let address = fae_client::find(address)?;
     if instead.is_used() && !matches!(address, Address::Service { .. }) {
-        return Err(
-            "Certificates and Kerberos are for the managed service, such as fae://server".into(),
-        );
+        return Err("Certificates and Kerberos are for signing in, such as at server:32".into());
     }
     match address {
         Address::Link(link) => fae_client::show_link(link, options),
-        Address::WithPassword(place) => {
-            let answer = ask_password(&format!("Password or link for {place}: "))?;
-            // A link typed here can't be seen by other people on this computer.
-            match answer.parse() {
-                Ok(Address::Link(link)) => {
-                    options.address = link.to_string();
-                    fae_client::show_link(link, options)
-                }
-                _ => fae_client::show_with_password(place, answer, options),
-            }
-        }
         Address::Service {
             account,
             place,
@@ -346,12 +331,23 @@ fn connect(address: Option<Address>, instead: Instead, mut options: Options) -> 
             fae_client::show_over_ssh(&computer, desktop.as_ref(), options)
         }
         Address::Here(desktop) => fae_client::show(find_local(desktop.as_ref())?, options),
+        Address::There { .. } => unreachable!("it was found"),
+    }
+}
+
+fn run(computer: &Address, app: &[String]) -> Result<(), String> {
+    match computer {
+        Address::OverSsh {
+            computer,
+            desktop: None,
+        } => fae_client::run_over_ssh(computer, app, Options::default()),
+        _ => Err("Say on which computer, and that this may use SSH, such as ssh://server".into()),
     }
 }
 
 fn tunnel(address: &Address) -> Result<(), String> {
     let Address::OverSsh { computer, desktop } = address else {
-        return Err("Say on which computer, such as server:32".into());
+        return Err("Say which desktop, and that this may use SSH, such as ssh://server:32".into());
     };
     fae_client::tunnel::run(computer, desktop.as_ref(), |address| {
         let _ = print(&format!(
@@ -372,11 +368,20 @@ impl fae_client::service::Terminal for Terminal {
         if is_secret || !io::stdin().is_terminal() {
             return ask_password(&question);
         }
-        let _ = print(&question);
-        let mut line = String::new();
-        let read = io::stdin().read_line(&mut line);
-        read.map_err(|reason| format!("Can't read the answer: {reason}"))?;
-        Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+        ask(&question)
+    }
+}
+
+/// Asks in the terminal. Scripts can answer through standard input.
+fn ask(question: &str) -> Result<String, String> {
+    if io::stdin().is_terminal() {
+        let _ = print(question);
+    }
+    let mut line = String::new();
+    match io::stdin().read_line(&mut line) {
+        Ok(0) => Err("Nobody has answered".into()),
+        Ok(_) => Ok(line.trim_end_matches(['\r', '\n']).to_owned()),
+        Err(reason) => Err(format!("Can't read the answer: {reason}")),
     }
 }
 

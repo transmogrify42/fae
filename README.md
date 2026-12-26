@@ -15,10 +15,9 @@ written in Rust.
 [Install Fae](https://transmogrify42.github.io/fae/start/install/), and then:
 
 ```sh
-fae start --name work
-fae connect work                 # on the same computer
-fae connect zoe@server:work      # from another one, over SSH
-fae url work --browser           # a link for a browser
+fae start          # asks how you want to sign in, and prints the desktop's number
+fae server:32      # opens it on another computer
+fae allow andy     # lets someone else in
 ```
 
 The [documentation](https://transmogrify42.github.io/fae/) explains everything else.

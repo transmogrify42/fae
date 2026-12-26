@@ -83,12 +83,75 @@ Ideas to use, with our own code:
   nothing and their own choices still win.
 - Show which encoder, capture method and decoder are in use, and why.
 
-## Two ways to run Fae
-Both are required, and both run the same desktop process.
+## One service
+`fae start` starts the Fae service if none is running, and then a desktop in it. The service is the
+same whoever runs it:
+- Run by a person, it needs no root and no administrator, and starts desktops only as that person.
+  They are its administrator.
+- Run by an administrator, it starts desktops for many people, each under their own account.
 
-Your own desktop, as easy as vncserver:
-- `fae start` starts a desktop as the person who ran it and prints how to connect.
-  `fae list` shows their desktops and `fae stop` ends one.
+Identities, Cedar, groups and settings work the same way in both. There is no separate daemon to learn.
+
+### The first `fae start`
+- It asks how the person wants to sign in, in this order: OAuth, PKI, username and password, SSH key.
+  Then it asks only for what that needs, such as the provider and client ID, or the certificate
+  authority and the person's DN.
+- It asks once and remembers the answers. It asks nothing if an administrator has set Fae up.
+- It starts the kind of desktop that the person already runs, without asking. If they run none and
+  several are installed, it asks once.
+- It doesn't tell people what they know, such as their username. Its words are OAuth and PKI.
+- It ends with what was started and how to connect, such as `fae server:32`.
+
+### Connecting
+`fae server:32`, or `fae connect server:32`, goes straight to that computer, on port 8032: 8000 plus
+the number. So two people can each run their own Fae on one server. SSH is only used for addresses that
+start with `ssh://`. Nothing falls back to it.
+1. **Who is it?** A computer that has a credential is recognized. Others sign in, in one of the ways
+   that are set up.
+2. **What may they do?** Cedar decides. Owners can do everything in their desktops by default, and
+   nobody else gets in. An administrator's policy restricts everyone, owners too, and Fae then says so.
+3. **Does the desktop have a password?** This is an optional extra layer, and never replaces the
+   identity. Everyone enters it, owners too, each time they connect, but not after a short loss of
+   the network.
+
+### Identities
+- With OAuth and PKI, the provider or the authority vouches for people, so Fae doesn't need to know
+  them in advance. Someone can be allowed before they have ever signed in.
+- With usernames and passwords, and with SSH keys, Fae keeps the users. An SSH key identifies someone
+  without a connection through SSH.
+- People are known by their OAuth account, the DN of their certificate, their username or their key.
+  The same name from two ways means two people, unless an alias joins them.
+- An alias is a name for one or several identities of one person. They then have the same desktops and
+  permissions. Only administrators make them, and they can't take a name that is in use. The audit log
+  has the whole identity too.
+- Fae has its own groups, with any identities and with groups from the provider in them.
+- Someone without an identity is a guest. Guests get in only if they are allowed.
+
+### Permissions
+- Cedar policies express them all. Nobody has to write one for a simple setup: `fae allow andy`, or the
+  same in the app, is enough. An administrator's policy always wins.
+- Fae can block anyone itself, also if the provider still vouches for them: a person, an alias or a
+  group. That ends their connections at once, and wins over everything that allows them.
+
+### One-time links
+- `fae url` makes a link that identifies its holder as the person it was made for. It works on a
+  computer without any credentials.
+- Opening it uses it up, and gives that computer a credential for this one desktop. With it, the
+  person can always come back to that desktop from there, but it doesn't open any other.
+- People make links for themselves. Only an administrator can make one for someone else, and the
+  audit log says who made it.
+- Policies, blocks and the desktop's password still apply. A policy can forbid these links.
+- `fae share` makes a link for a guest.
+
+### Managing it
+The console and the commands change the same settings files, which people can also edit themselves.
+- Users: who Fae keeps, and who has signed in through OAuth or PKI. `fae user`, `fae group`,
+  `fae alias`, `fae allow`, `fae disallow`, `fae block` and `fae unblock`.
+- Authentication: what is on, and its settings. `fae auth list`, `add`, `test` and `remove`. A new way
+  is tested before it is turned on, and the last one that lets an administrator in can't be removed.
+- Changing users and authentication is a permission of its own, apart from ending desktops.
+
+### Desktops
 - A desktop can have a name: `fae start --name work`, then `fae stop work`. Names belong
   to a person, so `work` is short for `jdf/work` and two people can both have one. The
   full name is for reaching someone else's desktop, where that is allowed. With the
@@ -97,29 +160,14 @@ Your own desktop, as easy as vncserver:
 - `fae start :32`, or just `32`, picks the display number. If a desktop is already open
   there, such as the main one on `:0`, Fae shares it. Otherwise it creates one. It
   prints which it did.
-- `fae start host:32` does the same on another computer. It uses the managed service
-  there if one answers, and SSH otherwise, and prints which. `ssh://host` always uses
-  SSH. `connect`, `list` and `stop` take the same names.
 - The port is 8000 plus the display number, so `:32` listens on 8032. QUIC and HTTPS
   use the same number. `--port` picks another one, for `fae start` and `fae connect`,
   and a setting can make it permanent. If the chosen port is taken, Fae stops and says
   so. `fae start` prints the port. The managed service listens on 443 by default.
-- `fae host` and `fae host:32` connect, as `ssh host` does. `fae connect` is the long
-  form, for a computer whose name is also a Fae command.
-- Fae switches to SSH only when no service answers. If the service refuses the person,
-  or its certificate is wrong, Fae stops and shows the error.
 - `fae stop` ends a desktop that Fae created. For one it only shares, it ends the
   sharing and leaves the desktop running.
-- It needs no root, no service, no login setup and no administrator. The user picks
-  the desktop command, size and GPU, in options or their own settings file.
 - It keeps running after they disconnect or log out, where the machine allows that.
-- With SSH, anyone who can already log in to the other computer needs nothing else.
-- To connect without SSH, the desktop gets its own password, or a link that works
-  once. It accepts only its owner until they choose to share it.
-
-Managed service, for administrators:
-- It adds SSO, policies and desktops for many people.
-- `fae start` works without it.
+- `fae start host:32` on another computer isn't built.
 
 ## Ease of use (proposed)
 - One package and one command to get a working server.
@@ -165,7 +213,7 @@ Proposed acceptance test for a shared desktop:
   session. Either can type and click at any time without taking turns.
 - Each person can see who else is connected and where their pointer is, in both
   the desktop and browser clients.
-- When a desktop password is set, nobody but the owner can join without it.
+- When a desktop has a password, nobody can join without it, the owner included.
 - One client joining, leaving or having a slow connection doesn't interrupt
   or slow down the other.
 - The session owner decides who can join and whether they can control or only
@@ -191,9 +239,8 @@ Who the owner is:
   records this when it creates the session, and only it can change it.
 - The server decides who is the owner from the sign-in, never from what the
   client claims. It compares the account's user ID, not its display name.
-- The owner goes straight to their desktop with no desktop password. Everyone
-  else needs an invitation or the password. Knowing the password never makes
-  someone the owner.
+- Knowing the password of a desktop never makes someone the owner. It comes on top of who
+  they are, and the owner enters it too.
 - The login service gives the session process a signed, short-lived, single-use
   statement of who is connecting and what they may do.
 - One owner can connect from several devices. The list shows each device.
@@ -640,13 +687,13 @@ All phases are in the first release. Each ends only when its tests pass.
   down more after losses than this simulation. Proxies that need CONNECT don't work yet.
 - Done: the token for coming back is kept in the system's keychain, so the same link works
   again on that computer after the window was closed. Tested with GNOME's keychain only.
-- Done: `fae password` sets a password for a desktop, and `fae connect fae://server:8032`
+- Done: `fae password` sets a password for a desktop, and `fae connect server:32`
   asks for it. It uses OPAQUE (RFC 9807), so the password never crosses the network, and a
   false server can neither read it nor get in between. After 10 wrong passwords from one
   address, one more is allowed every 30 seconds. For everyone together it is 50, and then
   one every 10 seconds. The password ends with the desktop. Changing or removing it also
   stops all links and tokens from before.
-- Done: `fae host:32` shows the desktop over SSH at once, and switches to QUIC or HTTPS
+- Done: `fae ssh://host:32` shows the desktop over SSH at once, and switches to QUIC or HTTPS
   within a second if the desktop's port can be reached. The person signs in only once, and
   no typed key gets lost. After that the session no longer needs SSH to come back.
 - Done: the desktop takes the size of the client's window, in the units that the client's
@@ -841,7 +888,7 @@ All phases are in the first release. Each ends only when its tests pass.
   software WebGL has finished it, which takes 18 ms for each picture. That also limits
   scrolling to 30 fps. Without drawing it receives and decodes 56 fps. Still pictures are
   exact, and moving ones as good as in the native client.
-- Built: `fae tunnel server:32` shows a link to this computer, without a certificate warning.
+- Built: `fae tunnel ssh://server:32` shows a link to this computer, without a certificate warning.
   Others here can reach that port but need the link's secret. The page doesn't connect again by
   itself there: once the tunnel has ended, someone else could take its port and pretend to be
   the desktop.
@@ -1547,7 +1594,7 @@ The native clients and the browser get their own screens:
   NVENC can't encode H.264 wider than 4096, so the CPU does it then.
 - Not tested: the client on several monitors on macOS and Windows, real monitors, and monitors with
   different scales next to each other, except in a unit test of how they are put together.
-- Built: single apps. `fae run server gimp x.png` starts an app on another computer over SSH, and
+- Built: single apps. `fae run ssh://server gimp x.png` starts an app on another computer over SSH, and
   shows it in a window with its title, its icon and its size. Closing the window closes the app, which can
   still ask whether to save. `fae start --app -- gimp` does it without SSH, for `fae connect` and browsers.
 - Built: such a desktop has no window manager of its own. Fae itself lets the app's main window fill the
@@ -2274,6 +2321,20 @@ Results so far:
   - A month with 412 MB of text, on 4 cores: 1.7 s for the outline, once, and 4.7 s for each search. One recording after the other, it
     took 3.2 s and 6.9 s.
   - Not tested: a model behind the agent. The agent in the tests is a script. Nor weeks of real use, or a real full disk.
+
+- One service, as designed in "One service" above.
+  - Done: `fae start` asks how to sign in the first time, starts the person's own service, and prints `fae server:32`. That goes straight
+    to the computer, and SSH is only for `ssh://`. A desktop's own port and the services share one way of signing in: OAuth, PKI, a
+    password that is never sent (OPAQUE), or an SSH key. Browsers send the password to the page's own server over HTTPS.
+  - Done: `fae allow`, `block`, `user`, `group`, `alias` and `auth`. The console does the same under Users and Authentication, for one
+    person's own service and for a managed one. Both change the same files by the same rules, so nobody can lock themself out.
+  - Done: on a managed server, people can open others' desktops where the owner lets them. Blocks end connections within seconds.
+  - Done: one-time links identify their holder for one desktop. `context.oneTimeLink` lets a policy forbid them.
+  - Tested: all four ways with the native client or a browser, with a small OAuth provider made for the test and real certificates. A
+    guest, a desktop password with wrong tries, blocking someone who is connected, one-time links, both consoles.
+  - Not tested: a real OAuth provider with this new setup. Smart cards with one's own service. The Mac and Windows apps against it.
+  - Not built: OAuth and PKI for desktops that a Mac or Windows computer shares. Visitors who ask to be let in. SSH keys in browsers,
+    which can't use them.
 
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?

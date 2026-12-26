@@ -1,9 +1,15 @@
 ---
-title: OpenID Connect
+title: OAuth
 description: Sign in with Keycloak, Okta, Entra ID, Google or another provider.
 sidebar:
   order: 2
 ---
+
+These steps are for a [managed server](/fae/servers/setup/). For your own desktops, run [`fae auth add oauth`](/fae/use/signing-in/#oauth).
+The provider has to support OpenID Connect.
+
+Administrators can also do this under **Authentication** in [the console](/fae/servers/console/), or with `sudo fae auth add oauth`.
+The file has more settings.
 
 1. Register a client at your provider with the redirect address `https://server/`. Use the address that people open. The app
    uses it too.

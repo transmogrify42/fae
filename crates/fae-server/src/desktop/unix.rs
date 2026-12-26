@@ -53,6 +53,16 @@ pub fn state_folder() -> Option<PathBuf> {
     folder("XDG_STATE_HOME", ".local/state")
 }
 
+/// Whether this runs for everyone on the computer.
+pub fn is_administrator() -> bool {
+    rustix::process::geteuid().is_root()
+}
+
+pub fn let_everyone_read(file: &std::fs::File) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    file.set_permissions(std::fs::Permissions::from_mode(0o644))
+}
+
 /// Where someone's own settings are.
 pub fn settings_folder() -> Option<PathBuf> {
     folder("XDG_CONFIG_HOME", ".config")

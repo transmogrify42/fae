@@ -85,8 +85,13 @@ pub fn forget(address: &str) {
 /// Removes the keys of desktops that aren't in the list any more.
 fn tidy(before: &[Recent], now: &[Recent]) {
     for one in gone(before, now) {
-        if let Ok(link) = one.address.parse() {
-            keychain::forget(link);
+        let place = match one.address.parse() {
+            Ok(Address::Link(link)) => Some(link.place),
+            Ok(address) => address.own_port(),
+            Err(_) => None,
+        };
+        if let Some(place) = place {
+            keychain::forget(place.to_string());
         }
         forget_preview(&one.address);
     }

@@ -407,6 +407,22 @@ input[role="switch"] {
   }
 }
 
+/* Several desktops, one on each line. */
+#users td {
+  white-space: pre;
+}
+
+/* Everyone's desktops are their own there. */
+.for-many :is(#users table tr > :nth-child(4), #groups table tr > :nth-child(3)) {
+  display: none;
+}
+
+#others {
+  display: flex;
+  gap: 0.5rem;
+  margin-right: auto;
+}
+
 .empty {
   max-width: 36rem;
   margin: 2rem 0;
@@ -562,7 +578,7 @@ figure {
 }
 
 dialog {
-  width: min(28rem, calc(100% - 2rem));
+  width: min(30rem, calc(100% - 2rem));
   padding: 1.5rem;
   border: 0;
   border-radius: 1rem;
@@ -590,24 +606,50 @@ dialog {
     display: none;
   }
 
-  label {
+  .check {
     display: flex;
     align-items: center;
     gap: 0.625rem;
     margin-top: 1rem;
+  }
 
-    &[hidden] {
-      display: none;
+  .field {
+    display: grid;
+    justify-items: start;
+    gap: 0.25rem;
+    margin-top: 1rem;
+
+    > span {
+      font-weight: 600;
+    }
+
+    small {
+      font-size: 0.875rem;
+      color: var(--dim);
+      overflow-wrap: anywhere;
     }
   }
 
-  textarea {
+  fieldset {
+    flex-wrap: wrap;
+  }
+
+  :is(textarea, [type="text"], [type="password"]) {
     width: 100%;
-    padding: 0.625rem 0.875rem;
+    padding: 0.5rem 0.875rem;
     border: 1px solid var(--edge);
     border-radius: 0.5rem;
     background: var(--page);
     resize: vertical;
+
+    &::placeholder {
+      color: var(--dim);
+      opacity: 1;
+    }
+  }
+
+  [type="file"] {
+    max-width: 100%;
   }
 
   [type="checkbox"] {

@@ -19,6 +19,7 @@ const LONGEST: u64 = 366;
 pub struct Report {
     you: String,
     may_manage: bool,
+    may_administer: bool,
     is_gateway: bool,
     pub servers: Vec<(String, Result<Value, String>)>,
 }
@@ -35,6 +36,14 @@ pub async fn answer(
     let (path, query) = call.path.split_once('?').unwrap_or((&call.path, ""));
     let (server, order) = match (call.body.as_deref(), path) {
         (None, "/api/status") => (None, Order::Status),
+        (None, "/api/people") => {
+            let address = format!("https://{}/", crate::desktop::system::computer());
+            (None, Order::People { address })
+        }
+        (Some(body), "/api/people") => match serde_json::from_slice(body) {
+            Ok(change) => (None, Order::Change { change }),
+            Err(reason) => return problem(Status::Wrong, &reason.to_string()),
+        },
         (None, "/api/history") => (None, Order::History),
         (Some(body), "/api/orders") => match read_order(body) {
             Ok(order) => order,
@@ -44,6 +53,7 @@ pub async fn answer(
     };
     let is_history = order == Order::History;
     let is_status = order == Order::Status;
+    let is_people = matches!(order, Order::People { .. });
     let report = match ask(gateway, person, token, order, server).await {
         Ok(report) => report,
         Err(reason) if reason == EXPIRED => return problem(Status::Unknown, &reason),
@@ -65,6 +75,10 @@ pub async fn answer(
     }
     if is_status {
         return (Status::Fine, status(gateway, report).to_string());
+    }
+    if is_people {
+        let known = report.servers.into_iter().find_map(|(_, about)| about.ok());
+        return (Status::Fine, known.unwrap_or_default().to_string());
     }
     let problems = report.servers.iter().filter_map(|(name, result)| {
         let reason = result.as_ref().err()?;
@@ -110,6 +124,7 @@ fn status(gateway: &Gateway, report: Report) -> Value {
     json!({
         "you": report.you,
         "mayManage": report.may_manage,
+        "mayAdminister": report.may_administer,
         "isGateway": report.is_gateway,
         "canTurn": report.is_gateway && power::settings().is_some(),
         "servers": servers.collect::<Vec<_>>(),
@@ -183,6 +198,7 @@ pub async fn ask(
     Ok(Report {
         you: answer["you"].as_str().unwrap_or_default().into(),
         may_manage: answer["mayManage"] == true,
+        may_administer: answer["mayAdminister"] == true,
         is_gateway: answer["isGateway"] == true,
         servers,
     })

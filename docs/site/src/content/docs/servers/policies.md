@@ -5,6 +5,9 @@ sidebar:
   order: 3
 ---
 
+You need no policy to [let people in](/fae/use/people/). Policies are for finer rules, and nothing that someone allows gets past
+an administrator's. They apply to a desktop's owner too.
+
 Policies are written in [Cedar](https://www.cedarpolicy.com). There are two files:
 
 | File | Who writes it |
@@ -30,7 +33,7 @@ A policy permits or forbids actions. Without a policy that permits an action, it
 | Action | What it allows | By default |
 | --- | --- | --- |
 | `start` | Start a desktop on a managed server | Everyone who can sign in |
-| `join` | Connect and see the desktop | Everyone with a link or the password |
+| `join` | Connect and see the desktop | Whoever the owner lets in |
 | `control` | Use the mouse and keyboard | Everyone with control |
 | `clipboardCopyOut` | Copy from the desktop | The owner |
 | `clipboardPasteIn` | Paste into the desktop | The owner |
@@ -56,6 +59,7 @@ A policy permits or forbids actions. Without a policy that permits an action, it
 | `skipHiddenWatermark` | See the picture without a hidden watermark | Everyone |
 | `observe` | See all servers and desktops in [the console](/fae/servers/console/) | Nobody |
 | `manage` | End desktops, send messages and sign people out in the console | Nobody |
+| `administer` | Change users, groups and the ways to sign in | Nobody |
 
 Only the app on Windows can keep other programs from capturing its window. If you forbid `captureScreen` for someone, they can't
 connect with anything else.
@@ -98,6 +102,13 @@ Keep AI agents away from the mouse and keyboard. For a single agent, write `prin
 
 ```cedar
 forbid (principal is Fae::Agent, action == Fae::Action::"control", resource);
+```
+
+Turn off [one-time links](/fae/use/connecting/#with-a-one-time-link):
+
+```cedar
+forbid (principal, action == Fae::Action::"join", resource)
+when { context.oneTimeLink };
 ```
 
 ## Check and test

@@ -14,6 +14,7 @@ use crate::desktop::mark::Watermark;
 use crate::desktop::policies::{Action, Subject, What, role};
 use crate::desktop::strangers::Origin;
 use crate::desktop::system;
+use crate::identity::Proven;
 use fae_protocol::link::Secret;
 use fae_protocol::{
     Access, Code, FilesTold, Kind, MayCall, MayUseFiles, Person, ToClient, WantedCamera,
@@ -76,6 +77,23 @@ pub(super) struct Member {
     pub asks: bool,
     /// What they tried and may not do. Each is only written down once, until that changes.
     pub denied: HashSet<Action>,
+}
+
+/// What the connections of one person have in common.
+pub(super) struct Same {
+    token: Option<Secret>,
+    name: Option<String>,
+}
+
+impl From<&Member> for Same {
+    fn from(member: &Member) -> Self {
+        let known = member.who.known.as_ref();
+        let known = known.filter(|_| member.who.is_identified());
+        Self {
+            token: member.token,
+            name: known.map(|known| known.name.clone()),
+        }
+    }
 }
 
 /// No sound is sent while this many messages wait for a connection.
@@ -153,9 +171,13 @@ fn denied(action: Action, why: &[String]) -> Value {
 }
 
 impl Viewer {
-    /// Whether this is the one with that number, or came with the same token.
-    pub(super) fn is_same(&self, id: u64, token: Option<Secret>) -> bool {
-        self.id == id || (token.is_some() && self.member.token == token)
+    /// Whether this is the one with that number, or the same person: they came with the same token, or
+    /// are the same to Fae.
+    pub(super) fn is_same(&self, id: u64, member: &Same) -> bool {
+        let own = Same::from(&self.member);
+        self.id == id
+            || (own.token.is_some() && own.token == member.token)
+            || (own.name.is_some() && own.name == member.name)
     }
 
     fn hears(&self) -> bool {
@@ -195,8 +217,8 @@ impl List {
         people.chain(agents).collect()
     }
 
-    fn stop_asking(&mut self, id: u64, token: Option<Secret>) {
-        for viewer in self.viewers.iter_mut().filter(|v| v.is_same(id, token)) {
+    fn stop_asking(&mut self, id: u64, same: &Same) {
+        for viewer in self.viewers.iter_mut().filter(|v| v.is_same(id, same)) {
             viewer.member.asks = false;
         }
     }
@@ -234,7 +256,7 @@ impl Viewers {
     }
 
     /// Fails if there are too many guests, or too many connections with this token.
-    pub fn have_room(&self, who: &Grant, token: &Secret) -> Result<(), String> {
+    pub fn have_room(&self, who: &Grant, token: Option<&Secret>) -> Result<(), String> {
         let list = self.list();
         let count = |is_one: &dyn Fn(&Member) -> bool| {
             let members = list.viewers.iter().map(|viewer| &viewer.member);
@@ -242,7 +264,13 @@ impl Viewers {
         };
         let is_full = who.access != Access::Owner
             && count(&|member| member.who.access != Access::Owner) >= MOST_GUESTS;
-        if is_full || count(&|member| member.token.as_ref() == Some(token)) >= MOST_EACH {
+        let name = who.is_identified().then_some(&who.name);
+        let is_them = |member: &Member| {
+            token.map_or(name == Some(&member.who.name), |token| {
+                member.token.as_ref() == Some(token)
+            })
+        };
+        if is_full || count(&is_them) >= MOST_EACH {
             return Err("Too many people are connected to this desktop. Try again later".into());
         }
         Ok(())
@@ -496,17 +524,17 @@ impl Viewers {
         let mut list = self.list();
         let found = &list.find(id)?.member;
         let had = found.who.access;
-        let token = found.token;
+        let (token, same) = (found.token, Same::from(found));
         if access == had && found.asks {
             // That is a no.
-            list.stop_asking(id, token);
+            list.stop_asking(id, &same);
             list.announce();
         }
         if access == had || access == Access::Owner || had == Access::Owner {
             return None;
         }
-        list.stop_asking(id, token);
-        for viewer in list.viewers.iter_mut().filter(|v| v.is_same(id, token)) {
+        list.stop_asking(id, &same);
+        for viewer in list.viewers.iter_mut().filter(|v| v.is_same(id, &same)) {
             viewer.member.who.access = access;
             self.audit.write("access changed", viewer.member.about());
         }
@@ -514,6 +542,46 @@ impl Viewers {
         self.apply_policies();
         self.list().announce();
         token
+    }
+
+    pub fn who(&self, id: u64) -> Option<Grant> {
+        Some(self.list().find(id)?.member.who.clone())
+    }
+
+    /// Asks again what each may do whom Fae knows, after its settings have changed.
+    pub fn reconsider(&self, decide: impl Fn(&Proven) -> Result<Grant, String>) {
+        let mut list = self.list();
+        let mut has_changed = false;
+        let mut sent_away = Vec::new();
+        for viewer in &mut list.viewers {
+            let who = &mut viewer.member.who;
+            let Some(known) = &who.known else { continue };
+            match decide(&known.proven) {
+                // The owner may have given one of the guests more.
+                Ok(_) if !who.is_identified() => {}
+                Ok(now) if now == *who => {}
+                Ok(now) => {
+                    *who = now;
+                    has_changed = true;
+                    self.audit.write("access changed", viewer.member.about());
+                }
+                Err(reason) => sent_away.push((viewer.id, reason)),
+            }
+        }
+        for (id, reason) in sent_away {
+            let gone = list.viewers.extract_if(.., |viewer| viewer.id == id);
+            for viewer in gone {
+                let about = with(viewer.member.about(), json!({ "by": "settings" }));
+                self.audit.write("removed", about);
+                viewer.tell(&ToClient::Ended(&reason));
+            }
+            has_changed = true;
+        }
+        drop(list);
+        if has_changed {
+            self.apply_policies();
+            self.list().announce();
+        }
     }
 
     /// Shows the owner that someone who may only watch asks for control.
@@ -551,10 +619,11 @@ impl Viewers {
         if list.remove_agent(id) {
             return None;
         }
-        let token = list.find(id)?.member.token;
+        let member = &list.find(id)?.member;
+        let (token, same) = (member.token, Same::from(member));
         let removed = list
             .viewers
-            .extract_if(.., |viewer| viewer.is_same(id, token));
+            .extract_if(.., |viewer| viewer.is_same(id, &same));
         for viewer in removed {
             let about = with(viewer.member.about(), json!({ "by": "owner" }));
             self.audit.write("removed", about);

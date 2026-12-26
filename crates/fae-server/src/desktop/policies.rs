@@ -38,6 +38,8 @@ pub enum Duty {
     Observe,
     /// End desktops, send messages to people, sign them out and keep new desktops away from a server.
     Manage,
+    /// Change who can sign in, how, and who is in which group.
+    Administer,
 }
 
 impl Duty {
@@ -45,6 +47,7 @@ impl Duty {
         match self {
             Self::Observe => "observe",
             Self::Manage => "manage",
+            Self::Administer => "administer",
         }
     }
 }
@@ -162,22 +165,20 @@ pub fn role(access: Access) -> &'static str {
 pub struct Subject<'a> {
     pub who: &'a Grant,
     pub client: Client,
-    /// Of the account. Guests have none.
-    pub groups: &'a [String],
+    /// Guests have none.
+    pub groups: Vec<String>,
     pub is_agent: bool,
 }
 
 impl<'a> Subject<'a> {
     pub fn new(who: &'a Grant, client: Client) -> Self {
-        let groups = &account().groups;
+        let known = who.known.iter().flat_map(|known| &known.groups);
+        let of_account = &account().groups;
+        let of_account = of_account.iter().filter(|_| who.access == Access::Owner);
         Self {
             who,
             client,
-            groups: if who.access == Access::Owner {
-                groups
-            } else {
-                &[]
-            },
+            groups: known.chain(of_account).cloned().collect(),
             is_agent: false,
         }
     }
@@ -187,7 +188,7 @@ impl<'a> Subject<'a> {
         Self {
             who,
             client: Client::default(),
-            groups: &[],
+            groups: Vec::new(),
             is_agent: true,
         }
     }
@@ -396,7 +397,10 @@ impl Policies {
         bytes: u64,
         what: What,
     ) -> Verdict {
-        let mut context = json!({ "role": subject.role() });
+        let mut context = json!({
+            "role": subject.role(),
+            "oneTimeLink": subject.who.came_by_link(),
+        });
         match action {
             Action::CopyOut | Action::PasteIn => {
                 let kind = match what {
@@ -493,7 +497,7 @@ fn make_request(
         .map_err(|reason| reason.to_string())?;
     let kind = if *is_agent {
         "Agent"
-    } else if who.access == Access::Owner {
+    } else if who.is_identified() {
         "Person"
     } else {
         "Guest"
@@ -633,6 +637,7 @@ mod tests {
 
     fn someone(access: Access) -> Grant {
         Grant {
+            known: None,
             name: "Zo\u{eb}".into(),
             access,
         }
@@ -648,9 +653,9 @@ mod tests {
                 ..Client::default()
             },
             groups: if access == Access::Owner {
-                &groups
+                groups.to_vec()
             } else {
-                &[]
+                Vec::new()
             },
         };
         let what = What::Copied(Kind::Text);
@@ -746,7 +751,7 @@ mod tests {
                 is_agent: false,
                 who: &who,
                 client: Client::default(),
-                groups,
+                groups: groups.to_vec(),
             };
             policies.may_start(&subject, Counts { on_computer, own }, None)
         };
@@ -768,7 +773,7 @@ mod tests {
                         is_agent: false,
                         who: &who,
                         client: Client::default(),
-                        groups: &[]
+                        groups: Vec::new()
                     },
                     counts,
                     None
@@ -780,6 +785,7 @@ mod tests {
     #[test]
     fn nobody_is_an_administrator_without_a_policy() {
         let who = Grant {
+            known: None,
             name: "zoe".into(),
             access: Access::Owner,
         };
@@ -788,7 +794,7 @@ mod tests {
             is_agent: false,
             who: &who,
             client: Client::default(),
-            groups: &groups,
+            groups: groups.to_vec(),
         };
         assert!(
             !Policies::standard()

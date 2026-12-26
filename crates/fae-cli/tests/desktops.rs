@@ -1,7 +1,9 @@
 //! Runs `fae start`, `fae list` and `fae stop` without needing Xwayland or a GPU.
 #![cfg(target_os = "linux")]
 
-use std::process::Command;
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
 
 /// Runs `fae` for a person with no desktops, and returns whether it worked and its text.
 fn fae(arguments: &[&str]) -> (bool, String) {
@@ -38,13 +40,57 @@ fn wrong_requests_are_refused() {
     }
 }
 
+/// The same with settings of their own, for someone who enters this.
+fn with_settings(folder: &Path, arguments: &[&str], entered: &str) -> (bool, String) {
+    let mut fae = Command::new(env!("CARGO_BIN_EXE_fae"))
+        .args(arguments)
+        .env("XDG_STATE_HOME", folder.join("state"))
+        .env("XDG_CONFIG_HOME", folder.join("config"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // It may have ended without reading it.
+    let _ = fae.stdin.take().unwrap().write_all(entered.as_bytes());
+    let output = fae.wait_with_output().unwrap();
+    let text = [output.stdout, output.stderr].concat();
+    (output.status.success(), String::from_utf8(text).unwrap())
+}
+
 #[test]
-fn a_daemon_needs_a_good_password_first() {
-    let (worked, text) = fae(&["daemon", "status"]);
-    assert!(worked && text.contains("isn't running"), "{text}");
-    let (worked, text) = fae(&["daemon", "stop"]);
-    assert!(!worked && text.contains("isn't running"), "{text}");
-    // There is nothing to read, so the password is empty.
-    let (worked, text) = fae(&["daemon", "start"]);
-    assert!(!worked && text.contains("at least 8"), "{text}");
+fn people_can_be_let_in_without_locking_oneself_out() {
+    if Path::new("/etc/fae").exists() {
+        // Root would change the settings of this computer.
+        return;
+    }
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("people");
+    let _ = std::fs::remove_dir_all(&folder);
+    let own = Command::new("id").arg("-un").output().unwrap().stdout;
+    let own = String::from_utf8(own).unwrap();
+    let own = own.trim();
+    let password = "correct horse\n";
+    for (arguments, entered, works, said) in [
+        (&["service", "status"][..], "", true, "isn't running"),
+        (&["user", "add", "andy"], "short\n", false, "at least 8"),
+        (&["allow", "andy"], "", false, "doesn't know andy"),
+        (&["user", "add", "andy"], password, true, "andy"),
+        (&["user", "add", "andy"], password, false, "in use"),
+        (&["allow", "andy", "32"], "", true, "watch desktop 32"),
+        (&["group", "add", "team", "andy"], "", true, "team"),
+        (&["block", "team"], "", true, "team"),
+        (&["user", "list"], "", true, "blocked"),
+        (&["block", own], "", false, "block yourself"),
+        (&["user", "add", own], password, true, own),
+        (&["auth", "remove", "password"], "", false, "only way"),
+        (&["user", "remove", own], "", false, "yourself"),
+        (&["user", "remove", "andy"], "", true, "andy"),
+        (&["disallow", "andy"], "", false, "isn't allowed"),
+    ] {
+        let (worked, text) = with_settings(&folder, arguments, entered);
+        assert!(
+            worked == works && text.contains(said),
+            "{arguments:?}: {text}"
+        );
+    }
 }

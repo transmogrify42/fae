@@ -98,6 +98,9 @@ Exactly one of these at a time.
 | 79 | `talk` | [`Sound`](#sound) | What this person's microphone hears, for the call. |
 | 80 | `showFace` | [`Filmed`](#filmed) | What this person's camera sees, for the call. |
 | 81 | `screenRate` | `UInt16` | How many pictures per second this person's screen can show, whenever that changes. The desktop may then draw as many. Clients that don't say it have 60. |
+| 82 | `passwordStart` | `Data` | OPAQUE's first message, after `askPassword`. |
+| 83 | `signature` | `Data` | The answer to `sign`, in the form of `ssh-keygen -Y sign`. |
+| 84 | `identified` | `Text` | Only from the service, before `comesFrom`: whom it has signed in, as JSON. Without it, it is the desktop's owner. |
 
 ## Arrived
 
@@ -117,7 +120,7 @@ Exactly one of these at a time.
 | 2 | `picture` | [`Picture`](#picture) |  |
 | 3 | `cursor` | [`Cursor`](#cursor) |  |
 | 4 | `ended` | `Text` | The desktop has ended, and why. |
-| 5 | `passwordAnswer` | `Data` | OPAQUE's second message, if hello had the first one. |
+| 5 | `passwordAnswer` | `Data` | OPAQUE's second message, for `passwordStart`. |
 | 6 | `here` | `Void` | The answer to areYouThere. |
 | 7 | `people` | List of [`Person`](#person) | Everyone who is connected, at the start and whenever that changes. |
 | 8 | `clipboard` | `Text` | Not used any more. `copied` has taken its place. |
@@ -171,6 +174,16 @@ Exactly one of these at a time.
 | 56 | `face` | [`Face`](#face) |  |
 | 57 | `faceArrived` | `UInt64` | The number of the `showFace` that has just arrived. The next can follow. |
 | 58 | `wantFace` | `Void` | Someone needs the next `showFace` to be whole. |
+| 59 | `askPassword` | `Void` | The person's password, which only `passwordStart` and `passwordProof` say something about. So the client also finds out whether this is the right server. |
+| 60 | `sign` | [`Sign`](#sign) |  |
+| 61 | `goTo` | `UInt16` | Sign in at this port instead, on the same computer. |
+
+## Sign
+
+| Number | Name | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 | `key` | `Data` | One of those in `signIn`. |
+| 1 | `challenge` | `Data` | The client signs this after the SHA-256 hash of the certificate that it sees, for the namespace `fae`. So nobody in between can use the signature. |
 
 ## InRoom
 
@@ -225,10 +238,11 @@ Exactly one of these at a time.
 | --- | --- | --- | --- |
 | 0 | `version` | `UInt16` |  |
 | 1 | `secret` | `Data` | From a link, or a token. Empty where the connection proves who it is. |
-| 2 | `password` | `Data` | Someone with a password sends OPAQUE's first message instead. |
+| 2 | `password` | `Data` | Not used any more, like `plainPassword`. `passwordStart` has taken its place. |
 | 3 | `wantsDirect` | `Bool` | Asks for the way over the network, from a client that uses SSH. |
-| 4 | `plainPassword` | `Text` | The password itself, only from the page that the desktop gives to browsers. OPAQUE would protect it from someone who pretends to be the desktop, but they would send their own page. |
+| 4 | `plainPassword` | `Text` |  |
 | 5 | `blocksCapture` | `Bool` | Whether this client can keep other programs from capturing its window. Only its word for it. |
+| 6 | `passed` | `Data` | From an earlier `welcome`, after the connection was lost for a moment. |
 
 ## Welcome
 
@@ -243,6 +257,7 @@ Exactly one of these at a time.
 | 6 | `certificate` | `Data` | The SHA-256 hash of the certificate there. |
 | 7 | `sizeStays` | `Bool` | Nobody connected can change how large the desktop is. |
 | 8 | `cards` | `Data` | The addresses of the computer's network cards with six bytes each, for waking it up later. Only for the owner. |
+| 9 | `passed` | `Data` | For `hello` when the connection is lost for a moment, so that nobody has to enter the desktop's password again. Empty if it has none. |
 
 ## SignIn
 
@@ -257,6 +272,8 @@ Exactly one of these at a time.
 | 6 | `ticket` | `Data` | From Kerberos, for the service `HTTP` on the server. |
 | 7 | `clientPort` | `UInt16` | Where Fae's own client waits for the browser, on the person's computer. The page there sends it on after asking them. Zero for browsers. |
 | 8 | `note` | `Data` | From a gateway that the server trusts, which has signed them in. |
+| 9 | `keys` | `Data` | The public SSH keys that the client can sign with, one after another as SSH writes them, each with its length in four bytes before it. |
+| 10 | `provesPassword` | `Bool` | Whether the client understands `askPassword`. |
 
 ## Question
 

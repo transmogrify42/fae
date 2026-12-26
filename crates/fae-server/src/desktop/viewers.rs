@@ -25,6 +25,8 @@ use super::policies::{self, Policies};
 use super::rate::{PLENTY, Pace, Rate};
 use super::system::Wake;
 use super::timing::Timing;
+use crate::identity;
+use crate::identity::people::People;
 use agents::Agent;
 use calling::Call;
 use chat::Written;
@@ -942,7 +944,13 @@ impl Viewers {
         });
         let people: Vec<_> = people.collect();
         drop(list);
-        self.audit.write(audit::STATUS, json!({ "people": people }));
+        let open = identity::everyone().map(People::without_users);
+        let open = open.ok().filter(|open| !open.allowed.is_empty());
+        let open = open.and_then(|open| serde_json::to_value(open).ok());
+        // The service doesn't read longer lines. Then others can still use this desktop's own port.
+        let open = open.filter(|open| open.to_string().len() < 8 << 10);
+        self.audit
+            .write(audit::STATUS, json!({ "people": people, "open": open }));
     }
 
     /// Tells everyone that the desktop has ended, and removes them.

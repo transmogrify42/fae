@@ -1,80 +1,105 @@
 ---
 title: Connect to a desktop
-description: Connect over SSH, with a link, with a password or in a browser.
+description: Open a desktop on this computer or on another one, from the app or a browser.
 sidebar:
   order: 1
 ---
 
-| You have | Use |
-| --- | --- |
-| SSH access to the server | `fae connect zoe@server:work` |
-| A link | `fae connect LINK`, or open it in a browser |
-| A desktop's password | `fae connect fae://server:8032` |
-| [Your own daemon](/fae/use/daemon/) on the server | `fae connect fae://zoe@server:8443`, or `https://server:8443` in a browser |
-| An account on a [managed server](/fae/servers/setup/) | `fae connect fae://zoe@server`, or `https://server` in a browser |
-
-`fae` without a command opens a window with the desktops that you opened lately. You can type an address there too.
-
-## Over SSH
-
-Put whatever you would give to `ssh` in front of the desktop's name or number:
+## On this computer
 
 ```sh
-fae connect zoe@server:work
-fae server:32        # the same, shorter
-fae zoe@10.0.0.7     # your only desktop there
+fae connect 32
 ```
 
-Fae has to be installed on both computers. The connection starts over SSH. If the desktop's own port can be reached, the
-connection moves there, because it copes better with poor networks.
+If you have only one desktop, `fae connect` is enough. `fae list` shows them all.
 
-To use a browser over SSH, run this on your own computer. The server needs no open port, and the browser shows no
-warning:
+## On another computer
+
+Write the computer and the desktop's number:
 
 ```sh
-fae tunnel server:32
+fae server:32
 ```
 
-## With a link
+In the app, enter `server:32` in the start window. In a browser, open `https://server:8032`, which is 8000 plus the desktop's
+number.
 
-On the server, print a link for yourself:
+Fae asks you to sign in. The next time, it recognizes your computer and connects at once.
+
+If the desktop has a name, that works too. Without either, you choose from a list, where you can also start a new desktop:
 
 ```sh
-fae url work             # for the app
-fae url work --browser   # for a browser
+fae server:work
+fae connect server
 ```
 
-Open it within a day. The computer that opens it first can come back for as long as the desktop runs. The link doesn't
-work on any other computer.
+### Sign in as someone else
 
-If you click a link in another program, such as an email, the app asks before it connects. A desktop gets what you type and copy,
-so connect only to people you trust.
-
-To go on with your phone or another computer, open the settings and choose **Show code** next to **Another device**.
-Scan the code there.
-
-## With a password
-
-A password works as often as you like, for anyone who has it:
+Put the username in front:
 
 ```sh
-fae password work            # people can watch
-fae password work --control  # people can also use the mouse and keyboard
+fae zoe@server:32
 ```
 
-Then connect with `fae connect fae://server:8032`, or open `https://server:8032`.
-
-## Ports
-
-Links and passwords use port 8000 plus the display number, such as 8032 for `:32`. Allow it in the server's firewall for
-UDP and TCP. TCP is the fallback for networks that block UDP. `fae start --port` sets another port, and `--local` opens
-none.
-
-## Slow connections
+### Sign in with a certificate
 
 ```sh
-fae connect work --less-data   # less color detail
-fae connect work --limit 5     # at most 5 megabits per second
+fae connect server:32 --certificate me.pem   # from a file
+fae connect server:32 --smart-card           # from a smart card
 ```
 
-Both are also in the settings, under **Connection**. They change only your own picture.
+### Check the fingerprint
+
+The first time that you connect to a computer, Fae may show a fingerprint. Compare it with the one that `fae service status`
+shows on that computer. If they are the same, nobody is in between. With a password, Fae checks this by itself.
+
+## With a one-time link
+
+A link lets you in from a computer where you can't sign in. Make one on the server:
+
+```sh
+fae url 32             # opens in the app
+fae url 32 --browser   # opens in a browser
+```
+
+Open it within a day. It works once, and tells Fae that you are the one who opened it. That computer can then always come back to
+this desktop, but it can't open any other.
+
+Don't give your link to someone else, because Fae would think that they are you. [Invite them](/fae/use/sharing/) instead.
+
+### On your phone
+
+While you are connected, open the settings and choose **Show code** next to **Another device**. Scan the code with your phone.
+
+## Open the port
+
+Your computer has to be able to reach these ports on the server. Allow them in its firewall, for UDP and TCP:
+
+- 8000 plus the desktop's number. Desktop 32 uses port 8032.
+- 8443, to choose from a list or to use a name. On a [managed server](/fae/servers/setup/) it is 443, and no other is needed.
+
+## Through SSH
+
+If the server's firewall lets nothing in but SSH, put `ssh://` in front. Fae uses SSH only when you ask for it this way.
+
+```sh
+fae ssh://zoe@server:32
+```
+
+You sign in as you do with `ssh`. Names from your `~/.ssh/config` work too.
+
+To see the desktop in your browser instead, run this on your own computer and open the address that it prints:
+
+```sh
+fae tunnel ssh://zoe@server:32
+```
+
+## On a slow connection
+
+Open the settings and choose **Connection**. **Use less data** makes colored text and fine lines a little softer, and **Speed limit**
+sets how much Fae may use. Both change only your own picture. From the command line:
+
+```sh
+fae connect server:32 --less-data
+fae connect server:32 --limit 5     # megabits per second
+```

@@ -5,6 +5,7 @@ use fae_server::desktop::{
     Access, Action, Client, Counts, DEFAULT, Duty, Grant, Kind, Policies, SCHEMA, Subject, What,
     account,
 };
+use fae_server::identity::{Proven, Way, people::Known};
 use std::fmt::Write;
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -157,15 +158,19 @@ impl Command {
                     Role::Control => Access::Control,
                     Role::Watching | Role::Agent => Access::Watching,
                 };
-                if access != Access::Owner && !groups.is_empty() {
-                    return Err("Guests are in no groups".into());
-                }
                 let is_you = access == Access::Owner && person == account().name;
                 let groups = match &groups[..] {
                     [] if is_you => &account().groups[..],
                     groups => groups,
                 };
                 let who = Grant {
+                    // Only those who have signed in are in groups. The others are guests.
+                    known: (access != Access::Owner && !groups.is_empty()).then(|| Known {
+                        name: person.clone(),
+                        identity: person.clone(),
+                        groups: groups.to_vec(),
+                        proven: Proven::local(Way::Password, &person),
+                    }),
                     name: person,
                     access,
                 };
@@ -177,7 +182,7 @@ impl Command {
                         is_managed: managed,
                         ..Client::default()
                     },
-                    groups,
+                    groups: groups.to_vec(),
                 };
                 let verdict = match action {
                     Wanted::WithDesktop(action) => {

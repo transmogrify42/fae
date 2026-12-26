@@ -42,6 +42,9 @@ pub struct Known {
     /// Who is connected, and how well that works. The desktop says this, so its owner could change
     /// it.
     pub people: Value,
+    /// Whom its owner lets in, as in their settings.
+    #[serde(default)]
+    pub open: Value,
     /// What the account's programs use.
     #[serde(rename = "use")]
     pub used: Option<Use>,
@@ -170,6 +173,7 @@ mod tests {
             program: "Xfce Session".into(),
             pool: String::new(),
             since: 5,
+            open: Value::Null,
             people: Value::Null,
             used: None,
         };

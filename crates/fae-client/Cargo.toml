@@ -15,6 +15,7 @@ fae-protocol.workspace = true
 fae-sound.workspace = true
 fae-web.workspace = true
 async-hid.workspace = true
+base64 = "0.22"
 cryptoki = "0.12"
 egui = { version = "0.38", default-features = false }
 egui-wgpu = { version = "0.38", default-features = false }

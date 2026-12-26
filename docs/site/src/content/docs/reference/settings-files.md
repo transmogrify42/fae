@@ -15,9 +15,9 @@ None of these files has to exist. Most changes apply right away. The linked page
 | `/etc/fae/banner.md` | [Text before signing in](/fae/servers/setup/#the-sign-in-page) |
 | `/etc/fae/page.toml` | [Look of the sign-in page](/fae/servers/setup/#the-sign-in-page) |
 | `/etc/fae/policy.cedar` | [Policies](/fae/servers/policies/) |
-| `/etc/fae/openid.toml` | [OpenID Connect](/fae/sign-in/openid/) |
+| `/etc/fae/openid.toml` | [OAuth](/fae/sign-in/openid/) |
 | `/etc/fae/saml.toml` | [SAML](/fae/sign-in/saml/) |
-| `/etc/fae/certificates.toml` | [Personal certificates and smart cards](/fae/sign-in/personal-certificates/) |
+| `/etc/fae/certificates.toml` | [PKI: personal certificates and smart cards](/fae/sign-in/personal-certificates/) |
 | `/etc/fae/kerberos.toml` | [Kerberos](/fae/sign-in/kerberos/) |
 | `/etc/fae/accounts.toml` | [Automatic accounts](/fae/sign-in/overview/#create-accounts-automatically) |
 | `/etc/fae/devices.toml` | [Managed computers](/fae/sign-in/managed-computers/) |
@@ -29,7 +29,11 @@ None of these files has to exist. Most changes apply right away. The linked page
 | `/etc/fae/recordings.toml` | [Recordings](/fae/servers/recordings/) |
 | `/etc/fae/history.toml` | [History in the console](/fae/servers/console/#history) |
 | `/etc/pam.d/fae` | How passwords are checked, and who can sign in |
+| `/etc/fae/people.toml` | [Groups, aliases and blocks](/fae/use/people/) for everyone |
 | `~/.config/fae/policy.cedar` | [Policies](/fae/servers/policies/) of a desktop's owner |
+| `~/.config/fae/people.toml` | [Whom you let in](/fae/use/people/), with groups, aliases and blocks |
+| `~/.config/fae/openid.toml`, `certificates.toml` | [OAuth and PKI](/fae/use/signing-in/) for your own desktops, as in `/etc/fae` |
+| `~/.config/fae/service.toml` | Port and certificate of [your own service](/fae/use/service/) |
 
 ## Data
 

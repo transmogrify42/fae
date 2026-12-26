@@ -2,10 +2,11 @@
 namespace Fae {
   entity Group;
 
-  // Someone with an account on the desktop's computer, by its name.
+  // Someone who has signed in, by the name that Fae knows them by: a username, an OAuth account, the
+  // name in a certificate, or an alias. The groups are Fae's own, and those of the provider.
   entity Person in [Group];
 
-  // Someone who came with a link or a password, by the name that everyone sees. The desktop's
+  // Someone who came with an invitation or didn't sign in, by the name that everyone sees. The desktop's
   // owner chose it, so it doesn't prove who they are.
   entity Guest;
 
@@ -31,6 +32,8 @@ namespace Fae {
     // their computer is managed. /etc/fae/devices.toml sets this up. Only the managed service
     // knows it, so it is false for everyone else.
     managedDevice: Bool,
+    // Whether a one-time link has said who they are, instead of a way to sign in.
+    oneTimeLink: Bool,
   };
 
   // "listen" is for the desktop's sound, and "speak" and "film" are for giving its apps
@@ -95,9 +98,9 @@ namespace Fae {
   // For administrators, in the console and over its API. "observe" shows all desktops, who uses them
   // and how busy the servers are, but nothing of what is on the desktops. "manage" is for ending
   // desktops, sending messages to people, signing them out, and keeping new desktops away from a
-  // server. Behind a gateway, only the gateway's policies decide this. Nobody may do it unless a
+  // server. "administer" is for users, groups, blocks and the ways to sign in. Behind a gateway, only the gateway's policies decide this. Nobody may do it unless a
   // policy permits it.
-  action "observe", "manage" appliesTo {
+  action "observe", "manage", "administer" appliesTo {
     principal: Person,
     resource: Computer,
     context: {
@@ -113,6 +116,7 @@ namespace Fae {
       role: String,
       address?: ipaddr,
       managedDevice: Bool,
+      oneTimeLink: Bool,
       // "text", "richText" or "image".
       contentType: String,
       // Zero when someone has only said that they copied something.
@@ -128,6 +132,7 @@ namespace Fae {
       role: String,
       address?: ipaddr,
       managedDevice: Bool,
+      oneTimeLink: Bool,
       sizeBytes: Long,
       // Missing when Fae only asks whether to offer this to someone at all.
       file?: {

@@ -6,9 +6,10 @@ sidebar:
 ---
 
 ```sh
-fae run server gimp picture.png
+fae run ssh://server gimp picture.png
 ```
 
 The app opens in a window of its own, with no desktop around it. Closing the window closes the app.
 
-`server` is whatever you would give to `ssh`. Fae and the app have to be installed there.
+This goes through SSH, so `server` is whatever you would give to `ssh`, such as `zoe@server`. Fae and the app have to be
+installed there.

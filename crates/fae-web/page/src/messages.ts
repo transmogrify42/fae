@@ -379,7 +379,23 @@ export const ToServer_Which = {
 * may then draw as many. Clients that don't say it have 60.
 *
 */
-  SCREEN_RATE: 81
+  SCREEN_RATE: 81,
+  /**
+* OPAQUE's first message, after `askPassword`.
+*
+*/
+  PASSWORD_START: 82,
+  /**
+* The answer to `sign`, in the form of `ssh-keygen -Y sign`.
+*
+*/
+  SIGNATURE: 83,
+  /**
+* Only from the service, before `comesFrom`: whom it has signed in, as JSON. Without it, it is
+* the desktop's owner.
+*
+*/
+  IDENTIFIED: 84
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -465,6 +481,9 @@ export class ToServer extends $.Struct {
   static readonly TALK = ToServer_Which.TALK;
   static readonly SHOW_FACE = ToServer_Which.SHOW_FACE;
   static readonly SCREEN_RATE = ToServer_Which.SCREEN_RATE;
+  static readonly PASSWORD_START = ToServer_Which.PASSWORD_START;
+  static readonly SIGNATURE = ToServer_Which.SIGNATURE;
+  static readonly IDENTIFIED = ToServer_Which.IDENTIFIED;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -2216,6 +2235,80 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 81, this);
     $.utils.setUint16(8, value, this);
   }
+  _adoptPasswordStart(value: $.Orphan<$.Data>): void {
+    $.utils.setUint16(0, 82, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownPasswordStart(): $.Orphan<$.Data> {
+    return $.utils.disown(this.passwordStart);
+  }
+  /**
+* OPAQUE's first message, after `askPassword`.
+*
+*/
+  get passwordStart(): $.Data {
+    $.utils.testWhich("passwordStart", $.utils.getUint16(0, this), 82, this);
+    return $.utils.getData(0, this);
+  }
+  _hasPasswordStart(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initPasswordStart(length: number): $.Data {
+    $.utils.setUint16(0, 82, this);
+    return $.utils.initData(0, length, this);
+  }
+  get _isPasswordStart(): boolean {
+    return $.utils.getUint16(0, this) === 82;
+  }
+  set passwordStart(value: $.Data) {
+    $.utils.setUint16(0, 82, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptSignature(value: $.Orphan<$.Data>): void {
+    $.utils.setUint16(0, 83, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSignature(): $.Orphan<$.Data> {
+    return $.utils.disown(this.signature);
+  }
+  /**
+* The answer to `sign`, in the form of `ssh-keygen -Y sign`.
+*
+*/
+  get signature(): $.Data {
+    $.utils.testWhich("signature", $.utils.getUint16(0, this), 83, this);
+    return $.utils.getData(0, this);
+  }
+  _hasSignature(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSignature(length: number): $.Data {
+    $.utils.setUint16(0, 83, this);
+    return $.utils.initData(0, length, this);
+  }
+  get _isSignature(): boolean {
+    return $.utils.getUint16(0, this) === 83;
+  }
+  set signature(value: $.Data) {
+    $.utils.setUint16(0, 83, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Only from the service, before `comesFrom`: whom it has signed in, as JSON. Without it, it is
+* the desktop's owner.
+*
+*/
+  get identified(): string {
+    $.utils.testWhich("identified", $.utils.getUint16(0, this), 84, this);
+    return $.utils.getText(0, this);
+  }
+  get _isIdentified(): boolean {
+    return $.utils.getUint16(0, this) === 84;
+  }
+  set identified(value: string) {
+    $.utils.setUint16(0, 84, this);
+    $.utils.setText(0, value, this);
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -2269,7 +2362,7 @@ export const ToClient_Which = {
 */
   ENDED: 4,
   /**
-* OPAQUE's second message, if hello had the first one.
+* OPAQUE's second message, for `passwordStart`.
 *
 */
   PASSWORD_ANSWER: 5,
@@ -2490,7 +2583,19 @@ export const ToClient_Which = {
 * Someone needs the next `showFace` to be whole.
 *
 */
-  WANT_FACE: 58
+  WANT_FACE: 58,
+  /**
+* The person's password, which only `passwordStart` and `passwordProof` say something about. So
+* the client also finds out whether this is the right server.
+*
+*/
+  ASK_PASSWORD: 59,
+  SIGN: 60,
+  /**
+* Sign in at this port instead, on the same computer.
+*
+*/
+  GO_TO: 61
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -2553,6 +2658,9 @@ export class ToClient extends $.Struct {
   static readonly FACE = ToClient_Which.FACE;
   static readonly FACE_ARRIVED = ToClient_Which.FACE_ARRIVED;
   static readonly WANT_FACE = ToClient_Which.WANT_FACE;
+  static readonly ASK_PASSWORD = ToClient_Which.ASK_PASSWORD;
+  static readonly SIGN = ToClient_Which.SIGN;
+  static readonly GO_TO = ToClient_Which.GO_TO;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -2680,7 +2788,7 @@ export class ToClient extends $.Struct {
     return $.utils.disown(this.passwordAnswer);
   }
   /**
-* OPAQUE's second message, if hello had the first one.
+* OPAQUE's second message, for `passwordStart`.
 *
 */
   get passwordAnswer(): $.Data {
@@ -3870,10 +3978,109 @@ export class ToClient extends $.Struct {
   set wantFace(_: true) {
     $.utils.setUint16(0, 58, this);
   }
+  get _isAskPassword(): boolean {
+    return $.utils.getUint16(0, this) === 59;
+  }
+  set askPassword(_: true) {
+    $.utils.setUint16(0, 59, this);
+  }
+  _adoptSign(value: $.Orphan<Sign>): void {
+    $.utils.setUint16(0, 60, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownSign(): $.Orphan<Sign> {
+    return $.utils.disown(this.sign);
+  }
+  get sign(): Sign {
+    $.utils.testWhich("sign", $.utils.getUint16(0, this), 60, this);
+    return $.utils.getStruct(0, Sign, this);
+  }
+  _hasSign(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initSign(): Sign {
+    $.utils.setUint16(0, 60, this);
+    return $.utils.initStructAt(0, Sign, this);
+  }
+  get _isSign(): boolean {
+    return $.utils.getUint16(0, this) === 60;
+  }
+  set sign(value: Sign) {
+    $.utils.setUint16(0, 60, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  /**
+* Sign in at this port instead, on the same computer.
+*
+*/
+  get goTo(): number {
+    $.utils.testWhich("goTo", $.utils.getUint16(0, this), 61, this);
+    return $.utils.getUint16(4, this);
+  }
+  get _isGoTo(): boolean {
+    return $.utils.getUint16(0, this) === 61;
+  }
+  set goTo(value: number) {
+    $.utils.setUint16(0, 61, this);
+    $.utils.setUint16(4, value, this);
+  }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
     return $.utils.getUint16(0, this) as ToClient_Which;
   }
+}
+export class Sign extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Sign",
+    id: "83f550058256545a",
+    size: new $.ObjectSize(0, 2),
+  };
+  _adoptKey(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownKey(): $.Orphan<$.Data> {
+    return $.utils.disown(this.key);
+  }
+  /**
+* One of those in `signIn`.
+*
+*/
+  get key(): $.Data {
+    return $.utils.getData(0, this);
+  }
+  _hasKey(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initKey(length: number): $.Data {
+    return $.utils.initData(0, length, this);
+  }
+  set key(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
+  _adoptChallenge(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownChallenge(): $.Orphan<$.Data> {
+    return $.utils.disown(this.challenge);
+  }
+  /**
+* The client signs this after the SHA-256 hash of the certificate that it sees, for the namespace
+* `fae`. So nobody in between can use the signature.
+*
+*/
+  get challenge(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasChallenge(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initChallenge(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set challenge(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "Sign_" + super.toString(); }
 }
 export class InRoom extends $.Struct {
   static readonly _capnp = {
@@ -4118,7 +4325,7 @@ export class Hello extends $.Struct {
   static readonly _capnp = {
     displayName: "Hello",
     id: "e75ebffd731b4689",
-    size: new $.ObjectSize(8, 3),
+    size: new $.ObjectSize(8, 4),
   };
   get version(): number {
     return $.utils.getUint16(0, this);
@@ -4155,7 +4362,7 @@ export class Hello extends $.Struct {
     return $.utils.disown(this.password);
   }
   /**
-* Someone with a password sends OPAQUE's first message instead.
+* Not used any more, like `plainPassword`. `passwordStart` has taken its place.
 *
 */
   get password(): $.Data {
@@ -4180,11 +4387,6 @@ export class Hello extends $.Struct {
   set wantsDirect(value: boolean) {
     $.utils.setBit(16, value, this);
   }
-  /**
-* The password itself, only from the page that the desktop gives to browsers. OPAQUE would
-* protect it from someone who pretends to be the desktop, but they would send their own page.
-*
-*/
   get plainPassword(): string {
     return $.utils.getText(2, this);
   }
@@ -4201,13 +4403,35 @@ export class Hello extends $.Struct {
   set blocksCapture(value: boolean) {
     $.utils.setBit(17, value, this);
   }
+  _adoptPassed(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(3, this));
+  }
+  _disownPassed(): $.Orphan<$.Data> {
+    return $.utils.disown(this.passed);
+  }
+  /**
+* From an earlier `welcome`, after the connection was lost for a moment.
+*
+*/
+  get passed(): $.Data {
+    return $.utils.getData(3, this);
+  }
+  _hasPassed(): boolean {
+    return !$.utils.isNull($.utils.getPointer(3, this));
+  }
+  _initPassed(length: number): $.Data {
+    return $.utils.initData(3, length, this);
+  }
+  set passed(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(3, this));
+  }
   toString(): string { return "Hello_" + super.toString(); }
 }
 export class Welcome extends $.Struct {
   static readonly _capnp = {
     displayName: "Welcome",
     id: "ae79dc92dcd2721d",
-    size: new $.ObjectSize(16, 4),
+    size: new $.ObjectSize(16, 5),
   };
   get version(): number {
     return $.utils.getUint16(0, this);
@@ -4320,13 +4544,36 @@ export class Welcome extends $.Struct {
   set cards(value: $.Data) {
     $.utils.copyFrom(value, $.utils.getPointer(3, this));
   }
+  _adoptPassed(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(4, this));
+  }
+  _disownPassed(): $.Orphan<$.Data> {
+    return $.utils.disown(this.passed);
+  }
+  /**
+* For `hello` when the connection is lost for a moment, so that nobody has to enter the desktop's
+* password again. Empty if it has none.
+*
+*/
+  get passed(): $.Data {
+    return $.utils.getData(4, this);
+  }
+  _hasPassed(): boolean {
+    return !$.utils.isNull($.utils.getPointer(4, this));
+  }
+  _initPassed(length: number): $.Data {
+    return $.utils.initData(4, length, this);
+  }
+  set passed(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(4, this));
+  }
   toString(): string { return "Welcome_" + super.toString(); }
 }
 export class SignIn extends $.Struct {
   static readonly _capnp = {
     displayName: "SignIn",
     id: "fcae479d90f90597",
-    size: new $.ObjectSize(8, 6),
+    size: new $.ObjectSize(8, 7),
   };
   get version(): number {
     return $.utils.getUint16(0, this);
@@ -4451,6 +4698,39 @@ export class SignIn extends $.Struct {
   }
   set note(value: $.Data) {
     $.utils.copyFrom(value, $.utils.getPointer(5, this));
+  }
+  _adoptKeys(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(6, this));
+  }
+  _disownKeys(): $.Orphan<$.Data> {
+    return $.utils.disown(this.keys);
+  }
+  /**
+* The public SSH keys that the client can sign with, one after another as SSH writes them, each with
+* its length in four bytes before it.
+*
+*/
+  get keys(): $.Data {
+    return $.utils.getData(6, this);
+  }
+  _hasKeys(): boolean {
+    return !$.utils.isNull($.utils.getPointer(6, this));
+  }
+  _initKeys(length: number): $.Data {
+    return $.utils.initData(6, length, this);
+  }
+  set keys(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(6, this));
+  }
+  /**
+* Whether the client understands `askPassword`.
+*
+*/
+  get provesPassword(): boolean {
+    return $.utils.getBit(17, this);
+  }
+  set provesPassword(value: boolean) {
+    $.utils.setBit(17, value, this);
   }
   toString(): string { return "SignIn_" + super.toString(); }
 }

@@ -131,3 +131,29 @@ export function write(cell: HTMLElement, text: string, more = ""): void {
   below.title = more;
   cell.replaceChildren(text, ...(more ? [below] : []));
 }
+
+/** Buttons that act on what the row is about now. */
+export const acting = new WeakMap<HTMLElement, () => void>();
+
+export function button(cell: HTMLElement, text: string, label: string, act: () => void): void {
+  const buttons = [...cell.querySelectorAll("button")];
+  let one = buttons.find(({ textContent }) => textContent === text);
+  if (!one) {
+    one = document.createElement("button");
+    one.type = "button";
+    one.textContent = text;
+    one.addEventListener("click", ({ currentTarget }) => acting.get(currentTarget as HTMLElement)?.());
+    cell.append(one);
+  }
+  one.ariaLabel = label;
+  acting.set(one, act);
+}
+
+/** The same, only if it is of use now. */
+export function offer(cell: HTMLElement, text: string, isOffered: boolean, label: string, act: () => void): void {
+  if (isOffered) {
+    button(cell, text, label, act);
+  } else {
+    cell.querySelectorAll("button").forEach((one) => one.textContent === text && one.remove());
+  }
+}

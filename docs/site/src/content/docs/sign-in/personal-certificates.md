@@ -1,9 +1,11 @@
 ---
-title: Certificates and smart cards
-description: Sign in with a personal certificate or a smart card.
+title: PKI
+description: Sign in with personal certificates and smart cards.
 sidebar:
   order: 4
 ---
+
+These steps are for a [managed server](/fae/servers/setup/). For your own desktops, run [`fae auth add pki`](/fae/use/signing-in/#pki).
 
 ```toml title="/etc/fae/certificates.toml"
 authorities = "/etc/fae/people-ca.pem"      # who issues certificates to people
@@ -27,8 +29,8 @@ Browsers offer the certificates that they or the system know, including those on
 The app takes a file or a smart card:
 
 ```sh
-fae connect --certificate zoe.pem fae://server
-fae connect --smart-card fae://server
+fae connect --certificate zoe.pem server
+fae connect --smart-card server
 ```
 
 Smart cards need [OpenSC](https://github.com/OpenSC/OpenSC), or the PKCS #11 library from the card's maker:

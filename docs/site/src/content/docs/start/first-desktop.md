@@ -10,38 +10,55 @@ You need Fae and a desktop environment on the same Linux computer. [Install Fae]
 ## Start it
 
 ```sh
-fae start --name work
+fae start
 ```
+
+The first time, Fae asks how you want to sign in from other computers. If you aren't sure, choose a password:
+
+```text
+Choose how to sign in to Fae:
+
+  1  OAuth
+  2  PKI
+  3  Username and password
+  4  SSH key
+
+Sign in with: 3
+Password for zoe:
+The same again:
+
+Started GNOME on :32
+
+Connect from another computer:
+
+  fae server:32
+```
+
+It doesn't ask again. [Choose how to sign in](/fae/use/signing-in/) explains the four ways, and how to change this later.
+
+Fae starts the kind of desktop that you already use. If you use none and there are several, it asks which one you want.
 
 The desktop runs under your own account and needs no administrator rights. It keeps running when you close the
 terminal.
 
 ## Open it
 
-On the same computer:
+On another computer with Fae, use the address that `fae start` has printed:
 
 ```sh
-fae connect work
+fae server:32
 ```
 
-From another computer that can reach the first one over SSH:
-
-```sh
-fae connect zoe@server:work
-```
-
-Or open the app without a command, and enter `server:32` or a link:
+Or open the app and enter `server:32`:
 
 ![The start window of the app, with a field for an address or a link.](../../../assets/connect.webp)
 
-From a browser, with nothing to install, open the link that this command prints:
+On the same computer, `fae connect` is enough.
 
-```sh
-fae url work --browser
-```
+From a browser, with nothing to install, open `https://server:8032`. The port is 8000 plus the desktop's number. The browser shows
+a warning, because Fae makes its own certificate. [Certificates](/fae/servers/certificates/) explains how to replace it.
 
-The browser shows a warning, because the desktop's certificate is self-signed. [Certificates](/fae/servers/certificates/)
-explains how to replace it.
+If you can't connect, the server's firewall may be closed. [Open the port](/fae/use/connecting/#open-the-port).
 
 ## Find your way around
 
@@ -55,7 +72,9 @@ explains how to replace it.
 
 ```sh
 fae list
-fae stop work
+fae stop 32
 ```
 
 `fae stop` ends the desktop and every program in it.
+
+If you use several, give them names, such as `fae start --name work`. You can then write `work` instead of the number.

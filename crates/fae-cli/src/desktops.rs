@@ -1,10 +1,13 @@
 //! `fae start`, `fae share`, `fae url`, `fae people`, `fae list`, `fae stop` and hidden ones.
 
 use crate::ask_password;
+use crate::auth;
 use clap::Subcommand;
+use fae_protocol::link::Link;
 use fae_server::desktop::{
     self, Access, Container, Desktop, Drawing, Files, Grant, Name, Options, Person, Size, Which,
 };
+use fae_server::identity::managing;
 use std::ffi::OsString;
 use std::fmt::Write;
 use std::fs::File;
@@ -92,13 +95,17 @@ pub enum Command {
         #[arg(long)]
         browser: bool,
     },
-    /// Print a link for opening a desktop yourself, without SSH
+    /// Print a link that lets you into a desktop from a computer where you can't sign in
     ///
-    /// Open it within a day. That computer can then come back whenever you like, and no other can
-    /// use the link. It lets its user do everything, so don't pass it on.
+    /// Open it within a day. It works once, and says that whoever opens it is you. That computer can then
+    /// always come back to this desktop, but it can't open any other.
     Url {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
         desktop: Option<Which>,
+        /// Make it for someone else, who is then recognized as this person. They can do what they may do
+        /// after signing in
+        #[arg(long = "for", value_name = "PERSON")]
+        person: Option<String>,
         /// Print one that opens in a browser, where nothing has to be installed
         #[arg(long)]
         browser: bool,
@@ -110,20 +117,15 @@ pub enum Command {
         #[command(flatten)]
         change: Change,
     },
-    /// Set a password for connecting to a desktop without SSH
+    /// Protect a desktop with a password of its own
     ///
-    /// Whoever uses it can watch. It works until the desktop ends, or until you change it. People
-    /// who are connected then stay, but need the new one to come back.
+    /// Everyone has to enter it when they connect, you too, after they have signed in.
     Password {
         /// Its name, or its display number, such as 32 or :32 [default: your only desktop]
         desktop: Option<Which>,
         /// Remove the password
         #[arg(long)]
         remove: bool,
-        /// Let everyone who uses it have the mouse and keyboard too. They can then do
-        /// everything that you can, with your files and wherever you are signed in
-        #[arg(long, conflicts_with = "remove")]
-        control: bool,
     },
     /// List your desktops on this computer
     List {
@@ -157,6 +159,9 @@ pub enum Command {
         /// Where the connection comes from, if this is part of the managed service
         #[arg(long)]
         from: Option<IpAddr>,
+        /// Who it is, as the managed service knows them
+        #[arg(long, hide = true)]
+        who: Option<String>,
         /// The computer there is managed
         #[arg(long, requires = "from")]
         managed: bool,
@@ -252,7 +257,18 @@ impl Command {
                     is_managed: false,
                     owner: None,
                 };
-                start(&options).and_then(|desktop| started(&desktop))
+                if !local {
+                    set_up()?;
+                }
+                #[cfg(target_os = "linux")]
+                if options.command.is_empty() && options.container.is_none() {
+                    choose_kind()?;
+                }
+                #[cfg(target_os = "linux")]
+                if !local {
+                    start_service();
+                }
+                start(&options).map(|desktop| started(&desktop))
             }
             Self::Share {
                 person,
@@ -267,13 +283,25 @@ impl Command {
                 let guest = Grant::guest(&person, guest_access(control))?;
                 link(desktop.as_ref(), &guest, browser)
             }
-            Self::Url { desktop, browser } => link(desktop.as_ref(), &Grant::owner(), browser),
-            Self::People { desktop, change } => people(desktop.as_ref(), &change),
-            Self::Password {
+            Self::Url {
                 desktop,
-                remove,
-                control,
-            } => password(desktop.as_ref(), remove, guest_access(control)),
+                person: Some(person),
+                browser,
+            } => {
+                #[cfg(target_os = "linux")]
+                if fae_server::service::is_running() && !fae_server::identity::is_for_everyone() {
+                    return Err(
+                        "Only an administrator of this computer can make links for others".into(),
+                    );
+                }
+                let link = desktop::link_for(desktop.as_ref(), &person)?;
+                Ok(shown(&link, browser))
+            }
+            Self::Url {
+                desktop, browser, ..
+            } => link(desktop.as_ref(), &Grant::owner(), browser),
+            Self::People { desktop, change } => people(desktop.as_ref(), &change),
+            Self::Password { desktop, remove } => password(desktop.as_ref(), remove),
             Self::List { json } => {
                 let desktops = desktop::list()?;
                 if json {
@@ -299,12 +327,18 @@ impl Command {
                 desktop,
                 from,
                 managed,
+                who,
                 app,
             } => {
                 let started = (!app.is_empty()).then(|| run(app)).transpose()?;
                 let desktop = started.or(desktop);
-                relay(desktop.as_ref(), from.or_else(ssh_comes_from), managed)
-                    .map(|()| String::new())
+                relay(
+                    desktop.as_ref(),
+                    from.or_else(ssh_comes_from),
+                    managed,
+                    who.as_deref(),
+                )
+                .map(|()| String::new())
             }
             Self::Channel { name, desktop } => match desktop::channel(desktop.as_ref(), &name)? {
                 true => Ok(String::new()),
@@ -371,15 +405,55 @@ fn run(app: Vec<OsString>) -> Result<Which, String> {
     Ok(Which::Display(desktop.display))
 }
 
-const OLD_LINKS: &str = "Links from before no longer work. `fae url` and `fae share` make new ones";
+/// Asks how the person wants to sign in, if Fae doesn't know yet.
+fn set_up() -> Result<(), String> {
+    if !auth::can_ask() || managing::is_set_up()? {
+        return Ok(());
+    }
+    auth::add(auth::choose()?)?;
+    println!();
+    Ok(())
+}
+
+/// Asks which kind of desktop they want, if they run none and several are installed.
+#[cfg(target_os = "linux")]
+fn choose_kind() -> Result<(), String> {
+    let kinds = desktop::kinds();
+    if kinds.is_empty() || !auth::can_ask() {
+        return Ok(());
+    }
+    println!("Choose a desktop:\n");
+    let names: Vec<_> = kinds.iter().map(|(_, name)| name.as_str()).collect();
+    let index = auth::pick("Start: ", &names)?;
+    println!();
+    desktop::choose_kind(&kinds[index].0)?;
+    Ok(())
+}
+
+/// Starts the person's service, unless there is one. Desktops can be reached without it, so this
+/// isn't important enough to stop for.
+#[cfg(target_os = "linux")]
+fn start_service() {
+    use fae_server::{daemon, service};
+    if service::is_running() || !matches!(daemon::find(), Ok(None)) {
+        return;
+    }
+    let started = daemon::Settings::load().and_then(|settings| crate::service::start(&settings));
+    if let Err(reason) = started {
+        eprintln!("{reason}. Your desktops can still be reached by number\n");
+    }
+}
 
 fn link(desktop: Option<&Which>, grant: &Grant, browser: bool) -> Result<String, String> {
-    let link = desktop::link(desktop, grant)?;
-    Ok(if browser {
+    Ok(shown(&desktop::link(desktop, grant)?, browser))
+}
+
+fn shown(link: &Link, browser: bool) -> String {
+    if browser {
         format!("{}\n", link.for_browser())
     } else {
         format!("{link}\n")
-    })
+    }
 }
 
 fn guest_access(control: bool) -> Access {
@@ -458,33 +532,33 @@ fn table_of_people(people: &[Person]) -> String {
     text
 }
 
-fn password(desktop: Option<&Which>, remove: bool, access: Access) -> Result<String, String> {
+fn password(desktop: Option<&Which>, remove: bool) -> Result<String, String> {
     if remove {
-        desktop::set_password(desktop, None, access)?;
-        return Ok(format!("Removed the password. {OLD_LINKS}\n"));
+        let title = desktop::set_password(desktop, None)?;
+        return Ok(format!("Removed the password of desktop {title}\n"));
     }
     let password = ask_password("New password: ")?;
-    if ask_password("The same again: ")? != password {
+    if auth::can_ask() && ask_password("The same again: ")? != password {
         return Err("The two passwords are different".into());
     }
-    let place = desktop::set_password(desktop, Some(&password), access)?;
-    let may = if access == Access::Control {
-        "use the desktop as you can"
-    } else {
-        "watch. With --control they could use it too"
-    };
+    let title = desktop::set_password(desktop, Some(&password))?;
     Ok(format!(
-        "Whoever has this password can {may}.\n\nConnect with this password from another computer:\n\n  fae connect {place}\n\n\
-         Or open this in a browser there:\n\n  {}\n\n{OLD_LINKS}\n",
-        place.for_browser()
+        "Everyone who connects to desktop {title} has to enter this password now, you too\n"
     ))
 }
 
-fn relay(desktop: Option<&Which>, from: Option<IpAddr>, is_managed: bool) -> Result<(), String> {
+fn relay(
+    desktop: Option<&Which>,
+    from: Option<IpAddr>,
+    is_managed: bool,
+    who: Option<&str>,
+) -> Result<(), String> {
+    let who = who.map(serde_json::from_str).transpose();
+    let who = who.map_err(|reason| reason.to_string())?;
     let mut from_desktop = desktop::connect(desktop)?;
     let failed = |reason| format!("Can't pass the connection on: {reason}");
     if let Some(from) = from {
-        desktop::introduce(&mut from_desktop, from, is_managed).map_err(failed)?;
+        desktop::introduce(&mut from_desktop, from, is_managed, who.as_ref()).map_err(failed)?;
     }
     let mut to_desktop = from_desktop.try_clone().map_err(failed)?;
     let [mut input, mut output] = pipes();
@@ -545,52 +619,47 @@ fn pass_on(from: &mut impl Read, to: &mut impl io::Write) -> io::Result<()> {
     }
 }
 
-fn started(desktop: &Desktop) -> Result<String, String> {
-    let Desktop {
-        display,
-        program,
-        renderer,
-        ..
-    } = desktop;
-    let (title, stop) = (desktop.title(), desktop.name.as_ref());
-    let stop = stop.map_or_else(|| display.to_string(), ToString::to_string);
-    let link = if desktop.network.is_some() {
-        let link = desktop::link(Some(&Which::Display(*display)), &Grant::owner())?;
+fn started(desktop: &Desktop) -> String {
+    let (program, renderer) = (&desktop.program, &desktop.renderer);
+    let name = desktop.name.as_ref();
+    let called = name.map_or(String::new(), |name| format!(", called {name}"));
+    let mut text = if desktop.is_open {
         format!(
-            "From another computer, connect over SSH, or with this link. The first\n\
-             computer that opens it can always come back, and no other can use it:\n\n  \
-             fae connect '{link}'\n\n"
+            "Sharing desktop :{}{called}, which is open already\n",
+            desktop.display
         )
     } else {
-        String::new()
+        format!("Started {program} on :{}{called}\n", desktop.display)
     };
-    let drawing = match desktop.drawing {
-        Drawing::OnGpu => format!("It draws on the GPU: {renderer}"),
-        Drawing::OnCpu => {
-            "It draws on the CPU, because Fae found no GPU it can use. `fae probe` shows why".into()
-        }
-        Drawing::AppsOnCpu => format!("Its apps draw on the CPU: they can't use {renderer}"),
-        Drawing::NvidiaNeedsModeset => format!(
+    // The GPU is what everyone expects, so only the rest needs words.
+    let slower = match desktop.drawing {
+        Drawing::OnGpu => None,
+        Drawing::OnCpu => Some(
+            "It draws on the CPU, because Fae found no GPU it can use. `fae probe` shows why"
+                .into(),
+        ),
+        Drawing::AppsOnCpu => Some(format!(
+            "Its apps draw on the CPU: they can't use {renderer}"
+        )),
+        Drawing::NvidiaNeedsModeset => Some(format!(
             "Its apps draw on the CPU: they can't use {renderer}. NVIDIA's driver usually \
              needs nvidia-drm.modeset=1 for this, and a restart"
-        ),
+        )),
     };
-    let encoding = encoding(desktop).map_or(String::new(), |text| text + "\n");
-    if desktop.is_open {
-        let monitor = if !desktop.hides_monitor {
-            ""
-        } else {
-            "While you use it from another computer, its own monitor is dark\n"
-        };
-        return Ok(format!(
-            "Sharing desktop {title}, which is open already\n{monitor}{encoding}\
-             See it with `fae connect {stop}`. Stop sharing it with `fae stop {stop}`\n{link}"
-        ));
+    let monitor = (desktop.is_open && desktop.hides_monitor)
+        .then(|| "While you use it from another computer, its own monitor is dark".to_owned());
+    for line in [slower, encoding(desktop), monitor].into_iter().flatten() {
+        text += &format!("{line}\n");
     }
-    Ok(format!(
-        "Started desktop {title}, running {program}\n{drawing}\n{encoding}\
-         See it with `fae connect {stop}`. End it with `fae stop {stop}`\n{link}"
-    ))
+    let Some(address) = desktop.address() else {
+        text += &format!("\nSee it with `fae connect {}`\n", desktop.display);
+        return text;
+    };
+    text += &format!("\nConnect from another computer:\n\n  fae {address}\n");
+    if !managing::is_set_up().unwrap_or(true) {
+        text += "\nNobody can sign in yet. Set it up with `fae auth add`\n";
+    }
+    text
 }
 
 /// Says so if only the CPU can encode the video. When it draws too, that is no surprise.

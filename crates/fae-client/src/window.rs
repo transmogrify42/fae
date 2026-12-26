@@ -350,7 +350,33 @@ impl Program {
         }
     }
 
+    /// Asks for the desktop's password in the start window, which someone who came from a terminal
+    /// doesn't have yet.
+    fn ask(&mut self, events: &ActiveEventLoop, remote: Remote, text: String) {
+        if self.start.is_none() {
+            match StartWindow::open(events, self.proxy.clone(), self.address.clone(), None) {
+                Ok(start) => self.start = Some(start),
+                Err(reason) => return self.finish(events, Err(reason)),
+            }
+        }
+        let Some(start) = &mut self.start else { return };
+        let (answers, given) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            if let Ok(start::Answer::Text(text)) = given.recv() {
+                remote.send(ToServer::Answer(&text));
+            }
+        });
+        start.wait_for(answers);
+        start.ask(start::Question::Text {
+            text,
+            is_secret: true,
+        });
+    }
+
     fn do_wish(&mut self, events: &ActiveEventLoop, wish: Wish) {
+        if self.find_local.is_none() {
+            return self.finish(events, Ok(()));
+        }
         let (Wish::Connect(address), Some(find_local)) = (wish, self.find_local) else {
             return self.choose_again(events, None);
         };
@@ -444,7 +470,11 @@ impl Program {
         let Some(Desktop { app, .. }) = &mut self.desktop else {
             return;
         };
-        if app.shown.is_some() {
+        if let Some(text) = app.asks.take() {
+            let remote = app.remote.clone();
+            return self.ask(events, remote, text);
+        }
+        if app.shown.is_some() && !app.is_lost {
             if let Some(start) = self.start.take() {
                 start.address().clone_into(&mut self.address);
                 self.is_remembered = false;
@@ -705,6 +735,8 @@ struct App {
     is_lost: bool,
     only_ssh: bool,
     /// The computer is waking up, and the person doesn't know yet.
+    /// The desktop's password that has to be asked for.
+    asks: Option<String>,
     wakes: bool,
     /// Whether the last picture had a color for each pixel.
     full_color: bool,
@@ -794,6 +826,7 @@ impl App {
             cursor: None,
             is_lost: false,
             only_ssh: false,
+            asks: None,
             wakes: false,
             full_color: true,
             layout: Layout::watch(display),
@@ -1880,6 +1913,7 @@ impl App {
                 self.only_ssh = true;
                 self.show_title();
             }
+            Event::Asks(text) => self.asks = Some(text),
             Event::Wakes => self.wakes = true,
             Event::Lost => {
                 self.is_lost = true;

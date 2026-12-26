@@ -2,11 +2,11 @@
 //! a sign-in that isn't finished.
 
 use crate::desktop::certificates::hash_of;
+use crate::desktop::system;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -32,8 +32,8 @@ impl Kept {
             return Err("Too many people are signing in".into());
         }
         let text = serde_json::to_vec(what).map_err(|reason| reason.to_string())?;
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true).mode(0o600);
+        let mut options = system::private_file();
+        options.write(true).create_new(true);
         let file = options.open(self.file(secret));
         file.and_then(|mut file| file.write_all(&text))
             .map_err(|reason| format!("Can't write to {}: {reason}", self.folder.display()))
@@ -73,6 +73,19 @@ impl Kept {
             .count()
     }
 
+    /// All of them, and when each was last used, in seconds since 1970.
+    pub fn all<T: DeserializeOwned>(&self) -> Vec<(T, u64)> {
+        self.sweep();
+        let files = fs::read_dir(&self.folder).into_iter().flatten().flatten();
+        let read = files.filter_map(|file| {
+            let what = serde_json::from_slice(&fs::read(file.path()).ok()?).ok()?;
+            let used = file.metadata().and_then(|about| about.modified()).ok()?;
+            let used = used.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+            Some((what, used.as_secs()))
+        });
+        read.collect()
+    }
+
     /// Its time starts again.
     pub fn renew(&self, secret: &[u8]) {
         let file = File::options().write(true).open(self.file(secret));
@@ -102,8 +115,7 @@ impl Kept {
 /// Something that nobody can guess.
 pub fn make_secret() -> Result<Vec<u8>, String> {
     let mut secret = vec![0; 32];
-    rustix::rand::getrandom(&mut secret, rustix::rand::GetRandomFlags::empty())
-        .map_err(|reason| format!("Can't make a secret: {reason}"))?;
+    aws_lc_rs::rand::fill(&mut secret).map_err(|_| "Can't make a secret")?;
     Ok(secret)
 }
 

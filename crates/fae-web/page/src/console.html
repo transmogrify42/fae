@@ -12,6 +12,8 @@
       <a href="#servers">Servers</a>
       <a href="#desktops">Desktops</a>
       <a href="#usage">Usage</a>
+      <a href="#users">Users</a>
+      <a href="#authentication">Authentication</a>
       <span id="you"></span>
     </nav>
     <h1>Loading</h1>
@@ -30,6 +32,28 @@
       </div>
       <div class="wide"><table></table></div>
       <p class="empty" hidden></p>
+    </section>
+    <section id="users" aria-label="Users" hidden>
+      <div class="tools">
+        <button type="button" id="guests">Guests</button>
+        <button type="button" id="add-person" class="main">Add a person</button>
+      </div>
+      <div class="wide"><table></table></div>
+      <p class="empty" hidden>People show up here when they sign in.</p>
+      <div id="groups">
+        <div class="heading">
+          <h2>Groups</h2>
+          <button type="button" id="add-group">Add a group</button>
+        </div>
+        <div class="wide"><table></table></div>
+        <p class="empty" hidden>With a group, you can let several people in at once.</p>
+      </div>
+    </section>
+    <section id="authentication" aria-label="Authentication" hidden>
+      <div class="tools">
+        <button type="button" id="add-way" class="main">Add</button>
+      </div>
+      <div class="wide"><table></table></div>
     </section>
     <section id="usage" aria-label="Usage" hidden>
       <div class="tools">
@@ -66,10 +90,10 @@
     <form method="dialog">
       <h2 id="ask-title"></h2>
       <p></p>
-      <label class="text"><textarea rows="4" maxlength="2000" aria-label="Message"></textarea></label>
-      <label class="also"><input type="checkbox"><span></span></label>
+      <div id="fields"></div>
       <p class="problem" role="alert"></p>
       <footer>
+        <span id="others"></span>
         <button type="button" class="cancel">Cancel</button>
         <button type="submit" class="main"></button>
       </footer>

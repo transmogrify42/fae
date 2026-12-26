@@ -3761,6 +3761,10 @@ form button[type="submit"] {
   margin-top: 0.5rem;
 }
 
+form button[type="submit"] ~ button {
+  justify-content: center;
+}
+
 /* The one that most people need. */
 form button.main[type="button"],
 form:not(:has(.main)) button[type="submit"] {

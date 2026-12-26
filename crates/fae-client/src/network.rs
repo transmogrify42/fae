@@ -1,7 +1,7 @@
 //! The way to a desktop's port.
 
 use crate::keychain;
-use crate::session::{Problem, Proof, Route};
+use crate::session::{Problem, Route};
 use fae_network::{Endpoint, From, Pulse, To, close, connect};
 use fae_protocol::Direct;
 use fae_protocol::link::{Fingerprint, Link, Place};
@@ -11,10 +11,8 @@ use std::time::Duration;
 pub struct Network {
     place: Place,
     entry: Entry,
-    /// Only a desktop with this certificate is the right one. None while it isn't known.
-    expected: Option<Fingerprint>,
-    /// From the last connection.
-    seen: Option<Fingerprint>,
+    /// Only a desktop with this certificate is the right one.
+    expected: Fingerprint,
     /// None if the last connection uses HTTPS.
     endpoint: Option<Endpoint>,
     pulse: Pulse,
@@ -22,25 +20,16 @@ pub struct Network {
 
 impl Network {
     pub fn new(link: Link) -> Self {
+        let kept = keychain::recall(&link.place.to_string());
+        // An older desktop may have used the same port.
+        let kept = kept.filter(|(certificate, _)| *certificate == link.fingerprint);
         Self {
             place: link.place.clone(),
-            expected: Some(link.fingerprint),
+            expected: link.fingerprint,
             entry: Entry::Link {
-                token: keychain::recall(&link),
+                token: kept.map(|(_, token)| token),
                 link,
             },
-            seen: None,
-            endpoint: None,
-            pulse: Pulse::default(),
-        }
-    }
-
-    pub fn with_password(place: Place, password: String) -> Self {
-        Self {
-            place,
-            entry: Entry::Password(password),
-            expected: None,
-            seen: None,
             endpoint: None,
             pulse: Pulse::default(),
         }
@@ -53,8 +42,7 @@ impl Network {
         Self {
             place,
             entry: Entry::Token,
-            expected: Some(certificate),
-            seen: None,
+            expected: certificate,
             endpoint: None,
             pulse: Pulse::default(),
         }
@@ -68,7 +56,6 @@ enum Entry {
         /// From an earlier session.
         token: Option<Vec<u8>>,
     },
-    Password(String),
     /// With a token that the session has.
     Token,
 }
@@ -80,28 +67,22 @@ impl Route for Network {
     async fn open(&mut self) -> Result<(From, To), Problem> {
         // The old connection ends now.
         self.pulse = Pulse::default();
-        let connected = connect(&self.place, self.expected, None).await?;
-        self.seen = connected.certificate;
+        let connected = connect(&self.place, Some(self.expected), None).await?;
         self.endpoint = connected.endpoint;
         self.pulse = connected.pulse;
         Ok((connected.from, connected.to))
     }
 
     /// The link goes first, so that nobody else can use it later. Others may have seen it.
-    fn proofs(&self) -> Vec<Proof> {
+    fn proofs(&self) -> Vec<Vec<u8>> {
         match &self.entry {
             Entry::Link { link, token } => {
                 let link = link.secret.to_vec();
                 let secrets = [link].into_iter().chain(token.clone());
-                secrets.map(Proof::Secret).collect()
+                secrets.collect()
             }
-            Entry::Password(password) => vec![Proof::Password(password.clone())],
             Entry::Token => Vec::new(),
         }
-    }
-
-    fn certificate(&self) -> Option<Fingerprint> {
-        self.seen
     }
 
     fn computer(&self) -> Option<&str> {
@@ -117,12 +98,12 @@ impl Route for Network {
     }
 
     fn welcome(&mut self, token: &[u8], _: Option<Direct>) -> bool {
-        // Whoever knew the password has this certificate. Nobody else gets the token.
-        self.expected = self.seen.or(self.expected);
-        if let Entry::Link { link, token: kept } = &self.entry
-            && kept.as_deref() != Some(token)
-        {
-            keychain::keep(link, token);
+        let is_new = match &self.entry {
+            Entry::Link { token: kept, .. } => kept.as_deref() != Some(token),
+            Entry::Token => false,
+        };
+        if is_new {
+            keychain::keep(self.place.to_string(), &self.expected, token);
         }
         true
     }
