@@ -1494,7 +1494,7 @@ dialog .close,
     }
 
     /* So that Tab doesn't go through all of them. */
-    &:not(:hover, :focus-within) > nav {
+    &:not(:hover, :has(:focus-visible)) > nav {
       display: none;
     }
 

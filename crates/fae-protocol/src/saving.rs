@@ -93,11 +93,10 @@ fn chosen_downloads(text: &str, home: &Path) -> Option<PathBuf> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn downloads_go_where_the_person_wants_them() {
         let home = Path::new("/home/a");
