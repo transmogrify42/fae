@@ -83,8 +83,63 @@ kbd {
   --sl-content-width: 60rem;
 }
 
-/* The picture is wide, and lines of text are not. */
-[data-has-hero] .sl-markdown-content :is(.sl-heading-wrapper, .sl-heading-wrapper ~ p) {
+.feature {
   max-width: 40rem;
-  margin-inline: auto;
+  margin: clamp(3.5rem, 8vw, 6rem) auto 0 !important;
+}
+
+.feature h2 {
+  text-wrap: balance;
+}
+
+.feature p {
+  text-wrap: pretty;
+}
+
+.feature > .sl-heading-wrapper + p {
+  margin-top: 0.75rem;
+}
+
+/* Without a picture, the words stand in the middle like the ones above. */
+.feature:not(:has(img)) {
+  text-align: center;
+}
+
+/* With room, the words stand beside their picture and change sides. */
+@media (min-width: 72rem) {
+  .feature:has(img) {
+    display: grid;
+    grid-template: 1fr auto auto 1fr / 2fr 3fr;
+    column-gap: 3rem;
+    max-width: none;
+  }
+
+  .feature:has(img) > * {
+    margin: 0 !important;
+  }
+
+  .feature > .sl-heading-wrapper {
+    grid-row: 2;
+  }
+
+  .feature > .sl-heading-wrapper + p {
+    grid-row: 3;
+    padding-top: 0.75rem;
+  }
+
+  .feature > p:has(img) {
+    grid-area: 1 / 2 / -1 / 3;
+  }
+
+  .feature:nth-of-type(odd):has(img) {
+    grid-template-columns: 3fr 2fr;
+  }
+
+  .feature:nth-of-type(odd):has(img) > * {
+    grid-column: 2;
+  }
+
+  .feature:nth-of-type(odd) > p:has(img) {
+    grid-column: 1;
+  }
 }
