@@ -11,7 +11,6 @@ mod cards;
 mod channels;
 mod chat;
 mod chat_window;
-mod chats;
 mod clipboard;
 mod composer;
 mod connecting;
@@ -48,8 +47,8 @@ mod people;
 mod picture;
 mod player;
 mod prose;
+mod reaching;
 mod recordings;
-mod rooms;
 mod security_keys;
 mod serial_port;
 pub mod service;
@@ -57,6 +56,7 @@ pub mod session;
 mod settings;
 mod shapes;
 mod shortcuts;
+mod signing;
 pub mod sound;
 pub mod ssh;
 mod ssh_questions;
@@ -74,6 +74,7 @@ pub use channels::ForChannel;
 use fae_protocol::link::{Link, Place};
 use fae_protocol::names::Which;
 use identity::{Identity, Proof};
+pub use reaching::find;
 pub use ssh_questions::answer as answer_ssh;
 pub use start::{FindLocal, Local};
 use std::sync::Arc;
@@ -134,11 +135,6 @@ pub fn run_over_ssh(computer: &str, app: &[String], options: Options) -> Result<
 /// works again.
 pub fn show_link(link: Link, options: Options) -> Result<(), String> {
     show_route(network::Network::new(link), options)
-}
-
-/// Shows a desktop that has a password.
-pub fn show_with_password(place: Place, password: String, options: Options) -> Result<(), String> {
-    show_route(network::Network::with_password(place, password), options)
 }
 
 /// Signs in to the managed service on another computer in the terminal, and then shows a desktop

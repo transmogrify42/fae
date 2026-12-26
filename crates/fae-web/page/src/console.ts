@@ -3,7 +3,9 @@
 
 import { Account, TO_CONSOLE } from "./account.ts";
 import { Chart, type Measure, type Period, paintCount, paintLoad, summary } from "./console-charts.ts";
-import { type Column, Table, write } from "./console-table.ts";
+import { ask, close, whenDone } from "./console-ask.ts";
+import { type Known, People } from "./console-people.ts";
+import { type Column, Table, acting, button, offer, write } from "./console-table.ts";
 import {
   type Desktop,
   type Server,
@@ -67,9 +69,16 @@ type Row = Desktop & { server: string };
 let status: Status | undefined;
 let stopped = false;
 
+/** The pages about people, for those who may see them. */
+const ABOUT_PEOPLE = ["users", "authentication"];
+let known: Known | undefined;
+
 async function look(): Promise<void> {
   try {
     status = (await call("/api/status")) as Status;
+    if (status.mayAdminister && ABOUT_PEOPLE.includes(view())) {
+      await lookAtPeople();
+    }
   } catch (reason) {
     if (reason instanceof Problem && reason.code === 401) {
       stopped = true;
@@ -102,6 +111,9 @@ function show(): void {
   const hasGpu = status.servers.some(({ load }) => load?.graphics != null);
   find("#servers table").classList.toggle("no-gpu", !hasGpu);
   showView();
+  if (status.isOwn) {
+    return;
+  }
   servers.show(status.servers, (row, { problem }) => row.classList.toggle("gone", problem !== undefined));
   showDesktops();
 }
@@ -125,32 +137,6 @@ function meter(cell: HTMLElement, share: number | null | undefined): void {
   setText(bar, percent(share));
   if (!bar.isConnected) {
     cell.replaceChildren(bar);
-  }
-}
-
-/** Buttons that act on what the row is about now. */
-const acting = new WeakMap<HTMLElement, () => void>();
-
-function button(cell: HTMLElement, text: string, label: string, act: () => void): void {
-  const buttons = [...cell.querySelectorAll("button")];
-  let one = buttons.find(({ textContent }) => textContent === text);
-  if (!one) {
-    one = document.createElement("button");
-    one.type = "button";
-    one.textContent = text;
-    one.addEventListener("click", ({ currentTarget }) => acting.get(currentTarget as HTMLElement)?.());
-    cell.append(one);
-  }
-  one.ariaLabel = label;
-  acting.set(one, act);
-}
-
-/** The same, only if it is of use now. */
-function offer(cell: HTMLElement, text: string, isOffered: boolean, label: string, act: () => void): void {
-  if (isOffered) {
-    button(cell, text, label, act);
-  } else {
-    cell.querySelectorAll("button").forEach((one) => one.textContent === text && one.remove());
   }
 }
 
@@ -310,67 +296,13 @@ async function order(what: object): Promise<void> {
   await look();
 }
 
-type Question = {
-  title: string;
-  about?: string;
-  /** Whether to ask for a message. */
-  isMessage?: boolean;
-  also?: string;
-  button: string;
-  isBad?: boolean;
-  /** Gives the orders. */
-  act: (text: string, also: boolean) => Promise<void>;
-};
-
-const dialog = find<HTMLDialogElement>("#ask");
-const text = dialog.querySelector("textarea")!;
-const also = dialog.querySelector<HTMLInputElement>("[type=checkbox]")!;
-const problem = dialog.querySelector<HTMLElement>(".problem")!;
-const go = dialog.querySelector<HTMLButtonElement>("[type=submit]")!;
-let asked: Question | undefined;
-
-function ask(question: Question): void {
-  asked = question;
-  dialog.querySelector("h2")!.textContent = question.title;
-  dialog.querySelector("p")!.textContent = question.about ?? "";
-  text.parentElement!.hidden = !question.isMessage;
-  text.required = question.isMessage ?? false;
-  text.value = "";
-  also.parentElement!.hidden = !question.also;
-  also.checked = false;
-  also.nextElementSibling!.textContent = question.also ?? "";
-  problem.textContent = "";
-  go.textContent = question.button;
-  go.className = question.isBad ? "bad" : "main";
-  go.disabled = false;
-  dialog.showModal();
-}
-
-dialog.querySelector(".cancel")!.addEventListener("click", () => dialog.close());
-dialog.querySelector("form")!.addEventListener("submit", (event) => {
-  event.preventDefault();
-  go.disabled = true;
-  problem.textContent = "";
-  asked!.act(text.value, also.checked).then(
-    () => {
-      // First, so that the focus goes back to where it was while that is still there.
-      dialog.close();
-      void look();
-    },
-    (reason: unknown) => {
-      problem.textContent = (reason as Error).message || "Can\u2019t reach the service.";
-      go.disabled = false;
-    },
-  );
-});
-
 function message(whom: string, place: object): void {
   ask({
     title: `Message ${whom}`,
     about: "It stays on their screen until they close it.",
-    isMessage: true,
+    fields: [{ name: "text", title: "Message", kind: "lines", isRequired: true }],
     button: "Send",
-    act: (text) => tell({ does: "announce", ...place, text }),
+    act: ({ text }) => tell({ does: "announce", ...place, text }),
   });
 }
 
@@ -380,10 +312,10 @@ function end(owner: string, what: string, place: object): void {
   ask({
     title: `End ${owner}\u2019s ${what}?`,
     about: "Its apps close, and work that isn\u2019t saved is lost.",
-    also: `Also sign ${owner} out everywhere`,
+    fields: [{ name: "also", label: `Also sign ${owner} out everywhere`, kind: "check" }],
     button: "End desktop",
     isBad: true,
-    act: async (_, also) => {
+    act: async ({ also }) => {
       if (also) {
         await tell({ does: "sign-out", person: owner });
       }
@@ -405,6 +337,30 @@ function turnOff(server: string, desktops: Desktop[]): void {
     act: () => tell({ does: "turn", server, on: false }),
   });
 }
+
+// Who can sign in.
+
+const people = new People(
+  async (what) => {
+    await call("/api/people", what);
+    await lookAtPeople();
+  },
+  (text) => {
+    said = text;
+    showView();
+  },
+);
+
+/** What came of the last thing that someone did there. */
+let said = "";
+
+async function lookAtPeople(): Promise<void> {
+  known = (await call("/api/people")) as Known;
+  people.show(known);
+  showView();
+}
+
+whenDone(() => void look());
 
 // What was there before.
 
@@ -470,7 +426,7 @@ const columns: Column<Person>[] = [
   number("Memory", ({ memory }) => memory, memory),
   number("GPU", ({ graphics }) => graphics, percent),
 ];
-const people = new Table<Person>(find("#usage table"), columns, ({ name }) => name, columns[1], true);
+const usage = new Table<Person>(find("#usage table"), columns, ({ name }) => name, columns[1], true);
 
 let past: History | undefined;
 
@@ -497,7 +453,7 @@ async function lookBack(): Promise<void> {
   if (!isEmpty) {
     count.show(past);
     loadChart.show(past);
-    people.show(past.people);
+    usage.show(past.people);
   }
   showView();
 }
@@ -532,21 +488,36 @@ find("#download").addEventListener("click", () => {
 
 // Which part of it is shown.
 
-const VIEWS = ["servers", "desktops", "usage"];
+const ABOUT_SERVERS = ["servers", "desktops", "usage"];
+const VIEWS = [...ABOUT_SERVERS, ...ABOUT_PEOPLE];
+
+/** Those that are of use to this person here. */
+function views(): string[] {
+  const { isOwn, mayAdminister } = status ?? {};
+  return [...(isOwn ? [] : ABOUT_SERVERS), ...(mayAdminister ? ABOUT_PEOPLE : [])];
+}
 
 function view(): string {
   const wanted = location.hash.slice(1);
-  return VIEWS.includes(wanted) ? wanted : "servers";
+  const all = status ? views() : VIEWS;
+  return all.includes(wanted) ? wanted : all[0]!;
 }
 
 function showView(): void {
   const now = view();
   for (const name of VIEWS) {
     find<HTMLElement>(`section#${name}`).hidden = name !== now;
-    const link = find(`nav a[href="#${name}"]`);
+    const link = find<HTMLElement>(`nav a[href="#${name}"]`);
     link.ariaCurrent = name === now ? "page" : null;
+    link.hidden = !views().includes(name);
   }
   if (!status) {
+    return;
+  }
+  if (ABOUT_PEOPLE.includes(now)) {
+    setText(title, now === "users" ? "Users" : "Authentication");
+    const why = now === "users" ? "Who can sign in, and what they may open." : "How people prove who they are.";
+    setText(about, said || why);
     return;
   }
   const line = headline(status.servers);
@@ -557,7 +528,12 @@ function showView(): void {
 
 addEventListener("hashchange", () => {
   scrollTo(0, 0);
+  close();
+  said = "";
   showView();
+  if (ABOUT_PEOPLE.includes(view())) {
+    void look();
+  }
   if (view() === "usage") {
     void lookBack();
   }

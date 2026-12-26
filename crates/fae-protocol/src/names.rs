@@ -64,16 +64,20 @@ impl Display for Which {
 pub enum Address {
     /// On this computer, such as `work` or `:32`. None means the only desktop here.
     Here(Option<Which>),
-    /// On a computer that `ssh` knows, such as `me@server:32`.
+    /// On another computer, such as `me@server:32`. Whatever Fae has there says how to sign in.
+    There {
+        account: Option<String>,
+        computer: String,
+        desktop: Option<Which>,
+    },
+    /// On a computer that `ssh` knows, such as `ssh://me@server:32`.
     OverSsh {
         computer: String,
         desktop: Option<Which>,
     },
     Link(Link),
-    /// Over the network with a password, such as `fae://server:8032`.
-    WithPassword(Place),
-    /// Through the managed service there, such as `fae://jdf@server/work`. Its port can be left
-    /// out. With one, the account can't, because a desktop could have that port.
+    /// At this port of another computer, such as `fae://jdf@server:9000/work`, or at that of the managed
+    /// service.
     Service {
         account: Option<String>,
         place: Place,
@@ -81,8 +85,40 @@ pub enum Address {
     },
 }
 
-/// Where the managed service answers, unless someone says otherwise.
-const SERVICE_PORT: u16 = 443;
+impl Address {
+    /// Where a desktop on another computer would answer by itself. None if that isn't known.
+    pub fn own_port(&self) -> Option<Place> {
+        let Self::There {
+            computer,
+            desktop: Some(Which::Display(display)),
+            ..
+        } = self
+        else {
+            return None;
+        };
+        Some(Place {
+            computer: computer.clone(),
+            port: display.checked_add(8000)?.try_into().ok()?,
+        })
+    }
+}
+
+/// The port of the managed service, unless someone says otherwise.
+pub const SERVICE: u16 = 443;
+
+/// The port of a person's own daemon, unless they say otherwise.
+pub const OWN_DAEMON: u16 = 8443;
+
+/// What people write in front if they want SSH.
+const SSH: &str = "ssh://";
+
+/// The account and the computer in `me@server`.
+fn split(text: &str) -> (Option<String>, String) {
+    match text.rsplit_once('@') {
+        Some((account, computer)) => (Some(account.into()), computer.into()),
+        None => (None, text.into()),
+    }
+}
 
 fn service(text: &str) -> Option<Address> {
     let text = text.strip_prefix(link::START)?;
@@ -95,7 +131,7 @@ fn service(text: &str) -> Option<Address> {
     let start = link::START;
     let place = format!("{start}{computer}").parse();
     let place: Place = place
-        .or_else(|_| format!("{start}{computer}:{SERVICE_PORT}").parse())
+        .or_else(|_| format!("{start}{computer}:{SERVICE}").parse())
         .ok()?;
     if account.as_deref() == Some("") {
         return None;
@@ -120,20 +156,31 @@ impl Display for Address {
         };
         match self {
             Self::Here(desktop) => text.write_str(&number_or_name(desktop)),
-            Self::OverSsh { computer, desktop } => {
-                let (account, computer) = match computer.rsplit_once('@') {
-                    Some((account, computer)) => (format!("{account}@"), computer),
-                    None => (String::new(), computer.as_str()),
-                };
+            Self::There {
+                account,
+                computer,
+                desktop,
+            } => {
+                if let Some(account) = account {
+                    write!(text, "{account}@")?;
+                }
                 let desktop = number_or_name(desktop);
                 if computer.contains(':') {
-                    write!(text, "{account}[{computer}]:{desktop}")
+                    write!(text, "[{computer}]:{desktop}")
                 } else {
-                    write!(text, "{account}{computer}:{desktop}")
+                    write!(text, "{computer}:{desktop}")
                 }
             }
+            Self::OverSsh { computer, desktop } => {
+                let (account, computer) = split(computer);
+                let there = Self::There {
+                    account,
+                    computer,
+                    desktop: desktop.clone(),
+                };
+                write!(text, "{SSH}{there}")
+            }
             Self::Link(link) => link.fmt(text),
-            Self::WithPassword(place) => place.fmt(text),
             Self::Service {
                 account,
                 place,
@@ -141,7 +188,7 @@ impl Display for Address {
             } => {
                 let place = place.to_string();
                 let server = place.strip_prefix(link::START).unwrap_or(&place);
-                let port = format!(":{SERVICE_PORT}");
+                let port = format!(":{SERVICE}");
                 let server = server.strip_suffix(&port).unwrap_or(server);
                 text.write_str(link::START)?;
                 if let Some(account) = account {
@@ -165,15 +212,17 @@ impl FromStr for Address {
             return if text.contains('#') {
                 text.parse().map(Self::Link)
             } else {
-                text.parse()
-                    .map(Self::WithPassword)
-                    .or_else(|reason| service(text).ok_or(reason))
+                service(text).ok_or_else(|| "write it as in fae://server:8032".into())
             };
         }
+        let (uses_ssh, text) = match text.strip_prefix(SSH) {
+            Some(rest) => (true, rest),
+            None => (false, text),
+        };
         let (computer, desktop) = match text.rsplit_once(':') {
             Some(parts) => parts,
             // Only computers have these in their names, so it is the only desktop there.
-            None if text.contains(['.', '@']) => (text, ""),
+            None if uses_ssh || text.contains(['.', '@']) => (text, ""),
             None => ("", text),
         };
         // As an option, it could make ssh run something.
@@ -187,12 +236,24 @@ impl FromStr for Address {
                 Some(desktop.map_err(|_| "write it as in server:32, or paste a link")?)
             }
         };
-        if computer.is_empty() {
+        if computer.is_empty() && !uses_ssh {
             return Ok(Self::Here(desktop));
         }
         // IPv6 addresses are in brackets, which ssh does not want.
         let computer = computer.replace(['[', ']'], "");
-        Ok(Self::OverSsh { computer, desktop })
+        let (account, name) = split(&computer);
+        if name.is_empty() || account.as_deref() == Some("") {
+            return Err("write it as in me@server:32".into());
+        }
+        Ok(if uses_ssh {
+            Self::OverSsh { computer, desktop }
+        } else {
+            Self::There {
+                account,
+                computer: name,
+                desktop,
+            }
+        })
     }
 }
 
@@ -228,15 +289,31 @@ mod tests {
                 Some(Which::Display(3)),
             ),
         ] {
-            let address = match computer.map(str::to_owned) {
-                Some(computer) => Address::OverSsh { computer, desktop },
-                None => Address::Here(desktop),
+            let check = |text: &str, address: Address| {
+                assert_eq!(address.to_string().parse(), Ok(address.clone()), "{text}");
+                assert_eq!(text.parse(), Ok(address), "{text}");
             };
-            assert_eq!(address.to_string().parse(), Ok(address.clone()), "{text}");
-            assert_eq!(text.parse(), Ok(address), "{text}");
+            let Some(whole) = computer.map(str::to_owned) else {
+                check(text, Address::Here(desktop));
+                continue;
+            };
+            let (account, computer) = split(&whole);
+            let there = Address::There {
+                account,
+                computer,
+                desktop: desktop.clone(),
+            };
+            check(text, there);
+            // SSH is only for those who ask for it.
+            let over_ssh = Address::OverSsh {
+                computer: whole,
+                desktop,
+            };
+            check(&format!("ssh://{text}"), over_ssh);
         }
         for (text, account, computer, port, desktop) in [
             ("fae://server", None, "server", 443, None),
+            ("fae://server:8032", None, "server", 8032, None),
             (
                 "fae://jdf@server/work",
                 Some("jdf"),
@@ -264,17 +341,16 @@ mod tests {
             assert_eq!(address.to_string().parse(), Ok(address.clone()), "{text}");
             assert_eq!(text.parse(), Ok(address), "{text}");
         }
-        let place = "fae://server:8032".parse().unwrap();
-        assert_eq!(
-            "fae://server:8032".parse(),
-            Ok(Address::WithPassword(place))
-        );
         for wrong in [
             "-oProxyCommand=x:32",
             "a b:32",
             "server:a;b",
             "-o.x",
             "server:$(x)",
+            "@server:32",
+            "ssh://",
+            "ssh://:32",
+            "ssh://-oProxyCommand=x:32",
             "fae://",
             "fae://@a",
             "fae://a b",

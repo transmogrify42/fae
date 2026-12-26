@@ -6,16 +6,14 @@ use crate::channels::{Channels, ForChannel};
 use crate::decoder::{self, Decoded, Gpu};
 use crate::exact::{Exact, Row};
 use crate::kept;
-use crate::rooms::Rooms;
 use crate::sound::Lane;
 use crate::wake::Sleeper;
 use egui::ColorImage;
 use fae_protocol::color::{Channel, Plane, merge, soften};
-use fae_protocol::link::{Fingerprint, Place};
-use fae_protocol::password::Login;
+use fae_protocol::link::Place;
 use fae_protocol::{
-    App, Caller, Code, Cursor, Direct, Fit, Format, InRoom, MayCall, Monitor, Person, Picture,
-    Quality, Received, Recording, Said, Shake, Shown, ToClient, ToServer, VERSION, receive, send,
+    App, Caller, Code, Cursor, Direct, Fit, Format, MayCall, Monitor, Person, Picture, Quality,
+    Received, Recording, Said, Shake, Shown, ToClient, ToServer, VERSION, receive, send,
 };
 use rusty_h264::Decoder;
 use std::borrow::Cow;
@@ -63,11 +61,6 @@ pub enum Event {
     Said(Vec<Said<'static>>),
     /// The numbers of those who are writing.
     Writing(Vec<u64>),
-    /// The rooms where this person can chat besides the desktop, of which service, and how to write
-    /// there. What was written there follows, also after the connection to them was lost.
-    Rooms(String, Vec<String>, Remote),
-    /// `People`, `Said`, `Writing` or `Blocked` in one of them.
-    InRoom(String, Box<Event>),
     /// Something about files, as `ToClient::Files` says it.
     Files(Received),
     /// Whether this person may hear the desktop.
@@ -126,6 +119,8 @@ pub enum Event {
     App(App<'static>),
     /// The desktop can only be reached over SSH, which is slower when data gets lost.
     OnlySsh,
+    /// The desktop's password, which `ToServer::Answer` tells. `Connected` comes after it.
+    Asks(String),
     /// The computer doesn't answer, but it may wake up. This only happens once.
     Wakes,
     /// The connection is lost, and the session is trying to come back.
@@ -244,8 +239,6 @@ pub struct CursorImage {
 #[derive(Debug, Clone)]
 pub struct Remote {
     messages: UnboundedSender<Vec<u8>>,
-    /// None for the desktop.
-    room: Option<Arc<str>>,
     /// Set once a window shows the desktop, if its GPU can decode.
     gpu: Arc<OnceLock<Gpu>>,
 }
@@ -255,19 +248,9 @@ impl Remote {
         let (messages, sent) = unbounded_channel();
         let remote = Self {
             messages,
-            room: None,
             gpu: Arc::default(),
         };
         (remote, sent)
-    }
-
-    /// Sends what someone writes in this room.
-    pub fn in_room(&self, name: &str) -> Self {
-        Self {
-            messages: self.messages.clone(),
-            room: Some(name.into()),
-            gpu: Arc::clone(&self.gpu),
-        }
     }
 
     /// Decodes there from the next whole picture on. This only counts once.
@@ -277,31 +260,9 @@ impl Remote {
     }
 
     pub fn send(&self, message: ToServer) {
-        let message = message.to_bytes();
-        let message = match &self.room {
-            Some(room) => ToServer::InRoom(InRoom {
-                room,
-                message: &message,
-            })
-            .to_bytes(),
-            None => message,
-        };
         // This only fails after the session has ended, which has its own event.
-        let _ = self.messages.send(message);
+        let _ = self.messages.send(message.to_bytes());
     }
-}
-
-/// What people do in a chat.
-pub fn read_chat(message: ToClient) -> Option<Event> {
-    Some(match message {
-        ToClient::People(people) => {
-            Event::People(people.into_iter().map(Person::into_owned).collect())
-        }
-        ToClient::Said(said) => Event::Said(said.into_iter().map(Said::into_owned).collect()),
-        ToClient::Typing(people) => Event::Writing(people),
-        ToClient::Blocked(reason) => Event::Blocked(reason.to_owned()),
-        _ => return None,
-    })
 }
 
 /// A way to reach a desktop.
@@ -343,13 +304,8 @@ pub trait Route {
 
     /// What may prove that this person can connect. The server accepts any one of them. An
     /// empty secret is for routes that already prove it.
-    fn proofs(&self) -> Vec<Proof> {
-        vec![Proof::Secret(Vec::new())]
-    }
-
-    /// The certificate that the other side has shown. Only passwords need it.
-    fn certificate(&self) -> Option<Fingerprint> {
-        None
+    fn proofs(&self) -> Vec<Vec<u8>> {
+        vec![Vec::new()]
     }
 
     /// The computer that this leads to, as the person has written it. None for this one.
@@ -384,11 +340,6 @@ pub trait Route {
         pending()
     }
 
-    /// Where this person's team can chat, if there is such a place.
-    fn rooms(&self) -> Option<Rooms> {
-        None
-    }
-
     /// Says better why the connection was lost, if this knows more.
     fn explain(&mut self, reason: String) -> impl Future<Output = String> {
         async { reason }
@@ -398,14 +349,6 @@ pub trait Route {
     fn close(&mut self) -> impl Future<Output = ()> {
         async {}
     }
-}
-
-/// Shows that someone may connect.
-#[derive(Clone)]
-pub enum Proof {
-    /// From a link, or a token.
-    Secret(Vec<u8>),
-    Password(String),
 }
 
 /// A session that is running.
@@ -438,6 +381,7 @@ pub fn start(
         remote: remote.clone(),
         to_send: Arc::new(Mutex::new(to_send)),
         proofs: route.proofs().into(),
+        passed: Vec::new(),
         can_come_back: false,
         channels: Channels::new(programs),
     };
@@ -455,17 +399,9 @@ pub fn start(
             let on_event = RefCell::new(on_event);
             let on_event = &|event| on_event.borrow_mut()(event);
             runtime.block_on(async {
-                let rooms = route.rooms();
-                let follow_rooms = async {
-                    if let Some(rooms) = rooms {
-                        rooms.follow(on_event).await;
-                    }
-                    pending().await
-                };
                 let mut tell = on_event;
                 let reason = tokio::select! {
                     reason = session.run(&mut route, &mut tell) => Some(reason),
-                    () = follow_rooms => None,
                     () = leaving.notified() => None,
                 };
                 route.close().await;
@@ -485,7 +421,9 @@ struct Session {
     remote: Remote,
     to_send: Arc<Mutex<UnboundedReceiver<Vec<u8>>>>,
     /// The first one is in use.
-    proofs: VecDeque<Proof>,
+    proofs: VecDeque<Vec<u8>>,
+    /// Shows that this person has entered the desktop's password a moment ago.
+    passed: Vec<u8>,
     can_come_back: bool,
     channels: Channels,
 }
@@ -546,19 +484,19 @@ impl Session {
     }
 
     fn use_token(&mut self, token: Vec<u8>) {
-        self.proofs = [Proof::Secret(token)].into();
+        self.proofs = [token].into();
         self.can_come_back = true;
     }
 
-    async fn use_connection(
+    async fn use_connection<R: Route>(
         &mut self,
-        route: &mut impl Route,
-        mut from: impl AsyncRead + Unpin + Send + 'static,
+        route: &mut R,
+        from: impl AsyncRead + Unpin + Send + 'static,
         mut to: impl AsyncWrite + Unpin + Send + 'static,
         on_event: &mut impl FnMut(Event),
     ) -> End {
         let proof = self.proofs.front().expect("one always stays");
-        if let Err(end) = say_hello(proof, route, &mut from, &mut to).await {
+        if let Err(end) = say_hello::<R>(proof, &self.passed, &mut to).await {
             return end;
         }
         let mut messages = Arc::clone(&self.to_send).lock_owned().await;
@@ -628,8 +566,10 @@ impl Session {
                     direct,
                     size_stays,
                     cards,
+                    passed,
                     ..
                 })) => {
+                    self.passed = passed.to_vec();
                     if let Some(computer) = route.computer().filter(|_| !cards.is_empty()) {
                         kept::remember_cards(computer, cards);
                     }
@@ -649,6 +589,9 @@ impl Session {
                         }),
                     });
                 }
+                Ok(Some(ToClient::Question { text, .. })) => {
+                    on_event(Event::Asks(text.to_owned()));
+                }
                 Ok(Some(ToClient::Picture(picture))) => {
                     match decoders.decode(&picture) {
                         Ok(Some(frame)) => on_event(Event::Frame(frame)),
@@ -666,16 +609,17 @@ impl Session {
                 }
                 Ok(Some(ToClient::Fit(fit))) => on_event(Event::Fit(fit)),
                 Ok(Some(ToClient::MayChat(may))) => on_event(Event::MayChat(may)),
-                Ok(Some(
-                    what @ (ToClient::People(_)
-                    | ToClient::Said(_)
-                    | ToClient::Typing(_)
-                    | ToClient::Blocked(_)),
-                )) => {
-                    if let Some(event) = read_chat(what) {
-                        on_event(event);
-                    }
+                Ok(Some(ToClient::People(people))) => {
+                    let people = people.into_iter().map(Person::into_owned);
+                    on_event(Event::People(people.collect()));
                 }
+                Ok(Some(ToClient::Said(said))) => {
+                    on_event(Event::Said(
+                        said.into_iter().map(Said::into_owned).collect(),
+                    ));
+                }
+                Ok(Some(ToClient::Typing(people))) => on_event(Event::Writing(people)),
+                Ok(Some(ToClient::Blocked(reason))) => on_event(Event::Blocked(reason.to_owned())),
                 Ok(Some(ToClient::Shown(shown))) => on_event(Event::Shown(shown)),
                 Ok(Some(ToClient::MayUseBoard(may))) => on_event(Event::MayUseBoard(may)),
                 Ok(Some(ToClient::Board(shown))) => on_event(Event::Board(shown)),
@@ -732,16 +676,16 @@ impl Session {
                     Some(
                         ToClient::PasswordAnswer(_)
                         | ToClient::Here
-                        | ToClient::Question { .. }
+                        | ToClient::AskPassword
+                        | ToClient::Sign { .. }
+                        | ToClient::GoTo(_)
                         | ToClient::Banner(_)
                         | ToClient::OpenedDesktop(_)
                         | ToClient::SignInAt(_)
                         | ToClient::SignedIn { .. }
                         | ToClient::Notes(_)
                         | ToClient::Report(_)
-                        | ToClient::Waiting(_)
-                        | ToClient::Rooms(_)
-                        | ToClient::InRoom(_),
+                        | ToClient::Waiting(_),
                     )
                     | None,
                 ) => {}
@@ -758,49 +702,19 @@ impl Session {
 
 /// Shows the server that this person may connect. Its answer comes later.
 async fn say_hello<R: Route>(
-    proof: &Proof,
-    route: &R,
-    from: &mut (impl AsyncRead + Unpin),
+    secret: &[u8],
+    passed: &[u8],
     to: &mut (impl AsyncWrite + Unpin),
 ) -> Result<(), End> {
-    let lost = |reason: io::Error| End::Lost(format!("The connection was lost: {reason}"));
-    let password = match proof {
-        Proof::Secret(secret) => {
-            let hello = ToServer::Hello {
-                version: VERSION,
-                secret,
-                password: &[],
-                wants_direct: R::WANTS_DIRECT,
-                plain_password: "",
-                blocks_capture: capture::CAN_BLOCK,
-            };
-            return send(to, &hello.to_bytes()).await.map_err(lost);
-        }
-        Proof::Password(password) => password,
-    };
-    let failed = |reason| End::Final(format!("Can't use this password: {reason}"));
-    let certificate = route.certificate();
-    let certificate = certificate.ok_or_else(|| failed("there is no certificate".into()))?;
-    let (login, first) = Login::start(password).map_err(|reason| failed(reason.to_string()))?;
     let hello = ToServer::Hello {
         version: VERSION,
-        secret: &[],
-        password: &first,
-        wants_direct: false,
-        plain_password: "",
+        secret,
+        wants_direct: R::WANTS_DIRECT,
         blocks_capture: capture::CAN_BLOCK,
+        passed,
     };
-    send(to, &hello.to_bytes()).await.map_err(lost)?;
-    let answer = receive(from).await.map_err(lost)?;
-    let answer = answer.ok_or_else(|| lost(io::ErrorKind::UnexpectedEof.into()))?;
-    let proof = match answer.to_client() {
-        Ok(Some(ToClient::PasswordAnswer(answer))) => login.finish(answer, &certificate),
-        Ok(Some(ToClient::Refused(reason))) => return Err(End::Refused(reason.to_owned())),
-        _ => return Err(failed("the server sent something unexpected".into())),
-    };
-    let proof = proof.ok_or_else(|| End::Refused("Incorrect password".into()))?;
-    let proof = ToServer::PasswordProof(&proof).to_bytes();
-    send(to, &proof).await.map_err(lost)
+    let sent = send(to, &hello.to_bytes()).await;
+    sent.map_err(|reason| End::Lost(format!("The connection was lost: {reason}")))
 }
 
 /// Puts the two videos of the desktop back together.

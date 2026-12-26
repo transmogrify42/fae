@@ -171,10 +171,9 @@ async fn visit(
                 say(ToServer::Hello {
                     version: VERSION,
                     secret: &[],
-                    password: &[],
-                    plain_password: "",
                     wants_direct: false,
                     blocks_capture: false,
+                    passed: &[],
                 })
                 .await?;
             }

@@ -1,5 +1,5 @@
-//! What people write to each other: in a desktop, or in a room of the managed service. This knows the
-//! messages and who may change them, but not how they reach anyone.
+//! What people in a desktop write to each other. This knows the messages and who may change them, but
+//! not how they reach anyone.
 
 use fae_protocol::link::Secret;
 use fae_protocol::{Message, Reactions, Said};
@@ -247,13 +247,6 @@ impl<Given> Written<Given> {
     pub fn may_remove(&self, person: &Author, number: u64) -> bool {
         let entry = self.get(number);
         entry.is_some_and(|entry| person.is_owner || entry.author.is(person))
-    }
-
-    /// Puts back what was written before, in its old order.
-    pub fn restore(&mut self, entry: Entry<Given>) {
-        self.next = self.next.max(entry.number);
-        self.messages.push_back(entry);
-        self.save_space();
     }
 
     /// Returns its number.

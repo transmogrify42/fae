@@ -2,11 +2,11 @@
 //! root has the gateway's key. A note counts for one server, once, and for a minute.
 
 use super::accounts::{self, Identity};
-use super::kept::{Kept, make_secret};
 use super::orders::Order;
 use super::pools::Pool;
 use super::{STATE, now};
 use crate::desktop::certificates::hash_of;
+use crate::identity::kept::{Kept, make_secret};
 use aws_lc_rs::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;

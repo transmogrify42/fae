@@ -7,7 +7,6 @@ import {
   type Person,
   type Place,
   type Press,
-  type Proof,
   type Shown,
   type SignIn,
   type Stylus,
@@ -96,8 +95,11 @@ const form = new Form(document.querySelector<HTMLFormElement>("section > form")!
 /** Without encryption this is `fae tunnel`. */
 const isTunnel = location.protocol === "http:";
 
-/** Whether this is the managed service and not a single desktop. */
+/** Whether people can sign in here. Otherwise this is `fae tunnel`. */
 const isService = "service" in document.documentElement.dataset;
+
+/** Whether they do. A link needs that only once it doesn't work any more. */
+let signsIn = false;
 
 /** None while there is no connection, and none coming. */
 let worker: Worker | undefined;
@@ -508,7 +510,7 @@ function encode(bytes: Uint8Array): string {
 }
 
 /** What may let this page in. The link goes first, so that nobody else can use it later. */
-function secrets(): Proof[] {
+function secrets(): Uint8Array[] {
   const proof = decode(location.hash.slice(1));
   const link = proof && [SECRET, PROOF].includes(proof.length) ? proof.subarray(0, SECRET) : undefined;
   const token = decode(localStorage.getItem(TOKEN) ?? "");
@@ -619,7 +621,7 @@ function showCursor(image: Blob | undefined, x: number, y: number): void {
 function hear({ data }: MessageEvent<ToPage>): void {
   switch (data.tells) {
     case "connected":
-      if (!isService) {
+      if (!signsIn) {
         localStorage.setItem(TOKEN, encode(data.token));
         // The link is used up.
         history.replaceState(null, "", location.pathname);
@@ -748,17 +750,11 @@ function hear({ data }: MessageEvent<ToPage>): void {
     case "printed":
       print(data.file);
       break;
-    case "rooms":
-      shape(() => chat.setRooms(data.names));
-      break;
-    case "people in a room":
-      chat.setPeople(data.room, data.people);
-      break;
     case "typing":
-      chat.showTyping(data.room, data.people);
+      chat.showTyping(data.people);
       break;
     case "said":
-      chat.add(data.room, data.said) ? showNews("chat") : shape();
+      chat.add(data.said) ? showNews("chat") : shape();
       break;
     case "shown":
       showDrawings(data.on, data.shown);
@@ -828,6 +824,9 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "sign in at":
       Account.leaveFor(data.address);
+      break;
+    case "go to":
+      location.assign(`https://${location.hostname}:${data.port}/?open=${Number(location.port) - 8000}`);
       break;
     case "opened":
       account.opened(data.token, data.spot);
@@ -916,23 +915,20 @@ function showCover(): void {
   screen.inert = true;
 }
 
-/** Shows why there is no desktop, and asks for a password if that can help. */
-function end(reason: string, asks = false): void {
+/** Shows why there is no desktop, and lets people sign in. */
+function end(reason: string, isRefused = false): void {
   worker?.terminate();
   worker = undefined;
   showCover();
   status.textContent = reason;
   form.hide();
+  if (isRefused && !signsIn) {
+    localStorage.removeItem(TOKEN);
+  }
   if (isService) {
+    signsIn = true;
     showBanner(true);
     askAccount();
-  } else if (asks && !isTunnel) {
-    const field = {
-      label: "Desktop password",
-      isSecret: true,
-      kind: "current-password",
-    } as const;
-    form.ask([field], "Connect", ([password]) => start([password!]));
   }
 }
 
@@ -958,7 +954,7 @@ async function askTicket(): Promise<Uint8Array> {
 
 function askAccount(): void {
   Account.forget();
-  const { provider, certificate, kerberos, noPasswords } = document.documentElement.dataset;
+  const { provider, certificate, kerberos, noPasswords, guests } = document.documentElement.dataset;
   const nothing = { account: "", password: "", token: new Uint8Array() };
   const returnTo = `${location.origin}/`;
   const others: Other[] = [];
@@ -992,6 +988,15 @@ function askAccount(): void {
     status.textContent ||=
       "A certificate is required. Insert your smart card or install your certificate, then restart " +
       "your browser.";
+  } else if (others.length === 0 && noPasswords !== undefined && guests === undefined) {
+    status.textContent ||= "Browsers can\u2019t use SSH keys. Sign in with the Fae app.";
+  }
+  if (guests !== undefined) {
+    others.push({
+      text: "Join as a guest",
+      isMinor: true,
+      done: () => start([], { ...nothing, account: "guest" }),
+    });
   }
   form.ask(
     noPasswords === undefined
@@ -1477,7 +1482,7 @@ addEventListener(
   { passive: false },
 );
 
-function start(proofs: Proof[], signIn?: SignIn): void {
+function start(proofs: Uint8Array[], signIn?: SignIn): void {
   // Someone who signs in sees the picture already.
   cover.classList.toggle("quiet", !form.isShown && !signIn?.password);
   status.textContent = signIn?.password ? "Signing in…" : "Connecting…";
@@ -1511,11 +1516,13 @@ document
       .flatMap((part) => [document.createElement("wbr"), part]),
   );
 
-const kept = isService ? Account.recall() : undefined;
+const proofs = secrets();
+signsIn = isService && proofs.length === 0;
+const kept = signsIn ? Account.recall() : undefined;
 /** From the organization's provider, where the person has just signed in. */
-const client = isService ? Account.findClient() : undefined;
-const response = isService ? Account.comeBack() : undefined;
-const proofs = isService ? [] : secrets();
+const client = signsIn ? Account.findClient() : undefined;
+const response = signsIn ? Account.comeBack() : undefined;
+const isSent = signsIn && Account.isSent();
 if (!("VideoDecoder" in window)) {
   end("This browser isn't supported. Update it, or try another one.");
 } else if (client) {
@@ -1531,21 +1538,18 @@ if (!("VideoDecoder" in window)) {
 } else if (response !== undefined) {
   showBanner(false);
   if (response) {
-    start([], { account: "", password: "", token: new Uint8Array(), response });
+    start([], { account: "", password: "", token: new Uint8Array(), response, spot: Account.wanted() });
   } else {
     end("Your sign-in expired. Please try again.");
   }
 } else if (kept) {
   showBanner(false);
   start([], { account: "", password: "", ...kept });
+} else if (isSent) {
+  showBanner(false);
+  start([], { account: "", password: "", token: new Uint8Array(), returnTo: `${location.origin}/` });
 } else if (proofs.length > 0) {
   start(proofs);
 } else {
-  let how = "Enter the desktop password, or open your invitation link.";
-  if (isService) {
-    how = "";
-  } else if (isTunnel) {
-    how = "This link is incomplete. Copy the full link from `fae tunnel`.";
-  }
-  end(how, true);
+  end(isService ? "" : "This link is incomplete. Copy the full link from `fae tunnel`.");
 }

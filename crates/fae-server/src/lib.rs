@@ -20,6 +20,7 @@ mod chat;
 #[cfg(target_os = "linux")]
 pub mod daemon;
 pub mod desktop;
+pub mod identity;
 pub mod probe;
 #[cfg(target_os = "linux")]
 pub mod service;

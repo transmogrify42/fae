@@ -8,8 +8,6 @@ metadata:
 spec:
   hostname: NAME
   subdomain: desktops
-  # Until then, people's files have to be in the shared folder.
-  terminationGracePeriodSeconds: 120
   automountServiceAccountToken: false
   containers:
     - name: fae
@@ -29,8 +27,8 @@ spec:
           mountPath: /settings
         - name: certificate
           mountPath: /certificate
-        - name: profiles
-          mountPath: /srv/profiles
+        - name: homes
+          mountPath: /home
         - name: memory
           mountPath: /dev/shm
   volumes:
@@ -40,9 +38,10 @@ spec:
     - name: certificate
       secret:
         secretName: fae-certificate
-    - name: profiles
+    # People's files. All pods share this, so it has to allow ReadWriteMany.
+    - name: homes
       persistentVolumeClaim:
-        claimName: fae-profiles
+        claimName: fae-homes
     # The usual 64 MB are too little for browsers.
     - name: memory
       emptyDir:

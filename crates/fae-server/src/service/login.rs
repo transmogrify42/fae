@@ -2,21 +2,22 @@
 
 use super::accounts::{self, Identity};
 use super::gateway::{Notes, Server, Servers};
-use super::kept::{Kept, make_secret};
 use super::limits::Known;
 use super::load::Meter;
 use super::notes::{self, Trusted};
-use super::orders::{ANNOUNCE, Order, is_resting, program_with};
+use super::orders::{Order, is_resting, program_with};
 use super::pam::Pam;
-use super::person::{self, Person, password_mark};
+use super::person::{Person, password_mark};
 use super::pools::{self, Pool};
-use super::rooms::Member;
-use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people, profiles};
+use super::{ACCOUNT, AUDIT, SOCKET, STATE, limits, people as running};
 use super::{Ways, load, now, openid, saml};
 use crate::desktop::Account;
 use crate::desktop::audit::{self, Audit};
 use crate::desktop::policies::{Action, Counts, Duty, Policies, Subject, Verdict};
 use crate::desktop::{self, Client, Desktop, Grant, Options, Origin, Size};
+use crate::identity::kept::{Kept, make_secret};
+use crate::identity::people::{self, People};
+use crate::identity::{self, Proven, Way};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use fae_protocol::names::Name;
@@ -38,7 +39,6 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use tokio::time::timeout;
 
@@ -241,6 +241,8 @@ struct SignedIn<'a> {
     is_vouched_for: bool,
     client: Client,
     line: &'a Rc<RefCell<Line>>,
+    /// The same person in Fae's own settings.
+    known: people::Known,
 }
 
 /// What a token stands for.
@@ -255,6 +257,9 @@ struct Session {
     password: Option<[u8; 32]>,
     /// None if they signed in with their account's password.
     vouched: Option<Vouched>,
+    /// None for the ways that only the managed service has.
+    #[serde(default)]
+    way: Option<Way>,
 }
 
 impl Session {
@@ -277,6 +282,67 @@ pub fn sign_out(name: &str) -> Result<usize, String> {
     }
     let is_theirs = |session: &Session| session.account == name || session.person() == name;
     Ok(tokens()?.forget(is_theirs, 0))
+}
+
+/// Someone who has signed in, for the list of everyone.
+pub(crate) struct Seen {
+    pub way: Option<Way>,
+    pub name: String,
+    pub groups: Vec<String>,
+    /// In seconds since 1970.
+    pub last: u64,
+}
+
+pub(crate) fn signed_in() -> Result<Vec<Seen>, String> {
+    let all = tokens()?.all::<Session>().into_iter();
+    let all = all.map(|(session, last)| {
+        let name = session.person().to_owned();
+        Seen {
+            way: session.way,
+            name,
+            groups: session.vouched.map_or(Vec::new(), |vouched| vouched.groups),
+            last,
+        }
+    });
+    Ok(all.collect())
+}
+
+/// Who someone is in Fae's own settings, which can also give them another name and more groups. Fails
+/// if they are blocked.
+fn known(name: &str, groups: Vec<String>) -> Result<people::Known, String> {
+    let settings = identity::of_administrator().map_err(broken)?;
+    // Whether others vouch for them makes no difference here, because everyone has an account.
+    let proven = Proven {
+        groups,
+        ..Proven::local(Way::Password, name)
+    };
+    let known = settings.know(&proven, "");
+    if settings.has_blocked(&known) {
+        return Err("You are blocked here. Contact your administrator.".into());
+    }
+    Ok(known)
+}
+
+/// The desktops of others that someone may open, and what they may do there.
+fn of_others(who: &people::Known) -> Result<Vec<(limits::Known, Access)>, String> {
+    let administrator = identity::of_administrator().map_err(broken)?;
+    let all = limits::all(Path::new(STATE)).into_iter();
+    let open = all.filter(|desktop| desktop.owner != who.name);
+    let open = open.filter_map(|desktop| {
+        let own = serde_json::from_value::<People>(desktop.open.clone()).unwrap_or_default();
+        let place = people::Place {
+            display: desktop.display,
+            name: Some(desktop.name.as_str()).filter(|name| !name.is_empty()),
+        };
+        let own = own.under(administrator.clone());
+        let known = own.know(&who.proven, &desktop.owner);
+        if own.has_blocked(&known) {
+            return None;
+        }
+        let access = own.access(&known, place)?;
+        Some((desktop, access))
+    });
+    Ok(open.collect())
 }
 
 fn tokens() -> Result<Kept, String> {
@@ -338,16 +404,6 @@ fn sign_in(
         line.send(&ToClient::Report(&report.to_string()));
         return Ok(());
     }
-    if let Ok(Some(ToServer::JoinRooms(token))) = next.to_server() {
-        let (session, groups) = session_with_groups(token, &Ways::load().map_err(broken)?)?;
-        let member = serde_json::to_string(&Member {
-            person: session.person().into(),
-            groups,
-        });
-        let member = member.expect("it has only text");
-        line.borrow_mut().send(&ToClient::Report(&member));
-        return Ok(());
-    }
     let Ok(Some(ToServer::SignIn(SignIn {
         account,
         token,
@@ -391,6 +447,13 @@ fn sign_in(
     }
     let tokens = tokens()?;
     let mut noted_pools = None;
+    let way = if !response.is_empty() {
+        ways.provider.as_ref().map(|_| Way::OAuth)
+    } else if uses_certificate {
+        Some(Way::Pki)
+    } else {
+        ticket.is_empty().then_some(Way::Password)
+    };
     let proof = if !token.is_empty() {
         Ok(Proof::Token(token))
     } else if !note.is_empty() {
@@ -454,6 +517,14 @@ fn sign_in(
         let about = json!({ "address": origin.to_string(), "reason": reason });
         audit.write("sign-in refused", about);
     })?;
+    let person_known = match &vouched {
+        Some(vouched) => known(&vouched.person, vouched.groups.clone()),
+        None => known(&account.name, account.groups.clone()),
+    };
+    let person_known = person_known.inspect_err(|reason| {
+        let about = json!({ "address": origin.to_string(), "reason": reason });
+        Audit::in_file(AUDIT.into(), None, &name).write("sign-in refused", about);
+    })?;
     let token = if !note.is_empty() {
         // They come back through the gateway, which has one for them.
         Vec::new()
@@ -468,6 +539,7 @@ fn sign_in(
                 .then(|| password_mark(&account.name))
                 .flatten(),
             vouched: vouched.clone(),
+            way,
         };
         tokens.forget(|other| session.is_of_same(other), SESSIONS - 1);
         tokens.keep(&token, &session)?;
@@ -481,18 +553,19 @@ fn sign_in(
     // The certificate comes with each connection. What a provider said lasts as long as the token.
     let is_managed =
         has_managed_certificate || vouched.as_ref().is_some_and(|vouched| vouched.is_managed);
-    let name = match vouched {
-        Some(vouched) => {
-            groups.extend(vouched.groups);
-            vouched.person
+    // Behind a gateway, what that calls them counts.
+    let name = person_known.name.clone();
+    for group in &person_known.groups {
+        if !groups.contains(group) {
+            groups.push(group.clone());
         }
-        None => account.name.clone(),
-    };
+    }
     let about = json!({
         "address": origin.to_string(),
         "gateway": (!note.is_empty()).then_some(address),
         "account": (name != account.name).then_some(&account.name),
         "managed": is_managed,
+        "identity": (person_known.identity != name).then_some(&person_known.identity),
     });
     Audit::in_file(AUDIT.into(), None, &name).write("signed in", about);
 
@@ -508,6 +581,7 @@ fn sign_in(
         let who = Grant {
             name: identity.person.clone(),
             access: Access::Owner,
+            known: None,
         };
         let subject = Subject {
             who: &who,
@@ -517,7 +591,7 @@ fn sign_in(
                 is_managed,
                 ..Client::default()
             },
-            groups: &identity.groups,
+            groups: identity.groups.clone(),
         };
         let pools = allowed(pools::load().map_err(broken)?, &subject)?;
         let notes = notes_for(&servers.servers, &identity, address, None, pools.as_deref())?;
@@ -540,6 +614,7 @@ fn sign_in(
     // Others may use the same account.
     let owner = |desktop: &Desktop| desktop.owner.clone();
     desktops.retain(|desktop| *owner(desktop).as_ref().unwrap_or(&account.name) == name);
+    let others = of_others(&person_known)?;
     let offered = desktops.iter().map(|desktop| OwnDesktop {
         display: desktop.display,
         name: desktop
@@ -550,9 +625,21 @@ fn sign_in(
         program: desktop.program.as_str().into(),
         server: "".into(),
     });
+    let of_others = others.iter().map(|(desktop, _)| OwnDesktop {
+        display: desktop.display,
+        name: match &desktop.name[..] {
+            "" => format!("{}/{}", desktop.owner, desktop.display),
+            name => format!("{}/{name}", desktop.owner),
+        }
+        .into(),
+        program: desktop.program.as_str().into(),
+        server: "".into(),
+    });
+    let offered = offered.chain(of_others);
     let who = Grant {
         name,
         access: Access::Owner,
+        known: None,
     };
     let client = Client {
         origin: Some(origin),
@@ -563,7 +650,7 @@ fn sign_in(
         who: &who,
         is_agent: false,
         client,
-        groups: &groups,
+        groups: groups.clone(),
     };
     // Behind a gateway only its own count.
     let pools = if note.is_empty() {
@@ -598,13 +685,20 @@ fn sign_in(
         is_vouched_for,
         client,
         line,
+        known: person_known,
     };
     match choice.to_server() {
+        Ok(Some(ToServer::OpenDesktop(Spot { display, .. })))
+            if let Some((desktop, access)) =
+                others.iter().find(|(other, _)| other.display == display) =>
+        {
+            signed_in.visit(desktop, *access, &fae, relay)
+        }
         Ok(Some(ToServer::OpenDesktop(Spot { display, .. }))) => {
             let desktop = desktops.iter().find(|desktop| desktop.display == display);
             let desktop = desktop.ok_or_else(|| format!("Desktop {display} was closed"))?;
             signed_in.join(desktop)?;
-            signed_in.pass_on(display, &fae, relay)
+            signed_in.pass_on(&signed_in.person, display, &fae, relay)
         }
         Ok(Some(ToServer::StartDesktop {
             width,
@@ -704,7 +798,7 @@ fn answer(
         order,
         server,
     } = question;
-    let (identity, may_manage) = match from {
+    let (identity, may) = match from {
         Asker::Token(token) => administrator(&token, origin, chain, order.duty())?,
         Asker::Service if matches!(order, Order::Status | Order::Turn { .. }) => (
             Identity {
@@ -714,7 +808,7 @@ fn answer(
                 picture: None,
                 is_managed: false,
             },
-            false,
+            Duties::default(),
         ),
         Asker::Service => return Err("The service can't do that itself".into()),
     };
@@ -740,21 +834,28 @@ fn answer(
     }
     let report = json!({
         "you": identity.person,
-        "mayManage": may_manage,
+        "mayManage": may.manage,
+        "mayAdminister": may.administer,
         "isGateway": is_gateway,
         "own": own,
     });
     Ok((notes, report))
 }
 
-/// Finds out who has this token, and whether the policies make them an administrator. Also returns
-/// whether they may manage.
+/// What an administrator may do, apart from looking.
+#[derive(Default)]
+struct Duties {
+    manage: bool,
+    administer: bool,
+}
+
+/// Finds out who has this token, and whether the policies make them an administrator.
 fn administrator(
     token: &str,
     origin: Origin,
     chain: &[CertificateDer],
     duty: Duty,
-) -> Result<(Identity, bool), String> {
+) -> Result<(Identity, Duties), String> {
     let ways = Ways::load().map_err(broken)?;
     let devices = ways.devices.as_ref();
     let mut is_managed = devices.is_some_and(|devices| devices.vouches_for(chain));
@@ -764,11 +865,13 @@ fn administrator(
         let token = URL_SAFE_NO_PAD.decode(token).map_err(|_| EXPIRED)?;
         let (session, groups) = session_with_groups(&token, &ways)?;
         is_managed |= session.vouched.as_ref().is_some_and(|one| one.is_managed);
-        (session.person().to_owned(), session.account, groups)
+        let known = known(session.person(), groups)?;
+        (known.name, session.account, known.groups)
     };
     let who = Grant {
         name: person.clone(),
         access: Access::Owner,
+        known: None,
     };
     let subject = Subject {
         who: &who,
@@ -778,7 +881,7 @@ fn administrator(
             is_managed,
             ..Client::default()
         },
-        groups: &groups,
+        groups: groups.clone(),
     };
     let policies = Policies::of_administrator(&person, 0, None)?;
     let verdict = policies.may_do(&subject, duty);
@@ -792,10 +895,16 @@ fn administrator(
         let reason = match duty {
             Duty::Observe => "You aren't an administrator here. A policy has to permit it.",
             Duty::Manage => "You may only look here. A policy has to permit more.",
+            Duty::Administer => {
+                "You may not change who can sign in here. A policy has to permit it."
+            }
         };
         return Err(verdict.message.unwrap_or(reason.into()));
     }
-    let may_manage = duty == Duty::Manage || policies.may_do(&subject, Duty::Manage).is_allowed;
+    let may = Duties {
+        manage: policies.may_do(&subject, Duty::Manage).is_allowed,
+        administer: policies.may_do(&subject, Duty::Administer).is_allowed,
+    };
     let identity = Identity {
         person,
         account,
@@ -803,7 +912,7 @@ fn administrator(
         picture: None,
         is_managed,
     };
-    Ok((identity, may_manage))
+    Ok((identity, may))
 }
 
 /// Finds out whom a token stands for, and in which groups they are, here and at their provider.
@@ -848,21 +957,32 @@ struct SentBack {
     result: Result<Identity, String>,
 }
 
-/// Returns the address of the provider's page.
-fn leave(ways: &Ways, started: &Kept, return_to: &str, client_port: u16) -> Result<Url, String> {
+/// Fails for an address where no browser may come back to.
+pub fn check_return(return_to: &str) -> Result<(), String> {
     if return_to.len() > LONGEST_ADDRESS || !return_to.starts_with("https://") {
         return Err("The client gave a wrong address for coming back".into());
     }
-    let mut state = make_code()?;
-    if client_port != 0 {
-        // The page and the client both show the number, so that people notice if someone else's
-        // client wants them to sign in.
-        let mut number = [0; 4];
-        rustix::rand::getrandom(&mut number, rustix::rand::GetRandomFlags::empty())
-            .map_err(|reason| broken(reason.to_string()))?;
-        let number = u32::from_ne_bytes(number) % 1_000_000;
-        state = format!("{client_port}.{number:06}.{state}");
+    Ok(())
+}
+
+/// Makes what finds a sign-in again after the provider's page. With a client's port, its page and the
+/// client both show the number, so that people notice if someone else's client wants them to sign in.
+pub fn make_state(client_port: u16) -> Result<String, String> {
+    let state = make_code()?;
+    if client_port == 0 {
+        return Ok(state);
     }
+    let mut number = [0; 4];
+    rustix::rand::getrandom(&mut number, rustix::rand::GetRandomFlags::empty())
+        .map_err(|reason| reason.to_string())?;
+    let number = u32::from_ne_bytes(number) % 1_000_000;
+    Ok(format!("{client_port}.{number:06}.{state}"))
+}
+
+/// Returns the address of the provider's page.
+fn leave(ways: &Ways, started: &Kept, return_to: &str, client_port: u16) -> Result<Url, String> {
+    check_return(return_to)?;
+    let state = make_state(client_port).map_err(broken)?;
     if let Some(provider) = &ways.provider {
         let (page, sign_in) = provider.start(return_to, &state).map_err(broken)?;
         started.keep(state.as_bytes(), &sign_in)?;
@@ -1022,7 +1142,6 @@ fn make_account(name: &str) -> Result<Option<Person>, String> {
     if !accounts::are_made()? {
         return Ok(None);
     }
-    profiles::check_owner(name, person::uid_for(name))?;
     Person::create(name).map(Some)
 }
 
@@ -1034,7 +1153,7 @@ fn no_account(name: &str) -> String {
 
 /// Lists someone's desktops. This runs as them, because it reads what is in their home.
 fn list(person: &Person, fae: &Path) -> Result<Vec<Desktop>, String> {
-    let mut command = people::command(person, fae);
+    let mut command = running::command(person, fae);
     let child = command
         .args(["list", "--json"])
         .stdin(Stdio::null())
@@ -1064,7 +1183,7 @@ impl SignedIn<'_> {
             who: &self.who,
             is_agent: false,
             client: self.client,
-            groups: &self.groups,
+            groups: self.groups.clone(),
         }
     }
 
@@ -1107,16 +1226,45 @@ impl SignedIn<'_> {
         self.obey(verdict, Some(desktop.display), Action::Join.name(), reason)
     }
 
-    /// Lets a program that runs as this person connect them to their desktop.
-    fn pass_on(&self, display: u32, fae: &Path, relay: &str) -> Result<(), String> {
+    /// Brings them to a desktop of someone else, who lets them in.
+    fn visit(
+        &self,
+        desktop: &limits::Known,
+        access: Access,
+        fae: &Path,
+        relay: &str,
+    ) -> Result<(), String> {
+        let name = Some(desktop.name.as_str()).filter(|name| !name.is_empty());
+        let policies = Policies::of_administrator(&desktop.owner, desktop.display, name)?;
+        let who = Grant {
+            access,
+            name: self.who.name.clone(),
+            known: Some(self.known.clone()),
+        };
+        let subject = Subject {
+            who: &who,
+            ..self.subject()
+        };
+        let verdict = policies.decide(&subject, Action::Join);
+        let reason = "You don't have permission to open this desktop".into();
+        self.obey(verdict, Some(desktop.display), Action::Join.name(), reason)?;
+        let host = Person::find(&desktop.account).ok_or_else(|| no_account(&desktop.account))?;
+        self.pass_on(&host, desktop.display, fae, relay)
+    }
+
+    /// Lets a program that runs as the desktop's owner connect them to it. The desktop finds out what
+    /// they may do there, also when the settings change.
+    fn pass_on(&self, host: &Person, display: u32, fae: &Path, relay: &str) -> Result<(), String> {
         let connection = self.line.borrow_mut().give()?;
         self.opened(&connection, display)?;
         let answers = connection
             .try_clone()
             .map_err(|reason| reason.to_string())?;
-        let mut command = people::command(&self.person, fae);
+        let mut command = running::command(host, fae);
+        let who = serde_json::to_string(&self.known.proven).map_err(|reason| reason.to_string())?;
         let relay = command
             .args([relay, "--from", &self.address(), &display.to_string()])
+            .args(["--who", &who])
             .args(self.client.is_managed.then_some("--managed"))
             .stdin(connection)
             .stdout(answers)
@@ -1134,50 +1282,10 @@ impl SignedIn<'_> {
             .map_err(|reason| format!("The connection has ended: {reason}"))
     }
 
-    /// Brings what is new to this home, and what is new in it to the other servers.
-    fn sync_files(&self, fae: &Path, environment: &[(String, String)]) -> Result<(), String> {
-        if !profiles::are_used()? {
-            return Ok(());
-        }
-        profiles::make_folder(&self.person)?;
-        let problem = |reason| format!("Can't run fae as {}: {reason}", self.who.name);
-        let mut process = people::command(&self.person, fae)
-            .envs(environment.iter().cloned())
-            .args(["profile", profiles::SYNC])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(problem)?;
-        let errors = process.stderr.take().expect("it is piped");
-        let (send, said) = mpsc::channel();
-        std::thread::spawn(move || {
-            let mut text = String::new();
-            let _ = errors.take(LONGEST).read_to_string(&mut text);
-            let _ = send.send(text);
-        });
-        // Nobody needs to read about what takes a moment.
-        let mut patience = Duration::from_secs(2);
-        let said = loop {
-            match said.recv_timeout(patience) {
-                Ok(said) => break said,
-                Err(_) => {
-                    let why = "Getting your files. This can take a few minutes the first time.";
-                    self.line.borrow_mut().send(&ToClient::Waiting(why));
-                    patience = Duration::from_secs(60);
-                }
-            }
-        };
-        if process.wait().map_err(problem)?.success() {
-            return Ok(());
-        }
-        Err(said.trim_end().lines().last().unwrap_or_default().into())
-    }
-
     /// Gets a container's image if it isn't here yet. The person can read why it takes so long.
     fn fetch(&self, image: &str, environment: &[(String, String)]) -> Result<(), String> {
         let podman = |arguments: &[&str]| {
-            people::command(&self.person, "podman")
+            running::command(&self.person, "podman")
                 .envs(environment.iter().cloned())
                 .args(arguments)
                 .arg(image)
@@ -1223,7 +1331,6 @@ impl SignedIn<'_> {
             self.obey(verdict, None, "start", reason)
         })?;
         let environment = self.pam.open_session()?;
-        let files = self.sync_files(fae, &environment);
         let container = pool.and_then(Pool::container);
         if let Some(container) = &container {
             self.fetch(&container.image, &environment)?;
@@ -1250,7 +1357,7 @@ impl SignedIn<'_> {
             }),
         };
         let path = fae.display().to_string().replace('\'', r"'\''");
-        let mut command = people::in_login_shell(&self.person, &format!("'{path}' {serve}"));
+        let mut command = running::in_login_shell(&self.person, &format!("'{path}' {serve}"));
         command
             .envs(environment.iter().cloned())
             .stderr(Stdio::piped());
@@ -1270,6 +1377,7 @@ impl SignedIn<'_> {
             since: now(),
             pool: pool.map_or(String::new(), |pool| pool.name.clone()),
             people: json!([]),
+            open: Value::Null,
             used: None,
         };
         let mut meter = Meter::new(self.person.uid);
@@ -1277,20 +1385,10 @@ impl SignedIn<'_> {
         taken.describe(&known);
         let connected = self
             .join(&desktop)
-            .and_then(|()| self.pass_on(desktop.display, fae, relay));
+            .and_then(|()| self.pass_on(&self.person, desktop.display, fae, relay));
         if let Err(reason) = connected {
             // The desktop is there for the next time.
             self.line.borrow_mut().send(&ToClient::Refused(&reason));
-        }
-        if let Err(reason) = files {
-            log!("Can't bring the files of {}: {reason}", self.who.name);
-            // Working without them is better than not at all.
-            let text = "Your files from other servers aren't here right now. What you change here goes \
-                        there later.";
-            let mut announce = people::command(&self.person, fae);
-            announce.args([ANNOUNCE, &desktop.display.to_string(), text]);
-            // It has nothing to say, and whether it worked shows in the desktop.
-            let _ = announce.stdin(Stdio::null()).stdout(Stdio::null()).status();
         }
         // Reading ends with the desktop's process, because nothing else has the other end.
         let mut lines = BufReader::new(process.stderr.take().expect("it is piped"));
@@ -1300,6 +1398,7 @@ impl SignedIn<'_> {
             let status = audit.pass_on(&String::from_utf8_lossy(&line), &mut received);
             if let Some(mut status) = status {
                 known.people = status["people"].take();
+                known.open = status["open"].take();
                 if measured.elapsed() > MEASURING {
                     known.used = Some(meter.read());
                     measured = Instant::now();
@@ -1310,9 +1409,6 @@ impl SignedIn<'_> {
         }
         let _ = process.wait();
         audit.write("ended", json!({}));
-        if let Err(reason) = self.sync_files(fae, &environment) {
-            log!("Can't take the files of {}: {reason}", self.who.name);
-        }
         Ok(())
     }
 }

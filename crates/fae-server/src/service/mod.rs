@@ -11,28 +11,25 @@
 mod accounts;
 mod api;
 mod authorities;
-mod certificates;
+pub(crate) mod certificates;
 mod devices;
 #[cfg(test)]
 mod documented;
 mod front;
 mod gateway;
 mod history;
-mod kept;
 mod kerberos;
 mod limits;
 mod load;
-mod login;
+pub(crate) mod login;
 mod notes;
-mod openid;
+pub(crate) mod openid;
 mod orders;
 mod pam;
 pub(crate) mod people;
 pub(crate) mod person;
 mod pools;
 mod power;
-pub mod profiles;
-mod rooms;
 mod saml;
 mod setup;
 mod signed_xml;
@@ -41,6 +38,7 @@ use authorities::Authorities;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use front::{Settings, run};
+pub(crate) use login::signed_in;
 pub use login::{login, login_one, sign_out};
 pub use orders::{ANNOUNCE, make_token, remove_token};
 pub use setup::{key, remove, setup, trust};
@@ -55,6 +53,30 @@ const SOCKET: &str = "/run/fae/login";
 const STATE: &str = "/run/fae/private";
 
 const AUDIT: &str = "/var/log/fae/audit.jsonl";
+
+/// Whether an administrator has set Fae up for everyone here, and it runs.
+pub fn is_running() -> bool {
+    // Only the service itself may use it, which others learn while it is there.
+    let answer = std::os::unix::net::UnixStream::connect(SOCKET);
+    answer.map_or_else(
+        |reason| reason.kind() == std::io::ErrorKind::PermissionDenied,
+        |_| true,
+    )
+}
+
+/// The ways to sign in that only an administrator's files set up.
+pub(crate) fn other_ways() -> Result<Vec<&'static str>, String> {
+    let ways = Ways::load()?;
+    let all = [
+        (ways.has_passwords(), "Password of the account"),
+        (ways.saml.is_some(), "SAML"),
+        (ways.kerberos.is_some(), "Kerberos"),
+    ];
+    Ok(all
+        .into_iter()
+        .filter_map(|(is_on, name)| is_on.then_some(name))
+        .collect())
+}
 
 /// In seconds.
 fn now() -> u64 {

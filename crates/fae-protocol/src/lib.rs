@@ -199,16 +199,21 @@ impl Monitor {
 pub enum ToServer<'a> {
     Hello {
         version: u16,
+        /// From a link, or a token. Empty if the connection proves who it is.
         secret: &'a [u8],
-        /// From [`password::Login`], for someone who has no secret.
-        password: &'a [u8],
-        /// Whether to tell this client how to connect without SSH.
+        /// Asks for the way over the network, from a client that came through SSH.
         wants_direct: bool,
-        /// The password itself, only from a browser.
-        plain_password: &'a str,
-        /// Whether it can keep other programs from capturing its window.
+        /// Whether this client can keep other programs from capturing its window.
         blocks_capture: bool,
+        /// From an earlier `Welcome`, after the connection was lost for a moment.
+        passed: &'a [u8],
     },
+    /// OPAQUE's first message, after `AskPassword`.
+    PasswordStart(&'a [u8]),
+    /// The answer to `Sign`, in the form of `ssh-keygen -Y sign`.
+    Signature(&'a [u8]),
+    /// Whom the service has signed in, as JSON. Only from programs on the desktop's own computer.
+    Identified(&'a str),
     Key {
         code: u16,
         down: bool,
@@ -305,16 +310,11 @@ pub enum ToServer<'a> {
     /// For everyone who is connected. Instead of hello, from the owner's own programs on the same
     /// computer.
     Announce(&'a str),
-    /// Instead of `SignIn`: the token of someone who has signed in, to chat in the rooms of their
-    /// teams.
-    JoinRooms(&'a [u8]),
     /// Starts or ends the recording of the desktop.
     Record(bool),
     /// How many minutes of its past the desktop keeps from now on. Zero stops that.
     Remember(u32),
     Recordings(RecordingsWanted<'a>),
-    /// `Say`, `React`, `Unsay` or `Typing`.
-    InRoom(InRoom<'a>),
     /// The certificate whose key the person has, and those that vouch for it. Only between the two
     /// parts of the managed service.
     Certificates(Vec<&'a [u8]>),
@@ -1041,7 +1041,18 @@ pub enum ToClient<'a> {
         /// The addresses of the computer's network cards with six bytes each, for waking it up
         /// later. Only for the owner.
         cards: &'a [u8],
+        /// For `Hello` when the connection is lost for a moment. Empty if the desktop has no password.
+        passed: &'a [u8],
     },
+    /// The person's password, about which `PasswordStart` and `PasswordProof` only prove something.
+    AskPassword,
+    /// The person's SSH key has to sign this, after the hash of the certificate.
+    Sign {
+        key: &'a [u8],
+        challenge: &'a [u8],
+    },
+    /// Sign in at this port instead, on the same computer.
+    GoTo(u16),
     Refused(&'a str),
     Picture(Picture<'a>),
     Cursor(Cursor<'a>),
@@ -1151,38 +1162,9 @@ pub enum ToClient<'a> {
     Announcement(&'a str),
     /// Why a new desktop takes longer than usual.
     Waiting(&'a str),
-    /// What the rooms are called. What was written there follows.
-    Rooms(Vec<&'a str>),
     /// Whether the desktop is recorded now.
     Recording(Recording<'a>),
     Recordings(RecordingsTold<'a>),
-    /// `Said`, `Typing`, `People` or `Blocked`.
-    InRoom(InRoom<'a>),
-}
-
-/// A message in one room. [`Received::read`] reads it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InRoom<'a> {
-    pub room: &'a str,
-    pub message: &'a [u8],
-}
-
-impl<'a> InRoom<'a> {
-    fn new(from: messages_capnp::in_room::Reader<'a>) -> Result<Self, Error> {
-        Ok(Self {
-            room: from.get_room()?.to_str()?,
-            message: from.get_message()?,
-        })
-    }
-
-    fn write(self, mut to: messages_capnp::in_room::Builder) {
-        to.set_room(self.room);
-        to.set_message(self.message);
-    }
-
-    fn bytes(self) -> usize {
-        self.room.len() + self.message.len()
-    }
 }
 
 /// Where a desktop is.
@@ -1293,6 +1275,30 @@ pub struct SignIn<'a> {
     pub client_port: u16,
     /// From a gateway that has signed them in.
     pub note: &'a [u8],
+    /// The public SSH keys that the client can sign with. [`keys`] and [`with_keys`] know the form.
+    pub keys: &'a [u8],
+    /// Whether the client understands `AskPassword`.
+    pub proves_password: bool,
+}
+
+/// Writes public SSH keys one after another.
+pub fn with_keys<'a>(keys: impl IntoIterator<Item = &'a [u8]>) -> Vec<u8> {
+    let parts = keys.into_iter().flat_map(|key| {
+        let length = u32::try_from(key.len()).expect("keys are short");
+        [length.to_be_bytes().to_vec(), key.to_vec()]
+    });
+    parts.flatten().collect()
+}
+
+/// Reads them again. What is damaged ends it.
+pub fn keys(mut all: &[u8]) -> impl Iterator<Item = &[u8]> {
+    std::iter::from_fn(move || {
+        let (length, rest) = all.split_first_chunk()?;
+        let length = usize::try_from(u32::from_be_bytes(*length)).ok()?;
+        let (key, rest) = rest.split_at_checked(length)?;
+        all = rest;
+        Some(key)
+    })
 }
 
 impl Default for SignIn<'_> {
@@ -1307,6 +1313,8 @@ impl Default for SignIn<'_> {
             ticket: &[],
             client_port: 0,
             note: &[],
+            keys: &[],
+            proves_password: false,
         }
     }
 }
@@ -1319,6 +1327,7 @@ impl SignIn<'_> {
             + self.response.len()
             + self.ticket.len()
             + self.note.len()
+            + self.keys.len()
     }
 
     fn write(self, mut to: sign_in::Builder) {
@@ -1331,6 +1340,8 @@ impl SignIn<'_> {
         to.set_ticket(self.ticket);
         to.set_client_port(self.client_port);
         to.set_note(self.note);
+        to.set_keys(self.keys);
+        to.set_proves_password(self.proves_password);
     }
 }
 
@@ -1519,10 +1530,9 @@ impl Received {
                 ToServer::Hello {
                     version: hello.get_version(),
                     secret: hello.get_secret()?,
-                    password: hello.get_password()?,
                     wants_direct: hello.get_wants_direct(),
-                    plain_password: hello.get_plain_password()?.to_str()?,
                     blocks_capture: hello.get_blocks_capture(),
+                    passed: hello.get_passed()?,
                 }
             }
             Which::Key(key) => {
@@ -1572,6 +1582,9 @@ impl Received {
             Which::LessData(less) => ToServer::LessData(less),
             Which::DecodesAv1(can) => ToServer::DecodesAv1(can),
             Which::ScreenRate(rate) => ToServer::ScreenRate(rate),
+            Which::PasswordStart(first) => ToServer::PasswordStart(first?),
+            Which::Signature(signature) => ToServer::Signature(signature?),
+            Which::Identified(who) => ToServer::Identified(who?.to_str()?),
             Which::Call(call) => ToServer::Call(InCall::read(call?)),
             Which::Talk(sound) => {
                 let sound = sound?;
@@ -1615,6 +1628,8 @@ impl Received {
                     ticket: sign_in.get_ticket()?,
                     client_port: sign_in.get_client_port(),
                     note: sign_in.get_note()?,
+                    keys: sign_in.get_keys()?,
+                    proves_password: sign_in.get_proves_password(),
                 })
             }
             Which::Answer(text) => ToServer::Answer(text?.to_str()?),
@@ -1634,13 +1649,12 @@ impl Received {
             Which::ComesFrom(address) => ToServer::ComesFrom(address?.to_str()?),
             Which::Ask(what) => ToServer::Ask(what?.to_str()?),
             Which::Announce(text) => ToServer::Announce(text?.to_str()?),
-            Which::JoinRooms(token) => ToServer::JoinRooms(token?),
+            Which::Unused69(_) | Which::Unused70(_) => return Ok(None),
             Which::Record(starts) => ToServer::Record(starts),
             Which::Remember(minutes) => ToServer::Remember(minutes),
             Which::Recordings(what) => {
                 return Ok(RecordingsWanted::read(what?)?.map(ToServer::Recordings));
             }
-            Which::InRoom(what) => ToServer::InRoom(InRoom::new(what?)?),
             Which::Certificates(chain) => {
                 ToServer::Certificates(chain?.iter().collect::<Result<_, Error>>()?)
             }
@@ -1819,6 +1833,7 @@ impl Received {
                     },
                     size_stays: welcome.get_size_stays(),
                     cards: welcome.get_cards()?,
+                    passed: welcome.get_passed()?,
                 }
             }
             Which::Refused(reason) => ToClient::Refused(reason?.to_str()?),
@@ -1893,13 +1908,7 @@ impl Received {
             Which::Recordings(what) => {
                 return Ok(RecordingsTold::read(what?)?.map(ToClient::Recordings));
             }
-            Which::Rooms(rooms) => ToClient::Rooms(
-                rooms?
-                    .iter()
-                    .map(|name| Ok(name?.to_str()?))
-                    .collect::<Result<_, Error>>()?,
-            ),
-            Which::InRoom(what) => ToClient::InRoom(InRoom::new(what?)?),
+            Which::Unused48(_) | Which::Unused49(_) => return Ok(None),
             Which::OpenedDesktopOn(spot) => ToClient::OpenedDesktop(Spot::read(spot?)?),
             Which::Notes(notes) => {
                 let notes = notes?.iter().map(|note| {
@@ -1955,6 +1964,15 @@ impl Received {
             }
             Which::FaceArrived(number) => ToClient::FaceArrived(number),
             Which::WantFace(()) => ToClient::WantFace,
+            Which::AskPassword(()) => ToClient::AskPassword,
+            Which::Sign(sign) => {
+                let sign = sign?;
+                ToClient::Sign {
+                    key: sign.get_key()?,
+                    challenge: sign.get_challenge()?,
+                }
+            }
+            Which::GoTo(port) => ToClient::GoTo(port),
             Which::WantKeys(want) => ToClient::WantKeys(want),
             Which::KeyCall(call) => return Ok(KeyCall::read(call?)?.map(ToClient::KeyCall)),
             Which::MayConnect(may) => ToClient::MayConnect(may),
@@ -2099,12 +2117,9 @@ fn finish(message: &Builder<HeapAllocator>) -> Vec<u8> {
 impl ToServer<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
-            Self::Hello {
-                secret,
-                password,
-                plain_password,
-                ..
-            } => secret.len() + password.len() + plain_password.len(),
+            Self::Hello { secret, passed, .. } => secret.len() + passed.len(),
+            Self::PasswordStart(data) | Self::Signature(data) => data.len(),
+            Self::Identified(text) => text.len(),
             Self::PasswordProof(proof) => proof.len(),
             Self::Layout(text)
             | Self::Keymap(text)
@@ -2113,8 +2128,7 @@ impl ToServer<'_> {
             | Self::Ask(text)
             | Self::Announce(text)
             | Self::ComesFrom(text) => text.len(),
-            Self::SamlForm(bytes) | Self::JoinRooms(bytes) => bytes.len(),
-            Self::InRoom(what) => what.bytes(),
+            Self::SamlForm(bytes) => bytes.len(),
             Self::Recordings(what) => what.bytes(),
             Self::Say(message) => message.text.len() + message.image.len(),
             Self::React { emoji, .. } => emoji.len(),
@@ -2146,18 +2160,16 @@ impl ToServer<'_> {
             Self::Hello {
                 version,
                 secret,
-                password,
                 wants_direct,
-                plain_password,
                 blocks_capture,
+                passed,
             } => {
                 let mut hello = message.init_hello();
                 hello.set_version(version);
                 hello.set_secret(secret);
-                hello.set_password(password);
                 hello.set_wants_direct(wants_direct);
-                hello.set_plain_password(plain_password);
                 hello.set_blocks_capture(blocks_capture);
+                hello.set_passed(passed);
             }
             Self::Key { code, down } => {
                 let mut key = message.init_key();
@@ -2192,6 +2204,9 @@ impl ToServer<'_> {
             Self::LessData(less) => message.set_less_data(less),
             Self::DecodesAv1(can) => message.set_decodes_av1(can),
             Self::ScreenRate(rate) => message.set_screen_rate(rate),
+            Self::PasswordStart(first) => message.set_password_start(first),
+            Self::Signature(signature) => message.set_signature(signature),
+            Self::Identified(who) => message.set_identified(who),
             Self::Call(call) => call.write(message.init_call()),
             Self::Talk { number, packet } => {
                 let mut sound = message.init_talk();
@@ -2243,11 +2258,9 @@ impl ToServer<'_> {
             Self::ComesFrom(address) => message.set_comes_from(address),
             Self::Ask(what) => message.set_ask(what),
             Self::Announce(text) => message.set_announce(text),
-            Self::JoinRooms(token) => message.set_join_rooms(token),
             Self::Record(starts) => message.set_record(starts),
             Self::Remember(minutes) => message.set_remember(minutes),
             Self::Recordings(ref what) => what.write(message.init_recordings()),
-            Self::InRoom(what) => what.write(message.init_in_room()),
             Self::Certificates(ref chain) => {
                 let mut list = message.init_certificates(chain.len() as u32);
                 for (index, one) in (0..).zip(chain) {
@@ -2427,8 +2440,10 @@ impl ToClient<'_> {
                 title,
                 token,
                 cards,
+                passed,
                 ..
-            } => title.len() + token.len() + cards.len(),
+            } => title.len() + token.len() + cards.len() + passed.len(),
+            Self::Sign { key, challenge } => key.len() + challenge.len(),
             Self::Here
             | Self::Filmed(_)
             | Self::Shake(_)
@@ -2436,6 +2451,8 @@ impl ToClient<'_> {
             | Self::MayCall(_)
             | Self::FaceArrived(_)
             | Self::WantFace
+            | Self::AskPassword
+            | Self::GoTo(_)
             | Self::WantKeys(_)
             | Self::MayConnect(_)
             | Self::Fit(_)
@@ -2478,10 +2495,8 @@ impl ToClient<'_> {
                 .sum(),
             Self::Said(said) => said.iter().map(Said::bytes).sum(),
             Self::Typing(people) => people.len() * 8,
-            Self::Rooms(rooms) => rooms.iter().map(|name| name.len() + 16).sum(),
             Self::Recording(now) => now.by.len(),
             Self::Recordings(what) => what.bytes(),
-            Self::InRoom(what) => what.bytes(),
             Self::Shown(shown) | Self::Board(shown) => shown.bytes(),
             Self::Question { text, .. } => text.len(),
             Self::OpenedDesktop(spot) => spot.server.len(),
@@ -2515,6 +2530,7 @@ impl ToClient<'_> {
                 direct,
                 size_stays,
                 cards,
+                passed,
             } => {
                 let mut welcome = message.init_welcome();
                 welcome.set_version(version);
@@ -2524,6 +2540,7 @@ impl ToClient<'_> {
                 welcome.set_token(token);
                 welcome.set_size_stays(size_stays);
                 welcome.set_cards(cards);
+                welcome.set_passed(passed);
                 if let Some(direct) = direct {
                     welcome.set_port(direct.port);
                     welcome.set_certificate(&direct.certificate);
@@ -2583,13 +2600,6 @@ impl ToClient<'_> {
             Self::Waiting(text) => message.set_waiting(text),
             Self::Recording(ref now) => now.write(message.init_recording()),
             Self::Recordings(ref what) => what.write(message.init_recordings()),
-            Self::Rooms(ref rooms) => {
-                let mut names = message.init_rooms(rooms.len() as u32);
-                for (index, name) in (0..).zip(rooms) {
-                    names.set(index, name);
-                }
-            }
-            Self::InRoom(what) => what.write(message.init_in_room()),
             Self::OpenedDesktop(Spot {
                 server: "",
                 display,
@@ -2644,6 +2654,13 @@ impl ToClient<'_> {
             }
             Self::FaceArrived(number) => message.set_face_arrived(number),
             Self::WantFace => message.set_want_face(()),
+            Self::AskPassword => message.set_ask_password(()),
+            Self::Sign { key, challenge } => {
+                let mut sign = message.init_sign();
+                sign.set_key(key);
+                sign.set_challenge(challenge);
+            }
+            Self::GoTo(port) => message.set_go_to(port),
             Self::CardCall(ref call) => call.write(message.init_card_call()),
             Self::WantKeys(want) => message.set_want_keys(want),
             Self::KeyCall(ref call) => call.write(message.init_key_call()),
@@ -2837,10 +2854,9 @@ mod tests {
             ToServer::Hello {
                 version: VERSION,
                 secret: &[7; 300],
-                password: &[8; 90],
                 wants_direct: true,
-                plain_password: "a password",
                 blocks_capture: true,
+                passed: &[7; 16],
             },
             ToServer::Key {
                 code: 30,
@@ -2871,6 +2887,9 @@ mod tests {
             ToServer::LessData(true),
             ToServer::DecodesAv1(true),
             ToServer::ScreenRate(144),
+            ToServer::PasswordStart(&[4; 96]),
+            ToServer::Signature(&[8; 300]),
+            ToServer::Identified("{}"),
             ToServer::Call(InCall {
                 is_in: true,
                 is_muted: true,
@@ -2919,6 +2938,8 @@ mod tests {
                 ticket: &[5; 9000],
                 client_port: 4321,
                 note: &[6; 700],
+                keys: &[0, 0, 0, 1, 7],
+                proves_password: true,
             }),
             ToServer::Answer("a password"),
             ToServer::AskForControl,
@@ -3071,7 +3092,6 @@ mod tests {
             ToServer::ComesFrom("10.0.0.7"),
             ToServer::Ask("{}"),
             ToServer::Announce("The server restarts at 18:00."),
-            ToServer::JoinRooms(b"token"),
             ToServer::Record(true),
             ToServer::Remember(60),
             ToServer::Recordings(RecordingsWanted::List),
@@ -3100,10 +3120,6 @@ mod tests {
             ToServer::Recordings(RecordingsWanted::Apps {
                 recording: "1-a",
                 since: 7,
-            }),
-            ToServer::InRoom(InRoom {
-                room: "Animation",
-                message: &[1; 1000],
             }),
             ToServer::Certificates(vec![&[5; 9], &[6; 700]]),
             ToServer::Characters(vec![
@@ -3142,6 +3158,7 @@ mod tests {
                 }),
                 size_stays: true,
                 cards: &[2; 12],
+                passed: &[4; 16],
             },
             ToClient::Refused("no"),
             ToClient::PasswordAnswer(&[6; 320]),
@@ -3196,7 +3213,6 @@ mod tests {
             ToClient::Report("{}"),
             ToClient::Announcement("The server restarts at 18:00."),
             ToClient::Waiting("Another server is starting."),
-            ToClient::Rooms(vec!["Animation"; 30]),
             ToClient::Recording(Recording {
                 by: "Zoe".into(),
                 started: 1_766_600_000,
@@ -3262,10 +3278,6 @@ mod tests {
                 recording: "1-a",
                 reason: "This recording is gone",
             }),
-            ToClient::InRoom(InRoom {
-                room: "Animation",
-                message: &[1; 1000],
-            }),
             ToClient::Notes(vec![
                 Note {
                     server: "render-1",
@@ -3329,6 +3341,12 @@ mod tests {
             },
             ToClient::FaceArrived(1 << 40),
             ToClient::WantFace,
+            ToClient::AskPassword,
+            ToClient::Sign {
+                key: &[1; 51],
+                challenge: &[2; 32],
+            },
+            ToClient::GoTo(8443),
             ToClient::WantKeys(true),
             ToClient::MayConnect(true),
             ToClient::Channel(Channel {

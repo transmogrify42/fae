@@ -73,7 +73,7 @@ fn write_command(text: &mut String, name: &str, command: &Command) {
 
 fn page() -> String {
     let mut text = String::from(
-        "---\ntitle: Commands\ndescription: Every command of fae, and its options.\nsidebar:\n  order: 1\n\
+        "---\ntitle: Commands\ndescription: Every command of fae, and its options.\n\
         tableOfContents:\n  maxHeadingLevel: 2\n---\n\n\
         <!-- Made by `UPDATE=1 cargo test -p fae-cli documented`. Don't change it here. -->\n\n\
         `fae` without a command opens a window with your recent desktops. `fae server:32` is short for \

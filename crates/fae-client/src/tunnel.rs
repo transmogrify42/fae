@@ -106,18 +106,34 @@ async fn pass_on(
     let hello = ToServer::Hello {
         version: fae_protocol::VERSION,
         secret: &[],
-        password: &[],
         wants_direct: false,
-        plain_password: "",
         blocks_capture: false,
+        passed: &[],
     };
-    let answer = match send(&mut desktop, &hello.to_bytes()).await {
-        Ok(()) => receive(&mut desktop).await,
-        Err(reason) => Err(reason),
-    };
-    let Ok(Some(answer)) = answer else {
-        let reason = "Can't reach the desktop. The terminal with `fae tunnel` says why";
-        return refuse(browser, reason).await;
+    let mut said = hello.to_bytes();
+    let answer = loop {
+        let answer = match send(&mut desktop, &said).await {
+            Ok(()) => receive(&mut desktop).await,
+            Err(reason) => Err(reason),
+        };
+        let Ok(Some(answer)) = answer else {
+            let reason = "Can't reach the desktop. The terminal with `fae tunnel` says why";
+            return refuse(browser, reason).await;
+        };
+        // It has a password, which the browser asks for.
+        if !matches!(answer.to_client(), Ok(Some(ToClient::Question { .. }))) {
+            break answer;
+        }
+        send(browser, &answer.into_bytes()).await?;
+        loop {
+            let Some(told) = receive_first(browser).await? else {
+                return Ok(());
+            };
+            if matches!(told.to_server(), Ok(Some(ToServer::Answer(_)))) {
+                said = told.into_bytes();
+                break;
+            }
+        }
     };
     match answer.to_client() {
         // With the same secret, the page can come back when it is loaded again.
@@ -138,6 +154,7 @@ async fn pass_on(
                 direct: None,
                 size_stays,
                 cards: &[],
+                passed: &[],
             };
             send(browser, &welcome.to_bytes()).await?;
         }

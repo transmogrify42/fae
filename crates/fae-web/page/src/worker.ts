@@ -10,7 +10,6 @@ import {
   type Mark,
   type Person,
   type Place,
-  type Proof,
   type Recorded,
   type Said,
   type Shown,
@@ -51,7 +50,6 @@ import { Speaking } from "./speaking.ts";
 import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
 import { Player } from "./player.ts";
-import { Rooms } from "./rooms.ts";
 import { watchScreen } from "./screen.ts";
 import { Service } from "./service.ts";
 import type { Lane } from "./speaker.ts";
@@ -78,10 +76,15 @@ let current: Connection | undefined;
 let asked = 0;
 
 /** Of the managed service. */
-let rooms: Rooms | undefined;
 
-/** None if this is a single desktop. */
+/** None for someone with a link. */
 let service: Service | undefined;
+
+/** Tells the desktop its password, if it asks for that. */
+let answer: ((text: string) => void) | undefined;
+
+/** Shows that the person has entered it a moment ago. */
+let passed = new Uint8Array();
 
 /** The desktop counts in 256ths of a pixel. */
 function part(place: number): number {
@@ -121,15 +124,13 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     } else if (data.does === "call") {
       isMuted = data.isMuted;
     }
-    if ("room" in data && data.room !== "") {
-      rooms?.send(data.room, (message) => write(data, message));
-    } else {
-      current?.send((message) => write(data, message));
-    }
+    current?.send((message) => write(data, message));
   } else if (isWish(data)) {
     courier.wish(data);
-  } else {
-    service?.hear(data);
+  } else if (service) {
+    service.hear(data);
+  } else if (data.does === "answer") {
+    answer?.(data.text);
   }
 };
 
@@ -484,29 +485,6 @@ function readPerson({ number, name, access, isYou, asksForControl, picture, isAg
   };
 }
 
-/** What comes from the rooms. */
-function readInRoom(message: ToClient): void {
-  if (message.which() === ToClient.ROOMS) {
-    tell({ tells: "rooms", names: message.rooms.map((name) => name) });
-    return;
-  }
-  const { room } = message.inRoom;
-  const inner = Rooms.inside(message.inRoom);
-  switch (inner.which()) {
-    case ToClient.PEOPLE:
-      tell({ tells: "people in a room", room, people: inner.people.map(readPerson) });
-      break;
-    case ToClient.TYPING:
-      tell({ tells: "typing", room, people: [...inner.typing] });
-      break;
-    case ToClient.SAID:
-      tell({ tells: "said", room, said: inner.said.map(readSaid) });
-      break;
-    case ToClient.BLOCKED:
-      tell({ tells: "blocked", reason: inner.blocked });
-  }
-}
-
 function readAnswer(answer: AnswerMessage): Answer {
   const { state, steps, mayDecide } = answer;
   // Whatever is new, nothing goes on.
@@ -569,8 +547,8 @@ let tellScreenRate: ((rate: number) => void) | undefined;
 async function connect(
   address: string,
   showsCertificate: boolean,
-  /** None for the managed service. */
-  proof: Proof | undefined,
+  /** None for someone who signs in. */
+  proof: Uint8Array | undefined,
   painter: Painter,
   onToken: (token: Uint8Array) => void,
 ): Promise<End> {
@@ -593,9 +571,8 @@ async function connect(
     connection.send((message) => {
       const hello = message._initHello();
       hello.version = VERSION;
-      if (typeof proof === "string") {
-        hello.plainPassword = proof;
-      } else if (proof) {
+      hello._initPassed(passed.length).copyBuffer(passed);
+      if (proof) {
         hello._initSecret(proof.length).copyBuffer(proof);
       }
     });
@@ -605,9 +582,6 @@ async function connect(
   async function handle(message: ToClient, arrivedAt: number): Promise<End | undefined> {
     if (service?.handle(message)) {
       const which = message.which();
-      if (which === ToClient.SIGNED_IN) {
-        rooms ??= new Rooms(address, showsCertificate, () => service!.token, readInRoom);
-      }
       if (which === ToClient.OPENED_DESKTOP || which === ToClient.OPENED_DESKTOP_ON) {
         sayHello();
       }
@@ -617,6 +591,7 @@ async function connect(
       case ToClient.WELCOME: {
         const { title, token, sizeStays } = message.welcome;
         const kept = token.toUint8Array().slice();
+        passed = new Uint8Array(message.welcome.passed.toUint8Array());
         onToken(kept);
         tell({ tells: "connected", title, token: kept, sizeStays });
         courier.connected();
@@ -625,6 +600,11 @@ async function connect(
         if (screenRate) {
           tellScreenRate(screenRate);
         }
+        break;
+      }
+      case ToClient.QUESTION: {
+        const { text, isSecret } = message.question;
+        tell({ tells: "question", text, isSecret });
         break;
       }
       case ToClient.PICTURE: {
@@ -726,10 +706,10 @@ async function connect(
         }
         break;
       case ToClient.TYPING:
-        tell({ tells: "typing", room: "", people: [...message.typing] });
+        tell({ tells: "typing", people: [...message.typing] });
         break;
       case ToClient.SAID:
-        tell({ tells: "said", room: "", said: message.said.map(readSaid) });
+        tell({ tells: "said", said: message.said.map(readSaid) });
         break;
       case ToClient.QUALITY: {
         const now = performance.now();
@@ -788,6 +768,7 @@ async function connect(
   const ended = new Promise<End>((resolve) => (finish = resolve));
   // One after the other, in the order in which they came.
   let last = Promise.resolve();
+  answer = (text) => connection.send((message) => (message.answer = text));
   const connection = new Connection(
     address,
     showsCertificate,

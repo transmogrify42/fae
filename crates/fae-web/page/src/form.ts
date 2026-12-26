@@ -9,8 +9,8 @@ export type Field = {
   kind: "username" | "current-password" | "one-time-code";
 };
 
-/** What someone can do instead of filling in the fields. */
-export type Other = { text: string; done: () => void };
+/** What someone can do instead of filling in the fields. What is minor comes after them. */
+export type Other = { text: string; done: () => void; isMinor?: boolean };
 
 export class Form {
   #form: HTMLFormElement;
@@ -62,10 +62,10 @@ export class Form {
     const submit = document.createElement("button");
     submit.type = "submit";
     submit.textContent = button;
-    const buttons = others.map(({ text, done }, index) => {
+    const buttons = others.map(({ text, done, isMinor }, index) => {
       const button = document.createElement("button");
       button.type = "button";
-      button.classList.toggle("main", index === 0);
+      button.classList.toggle("main", index === 0 && !isMinor);
       button.textContent = text;
       button.addEventListener("click", () => {
         this.hide();
@@ -76,9 +76,11 @@ export class Form {
     if (fields.length === 0) {
       return this.#show(buttons, undefined);
     }
+    const isMinor = (_: unknown, index: number) => others[index]!.isMinor;
+    const [minor, major] = [buttons.filter(isMinor), buttons.filter((_, index) => !isMinor(_, index))];
     const lead = document.createElement("p");
     lead.textContent = between;
-    this.#show([...buttons, ...(others.length > 0 ? [lead] : []), ...parts, submit], done);
+    this.#show([...major, ...(major.length > 0 ? [lead] : []), ...parts, submit, ...minor], done);
   }
 
   /** Offers these, with something smaller to say about each. Calls `done` with the position of

@@ -1,0 +1,85 @@
+---
+title: Desktop types
+description: Offer people a choice of desktops, and run them in containers.
+---
+
+On a shared server, a new desktop is the desktop environment that is installed there. You may want to offer more than one kind, for example a simple one
+for the office and one with CAD programs on servers with a strong GPU. People then choose when they start a desktop.
+
+List the types on the server, or on the [gateway](/fae/administration/clusters/gateway/) if you have one:
+
+```toml title="/etc/fae/pools.toml"
+[[pools]]
+name = "Office"                     # what people choose
+
+[[pools]]
+name = "CAD"
+servers = ["render-1", "render-2"]  # default: all servers
+command = ["startxfce4"]            # default: the installed desktop environment
+```
+
+## Decide who can start which
+
+People see only the types that they may start, and if there is just one, nobody asks them. This [policy](/fae/administration/security/policies/)
+keeps CAD for engineers:
+
+```cedar title="/etc/fae/policy.cedar"
+forbid (principal, action == Fae::Action::"start", resource)
+when { context has pool && context.pool == "CAD" }
+unless { principal in Fae::Group::"engineers" };
+```
+
+With a gateway, this one belongs there too.
+
+Fae doesn't divide up a server's processors and memory. systemd can do that for each person, with `CPUQuota=` and `MemoryMax=` for
+`user-.slice`.
+
+## Run desktops in containers
+
+A container has all programs of a desktop in one image. Everyone gets the same ones on every server, and you can change them without touching the
+servers. Name the image instead of a command:
+
+```toml title="/etc/fae/pools.toml"
+[[pools]]
+name = "CAD"
+image = "registry.example.com/cad:2026.1"
+options = ["--volume=/projects:/projects"]  # optional: more options for Podman
+```
+
+This makes a small image with Xfce:
+
+```dockerfile title="Containerfile"
+FROM rockylinux/rockylinux:10
+RUN dnf install -y dbus-daemon epel-release && dnf install -y xfce4-session xfdesktop xfwm4 xfce4-panel
+CMD ["dbus-run-session", "startxfce4"]
+```
+
+People find their own files in the desktop, and those stay. Everything else that they change in it is gone when it ends, because each desktop
+starts fresh from the image.
+
+To change the programs, build the image with a new tag, and write that tag in `pools.toml`. To go back, write the old one. Desktops that are open
+keep the image that they have.
+
+Try an image on your own before you offer it:
+
+```sh
+fae start --image registry.example.com/cad:2026.1
+```
+
+### What the servers need
+
+- Podman. Containers run as the person who uses them, without root and without `--privileged`.
+- A range of user IDs for each account in `/etc/subuid` and `/etc/subgid`. `useradd` adds one by itself.
+- An image whose glibc is at least as new as the one in Red Hat Enterprise Linux 8.
+- For NVIDIA GPUs, the NVIDIA Container Toolkit, and this command once on each server:
+
+  ```sh
+  sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+  ```
+
+Podman keeps images in people's homes, which doesn't work if those are on network storage. Then choose another place:
+
+```toml title="/etc/containers/storage.conf"
+[storage]
+rootless_storage_path = "/var/tmp/containers-$UID"
+```

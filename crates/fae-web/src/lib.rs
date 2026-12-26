@@ -31,7 +31,7 @@ const RULES: &str = "default-src 'none'; script-src 'self'; worker-src 'self'; \
 /// How long a connection stays open for another request. Strangers can only have a few.
 const PAUSE: Duration = Duration::from_secs(3);
 
-/// The page for a single desktop.
+/// The page for a single desktop, without a place to sign in.
 pub const DESKTOP: &str = include_str!("../built/index.html");
 
 /// Where administrators see all desktops of the managed service.
@@ -43,7 +43,7 @@ pub struct Pages<'a> {
     pub console: Option<&'a str>,
 }
 
-/// The page of the managed service, where people sign in with their account. `banner` is what
+/// The page where people sign in. `banner` is what
 /// they should read before, in Markdown.
 pub fn service_page(banner: Option<&str>, theme: Theme, ways: &Ways) -> String {
     let mut page = include_str!("../built/service.html").to_owned();
@@ -81,6 +81,9 @@ pub fn service_page(banner: Option<&str>, theme: Theme, ways: &Ways) -> String {
     if !ways.has_passwords {
         html += " data-no-passwords";
     }
+    if ways.has_guests {
+        html += " data-guests";
+    }
     page.replacen("<html", &html, 1)
 }
 
@@ -108,6 +111,8 @@ pub struct Ways<'a> {
     pub has_device: bool,
     pub has_kerberos: bool,
     pub has_passwords: bool,
+    /// Whether anyone gets in without signing in.
+    pub has_guests: bool,
 }
 
 /// Whether this person's browser has sent a certificate.
@@ -530,6 +535,7 @@ mod tests {
                 has_device: true,
                 has_kerberos: true,
                 has_passwords: false,
+                has_guests: false,
             },
         );
         assert!(page.contains(
@@ -544,6 +550,7 @@ mod tests {
             has_device: false,
             has_kerberos: false,
             has_passwords: true,
+            has_guests: false,
         };
         assert!(!service_page(None, Theme::default(), &plain).contains("<article>"));
     }

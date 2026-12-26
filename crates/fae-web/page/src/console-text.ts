@@ -42,7 +42,17 @@ export type Server = {
   desktops?: Desktop[];
 };
 
-export type Status = { you: string; mayManage: boolean; isGateway: boolean; canTurn: boolean; servers: Server[] };
+export type Status = {
+  you: string;
+  mayManage: boolean;
+  /** Whether they may change who can sign in, and how. */
+  mayAdminister: boolean;
+  /** Whether this is one person's own service, which has no servers to show. */
+  isOwn?: boolean;
+  isGateway: boolean;
+  canTurn: boolean;
+  servers: Server[];
+};
 
 export function several(count: number, one: string, more = `${one}s`): string {
   return `${count.toLocaleString()} ${count === 1 ? one : more}`;

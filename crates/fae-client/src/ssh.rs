@@ -6,7 +6,7 @@
 //! after an interruption. If the port can't be reached, SSH stays.
 
 use crate::network::Network;
-use crate::session::{Problem, Proof, Route};
+use crate::session::{Problem, Route};
 use crate::ssh_questions::Questions;
 use fae_network::{From, To};
 use fae_protocol::Direct;
@@ -108,10 +108,6 @@ impl Route for Ssh {
         Some(&self.computer)
     }
 
-    fn proofs(&self) -> Vec<Proof> {
-        vec![Proof::Secret(Vec::new())]
-    }
-
     fn round_trip(&self) -> Option<Duration> {
         self.direct.as_ref()?.round_trip()
     }
@@ -157,9 +153,7 @@ impl Route for Ssh {
 /// What most people run into, said so that they know what to do.
 fn in_words(computer: &str, words: String) -> String {
     if let Some(problem) = words.strip_prefix("ssh: ") {
-        return format!(
-            "Can’t reach {computer} over SSH: {problem}. You can also paste a link, which works without SSH."
-        );
+        return format!("Can’t reach {computer} over SSH: {problem}.");
     }
     // Each shell says it in its own way.
     if words.contains("command not found") || words.ends_with("fae: not found") {

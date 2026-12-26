@@ -459,6 +459,7 @@ impl Viewers {
         let who = Grant {
             name,
             access: Access::Watching,
+            known: None,
         };
         let verdict = self.policies.decide(&Subject::agent(&who), action);
         let mut about = json!({ "agent": who.name, "for": asker });
@@ -553,6 +554,7 @@ mod tests {
         Grant {
             name: name.into(),
             access,
+            known: None,
         }
     }
 

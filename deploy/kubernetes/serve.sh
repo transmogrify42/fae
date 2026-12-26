@@ -7,7 +7,7 @@ install --directory --owner=fae --mode=700 /var/lib/fae
 install --owner=fae --mode=600 /certificate/* /var/lib/fae/
 
 end() {
-    # Desktops end first, and their owners' files get to the shared folder.
+    # Desktops end first, so that their programs can save what they have to.
     pkill --full '^/usr/local/bin/fae serve-desktop'
     while pgrep --full '^/usr/local/bin/fae service login-one' >/dev/null; do sleep 0.2; done
     exit 0

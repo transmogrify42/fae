@@ -4,7 +4,6 @@
 use super::api::{self, problem};
 use super::gateway::{Answers, Failed, Gateway, Notes, Open, Opened, Servers};
 use super::power::{self, Power};
-use super::rooms::Rooms;
 use super::{SOCKET, Ways, accounts, certificates, history};
 use crate::desktop::certificates::{Certificates, Files};
 use crate::desktop::network;
@@ -149,7 +148,6 @@ struct Front {
     others: Attempts,
     gateway: Gateway,
     history: PathBuf,
-    rooms: Rooms,
 }
 
 impl Front {
@@ -160,7 +158,6 @@ impl Front {
             others: attempts(WITHOUT_PASSWORD),
             gateway: Gateway::new(power),
             history: folder.join("history"),
-            rooms: Rooms::kept_in(folder.join("rooms")),
         }
     }
 }
@@ -186,6 +183,7 @@ impl Host for Front {
                     .is_some_and(|devices| devices.authorities().is_some()),
             has_kerberos: here.kerberos.is_some(),
             has_passwords: here.has_passwords(),
+            has_guests: false,
         };
         Pages {
             main: fae_web::service_page(banner().as_deref(), theme, &ways).into(),
@@ -239,21 +237,6 @@ impl Host for Front {
             Ok(Ok(Some(first))) => first,
             _ => return Some(place),
         };
-        if let Ok(Some(ToServer::JoinRooms(token))) = first.to_server() {
-            if !count(&self.others).take(origin) {
-                return Some(place);
-            }
-            let not_a_guess = || {
-                count(&self.others).give_back(origin);
-                drop(place);
-            };
-            // It fails when they have gone.
-            let _ = self
-                .rooms
-                .serve(from, to, &person, token, not_a_guess)
-                .await;
-            return None;
-        }
         let login = match timeout(PATIENCE, self.introduce(first, to, &person)).await {
             Ok(Ok(introduced)) => introduced,
             Ok(Err(reason)) => {

@@ -85,8 +85,13 @@ pub fn forget(address: &str) {
 /// Removes the keys of desktops that aren't in the list any more.
 fn tidy(before: &[Recent], now: &[Recent]) {
     for one in gone(before, now) {
-        if let Ok(link) = one.address.parse() {
-            keychain::forget(link);
+        let place = match one.address.parse() {
+            Ok(Address::Link(link)) => Some(link.place),
+            Ok(address) => address.own_port(),
+            Err(_) => None,
+        };
+        if let Some(place) = place {
+            keychain::forget(place.to_string());
         }
         forget_preview(&one.address);
     }
@@ -186,27 +191,6 @@ pub fn remember_cards(computer: &str, new: &[u8]) {
     let lines = std::iter::once(first.as_str()).chain(others).take(100);
     write(
         "cards",
-        lines.map(|line| format!("{line}\n")).collect::<String>(),
-    );
-}
-
-/// Until when this person has read a room of a service, in seconds since 1970. None if they have never
-/// been there.
-pub fn read_until(service: &str, room: &str) -> Option<u64> {
-    let all = read("rooms")?;
-    let end = format!("\t{service}\t{room}");
-    all.lines()
-        .find_map(|line| line.strip_suffix(&end)?.parse().ok())
-}
-
-pub fn remember_read(service: &str, room: &str, time: u64) {
-    let all = read("rooms").unwrap_or_default();
-    let end = format!("\t{service}\t{room}");
-    let others = all.lines().filter(|line| !line.ends_with(&end));
-    let first = format!("{time}{end}");
-    let lines = std::iter::once(first.as_str()).chain(others).take(200);
-    write(
-        "rooms",
         lines.map(|line| format!("{line}\n")).collect::<String>(),
     );
 }

@@ -1,8 +1,6 @@
 ---
 title: Commands
 description: Every command of fae, and its options.
-sidebar:
-  order: 1
 tableOfContents:
   maxHeadingLevel: 2
 ---
@@ -53,7 +51,7 @@ fae share [OPTIONS] <PERSON> [DESKTOP]
 
 ## fae url
 
-Print a link for opening a desktop yourself, without SSH. Open it within a day. That computer can then come back whenever you like, and no other can use the link. It lets its user do everything, so don't pass it on.
+Print a link that lets you into a desktop from a computer where you can't sign in. Open it within a day. It works once, and says that whoever opens it is you. That computer can then always come back to this desktop, but it can't open any other.
 
 ```sh
 fae url [OPTIONS] [DESKTOP]
@@ -62,6 +60,7 @@ fae url [OPTIONS] [DESKTOP]
 | Argument | Meaning |
 | --- | --- |
 | `[DESKTOP]` | Its name, or its display number, such as 32 or :32. Default: your only desktop. |
+| `--for <PERSON>` | Make it for someone else, who is then recognized as this person. They can do what they may do after signing in. |
 | `--browser` | Print one that opens in a browser, where nothing has to be installed. |
 
 ## fae people
@@ -81,7 +80,7 @@ fae people [OPTIONS] [DESKTOP]
 
 ## fae password
 
-Set a password for connecting to a desktop without SSH. Whoever uses it can watch. It works until the desktop ends, or until you change it. People who are connected then stay, but need the new one to come back.
+Protect a desktop with a password of its own. Everyone has to enter it when they connect, you too, after they have signed in.
 
 ```sh
 fae password [OPTIONS] [DESKTOP]
@@ -91,7 +90,6 @@ fae password [OPTIONS] [DESKTOP]
 | --- | --- |
 | `[DESKTOP]` | Its name, or its display number, such as 32 or :32. Default: your only desktop. |
 | `--remove` | Remove the password. |
-| `--control` | Let everyone who uses it have the mouse and keyboard too. They can then do everything that you can, with your files and wherever you are signed in. |
 
 ## fae list
 
@@ -140,19 +138,19 @@ fae connect [OPTIONS] [DESKTOP]
 
 | Argument | Meaning |
 | --- | --- |
-| `[DESKTOP]` | Its name or number, such as work or 32. For one on another computer, put what you would give to ssh in front, such as server:32. A link from `fae url` works too, and so does fae://server:8032 if the desktop has a password. fae://me@server signs in to the managed service there, and fae://me@server/work opens one of several desktops. Default: your only desktop. |
+| `[DESKTOP]` | Its name or number, such as work or 32. For one on another computer, put that computer in front, such as server:32 or me@server:work. A link from `fae url` works too. ssh://me@server:work goes through SSH, and fae://me@server:9443/work to another port. Default: your only desktop. |
 | `--less-data` | Send less data over a slow connection: thin colored lines and small colored text look less sharp, and still pictures are close to the original but not exact. |
 | `--limit <MBIT/S>` | Never use more than this many megabits per second for the picture. |
 | `--channel <NAME=COMMAND>` | Connect programs in the desktop with a program on this computer, such as notes=my-program. In the desktop, `fae channel notes` gets what my-program prints, and my-program what is written there. It runs with your rights, so choose one that is careful with what it gets. Can be given several times. |
-| `--certificate <FILE>` | Sign in to the managed service with the certificate in this PEM file. |
+| `--certificate <FILE>` | Sign in with the certificate in this PEM file. |
 | `--key <FILE>` | The certificate's key, if another file has it. |
-| `--smart-card[=<LIBRARY>]` | Sign in to the managed service with your smart card. If yours isn't found, say which PKCS #11 library knows it. |
-| `--kerberos` | Sign in to the managed service with your Kerberos ticket. |
-| `--device-certificate <FILE>` | Show the managed service that this computer is managed, with the certificate and key in this PEM file from your device manager. |
+| `--smart-card[=<LIBRARY>]` | Sign in with your smart card. If yours isn't found, say which PKCS #11 library knows it. |
+| `--kerberos` | Sign in with your Kerberos ticket. |
+| `--device-certificate <FILE>` | Show that this computer is managed, with the certificate and key in this PEM file from your device manager. |
 
 ## fae run
 
-Run one app on another computer, and show it in a window here. There is no desktop around it. Closing the window closes the app.
+Run one app on another computer through SSH, and show it in a window here. There is no desktop around it. Closing the window closes the app.
 
 ```sh
 fae run <COMPUTER> <APP>...
@@ -160,7 +158,7 @@ fae run <COMPUTER> <APP>...
 
 | Argument | Meaning |
 | --- | --- |
-| `<COMPUTER>` | What you would give to ssh, such as server or me@server. |
+| `<COMPUTER>` | The computer, which this reaches through SSH, such as ssh://me@server. |
 | `<APP>...` | The app, and what to tell it, such as gimp picture.png. |
 
 ## fae tunnel
@@ -173,7 +171,7 @@ fae tunnel <DESKTOP>
 
 | Argument | Meaning |
 | --- | --- |
-| `<DESKTOP>` | What you would give to ssh, and then the desktop's name or number, such as server:work or server:32. |
+| `<DESKTOP>` | The desktop, such as ssh://me@server:work or ssh://server:32. |
 
 ## fae agent
 
@@ -212,26 +210,6 @@ Show your agents and their commands.
 
 ```sh
 fae agent list
-```
-
-## fae profile
-
-Look at the files that follow you between servers, and go back to how they were.
-
-## fae profile versions
-
-List how your files were before.
-
-```sh
-fae profile versions
-```
-
-## fae profile back
-
-Make your files as they were in an older version.
-
-```sh
-fae profile back <VERSION>
 ```
 
 ## fae policy
@@ -305,55 +283,283 @@ fae watermark [OPTIONS] <PICTURE>
 | `--corners <X,Y> <X,Y> <X,Y> <X,Y>` | Where the corners of the desktop are in the picture, in its pixels: the upper left, upper right, lower right and lower left one. Default: the corners of the picture. |
 | `--log <LOG>` | The audit log that says who had which watermark. Default: that of your own desktops. |
 
-## fae daemon
+## fae allow
 
-Reach all your desktops on this computer at one address, without being an administrator.
-
-## fae daemon start
-
-Start it in the background. The first time, it asks you to choose a password.
+Let a person or a group into your desktops. They can watch, unless you add --control. Without a desktop, this is about all of them, also those that you start later.
 
 ```sh
-fae daemon start [OPTIONS]
+fae allow [OPTIONS] <WHO> [DESKTOP]
 ```
 
 | Argument | Meaning |
 | --- | --- |
-| `--port <PORT>` | The port for other computers. If several people run one on the same computer, each needs another port. Default: `8443`. |
-| `--certificate <FILE>` | A certificate for browsers, as a PEM file with everyone who vouches for it. Without one they warn, because the daemon makes its own. |
-| `--key <FILE>` | The certificate's key, as a PEM file. Default: it is in the same file. |
+| `<WHO>` | A person, a group, or guest for everyone who hasn't signed in. |
+| `[DESKTOP]` | The desktop's name, or its display number, such as 32 or :32. Default: all of them. |
+| `--control` | Let them use the mouse and keyboard, not just watch. They can then do everything that you can, with your files and wherever you are signed in. |
 
-## fae daemon status
+## fae disallow
 
-Show whether it is running, and its address.
-
-```sh
-fae daemon status
-```
-
-## fae daemon stop
-
-Stop it. Your desktops keep running.
+Stop letting a person or a group in.
 
 ```sh
-fae daemon stop
+fae disallow <WHO> [DESKTOP]
 ```
 
-## fae daemon password
+| Argument | Meaning |
+| --- | --- |
+| `<WHO>` | A person, a group, or guest. |
+| `[DESKTOP]` | The desktop's name, or its display number, such as 32 or :32. Default: all of them. |
 
-Change its password. Everyone has to sign in again with the new one. Whoever has a desktop open keeps it until they disconnect.
+## fae block
+
+Keep a person or a group out, whatever else lets them in. Their connections end at once.
 
 ```sh
-fae daemon password
+fae block <WHO>
 ```
+
+| Argument | Meaning |
+| --- | --- |
+| `<WHO>` | A person or a group. |
+
+## fae unblock
+
+Stop blocking a person or a group.
+
+```sh
+fae unblock <WHO>
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `<WHO>` | A person or a group. |
+
+## fae user
+
+Add, change, list or remove the people who can sign in.
+
+## fae user list
+
+List everyone whom you have added or allowed, or who has signed in.
+
+```sh
+fae user list [OPTIONS]
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `--json` | Print the list as JSON. |
+
+## fae user add
+
+Add someone with a password or an SSH key. People who sign in with OAuth or PKI don't have to be added.
+
+```sh
+fae user add [OPTIONS] <NAME>
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `<NAME>` | Their username. |
+| `--ssh-key <KEY>` | Their public SSH key, or a file with it. Without this, it asks for a password. |
+
+## fae user password
+
+Change someone's password. Computers where they used the old one have to sign in again.
+
+```sh
+fae user password [NAME]
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `[NAME]` | Their username. Default: your own. |
+
+## fae user remove
+
+Remove someone whom you have added.
+
+```sh
+fae user remove <NAME>
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `<NAME>` | Their username. |
+
+## fae user sign-out
+
+Make someone sign in again on all their computers.
+
+```sh
+fae user sign-out <NAME>
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `<NAME>` | The name that `fae user list` shows. |
+
+## fae group
+
+Put people into groups.
+
+## fae group list
+
+List the groups and who is in them.
+
+```sh
+fae group list
+```
+
+## fae group add
+
+Put people into a group.
+
+```sh
+fae group add <GROUP> <MEMBERS>...
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `<GROUP>` | The group. It is made if it isn't there. |
+| `<MEMBERS>...` | People and other groups, also those of your OAuth provider. |
+
+## fae group remove
+
+Take people out of a group, or remove the whole group.
+
+```sh
+fae group remove <GROUP> [MEMBERS]...
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `<GROUP>` | The group. |
+| `[MEMBERS]...` | Who isn't in it any more. Default: everyone, and the group goes. |
+
+## fae alias
+
+Give one name to several identities of the same person.
+
+## fae alias list
+
+List the aliases.
+
+```sh
+fae alias list
+```
+
+## fae alias add
+
+Say that these identities are the same person.
+
+```sh
+fae alias add <NAME> <IDENTITIES>...
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `<NAME>` | The name that the person then has here. |
+| `<IDENTITIES>...` | Such as jeremy@example.com, or "CN=Jeremy,O=Example". |
+
+## fae alias remove
+
+Remove an alias, or only these identities. They are different people again.
+
+```sh
+fae alias remove <NAME> [IDENTITIES]...
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `<NAME>` | The alias. |
+| `[IDENTITIES]...` | All of them without this. |
+
+## fae auth
+
+Choose how people sign in: OAuth, PKI, passwords or SSH keys.
+
+## fae auth list
+
+Show how people can sign in.
+
+```sh
+fae auth list
+```
+
+## fae auth add
+
+Add a way to sign in. It asks for what that needs.
+
+```sh
+fae auth add [WAY]
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `[WAY]` | Which one. Default: it asks. One of `oauth`, `pki`, `password`, `ssh-key`. |
+
+## fae auth test
+
+Check that a way to sign in works.
+
+```sh
+fae auth test [WAY]
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `[WAY]` | Which one. Default: all of them. One of `oauth`, `pki`, `password`, `ssh-key`. |
+
+## fae auth remove
+
+Turn a way to sign in off. With passwords and SSH keys, this removes everyone's.
+
+```sh
+fae auth remove <WAY>
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `<WAY>` | Which one. One of `oauth`, `pki`, `password`, `ssh-key`. |
 
 ## fae service
 
-Give many people desktops on this computer, for administrators.
+Run Fae's service, for yourself or for everyone on this computer.
+
+## fae service start
+
+Start your own service, which needs no administrator. `fae start` does this too. It gives all your desktops one address, and lets browsers start new ones. Each desktop can also be reached without it.
+
+```sh
+fae service start [OPTIONS]
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `--port <PORT>` | The port for other computers. It is remembered. If several people run Fae on the same computer, each needs another one. Default: 8443. |
+| `--certificate <FILE>` | A certificate for browsers, as a PEM file with everyone who vouches for it. Without one they warn, because Fae makes its own. This is remembered. |
+| `--key <FILE>` | The certificate's key, as a PEM file. Default: it is in the same file. |
+
+## fae service status
+
+Show whether your service is running, its address and its fingerprint.
+
+```sh
+fae service status
+```
+
+## fae service stop
+
+Stop your service. Your desktops keep running.
+
+```sh
+fae service stop
+```
 
 ## fae service setup
 
-Install the service on this computer and start it.
+Install the service for everyone on this computer, as an administrator. It gives many people desktops, each with their own account.
 
 ```sh
 fae service setup
@@ -361,7 +567,7 @@ fae service setup
 
 ## fae service remove
 
-Stop the service and remove it. Desktops keep running.
+Remove the service for everyone. Desktops keep running.
 
 ```sh
 fae service remove

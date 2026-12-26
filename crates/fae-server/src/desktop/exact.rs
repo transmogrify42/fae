@@ -64,7 +64,9 @@ impl Exact {
             if is_exact.iter().all(|&is_exact| is_exact) {
                 continue;
             }
-            if bytes >= largest || start.elapsed() > self.longest {
+            // Nothing at all would mean that there are no more.
+            let has_some = !strips.is_empty();
+            if has_some && (bytes >= largest || start.elapsed() > self.longest) {
                 break;
             }
             let picture = png(pixels, self.width, is_exact).map_err(|reason| reason.to_string())?;
@@ -123,8 +125,8 @@ mod tests {
     #[test]
     fn only_blocks_that_changed_are_sent_again() {
         let mut exact = Exact::new(SIZE);
-        // This computer may be busy.
-        exact.longest = Duration::MAX;
+        // However busy this computer is.
+        exact.longest = Duration::ZERO;
         let picture = vec![7; 330 * 214 * 4];
         let mut rows = 0;
         while let strips = exact.strips(&picture, 1)
@@ -142,6 +144,7 @@ mod tests {
         (changed[23], changed[293]) = (true, true);
         exact.load(&changed);
         assert_eq!(exact.counts, [0, 23, 1, 255, 0, 14]);
+        exact.longest = Duration::MAX;
         let strips = exact.strips(&picture, usize::MAX).unwrap();
         assert_eq!(blocks(&strips), [(1, vec![2, 1]), (13, vec![20, 1])]);
 

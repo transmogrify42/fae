@@ -4,8 +4,9 @@
 #
 #   scripts/test-cluster.sh [FOLDER WITH fae AND examples/crowd] [HOW MANY PEOPLE]
 #
-# It needs Linux with Xwayland, iproute2, Python 3 and about 100 MB of memory for each person. Every server has
-# its own network, files, accounts and load, and nothing on this computer changes. It takes about six minutes.
+# It needs Linux with Xwayland, iproute2, Python 3 and about 100 MB of memory for each person. So 200 people need more
+# than 20 GB, and 120 fit into 16 GB. Every server has its own network, files, accounts and load, and nothing on this
+# computer changes. It takes about six minutes.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 built=$(realpath "${1:-$here/../target/release}")
@@ -55,7 +56,7 @@ boot() { # COMPUTER
     nsenter --net="/run/netns/fae-$1" unshare --mount --uts --pid --fork bash -c '
         own=$0
         mount --make-rprivate /
-        mkdir -p /etc/fae /var/lib/fae /var/log/fae /run/fae /run/user
+        mkdir -p /var/lib/fae /var/log/fae /run/fae /run/user
         mount --bind "$own/etc" /etc
         mount --bind "$own/home" /home
         mount --bind "$own/lib" /var/lib/fae

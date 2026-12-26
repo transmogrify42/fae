@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Message } from "capnp-es";
 import { chosen, runs } from "../src/blocks.ts";
 import { whoWrites } from "../src/chat.ts";
-import { begins } from "../src/room.ts";
+import { begins } from "../src/written.ts";
 import { started } from "../src/composer.ts";
 import { Joiner } from "../src/connection.ts";
 import { Pace } from "../src/courier.ts";

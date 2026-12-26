@@ -147,9 +147,9 @@ pub enum Happened {
 
 /// What another thread has read. None if it isn't an image.
 pub enum Loaded {
-    /// The one in this room and the message with this number, small and large.
-    Small(String, u64, Option<ColorImage>),
-    Large(String, u64, Option<ColorImage>),
+    /// The one in the message with this number, small and large.
+    Small(u64, Option<ColorImage>),
+    Large(u64, Option<ColorImage>),
     /// The file that someone wants to send.
     Attached(Option<Vec<u8>>),
 }
@@ -350,7 +350,33 @@ impl Program {
         }
     }
 
+    /// Asks for the desktop's password in the start window, which someone who came from a terminal
+    /// doesn't have yet.
+    fn ask(&mut self, events: &ActiveEventLoop, remote: Remote, text: String) {
+        if self.start.is_none() {
+            match StartWindow::open(events, self.proxy.clone(), self.address.clone(), None) {
+                Ok(start) => self.start = Some(start),
+                Err(reason) => return self.finish(events, Err(reason)),
+            }
+        }
+        let Some(start) = &mut self.start else { return };
+        let (answers, given) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            if let Ok(start::Answer::Text(text)) = given.recv() {
+                remote.send(ToServer::Answer(&text));
+            }
+        });
+        start.wait_for(answers);
+        start.ask(start::Question::Text {
+            text,
+            is_secret: true,
+        });
+    }
+
     fn do_wish(&mut self, events: &ActiveEventLoop, wish: Wish) {
+        if self.find_local.is_none() {
+            return self.finish(events, Ok(()));
+        }
         let (Wish::Connect(address), Some(find_local)) = (wish, self.find_local) else {
             return self.choose_again(events, None);
         };
@@ -444,7 +470,11 @@ impl Program {
         let Some(Desktop { app, .. }) = &mut self.desktop else {
             return;
         };
-        if app.shown.is_some() {
+        if let Some(text) = app.asks.take() {
+            let remote = app.remote.clone();
+            return self.ask(events, remote, text);
+        }
+        if app.shown.is_some() && !app.is_lost {
             if let Some(start) = self.start.take() {
                 start.address().clone_into(&mut self.address);
                 self.is_remembered = false;
@@ -705,6 +735,8 @@ struct App {
     is_lost: bool,
     only_ssh: bool,
     /// The computer is waking up, and the person doesn't know yet.
+    /// The desktop's password that has to be asked for.
+    asks: Option<String>,
     wakes: bool,
     /// Whether the last picture had a color for each pixel.
     full_color: bool,
@@ -794,6 +826,7 @@ impl App {
             cursor: None,
             is_lost: false,
             only_ssh: false,
+            asks: None,
             wakes: false,
             full_color: true,
             layout: Layout::watch(display),
@@ -1013,7 +1046,7 @@ impl App {
             Some(title) => title.to_owned(),
             None => format!("{} - Fae", self.name),
         };
-        let unread = (self.shown.as_ref()).map_or(0, |shown| shown.panel.chats.unread());
+        let unread = (self.shown.as_ref()).map_or(0, |shown| shown.panel.chat.unread);
         if unread > 0 {
             title = format!("({unread}) {title}");
         }
@@ -1320,7 +1353,7 @@ impl App {
         if std::mem::replace(&mut shown.free, free) != free {
             self.fit_at = Some(Instant::now());
         }
-        shown.unread = shown.panel.chats.unread();
+        shown.unread = shown.panel.chat.unread;
         let has_read = shown.unread != had_unread;
         let changes_cursor = had_pointer || had_pen != shown.panel.pen.is_up();
         if shown.panel.has_keyboard() {
@@ -1746,8 +1779,6 @@ fn tell_panel(panel: &mut Panel, event: Event) -> bool {
         Event::People(people) => panel.set_people(people),
         Event::MayChat(may) => panel.set_may_chat(may),
         Event::Said(said) => return panel.add_said(said),
-        Event::Rooms(service, names, remote) => panel.set_rooms(service, names, &remote),
-        Event::InRoom(room, event) => return panel.hear_in_room(&room, *event),
         Event::Writing(writing) => panel.set_writing(writing),
         Event::Shown(shown) => panel.show_drawings(shown),
         Event::MayUseBoard(may) => panel.set_may_use_board(may),
@@ -1880,6 +1911,7 @@ impl App {
                 self.only_ssh = true;
                 self.show_title();
             }
+            Event::Asks(text) => self.asks = Some(text),
             Event::Wakes => self.wakes = true,
             Event::Lost => {
                 self.is_lost = true;
@@ -1920,8 +1952,6 @@ impl App {
             }
             Event::MayChat(_)
             | Event::Said(_)
-            | Event::Rooms(..)
-            | Event::InRoom(..)
             | Event::Writing(_)
             | Event::Shown(_)
             | Event::MayUseBoard(_)

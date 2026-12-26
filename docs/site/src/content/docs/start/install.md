@@ -1,13 +1,11 @@
 ---
-title: Install Fae
+title: Installation
 description: Install Fae on Linux, macOS and Windows.
-sidebar:
-  order: 1
 ---
 
 :::caution[There is no release yet]
 The downloads on this page don't work until the first release. Until then,
-[build Fae from source](/fae/develop/building/).
+[build Fae from source](/fae/development/building/).
 :::
 
 The same package has the server and the app. To connect from a browser, you need no installation.
@@ -50,8 +48,6 @@ Desktops keep running.
 To connect to other computers, you need nothing else. To run desktops on this one, it also needs Xwayland and a desktop environment.
 Red Hat Enterprise Linux 8 and Rocky Linux 8 have both if they were installed with a graphical interface. If they are missing, ask
 your administrator to install them. `fae start` says what is missing.
-
-To reach all your desktops at one address, [run a daemon of your own](/fae/use/daemon/).
 
 ## macOS
 
@@ -102,7 +98,7 @@ sudo dnf upgrade fae                                     # Red Hat, Rocky and Fe
 ```
 
 Open desktops keep running during an update. They use the new version after you end them and start them again. On a
-[managed server](/fae/servers/setup/), the service restarts, and connections come back on their own.
+[shared server](/fae/administration/server/setup/), the service restarts, and connections come back on their own.
 
 ## Remove
 

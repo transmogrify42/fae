@@ -79,20 +79,18 @@ export type Input =
   | { does: "call"; isIn: boolean; isMuted: boolean; hasCamera: boolean }
   | { does: "ask for quality" }
   | { does: "make a code"; reached: string }
-  /** In the chat of the desktop if `room` is empty, or else in that room. */
   | {
       does: "say";
-      room: string;
       text: string;
       /** Zero for none, like the next one. */
       replyTo: bigint;
       changes: bigint;
       image: Uint8Array;
     }
-  | { does: "react"; room: string; message: bigint; emoji: string; isOn: boolean }
+  | { does: "react"; message: bigint; emoji: string; isOn: boolean }
   /** Deletes it. */
-  | { does: "unsay"; room: string; message: bigint }
-  | { does: "type in the chat"; room: string }
+  | { does: "unsay"; message: bigint }
+  | { does: "type in the chat" }
   /** Of an agent. */
   | { does: "stop answer"; message: bigint }
   | { does: "decide"; message: bigint; choice: string }
@@ -356,15 +354,13 @@ export type Quality = {
   isOnGpu: boolean;
 };
 
-export type Proof = Uint8Array | string;
-
-/** One that the managed service has. */
+/** One that someone can open. */
 export type OwnDesktop = Spot & { name: string; program: string };
 
 /** Where a desktop is. The server is empty without a gateway. */
 export type Spot = { server: string; display: number };
 
-/** How someone signs in to the managed service. */
+/** How someone signs in. */
 export type SignIn = {
   account: string;
   password: string;
@@ -382,7 +378,7 @@ export type SignIn = {
   spot?: Spot;
 };
 
-/** For the managed service: an answer to its question, and the desktop to open or start. */
+/** An answer to a question, and the desktop to open or start. */
 export type Choice =
   | { does: "answer"; text: string }
   | { does: "open"; spot: Spot }
@@ -393,9 +389,9 @@ export type ToWorker =
       does: "start";
       canvas: OffscreenCanvas;
       address: string;
-      /** What may let this page in, in the order to try. A text is a password. */
-      proofs: Proof[];
-      /** Instead of proofs, if this is the managed service. */
+      /** What may let this page in, in the order to try. */
+      proofs: Uint8Array[];
+      /** Instead of those, if the person signs in. */
       signIn?: SignIn;
       /** Whether the browser's certificate matters. It only sends one over a WebSocket. */
       showsCertificate: boolean;
@@ -447,12 +443,8 @@ export type ToPage =
   | ({ tells: "shake" } & Shake)
   /** Whether the desktop makes any sound now. */
   | { tells: "sound"; isPlaying: boolean }
-  /** Where this person can chat besides the desktop. What was written there follows. */
-  | { tells: "rooms"; names: string[] }
-  | { tells: "people in a room"; room: string; people: Person[] }
-  /** In the desktop if `room` is empty. */
-  | { tells: "typing"; room: string; people: bigint[] }
-  | { tells: "said"; room: string; said: Said[] }
+  | { tells: "typing"; people: bigint[] }
+  | { tells: "said"; said: Said[] }
   /** In the desktop. */
   | { tells: "copied"; things: Blob[] }
   | { tells: "may copy files"; canSend: boolean; canGet: boolean }
@@ -502,6 +494,8 @@ export type ToPage =
   | { tells: "announcement"; text: string }
   | { tells: "opened"; token: Uint8Array; spot: Spot }
   | { tells: "sign in at"; address: string }
+  /** The person signs in at this port of the same computer instead. */
+  | { tells: "go to"; port: number }
   /** None hides it. */
   | { tells: "cursor"; image: Blob | undefined; x: number; y: number }
   /** It connects again by itself. */

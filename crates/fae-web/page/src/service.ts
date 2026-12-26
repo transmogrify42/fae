@@ -1,4 +1,4 @@
-// Signing in to the managed service. For the worker.
+// Signing in, at a service or at a desktop's own port. For the worker.
 
 import type { Choice, SignIn, Spot, ToPage } from "./between.ts";
 import { ToClient, type ToServer } from "./messages.ts";
@@ -65,6 +65,9 @@ export class Service {
       }
       case ToClient.SIGN_IN_AT:
         this.#tell({ tells: "sign in at", address: message.signInAt });
+        return true;
+      case ToClient.GO_TO:
+        this.#tell({ tells: "go to", port: message.goTo });
         return true;
       case ToClient.SIGNED_IN: {
         const token = message.signedIn.token.toUint8Array().slice();

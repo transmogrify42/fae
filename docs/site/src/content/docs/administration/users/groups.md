@@ -1,0 +1,53 @@
+---
+title: Groups
+description: Allow and block several people together, with your own groups or those of your provider.
+---
+
+If the same people need the same things, put them into a group. You can then allow, block and write policies for all of them at once, and only change
+the group when someone joins or leaves.
+
+You can make groups for your own desktops. On a shared server, an administrator can also make them for everyone, with `sudo` in front of the command or
+under **Users** in the [admin console](/fae/administration/server/admin-console/).
+
+## Make a group
+
+```sh
+fae group add team andy zoe@example.com
+fae group list
+fae group remove team andy   # Andy is no longer in it
+fae group remove team        # the group is gone
+```
+
+## Let a group in
+
+Everyone can do this for their own desktops, also on a shared server:
+
+```sh
+fae allow team                 # can watch all your desktops
+fae allow team 32 --control    # can use desktop 32
+fae disallow team
+```
+
+`fae block team` keeps all of them out.
+
+## Use the groups that you have already
+
+Your sign-in provider probably has groups, and certificates have organizational units. Fae knows someone's groups when they sign in. Write
+`group:` in front of the name, so that Fae doesn't take it for a person:
+
+```sh
+fae allow group:engineers
+fae group add team group:engineers
+```
+
+For OAuth and SAML, the settings say where the provider puts the groups, such as
+[`groups-claim`](/fae/administration/users/authentication/oauth/#more-settings). On a shared server, the Linux groups of someone's account count too.
+
+## In policies
+
+All of these groups work in [policies](/fae/administration/security/policies/):
+
+```cedar
+forbid (principal, action == Fae::Action::"fileDownload", resource)
+unless { principal in Fae::Group::"engineers" };
+```

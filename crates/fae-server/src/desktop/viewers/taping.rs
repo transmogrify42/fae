@@ -589,6 +589,7 @@ mod tests {
 
     fn guest(access: Access) -> Grant {
         Grant {
+            known: None,
             name: "Ben".into(),
             access,
         }

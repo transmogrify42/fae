@@ -1,61 +1,92 @@
 ---
-title: Start your first desktop
-description: Start a desktop, open it, and find it again later.
-sidebar:
-  order: 2
+title: Quick start
+description: Start a desktop on a Linux computer, and open it from another one.
 ---
 
-You need Fae and a desktop environment on the same Linux computer. [Install Fae](/fae/start/install/) lists both.
+This page takes you from an installed Fae to a desktop that you can open from anywhere. You need a Linux computer that runs the
+desktop, with [Fae and a desktop environment](/fae/start/install/) such as GNOME or Xfce. In the examples, that computer is called
+`server`, and your username there is `zoe`. You don't need administrator rights.
 
-## Start it
+## Start a desktop
 
-```sh
-fae start --name work
-```
-
-The desktop runs under your own account and needs no administrator rights. It keeps running when you close the
-terminal.
-
-## Open it
-
-On the same computer:
+On the server, in a terminal or over SSH, run:
 
 ```sh
-fae connect work
+fae start
 ```
 
-From another computer that can reach the first one over SSH:
+The first time, Fae asks how you want to sign in when you connect from another computer. If you aren't sure, choose a password. It is
+for Fae only, so it should be a different one from that of your account.
+
+```text
+Choose how to sign in to Fae:
+
+  1  OAuth
+  2  PKI
+  3  Username and password
+  4  SSH key
+
+Sign in with: 3
+Password for zoe:
+The same again:
+
+Started GNOME on :32
+
+Connect from another computer:
+
+  fae server:32
+```
+
+If several desktop environments are installed and you aren't using one already, Fae also asks which one you want. It remembers your
+answers, so the next `fae start` asks nothing.
+
+You can close the terminal now. The desktop keeps running.
+
+## Open it from another computer
+
+Type the address that `fae start` printed into a terminal:
 
 ```sh
-fae connect zoe@server:work
+fae server:32
 ```
 
-Or open the app without a command, and enter `server:32` or a link:
+Or open the Fae app and enter `server:32` there:
 
 ![The start window of the app, with a field for an address or a link.](../../../assets/connect.webp)
 
-From a browser, with nothing to install, open the link that this command prints:
+Fae asks for your username and password. The next time, it recognizes your computer and connects right away. If your username on the server
+is different from the one on this computer, put it in front, such as `fae zoe@server:32`.
+
+If you chose PKI, tell the app where your certificate is:
 
 ```sh
-fae url work --browser
+fae connect server:32 --certificate me.pem   # in a file
+fae connect server:32 --smart-card           # on a smart card
 ```
 
-The browser shows a warning, because the desktop's certificate is self-signed. [Certificates](/fae/servers/certificates/)
-explains how to replace it.
+The app may show you a fingerprint the first time that you connect to a server. It protects you from a computer that only pretends to be
+yours. Run `fae service status` on the server, and continue if it prints the same one.
+
+## Open it in a browser
+
+On a computer, phone or tablet where Fae isn't installed, open `https://server:8032`. The port is always 8000 plus the number of the desktop, so
+desktop 5 is at port 8005.
+
+The browser warns you about the server's certificate, because Fae has made it itself. You can continue, or
+[use a certificate that browsers trust](/fae/administration/server/certificates/).
+
+Once you are connected on one device, you can also bring in your phone without typing anything. Open the settings, choose **Show code**
+next to **Another device**, and scan the code.
 
 ## Find your way around
 
-- Rest the pointer at the top edge of the window to open the panel. It holds the settings, chat, files and everything
-  else.
-- Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd> for full screen, or <kbd>Ctrl</kbd> <kbd>Command</kbd>
-  <kbd>F</kbd> on a Mac.
-- Close the window whenever you like. The desktop and its programs stay open.
+The desktop fills the window. Everything that belongs to Fae itself is in a panel at the top edge: move the pointer there and it opens,
+with the settings, files, chat and more. For full screen, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>, or
+<kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>F</kbd> on a Mac.
 
-## See and end your desktops
+When you are done, just close the window. Your programs stay open, and you find them as you left them.
 
-```sh
-fae list
-fae stop work
-```
+## If you can't connect
 
-`fae stop` ends the desktop and every program in it.
+The server's firewall is the usual reason. It has to allow port 8032 for desktop 32, for UDP and TCP.
+[Troubleshooting](/fae/troubleshooting/#you-cant-connect) shows how to open it, and what to do if only SSH gets through.

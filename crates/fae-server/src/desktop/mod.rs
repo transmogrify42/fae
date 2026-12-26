@@ -5,6 +5,7 @@
 //! what it is doing in a folder of its own, which is how [`list`] and [`stop`] find it.
 
 pub(crate) mod account;
+mod admitting;
 mod agents;
 mod asking;
 #[cfg(not(target_os = "linux"))]
@@ -28,7 +29,7 @@ pub(crate) mod keys;
 pub(crate) mod linux;
 mod listening;
 #[cfg(target_os = "macos")]
-mod macos;
+pub(crate) mod macos;
 mod mark;
 pub(crate) mod network;
 mod noting;
@@ -52,7 +53,7 @@ mod voices;
 mod watching;
 mod web_transport;
 #[cfg(windows)]
-mod windows;
+pub(crate) mod windows;
 
 pub use account::{Account, account};
 pub use agents::{Agents, Setup, file as agents_file};
@@ -72,14 +73,16 @@ pub use system::Local;
 pub use system::{CHECK, GUARD, check_windows, guard};
 pub use using::{Reach, pass_on as pass_on_tools};
 
+use crate::identity::{self, Proven, Way};
+use admitting::Entrance;
 use audit::Audit;
 use fae_protocol::ToServer;
 use fae_protocol::link::{Fingerprint, Link, Place};
 use keys::Keys;
 #[cfg(target_os = "linux")]
-use linux as system;
+pub(crate) use linux as system;
 #[cfg(target_os = "macos")]
-use macos as system;
+pub(crate) use macos as system;
 use records::Record;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -91,7 +94,7 @@ use std::process::{Child, Command, Stdio};
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 #[cfg(windows)]
-use windows as system;
+pub(crate) use windows as system;
 
 /// How to start a desktop.
 #[derive(Debug, Serialize, Deserialize)]
@@ -211,6 +214,21 @@ pub struct Desktop {
 }
 
 impl Desktop {
+    /// What to connect to from another computer. None if nobody can.
+    pub fn address(&self) -> Option<String> {
+        let network = self.network.as_ref()?;
+        let (computer, display) = (&network.computer, self.display);
+        let computer = match computer.contains(':') {
+            true => format!("[{computer}]"),
+            false => computer.clone(),
+        };
+        Some(if u32::from(network.port) == 8000 + display {
+            format!("{computer}:{display}")
+        } else {
+            format!("fae://{computer}:{}", network.port)
+        })
+    }
+
     /// Its name and number, such as `work (:32)`.
     pub fn title(&self) -> String {
         match &self.name {
@@ -226,6 +244,21 @@ pub struct Network {
     computer: String,
     pub port: u16,
     fingerprint: Fingerprint,
+}
+
+/// The kinds of desktop to choose from, with a word for [`choose_kind`] and their names. None if it is
+/// clear which one the person wants.
+pub fn kinds() -> Vec<(String, String)> {
+    #[cfg(target_os = "linux")]
+    return linux::sessions::Session::choices();
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
+}
+
+/// Remembers which one they want.
+#[cfg(target_os = "linux")]
+pub fn choose_kind(kind: &str) -> Result<(), String> {
+    linux::sessions::Session::choose(kind)
 }
 
 impl Network {
@@ -316,8 +349,17 @@ fn find(which: Option<&Which>) -> Result<Desktop, String> {
 }
 
 /// Says where a connection to one of this person's desktops comes from, and whether the computer
-/// there is managed.
-pub fn introduce(desktop: &mut Local, address: IpAddr, is_managed: bool) -> std::io::Result<()> {
+/// there is managed. Without `who`, it is the owner.
+pub fn introduce(
+    desktop: &mut Local,
+    address: IpAddr,
+    is_managed: bool,
+    who: Option<&Proven>,
+) -> std::io::Result<()> {
+    if let Some(who) = who {
+        let who = serde_json::to_string(who)?;
+        desktop.write_all(&ToServer::Identified(&who).to_bytes())?;
+    }
     if is_managed {
         desktop.write_all(&ToServer::ManagedDevice.to_bytes())?;
     }
@@ -363,22 +405,27 @@ pub fn link(which: Option<&Which>, grant: &Grant) -> Result<Link, String> {
     })
 }
 
-/// Changes the password of a desktop, or of the only one if `which` is not given. None
-/// removes it. Returns where to connect with it. Whoever does gets this access.
-pub fn set_password(
-    which: Option<&Which>,
-    password: Option<&str>,
-    access: Access,
-) -> Result<Place, String> {
-    let (desktop, network, keys) = find_door(which)?;
-    keys.set_password(password, access)?;
-    let audit = Audit::new(desktop)?;
-    if password.is_some() {
-        audit.write("password set", json!({ "role": policies::role(access) }));
-    } else {
-        audit.write("password removed", json!({}));
-    }
-    Ok(network.place())
+/// Makes a link with which someone is recognized as this person, for this desktop alone. They needn't
+/// have any other way to sign in. What they may do is what the settings say about them.
+pub fn link_for(which: Option<&Which>, who: &str) -> Result<Link, String> {
+    let desktop = find(which)?;
+    let name = desktop.name.as_ref().map(ToString::to_string);
+    let entrance = Entrance::new(desktop.display, name, None);
+    let grant = entrance.decide(&identity::everyone()?, &Proven::local(Way::Link, who))?;
+    link(Some(&Which::Display(desktop.display)), &grant)
+}
+
+/// Changes the password of a desktop, or of the only one if `which` is not given. None removes it.
+/// Everyone who connects has to enter it, the owner too. Returns the desktop's title.
+pub fn set_password(which: Option<&Which>, password: Option<&str>) -> Result<String, String> {
+    let desktop = find(which)?;
+    Keys::new(Record::new(desktop.display)?).set_password(password)?;
+    let what = match password {
+        Some(_) => "password set",
+        None => "password removed",
+    };
+    Audit::new(desktop.display)?.write(what, json!({}));
+    Ok(desktop.title())
 }
 
 /// Lists who is connected to a desktop, or to the only one if `which` is not given.

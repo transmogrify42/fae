@@ -52,7 +52,7 @@ struct ToServer {
     paste @21 :Text;           # The same.
     clipboard @22 :Text;       # The same.
     signIn @23 :SignIn;
-    # Always first with the managed service. Someone signs in there, picks a desktop, and then
+    # Always first with a shared server. Someone signs in there, picks a desktop, and then
     # says hello to that desktop over the same connection.
     answer @24 :Text;          # To `question`.
     openDesktop @25 :UInt32;   # The display number of one from `signedIn`.
@@ -61,7 +61,7 @@ struct ToServer {
     # The IP address of the person, before hello. Only from programs on the desktop's own
     # computer, which pass a connection on.
     certificates @28 :List(Data);
-    # Between the two parts of the managed service, after `comesFrom`: the certificate whose key
+    # Between the two parts of a shared server, after `comesFrom`: the certificate whose key
     # the person has, and those that vouch for it.
     askForControl @29 :Void;   # The owner sees that this person asks, in the list of people.
     draw @30 :Line;            # Over the desktop, for everyone else. The person is always this one.
@@ -72,9 +72,9 @@ struct ToServer {
     fitEveryone @35 :Bool;
     # Whether the desktop may only be as large as `Fit` says. Only the owner decides this.
     managedDevice @36 :Void;
-    # Only from the managed service, before `comesFrom`: the person's computer is managed.
+    # Only from a shared server, before `comesFrom`: the person's computer is managed.
     samlForm @37 :Data;
-    # Between the two parts of the managed service, after `comesFrom`: what a browser has brought
+    # Between the two parts of a shared server, after `comesFrom`: what a browser has brought
     # from the organization's SAML provider. The answer is `signInAt`, for that browser.
     askForQuality @38 :Void;   # The answer is `quality`.
     say @39 :Message;          # In the chat, for everyone who may use it.
@@ -117,14 +117,12 @@ struct ToServer {
     # such as `fae://server:8032`, or empty if that was in another way than over the network.
     openDesktopOn @66 :Spot;   # Like `openDesktop`, to a gateway.
     ask @67 :Text;
-    # Between the two parts of the managed service, instead of `signIn`: what an administrator wants
+    # Between the two parts of a shared server, instead of `signIn`: what an administrator wants
     # to know or do, as JSON.
     announce @68 :Text;
     # Instead of hello, from the owner's own programs: a message for everyone who is connected.
-    joinRooms @69 :Data;
-    # Instead of `signIn`: the token of someone who has signed in, to chat in the rooms of their teams.
-    # The answer is `rooms`.
-    inRoom @70 :InRoom;        # `say`, `react`, `unsay` or `typing`.
+    unused69 @69 :Data;
+    unused70 @70 :Data;
     record @71 :Bool;          # Starts or ends the recording of the desktop.
     remember @72 :UInt32;
     # How many minutes of its past the desktop keeps from now on. Zero stops that, and
@@ -143,6 +141,11 @@ struct ToServer {
     screenRate @81 :UInt16;
     # How many pictures per second this person's screen can show, whenever that changes. The desktop
     # may then draw as many. Clients that don't say it have 60.
+    passwordStart @82 :Data;   # OPAQUE's first message, after `askPassword`.
+    signature @83 :Data;       # The answer to `sign`, in the form of `ssh-keygen -Y sign`.
+    identified @84 :Text;
+    # Only from the service, before `comesFrom`: whom it has signed in, as JSON. Without it, it is
+    # the desktop's owner.
   }
 }
 
@@ -160,7 +163,7 @@ struct ToClient {
     picture @2 :Picture;
     cursor @3 :Cursor;
     ended @4 :Text;            # The desktop has ended, and why.
-    passwordAnswer @5 :Data;   # OPAQUE's second message, if hello had the first one.
+    passwordAnswer @5 :Data;   # OPAQUE's second message, for `passwordStart`.
     here @6 :Void;             # The answer to areYouThere.
     people @7 :List(Person);
     # Everyone who is connected, at the start and whenever that changes.
@@ -216,8 +219,8 @@ struct ToClient {
     report @45 :Text;          # The answer to `ask`, as JSON, and to a note with an administrator's order.
     announcement @46 :Text;    # From the administrator. It stays until the person has read it.
     waiting @47 :Text;         # Why a new desktop takes longer than usual.
-    rooms @48 :List(Text);     # What the rooms are called. What was written there follows.
-    inRoom @49 :InRoom;        # `said`, `typing`, `people` or `blocked`.
+    unused48 @48 :Data;
+    unused49 @49 :Data;
     recording @50 :Recording;  # At the start, and whenever it changes.
     recordings @51 :RecordingsTold;
     channel @52 :Channel;
@@ -227,12 +230,19 @@ struct ToClient {
     face @56 :Face;
     faceArrived @57 :UInt64;   # The number of the `showFace` that has just arrived. The next can follow.
     wantFace @58 :Void;        # Someone needs the next `showFace` to be whole.
+    askPassword @59 :Void;
+    # The person's password, which only `passwordStart` and `passwordProof` say something about. So
+    # the client also finds out whether this is the right server.
+    sign @60 :Sign;
+    goTo @61 :UInt16;          # Sign in at this port instead, on the same computer.
   }
 }
 
-struct InRoom {
-  room @0 :Text;
-  message @1 :Data;            # Another message, as it would be on its own.
+struct Sign {
+  key @0 :Data;                # One of those in `signIn`.
+  challenge @1 :Data;
+  # The client signs this after the SHA-256 hash of the certificate that it sees, for the namespace
+  # `fae`. So nobody in between can use the signature.
 }
 
 struct Spot {
@@ -271,13 +281,12 @@ struct Monitor {
 struct Hello {
   version @0 :UInt16;
   secret @1 :Data;             # From a link, or a token. Empty where the connection proves who it is.
-  password @2 :Data;           # Someone with a password sends OPAQUE's first message instead.
+  password @2 :Data;           # Not used any more, like `plainPassword`. `passwordStart` has taken its place.
   wantsDirect @3 :Bool;        # Asks for the way over the network, from a client that uses SSH.
   plainPassword @4 :Text;
-  # The password itself, only from the page that the desktop gives to browsers. OPAQUE would
-  # protect it from someone who pretends to be the desktop, but they would send their own page.
   blocksCapture @5 :Bool;
   # Whether this client can keep other programs from capturing its window. Only its word for it.
+  passed @6 :Data;             # From an earlier `welcome`, after the connection was lost for a moment.
 }
 
 struct Welcome {
@@ -292,6 +301,9 @@ struct Welcome {
   cards @8 :Data;
   # The addresses of the computer's network cards with six bytes each, for waking it up later. Only
   # for the owner.
+  passed @9 :Data;
+  # For `hello` when the connection is lost for a moment, so that nobody has to enter the desktop's
+  # password again. Empty if it has none.
 }
 
 struct SignIn {
@@ -308,6 +320,10 @@ struct SignIn {
   # Where Fae's own client waits for the browser, on the person's computer. The page there sends it
   # on after asking them. Zero for browsers.
   note @8 :Data;               # From a gateway that the server trusts, which has signed them in.
+  keys @9 :Data;
+  # The public SSH keys that the client can sign with, one after another as SSH writes them, each with
+  # its length in four bytes before it.
+  provesPassword @10 :Bool;    # Whether the client understands `askPassword`.
 }
 
 struct Question {

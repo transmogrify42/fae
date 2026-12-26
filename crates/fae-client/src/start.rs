@@ -9,6 +9,7 @@ use crate::images;
 use crate::kept::{self, Recent};
 use crate::network::Network;
 use crate::picture::Painter;
+use crate::reaching;
 use crate::service::{self, Terminal, about_missing, details, title};
 use crate::session::{self, Event, Route, Running};
 use crate::sound::Speakers;
@@ -277,11 +278,8 @@ pub fn find(
 
 fn find_now(address: Address, find_local: FindLocal, mut asker: Asker) -> Result<Found, String> {
     let begin = match address {
+        Address::There { .. } => return find_now(reaching::find(address)?, find_local, asker),
         Address::Link(link) => begin(Network::new(link)),
-        Address::WithPassword(place) => {
-            let password = asker.ask("Password", true)?;
-            begin(Network::with_password(place, password))
-        }
         Address::OverSsh { computer, desktop } => {
             let questions = Questions::new(Box::new(asker));
             begin(Ssh::new(&computer, desktop.as_ref(), Some(questions)))
@@ -737,8 +735,8 @@ impl Content {
                 ui.add_space(12.0);
                 let text = format!(
                     "This is your first connection to {computer}. Compare its fingerprint with \
-                     the one from your administrator. If the server is your own, \
-                     “fae daemon status” shows it there."
+                     the one that `fae service status` shows on it, or that your administrator \
+                     has given you."
                 );
                 ui.add(Label::new(text).wrap());
                 ui.add_space(20.0);
