@@ -25,6 +25,8 @@ Downloads start from the same window. Choose **Files** in the toolbar, find the 
 
 ![The file Wind tunnel.mp4 is downloading, with a progress bar and a button to cancel.](../../../assets/download.webp)
 
+To pause a transfer, choose **Pause** next to its progress. **Resume** continues it from the same point. This works for uploads as well as downloads.
+
 Large files can take a while, and there is no need to wait for them. The Files window can be closed while a transfer is running, as long as the virtual desktop itself stays open. If the connection drops, the transfer starts over as soon as it is back.
 
 ## Copy and paste
