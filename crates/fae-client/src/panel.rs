@@ -542,8 +542,7 @@ impl Panel {
             Some(Open::Settings) => {
                 self.choices.full_screen = window.fullscreen().is_some();
                 self.settings.scale = window.scale_factor();
-                self.settings.has_several =
-                    !self.is_one_app && window.available_monitors().nth(1).is_some();
+                self.settings.has_several = self.may_use_several(window);
                 self.settings.open();
                 self.connecting.look();
             }
@@ -625,6 +624,11 @@ impl Panel {
         self.is_stale = true;
     }
 
+    /// Whether full screen can cover more than one monitor. A single app stays on one.
+    pub fn may_use_several(&self, window: &Window) -> bool {
+        !self.is_one_app && window.available_monitors().nth(1).is_some()
+    }
+
     /// What the menus can do with it.
     #[cfg(target_os = "macos")]
     pub fn menus(&self) -> State {
@@ -635,6 +639,7 @@ impl Panel {
             Choice::Disconnect,
             Choice::Mute,
             Choice::FullScreen,
+            Choice::OneMonitor,
             Choice::Numbers,
         ];
         let some = [

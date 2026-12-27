@@ -217,7 +217,6 @@ fn parse_choices(text: &str) -> Choices {
             Some(("less-data", "yes")) => choices.less_data = true,
             Some(("numbers", "show")) => choices.shows_numbers = true,
             Some(("sound", "off")) => choices.is_muted = true,
-            Some(("monitors", "all")) => choices.all_monitors = true,
             Some(("panel", "dock")) => choices.place = Place::Dock,
             Some(("panel", "hide")) => choices.place = Place::Hide,
             Some(("chat", "left")) => choices.chat = ChatPlace::Left,
@@ -261,9 +260,6 @@ fn print_choices(choices: &Choices) -> String {
     }
     if choices.is_muted {
         text += "sound off\n";
-    }
-    if choices.all_monitors {
-        text += "monitors all\n";
     }
     text += match choices.place {
         Place::Float => "",
@@ -358,7 +354,7 @@ mod tests {
             shows_numbers: true,
             is_muted: true,
             full_screen: false,
-            all_monitors: true,
+            one_monitor: false,
             place: Place::Dock,
             chat: ChatPlace::Bottom,
             side: -0.25,

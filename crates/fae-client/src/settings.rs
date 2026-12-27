@@ -35,6 +35,11 @@ const FULL_SCREEN_KEYS: &str = if cfg!(target_os = "macos") {
 } else {
     "Ctrl+Alt+Enter"
 };
+const ONE_MONITOR_KEYS: &str = if cfg!(target_os = "macos") {
+    "Control-Shift-Command-F"
+} else {
+    "Ctrl+Alt+Shift+Enter"
+};
 
 /// How wide the names of the pages are, and what is on one.
 const SIDE: f32 = 184.0;
@@ -67,8 +72,8 @@ pub struct Choices {
     /// Doesn't want to hear the desktop.
     pub is_muted: bool,
     pub full_screen: bool,
-    /// On all of this computer's monitors.
-    pub all_monitors: bool,
+    /// Leaves the other monitors to this computer. Otherwise, full screen covers all of them.
+    pub one_monitor: bool,
     pub place: Place,
     pub chat: ChatPlace,
     /// How far the panel is from the middle, from -1 at the left to 1 at the right.
@@ -408,18 +413,26 @@ impl Settings {
             let all = std::iter::once(None).chain(SIZES.map(Some));
             choice(ui, "Resolution", "", &mut choices.size, all, name);
             // On several, the desktop would become too large for encoders on GPUs.
-            let is_on_all = self.has_several && choices.all_monitors && choices.full_screen;
+            let is_on_all = self.has_several && !choices.one_monitor && choices.full_screen;
             if choices.size.is_none() && self.scale > 1.0 && !is_on_all {
                 let percent = (self.scale * 100.0).round();
                 let about = format!("Text is small until the desktop’s scaling is {percent}%");
                 switch(ui, "Sharper text", &about, &mut choices.all_pixels);
             }
         }
-        let full = &mut choices.full_screen;
-        switch(ui, "Full screen", FULL_SCREEN_KEYS, full);
+        let mut ways = vec![("Full screen", FULL_SCREEN_KEYS, false)];
         if self.has_several {
-            let all = &mut choices.all_monitors;
-            switch(ui, "Use all monitors", "In full screen", all);
+            ways.push(("Full screen on one monitor", ONE_MONITOR_KEYS, true));
+        }
+        for (name, keys, one_monitor) in ways {
+            let is_this = !self.has_several || choices.one_monitor == one_monitor;
+            let was_on = choices.full_screen && is_this;
+            let mut is_on = was_on;
+            switch(ui, name, keys, &mut is_on);
+            if is_on != was_on {
+                choices.full_screen = is_on;
+                choices.one_monitor = one_monitor;
+            }
         }
         if self.may_listen {
             let mut plays = !choices.is_muted;
