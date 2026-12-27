@@ -181,6 +181,7 @@ impl Seen {
                 | Event::Seen(..)
                 | Event::FaceArrived(_)
                 | Event::WantFace
+                | Event::Clippings(_)
                 | Event::Writing(_) => {}
                 Event::Lost => println!("lost"),
                 Event::Ended(reason) => {

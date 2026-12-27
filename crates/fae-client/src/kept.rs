@@ -7,6 +7,7 @@ use crate::keychain;
 use crate::settings::{ChatPlace, Choices, Corner, Place};
 use crate::themes::Theme;
 use aws_lc_rs::digest::{SHA256, digest};
+use fae_clippings::Shelf;
 use fae_protocol::Look;
 use fae_protocol::link;
 use fae_protocol::names::Address;
@@ -163,6 +164,24 @@ pub fn theme() -> &'static Theme {
 
 pub fn keep_theme(theme: &Theme) {
     write("theme", theme.name);
+}
+
+/// The history of the clipboard on this computer.
+pub fn clipboard_history() -> Option<Shelf> {
+    let folder = folder().ok()?;
+    Some(Shelf::new(
+        folder.join("clipboard"),
+        folder.join("clipboard-keys"),
+    ))
+}
+
+/// Whether this person wants that one, instead of one on each server.
+pub fn keeps_clipboard_here() -> bool {
+    read("clipboard-place").is_some_and(|place| place.trim() == "here")
+}
+
+pub fn keep_clipboard_here(is_here: bool) {
+    write("clipboard-place", if is_here { "here" } else { "server" });
 }
 
 /// The addresses of a computer's network cards, with six bytes each. Empty if they aren't known.

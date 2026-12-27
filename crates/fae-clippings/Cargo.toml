@@ -12,10 +12,9 @@ aws-lc-rs.workspace = true
 base64 = "0.22"
 fae-protocol.workspace = true
 image.workspace = true
-rustls.workspace = true
 scraper = { version = "0.29", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 
-[target.'cfg(unix)'.dependencies]
-rustix.workspace = true
+[dev-dependencies]
+rustls.workspace = true

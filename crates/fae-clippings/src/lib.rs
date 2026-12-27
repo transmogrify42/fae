@@ -3,11 +3,13 @@
 //! page for browsers does the same in `clippings.ts`.
 
 mod face;
+mod holding;
 mod rich;
 mod sealing;
 mod shelf;
 
 pub use face::{Face, Link, Preview, Thing, Things, body, color_of, parts_of, small_icon};
+pub use holding::{Device, code, holder_id, unwrap, wrap};
 pub use rich::{Block, Font, Look, Rich, Run};
 pub use sealing::{Key, KeyBytes};
-pub use shelf::{Collected, Shelf};
+pub use shelf::{Collected, Shelf, now};

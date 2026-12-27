@@ -1,5 +1,6 @@
 //! What everything that egui draws has in common: its look, and how it gets events.
 
+use crate::glass::Pane;
 use egui::epaint::text::{
     FallbackRequest, FontInsert, FontPriority, FontProvider, FontTweak, InsertFontFamily,
     VariationCoords,
@@ -11,7 +12,7 @@ use egui::{
 };
 use egui_system_font_provider::SystemFontProvider;
 use egui_winit::accesskit_winit;
-use fontique::{Collection, GenericFamily, QueryFamily, SourceCache};
+use fontique::{Attributes, Collection, FontWeight, GenericFamily, QueryFamily, SourceCache};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use winit::event::WindowEvent;
@@ -21,6 +22,8 @@ use winit::window::Window;
 /// What a painter needs to draw it.
 pub struct Layer {
     pub shapes: Vec<egui::ClippedPrimitive>,
+    /// What is below them, over the desktop.
+    pub panes: Vec<Pane>,
     pub textures: egui::TexturesDelta,
     pub pixels_per_point: f32,
 }
@@ -165,6 +168,7 @@ impl Screen {
             shapes: self
                 .context
                 .tessellate(output.shapes, output.pixels_per_point),
+            panes: Vec::new(),
             textures: output.textures_delta,
             pixels_per_point: output.pixels_per_point,
         }
@@ -284,6 +288,12 @@ fn add_fonts(context: &egui::Context) {
         ("regular", FontFamily::Proportional, text, 450.0),
         ("bold", FontFamily::Name("bold".into()), text, 680.0),
         ("code", FontFamily::Monospace, code, 450.0),
+        (
+            "code-bold",
+            FontFamily::Name("code-bold".into()),
+            code,
+            680.0,
+        ),
     ] {
         let data = egui::FontData::from_static(font);
         let data = data.tweak(FontTweak {
@@ -296,9 +306,39 @@ fn add_fonts(context: &egui::Context) {
         };
         context.add_font(FontInsert::new(name, data, vec![family]));
     }
+    add_serif(context, text);
     context.add_font_provider(Arc::new(Emoji::default()));
     // For other scripts.
     context.add_font_provider(Arc::new(SystemFontProvider::new()));
+}
+
+/// The system's own one with serifs, for text that was copied with those. Without one, the usual font
+/// takes its place.
+fn add_serif(context: &egui::Context, usual: &'static [u8]) {
+    let mut fonts = Collection::new(Default::default());
+    let mut files = SourceCache::new(Default::default());
+    for (name, weight) in [("serif", 450.0), ("serif-bold", 700.0)] {
+        let mut query = fonts.query(&mut files);
+        query.set_families([
+            QueryFamily::Named("Liberation Serif"),
+            QueryFamily::Named("Times New Roman"),
+            QueryFamily::Named("Georgia"),
+            QueryFamily::Generic(GenericFamily::Serif),
+        ]);
+        query.set_attributes(Attributes {
+            weight: FontWeight::new(weight),
+            ..Attributes::default()
+        });
+        let data = match query.first_available_font() {
+            Some(font) => egui::FontData::from_blob(font.blob.into_raw_parts().0, font.index),
+            None => egui::FontData::from_static(usual),
+        };
+        let family = InsertFontFamily {
+            family: FontFamily::Name(name.into()),
+            priority: FontPriority::Highest,
+        };
+        context.add_font(FontInsert::new(name, data, vec![family]));
+    }
 }
 
 /// Takes a key from what has happened. egui's own way also finds it with Shift.
@@ -681,6 +721,13 @@ pub enum Icon {
     Play,
     Pause,
     Search,
+    Clipboard,
+    Clock,
+    Cross,
+    Check,
+    Server,
+    Computer,
+    Person,
     DockLeft,
     DockRight,
     DockBottom,
@@ -930,6 +977,46 @@ impl Icon {
                     (15.5, 6.5),
                 ];
                 line(&outline);
+            }
+            Self::Clipboard => {
+                let sheet = [
+                    (7.5, 4.0),
+                    (5.0, 4.0),
+                    (4.5, 4.5),
+                    (4.5, 16.5),
+                    (5.0, 17.0),
+                    (15.0, 17.0),
+                    (15.5, 16.5),
+                    (15.5, 4.5),
+                    (15.0, 4.0),
+                    (12.5, 4.0),
+                ];
+                line(&sheet);
+                rectangle((7.5, 2.5), (12.5, 5.5), 1.0);
+            }
+            Self::Clock => {
+                painter.circle_stroke(middle, 6.5 * scale, stroke);
+                line(&[(10.0, 6.5), (10.0, 10.0), (12.5, 11.5)]);
+            }
+            Self::Cross => {
+                line(&[(5.0, 5.0), (15.0, 15.0)]);
+                line(&[(15.0, 5.0), (5.0, 15.0)]);
+            }
+            Self::Check => line(&[(4.0, 10.5), (8.0, 14.5), (16.0, 5.5)]),
+            Self::Server => {
+                for top in [3.0, 11.0] {
+                    rectangle((2.5, top), (17.5, top + 6.0), 1.7);
+                    painter.circle_filled(at(6.0, top + 3.0), scale, stroke.color);
+                    line(&[(9.5, top + 3.0), (14.5, top + 3.0)]);
+                }
+            }
+            Self::Computer => {
+                rectangle((3.5, 3.5), (16.5, 13.0), 1.5);
+                line(&[(1.5, 16.0), (18.5, 16.0)]);
+            }
+            Self::Person => {
+                painter.circle_stroke(at(10.0, 6.5), 3.5 * scale, stroke);
+                arc(10.0, 17.5, 6.5, 0.5, 1.0);
             }
             Self::Search => {
                 painter.circle_stroke(at(8.5, 8.5), 5.5 * scale, stroke);

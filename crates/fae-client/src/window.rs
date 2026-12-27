@@ -12,6 +12,7 @@ use crate::drops::Drops;
 use crate::files::Choice;
 use crate::fingers::Fingers;
 use crate::gamepads;
+use crate::history;
 use crate::images;
 use crate::kept;
 use crate::keys;
@@ -33,14 +34,14 @@ use crate::ui::Layer;
 use egui::ColorImage;
 use egui_winit::accesskit_winit;
 use fae_protocol::saving::downloads;
-use fae_protocol::{Access, Monitor, Person, STILL_DOWN, ToServer};
+use fae_protocol::{Access, Monitor, Person, Received, STILL_DOWN, ToServer, Told};
 use image::{ImageFormat, RgbaImage};
 use std::collections::HashSet;
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 use winit::application::ApplicationHandler;
@@ -142,6 +143,7 @@ pub enum Happened {
     Watched(u64, player::News),
     /// In the session with this number.
     Files(u64, News),
+    History(u64, history::News),
     /// Someone drags files over this window, or drops them there.
     Dragged(WindowId, WindowEvent),
     /// Someone has chosen these files or folders to upload.
@@ -320,6 +322,7 @@ impl Program {
             self.proxy.clone(),
             self.display.clone(),
             self.choices,
+            self.number,
         );
         self.desktop = Some(Desktop {
             app,
@@ -372,7 +375,7 @@ impl Program {
             }
         }
         let Some(start) = &mut self.start else { return };
-        let (answers, given) = std::sync::mpsc::channel();
+        let (answers, given) = channel();
         std::thread::spawn(move || {
             if let Ok(start::Answer::Text(text)) = given.recv() {
                 remote.send(ToServer::Answer(&text));
@@ -571,7 +574,15 @@ impl ApplicationHandler<Happened> for Program {
                     app.hear_files(news);
                 }
             }
-            Happened::Session(..) | Happened::Start(..) | Happened::Files(..) => {}
+            Happened::History(number, news) if number == self.number => {
+                if let Some(Desktop { app, .. }) = &mut self.desktop {
+                    app.hear_history(news);
+                }
+            }
+            Happened::Session(..)
+            | Happened::Start(..)
+            | Happened::Files(..)
+            | Happened::History(..) => {}
             #[cfg(target_os = "macos")]
             Happened::Menu(choice) => self.choose(events, choice),
             #[cfg(target_os = "macos")]
@@ -712,6 +723,7 @@ struct App {
     remote: Remote,
     helpers: Helpers,
     clipboard: Sender<Change>,
+    history: Sender<history::Change>,
     /// For a screen reader.
     proxy: EventLoopProxy<Happened>,
     /// What this person has chosen in the settings, or when starting this.
@@ -737,6 +749,7 @@ struct App {
     /// What came for the panel before there was a window.
     early: Vec<Event>,
     early_files: Vec<News>,
+    early_history: Vec<history::News>,
     may_upload: bool,
     /// Who else is connected, for the title.
     others: String,
@@ -834,10 +847,20 @@ impl App {
         proxy: EventLoopProxy<Happened>,
         display: OwnedDisplayHandle,
         choices: Choices,
+        number: u64,
     ) -> Self {
+        let (history, changes) = channel();
+        let clipboard = clipboard::start(remote.clone(), history.clone());
+        let tell = {
+            let proxy = proxy.clone();
+            // This only fails after the window has closed.
+            move |news| drop(proxy.send_event(Happened::History(number, news)))
+        };
+        history::start(remote.clone(), clipboard.clone(), changes, tell);
         Self {
             helpers,
-            clipboard: clipboard::start(remote.clone()),
+            clipboard,
+            history,
             gamepads: gamepads::start(remote.clone()),
             mouse3d: mouse3d::start(remote.clone()),
             remote,
@@ -860,6 +883,7 @@ impl App {
             name: String::new(),
             early: Vec::new(),
             early_files: Vec::new(),
+            early_history: Vec::new(),
             may_upload: false,
             others: String::new(),
             can_control: true,
@@ -1035,6 +1059,9 @@ impl App {
         for news in std::mem::take(&mut self.early_files) {
             panel.hear_files(news);
         }
+        for news in std::mem::take(&mut self.early_history) {
+            panel.hear_history(news);
+        }
         for event in std::mem::take(&mut self.early) {
             tell_panel(&mut panel, event);
         }
@@ -1203,6 +1230,8 @@ impl App {
             }
         } else if self.is_settings_shortcut(code) {
             self.open_settings();
+        } else if self.is_clipboard_shortcut(code) {
+            self.open_clipboard();
         } else if self.is_people_shortcut(code) {
             self.open_people();
         } else {
@@ -1277,6 +1306,14 @@ impl App {
         self.holds_shortcut_keys() && code == keys::PERIOD
     }
 
+    /// What pastes, with one more key. Without a history, the desktop gets it.
+    fn is_clipboard_shortcut(&self, code: u16) -> bool {
+        let has_history = |shown: &Shown| shown.panel.strip.state.is_useful() && !shown.is_watching;
+        self.holds_shortcut_keys()
+            && code == keys::V
+            && self.shown.as_ref().is_some_and(has_history)
+    }
+
     fn holds_shortcut_keys(&self) -> bool {
         let holds = |keys: &[u16]| keys.iter().any(|key| self.down.contains(key));
         let command: &[u16] = if cfg!(target_os = "macos") {
@@ -1292,6 +1329,14 @@ impl App {
         self.let_go();
         if let Some(shown) = &mut self.shown {
             shown.panel.open_settings(&shown.window);
+            shown.window.request_redraw();
+        }
+    }
+
+    fn open_clipboard(&mut self) {
+        self.let_go();
+        if let Some(shown) = &mut self.shown {
+            shown.panel.switch_clipboard(&shown.window);
             shown.window.request_redraw();
         }
     }
@@ -1382,6 +1427,10 @@ impl App {
         }
         if std::mem::replace(&mut shown.free, free) != free {
             self.fit_at = Some(Instant::now());
+        }
+        for wish in shown.panel.strip.wishes.drain(..) {
+            // This only fails if the thread couldn't start, and then there is no history.
+            let _ = self.history.send(history::Change::Wish(wish));
         }
         shown.unread = shown.panel.chat.unread;
         let has_read = shown.unread != had_unread;
@@ -1661,6 +1710,32 @@ impl App {
         let _ = self.clipboard.send(change);
     }
 
+    fn tell_history(&self, change: history::Change) {
+        // This only fails if the thread couldn't start, and then there is no history.
+        let _ = self.history.send(change);
+    }
+
+    fn hear_clippings(&self, message: &Received) {
+        match history::told(message) {
+            // These have to come in order with what is on the clipboard.
+            Some((Told::Copied { number, source }, icon)) => {
+                self.tell_clipboard(Change::Copied(number, source, icon));
+            }
+            Some((Told::Pasted { number }, _)) => self.tell_clipboard(Change::Pasted(number)),
+            Some((told, data)) => self.tell_history(history::Change::Told(told, data)),
+            None => {}
+        }
+    }
+
+    fn hear_history(&mut self, news: history::News) {
+        if let Some(shown) = &mut self.shown {
+            shown.panel.hear_history(news);
+            shown.window.request_redraw();
+        } else {
+            self.early_history.push(news);
+        }
+    }
+
     /// Says something for a moment.
     fn tell(&mut self, notice: String) {
         if let Some(shown) = &mut self.shown {
@@ -1924,6 +1999,7 @@ impl App {
                 self.send_layout();
                 self.sent_rate = 0;
                 self.send_rate();
+                self.tell_history(history::Change::Connected);
                 self.tell_clipboard(Change::Connected);
                 self.tell_gamepads(gamepads::Change::Connected);
                 self.mouse3d.tell(mouse3d::Change::Connected);
@@ -1965,6 +2041,7 @@ impl App {
             Event::Wakes => self.wakes = true,
             Event::Lost => {
                 self.is_lost = true;
+                self.tell_history(history::Change::Lost);
                 if let Some(shown) = &mut self.shown {
                     shown.panel.stop_watching(&shown.window);
                 }
@@ -2044,7 +2121,7 @@ impl App {
             }
             // Something else has it already.
             Event::Files(_) | Event::Sound(..) | Event::Face(_) | Event::AtDevice(_) => {}
-            Event::Clippings(_) => {}
+            Event::Clippings(message) => self.hear_clippings(&message),
             Event::Clipboard(message) => self.tell_clipboard(Change::Heard(message)),
             Event::Quality(quality, round_trip) => {
                 if let Some(shown) = &mut self.shown {

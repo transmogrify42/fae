@@ -102,7 +102,8 @@ export class Strip {
     this.#window.addEventListener("keydown", (event) => this.#press(event));
     // Everything but the strip is the window itself.
     this.#window.addEventListener("mousedown", (event) => {
-      if (event.target === this.#window) {
+      // What someone has changed shouldn't be gone after a click beside it.
+      if (event.target === this.#window && !this.#editing) {
         event.preventDefault();
         this.close();
       }

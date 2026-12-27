@@ -64,6 +64,38 @@ pub struct Collected {
     pub name: String,
 }
 
+impl Collected {
+    /// Its card, and the id of its icon if it has one. `before` finds the face of one that is there.
+    pub fn clipping(&self, key: &Key, before: impl Fn(&str) -> Option<Face>) -> (Clipping, Face) {
+        let mut id = key.id(&self.things);
+        let mut old = before(&id);
+        // Someone has changed that one, so it is something else now.
+        while old.as_ref().is_some_and(|old| old.is_edited) {
+            id = key.id(&[(Kind::Text, id.into_bytes())]);
+            old = before(&id);
+        }
+        let mut face = Face::new(&self.things, self.source.clone());
+        // The same as before stays in its groups.
+        face.groups = old.unwrap_or_default().groups;
+        let icon = [(Kind::Image, self.icon.clone())];
+        let clipping = Clipping {
+            id,
+            at: now(),
+            kinds: self.things.iter().map(|(kind, _)| *kind).collect(),
+            is_kept: !face.groups.is_empty(),
+            icon: if self.icon.is_empty() {
+                String::new()
+            } else {
+                key.id(&icon)
+            },
+            display: self.display,
+            name: self.name.clone(),
+            ..Clipping::default()
+        };
+        (clipping, face)
+    }
+}
+
 pub struct Shelf {
     folder: PathBuf,
     keys: PathBuf,
@@ -285,35 +317,12 @@ impl Shelf {
         let Some(key) = self.key(&about)?.filter(|_| about.settings.is_on) else {
             return Ok(false);
         };
-        let mut id = key.id(&what.things);
-        let before = |id: &str| -> Option<Face> {
-            serde_json::from_slice(&self.read(Piece::Face, id)?).ok()
-        };
-        // Someone has changed that one, so it is something else now.
-        while before(&id).is_some_and(|before| before.is_edited) {
-            id = key.id(&[(Kind::Text, id.into_bytes())]);
+        let before = |id: &str| serde_json::from_slice(&self.read(Piece::Face, id)?).ok();
+        let (clipping, face) = what.clipping(&key, before);
+        let icon = &clipping.icon;
+        if !icon.is_empty() && self.read(Piece::Icon, icon).is_none() {
+            self.put(Target::Open, Piece::Icon, icon, &what.icon)?;
         }
-        // The same as before stays in its groups.
-        let before = before(&id);
-        let mut face = Face::new(&what.things, what.source);
-        face.groups = before.unwrap_or_default().groups;
-        let mut icon = String::new();
-        if !what.icon.is_empty() {
-            icon = key.id(&[(Kind::Image, what.icon.clone())]);
-            if self.read(Piece::Icon, &icon).is_none() {
-                self.put(Target::Open, Piece::Icon, &icon, &what.icon)?;
-            }
-        }
-        let clipping = Clipping {
-            id,
-            at: now(),
-            kinds: what.things.iter().map(|(kind, _)| *kind).collect(),
-            is_kept: !face.groups.is_empty(),
-            icon,
-            display: what.display,
-            name: what.name,
-            ..Clipping::default()
-        };
         let face = serde_json::to_vec(&face).expect("it only has plain data");
         self.save(Target::Open, &clipping, &face, Some(&body(&what.things)))?;
         Ok(true)
@@ -500,7 +509,8 @@ fn fresh() -> Result<String, String> {
 }
 
 /// In milliseconds since 1970.
-fn now() -> u64 {
+/// In milliseconds since 1970.
+pub fn now() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.unwrap_or_default().as_millis() as u64
 }

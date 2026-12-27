@@ -1,8 +1,10 @@
 //! The settings, drawn over the desktop.
 
 use crate::another_device::AnotherDevice;
+use crate::clipboard_settings::ClipboardSettings;
 use crate::connecting::Connecting;
 use crate::recordings::Recordings;
+use crate::strip::Strip;
 use crate::ui::{Colors, Icon, bold, button, card, cross, ring, row, toggle};
 use egui::{
     Align, Align2, Color32, ComboBox, CornerRadius, FontId, Frame, Id, Layout, Margin, Modal, Rect,
@@ -44,7 +46,8 @@ const ONE_MONITOR_KEYS: &str = if cfg!(target_os = "macos") {
 /// How wide the names of the pages are, and what is on one.
 const SIDE: f32 = 184.0;
 const CONTENT: f32 = 384.0;
-/// The same for every page, so that nothing jumps. Only a list of recordings needs more.
+/// The same for most pages, so that nothing jumps. Only a list of recordings and the clipboard need
+/// more.
 const HEIGHT: f32 = 364.0;
 const WITH_LIST: f32 = 540.0;
 /// The space inside, and around the window.
@@ -128,6 +131,7 @@ pub enum Page {
     General,
     Connection,
     Devices,
+    Clipboard,
     Recording,
     /// It opens from the general one.
     AnotherDevice,
@@ -142,6 +146,7 @@ pub struct Parts<'a> {
     pub connecting: &'a mut Connecting,
     pub another_device: &'a mut AnotherDevice,
     pub recordings: &'a mut Recordings,
+    pub strip: &'a mut Strip,
 }
 
 impl Page {
@@ -150,6 +155,7 @@ impl Page {
             Self::General => "General",
             Self::Connection => "Connection",
             Self::Devices => "Devices",
+            Self::Clipboard => "Clipboard",
             Self::Recording => "Recording",
             Self::AnotherDevice => "Open on another device",
         }
@@ -160,6 +166,7 @@ impl Page {
             Self::General | Self::AnotherDevice => Icon::Gear,
             Self::Connection => Icon::Connection,
             Self::Devices => Icon::Plug,
+            Self::Clipboard => Icon::Clipboard,
             Self::Recording => Icon::Recording,
         }
     }
@@ -177,6 +184,7 @@ pub struct Settings {
     less_data: bool,
     asked: Option<Instant>,
     count: Count,
+    clipboard: ClipboardSettings,
     /// Someone wants to watch a recording.
     watches: bool,
     /// What it says about the picture.
@@ -254,7 +262,7 @@ impl Settings {
     pub fn draw(&mut self, context: &egui::Context, mut parts: Parts) -> bool {
         let colors = Colors::of(context);
         self.less_data = parts.choices.less_data;
-        let pages = pages(parts.connecting, parts.recordings);
+        let pages = pages(parts.connecting, parts.strip, parts.recordings);
         if self.page != Page::AnotherDevice && !pages.contains(&self.page) {
             self.page = Page::General;
         }
@@ -268,7 +276,8 @@ impl Settings {
             .show(context, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 let has_list = self.page == Page::Recording && parts.recordings.has_some();
-                let height = room.y.min(if has_list { WITH_LIST } else { HEIGHT });
+                let is_long = has_list || self.page == Page::Clipboard;
+                let height = room.y.min(if is_long { WITH_LIST } else { HEIGHT });
                 if is_wide {
                     ui.horizontal_top(|ui| {
                         self.side(ui, pages, height);
@@ -385,6 +394,10 @@ impl Settings {
                 Page::General => self.general(ui, parts),
                 Page::Connection => self.connection(ui, parts.choices),
                 Page::Devices => devices(ui, parts.connecting),
+                Page::Clipboard => {
+                    let wish = self.clipboard.draw(ui, &parts.strip.state);
+                    parts.strip.wishes.extend(wish);
+                }
                 Page::Recording => self.watches |= parts.recordings.page(ui),
                 Page::AnotherDevice => parts.another_device.draw(ui),
             }
@@ -567,10 +580,13 @@ fn devices(ui: &mut Ui, connecting: &mut Connecting) {
 }
 
 /// Those that are of use in this desktop.
-pub fn pages(connecting: &Connecting, recordings: &Recordings) -> Vec<Page> {
+pub fn pages(connecting: &Connecting, strip: &Strip, recordings: &Recordings) -> Vec<Page> {
     let mut pages = vec![Page::General, Page::Connection];
     if connecting.may_connect() {
         pages.push(Page::Devices);
+    }
+    if strip.state.is_useful() {
+        pages.push(Page::Clipboard);
     }
     if recordings.is_useful() {
         pages.push(Page::Recording);
@@ -630,7 +646,7 @@ pub fn switch(ui: &mut Ui, label: &str, about: &str, is_on: &mut bool) {
 }
 
 /// What this is about, and what changes it on the right.
-fn setting<T>(ui: &mut Ui, label: &str, about: &str, what: impl FnOnce(&mut Ui) -> T) -> T {
+pub fn setting<T>(ui: &mut Ui, label: &str, about: &str, what: impl FnOnce(&mut Ui) -> T) -> T {
     let colors = Colors::of(ui.ctx());
     row(ui, 48.0, |ui| {
         ui.vertical(|ui| {

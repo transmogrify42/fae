@@ -43,6 +43,8 @@ rusty_h264.workspace = true
 sonora = "0.3"
 zune-jpeg.workspace = true
 rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 serial2.workspace = true
 nusb.workspace = true
 tokio = { workspace = true, features = ["net", "process", "macros", "rt-multi-thread", "sync", "time"] }
