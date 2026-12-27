@@ -3,7 +3,7 @@ title: Files and clipboard
 description: Upload files to a remote computer, download files from it, and copy and paste in both directions.
 ---
 
-Files are uploaded to a remote computer, and downloaded from it, through a virtual desktop. This page describes how to transfer files in both directions, and how to copy and paste text and images between the local and the remote computer.
+Virtual desktops can transfer files and share the clipboard between the local and the remote computer. This page describes how to upload and download files, and how to copy and paste text and images.
 
 ## Uploading files
 
