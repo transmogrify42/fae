@@ -87,6 +87,6 @@ When you're finished with the virtual desktop for good, save your work and log o
 Now that you have a virtual desktop running, you can:
 
 - [Start several and give them names](/fae/desktops/managing/), so that each project has its own.
-- [Copy files and text](/fae/desktops/files/) between it and your computer.
+- [Upload and download files](/fae/desktops/files/), and copy and paste between the two computers.
 - [Invite someone else](/fae/collaboration/sharing/) to watch or work with you.
 - [Set up a shared server](/fae/administration/server/setup/) for your whole team.
