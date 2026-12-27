@@ -7,6 +7,7 @@ use super::pasting::{Answers, Pasting};
 use super::viewers::Viewers;
 use crate::desktop::clippings::{CopiedFrom, TERMINAL};
 use fae_protocol::{CopiedPart, Kind};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::error::Error;
 use std::io::{PipeReader, PipeWriter, Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
@@ -133,9 +134,13 @@ pub async fn run(
                 // None if there are some already.
                 match queue.prepare_read().map(|events| events.read()) {
                     Some(Err(WaylandError::Io(reason)))
-                        if reason.kind() == std::io::ErrorKind::WouldBlock => ready.clear_ready(),
+                        if reason.kind() == std::io::ErrorKind::WouldBlock => {}
                     Some(Err(reason)) => return Err(reason.into()),
                     _ => {}
+                }
+                // Not every libwayland says whether it has read everything.
+                if !has_more(&socket)? {
+                    ready.clear_ready();
                 }
             }
             change = changes.recv() => match change {
@@ -154,6 +159,12 @@ pub async fn run(
             }
         }
     }
+}
+
+/// Whether the compositor has sent something that wasn't read yet.
+fn has_more(socket: &impl AsFd) -> rustix::io::Result<bool> {
+    let mut wait = [PollFd::new(socket, PollFlags::IN)];
+    Ok(poll(&mut wait, Some(&Timespec::default()))? > 0)
 }
 
 impl App {
