@@ -3,15 +3,13 @@ title: Kerberos
 description: Let people sign in to a shared server with their ticket from Active Directory or FreeIPA.
 ---
 
-With Kerberos, people who have signed in to their own computer can open their virtual desktops without signing in again. This is for organizations with Active
-Directory, FreeIPA or another Kerberos realm, where it already works like that for other programs.
-
-This page shows how to turn that on for a shared server. It isn't available for your own virtual desktops.
+Let people open their virtual desktops on a shared server without signing in again, once they have signed in to their own computer. You need Active Directory, FreeIPA or
+another Kerberos realm. It isn't available for your own virtual desktops.
 
 ## Setup
 
-The server needs a key for the service `HTTP/server.example.com`, with its full name. By default, Fae looks for it in `/etc/krb5.keytab`. Then name
-the realm:
+1. Put a key for the service `HTTP/server.example.com`, with the server's full name, into `/etc/krb5.keytab`.
+2. Name the realm:
 
 ```toml title="/etc/fae/kerberos.toml"
 realm = "EXAMPLE.COM"
@@ -35,5 +33,5 @@ fae connect --kerberos fae://server.example.com
 
 On Windows, their sign-in to the computer is enough. On Linux and macOS, they may have to run `kinit` first.
 
-Browsers only send a ticket to servers that their settings allow. In Chrome, that is the policy `AuthServerAllowlist`, and in Firefox it is
+In a browser, this works only if its settings allow it for your server. In Chrome, that is the policy `AuthServerAllowlist`, and in Firefox it is
 `network.negotiate-auth.trusted-uris`.

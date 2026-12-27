@@ -4,7 +4,7 @@ description: Scripts that test packages, old systems, clusters and GPUs, and mea
 ---
 
 `cargo test --workspace` runs most of Fae's tests. This page is about the others, which need more than that: an old Linux system, several servers, a GPU or a bad
-network. It also shows how to measure how fast Fae is.
+network. It also covers measuring speed.
 
 Run these scripts from the repository. Each one explains its options in its first lines.
 

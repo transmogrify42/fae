@@ -3,13 +3,10 @@ title: SAML
 description: Let people sign in to a shared server with a provider that uses SAML 2.0.
 ---
 
-SAML lets people sign in to a shared server with the account that they already have at your organization, through its sign-in page. It does the same as
-[OAuth](/fae/administration/users/authentication/oauth/), but is older and takes more to set up. Use it if your organization's provider supports only SAML, and not
-OpenID Connect.
+Let people sign in to a shared server with the account that they already have at your organization. Use SAML only if your provider doesn't support OpenID Connect.
+Otherwise, [OAuth](/fae/administration/users/authentication/oauth/) does the same and is easier to set up.
 
 It isn't available for your own virtual desktops.
-
-## Setup
 
 1. Register a service at your provider:
 

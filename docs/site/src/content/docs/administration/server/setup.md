@@ -3,17 +3,17 @@ title: Shared server setup
 description: Give everyone with an account on a Linux server their own virtual desktops.
 ---
 
-A shared server is a Linux computer where many people have their own virtual desktops, for example the workstation of a lab or a server of your company. Instead of
-each person setting up Fae for themselves, you set it up once. Everyone then signs in at one address, and gets virtual desktops under their own account.
+Give many people their own virtual desktops on one Linux computer, such as the workstation of a lab or a server of your company. You set Fae up once. Everyone then signs in at
+one address, and gets virtual desktops under their own account.
 
-This page takes you from an installed Fae to a server that people can sign in to, and shows what to decide after that. You need to be
+You need to be
 an administrator of the server. If only you use the computer, you don't need any of this, and the [quick start](/fae/start/first-desktop/) is enough.
 
 ## Setup
 
 1. [Install Fae](/fae/start/install/) and a desktop environment on the server.
 
-2. Start the service, which then also starts with the computer:
+2. Turn Fae on. It then also starts with the computer:
 
    ```sh
    sudo fae service setup
@@ -53,11 +53,11 @@ create those.
 
 - [Give the server a certificate](/fae/administration/server/certificates/), so that browsers show no warning.
 - [Make yourself an administrator](/fae/administration/server/admin-console/) in the admin console.
-- [Write policies](/fae/administration/security/policies/), if people shouldn't be able to do everything that Fae allows by default.
+- [Write policies](/fae/administration/security/policies/), if some things shouldn't be allowed, such as copying files out.
 
 ## Sign-in page
 
-If people have to read something before they sign in, such as a legal notice, put it into `/etc/fae/banner.md`. It can use Markdown.
+Show people something before they sign in, such as a legal notice, by writing it into `/etc/fae/banner.md`. It can use Markdown.
 
 You can also choose the picture behind the page. There are `foxglove`, `sunrise`, `coast`, `mist`, `lake`, `sunset`, `shore` and
 `mountain`:
@@ -67,6 +67,8 @@ theme = "lake"
 ```
 
 ## Removal
+
+Turn the shared server off before you uninstall Fae:
 
 ```sh
 sudo fae service remove

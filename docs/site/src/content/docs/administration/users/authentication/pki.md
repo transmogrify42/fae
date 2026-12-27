@@ -3,10 +3,10 @@ title: PKI
 description: Let people sign in with personal certificates and smart cards.
 ---
 
-With PKI, people sign in with a personal certificate instead of a password. The certificate is a file on their computer, or on a smart card such as an employee badge.
+Let people sign in with a personal certificate instead of a password. The certificate is a file on their computer, or on a smart card such as an employee badge.
 This is for you if your organization already issues certificates to people.
 
-You tell Fae which authority issues them. Fae then accepts everyone who has a valid one, so you don't have to add people one by one.
+Everyone who has a valid certificate can sign in, so you don't have to add people one by one.
 
 ## Setup
 
@@ -17,7 +17,7 @@ fae auth add pki        # for your own desktops
 sudo fae auth add pki   # on a shared server
 ```
 
-For your own virtual desktops, Fae also asks for the name in your certificate, its DN, so that it knows which one is you. This prints it:
+For your own virtual desktops, also enter the name in your certificate, its DN. This prints it:
 
 ```sh
 openssl x509 -in me.pem -noout -subject
@@ -28,7 +28,7 @@ set this up in the [admin console](/fae/administration/server/admin-console/), u
 
 ## Certificates and smart cards
 
-Browsers find the certificates that they or the system know, and ask which one to use. The app takes a file or a smart card:
+In the app, name the file with your certificate, or use your smart card. In a browser, choose your certificate from the list that opens:
 
 ```sh
 fae connect server:32 --certificate zoe.pem
@@ -42,7 +42,7 @@ On macOS and Windows, `--my-certificate` uses the certificates in the keychain o
 
 ## Settings
 
-On a shared server, the settings are in this file. For your own virtual desktops, it is `~/.config/fae/certificates.toml`.
+Use this file to turn off passwords, or to lock out people whose certificates were revoked. For your own virtual desktops, it is `~/.config/fae/certificates.toml`.
 
 ```toml title="/etc/fae/certificates.toml"
 authorities = "/etc/fae/people-ca.pem"      # who issues certificates to people

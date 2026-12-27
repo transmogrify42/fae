@@ -3,10 +3,8 @@ title: Configuration files
 description: Every file that administrators can write, and where data is stored.
 ---
 
-This is a list of every file with settings for Fae, and of the folders where Fae keeps its data. Use it to find the right file, or to see what to back up. Each
-file links to the page that explains it.
-
-Fae works without any of these files. You write one only when you want something other than the default. Most changes apply right away, and the linked
+Find the file with the setting that you want to change, or see what to back up. Each file links to the page that explains it. You need a file only when you want something other
+than the default. Most changes apply right away, and the linked
 pages say where that isn't so.
 
 ## Settings files
@@ -34,7 +32,7 @@ pages say where that isn't so.
 | `~/.config/fae/people.toml` | [Whom you let in](/fae/collaboration/sharing/), with groups, aliases and blocks |
 | `~/.config/fae/openid.toml` | [OAuth](/fae/administration/users/authentication/oauth/) for your own virtual desktops |
 | `~/.config/fae/certificates.toml` | [PKI](/fae/administration/users/authentication/pki/) for your own virtual desktops |
-| `~/.config/fae/service.toml` | Port and certificate of [your own service](/fae/desktops/managing/#the-fae-service) |
+| `~/.config/fae/service.toml` | Port and certificate of the address with [all your virtual desktops](/fae/desktops/managing/#listing-virtual-desktops) |
 
 ## Data folders
 

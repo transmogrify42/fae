@@ -3,13 +3,12 @@ title: Recording settings
 description: Decide who may record virtual desktops, where recordings are kept, and for how long.
 ---
 
-These settings are for administrators of a shared server. They decide where people's [recordings of their virtual desktops](/fae/desktops/recordings/) are saved, how long they stay,
-and who may make and watch them. Without any settings, people decide this themselves. You may want to change that because recordings take up space, and
-can show things that your organization doesn't want to keep.
+As the administrator of a shared server, decide where people's [recordings](/fae/desktops/recordings/) are saved, how long they stay, and who may make and watch them. Without any
+settings, people decide this themselves. But recordings take up space, and can show things that your organization doesn't want to keep.
 
 ## Storage and retention
 
-This file decides where recordings are saved and how long they stay:
+Choose where recordings are saved and how long they stay:
 
 ```toml title="/etc/fae/recordings.toml"
 # All of these are optional.
@@ -19,12 +18,12 @@ remember-hours = 168    # how far back time travel can go. Without this, as far 
 read-text = false       # don't read the text on the screen for the search
 ```
 
-Fae deletes what is older within an hour while its owner has a virtual desktop open, and otherwise when they start the next one.
+Older recordings are deleted within an hour while their owner has a virtual desktop open, and otherwise when they start the next one.
 
 ## Permissions
 
-By default, only the owner of a virtual desktop can do either. [Policies](/fae/administration/security/policies/) decide it, with the actions `record` and
-`watchRecordings`. This one turns recording and time travel off for everyone:
+Decide who can record and who can watch with [policies](/fae/administration/security/policies/), using the actions `record` and `watchRecordings`. Without any, only the owner of a
+virtual desktop can do either. This one turns recording and time travel off for everyone:
 
 ```cedar
 forbid (principal, action == Fae::Action::"record", resource);

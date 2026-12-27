@@ -3,17 +3,15 @@ title: Troubleshooting
 description: Solve problems with starting a virtual desktop, connecting to it, slow pictures and sound.
 ---
 
-This page helps when something doesn't work: you can't connect, the picture is slow, a virtual desktop doesn't start, or there is no sound. Each section begins with what
-you see, and then says what the cause may be and how to fix it.
+Run `fae probe` on the computer with the virtual desktop. It shows what is missing there, such as a driver for the GPU.
 
-If your problem isn't here, run `fae probe` on the computer with the virtual desktop. It shows what Fae finds there, such as GPUs. You can also
-[report the problem](https://github.com/transmogrify42/fae/issues).
+If nothing on this page helps, [report the problem](https://github.com/transmogrify42/fae/issues).
 
 ## You can't connect
 
 ### The server doesn't respond
 
-The server's firewall is probably closed. Fae needs these ports, for both UDP and TCP:
+Open these ports in the server's firewall, for both UDP and TCP:
 
 | Port | What for |
 | --- | --- |
@@ -53,21 +51,31 @@ fae tunnel ssh://zoe@server:32
 
 ### The server's name isn't found
 
-Links have the name that the server has for itself. Your computer may not know it. Replace it in the link with a name or an address that you can reach.
+In the link, replace the server's name with a name or an address that your computer can reach.
 
 ### A link doesn't work any more
 
-A link has to be opened within a day, and then works only on the computer that opened it first. Make a new one with `fae url` for yourself, or with
-`fae share` for someone else.
+Make a new one with `fae url` for yourself, or with `fae share` for someone else. A link has to be opened within a day, and then works only on the computer that opened
+it first.
 
 ### The browser shows a warning
 
-Fae has made the server's certificate by itself, and browsers don't know it. You can continue, or
-[give Fae one that they trust](/fae/administration/server/certificates/).
+If it is your own server, you can continue. To get rid of the warning, [install a certificate that browsers trust](/fae/administration/server/certificates/).
+
+### Another program uses port 8443
+
+This happens if someone else on the same computer uses Fae too. Choose another port, and add it to the address when you connect:
+
+```sh
+fae service start --port 9443
+fae connect fae://server:9443/work
+```
 
 ## The picture is slow or blurry
 
-Open the settings and choose **Connection**. It shows the delay and the speed, and says what holds the picture back.
+Open the settings and choose **Connection**. There you see the delay, the speed, and what makes the picture slow:
+
+![The settings, with the delay, frame rate and speed of the connection.](../../assets/network.webp)
 
 If it is the **network**, two settings there help. They change only your own picture. **Use less data** makes colored text and fine lines a little
 softer, and needs much less. **Speed limit** leaves something for others on the same line. You can also set them when you connect:
@@ -77,32 +85,40 @@ fae connect server:32 --less-data
 fae connect server:32 --limit 5     # megabits per second
 ```
 
-If data gets lost on the way and you connect through TCP, the server can help by letting programs use BBR:
+If the network loses data and only TCP gets through, this can make the picture faster. Run it on the server:
 
 ```sh
 sudo modprobe tcp_bbr
 sudo sysctl net.ipv4.tcp_allowed_congestion_control="reno cubic bbr"
 ```
 
-If it is the **server**, close programs there, or check that Fae [uses its GPU](/fae/administration/server/gpu-drivers/).
+If it is the **server**, close programs there, or [use its GPU](/fae/administration/server/gpu-drivers/).
 
 ## A virtual desktop doesn't start
 
-- **Fae finds no desktop environment.** [Install one](/fae/start/install/#desktop-environments), or name a program, such as
+- **There is no desktop environment.** [Install one](/fae/start/install/#desktop-environments), or name a program, such as
   `fae start -- xterm`.
 - **GNOME doesn't start.** It needs a proper login. Sign in with SSH as the user who starts the virtual desktop, and don't use `sudo` or `su`.
-- **It uses the CPU although there is a GPU.** `fae probe` says why. It is usually the [driver](/fae/administration/server/gpu-drivers/).
+- **It uses the CPU although there is a GPU.** `fae probe` shows why. It is usually the [driver](/fae/administration/server/gpu-drivers/).
+
+## Virtual desktops end when you sign out
+
+Some computers end all your programs when you sign out. Ask an administrator to run this with your username:
+
+```sh
+sudo loginctl enable-linger zoe
+```
 
 ## There is no sound
 
-In a browser, click into the virtual desktop first. Browsers don't play anything before that.
+In a browser, click into the virtual desktop first. There is no sound before that.
 
 If only one program is silent, it probably supports only PipeWire or only ALSA, while Fae's virtual desktops have PulseAudio. For ALSA, install its PulseAudio
 plugin on the server.
 
 ## A program doesn't open
 
-If you start a program in another terminal, over SSH for example, it doesn't know about the virtual desktop. Tell it the number:
+To start a program from another terminal, such as over SSH, give it the number of the virtual desktop:
 
 ```sh
 DISPLAY=:32 xterm
@@ -112,5 +128,4 @@ This works only for your own virtual desktops, and needs `xauth` on the server.
 
 ## Your profile picture is missing
 
-Fae shows the picture from your sign-in provider, or the one that your account has on the login screen, such as `~/.face`. Without either, and for
-people with a link, it shows initials.
+Save a picture as `~/.face` on the server, or add one to your account at your sign-in provider. People who come with a link always have initials.

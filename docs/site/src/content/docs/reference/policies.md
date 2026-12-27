@@ -1,9 +1,9 @@
 ---
 title: Policies
-description: Every action that a policy can permit or forbid, and everything that it can ask about.
+description: Every action and every condition that you can use in a policy.
 ---
 
-This page is for looking things up while you write a policy. [Policies](/fae/administration/security/policies/) under Security explains what they are for and where
+Look up actions and conditions while you write a policy. [Policies](/fae/administration/security/policies/) under Security explains what they are for and where
 they go, and has examples. `fae policy schema` prints the same as this page in Cedar's own form.
 
 A policy has three parts: who does something, what they do, and in which virtual desktop or on which computer. Conditions can follow:
@@ -23,7 +23,7 @@ If no policy permits something, it isn't allowed. If one policy permits it and a
 
 | Written as | Who that is |
 | --- | --- |
-| `principal == Fae::Person::"zoe"` | Someone who has signed in, by the name that Fae knows them by: a username, an OAuth account, the name in a certificate, or an alias |
+| `principal == Fae::Person::"zoe"` | Someone who has signed in, by their name: a username, an OAuth account, the name in a certificate, or an alias |
 | `principal in Fae::Group::"engineers"` | Everyone in a [group](/fae/administration/users/groups/), of Fae itself or of the sign-in provider |
 | `principal is Fae::Guest` | Everyone who came with a link from `fae share`, or without signing in |
 | `principal == Fae::Guest::"Ana"` | A guest with this name. The virtual desktop's owner chose it, so it doesn't prove who they are |
@@ -32,7 +32,7 @@ If no policy permits something, it isn't allowed. If one policy permits it and a
 
 ## Actions in a virtual desktop
 
-"By default" is what Fae allows if an administrator hasn't written any policies.
+"By default" is what is allowed if an administrator hasn't written any policies.
 
 | Action | What it allows | By default |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ For AI agents, only `join` and `control` count: seeing the virtual desktop, and 
 
 ## Conditions
 
-What stands after `when` or `unless` can ask about these. Those marked as optional aren't always there, so ask first, such as
+Use these after `when` or `unless`. Those marked as optional aren't always there, so check that first, such as
 `context has address && …`.
 
 For every action in a virtual desktop:
@@ -98,7 +98,7 @@ Also for `fileUpload` and `fileDownload`:
 | Name | Type | What it is |
 | --- | --- | --- |
 | `context.sizeBytes` | Number | How large the file is |
-| `context.file` | Optional | The file. It is missing when Fae asks whether to offer transfers to someone at all |
+| `context.file` | Optional | The file. It is missing in the check whether someone can transfer files at all |
 | `context.file.path` | Text | Where it is on the virtual desktop's computer, such as `"/home/zoe/plan.pdf"`. A folder ends with a slash |
 | `context.file.type` | Text | The end of its name in small letters, such as `"pdf"` |
 

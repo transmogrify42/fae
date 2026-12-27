@@ -3,11 +3,11 @@ title: Kubernetes
 description: Run each virtual desktop in a pod of its own.
 ---
 
-If your organization runs its software in Kubernetes, Fae's virtual desktops can run there too, each in a pod of its own. A
+Run virtual desktops in Kubernetes, each in a pod of its own. A
 [gateway](/fae/administration/clusters/gateway/) in the cluster creates a pod when someone starts a virtual desktop, and deletes it when nobody uses it any more. The pods
 don't need to be privileged.
 
-This page is for people who already know Kubernetes. It goes through building the images, making the keys and starting the gateway. The files for that are
+You need to know Kubernetes already. The files that you need are
 in [`deploy/kubernetes`](https://github.com/transmogrify42/fae/tree/main/deploy/kubernetes). Copy that folder, and work in your copy.
 
 ## Images
@@ -19,7 +19,7 @@ in [`deploy/kubernetes`](https://github.com/transmogrify42/fae/tree/main/deploy/
 
 ## Keys and certificates
 
-The first `fae` command prints the key for the next two. The last one prints the fingerprint of your pods.
+Make the gateway's key, and a certificate for your pods. The first `fae` command prints the key for the next two, and the last one prints the fingerprint of the pods:
 
 ```sh
 mkdir -p gateway gateway-certificate servers certificate
@@ -49,7 +49,7 @@ fingerprint = "78a387cf115fdae40e72de06e75b97fa31574529d052d53a9be9ea41fdab275f"
 Put `pod.yaml` and `power.sh` next to it, and the settings for [how people sign in](/fae/administration/server/setup/#sign-in-methods), such as
 `openid.toml`.
 
-In `servers`, let Fae make the accounts:
+In `servers`, turn on automatic Linux accounts:
 
 ```toml title="servers/accounts.toml"
 create = true
@@ -57,10 +57,12 @@ create = true
 
 ## Home folders
 
-A pod is deleted with everything in it, so people's home folders have to be somewhere else. Create a volume claim named `fae-homes`. All pods use it at
-the same time, so it needs `ReadWriteMany`. `pod.yaml` mounts it at `/home`.
+Create a volume claim named `fae-homes` for people's home folders, because a pod is deleted with everything in it. All pods use the claim at the same time, so it needs
+`ReadWriteMany`. `pod.yaml` mounts it at `/home`.
 
 ## Deployment
+
+Hand the settings to the cluster, and start the gateway:
 
 ```sh
 kubectl create secret generic fae-gateway --from-file=gateway

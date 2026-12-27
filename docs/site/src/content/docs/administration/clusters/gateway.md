@@ -3,11 +3,10 @@ title: Gateway
 description: Give people one address for the virtual desktops on several servers.
 ---
 
-A gateway puts several servers behind one address. You need it when one [shared server](/fae/administration/server/setup/) is no longer enough for everyone. People connect to the
-gateway and sign in there, and it starts each virtual desktop on the server with the most room. They don't have to know which server that is.
+Put several servers behind one address when one [shared server](/fae/administration/server/setup/) is no longer enough for everyone. People sign in at the gateway, and it starts
+each virtual desktop on the server with the most room.
 
-The gateway is a computer with Fae, like the servers. It can be small and needs no GPU, because the virtual desktops run on the servers. This page shows how to
-set it up and connect the servers to it.
+The gateway is a computer with Fae, like the servers. It can be small and needs no GPU, because the virtual desktops run on the servers.
 
 ## Setup
 
@@ -43,13 +42,14 @@ If the gateway should have virtual desktops too, add it to its own list like the
 
 ## Home folders
 
-People can get a different server each time. For their files to be there, put the home folders on storage that all servers share, such as NFS. Fae doesn't copy
-files between servers.
+Put the home folders on storage that all servers share, such as NFS. Otherwise, people find other files each time that they get a different server.
 
 Everyone also needs an account with the same user ID on each server. A directory such as Active Directory or FreeIPA takes care of that, or
-[Fae creates the accounts](/fae/administration/users/managing-users/#linux-accounts).
+[automatic accounts](/fae/administration/users/managing-users/#linux-accounts).
 
 ## Settings
+
+Some settings belong on the gateway, and others on each server:
 
 | On the gateway | On each server |
 | --- | --- |
@@ -63,9 +63,8 @@ Everyone also needs an account with the same user ID on each server. A directory
 Virtual desktops keep running if the gateway or the service on a server restarts, and the app and browsers connect again by themselves. If a server is down, people see which one
 and can use the others.
 
-If the servers refuse the gateway, compare their clocks. They can't differ by more than a minute.
+If nobody can open a virtual desktop through the gateway, compare the clocks of the servers and the gateway. They can't differ by more than a minute.
 
 ## Removal
 
-If you no longer use or trust a gateway, remove its key from `/etc/fae/gateways.toml` on each server. Until then, the servers accept everyone whom the
-gateway has signed in, except root. So keep the file `/etc/fae/gateway.key` on the gateway safe.
+If you no longer use or trust a gateway, remove its key from `/etc/fae/gateways.toml` on each server. Until then, whoever controls the gateway can sign in to the servers as anyone, except root. So keep the file `/etc/fae/gateway.key` on the gateway safe.

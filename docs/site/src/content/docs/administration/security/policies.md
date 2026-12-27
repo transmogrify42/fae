@@ -3,9 +3,8 @@ title: Policies
 description: Decide who may connect, control, copy, record and more, and from where.
 ---
 
-Policies are rules about what people may do in virtual desktops. With them, you can say that nobody copies files out, that people outside the office can only
-watch, or that only one group may start virtual desktops. You don't need any to use Fae. For letting someone watch or use a virtual desktop,
-[sharing](/fae/collaboration/sharing/) is enough.
+Decide what people may do in virtual desktops: that nobody copies files out, for example, that people outside the office can only watch, or that only one group may start virtual
+desktops. You don't need policies to use Fae. For letting someone watch or use a virtual desktop, [sharing](/fae/collaboration/sharing/) is enough.
 
 Policies are mostly for administrators of a shared server, because they count for everyone there, also for people in their own virtual desktops. Whatever someone allows with
 `fae allow` or a link, a policy can still forbid.
@@ -17,24 +16,26 @@ You write policies in [Cedar](https://www.cedarpolicy.com), a small language tha
 forbid (principal is Fae::Guest, action == Fae::Action::"control", resource);
 ```
 
-[The policy reference](/fae/reference/policies/) lists every action and everything that a policy can ask about.
+[The policy reference](/fae/reference/policies/) lists every action and every condition.
 
 ## Policy files
 
+Write your policies into one of these files:
+
 | File | Who writes it | What it does |
 | --- | --- | --- |
-| `/etc/fae/policy.cedar` | An administrator | Replaces the policies that Fae has by itself |
+| `/etc/fae/policy.cedar` | An administrator | Replaces the default policies |
 | `~/.config/fae/policy.cedar` | Anyone, for their own virtual desktops | Can only forbid more |
 
 Changes apply within seconds, also to people who are connected.
 
-Because the administrator's file replaces Fae's own policies, begin with a copy of those. Otherwise nothing is allowed:
+Because the administrator's file replaces the default policies, begin with a copy of those. Otherwise nothing is allowed:
 
 ```sh
 fae policy default | sudo tee /etc/fae/policy.cedar
 ```
 
-They let owners do everything in their virtual desktops. Others can watch, listen, draw, chat, use the whiteboard and join calls. With control, they can
+With them, owners can do everything in their virtual desktops. Others can watch, listen, draw, chat, use the whiteboard and join calls. With control, they can
 also use the mouse and keyboard, but not copy, transfer files or print.
 
 ## Examples
@@ -74,7 +75,7 @@ when {
 };
 ```
 
-Everyone with control can record the virtual desktop. Fae's own policies let only its owner do that:
+Everyone with control can record the virtual desktop. By default, only its owner can:
 
 ```cedar
 permit (principal, action == Fae::Action::"record", resource)
@@ -102,8 +103,7 @@ forbid (principal, action in [Fae::Action::"start", Fae::Action::"join"], resour
 unless { context.managedDevice };
 ```
 
-For this last one, Fae has to know which computers those are. Your device manager can give them a certificate, or your sign-in provider can say it
-in a claim. Set up either or both on the server:
+For this last one, mark the computers that you manage. Either your device manager gives each of them a certificate, or your sign-in provider adds a claim. Set up either or both on the server:
 
 ```toml title="/etc/fae/devices.toml"
 authorities = "/etc/fae/devices-ca.pem"     # issues certificates only to managed computers
@@ -113,13 +113,12 @@ claim = "managed"                           # in the provider's ID token, or a S
 values = ["true"]                           # optional: any of these counts
 ```
 
-The account `fae` has to be able to read the authorities. Restart the service after you change them. Browsers send the certificate by
-themselves. The app needs `--device-certificate laptop.pem`, or `--managed-computer` on macOS and Windows. Links from `fae share` and connections over
+The account `fae` has to be able to read the authorities. Restart the service after you change them. In a browser, people don't have to do anything else. In the app, they add `--device-certificate laptop.pem`, or `--managed-computer` on macOS and Windows. Links from `fae share` and connections over
 SSH never count as managed.
 
 ## Testing
 
-Check a file before you use it, and ask what would happen for someone:
+A mistake in a policy can lock everyone out. So check a file before you use it, and test what a person could do with it:
 
 ```sh
 fae policy check my.cedar

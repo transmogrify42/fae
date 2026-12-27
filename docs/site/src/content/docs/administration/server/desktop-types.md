@@ -3,9 +3,8 @@ title: Desktop types
 description: Offer people a choice of virtual desktops, and run them in containers.
 ---
 
-Desktop types let you offer people on a shared server a choice of virtual desktops. Without them, everyone gets the same kind, the one that is installed there. For
-example, you could have a simple virtual desktop for office work, and one with CAD programs that runs only on servers with a strong GPU. People pick one
-when they start a virtual desktop. A type can also be a container image, so that everyone gets exactly the same programs.
+Offer people on a shared server a choice of virtual desktops, for example a simple one for office work, and one with CAD programs that runs only on servers with a strong
+GPU. People choose one when they start a virtual desktop. Without desktop types, everyone gets the desktop environment that is installed there.
 
 You list the types in a file on the server, or on the [gateway](/fae/administration/clusters/gateway/) if you have one:
 
@@ -21,8 +20,7 @@ command = ["startxfce4"]            # default: the installed desktop environment
 
 ## Access
 
-People see only the types that they may start, and if there is just one, nobody asks them. This [policy](/fae/administration/security/policies/)
-keeps CAD for engineers:
+Decide who may start which type with a [policy](/fae/administration/security/policies/). People don't see the others. This one keeps CAD for engineers:
 
 ```cedar title="/etc/fae/policy.cedar"
 forbid (principal, action == Fae::Action::"start", resource)
@@ -30,15 +28,14 @@ when { context has pool && context.pool == "CAD" }
 unless { principal in Fae::Group::"engineers" };
 ```
 
-With a gateway, this one belongs there too.
+With a gateway, put this policy there too.
 
-Fae doesn't divide up a server's processors and memory. systemd can do that for each person, with `CPUQuota=` and `MemoryMax=` for
-`user-.slice`.
+To limit the processors and memory that each person can use, set `CPUQuota=` and `MemoryMax=` for `user-.slice` in systemd.
 
 ## Containers
 
-A container has all programs of a virtual desktop in one image. Everyone gets the same ones on every server, and you can change them without touching the
-servers. Name the image instead of a command:
+Give everyone exactly the same programs on every server by running a desktop type from a container image. You can then change the programs without touching the servers. Name
+the image instead of a command:
 
 ```toml title="/etc/fae/pools.toml"
 [[pools]]
@@ -78,7 +75,7 @@ fae start --image registry.example.com/cad:2026.1
   sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
   ```
 
-Podman keeps images in people's homes, which doesn't work if those are on network storage. Then choose another place:
+If people's homes are on network storage, choose another place for the images, because Podman doesn't support that:
 
 ```toml title="/etc/containers/storage.conf"
 [storage]

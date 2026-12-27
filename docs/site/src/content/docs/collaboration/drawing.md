@@ -3,13 +3,10 @@ title: Drawing and whiteboard
 description: Point at things in a virtual desktop, draw over it, and sketch on a shared page.
 ---
 
-Fae has tools for showing others in a virtual desktop what you mean. You can point at something, draw over the screen, or sketch an idea together on an empty page,
-the whiteboard. Drawings are only on top of the picture and never change the programs or files underneath. So people
-who can only watch can draw too.
+Show others in a virtual desktop what you mean: point at something, draw over the screen, or sketch an idea together on a whiteboard. Drawings never change the programs or
+files underneath, so people who can only watch can draw too.
 
-## Pointers
-
-Everyone's pointer is visible to the others, with their name. In the panel, you can choose how yours looks to them.
+To point at something, just move your mouse there. The others see your pointer with your name.
 
 ## Drawing
 
@@ -20,6 +17,6 @@ looks at the same place.
 
 ## Whiteboard
 
-**Whiteboard** opens an empty page that covers the virtual desktop, for a sketch or a plan. Everyone draws on the same page.
+Choose **Whiteboard** in the panel to sketch or plan something together. It opens an empty page over the virtual desktop, and everyone draws on the same one.
 
 You can save it as a picture. Do that before the virtual desktop ends, because the whiteboard ends with it.

@@ -3,8 +3,8 @@ title: Admin console
 description: See what happens on your servers, and manage virtual desktops, users and sign-in in a browser.
 ---
 
-The admin console is a web page for the administrators of a shared server. It shows what is happening on the server right now, and lets you step in: end a
-virtual desktop that is stuck, warn everyone before a restart, or block someone. If you have several servers behind a [gateway](/fae/administration/clusters/gateway/),
+See what is happening on a shared server right now, and step in: end a virtual desktop that is stuck, warn everyone before a restart, or block someone. The admin console is a
+web page for administrators. If you have several servers behind a [gateway](/fae/administration/clusters/gateway/),
 it shows all of them together.
 
 You find it at the address where people sign in, with `/console` at the end, such as `https://server/console`.
@@ -26,8 +26,7 @@ The console never shows what is on someone's virtual desktop.
 
 ## Administrators
 
-At first, nobody can open the console, not even you. You choose who can with a policy. Begin with the policies that Fae uses by default, because your
-file replaces them:
+Choose who can open the console with a policy. Until then, nobody can, not even you. Start from the default policies, because your file replaces them:
 
 ```sh
 fae policy default | sudo tee /etc/fae/policy.cedar
@@ -54,11 +53,11 @@ With a gateway, its policies alone decide this.
 
 ## Your own virtual desktops
 
-Without a shared server, you have an admin console too, for your own virtual desktops. It is at `https://server:8443/console`. There, you are the administrator without any policy.
+Without a shared server, open `https://server:8443/console` to manage your own virtual desktops. You need no policy for that.
 
 ## Usage history
 
-The console keeps use and load for 90 days. To change that:
+Choose how many days of use and load the console keeps. Without this, it is 90:
 
 ```toml title="/etc/fae/history.toml"
 days = 30   # 0 turns the history off

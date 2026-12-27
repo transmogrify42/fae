@@ -1,13 +1,11 @@
 ---
 title: Ports
-description: Which ports Fae uses, and for what.
+description: Which ports to open in the firewall.
 ---
 
-To reach a virtual desktop, your connection has to get through the server's firewall. This page lists the ports that Fae uses, so that you know which ones to open. You need only
-those for what you use.
+If you can't connect to a virtual desktop, a closed port is the usual reason. Open the ports for what you use in the server's firewall.
 
-Open each port for both UDP and TCP. Fae prefers UDP, because it copes better with poor networks, and uses TCP by itself where a network blocks UDP. Every
-connection is encrypted.
+Open each port for both UDP and TCP. UDP is faster on poor networks, and TCP is there for networks that block UDP. Every connection is encrypted.
 
 | Port | Used for |
 | --- | --- |

@@ -3,8 +3,7 @@ title: Compatibility
 description: Features by client and by host, and what has been tested.
 ---
 
-This page shows which of Fae's features work on which system and in which browser, so that you can check before you rely on one. Fae is new, and not everything has
-been tried everywhere.
+Check whether a feature works on your system or in your browser before you rely on it. Not everything has been tried everywhere yet.
 
 The results come from one Linux computer and one Mac. The Windows app has run only in Wine. Cameras, microphones and
 other devices were simulated. [The plan](https://github.com/transmogrify42/fae/blob/main/docs/PLAN.md) says how each was tested, and its limits.
@@ -67,6 +66,6 @@ The first column is for virtual desktops, which run on Linux only. The others ar
 | Single apps | Yes | No | No | No | No |
 | Many people on one computer | Yes | No | No | No | No |
 
-On Windows and macOS, Fae is a normal program of whoever is signed in. It can't see or unlock the lock screen.
+On Windows and macOS, Fae runs as a normal program of whoever is signed in, so you can't see or unlock the lock screen.
 The Mac was only used from Chrome on the same Mac, not from another computer.
 Windows doesn't let it use the windows of administrators, or their questions.

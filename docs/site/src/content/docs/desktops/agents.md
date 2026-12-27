@@ -3,30 +3,31 @@ title: AI agents
 description: Ask an AI agent in the chat of a virtual desktop, and decide whether it can see the screen or use it.
 ---
 
-You can add an AI agent, such as Claude, to a virtual desktop, and work with it there. You write to it in the desktop's chat. If you allow it, it can also look at the
-screen to answer questions about it, or use the mouse and keyboard to do something for you while you watch. This page shows how to add an agent,
-and how to decide what it may do.
+Ask an AI agent, such as Claude, for help in the chat of a virtual desktop. If you allow it, it can also look at the screen to answer questions about it, or use the mouse
+and keyboard to do something for you while you watch.
 
-Fae doesn't come with an agent. It works with any that supports the [Agent Client Protocol](https://agentclientprotocol.com).
+You bring your own agent. Any that supports the [Agent Client Protocol](https://agentclientprotocol.com) works.
 
 ## Setup
 
-You do this once, on the computer that has the virtual desktop. After `--` comes the command that starts the agent:
+Add the agent once, on the computer that has the virtual desktop. After `--` comes the command that starts it:
 
 ```sh
 fae agent add Claude --mode default -- npx -y @agentclientprotocol/claude-agent-acp
 ```
 
-Then write `@Claude` and your question in the chat. The agent can read what was written there before.
+Then write `@Claude` and your question in the chat. It can also read what was written in the chat before.
 
-It runs under your account, can reach your files, and uses its own sign-in or key for its AI model. With `--mode default`, this one asks
-before it changes anything.
+![The chat of a virtual desktop with a spreadsheet. An agent answers a question about it.](../../../assets/agent.webp)
+
+Set up the agent's own sign-in or key for its AI model first, as its documentation describes. An agent can reach the same files as you. With `--mode default`, you confirm each
+change that Claude wants to make.
 
 People whom you invite can ask it too, but only while they have control of the virtual desktop.
 
 ## Permissions
 
-Without more, an agent knows only the chat. You choose whether it may see the virtual desktop, or also use it:
+If you want help with what is on the screen, let the agent see the virtual desktop, or also use it. Without either, it can read only the chat:
 
 ```sh
 # Only see it
@@ -36,7 +37,7 @@ fae agent add Claude --desktop see --mode default -- npx -y @agentclientprotocol
 fae agent add Claude --desktop use --mode default -- npx -y @agentclientprotocol/claude-agent-acp
 ```
 
-It can do this only while it answers someone, and it asks you before its first click each time. Everyone sees its pointer, and **Stop** ends
+It can do this only while it answers someone, and you have to confirm its first click each time. Everyone sees its pointer, and **Stop** ends
 its work at once.
 
 :::caution
@@ -48,6 +49,8 @@ Think about this before you allow it:
 :::
 
 ## Removal
+
+List your agents, and remove one by its name:
 
 ```sh
 fae agent list

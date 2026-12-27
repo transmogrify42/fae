@@ -3,12 +3,10 @@ title: Managing users
 description: Add people, block them, sign them out, and decide which Linux account they use.
 ---
 
-This page is about the people who can sign in to Fae: how you add someone, block them, sign them out everywhere, and choose which Linux account they
-use on a shared server.
+Add people who can sign in to Fae, block them, sign them out everywhere, and choose which Linux account they use on a shared server.
 
-Whether you have to add people at all depends on [how they sign in](/fae/administration/server/setup/#sign-in-methods). With OAuth, PKI, SAML and
-Kerberos, your provider or your organization already knows them, and they can sign in without any work from you. With a password or an SSH key, you add
-them first.
+You have to add people only if they sign in with a password or an SSH key. With OAuth, PKI, SAML and Kerberos, everyone whom your provider or organization knows can
+[sign in](/fae/administration/server/setup/#sign-in-methods) without any work from you.
 
 The commands here are for your own virtual desktops. On a shared server, put `sudo` in front, or use **Users** in the
 [admin console](/fae/administration/server/admin-console/). They then count for everyone there.
@@ -24,14 +22,17 @@ fae user list
 fae user remove andy
 ```
 
-They can't open anything yet. [Share a virtual desktop](/fae/collaboration/sharing/#users-and-groups) with them.
+You can also do this under **Users** in the [admin console](/fae/administration/server/admin-console/):
+
+![The users Andy, Eva and Zoe, how each of them signs in, and what they can open.](../../../../assets/users.webp)
+
+New users can't open anything yet. [Share a virtual desktop](/fae/collaboration/sharing/#users-and-groups) with them.
 
 On a shared server, people who sign in with a password are the accounts of the server, so you add them there, for example with `useradd`.
 
 ## Blocked users
 
-Blocking keeps someone out and ends their connections at once, whatever else lets them in. Use it when someone shouldn't get in any more, but still has
-an account at your provider:
+Keep someone out and end their connections at once, for example if they still have an account at your provider but shouldn't get in any more:
 
 ```sh
 fae block andy@example.com
@@ -46,13 +47,13 @@ sudo loginctl terminate-user andy
 
 ## Signing out
 
-Fae recognizes a computer for a while, so that people don't have to sign in every time. If a computer is lost, sign its owner out everywhere:
+If someone loses a computer, sign them out everywhere:
 
 ```sh
 fae user sign-out zoe
 ```
 
-Without that, it ends by itself:
+Otherwise, people stay signed in for this long:
 
 | Signed in with | Your own virtual desktops | Shared server |
 | --- | --- | --- |
@@ -65,8 +66,8 @@ a directory, so sign them out yourself.
 
 ## Aliases
 
-Suppose Andy uses OAuth on a laptop, and a certificate at a workstation. To Fae, these are two people, because it can't know that they are the same. Tell it
-with an alias:
+If someone signs in in more than one way, join their names, so that you don't have to allow each one. Here, Andy uses OAuth on a laptop, and a certificate at a
+workstation:
 
 ```sh
 fae alias add andy andy@example.com "CN=Andy,O=Example"
@@ -76,22 +77,21 @@ Whatever you allow `andy` now counts for both.
 
 ## One-time links
 
-If Andy is at a computer without their key or certificate, make a one-time link that says that it is them:
+Let someone connect from a computer that doesn't have their key or certificate, by making a one-time link for them:
 
 ```sh
 fae url 32 --for andy
 ```
 
-Whoever opens it is Andy to Fae, with everything that Andy may do, so send it to nobody else. It works once, for this virtual desktop. On a shared server,
+Whoever opens it can do everything that Andy may do, so send it to nobody else. It works once, for this virtual desktop. On a shared server,
 only administrators can make such a link.
 
 ## Linux accounts
 
-On a shared server, virtual desktops run in Linux accounts. Everyone gets the one with their own name, so Zoe's virtual desktops run in the account `zoe`. If there is no such
-account, Fae tells them to ask you. System accounts, with a user ID below 1000, are never used.
+Everyone on a shared server needs a Linux account with their own name there. Zoe's virtual desktops run in the account `zoe`. Without such an account, nobody can start a virtual desktop.
+System accounts, with a user ID below 1000, don't work.
 
-If you don't want to create the accounts yourself, Fae can do it when someone first signs in with OAuth, PKI, SAML or Kerberos, or through a
-gateway:
+To save you the work, accounts can be created automatically when someone first signs in with OAuth, PKI, SAML or Kerberos, or through a gateway:
 
 ```toml title="/etc/fae/accounts.toml"
 create = true
@@ -100,8 +100,8 @@ create = true
 These accounts have no password. Their user IDs come from the names, so someone has the same one on every server. That matters if several servers share
 their home folders.
 
-Several people can also use one account. Then write rules into the settings of the way in which they sign in, such as `openid.toml`. The first rule that fits counts, and
-nobody else can sign in:
+To let several people use one account, write rules into the settings of the way in which they sign in, such as `openid.toml`. The first rule that fits counts, and nobody else
+can sign in:
 
 ```toml
 [[accounts]]
@@ -117,4 +117,4 @@ They have separate virtual desktops, and the audit log has their own names. But 
 
 ## Users file
 
-Everything that you change on this page is saved in a file. The commands write to `~/.config/fae/people.toml`, or to `/etc/fae/people.toml` on a shared server. You can also edit the file. Changes apply at once.
+Instead of using the commands, you can edit `~/.config/fae/people.toml`, or `/etc/fae/people.toml` on a shared server. Changes apply at once.

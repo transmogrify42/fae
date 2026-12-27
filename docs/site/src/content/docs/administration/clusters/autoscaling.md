@@ -3,11 +3,9 @@ title: Autoscaling
 description: Start servers when people need them, and stop them when nobody does.
 ---
 
-Autoscaling turns servers on when people need them, and off when nobody does. It saves money in the cloud, where a server with a GPU costs something for every hour
-that it runs. It is part of the [gateway](/fae/administration/clusters/gateway/), so you need one first.
+Turn servers on when people need them, and off when nobody does. This saves money in the cloud, where a server with a GPU costs something for every hour that it runs.
 
-The gateway knows which servers are empty or full, but not how to turn yours on. You give it a command for that. So it works with any cloud, with virtual
-machines and with real ones.
+You need a [gateway](/fae/administration/clusters/gateway/) first, and a command that turns your servers on and off. It works with any cloud, and with your own machines.
 
 ## Setup
 
@@ -40,12 +38,12 @@ case "$1" in
 esac
 ```
 
-It runs as root. It only has to begin the change, and has to exit with an error if that fails.
+The script runs as root. It doesn't have to wait until the server is on, but must exit with an error if something fails.
 
 ## Scaling rules
 
-- When someone starts a virtual desktop and no server has room, the gateway starts another one. The person reads that it takes a few minutes, and gets it when
-  it is ready.
+- When someone starts a virtual desktop and no server has room, another server is turned on. The person sees a message that it takes a few minutes, and the virtual desktop
+  opens when it is ready.
 - A server is full when it has as many virtual desktops as `desktops` allows, or when it uses more than 80% of its processors, memory or GPU.
 - A server that has had no virtual desktops for `idle-minutes` is turned off, unless it is one of those that stay `ready`.
 

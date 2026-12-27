@@ -1,20 +1,18 @@
 ---
-title: Devices
-description: Use the sound, camera, smart card and other devices of your own computer in a virtual desktop.
+title: Local devices
+description: Use the printer, sound, camera, smart card and other devices of your own computer in a virtual desktop.
 ---
 
-You can use the devices of your own computer inside a virtual desktop: your headset, camera, smart card reader and others. Programs there then see them as if they were
-plugged into the computer that the desktop runs on, so you can join a video meeting or sign in with your smart card. This page shows how to turn on
-each kind, and which ones work in the app and in browsers.
+Use the printer, headset, camera, smart card reader and other devices of your own computer in a virtual desktop, for example to join a video meeting there or to sign in
+with your smart card.
 
-Sound needs no setup. You hear the virtual desktop on your own computer, and **Sound** in the settings turns that off. In a browser, it starts after
-your first click or key press.
+You hear the sound of the virtual desktop without any setup. In a browser, click into the virtual desktop first. To turn the sound off, use **Sound** in the settings.
 
 ## Supported devices
 
 | Device | App | Browser | Good to know |
 | --- | --- | --- | --- |
-| Microphone and camera | Yes | Yes | Fae asks when a program starts to record. Browsers need HTTPS |
+| Microphone and camera | Yes | Yes | You confirm it when a program starts to record |
 | Gamepads | Yes | Yes | Plug one in and press a button. Up to 16 work at once |
 | Touch screens | Yes | Yes | With several fingers |
 | Pens with pressure | No | Yes | In the app, a pen acts as a mouse |
@@ -24,34 +22,38 @@ your first click or key press.
 | Serial devices | Yes | No | Turn them on under **Devices** in the settings |
 | USB devices | Yes | No | Turn them on under **Devices** in the settings |
 
-Except for smart cards, the server needs no extra software. In your own virtual desktops, only you can connect devices. People with control can use gamepads,
-touch screens and pens.
+People whom you give control can use their gamepads, touch screens and pens, but can't connect other devices.
+
+## Printing
+
+To print on your own printer, choose the printer **Your-printer** in the virtual desktop. In a browser, the print dialog opens. In the app, the document opens as a PDF that you can print.
 
 ## Microphone and camera
 
-Nothing is sent until you agree. When a program in the virtual desktop starts to use your microphone or camera, Fae asks you. While it is in use, a
-button at the top of the desktop turns it off and on.
+Start a call or a recording in any program in the virtual desktop. Choose **Allow** when you are asked for your microphone or camera. Nothing is sent before that. While it is in use, a button at the top of the desktop turns it off and on.
 
-Programs in the virtual desktop call your camera **Your camera**. 32-bit programs, programs from Flatpak, and those that get their cameras from
-PipeWire can't see it.
+![A camera app in the virtual desktop shows the picture of the webcam.](../../../assets/webcam.webp)
+
+If a program has a list of cameras, choose **Your camera**. If it isn't in the list, the program may come from Flatpak. Install it from your distribution's packages instead.
+Programs that support only PipeWire, and 32-bit programs, can't use your camera.
 
 ## Smart cards
 
-Leave the card in the reader of your own computer. In the virtual desktop, you can use it to sign in to websites, sign documents or connect over
-SSH. If your own computer runs Linux, it needs the package `pcscd`.
+Sign in to websites, sign documents or connect over SSH in the virtual desktop with the card in your own reader. If your own computer runs Linux, install the package `pcscd` there first.
 
 ## Serial and USB devices
 
-This is for hardware that you program or measure with, such as microcontrollers, debuggers, logic analyzers and Android phones with `adb`.
+Use hardware that you program or measure with, such as microcontrollers, debuggers, logic analyzers and Android phones with `adb`:
 
 1. Plug the device into your computer.
 2. Open the settings, and turn the device on under **Devices**.
 
-While the virtual desktop has a device, programs on your own computer can't use it. Serial devices appear in the desktop as `/dev/ttyUSB500` and
-up.
+In the virtual desktop, serial devices are at `/dev/ttyUSB500` and up. To use a device on your own computer again, turn it off in the settings.
 
-Webcams, sound cards, disks and keyboards don't work this way. For a disk, [transfer the files](/fae/desktops/files/) instead.
+This isn't for webcams, headsets and disks. For a disk, [transfer the files](/fae/desktops/files/) instead.
 
-If a device isn't in the list or can't be turned on, your own computer probably doesn't allow it. On Linux, your account needs permission for
-it: for serial devices that is often the group `dialout`, and for USB devices a udev rule. On Windows, a USB device needs the
-WinUSB driver.
+If you can't turn a device on:
+
+- For a serial device on Linux, add your account to the group `dialout`.
+- For a USB device on Linux, add a udev rule that gives your account access.
+- For a USB device on Windows, install the WinUSB driver for it.

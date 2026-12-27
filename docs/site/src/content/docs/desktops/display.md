@@ -1,43 +1,36 @@
 ---
 title: Display
-description: Change the resolution of a virtual desktop, go full screen and use several monitors.
+description: Open a virtual desktop in full screen or on a phone, and choose its resolution.
 ---
 
-These settings are about how a virtual desktop looks on your screen: its resolution, full screen, which of your monitors it uses, and how it copes with a slow
-connection. Usually you don't need them. A virtual desktop has no monitor of its own, so it takes the size of your window, and changes when you
-resize it.
-
-When you do want to change something, you find the settings in the panel. Move the pointer to the top edge of the window, and choose the gear. While
-others are connected, it is next to your name.
-
-## Resolution
-
-Some programs need a certain size, and a recording or a presentation may too. Choose one under **Resolution** in the settings, and the virtual desktop keeps
-it whatever the size of your window. A lower resolution also makes everything in the desktop larger.
-
-If several people are connected, the virtual desktop has one size for all of them.
+Resize the window, and the virtual desktop gets the same size, so that text stays sharp. If the picture is late or blurry, see [Troubleshooting](/fae/troubleshooting/#the-picture-is-slow-or-blurry).
 
 ## Full screen
 
-Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>F</kbd> on a Mac. The same keys bring
-you back.
+| To | Linux and Windows | macOS |
+| --- | --- | --- |
+| Fill all your monitors | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd> | <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>F</kbd> |
+| Fill only the monitor that the window is on | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Command</kbd> <kbd>F</kbd> |
+
+The same keys bring you back. You can also choose **Full screen** or **Full screen on one monitor** in the settings. A browser always fills only one monitor.
 
 In full screen on Linux, shortcuts such as <kbd>Alt</kbd> <kbd>Tab</kbd> go to the virtual desktop instead of your own computer.
 
-## Several monitors
+## Resolution
 
-Turn on **Use all monitors** in the settings, and then go to full screen. The virtual desktop gets the same monitors as your computer, in the same
-arrangement. This needs the app. In a browser, a virtual desktop fills only one monitor.
+To keep a virtual desktop at one size, open the settings with the gear in the panel, and choose it under **Resolution**. This helps with programs that need a certain size,
+and with recordings and presentations. A lower resolution also makes everything in the desktop larger.
+
+![The settings, with the resolution at the top.](../../../assets/settings.webp)
+
+If several people are connected, the virtual desktop has one size for all of them.
 
 ## Phones and tablets
 
-A virtual desktop is large for a small screen, so you use your fingers to get around in it:
+On a phone or tablet, open the virtual desktop in the browser. Use your fingers to get around in it:
+
+![The same virtual desktop in the app and in a phone's browser.](../../../assets/app-and-phone.webp)
 
 - Zoom and move with two fingers.
 - Open the keyboard with the button at the top.
 - Open the panel by pulling down from the middle of the top edge.
-
-## Slow connections
-
-If the picture is late or blurry, look at **Connection** in the settings. It shows what holds it back.
-[Troubleshooting](/fae/troubleshooting/#the-picture-is-slow-or-blurry) has more about that.

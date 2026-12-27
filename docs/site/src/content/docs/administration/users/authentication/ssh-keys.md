@@ -3,26 +3,22 @@ title: SSH keys
 description: Sign in to your own virtual desktops with an SSH key.
 ---
 
-If you use an SSH key to sign in to a computer, you can open your virtual desktops there with the same key. You then never type a password, because
-the app finds the key by itself. Fae uses it only to recognize you. The connection goes straight to the desktop and not through SSH.
+Open your virtual desktops with the SSH key that you already use for that computer, and never type a password.
 
 This works for your own virtual desktops, not on a shared server.
 
-## Setup
+Run this on the computer that has your virtual desktops:
 
 ```sh
 fae auth add ssh-key
 ```
 
-Fae suggests the keys that let you in to this computer over SSH now. The app then finds the key by itself when you connect, also if it is
-in an SSH agent. The computer that you connect from needs OpenSSH 8.1 or later.
+Choose one of the keys that you already use there. When you connect, you don't have to name the key, also if it is in an SSH agent. The computer that you connect from needs OpenSSH 8.1 or later.
 
-Browsers can't use SSH keys. If you also want to connect from one, add another way, such as a
+SSH keys don't work in browsers. If you also want to connect from one, add another way, such as a
 [password](/fae/administration/users/authentication/password/).
 
-## Other users
-
-Add them with their public key:
+To let someone else sign in with their key, add it:
 
 ```sh
 fae user add ben --ssh-key ben.pub

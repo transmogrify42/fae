@@ -1,32 +1,29 @@
 ---
 title: Files and clipboard
-description: Copy, transfer files and print between your own computer and the virtual desktop.
+description: Copy and paste, and transfer files, between your own computer and a virtual desktop.
 ---
-
-This page shows how to get things into a virtual desktop and out of it. You can copy text or an image on one side and paste it on the other, upload and download
-files, and print on the printer next to you. That needs Fae's help, because the desktop runs on another computer and can't see your own files, clipboard or printer.
-
-All of this is only for you as the virtual desktop's owner. People whom you invite can't do it, even if they have control, unless a
-[policy](/fae/administration/security/policies/) lets them.
 
 ## Copy and paste
 
-Copy on one side and paste on the other, as you always do. Text with its formatting and images of up to 32 MB work.
+Copy text or an image on your own computer and paste it in the virtual desktop, or the other way round. Images can have up to 32 MB.
 
-In a browser, paste with <kbd>Ctrl</kbd> <kbd>V</kbd>. **Paste** in a program's menu can still have what you copied before, because the browser
-gives Fae the new content only when you press the keys.
+In a browser, paste with <kbd>Ctrl</kbd> <kbd>V</kbd>, and not with **Paste** in a program's menu. Otherwise, you may get what you copied before.
 
 ## File transfer
 
 To send files to the virtual desktop, drop them on its window. They are then in its **Downloads** folder.
 
-To get files from the virtual desktop, or to choose the folder, open **Files** in the panel. If the network fails during a transfer, Fae starts it
-again by itself. It asks before it replaces a file.
+To download files, or to upload them to another folder, open **Files** in the panel.
 
-There are two limits. Whole folders can't be transferred, so put them into an archive first. And in the app on Linux with Wayland, dropping files
-doesn't work yet. Use **Files** there.
+![The file window, with the folders of the virtual desktop.](../../../assets/files.webp)
 
-## Printing
+ If the network fails during a transfer, it starts again by itself. No file is replaced before you confirm it.
 
-In the virtual desktop, print to the printer **Your-printer**. The document comes to your own computer. A browser shows its print dialog, and
-the app opens the document as a PDF that you can print.
+To transfer a whole folder, put it into an archive first, such as a zip file. In the app on Linux with Wayland, use **Files** instead of dropping files on the window.
+
+## Other people's access
+
+Your files and clipboard stay private when you share a virtual desktop. Even people with control can't transfer files or copy to their own computer, unless you share a virtual
+desktop on a server where a [policy](/fae/administration/security/policies/) allows it.
+
+With control, they can open your files in the virtual desktop, though. So give it only to people whom you trust.
