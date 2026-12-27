@@ -3,10 +3,11 @@ title: Files and clipboard
 description: Copy, transfer files and print between your own computer and the desktop.
 ---
 
-The desktop runs on another computer, so your own files, your clipboard and your printer aren't part of it. Fae moves things between the two.
+This page shows how to get things into a desktop and out of it. You can copy text or an image on one side and paste it on the other, upload and download
+files, and print on the printer next to you. That needs Fae's help, because the desktop runs on another computer and can't see your own files, clipboard or printer.
 
-In your own desktops, only you can do this. People whom you invite can't copy, transfer files or print, even if they have control. A
-[policy](/fae/administration/security/policies/) can change that.
+All of this is only for you as the desktop's owner. People whom you invite can't do it, even if they have control, unless a
+[policy](/fae/administration/security/policies/) lets them.
 
 ## Copy and paste
 

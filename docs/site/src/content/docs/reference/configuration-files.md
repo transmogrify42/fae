@@ -3,8 +3,11 @@ title: Configuration files
 description: Every file that administrators can write, and where data is stored.
 ---
 
-Fae works without any of these files. You write one when you want something other than the default. Most changes apply right away, and
-the linked pages say where that isn't so.
+This is a list of every file with settings for Fae, and of the folders where Fae keeps its data. Use it to find the right file, or to see what to back up. Each
+file links to the page that explains it.
+
+Fae works without any of these files. You write one only when you want something other than the default. Most changes apply right away, and the linked
+pages say where that isn't so.
 
 ## Settings
 

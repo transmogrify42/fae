@@ -3,11 +3,12 @@ title: Display
 description: Change the resolution of a desktop, go full screen and use several monitors.
 ---
 
-A desktop has no monitor of its own. It takes the size of the window that you see it in, and grows and shrinks with it. So usually you
-don't have to set anything.
+These settings are about how a desktop looks on your screen: its resolution, full screen, which of your monitors it uses, and how it copes with a slow
+connection. Usually you don't need them. A virtual desktop has no monitor of its own, so it takes the size of your window, and changes when you
+resize it.
 
-You reach the settings on this page through the panel. Move the pointer to the top edge of the window, and choose the gear. While others are
-connected, it is next to your name.
+When you do want to change something, you find the settings in the panel. Move the pointer to the top edge of the window, and choose the gear. While
+others are connected, it is next to your name.
 
 ## Resolution
 

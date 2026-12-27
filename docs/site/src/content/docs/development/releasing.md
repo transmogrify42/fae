@@ -3,6 +3,9 @@ title: Releasing
 description: Build, sign, test and publish packages and this documentation.
 ---
 
+This page is for the people who publish Fae. It goes through a release in order: building the packages, signing and testing them, and publishing them together
+with this documentation. Making the signing key comes first, and you do that only once.
+
 ## Once: a key for the Linux packages
 
 Make the key on a computer that only you use, and keep a copy of it offline. Whoever has it can sign updates for everyone.

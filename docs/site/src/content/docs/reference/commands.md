@@ -7,6 +7,8 @@ tableOfContents:
 
 <!-- Made by `UPDATE=1 cargo test -p fae-cli documented`. Don't change it here. -->
 
+This is everything that you can do with `fae` in a terminal, with every option. `fae --help` shows the same there.
+
 `fae` without a command opens a window with your recent desktops. `fae server:32` is short for `fae connect server:32`.
 
 Wherever a command takes a desktop, use its name or its display number, such as `work`, `32` or `:32`.

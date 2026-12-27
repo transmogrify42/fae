@@ -3,8 +3,10 @@ title: PKI
 description: Let people sign in with personal certificates and smart cards.
 ---
 
-If your organization gives people certificates, in files or on smart cards, they can sign in to Fae with those. You tell Fae which authority issues the
-certificates. Fae then knows everyone who has one, without a list of people.
+With PKI, people sign in with a personal certificate instead of a password. The certificate is a file on their computer, or on a smart card such as an employee badge.
+This is for you if your organization already issues certificates to people.
+
+You tell Fae which authority issues them. Fae then accepts everyone who has a valid one, so you don't have to add people one by one.
 
 ## Set it up
 

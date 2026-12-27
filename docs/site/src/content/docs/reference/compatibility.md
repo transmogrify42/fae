@@ -3,7 +3,8 @@ title: Compatibility
 description: Features by client and by host, and what has been tested.
 ---
 
-Fae runs on many systems, but not everything has been tried on each. This page says what works, so that you know before you rely on it.
+This page shows which of Fae's features work on which system and in which browser, so that you can check before you rely on one. Fae is new, and not everything has
+been tried everywhere.
 
 The results come from one Linux computer and one Mac. The Windows app has run only in Wine. Cameras, microphones and
 other devices were simulated. [The plan](https://github.com/transmogrify42/fae/blob/main/docs/PLAN.md) says how each was tested, and its limits.

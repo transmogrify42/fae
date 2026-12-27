@@ -3,10 +3,11 @@ title: AI agents
 description: Ask an AI agent in the chat of a desktop, and decide whether it can see the screen or use it.
 ---
 
-An AI agent can take part in the chat of your desktop like a colleague. You ask it something there. If you allow it, it can also look at the
-screen, or use the mouse and keyboard while you watch.
+You can add an AI agent, such as Claude, to a desktop, and work with it there. You write to it in the desktop's chat. If you allow it, it can also look at the
+screen to answer questions about it, or use the mouse and keyboard to do something for you while you watch. This page shows how to add an agent,
+and how to decide what it may do.
 
-Fae doesn't come with an agent. It works with any that supports the [Agent Client Protocol](https://agentclientprotocol.com), such as Claude.
+Fae doesn't come with an agent. It works with any that supports the [Agent Client Protocol](https://agentclientprotocol.com).
 
 ## Add an agent
 

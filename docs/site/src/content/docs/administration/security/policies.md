@@ -3,11 +3,12 @@ title: Policies
 description: Decide who may connect, control, copy, record and more, and from where.
 ---
 
-[Sharing](/fae/collaboration/sharing/) is enough to let someone watch or use a desktop. Policies are for finer rules, such as "nobody copies files out" or
-"people outside the office can only watch". You don't need any to use Fae.
+Policies are rules about what people may do in desktops. With them, you can say that nobody copies files out, that people outside the office can only
+watch, or that only one group may start desktops. You don't need any to use Fae. For letting someone watch or use a desktop,
+[sharing](/fae/collaboration/sharing/) is enough.
 
-An administrator's policies count for everyone on the server, also for people in their own desktops. Whatever someone allows with `fae allow` or
-a link, a policy can still forbid it.
+Policies are mostly for administrators of a shared server, because they count for everyone there, also for people in their own desktops. Whatever someone allows with
+`fae allow` or a link, a policy can still forbid.
 
 You write policies in [Cedar](https://www.cedarpolicy.com), a small language that reads almost like a sentence:
 

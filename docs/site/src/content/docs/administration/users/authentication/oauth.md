@@ -3,10 +3,11 @@ title: OAuth
 description: Let people sign in with the accounts of a provider such as Keycloak, Okta, Entra ID or Google.
 ---
 
-With OAuth, people sign in to Fae with an account that they already have at a provider. You don't add anyone and there is no extra password. The
-provider says who someone is, and you decide what they may do.
+OAuth lets people sign in to Fae with an account that they already have somewhere else, such as at Google or at your organization's Keycloak, Okta or
+Entra ID. Nobody needs another password, and you don't have to add people to Fae one by one. The provider says who someone is, and you decide what they
+may do.
 
-It works with every provider that supports OpenID Connect, such as Keycloak, Okta, Entra ID and Google.
+This page shows how to connect Fae to a provider, for your own desktops or for a shared server. It works with every provider that supports OpenID Connect.
 
 ## Set it up
 

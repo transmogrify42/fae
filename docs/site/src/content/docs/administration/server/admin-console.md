@@ -3,8 +3,11 @@ title: Admin console
 description: See what happens on your servers, and manage desktops, users and sign-in in a browser.
 ---
 
-The admin console is a page where administrators look after a shared server, or all servers behind a
-[gateway](/fae/administration/clusters/gateway/). Open `https://server/console`, with the address that people sign in at.
+The admin console is a web page for the administrators of a shared server. It shows what is happening on the server right now, and lets you step in: end a
+desktop that is stuck, warn everyone before a restart, or block someone. If you have several servers behind a [gateway](/fae/administration/clusters/gateway/),
+it shows all of them together.
+
+You find it at the address where people sign in, with `/console` at the end, such as `https://server/console`.
 
 ![The console with six servers, their load, and how many desktops each one has.](../../../../assets/console.webp)
 

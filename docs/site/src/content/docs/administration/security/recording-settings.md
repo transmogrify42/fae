@@ -3,8 +3,9 @@ title: Recording settings
 description: Decide who may record desktops, where recordings are kept, and for how long.
 ---
 
-People can [record their desktops and turn on time travel](/fae/desktops/recordings/) themselves. On a shared server, you may want to limit how much
-they keep, put it on another disk, or turn it off.
+These settings are for administrators of a shared server. They decide where people's [recordings of their desktops](/fae/desktops/recordings/) are saved, how long they stay,
+and who may make and watch them. Without any settings, people decide this themselves. You may want to change that because recordings take up space, and
+can show things that your organization doesn't want to keep.
 
 ## Where and for how long
 

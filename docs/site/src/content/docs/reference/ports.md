@@ -3,8 +3,11 @@ title: Ports
 description: Which ports Fae uses, and for what.
 ---
 
-Allow each port that you need for both UDP and TCP. UDP copes better with poor networks. If a network blocks it, Fae uses TCP by itself. Every connection
-is encrypted.
+To reach a desktop, your connection has to get through the server's firewall. This page lists the ports that Fae uses, so that you know which ones to open. You need only
+those for what you use.
+
+Open each port for both UDP and TCP. Fae prefers UDP, because it copes better with poor networks, and uses TCP by itself where a network blocks UDP. Every
+connection is encrypted.
 
 | Port | Used for |
 | --- | --- |

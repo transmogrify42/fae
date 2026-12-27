@@ -3,10 +3,14 @@ title: Managing users
 description: Add people, block them, sign them out, and decide which Linux account they use.
 ---
 
-Whether you have to add people depends on how they [sign in](/fae/administration/server/setup/#choose-how-people-sign-in). With OAuth, PKI, SAML and
-Kerberos, someone else already knows who they are, and Fae takes their word for it. You only step in when something should be different for someone.
+This page is about the people who can sign in to Fae: how you add someone, block them, sign them out everywhere, and choose which Linux account they
+use on a shared server.
 
-The commands on this page are for your own desktops. On a shared server, put `sudo` in front, or use **Users** in the
+Whether you have to add people at all depends on [how they sign in](/fae/administration/server/setup/#choose-how-people-sign-in). With OAuth, PKI, SAML and
+Kerberos, your provider or your organization already knows them, and they can sign in without any work from you. With a password or an SSH key, you add
+them first.
+
+The commands here are for your own desktops. On a shared server, put `sudo` in front, or use **Users** in the
 [admin console](/fae/administration/server/admin-console/). They then count for everyone there.
 
 ## Add people

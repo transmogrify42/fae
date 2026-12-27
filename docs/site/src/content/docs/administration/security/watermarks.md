@@ -3,11 +3,11 @@ title: Watermarks
 description: Put people's names over the picture, or hide a pattern in it that shows where a leaked picture came from.
 ---
 
-You can keep people from copying files, but not from taking a photo of their screen. A watermark makes them think twice, or lets you find out later whose screen
-it was.
+A watermark marks the picture of a desktop with the person who is looking at it. It is for desktops with confidential work. You can keep people from copying
+files, but not from taking a photo of their screen. A watermark makes them think twice, or lets you find out later whose screen a leaked picture shows.
 
-There are two kinds, and you can use both. Neither is on until a [policy](/fae/administration/security/policies/) asks for it. In many places, you have
-to tell people about them.
+There are two kinds, a name that everyone sees and a hidden pattern, and you can use both. They are off until a
+[policy](/fae/administration/security/policies/) turns them on. In many places, you have to tell people about them.
 
 ## A name over the picture
 

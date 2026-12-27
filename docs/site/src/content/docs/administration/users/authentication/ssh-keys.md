@@ -3,10 +3,10 @@ title: SSH keys
 description: Sign in to your own desktops with an SSH key.
 ---
 
-If you already use an SSH key to reach a computer, you can open your desktops there with the same key, and never type a password. Fae only uses the key
-to recognize you. The connection itself doesn't go through SSH.
+If you use an SSH key to sign in to a computer, you can open your Fae desktops there with the same key. You then never type a password, because
+the app finds the key by itself. Fae uses it only to recognize you. The connection goes straight to the desktop and not through SSH.
 
-This is for your own desktops. A shared server doesn't offer it.
+This works for your own desktops, not on a shared server.
 
 ## Set it up
 

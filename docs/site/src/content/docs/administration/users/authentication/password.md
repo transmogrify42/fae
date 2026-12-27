@@ -3,7 +3,11 @@ title: Username and password
 description: Let people sign in with a password.
 ---
 
-A password works everywhere and needs nothing else. It is different for your own desktops and for a shared server.
+A username and password is the simplest way to sign in. It works in the app and in every browser, and needs nothing but Fae. If you aren't sure which way to
+choose for your own desktops, take this one.
+
+Where the password comes from depends on what you run. For your own desktops, you choose one that is only for Fae. On a
+[shared server](/fae/administration/server/setup/), people use the password of their account there.
 
 ## For your own desktops
 

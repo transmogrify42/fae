@@ -3,6 +3,9 @@ title: Building
 description: Build, test and package Fae.
 ---
 
+This page is for people who want to change Fae, or to use it before there is a release. It shows how to build the `fae` program from its source code, run the tests and
+make packages.
+
 You need a current stable [Rust toolchain](https://rustup.rs) and a C and C++ compiler.
 
 | System | Also install |

@@ -3,10 +3,11 @@ title: Gateway
 description: Give people one address for the desktops on several servers.
 ---
 
-When one server is no longer enough, you can add more without giving people a new address for each. They connect to one computer, the gateway. It signs them in
-and starts each desktop on the server with the most room.
+A gateway puts several servers behind one address. You need it when one [shared server](/fae/administration/server/setup/) is no longer enough for everyone. People connect to the
+gateway and sign in there, and it starts each desktop on the server with the most room. They don't have to know which server that is.
 
-The gateway can be a small computer without a GPU, because the desktops run on the servers. It can also have desktops of its own.
+The gateway is a computer with Fae, like the servers. It can be small and needs no GPU, because the desktops run on the servers. This page shows how to
+set it up and connect the servers to it.
 
 ## Set it up
 
