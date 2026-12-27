@@ -1,30 +1,30 @@
 ---
 title: Admin console
-description: See what happens on your servers, and manage desktops, users and sign-in in a browser.
+description: See what happens on your servers, and manage virtual desktops, users and sign-in in a browser.
 ---
 
 The admin console is a web page for the administrators of a shared server. It shows what is happening on the server right now, and lets you step in: end a
-desktop that is stuck, warn everyone before a restart, or block someone. If you have several servers behind a [gateway](/fae/administration/clusters/gateway/),
+virtual desktop that is stuck, warn everyone before a restart, or block someone. If you have several servers behind a [gateway](/fae/administration/clusters/gateway/),
 it shows all of them together.
 
 You find it at the address where people sign in, with `/console` at the end, such as `https://server/console`.
 
-![The console with six servers, their load, and how many desktops each one has.](../../../../assets/console.webp)
+![The console with six servers, their load, and how many virtual desktops each one has.](../../../../assets/console.webp)
 
 There you can:
 
-- see all servers and desktops, who uses them, and how busy they are
-- end desktops, and sign people out
-- show a message on all desktops, for example before a restart
-- keep new desktops away from a server that you want to update
-- see how much desktops were used in the past weeks, and how good the connections were
+- see all servers and virtual desktops, who uses them, and how busy they are
+- end virtual desktops, and sign people out
+- show a message on all virtual desktops, for example before a restart
+- keep new virtual desktops away from a server that you want to update
+- see how much virtual desktops were used in the past weeks, and how good the connections were
 
 **Users** is for [people](/fae/administration/users/managing-users/) and [groups](/fae/administration/users/groups/), and **Authentication** for
 [OAuth](/fae/administration/users/authentication/oauth/) and [PKI](/fae/administration/users/authentication/pki/).
 
-The console never shows what is on someone's desktop.
+The console never shows what is on someone's virtual desktop.
 
-## Choose the administrators
+## Administrators
 
 At first, nobody can open the console, not even you. You choose who can with a policy. Begin with the policies that Fae uses by default, because your
 file replaces them:
@@ -47,16 +47,16 @@ permit (
 permit (principal in Fae::Group::"support", action == Fae::Action::"observe", resource);
 ```
 
-`observe` is for looking, `manage` for everything that changes desktops and servers, and `administer` for users and sign-in. The groups are
+`observe` is for looking, `manage` for everything that changes virtual desktops and servers, and `administer` for users and sign-in. The groups are
 [Fae's own](/fae/administration/users/groups/), those of Linux on the server, or those of your sign-in provider.
 
 With a gateway, its policies alone decide this.
 
-## Your own console
+## Your own virtual desktops
 
-You also have one for your own desktops, at `https://server:8443/console`. There, you are the administrator without any policy.
+Without a shared server, you have an admin console too, for your own virtual desktops. It is at `https://server:8443/console`. There, you are the administrator without any policy.
 
-## How long history is kept
+## Usage history
 
 The console keeps use and load for 90 days. To change that:
 

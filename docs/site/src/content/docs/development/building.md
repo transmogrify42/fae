@@ -22,13 +22,13 @@ cargo build --release
 target/release/fae --help
 ```
 
-## Test
+## Tests
 
 ```sh
 cargo test --workspace
 ```
 
-## The browser client
+## Browser client
 
 The client in `crates/fae-web/page` is written in TypeScript. Its compiled files are in the repository, so building Fae doesn't
 need Node.js. After you change the client, run:
@@ -50,7 +50,7 @@ npm run build
 
 Each script explains its options in its first lines.
 
-## A program for older systems
+## Older Linux systems
 
 This builds one file that runs on Red Hat Enterprise Linux 8 and later, and on other distributions from 2018 or later:
 

@@ -1,24 +1,24 @@
 ---
 title: Troubleshooting
-description: Solve problems with starting a desktop, connecting to it, slow pictures and sound.
+description: Solve problems with starting a virtual desktop, connecting to it, slow pictures and sound.
 ---
 
-This page helps when something doesn't work: you can't connect, the picture is slow, a desktop doesn't start, or there is no sound. Each section begins with what
+This page helps when something doesn't work: you can't connect, the picture is slow, a virtual desktop doesn't start, or there is no sound. Each section begins with what
 you see, and then says what the cause may be and how to fix it.
 
-If your problem isn't here, run `fae probe` on the computer with the desktop. It shows what Fae finds there, such as GPUs. You can also
+If your problem isn't here, run `fae probe` on the computer with the virtual desktop. It shows what Fae finds there, such as GPUs. You can also
 [report the problem](https://github.com/transmogrify42/fae/issues).
 
 ## You can't connect
 
-### Nothing answers
+### The server doesn't respond
 
 The server's firewall is probably closed. Fae needs these ports, for both UDP and TCP:
 
 | Port | What for |
 | --- | --- |
-| 8000 plus the desktop's number, such as 8032 for desktop 32 | To open a desktop by its number |
-| 8443 | To [choose from all your desktops](/fae/desktops/managing/#choose-from-all-your-desktops), to open one by its name, and to sign in with OAuth |
+| 8000 plus the virtual desktop's number, such as 8032 for desktop 32 | To open a virtual desktop by its number |
+| 8443 | To [list all your virtual desktops](/fae/desktops/managing/#listing-your-virtual-desktops), to open one by its name, and to sign in with OAuth |
 | 443 | For a [shared server](/fae/administration/server/setup/), which needs no other |
 
 On Red Hat, Rocky and Fedora, this opens one of them:
@@ -86,31 +86,31 @@ sudo sysctl net.ipv4.tcp_allowed_congestion_control="reno cubic bbr"
 
 If it is the **server**, close programs there, or check that Fae [uses its GPU](/fae/administration/server/gpu-drivers/).
 
-## A desktop doesn't start
+## A virtual desktop doesn't start
 
-- **Fae finds no desktop environment.** [Install one](/fae/start/install/#a-desktop-environment-for-the-server), or name a program, such as
+- **Fae finds no desktop environment.** [Install one](/fae/start/install/#desktop-environments), or name a program, such as
   `fae start -- xterm`.
-- **GNOME doesn't start.** It needs a proper login. Sign in with SSH as the user who starts the desktop, and don't use `sudo` or `su`.
+- **GNOME doesn't start.** It needs a proper login. Sign in with SSH as the user who starts the virtual desktop, and don't use `sudo` or `su`.
 - **It uses the CPU although there is a GPU.** `fae probe` says why. It is usually the [driver](/fae/administration/server/gpu-drivers/).
 
 ## There is no sound
 
-In a browser, click into the desktop first. Browsers don't play anything before that.
+In a browser, click into the virtual desktop first. Browsers don't play anything before that.
 
-If only one program is silent, it probably supports only PipeWire or only ALSA, while Fae's desktops have PulseAudio. For ALSA, install its PulseAudio
+If only one program is silent, it probably supports only PipeWire or only ALSA, while Fae's virtual desktops have PulseAudio. For ALSA, install its PulseAudio
 plugin on the server.
 
-## A program doesn't open in the desktop
+## A program doesn't open
 
-If you start a program in another terminal, over SSH for example, it doesn't know about the desktop. Tell it the number:
+If you start a program in another terminal, over SSH for example, it doesn't know about the virtual desktop. Tell it the number:
 
 ```sh
 DISPLAY=:32 xterm
 ```
 
-This works only for your own desktops, and needs `xauth` on the server.
+This works only for your own virtual desktops, and needs `xauth` on the server.
 
-## Your picture is missing
+## Your profile picture is missing
 
 Fae shows the picture from your sign-in provider, or the one that your account has on the login screen, such as `~/.face`. Without either, and for
 people with a link, it shows initials.

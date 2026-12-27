@@ -13,7 +13,7 @@ other devices were simulated. [The plan](https://github.com/transmogrify42/fae/b
 - **Untested**: it is built, but nobody has run it there.
 - **No**: it can't work there, or isn't built.
 
-## Connecting from
+## Apps and browsers
 
 | Feature | Linux | macOS | Windows | Chromium | Firefox | Safari |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -25,7 +25,7 @@ other devices were simulated. [The plan](https://github.com/transmogrify42/fae/b
 | Copy and paste text | Yes | Untested | Untested | Yes | Yes | Untested |
 | Copy and paste rich text and images | Yes | Untested | Untested | Yes | Untested | Untested |
 | Upload and download files | Yes | Untested | Untested | Yes | Yes | Untested |
-| Drop files on the desktop | Untested | Untested | Untested | Yes | Untested | Untested |
+| Drop files on the virtual desktop | Untested | Untested | Untested | Yes | Untested | Untested |
 | Printing | Yes | Untested | Untested | Yes | Untested | Untested |
 | Touch | Yes | No | Untested | Yes | Untested | Untested |
 | Single apps with their title, size and closing | Yes | Untested | Untested | Title and icon | Untested | Untested |
@@ -47,12 +47,12 @@ same Mac. Its window, shortcuts, full screen and settings work. No Linux desktop
 into one from a Mac, or copied, or listened. Chromium was version 159, and Firefox was
 153 ESR.
 
-## Desktops on
+## Operating systems
 
-A host is the computer with the desktop. The desktops that Fae makes itself are on Linux only. The other
-columns are desktops that are already open on a computer.
+The first column is for virtual desktops, which run on Linux only. The others are for what is already open on a
+[computer's own screen](/fae/desktops/managing/#desktop-0).
 
-| Feature | Fae's own | X11 | Wayland | Windows | macOS |
+| Feature | Virtual desktop | X11 | Wayland | Windows | macOS |
 | --- | --- | --- | --- | --- | --- |
 | Picture, keyboard and mouse | Yes | Yes | Yes | Yes, in Wine | Yes |
 | Several monitors | Yes | Untested | Yes | Untested | Untested |

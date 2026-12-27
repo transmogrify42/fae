@@ -8,7 +8,7 @@ This is for you if your organization already issues certificates to people.
 
 You tell Fae which authority issues them. Fae then accepts everyone who has a valid one, so you don't have to add people one by one.
 
-## Set it up
+## Setup
 
 You need the certificate of the authority as a file. Run this on the server:
 
@@ -17,7 +17,7 @@ fae auth add pki        # for your own desktops
 sudo fae auth add pki   # on a shared server
 ```
 
-For your own desktops, Fae also asks for the name in your certificate, its DN, so that it knows which one is you. This prints it:
+For your own virtual desktops, Fae also asks for the name in your certificate, its DN, so that it knows which one is you. This prints it:
 
 ```sh
 openssl x509 -in me.pem -noout -subject
@@ -26,7 +26,7 @@ openssl x509 -in me.pem -noout -subject
 On a shared server, restart the service afterwards with `sudo systemctl restart fae`, so that browsers offer the right certificates. You can also
 set this up in the [admin console](/fae/administration/server/admin-console/), under **Authentication**.
 
-## Sign in with a certificate
+## Certificates and smart cards
 
 Browsers find the certificates that they or the system know, and ask which one to use. The app takes a file or a smart card:
 
@@ -40,9 +40,9 @@ For smart cards, the computer in front of you needs [OpenSC](https://github.com/
 
 On macOS and Windows, `--my-certificate` uses the certificates in the keychain or in the Windows certificate store.
 
-## More settings
+## Settings
 
-On a shared server, the settings are in this file. For your own desktops, it is `~/.config/fae/certificates.toml`.
+On a shared server, the settings are in this file. For your own virtual desktops, it is `~/.config/fae/certificates.toml`.
 
 ```toml title="/etc/fae/certificates.toml"
 authorities = "/etc/fae/people-ca.pem"      # who issues certificates to people

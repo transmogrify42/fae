@@ -30,7 +30,9 @@ fn someone_without_desktops_is_told_so() {
 fn wrong_requests_are_refused() {
     for arguments in [
         &["start", "computer:5"][..],
-        &["start", "five"],
+        &["start", "computer:work"],
+        &["start", "jdf/work"],
+        &["start", "work", "--name", "play"],
         &["start", "--name", "jdf/work"],
         &["start", "--size", "0x0"],
         &["start", "--gpu", "/no/such/gpu"],

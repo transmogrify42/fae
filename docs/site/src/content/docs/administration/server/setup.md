@@ -1,15 +1,15 @@
 ---
 title: Shared server setup
-description: Give everyone with an account on a Linux server their own desktops.
+description: Give everyone with an account on a Linux server their own virtual desktops.
 ---
 
-A shared server is a Linux computer where many people have their own desktops, for example the workstation of a lab or a server of your company. Instead of
-each person setting up Fae for themselves, you set it up once. Everyone then signs in at one address, and gets desktops under their own account.
+A shared server is a Linux computer where many people have their own virtual desktops, for example the workstation of a lab or a server of your company. Instead of
+each person setting up Fae for themselves, you set it up once. Everyone then signs in at one address, and gets virtual desktops under their own account.
 
 This page takes you from an installed Fae to a server that people can sign in to, and shows what to decide after that. You need to be
 an administrator of the server. If only you use the computer, you don't need any of this, and the [quick start](/fae/start/first-desktop/) is enough.
 
-## Set it up
+## Setup
 
 1. [Install Fae](/fae/start/install/) and a desktop environment on the server.
 
@@ -32,9 +32,9 @@ fae connect zoe@server        # Zoe's desktop. Starts one if there is none
 fae connect zoe@server:work   # one of several
 ```
 
-People can still run `fae start` in a terminal on the server. Those desktops appear in the same list.
+People can still run `fae start` in a terminal on the server. Those virtual desktops appear in the same list.
 
-## Choose how people sign in
+## Sign-in methods
 
 Without changes, people use the password of their account on the server. You can add other ways, and use several at the same time:
 
@@ -49,13 +49,13 @@ Without changes, people use the password of their account on the server. You can
 Everyone also needs a Linux account on the server. [Managing users](/fae/administration/users/managing-users/#linux-accounts) shows how Fae can
 create those.
 
-## What to do next
+## Next steps
 
 - [Give the server a certificate](/fae/administration/server/certificates/), so that browsers show no warning.
 - [Make yourself an administrator](/fae/administration/server/admin-console/) in the admin console.
 - [Write policies](/fae/administration/security/policies/), if people shouldn't be able to do everything that Fae allows by default.
 
-## Change the sign-in page
+## Sign-in page
 
 If people have to read something before they sign in, such as a legal notice, put it into `/etc/fae/banner.md`. It can use Markdown.
 
@@ -66,10 +66,10 @@ You can also choose the picture behind the page. There are `foxglove`, `sunrise`
 theme = "lake"
 ```
 
-## Remove it
+## Removal
 
 ```sh
 sudo fae service remove
 ```
 
-Open desktops keep running. The settings in `/etc/fae` and the logs stay.
+Open virtual desktops keep running. The settings in `/etc/fae` and the logs stay.

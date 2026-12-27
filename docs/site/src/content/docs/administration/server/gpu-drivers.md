@@ -3,7 +3,7 @@ title: GPU drivers
 description: Check whether Fae can use a server's GPU, and prepare its driver.
 ---
 
-Fae can use the GPU of the computer that runs the desktops. Programs then draw faster, and the picture is turned into video without keeping the processor busy. For that,
+Fae can use the GPU of the computer that runs the virtual desktops. Programs then draw faster, and the picture is turned into video without keeping the processor busy. For that,
 the GPU needs a driver that is set up the right way. This page shows how to check that, and what to do for each kind of GPU. Without a GPU,
 everything still works, only slower with 3D or video.
 
@@ -35,7 +35,7 @@ Install Mesa with its Vulkan drivers, or the driver for VA-API. Fae uses Vulkan 
 AMD and Intel GPUs haven't been tested on real hardware yet.
 :::
 
-## Several GPUs
+## Multiple GPUs
 
 Fae uses the first one. To use another, name it:
 

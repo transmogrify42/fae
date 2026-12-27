@@ -1,44 +1,52 @@
 ---
-title: Managing desktops
-description: Start, name, list and stop desktops, and reach all of them at one address.
+title: Managing virtual desktops
+sidebar:
+  label: Managing desktops
+description: Start, name, list and stop virtual desktops, and reach all of them at one address.
 ---
 
 A virtual desktop is a complete desktop, with its own windows and programs, that runs on a computer without needing a monitor there. You start it
 with `fae start`, and then open it from wherever you are. It keeps running when you disconnect, until you stop it or the computer restarts.
 
 You can have several on one computer, for example one for each project. This page covers looking after them: starting and stopping, giving them names,
-finding them again, and protecting them with a password. It also shows how to open the desktop that is already on a computer's monitor. If you haven't
-started a desktop yet, begin with the [quick start](/fae/start/first-desktop/).
+finding them again, and protecting them with a password. It also shows how to get to your own computer from somewhere else, with everything that is open on its screen. If you haven't
+started a virtual desktop yet, begin with the [quick start](/fae/start/first-desktop/).
 
-## Start and stop
+## Starting and stopping
 
-Run these on the computer that has the desktops:
+Run these on the computer that has the virtual desktops:
 
 ```sh
 fae start          # with the next free number
 fae start :40      # with a number of your choice
-fae list           # shows yours
 fae stop 40        # ends it and every program in it
 ```
 
 Fae starts the desktop environment that is installed. If you want another program instead, put it at the end, such as
 `fae start -- xterm`.
 
-## Give a desktop a name
+## Names
 
 A name is easier to remember than a number. You can use it wherever the number would go:
 
 ```sh
-fae start --name work
+fae start :work
 fae server:work
 ```
 
-On the computer that has the desktop, `fae connect work` is enough.
+The virtual desktop still gets the next free number. To choose that too, run `fae start :40 --name work`.
 
-## Choose from all your desktops
+On the computer that has the virtual desktop, `fae connect work` is enough.
 
-You don't have to know a desktop's name or number to open it. Leave it out, and Fae shows you all your desktops on that computer, and lets you start
-a new one:
+## Listing your virtual desktops
+
+On the computer that has them, this prints the number, name and size of each of your virtual desktops:
+
+```sh
+fae list
+```
+
+From another computer, connect without a name or number. Fae then shows you the same list. You can open a virtual desktop there, or start a new one:
 
 ```sh
 fae connect server
@@ -46,7 +54,10 @@ fae connect server
 
 In a browser, open `https://server:8443`.
 
-A small service that belongs to you answers there. `fae start` starts it, so there is nothing to set up. If you ever need to look after it:
+## The Fae service
+
+A small service that belongs to you shows the list of your virtual desktops to other computers, and lets you open them by name. `fae start` starts it, so there is
+nothing to set up. If you ever need to look after it:
 
 ```sh
 fae service status
@@ -54,7 +65,7 @@ fae service stop
 fae service start
 ```
 
-While it is stopped, your desktops keep running, and you can still open them by number. After an update of Fae, stop it and start it again.
+While it is stopped, your virtual desktops keep running, and you can still open them by number. After an update of Fae, stop it and start it again.
 
 If port 8443 is taken, because someone else on the same computer uses Fae too, choose another one. You then need it in the address:
 
@@ -73,22 +84,23 @@ this line, with the full path to `fae`:
 Some computers end all your programs when you sign out. Then ask an administrator to run `loginctl enable-linger zoe`, with your
 username.
 
-## Open a desktop where you can't sign in
+## One-time links
 
-You may be at a computer that doesn't have your SSH key or your certificate. Make a one-time link on the server, and open it there:
+A one-time link opens one of your virtual desktops without signing in. Use it when you are at a computer that doesn't have your SSH key or your certificate. Make
+the link on the server, and open it at that computer:
 
 ```sh
 fae url 32             # opens in the app
 fae url 32 --browser   # opens in a browser
 ```
 
-The link works once, within a day, and tells Fae that you are the one who opened it. That computer can come back to this desktop later, but
+The link works once, within a day, and tells Fae that you are the one who opened it. That computer can come back to this virtual desktop later, but
 can't open your others. Don't pass the link on, because whoever opens it is you as far as Fae knows. To let someone else in,
 [share the desktop](/fae/collaboration/sharing/).
 
-## Protect a desktop with a password
+## Passwords
 
-If a desktop has something sensitive in it, you can give it a password of its own:
+If a virtual desktop has something sensitive in it, you can give it a password of its own:
 
 ```sh
 fae password 32
@@ -98,10 +110,10 @@ fae password 32 --remove
 Everyone has to enter it when they connect, after they have signed in, and so do you. Fae doesn't ask again after a short loss of the
 network.
 
-## Use what is on the computer's monitor
+## Desktop :0
 
-Sometimes you want the desktop that is already open on a computer, for example the one that you left in the office this morning. Fae can
-show you that too.
+Instead of a virtual desktop, you can also use the desktop that is open on a computer's own screen. From home, for example, you can continue in the programs that
+you left open on your computer in the office.
 
 **On Linux**, it is number 0:
 

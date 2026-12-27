@@ -45,9 +45,10 @@ documented() {
 mkdir "$work/steps"
 documented "Debian and Ubuntu" >"$work/steps/debian-install"
 documented "Red Hat, Rocky and Fedora" >"$work/steps/redhat-install"
-for step in Update Remove; do
-    documented $step | grep "# Debian" >"$work/steps/debian-${step,,}"
-    documented $step | grep "# Red Hat" >"$work/steps/redhat-${step,,}"
+for system in Debian "Red Hat"; do
+    name=${system/Red Hat/redhat}
+    documented Updates | grep "# $system" >"$work/steps/${name,,}-update"
+    documented Uninstalling | grep "# $system" >"$work/steps/${name,,}-remove"
 done
 
 for version in 1.0.0 1.0.1; do

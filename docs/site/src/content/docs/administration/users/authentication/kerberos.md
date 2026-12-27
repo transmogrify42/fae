@@ -3,12 +3,12 @@ title: Kerberos
 description: Let people sign in to a shared server with their ticket from Active Directory or FreeIPA.
 ---
 
-With Kerberos, people who have signed in to their own computer can open their Fae desktops without signing in again. This is for organizations with Active
+With Kerberos, people who have signed in to their own computer can open their virtual desktops without signing in again. This is for organizations with Active
 Directory, FreeIPA or another Kerberos realm, where it already works like that for other programs.
 
-This page shows how to turn that on for a shared server. It isn't available for your own desktops.
+This page shows how to turn that on for a shared server. It isn't available for your own virtual desktops.
 
-## Set it up
+## Setup
 
 The server needs a key for the service `HTTP/server.example.com`, with its full name. By default, Fae looks for it in `/etc/krb5.keytab`. Then name
 the realm:
@@ -25,7 +25,7 @@ person = "zoe@EXAMPLE.COM"
 account = "ec2-user"
 ```
 
-## Sign in with a ticket
+## Signing in
 
 People have to use the full name of the server:
 
