@@ -3229,7 +3229,7 @@ everything and shows nothing.</p>
 <td>3</td>
 <td><code dir="auto">get</code></td>
 <td><a href="#file"><code dir="auto">File</code></a></td>
-<td>From the desktop. Name and size don’t count.</td>
+<td>From the desktop. To go on after a pause or on a new connection, <code dir="auto">from</code> is how much has arrived, and <code dir="auto">size</code> and <code dir="auto">changed</code> are what <code dir="auto">opened</code> said. Else none of them count.</td>
 </tr>
 <tr>
 <td>4</td>
@@ -3254,6 +3254,18 @@ everything and shows nothing.</p>
 <td><code dir="auto">makeFolder</code></td>
 <td><a href="#file"><code dir="auto">File</code></a></td>
 <td>In the folder with this path, or in the one for downloads if that is empty. The answer is <code dir="auto">done</code>, with the name that it has there, or <code dir="auto">stopped</code>. The size doesn’t count.</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code dir="auto">pause</code></td>
+<td><code dir="auto">UInt64</code></td>
+<td>The desktop keeps what has arrived of this file, as it also does if the connection is lost. To go on, send it again with the same key. To pause a file from the desktop, stop it.</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code dir="auto">forget</code></td>
+<td><code dir="auto">Data</code></td>
+<td>The key of a file that nobody wants to go on with.</td>
 </tr>
 </tbody>
 </table>
@@ -3285,7 +3297,7 @@ everything and shows nothing.</p>
 <td>2</td>
 <td><code dir="auto">opened</code></td>
 <td><a href="#file"><code dir="auto">File</code></a></td>
-<td>The answer to <code dir="auto">get</code>. The parts follow.</td>
+<td>The answer to <code dir="auto">get</code>, and the parts follow. Also to <code dir="auto">send</code> if that has a key and is again, and then the client sends its parts after this. They start at <code dir="auto">from</code>, which is zero if the file has changed or nothing of it is there.</td>
 </tr>
 <tr>
 <td>3</td>
@@ -3358,7 +3370,25 @@ everything and shows nothing.</p>
 <td>4</td>
 <td><code dir="auto">isAgain</code></td>
 <td><code dir="auto">Bool</code></td>
-<td>The connection was lost before the answer. So this may be there already, and there is no second one if that is the same file, or an empty folder.</td>
+<td>The connection was lost before the answer. So this may be there already, and there is no second one if that is the same file, or an empty folder. Also after a pause.</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code dir="auto">changed</code></td>
+<td><code dir="auto">UInt64</code></td>
+<td>Another number whenever the file has changed, for whoever has it. Zero if that isn’t known, and then it always starts over.</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code dir="auto">from</code></td>
+<td><code dir="auto">UInt64</code></td>
+<td>How much of it is there already.</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code dir="auto">key</code></td>
+<td><code dir="auto">Data</code></td>
+<td>For files to the desktop: 16 random bytes that nobody else knows, or empty. Only the same person can go on with a file.</td>
 </tr>
 </tbody>
 </table>
@@ -3466,6 +3496,12 @@ everything and shows nothing.</p>
 <td><code dir="auto">makeFolders</code></td>
 <td><code dir="auto">Bool</code></td>
 <td>Older desktops don’t know <code dir="auto">makeFolder</code>, and never answer it.</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code dir="auto">pause</code></td>
+<td><code dir="auto">Bool</code></td>
+<td>Older desktops always start over, and don’t know <code dir="auto">pause</code>.</td>
 </tr>
 </tbody>
 </table>
