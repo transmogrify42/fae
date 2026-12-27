@@ -359,11 +359,7 @@ impl Shared {
 
     /// GNOME counts pixels on monitors that it shares, but not on those that it has made for Fae.
     fn find(&self, spot: Spot) -> (&str, f64, f64) {
-        let (x, y) = if self.is_own {
-            spot.units
-        } else {
-            spot.pixels
-        };
+        let (x, y) = if self.is_own { spot.units } else { spot.pixels };
         (self.streams[spot.picture].name.as_str(), x, y)
     }
 }

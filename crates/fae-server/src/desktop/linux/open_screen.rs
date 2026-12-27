@@ -10,6 +10,7 @@ use super::gamepads::Gamepads;
 use super::gpu::{Gpu, Source};
 use super::in_front;
 use super::input::{Input, OneFinger};
+use super::keyboard::paste_keys;
 use super::keymap;
 use super::listening::Listening;
 use super::mouse3d::Mice;
@@ -134,7 +135,11 @@ impl OpenScreen {
             }),
             program: open.display.desktop(),
             in_front: in_front::Windows::in_front(open.display.clone()),
-            clipboard: Clipboard::start(open.display, viewers.clone())?,
+            clipboard: Clipboard::start(
+                open.display.clone(),
+                viewers.clone(),
+                in_front::Windows::in_front(open.display),
+            )?,
             // Programs that run already can't be told about these.
             controllers: Controllers {
                 gamepads: Gamepads::new(&record.folder),
@@ -386,6 +391,23 @@ impl OpenScreen {
                 }
             }
             Input::Text(text) => self.typing.write(&text),
+            Input::Paste { in_terminal } => {
+                let (first, last) = (
+                    self.connection.setup().min_keycode,
+                    self.connection.setup().max_keycode,
+                );
+                let keys = self
+                    .connection
+                    .get_keyboard_mapping(first, last - first + 1)?;
+                let keys = keys.reply()?;
+                let mut keys = keys.keysyms.chunks(keys.keysyms_per_keycode.into());
+                let v = keys.position(|key| key.first() == Some(&u32::from('v')));
+                let v = v.and_then(|at| (u16::from(first) + at as u16).checked_sub(KEYS));
+                let (holds, key) = paste_keys(in_terminal, || v);
+                for (code, down) in [(holds, true), (key, true), (key, false), (holds, false)] {
+                    self.pass_on_key(code, down)?;
+                }
+            }
             Input::Pointer { x, y } => self.move_to(x, y)?,
             Input::Button { code, down } => {
                 if let Some(button) = button(code) {

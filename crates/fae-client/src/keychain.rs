@@ -44,3 +44,17 @@ pub fn keep(place: String, certificate: &Fingerprint, secret: &[u8]) {
     let kept = [certificate, secret].concat();
     std::thread::spawn(move || entry(&place)?.set_secret(&kept).ok());
 }
+
+/// The key of this computer, for clipboard histories that only their owner can open.
+const DEVICE: &str = "this computer's key";
+
+pub fn device_key() -> Option<Vec<u8>> {
+    entry(DEVICE)?.get_secret().ok()
+}
+
+/// Waits, because a history would be lost without it.
+pub fn keep_device_key(key: &[u8]) {
+    if let Some(entry) = entry(DEVICE) {
+        let _ = entry.set_secret(key);
+    }
+}

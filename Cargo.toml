@@ -13,6 +13,7 @@ repository = "https://github.com/transmogrify42/fae"
 fae-client = { path = "crates/fae-client" }
 fae-kerberos = { path = "crates/fae-kerberos" }
 fae-clipboard = { path = "crates/fae-clipboard" }
+fae-clippings = { path = "crates/fae-clippings" }
 fae-protocol = { path = "crates/fae-protocol" }
 fae-network = { path = "crates/fae-network" }
 fae-nvenc = { path = "crates/fae-nvenc" }

@@ -43,6 +43,7 @@ The last column shows who can do this if you haven't written any policies:
 | `control` | Use the mouse and keyboard | Everyone with control |
 | `clipboardCopyOut` | Copy from the desktop | The owner |
 | `clipboardPasteIn` | Paste into the desktop | The owner |
+| `keepClipboardHistory` | Keep a history of their clipboard. On the server, only the owner has one | Everyone |
 | `fileDownload` | Download files, and look into folders | The owner |
 | `fileUpload` | Upload files | The owner |
 | `print` | Print on their own printer | The owner |
@@ -96,6 +97,13 @@ More conditions for `clipboardCopyOut` and `clipboardPasteIn`:
 | --- | --- | --- |
 | `context.contentType` | Text | `"text"`, `"richText"` or `"image"` |
 | `context.sizeBytes` | Number | How much it is. Zero when someone has only said that they copied something |
+
+More conditions for `keepClipboardHistory`:
+
+| Name | Type | What it is |
+| --- | --- | --- |
+| `context.storage` | Text | Where it is stored: `"server"` or `"thisComputer"` |
+| `context.unlockedWith` | Text | `"signIn"` or `"certificate"` on the server, and `"nothing"` on their computer |
 
 ### Files
 

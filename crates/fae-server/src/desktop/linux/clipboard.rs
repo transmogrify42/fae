@@ -5,9 +5,11 @@
 //! bring along. What someone has copied at home stays there until something here pastes it.
 
 use super::data_control;
-use super::pasting::{Answers, Pasting};
+use super::in_front::InFront;
+use super::pasting::{Answers, PATIENCE, Pasting};
 use super::viewers::Viewers;
 use super::x_display::XDisplay;
+use crate::desktop::clippings::{CopiedFrom, TERMINAL};
 use fae_protocol::{CopiedPart, Kind};
 use std::error::Error;
 use std::os::unix::net::UnixStream;
@@ -34,6 +36,9 @@ const MOMENT: Duration = Duration::from_millis(300);
 /// How much goes to the display in one request.
 const AT_ONCE: usize = 1 << 20;
 
+/// Password managers mark what they copy with this, whichever desktop they were made for.
+pub const SECRET: &str = "x-kde-passwordManagerHint";
+
 x11rb::atom_manager! {
     Atoms:
     AtomsCookie {
@@ -47,6 +52,7 @@ x11rb::atom_manager! {
         PNG: b"image/png",
         INCR,
         FAE_COPIED,
+        SECRET: SECRET.as_bytes(),
     }
 }
 
@@ -72,9 +78,17 @@ pub enum Change {
     /// They have copied something, and can be asked for it.
     Offer {
         by: u64,
-        number: u64,
-        kinds: Vec<Kind>,
+        what: Copying,
+        /// It isn't for a history: it is a secret, or comes from there.
+        is_noted: bool,
         done: oneshot::Sender<()>,
+    },
+    /// The same for something that apps paste right away. Then they hear whether a terminal is in
+    /// front.
+    Paste {
+        by: u64,
+        what: Copying,
+        done: oneshot::Sender<bool>,
     },
     Part {
         from: u64,
@@ -86,21 +100,33 @@ pub enum Change {
     },
 }
 
+/// What someone brings along.
+pub enum Copying {
+    /// They can be asked for it, with this number.
+    Offer(u64, Vec<Kind>),
+    /// It is here already.
+    Things(Vec<(Kind, Vec<u8>)>),
+}
+
 /// Copies lead to the same clipboard.
 #[derive(Clone)]
 pub struct Clipboard(mpsc::UnboundedSender<Change>);
 
 impl Clipboard {
-    pub fn start(display: XDisplay, viewers: Viewers) -> std::io::Result<Self> {
-        Self::run(async move |changes| App::connect(&display, viewers)?.run(changes).await)
+    pub fn start(display: XDisplay, viewers: Viewers, in_front: InFront) -> std::io::Result<Self> {
+        Self::run(async move |changes| {
+            let app = App::connect(&display, viewers, in_front)?;
+            app.run(changes).await
+        })
     }
 
     /// For a compositor that has no clipboard for X11. `find` says how to reach it once it is there.
     pub fn on_wayland(
         find: impl Fn() -> Option<UnixStream> + Send + 'static,
         viewers: Viewers,
+        in_front: InFront,
     ) -> std::io::Result<Self> {
-        Self::run(async move |changes| data_control::run(find, viewers, changes).await)
+        Self::run(async move |changes| data_control::run(find, viewers, in_front, changes).await)
     }
 
     fn run(
@@ -124,17 +150,25 @@ impl Clipboard {
     }
 
     /// Waits until apps would get it, because the next key may paste it.
-    pub async fn offer(&self, by: u64, number: u64, kinds: Vec<Kind>) {
+    pub async fn offer(&self, by: u64, what: Copying, is_secret: bool) {
         let (done, is_done) = oneshot::channel();
         let offer = Change::Offer {
             by,
-            number,
-            kinds,
+            what,
+            is_noted: is_secret,
             done,
         };
         if self.0.send(offer).is_ok() {
             let _ = tokio::time::timeout(MOMENT, is_done).await;
         }
+    }
+
+    /// The same for something from a history that they paste now. Returns whether a terminal is in
+    /// front, or none if this didn't work.
+    pub async fn paste(&self, by: u64, what: Copying) -> Option<bool> {
+        let (done, is_done) = oneshot::channel();
+        self.0.send(Change::Paste { by, what, done }).ok()?;
+        tokio::time::timeout(PATIENCE, is_done).await.ok()?.ok()
     }
 
     pub fn arrived(&self, from: u64, part: CopiedPart) {
@@ -154,6 +188,10 @@ struct Reading {
     /// What that app was asked for.
     target: Atom,
     left: Vec<Kind>,
+    /// It can be a secret, and nobody has asked about that yet.
+    may_be_secret: bool,
+    is_secret: bool,
+    from: CopiedFrom,
     have: Vec<(Kind, Vec<u8>)>,
     /// What has arrived so far of something that comes in parts.
     parts: Option<Vec<u8>>,
@@ -168,10 +206,11 @@ struct App {
     /// None while another app has the clipboard.
     offered: Option<Pasting<SelectionRequestEvent>>,
     reading: Option<Reading>,
+    in_front: InFront,
 }
 
 impl App {
-    fn connect(display: &XDisplay, viewers: Viewers) -> Result<Self> {
+    fn connect(display: &XDisplay, viewers: Viewers, in_front: InFront) -> Result<Self> {
         let connection = display.connect()?;
         let atoms = Atoms::new(&connection)?.reply()?;
         let window = connection.generate_id()?;
@@ -202,6 +241,7 @@ impl App {
             viewers,
             offered: None,
             reading: None,
+            in_front,
         })
     }
 
@@ -234,17 +274,22 @@ impl App {
         match change {
             Change::Offer {
                 by,
-                number,
-                kinds,
+                what,
+                is_noted,
                 done,
             } => {
-                self.give_up()?;
-                self.offered = Some(Pasting::new(by, number, kinds));
-                let clipboard = self.atoms.CLIPBOARD;
-                self.connection
-                    .set_selection_owner(self.window, clipboard, CURRENT_TIME)?
-                    .check()?;
+                self.own(Pasting::new(by, what, is_noted))?;
                 let _ = done.send(());
+                Ok(())
+            }
+            Change::Paste { by, what, done } => {
+                let in_terminal = self.in_front.now().kind == TERMINAL;
+                self.own(Pasting::new(by, what, true))?;
+                if in_terminal {
+                    // Some paste what was selected last instead.
+                    self.take(AtomEnum::PRIMARY.into())?;
+                }
+                let _ = done.send(in_terminal);
                 Ok(())
             }
             Change::Part {
@@ -267,6 +312,17 @@ impl App {
                 self.answer_all(answers.unwrap_or_default())
             }
         }
+    }
+
+    fn own(&mut self, offered: Pasting<SelectionRequestEvent>) -> Result<()> {
+        self.give_up()?;
+        self.offered = Some(offered);
+        self.take(self.atoms.CLIPBOARD)
+    }
+
+    fn take(&self, selection: Atom) -> Result<()> {
+        let owned = (self.connection).set_selection_owner(self.window, selection, CURRENT_TIME)?;
+        Ok(owned.check()?)
     }
 
     /// Tells apps that still wait that there is nothing.
@@ -293,6 +349,9 @@ impl App {
                     self.reading = Some(Reading {
                         target: self.atoms.TARGETS,
                         left: Vec::new(),
+                        may_be_secret: false,
+                        is_secret: false,
+                        from: CopiedFrom::look(&mut self.in_front),
                         have: Vec::new(),
                         parts: None,
                         too_large: None,
@@ -322,7 +381,7 @@ impl App {
             {
                 self.read(false)?;
             }
-            Event::SelectionClear(_) => {
+            Event::SelectionClear(event) if event.selection == self.atoms.CLIPBOARD => {
                 self.give_up()?;
                 self.offered = None;
             }
@@ -355,13 +414,21 @@ impl App {
         let Some(mut reading) = self.reading.take() else {
             return Ok(());
         };
+        if std::mem::take(&mut reading.may_be_secret) {
+            reading.target = self.atoms.SECRET;
+            // Until it says that it isn't.
+            reading.is_secret = true;
+            self.reading = Some(reading);
+            return self.ask();
+        }
         if let Some(kind) = reading.left.pop() {
             reading.target = self.atoms.targets(kind)[0];
             self.reading = Some(reading);
             return self.ask();
         }
         if !reading.have.is_empty() || reading.too_large.is_some() {
-            self.viewers.copy_out(reading.have, reading.too_large);
+            let from = (!reading.is_secret).then_some(&reading.from);
+            (self.viewers).copy_out(reading.have, reading.too_large, from);
         }
         Ok(())
     }
@@ -395,10 +462,15 @@ impl App {
             return Ok(());
         }
         let is_last = reading.parts.is_none() || read.value.is_empty();
+        if reading.target == self.atoms.SECRET {
+            reading.is_secret = is_secret(&read.value);
+            return self.read_next();
+        }
         let Some(kind) = kind else {
             let targets: Vec<_> = read.value32().into_iter().flatten().collect();
             let ways = |kind| self.atoms.targets(kind);
             let has = |kind| targets.iter().any(|target| ways(kind).contains(target));
+            reading.may_be_secret = targets.contains(&self.atoms.SECRET);
             reading.left = worth_reading(has);
             return self.read_next();
         };
@@ -494,6 +566,11 @@ impl App {
         self.connection.flush()?;
         Ok(())
     }
+}
+
+/// Whether the mark of a password manager says so.
+pub fn is_secret(mark: &[u8]) -> bool {
+    mark.starts_with(b"secret")
 }
 
 /// What to read from an app that has these, the last one first. Some draw an image of every

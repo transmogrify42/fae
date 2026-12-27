@@ -2,6 +2,7 @@
 
 use crate::decoder;
 use crate::exact::{Row, SIDE};
+use crate::glass::Glass;
 use crate::overlay::{Brush, Overlay, Stroke, View, page};
 use crate::pen::Pen;
 use crate::session::{Frame, Video};
@@ -34,6 +35,7 @@ pub struct Painter {
     joiner: Joiner,
     pipeline: wgpu::RenderPipeline,
     brush: Brush,
+    glass: Glass,
     /// Windows that show the same images share it.
     panels: Rc<RefCell<egui_wgpu::Renderer>>,
     sampler: wgpu::Sampler,
@@ -233,6 +235,7 @@ impl Painter {
         });
         Ok(Self {
             brush: Brush::new(device, config.format),
+            glass: Glass::new(device, &sampler, config.format),
             panels: Rc::new(RefCell::new(egui_wgpu::Renderer::new(
                 device,
                 config.format,
@@ -419,22 +422,11 @@ impl Painter {
             shapes,
             &screen,
         );
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
         let shown = self.picture.as_ref().zip(self.shown_area());
-        if let Some((picture, area)) = shown.filter(|_| has_picture) {
+        let shown = shown.filter(|_| has_picture);
+        if shown.is_some() {
             // As shares of the picture.
-            let (width, height) = picture.size;
+            let (width, height) = self.picture.as_ref().map_or((1, 1), |picture| picture.size);
             let across = |pixels: u16| f32::from(pixels) / width as f32;
             let down = |pixels: u16| f32::from(pixels) / height as f32;
             let part = self.part().map_or([0.0, 0.0, 1.0, 1.0], |part| {
@@ -447,12 +439,38 @@ impl Painter {
             });
             let part: Vec<u8> = part.iter().flat_map(|share| share.to_ne_bytes()).collect();
             self.gpu.queue.write_buffer(&self.part_there, 0, &part);
-            pass.set_viewport(area.x, area.y, area.width, area.height, 0.0, 1.0);
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &picture.bindings, &[]);
-            pass.draw(0..3, 0..1);
         }
+        // Smaller for what is behind glass.
+        let draw_picture = |pass: &mut wgpu::RenderPass, scale: f32| {
+            if let Some((picture, area)) = shown {
+                let [x, y, width, height] =
+                    [area.x, area.y, area.width, area.height].map(|side| side * scale);
+                pass.set_viewport(x, y, width, height, 0.0, 1.0);
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &picture.bindings, &[]);
+                pass.draw(0..3, 0..1);
+            }
+        };
         let size = (self.config.width, self.config.height);
+        let panes = layer.map_or(&[][..], |layer| &layer.panes);
+        let scale = screen.pixels_per_point;
+        if !panes.is_empty() {
+            let device = &self.gpu.device;
+            (self.glass).blur(device, &mut encoder, size, scale, draw_picture);
+        }
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        draw_picture(&mut pass, 1.0);
         self.brush.draw(&self.gpu.device, &mut pass, size, strokes);
         let mut pass = pass.forget_lifetime();
         pass.set_viewport(
@@ -463,6 +481,9 @@ impl Painter {
             0.0,
             1.0,
         );
+        for pane in panes {
+            (self.glass).paint(&self.gpu.device, &mut pass, size, scale, pane);
+        }
         panels.render(&mut pass, shapes, &screen);
         drop(pass);
         self.gpu.queue.submit([encoder.finish()]);
@@ -748,7 +769,7 @@ fn read(gpu: &Gpu, texture: &wgpu::Texture) -> Option<Vec<u8>> {
 }
 
 /// Shaders can read it, whatever else it is for.
-fn new_texture(
+pub fn new_texture(
     device: &wgpu::Device,
     (width, height): (u32, u32),
     format: TextureFormat,
@@ -801,7 +822,7 @@ fn new_pipeline(
 }
 
 /// Binds these in the order of their numbers in the shader.
-fn bind<const COUNT: usize>(
+pub fn bind<const COUNT: usize>(
     device: &wgpu::Device,
     pipeline: &wgpu::RenderPipeline,
     resources: [wgpu::BindingResource; COUNT],

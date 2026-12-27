@@ -59,7 +59,7 @@ impl App {
 }
 
 /// Finds out what apps are for.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Kinds {
     /// By all names that windows can have, in small letters. None until someone asks.
     known: Option<HashMap<String, App>>,

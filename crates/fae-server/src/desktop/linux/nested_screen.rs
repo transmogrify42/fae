@@ -1,7 +1,7 @@
 //! A desktop of its own that runs on Wayland. It shows itself in a window of Fae's own compositor, which
 //! fills the screen.
 
-use super::in_front::Look;
+use super::in_front::{InFront, Look};
 use super::own_session::OwnSession;
 use super::plasma::Keymaps;
 use super::programs::Program;
@@ -57,15 +57,17 @@ impl NestedScreen {
             stage,
         };
         screen.wait_for_picture()?;
-        let in_front = if session.is_plasma() {
-            plasma::in_front(&record.folder, &screen.own)?
+        let in_front: [InFront; 2] = if session.is_plasma() {
+            let in_front = plasma::in_front(&record.folder, &screen.own)?;
+            [Box::new(in_front.clone()), Box::new(in_front)]
         } else {
-            Box::new(Nobody)
+            [Box::new(Nobody), Box::new(Nobody)]
         };
+        let [in_front, copied_from] = in_front;
         let find = move || connect_inside(display, &socket);
         Ok(Started {
             in_front,
-            clipboard: Clipboard::on_wayland(find, viewers.clone())?,
+            clipboard: Clipboard::on_wayland(find, viewers.clone(), copied_from)?,
             screen: Box::new(screen),
             program: session.name.clone(),
             controllers,

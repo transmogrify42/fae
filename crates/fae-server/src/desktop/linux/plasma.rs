@@ -1,7 +1,7 @@
 //! What only KDE's compositor needs, because it doesn't do these things as others do: it ignores the
 //! keymap of its window, and apps on Wayland don't tell others about their windows.
 
-use super::in_front::{InFront, Look};
+use super::in_front::Look;
 use super::keyboard::Layouts;
 use super::keymap;
 use super::kinds::{App, Kinds};
@@ -13,7 +13,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zbus::Message;
 use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
@@ -125,19 +125,17 @@ impl Told {
     }
 }
 
+#[derive(Clone)]
 struct Active {
     told: Told,
     window: Option<Window>,
     app: App,
     kinds: Kinds,
-    connection: Connection,
-    script: PathBuf,
-    /// When the script was last given to the compositor. None if it runs.
-    tried: Option<Instant>,
+    _connection: Connection,
 }
 
 /// Asks a script in the compositor.
-pub fn in_front(folder: &Path, own: &OwnSession) -> Result<InFront> {
+pub fn in_front(folder: &Path, own: &OwnSession) -> Result<impl Look + Clone + use<>> {
     let told = Told::default();
     let connection = Builder::address(own.address.as_str())?
         .name("org.fae.InFront")?
@@ -146,48 +144,44 @@ pub fn in_front(folder: &Path, own: &OwnSession) -> Result<InFront> {
         .build()?;
     let script = folder.join("in-front.js");
     std::fs::write(&script, SCRIPT)?;
-    let mut active = Active {
+    let (bus, script) = (connection.clone(), script.to_string_lossy().into_owned());
+    std::thread::spawn(move || {
+        // It fails until the compositor is there, or once the desktop has ended.
+        while run(&bus, &script).is_err() && is_open(&bus) {
+            std::thread::sleep(LOOK);
+        }
+    });
+    Ok(Active {
         told,
         window: None,
         app: App::default(),
         kinds: Kinds::default(),
-        connection,
-        script,
-        tried: Some(Instant::now()),
-    };
-    active.run();
-    Ok(Box::new(active))
+        _connection: connection,
+    })
 }
 
-impl Active {
-    fn run(&mut self) {
-        let call = |place: &str, name, method, script: Option<&str>| {
-            let to = Some(COMPOSITOR);
-            match script {
-                Some(script) => (self.connection).call_method(to, place, name, method, &script),
-                None => self.connection.call_method(to, place, name, method, &()),
-            }
-        };
-        let script = self.script.to_string_lossy();
-        let number = call(
-            "/Scripting",
-            Some("org.kde.kwin.Scripting"),
-            "loadScript",
-            Some(&script),
-        );
-        let ran = number.and_then(|number| {
-            let place = format!("/Scripting/Script{}", number.body().deserialize::<i32>()?);
-            call(&place, Some("org.kde.kwin.Script"), "run", None)
-        });
-        self.tried = ran.is_err().then(Instant::now);
-    }
+fn is_open(bus: &Connection) -> bool {
+    bus.call_method(
+        Some("org.freedesktop.DBus"),
+        "/",
+        Some("org.freedesktop.DBus.Peer"),
+        "Ping",
+        &(),
+    )
+    .is_ok()
+}
+
+fn run(bus: &Connection, script: &str) -> zbus::Result<()> {
+    let to = Some(COMPOSITOR);
+    let scripting = Some("org.kde.kwin.Scripting");
+    let number = bus.call_method(to, "/Scripting", scripting, "loadScript", &script)?;
+    let place = format!("/Scripting/Script{}", number.body().deserialize::<i32>()?);
+    bus.call_method(to, place, Some("org.kde.kwin.Script"), "run", &())?;
+    Ok(())
 }
 
 impl Look for Active {
     fn now(&mut self) -> Front {
-        if self.tried.is_some_and(|tried| tried.elapsed() > LOOK) {
-            self.run();
-        }
         let window = self.told.0.lock();
         self.window = window.unwrap_or_else(PoisonError::into_inner).clone();
         let Some(window) = &self.window else {

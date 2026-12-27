@@ -129,10 +129,11 @@ impl GnomeScreen {
         };
         screen.wait_for_picture()?;
         let way_in = screen.desktop.x_display()?;
+        let in_front = InFront::new(&screen.desktop.connection)?;
         Ok(Started {
-            in_front: Box::new(InFront::new(&screen.desktop.connection)?),
+            in_front: Box::new(in_front.clone()),
             // GNOME shares it with its X server.
-            clipboard: Clipboard::start(way_in, viewers.clone())?,
+            clipboard: Clipboard::start(way_in, viewers.clone(), Box::new(in_front))?,
             screen: Box::new(screen),
             program: session.name.clone(),
             controllers,
@@ -301,6 +302,7 @@ impl Inner {
 }
 
 /// Asks Fae's extension in GNOME, because apps on Wayland don't tell others about their windows.
+#[derive(Clone)]
 struct InFront {
     extension: Proxy<'static>,
     area: Option<[i32; 4]>,

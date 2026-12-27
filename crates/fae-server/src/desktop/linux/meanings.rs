@@ -38,6 +38,16 @@ impl Meanings {
                     }
                 }
             }
+            Input::Paste { in_terminal } => {
+                let (holds, key) = if *in_terminal {
+                    (Keysym::Shift_L, Keysym::Insert)
+                } else {
+                    (Keysym::Control_L, Keysym::v)
+                };
+                for (symbol, down) in [(holds, true), (key, true), (key, false), (holds, false)] {
+                    session.press_symbol(symbol.raw(), down)?;
+                }
+            }
             Input::Layout(_)
             | Input::Keymap(_)
             | Input::LayoutInKeymap(_)

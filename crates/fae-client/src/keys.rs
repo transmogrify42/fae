@@ -9,6 +9,7 @@ pub const LEFT_CONTROL: u16 = 29;
 pub const F: u16 = 33;
 pub const LEFT_SHIFT: u16 = 42;
 pub const Z: u16 = 44;
+pub const V: u16 = 47;
 pub const COMMA: u16 = 51;
 pub const PERIOD: u16 = 52;
 pub const RIGHT_SHIFT: u16 = 54;

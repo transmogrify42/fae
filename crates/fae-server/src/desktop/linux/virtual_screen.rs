@@ -139,7 +139,11 @@ impl VirtualScreen {
             screen: Box::new(screen),
             program,
             in_front: in_front::Windows::in_front(way_in.clone()),
-            clipboard: Clipboard::start(way_in, viewers.clone())?,
+            clipboard: Clipboard::start(
+                way_in.clone(),
+                viewers.clone(),
+                in_front::Windows::in_front(way_in),
+            )?,
             controllers,
             hides_monitor: false,
         })

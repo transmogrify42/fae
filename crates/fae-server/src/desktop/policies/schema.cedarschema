@@ -144,4 +144,22 @@ namespace Fae {
       },
     },
   };
+
+  // Keeping a history of the clipboard. Only the desktop's owner can have one on the server. What
+  // isn't allowed to be copied or pasted is never in it.
+  action "keepClipboardHistory" appliesTo {
+    principal: [Person, Guest],
+    resource: Desktop,
+    context: {
+      role: String,
+      address?: ipaddr,
+      managedDevice: Bool,
+      oneTimeLink: Bool,
+      // "server" or "thisComputer".
+      storage: String,
+      // For a server, "signIn" if it has the key, or "certificate" if only the person has it.
+      // Otherwise "nothing".
+      unlockedWith: String,
+    },
+  };
 }

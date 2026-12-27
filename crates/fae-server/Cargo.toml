@@ -13,6 +13,7 @@ base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 cedar-policy = { version = "4.16", default-features = false, features = ["ipaddr"] }
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash", "fontconfig"] }
 fae-devices.workspace = true
+fae-clippings.workspace = true
 fae-network.workspace = true
 fae-protocol.workspace = true
 fae-reading.workspace = true

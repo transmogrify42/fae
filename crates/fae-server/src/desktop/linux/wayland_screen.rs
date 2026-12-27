@@ -181,7 +181,11 @@ impl WaylandScreen {
             }),
             program: open.display.desktop(),
             in_front: in_front::Windows::in_front(open.display.clone()),
-            clipboard: Clipboard::start(open.display, viewers.clone())?,
+            clipboard: Clipboard::start(
+                open.display.clone(),
+                viewers.clone(),
+                in_front::Windows::in_front(open.display),
+            )?,
             // Programs that run already can't be told about these.
             controllers: Controllers {
                 gamepads: Gamepads::new(&record.folder),

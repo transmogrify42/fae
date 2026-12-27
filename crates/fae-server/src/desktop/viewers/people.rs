@@ -2,6 +2,7 @@
 
 use super::calling::Calling;
 use super::channels::OwnChannels;
+use super::clippings::Collects;
 use super::connecting::OwnDevices;
 use super::identifying::OwnCards;
 use super::security_keys::OwnKeys;
@@ -23,6 +24,7 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Instant;
 
 /// Why a client that can't block it has to stay away.
 const CAPTURED: &str =
@@ -64,6 +66,10 @@ pub(super) struct Member {
     pub may_use_files: MayUseFiles,
     /// What they can have of what was copied last.
     pub gets: Vec<Kind>,
+    /// The history of their clipboard.
+    pub collects: Collects,
+    /// When they last typed or clicked.
+    pub used: Option<Instant>,
     /// Whether they can ask agents in the chat.
     pub may_ask: bool,
     /// How much they have written in the chat lately.
@@ -151,6 +157,8 @@ impl Member {
             channels: OwnChannels::default(),
             may_use_files: MayUseFiles::default(),
             gets: Vec::new(),
+            collects: Collects::Nobody,
+            used: None,
             may_ask: false,
             pace: Pace::default(),
             may_capture: false,
@@ -204,8 +212,12 @@ impl Viewer {
     }
 
     pub(super) fn tell(&self, message: &ToClient) {
+        self.tell_bytes(message.to_bytes());
+    }
+
+    pub(super) fn tell_bytes(&self, message: Vec<u8>) {
         // Someone who is stuck gets removed when there is something to show.
-        let _ = self.messages.try_send(message.to_bytes().into());
+        let _ = self.messages.try_send(message.into());
     }
 }
 
@@ -368,6 +380,7 @@ impl Viewers {
         if self.policies.update() {
             self.audit.write("policies changed", json!({}));
             self.apply_policies();
+            self.tell_clipping_rules();
         }
     }
 
@@ -659,7 +672,11 @@ impl Viewers {
 
     /// Notes who typed last, and returns whether that is someone else than before.
     pub fn types(&self, id: u64) -> bool {
-        std::mem::replace(&mut self.list().typist, id) != id
+        let mut list = self.list();
+        if let Some(viewer) = list.find_mut(id) {
+            viewer.member.used = Some(Instant::now());
+        }
+        std::mem::replace(&mut list.typist, id) != id
     }
 
     /// Says something to this person alone.

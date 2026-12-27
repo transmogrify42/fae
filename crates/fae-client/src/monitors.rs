@@ -232,6 +232,7 @@ impl Beside {
             }
         });
         let mut layer = Layer {
+            panes: Vec::new(),
             shapes: (self.context).tessellate(output.shapes, output.pixels_per_point),
             textures: output.textures_delta,
             pixels_per_point: output.pixels_per_point,

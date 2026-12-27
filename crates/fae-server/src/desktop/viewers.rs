@@ -4,6 +4,7 @@ pub mod agents;
 mod calling;
 mod channels;
 mod chat;
+mod clippings;
 mod connecting;
 mod copying;
 mod filming;
@@ -19,6 +20,7 @@ use super::Size;
 use super::agents::Setup;
 use super::audit::{self, Audit};
 use super::client::Client;
+use super::clippings::Collector;
 use super::keys::Grant;
 use super::mark::Watermark;
 use super::policies::{self, Policies};
@@ -176,6 +178,8 @@ struct List {
     keys: Keys,
     devices: Devices,
     copied: Copied,
+    /// The owner's clipboard history. None if there can't be one.
+    history: Option<Collector>,
     printed: VecDeque<Printed>,
     /// Someone sits at the desktop, and it is as large as their monitor.
     keeps_size: bool,
@@ -465,6 +469,7 @@ impl Viewers {
             keys: Keys::default(),
             devices: Devices::default(),
             copied: Copied::default(),
+            history: None,
             printed: VecDeque::new(),
             keeps_size: false,
             most: None,

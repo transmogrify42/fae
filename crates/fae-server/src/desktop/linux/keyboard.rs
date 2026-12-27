@@ -39,6 +39,20 @@ pub trait Keyboard {
     fn press(&mut self, code: u16, down: bool);
 }
 
+/// The two keys that paste, the one to hold down first.
+pub fn paste_keys(in_terminal: bool, key_of_v: impl FnOnce() -> Option<u16>) -> (u16, u16) {
+    const CONTROL: u16 = 29;
+    const SHIFT: u16 = 42;
+    const V: u16 = 47;
+    const INSERT: u16 = 110;
+    if in_terminal {
+        (SHIFT, INSERT)
+    } else {
+        // Control and V is where the letter is, and other layouts have it elsewhere.
+        (CONTROL, key_of_v().unwrap_or(V))
+    }
+}
+
 /// How a compositor learns about them that doesn't look at those of its window.
 pub trait Layouts {
     /// Returns whether it can use the keymap.
@@ -66,6 +80,13 @@ impl Keys {
             Input::Text(text) => {
                 self.typing.write(&text);
                 self.type_text(keyboard);
+            }
+            Input::Paste { in_terminal } => {
+                let key_of_v = || keymap::key_of(self.current_keymap(), 'v');
+                let (holds, key) = paste_keys(in_terminal, key_of_v);
+                for (code, down) in [(holds, true), (key, true), (key, false), (holds, false)] {
+                    self.press_key(code, down, keyboard);
+                }
             }
             Input::Layout(_)
             | Input::Keymap(_)

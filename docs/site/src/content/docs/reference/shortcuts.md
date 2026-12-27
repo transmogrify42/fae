@@ -11,6 +11,7 @@ Almost everything that you type goes to the programs in the virtual desktop. Onl
 | Switch full screen on one monitor on or off | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Command</kbd> <kbd>F</kbd> |
 | Open the settings | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Comma</kbd> | <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Comma</kbd> |
 | Open the toolbar | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Period</kbd> | <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Period</kbd> |
+| Open the clipboard history | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> | <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>V</kbd> |
 | Undo your last line while you draw | <kbd>Ctrl</kbd> <kbd>Z</kbd> | <kbd>Command</kbd> <kbd>Z</kbd> |
 | Search while you watch a recording | <kbd>Ctrl</kbd> <kbd>F</kbd> | <kbd>Command</kbd> <kbd>F</kbd> |
 

@@ -36,6 +36,11 @@ pub enum Input {
     Touch(Touch),
     /// To be typed.
     Text(String),
+    /// Presses the keys that paste. Terminals have others, because Control and V mean something else
+    /// to what runs in them.
+    Paste {
+        in_terminal: bool,
+    },
 }
 
 impl Input {
@@ -46,6 +51,7 @@ impl Input {
             self,
             Self::Key { .. }
                 | Self::Text(_)
+                | Self::Paste { .. }
                 | Self::Layout(_)
                 | Self::Keymap(_)
                 | Self::LayoutInKeymap(_)

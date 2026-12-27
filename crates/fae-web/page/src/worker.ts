@@ -112,7 +112,7 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
   } else if (data.does === "show face") {
     current?.send((message) => writeFilmed(message._initShowFace(), data));
   } else if (data.does === "offer") {
-    copies.offer(data.things);
+    copies.offer(data.things, data.number, data.pastes);
   } else if (isWatching(data)) {
     watch(data);
   } else if (isInput(data)) {
@@ -174,7 +174,7 @@ const courier = new Courier(tell, (write) => {
 });
 
 const copies = new Copies(
-  (things) => tell({ tells: "copied", things }),
+  (things, number) => tell({ tells: "copied", things, number }),
   (write) => current?.send((message) => write(message._initCopied())),
 );
 
@@ -267,6 +267,12 @@ function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServe
       const place = input.does === "point" ? message._initPointer() : message._initScroll();
       place.x = input.x;
       place.y = input.y;
+      break;
+    }
+    case "clippings": {
+      const clippings = message._initClippings();
+      clippings.about = input.about;
+      clippings._initData(input.data.length).copyBuffer(input.data);
       break;
     }
     case "learn": {
@@ -737,6 +743,12 @@ async function connect(
       case ToClient.COPIED:
         copies.hear(message.copied);
         break;
+      case ToClient.CLIPPINGS: {
+        const { about, data } = message.clippings;
+        const part = data.toUint8Array().slice() as Uint8Array<ArrayBuffer>;
+        tell({ tells: "clippings", about, data: part });
+        break;
+      }
       case ToClient.BLOCKED:
         tell({ tells: "blocked", reason: message.blocked });
         break;

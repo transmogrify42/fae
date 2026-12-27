@@ -10,6 +10,7 @@ use crate::connecting::Connecting;
 use crate::courier;
 use crate::device::{self, Device, GAP, Kind};
 use crate::files::{Done, Files};
+use crate::history;
 #[cfg(target_os = "macos")]
 use crate::menu::{Choice, State};
 use crate::pen::{Pen, Surface};
@@ -23,6 +24,7 @@ use crate::settings;
 use crate::settings::{ChatPlace, Choices, Page, Parts, Place, Settings};
 use crate::sound::{self, For};
 use crate::start::Helpers;
+use crate::strip::Strip;
 use crate::ui::{Colors, Icon, Layer, Screen, bold, button, card, ring};
 use crate::window::{Happened, Loaded, Loader};
 use egui::text::{LayoutJob, TextWrapping};
@@ -79,6 +81,8 @@ enum Open {
     List,
     Settings,
     Files,
+    /// What someone has copied.
+    Clipboard,
     /// A recording, instead of the desktop.
     Player,
 }
@@ -105,6 +109,8 @@ pub struct Panel {
     loader: Loader,
     settings: Settings,
     pub files: Files,
+    /// The history of the clipboard.
+    pub strip: Strip,
     pub people: People,
     pub chat: Chat,
     pub pen: Pen,
@@ -189,6 +195,7 @@ impl Panel {
             screen: Screen::new(events, display, window, proxy),
             pen: Pen::new(remote.clone()),
             files: Files::new(remote.clone(), helpers.files),
+            strip: Strip::default(),
             microphone,
             camera,
             filmed_size,
@@ -481,6 +488,13 @@ impl Panel {
         self.is_stale = true;
     }
 
+    pub fn hear_history(&mut self, news: history::News) {
+        if let Some(problem) = self.strip.hear(news) {
+            self.tell(problem);
+        }
+        self.is_stale = true;
+    }
+
     pub fn hear_files(&mut self, news: courier::News) {
         self.files.hear(news);
         self.is_stale = true;
@@ -518,7 +532,10 @@ impl Panel {
 
     /// Whether the desktop waits for it to close.
     pub fn has_window(&self) -> bool {
-        matches!(self.open, Some(Open::Settings | Open::Files | Open::Player))
+        matches!(
+            self.open,
+            Some(Open::Settings | Open::Files | Open::Clipboard | Open::Player)
+        )
     }
 
     fn show(&mut self, window: &Window, what: Option<Open>) {
@@ -532,6 +549,9 @@ impl Panel {
         }
         if what != Some(Open::Player) {
             self.recordings.close();
+        }
+        if self.open == Some(Open::Clipboard) {
+            self.strip.close();
         }
         self.open = what;
         self.files.is_open = what == Some(Open::Files);
@@ -547,6 +567,10 @@ impl Panel {
                 self.connecting.look();
             }
             Some(Open::Files) => self.files.open(),
+            Some(Open::Clipboard) => {
+                self.pen.put_down();
+                self.strip.open();
+            }
             Some(Open::List | Open::Player) => {}
             None => self.give_up_keyboard(),
         }
@@ -617,6 +641,12 @@ impl Panel {
         self.show(window, Some(Open::Settings));
     }
 
+    /// The same keys close it again.
+    pub fn switch_clipboard(&mut self, window: &Window) {
+        let is_open = self.open == Some(Open::Clipboard);
+        self.show(window, (!is_open).then_some(Open::Clipboard));
+    }
+
     #[cfg(target_os = "macos")]
     fn open_settings_at(&mut self, window: &Window, page: Page) {
         self.open_settings(window);
@@ -663,7 +693,7 @@ impl Panel {
                 .filter(|(is_there, _)| *is_there)
                 .map(|(_, choice)| choice),
         );
-        let pages = settings::pages(&self.connecting, recordings);
+        let pages = settings::pages(&self.connecting, &self.strip, recordings);
         can.extend(pages.into_iter().map(|page| Choice::Settings(Some(page))));
 
         let mut on = vec![Choice::Panel(self.choices.place)];
@@ -1044,6 +1074,9 @@ impl Panel {
                     Done::Download { path, size } => self.loader.pick_place(path, size),
                 }
             }
+            if self.open == Some(Open::Clipboard) && !self.strip.draw(&context) {
+                next = None;
+            }
             if self.open == Some(Open::Settings) {
                 let parts = Parts {
                     choices: &mut self.choices,
@@ -1052,6 +1085,7 @@ impl Panel {
                     connecting: &mut self.connecting,
                     another_device: &mut self.another_device,
                     recordings: &mut self.recordings,
+                    strip: &mut self.strip,
                 };
                 if !self.settings.draw(&context, parts) {
                     next = None;
@@ -1100,6 +1134,7 @@ impl Panel {
         next = next.filter(|open| match open {
             Open::List => self.has_others(),
             Open::Files => self.files.is_allowed(),
+            Open::Clipboard => self.strip.state.is_useful(),
             Open::Settings => true,
             Open::Player => self.recordings.is_watching(),
         });
@@ -1119,7 +1154,9 @@ impl Panel {
             self.close_chat();
         }
         self.is_stale |= next != self.open;
-        self.screen.finish(window, output)
+        let mut layer = self.screen.finish(window, output);
+        layer.panes.clone_from(&self.strip.panes);
+        layer
     }
 
     /// The chat beside the desktop, or over it.
@@ -1292,6 +1329,11 @@ impl Panel {
                             *opens_chat = true;
                         }
                     }
+                    if self.strip.state.is_useful()
+                        && labeled_button(ui, Icon::Clipboard, "Clipboard").clicked()
+                    {
+                        *next = Some(Open::Clipboard);
+                    }
                     if self.files.is_allowed()
                         && labeled_button(ui, Icon::Folder, "Files").clicked()
                     {
@@ -1353,6 +1395,7 @@ impl Panel {
                         chat: self.chat.is_useful(),
                         unread: self.chat.unread,
                         board: self.pen.may_use_board,
+                        clipboard: self.strip.state.is_useful(),
                         files: self.files.is_allowed(),
                         call: self.call.label(),
                         clear: self.pen.can_clear_desktop(),
@@ -1366,6 +1409,7 @@ impl Panel {
                     }
                     match wish {
                         Some(Wish::Settings) => *next = Some(Open::Settings),
+                        Some(Wish::Clipboard) => *next = Some(Open::Clipboard),
                         Some(Wish::Files) => *next = Some(Open::Files),
                         Some(Wish::Chat) => *opens_chat = true,
                         Some(Wish::Call) => {

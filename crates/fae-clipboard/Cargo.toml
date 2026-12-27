@@ -11,3 +11,14 @@ repository.workspace = true
 fae-protocol.workspace = true
 arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }
 image.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wl-clipboard-rs = "0.9"
+x11rb.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
+
+[target.'cfg(windows)'.dependencies]
+clipboard-win = "5.5"

@@ -146,6 +146,7 @@ struct ToServer {
     identified @84 :Text;
     # Only from the service, before `comesFrom`: whom it has signed in, as JSON. Without it, it is
     # the desktop's owner.
+    clippings @85 :Clippings;  # Nothing about the clipboard history comes before `start`.
   }
 }
 
@@ -235,6 +236,7 @@ struct ToClient {
     # the client also finds out whether this is the right server.
     sign @60 :Sign;
     goTo @61 :UInt16;          # Sign in at this port instead, on the same computer.
+    clippings @62 :Clippings;
   }
 }
 
@@ -1217,4 +1219,11 @@ struct Face {
   # What the camera of someone in the call sees.
   person @0 :UInt64;
   picture @1 :Filmed;
+}
+
+struct Clippings {
+  # Something about the clipboard history of the person who is connected. `clippings.rs` in
+  # `fae-protocol` has all of them.
+  about @0 :Text;              # As JSON.
+  data @1 :Data;               # What belongs to it, such as a card. It may be encrypted.
 }

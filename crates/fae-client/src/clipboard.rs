@@ -2,9 +2,12 @@
 //!
 //! It has its own thread, because the app that has the clipboard can take a while to answer.
 
+use crate::history;
 use crate::session::Remote;
 use fae_clipboard::Things;
-use fae_protocol::{Clipboard as Said, CopiedPart, Gathering, Received, ToClient, ToServer};
+use fae_protocol::{
+    Clipboard as Said, CopiedPart, Gathering, Received, Source, ToClient, ToServer, Wanted,
+};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 pub enum Change {
@@ -14,38 +17,53 @@ pub enum Change {
     Returned,
     /// Something about the clipboard, from the desktop.
     Heard(Received),
+    /// The next thing from the desktop is something that this person has copied there, for a history
+    /// that this client collects. The icon of the app comes along.
+    Copied(u64, Source, Vec<u8>),
+    /// An app in the desktop has pasted what it was offered with this number.
+    Pasted(u64),
+    /// Someone pastes this from their history.
+    Paste(Things),
 }
 
-/// Starts to do what the changes say. It ends when nobody can send any more.
-pub fn start(remote: Remote) -> Sender<Change> {
+/// Starts to do what the changes say. It ends when nobody can send any more. What belongs in a
+/// history goes to `history`.
+pub fn start(remote: Remote, history: Sender<history::Change>) -> Sender<Change> {
     let (send, changes) = channel();
     // Without this thread, only the clipboard doesn't work.
     let _ = std::thread::Builder::new()
         .name("clipboard".into())
         .spawn(move || {
-            if let Some(system) = fae_clipboard::Clipboard::open() {
-                Clipboard {
-                    system,
-                    remote,
-                    number: 0,
-                    offered: Vec::new(),
-                    coming: Vec::new(),
-                }
-                .run(&changes);
+            Clipboard {
+                system: fae_clipboard::Clipboard::open(),
+                remote,
+                history,
+                number: 0,
+                offered: Vec::new(),
+                stays_out: false,
+                coming: Vec::new(),
+                copied: None,
             }
+            .run(&changes);
         });
     send
 }
 
 struct Clipboard {
-    system: fae_clipboard::Clipboard,
+    /// Without one, someone can still paste from their history.
+    system: Option<fae_clipboard::Clipboard>,
     remote: Remote,
+    history: Sender<history::Change>,
     number: u64,
     /// Only this. The desktop has no business with what someone copies in their other programs
     /// meanwhile.
     offered: Things,
+    /// It is a password or the like, or it comes from the history already.
+    stays_out: bool,
     /// What was copied in the desktop, and isn't all here yet.
     coming: Vec<Gathering>,
+    /// Which of the desktop's offers belongs in the history, and where it was copied.
+    copied: Option<(u64, Source, Vec<u8>)>,
 }
 
 impl Clipboard {
@@ -57,7 +75,11 @@ impl Clipboard {
                     self.offer();
                 }
                 Change::Returned => {
-                    if let Some(things) = self.system.look() {
+                    let Some(system) = &mut self.system else {
+                        continue;
+                    };
+                    if let Some(things) = system.look() {
+                        self.stays_out = system.has_secret();
                         self.offered = things;
                         self.offer();
                     }
@@ -67,6 +89,21 @@ impl Clipboard {
                         self.hear(what);
                     }
                 }
+                Change::Copied(number, source, icon) => {
+                    self.copied = Some((number, source, icon));
+                }
+                Change::Pasted(number) => {
+                    if number == self.number && !self.stays_out {
+                        self.collect(self.offered.clone(), Source::default(), Vec::new());
+                    }
+                }
+                Change::Paste(things) => {
+                    self.number += 1;
+                    let kinds = things.iter().map(|(kind, _)| *kind).collect();
+                    (self.offered, self.stays_out) = (things, true);
+                    let number = self.number;
+                    history::say(&self.remote, &Wanted::PasteOffer { number, kinds }, &[]);
+                }
             }
         }
     }
@@ -75,9 +112,18 @@ impl Clipboard {
         self.remote.send(ToServer::Copied(what));
     }
 
+    fn collect(&self, things: Things, source: Source, icon: Vec<u8>) {
+        // This only fails after the window has closed.
+        let _ = (self.history).send(history::Change::Collect(things, source, icon));
+    }
+
     fn offer(&mut self) {
         if !self.offered.is_empty() {
             self.number += 1;
+            if self.stays_out {
+                let number = self.number;
+                history::say(&self.remote, &Wanted::Secret { number }, &[]);
+            }
             let kinds = self.offered.iter().map(|(kind, _)| *kind).collect();
             self.say(Said::Offer {
                 number: self.number,
@@ -125,8 +171,12 @@ impl Clipboard {
         }
         if self.coming.iter().all(Gathering::is_whole) {
             let things = std::mem::take(&mut self.coming).into_iter();
-            let things = things.map(|thing| (thing.kind, thing.data)).collect();
-            if self.system.keep(things) {
+            let things: Things = things.map(|thing| (thing.kind, thing.data)).collect();
+            let copied = self.copied.take_if(|(number, ..)| *number == part.number);
+            if let Some((_, source, icon)) = copied {
+                self.collect(things.clone(), source, icon);
+            }
+            if (self.system.as_mut()).is_some_and(|system| system.keep(things)) {
                 self.offered.clear();
             }
         }

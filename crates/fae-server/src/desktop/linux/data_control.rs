@@ -1,9 +1,11 @@
 //! The clipboard of a compositor, for one that doesn't share it with apps on X11. Like there, only its
 //! owner has what is in it.
 
-use super::clipboard::{Change, clean, worth_reading};
+use super::clipboard::{Change, SECRET, clean, is_secret, worth_reading};
+use super::in_front::InFront;
 use super::pasting::{Answers, Pasting};
 use super::viewers::Viewers;
+use crate::desktop::clippings::{CopiedFrom, TERMINAL};
 use fae_protocol::{CopiedPart, Kind};
 use std::error::Error;
 use std::io::{PipeReader, PipeWriter, Read, Write};
@@ -61,6 +63,8 @@ fn kind(name: &str) -> Option<Kind> {
 struct Copied {
     /// Which of all that were read it is.
     number: u64,
+    from: CopiedFrom,
+    is_secret: bool,
     have: Vec<(Kind, Vec<u8>)>,
     too_large: Option<Kind>,
 }
@@ -70,6 +74,9 @@ struct App {
     device: Device,
     viewers: Viewers,
     source: Option<Source>,
+    /// The same for what was selected last, which some terminals paste.
+    selected: Option<Source>,
+    in_front: InFront,
     /// None while an app here has the clipboard.
     offered: Option<Pasting<OwnedFd>>,
     /// How often an app here has copied something.
@@ -80,6 +87,7 @@ struct App {
 pub async fn run(
     find: impl Fn() -> Option<UnixStream>,
     viewers: Viewers,
+    in_front: InFront,
     mut changes: UnboundedReceiver<Change>,
 ) -> Result<()> {
     let socket = loop {
@@ -102,6 +110,8 @@ pub async fn run(
         manager,
         viewers,
         source: None,
+        selected: None,
+        in_front,
         offered: None,
         copies: 0,
         read,
@@ -129,7 +139,8 @@ pub async fn run(
             },
             Some(copied) = copied.recv() => {
                 if copied.number == app.copies {
-                    app.viewers.copy_out(copied.have, copied.too_large);
+                    let from = (!copied.is_secret).then_some(&copied.from);
+                    (app.viewers).copy_out(copied.have, copied.too_large, from);
                 }
             }
             () = sleep_until(until.unwrap_or_else(Instant::now)), if until.is_some() => {
@@ -144,21 +155,17 @@ impl App {
         match change {
             Change::Offer {
                 by,
-                number,
-                kinds,
+                what,
+                is_noted,
                 done,
             } => {
-                self.give_up();
-                let source = self.manager.create_data_source(&queue.handle(), ());
-                for name in kinds.iter().flat_map(|kind| names(*kind)).chain([&OURS]) {
-                    source.offer((*name).into());
-                }
-                self.device.set_selection(Some(&source));
-                // The compositor tells the old one that it has ended, if there is one.
-                self.source = Some(source);
-                self.offered = Some(Pasting::new(by, number, kinds));
-                queue.roundtrip(self)?;
+                self.own(Pasting::new(by, what, is_noted), false, queue)?;
                 let _ = done.send(());
+            }
+            Change::Paste { by, what, done } => {
+                let in_terminal = self.in_front.now().kind == TERMINAL;
+                self.own(Pasting::new(by, what, true), in_terminal, queue)?;
+                let _ = done.send(in_terminal);
             }
             Change::Part {
                 from,
@@ -181,6 +188,35 @@ impl App {
                 }
             }
         }
+        Ok(())
+    }
+
+    fn own(
+        &mut self,
+        offered: Pasting<OwnedFd>,
+        is_selected: bool,
+        queue: &mut EventQueue<Self>,
+    ) -> Result<()> {
+        self.give_up();
+        let new_source = || {
+            let source = self.manager.create_data_source(&queue.handle(), ());
+            let names = offered.kinds.iter().flat_map(|kind| names(*kind));
+            for name in names.chain([&OURS]) {
+                source.offer((*name).into());
+            }
+            source
+        };
+        // The compositor tells the old ones that they have ended, if there are any.
+        let source = new_source();
+        self.device.set_selection(Some(&source));
+        self.source = Some(source);
+        if is_selected {
+            let source = new_source();
+            self.device.set_primary_selection(Some(&source));
+            self.selected = Some(source);
+        }
+        self.offered = Some(offered);
+        queue.roundtrip(self)?;
         Ok(())
     }
 
@@ -216,29 +252,47 @@ impl App {
             let mut all = names(kind).iter();
             all.find(|name| names_there.iter().any(|there| there == *name))
         };
+        let is_marked = names_there.iter().any(|name| name == SECRET);
+        let mark = is_marked.then(|| ask_for(offer, SECRET)).transpose()?;
         let mut pipes = Vec::new();
         for kind in worth_reading(|kind| best(kind).is_some()) {
-            let (ours, theirs) = std::io::pipe()?;
             let name = best(kind).expect("it is there");
-            offer.receive((*name).into(), theirs.as_fd());
-            pipes.push((kind, ours));
+            pipes.push((kind, ask_for(offer, name)?));
         }
         // The compositor has a copy of the other ends then.
         connection.flush()?;
         let (send, number) = (self.read.clone(), self.copies);
+        let from = CopiedFrom::look(&mut self.in_front);
         std::thread::spawn(move || {
-            let _ = send.send(read_all(number, pipes));
+            let (have, too_large) = read_all(pipes);
+            let _ = send.send(Copied {
+                number,
+                from,
+                is_secret: mark.is_some_and(says_secret),
+                have,
+                too_large,
+            });
         });
         Ok(())
     }
 }
 
-fn read_all(number: u64, mut pipes: Vec<(Kind, PipeReader)>) -> Copied {
-    let mut copied = Copied {
-        number,
-        have: Vec::new(),
-        too_large: None,
-    };
+fn ask_for(offer: &Offer, name: &str) -> std::io::Result<PipeReader> {
+    let (ours, theirs) = std::io::pipe()?;
+    offer.receive(name.into(), theirs.as_fd());
+    Ok(ours)
+}
+
+/// Until it says that it isn't, it is one.
+fn says_secret(mark: PipeReader) -> bool {
+    let mut text = Vec::new();
+    let read = mark.take(16).read_to_end(&mut text);
+    read.is_err() || text.is_empty() || is_secret(&text)
+}
+
+/// Returns what is there, and what was too large.
+fn read_all(mut pipes: Vec<(Kind, PipeReader)>) -> (Vec<(Kind, Vec<u8>)>, Option<Kind>) {
+    let (mut have, mut too_large) = (Vec::new(), None);
     // As for X11, the last one is the most important.
     while let Some((kind, pipe)) = pipes.pop() {
         let mut data = Vec::new();
@@ -247,12 +301,12 @@ fn read_all(number: u64, mut pipes: Vec<(Kind, PipeReader)>) -> Copied {
             continue;
         }
         if data.len() as u64 > limit {
-            copied.too_large = Some(kind);
+            too_large = Some(kind);
         } else if let Some(data) = clean(kind, data) {
-            copied.have.push((kind, data));
+            have.push((kind, data));
         }
     }
-    copied
+    (have, too_large)
 }
 
 /// What an offer can be read as.
@@ -314,8 +368,9 @@ impl Dispatch<Source, ()> for App {
         _: &QueueHandle<Self>,
     ) {
         let is_last = app.source.as_ref() == Some(source);
+        let is_selected = app.selected.as_ref() == Some(source);
         match event {
-            source::Event::Send { mime_type, fd } if is_last => {
+            source::Event::Send { mime_type, fd } if is_last || is_selected => {
                 let offered = app.offered.as_mut();
                 if let Some((offered, kind)) = offered.zip(kind(&mime_type)) {
                     let answers = offered.ask(fd, kind, &app.viewers);
@@ -328,6 +383,9 @@ impl Dispatch<Source, ()> for App {
                     app.give_up();
                     app.offered = None;
                     app.source = None;
+                }
+                if is_selected {
+                    app.selected = None;
                 }
             }
             _ => {}

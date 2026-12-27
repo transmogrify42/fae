@@ -346,6 +346,7 @@ Exactly one of these at a time.
 | 82 | `passwordStart` | `Data` | OPAQUE's first message, after `askPassword`. |
 | 83 | `signature` | `Data` | The answer to `sign`, in the form of `ssh-keygen -Y sign`. |
 | 84 | `identified` | `Text` | Only from the service, before `comesFrom`: whom it has signed in, as JSON. Without it, it is the desktop's owner. |
+| 85 | `clippings` | [`Clippings`](#clippings) | Nothing about the clipboard history comes before `start`. |
 
 ### Arrived
 
@@ -422,6 +423,7 @@ Exactly one of these at a time.
 | 59 | `askPassword` | `Void` | The person's password, which only `passwordStart` and `passwordProof` say something about. So the client also finds out whether this is the right server. |
 | 60 | `sign` | [`Sign`](#sign) |  |
 | 61 | `goTo` | `UInt16` | Sign in at this port instead, on the same computer. |
+| 62 | `clippings` | [`Clippings`](#clippings) |  |
 
 ### Sign
 
@@ -1581,3 +1583,12 @@ What the camera of someone in the call sees.
 | --- | --- | --- | --- |
 | 0 | `person` | `UInt64` |  |
 | 1 | `picture` | [`Filmed`](#filmed) |  |
+
+### Clippings
+
+Something about the clipboard history of the person who is connected. `clippings.rs` in `fae-protocol` has all of them.
+
+| Number | Name | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 | `about` | `Text` | As JSON. |
+| 1 | `data` | `Data` | What belongs to it, such as a card. It may be encrypted. |
