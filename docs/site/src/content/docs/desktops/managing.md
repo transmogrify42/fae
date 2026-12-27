@@ -2,22 +2,34 @@
 title: Managing virtual desktops
 sidebar:
   label: Managing desktops
-description: Start, open, leave and end virtual desktops.
+description: Start, open, shut down and protect virtual desktops from the command line, the app or a browser.
 ---
 
-A virtual desktop stays open until you shut it down. You can close its window in the middle of a long calculation, and the calculation carries on until you come back to check the result. You can also keep several virtual desktops running side by side, so that each project has its own windows and programs.
+You can manage virtual desktops with the `fae` command in a terminal, or with the Fae app or a browser. The command does everything on this page, and works over SSH as well as on the computer itself. The app and the browser are more convenient for opening virtual desktops and starting new ones, especially from another computer.
+
+| Task | Command line | App or browser |
+| --- | --- | --- |
+| [Start a virtual desktop](#starting) | `fae start :work` | Choose **New desktop** |
+| [Open it](#opening) | `fae :work`, or `fae server:work` from another computer | Choose it from the list |
+| [See what's running](#opening) | `fae list` | Connect to `server` |
+| [Shut it down](#shutting-down) | `fae stop work` | Log out inside the virtual desktop |
+| [Protect it with a password](#passwords) | `fae password work` | Not available |
+| [Create a one-time link](#one-time-links) | `fae url work` | Not available |
+| [Share a computer's own screen](#primary-screen) | `fae start :0` | Not available |
+
+In these examples, `work` is the name of a virtual desktop and `server` is the name of the computer it runs on.
 
 ## Starting
 
-To start a virtual desktop, open a terminal and give it a name:
+Give each virtual desktop a name when you start it, so that you can tell them apart later:
 
 ```sh
 fae start :work
 ```
 
-The name is how you'll find it again, so pick something that tells you what it's for. If you leave it out, Fae assigns a number such as 32, which you can use anywhere this page uses a name.
+Without a name, it gets a number such as 32, which you can use in place of a name in every command.
 
-A new virtual desktop runs the desktop environment that's installed on the computer. If there's more than one, add the command that starts the one you want. This example starts KDE Plasma:
+A new virtual desktop uses the desktop environment that's installed on the computer. If there's more than one, add the command that starts the one you want, such as this one for KDE Plasma:
 
 ```sh
 fae start :work -- startplasma-x11
@@ -25,27 +37,30 @@ fae start :work -- startplasma-x11
 
 ## Opening
 
-To open a virtual desktop, type its address into the Fae app or put it after `fae` in a terminal. The address is made up of the computer's name and the name you chose:
+If you know the name of a virtual desktop, you can go straight to it:
 
 ```sh
-fae server:work
+fae :work          # on the same computer
+fae server:work    # from another computer
 ```
 
-If you can't remember what you called it, leave the name out and connect to the computer itself with `fae connect server`, or go to `https://server:8443` in a browser. Fae then lists everything you have running there. You can also start a new virtual desktop from the list, without using a terminal:
+You can also type `server:work` into the Fae app.
+
+If you don't remember the name, connect to the computer without one. Type `server` into the app, or go to `https://server:8443` in a browser. When you have more than one virtual desktop, you can choose from a list:
 
 ![The list of virtual desktops. Choose work or simulation to open it, or New desktop to start another one.](../../../assets/list.webp)
 
-## Closing and shutting down
+With only one, it opens right away, and with none, a new one starts.
 
-When you close the window, only the window goes away. The virtual desktop and all its programs keep running, and the same is true if you lose your connection.
+## Shutting down
 
-To shut a virtual desktop down, log out from its own menu, just as you would on any Linux computer. If you can't open it, or don't want to, you can do the same from a terminal:
+Closing the window only disconnects you, and your programs keep running. To shut the virtual desktop down, log out from its own menu or run:
 
 ```sh
 fae stop work
 ```
 
-Either way, its programs close too, so save your work first. Restarting the computer also shuts down every virtual desktop on it. Run `fae list` beforehand if you aren't sure what's still open.
+This closes all the programs in it, so save your work first. Restarting the computer shuts down all of its virtual desktops too.
 
 ## Passwords
 
