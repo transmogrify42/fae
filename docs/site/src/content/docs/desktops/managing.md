@@ -110,7 +110,7 @@ fae password 32 --remove
 Everyone has to enter it when they connect, after they have signed in, and so do you. Fae doesn't ask again after a short loss of the
 network.
 
-## Sharing the computer's primary screen
+## Primary screen
 
 Fae can also share the computer's primary screen, the one that you see when you sit in front of it, instead of a virtual desktop. From home, for example, you can
 continue in the programs that you left open on your computer in the office.
