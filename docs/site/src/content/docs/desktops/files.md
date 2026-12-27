@@ -21,7 +21,9 @@ Drag and drop doesn't work yet in the Fae app on Linux desktops that use Wayland
 
 ## Downloading files
 
-Downloads start from the same window. Choose **Files** in the toolbar, find the file, and click it to save it on the local computer.
+Downloads start from the same window. Choose **Files** in the toolbar, find the file, and click it to save it on the local computer. The bottom of the window shows how much has arrived, and the cross next to it cancels the download:
+
+![The file Wind tunnel.mp4 is downloading, with a progress bar and a button to cancel.](../../../assets/download.webp)
 
 Large files can take a while, and there is no need to wait for them. The Files window can be closed while a transfer is running, as long as the virtual desktop itself stays open. If the connection drops, the transfer starts over as soon as it is back.
 
