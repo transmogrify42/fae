@@ -31,6 +31,9 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     and the delay and the CPU's load with and without it.
 17. A client on a screen with 120 or 144 Hz: what `xrandr` in the desktop says, how many frames per second arrive at 1080p and 4K,
     and the load of the GPU next to 60.
+18. `fae start` with GNOME 50 on Ubuntu 26.04: whether it draws on the GPU, also with the one that `--gpu` chooses, the frame rate and
+    the CPU's load at 1080p and 4K. Its picture comes through the main memory. DMA-BUF would save that copy.
+19. `fae start` with KDE on Wayland: whether its picture stays on the GPU until it is encoded, and the frame rate at 1080p and 4K.
 
 ## On AMD and on Intel
 
@@ -57,3 +60,4 @@ versions test VA-API. Intel always tests VA-API. In this order:
 8. The load in the console. On Intel, nothing is shown.
 9. Rocky Linux 8 with the driver packages that have H.264. Red Hat leaves it out of Mesa.
 10. A computer with GPUs from two vendors, with `--gpu` for each of them.
+11. GNOME and KDE on Wayland, as numbers 18 and 19 above.
