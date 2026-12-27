@@ -29,42 +29,31 @@ Large files can take a while, and there is no need to wait for them. The Files w
 
 Fae manages copy and paste between your computer and the virtual desktop. If you copy something on your computer, it's available on the virtual desktop. The same is true the other way around.
 
-This works for text, including its formatting and links, and for images up to 32 MB. Files have to be uploaded or downloaded instead.
+Text keeps its formatting and links, and images can be up to 32 MB. Files aren't copied this way, so upload or download them instead. In a browser, paste with <kbd>Ctrl</kbd> <kbd>V</kbd>, or <kbd>Command</kbd> <kbd>V</kbd> on a Mac, because the **Paste** entry in a program's menu can insert something older.
 
-:::tip
-In a browser, paste with <kbd>Ctrl</kbd> <kbd>V</kbd>, or <kbd>Command</kbd> <kbd>V</kbd> on a Mac. Choosing **Paste** from a program's menu can insert something that was copied earlier.
-:::
-
-Fae also keeps a history of what was copied in a virtual desktop or pasted into it. All virtual desktops on the same server share it, so something copied in one can be pasted into another.
-
-Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>V</kbd> on a Mac, to open it. **Clipboard** in the toolbar does the same. Each card shows what was copied, in which virtual desktop, and when:
+Copying something new normally replaces whatever was copied before. Fae keeps the earlier copies as well, in a clipboard history that opens with <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>V</kbd> on a Mac. **Clipboard** in the toolbar opens it too:
 
 ![The clipboard history at the bottom of the window, with cards for a paragraph, a command, a table, a link and a picture.](../../../assets/clipboard.webp)
 
-Click a card to paste it into the program in front. To find an older one, start typing.
+Each card is something that was copied, with the newest first. Clicking a card pastes it into the program in front, and typing searches for an older one. All virtual desktops on the same server share the history, so a table copied in one can be pasted into another.
 
-Right-click a card to edit or delete it, or to put it into a group. Groups are for things that are needed again and again, such as commands or addresses. They appear at the top of the history, and **+** adds a new one. Cards in a group stay until they are deleted. All others disappear after 30 days, or sooner once there are 1,000 cards or they take up 512 MB.
+Cards disappear after 30 days, or earlier once there are 1,000 of them or they take up 512 MB. To keep something for longer, such as a command that is needed every week, right-click its card and put it into a group. Groups appear at the top of the history, where **+** adds a new one, and their cards stay until they are deleted. The same menu edits and deletes cards.
 
-Passwords copied from a password manager are left out if the password manager marks them as secret.
+Passwords copied from a password manager stay out of the history, as long as the password manager marks them as secret.
 
 ### Clipboard settings
 
-Open **Settings** in the toolbar and choose **Clipboard** to turn the history off, clear it, or change how long cards are kept. In a browser, choose **Change** next to **Clipboard history**:
+To turn the history off, clear it, or change how long cards are kept, open **Settings** in the toolbar and choose **Clipboard**. In a browser, choose **Change** next to **Clipboard history** instead:
 
 ![The clipboard settings in the Fae app. The menu Unlock with is open, and Your sign-in is selected.](../../../assets/clipboard-settings.webp)
 
-The history is stored on the server, where it is available from every device. It can also be stored on the local computer instead. Switching between the two doesn't move the cards that are already there.
+The history is stored on the server, so the same cards are there from every device. If it shouldn't leave the local computer, it can be stored there instead. Existing cards stay where they are when this changes.
 
-On the server, the history is always encrypted. **Unlock with** decides who has the key:
+On the server, the history is encrypted, and **Unlock with** in the Fae app decides who holds the key. With **Your sign-in**, the server holds it. Signing in is enough to open the history, even after a password or certificate has been replaced, but the administrator of the server could open it as well.
 
-- **Your sign-in** keeps the key on the server. The history opens after signing in, and it is still there after a password or certificate has been replaced. The administrator of the server could open it too.
-- **Your certificate** keeps the key away from the server, so the administrator can't open the stored history. Nobody can recover it if the certificate is lost. Without a suitable certificate, this option is called **Your devices**, and the key stays on the devices that are allowed to open the history.
+**Your certificate** closes that gap by keeping the key away from the server. The administrator can't open the stored history, and in return nobody can recover it if the certificate is lost. Where there is no suitable certificate, the option is called **Your devices**, and each device holds the key itself.
 
-This can only be changed in the Fae app, not in a browser.
-
-### Allowing another device
-
-With **Your certificate** or **Your devices**, a new device or browser shows a code instead of the history. To allow it, open the clipboard settings on a device that already shows the history, compare the code, and choose **Allow**.
+With either of these, a new device first shows a code instead of the history. To let it in, open the clipboard settings on a device that already shows the history, check that the code is the same, and choose **Allow**.
 
 ## Shared virtual desktops
 
