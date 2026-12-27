@@ -1,36 +1,48 @@
 ---
 title: Accessibility
-description: Use a virtual desktop without a mouse, with a screen reader or with larger text.
+description: Use a virtual desktop with only a keyboard, with a screen reader or with larger text.
 ---
 
 ## Keyboard
 
-To open the panel without a mouse, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Period</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd>
-<kbd>Period</kbd> on a Mac. Then press:
+Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Period</kbd> to open the panel, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Period</kbd> on a Mac:
 
-- <kbd>Tab</kbd> to go to the next control
-- <kbd>Space</kbd> to use it
-- <kbd>Escape</kbd> to close the panel and go back to the virtual desktop
+![The panel with Settings, Whiteboard and Files. Tab moves a blue outline from one to the next, and Space opens the one that it is on.](../../../assets/keyboard.webp)
 
-[Keyboard shortcuts](/fae/reference/shortcuts/) has the rest.
+<kbd>Escape</kbd> takes you back to your programs.
 
-## Screen readers
+To go straight to the settings, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Comma</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Comma</kbd>
+on a Mac.
 
-To hear the programs in a virtual desktop, start a screen reader inside it. In a terminal there, this installs and starts Orca:
+## Screen reader
+
+Your own screen reader reads the panel and the settings. For the programs in the virtual desktop, install Orca on the server:
 
 ```sh
-sudo apt install orca speech-dispatcher espeak-ng     # Debian and Ubuntu
-sudo dnf install orca speech-dispatcher               # Red Hat, Rocky and Fedora
-orca
+# Debian and Ubuntu
+sudo apt install orca speech-dispatcher espeak-ng
+
+# Red Hat, Rocky and Fedora
+sudo dnf install orca speech-dispatcher
 ```
 
-For the panel, settings and chat, use the screen reader on your own computer.
+Then make it start with every new virtual desktop. You can do this over SSH, before you connect:
 
-If both use the same keys, change the modifier key in one of them. Otherwise, only the one on your own computer reacts.
+```sh
+mkdir -p ~/.config/autostart
+cat > ~/.config/autostart/orca.desktop <<END
+[Desktop Entry]
+Type=Application
+Name=Orca
+Exec=orca
+END
+fae start
+```
 
 ## Larger text
 
-To make everything in the virtual desktop larger, open the settings and choose a lower **Resolution**. To make only its text larger, change the scale in the settings of
-the desktop environment.
+Open the settings and choose a lower **Resolution**. Everything in the virtual desktop gets larger:
 
-To make the panel, settings and chat larger, change the scale of your own system, or zoom the page in a browser.
+![The same spreadsheet in the same window. Its text is larger with 1280 × 720 than with Automatic.](../../../assets/larger.webp)
+
+To make the panel and the settings larger, zoom the page in a browser. In the app, change the scale of your own system.
