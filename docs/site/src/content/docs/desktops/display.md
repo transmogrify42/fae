@@ -3,13 +3,11 @@ title: Display
 description: Use a virtual desktop in full screen, make its text larger, and continue on your phone.
 ---
 
-A virtual desktop is as large as the window that you open it in. Make the window larger and you get more room to work, just as with a larger monitor. Usually, there is nothing to set up.
-Sometimes you want something else, though: all of your monitors for a day of work, larger text for tired eyes, or a quick look from your phone.
+A virtual desktop is as large as the window that you open it in. Make the window larger, and you get more room to work, just as with a larger monitor.
 
 ## Full screen
 
-When you work in a virtual desktop for hours, full screen makes it feel like the computer in front of you. It covers all your monitors, so you can keep your code on one and the
-documentation on another. If you'd rather keep a monitor for your own computer, such as for your mail, use only one:
+Full screen covers all your monitors with the virtual desktop. To keep the others free for programs on your own computer, use full screen on one monitor:
 
 | | Linux and Windows | macOS |
 | --- | --- | --- |
@@ -39,7 +37,7 @@ sees the same resolution.
 
 ## Phones and tablets
 
-To check on a long calculation from the train, or show a colleague something in the hallway, continue on your phone. There is nothing to install. In the settings, choose
+You can open the same virtual desktop on your phone or tablet, with nothing to install. In the settings, choose
 **Show code** next to **Another device**, and scan the code with your phone's camera:
 
 ![The settings, with the button Show code marked.](../../../assets/another-device.webp)
