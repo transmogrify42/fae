@@ -29,7 +29,9 @@ Large files can take a while, and there is no need to wait for them. The Files w
 
 ## Copy and paste
 
-Copy and paste works between the two computers as it does within one. Text or an image that is copied on the local computer can be pasted into any program in the virtual desktop, and the same goes for the other direction. Text keeps its formatting, including links, and images can be up to 32 MB. Files are the exception, and have to be uploaded or downloaded instead.
+Fae manages copy and paste between your computer and the virtual desktop. If you copy something on your computer, it's available on the virtual desktop. The same is true the other way around.
+
+This works for text, including its formatting and links, and for images up to 32 MB. Files have to be uploaded or downloaded instead.
 
 :::tip
 In a browser, paste with <kbd>Ctrl</kbd> <kbd>V</kbd>, or <kbd>Command</kbd> <kbd>V</kbd> on a Mac. Choosing **Paste** from a program's menu can insert something that was copied earlier.
