@@ -128,6 +128,11 @@
 <td>The owner</td>
 </tr>
 <tr>
+<td><code dir="auto">keepClipboardHistory</code></td>
+<td>Keep a history of their clipboard. On the server, only the owner has one</td>
+<td>Everyone</td>
+</tr>
+<tr>
 <td><code dir="auto">fileDownload</code></td>
 <td>Download files, and look into folders</td>
 <td>The owner</td>
@@ -316,6 +321,28 @@
 <td><code dir="auto">context.sizeBytes</code></td>
 <td>Number</td>
 <td>How much it is. Zero when someone has only said that they copied something</td>
+</tr>
+</tbody>
+</table>
+<p>More conditions for <code dir="auto">keepClipboardHistory</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">context.storage</code></td>
+<td>Text</td>
+<td>Where it is stored: <code dir="auto">"server"</code> or <code dir="auto">"thisComputer"</code></td>
+</tr>
+<tr>
+<td><code dir="auto">context.unlockedWith</code></td>
+<td>Text</td>
+<td><code dir="auto">"signIn"</code> or <code dir="auto">"certificate"</code> on the server, and <code dir="auto">"nothing"</code> on their computer</td>
 </tr>
 </tbody>
 </table>
