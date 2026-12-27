@@ -6,7 +6,9 @@
 //! back. Only the CSS below comes along, and only with values that are harmless. Cards only need the
 //! names of the typefaces, and show those that are installed.
 
-use scraper::{ElementRef, Html, Node, Selector};
+use html5ever::tendril::TendrilSink;
+use html5ever::{Attribute, ParseOpts, parse_document};
+use markup5ever_rcdom::{Handle, NodeData, RcDom};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -115,14 +117,14 @@ impl Rich {
     fn read_with(html: &str, most: usize, keeps_css: bool) -> Self {
         // Windows puts something before it.
         let html = html.find('<').map_or(html, |start| &html[start..]);
-        let page = Html::parse_document(html);
+        let page = parse_document(RcDom::default(), ParseOpts::default()).one(html);
         let mut reader = Reader {
             blocks: Vec::new(),
             left: most,
-            rules: rules_of(&page),
+            rules: rules_of(&page.document),
             keeps_css,
         };
-        reader.children(page.root_element(), &Style::default(), Look::Text, 0);
+        reader.children(&page.document, &Style::default(), Look::Text, 0);
         let mut blocks = reader.blocks;
         for block in &mut blocks {
             block
@@ -245,36 +247,70 @@ struct Style {
     block: String,
 }
 
+/// The start of an element.
+struct Tag<'a> {
+    name: &'a str,
+    attributes: &'a [Attribute],
+}
+
+impl Tag<'_> {
+    fn own(&self, name: &str) -> &str {
+        let mut all = self.attributes.iter();
+        let own = all.find(|own| &*own.name.local == name);
+        own.map_or("", |own| &own.value)
+    }
+}
+
+/// CSS for all elements with this name, if it has one, and these classes.
+struct Rule {
+    element: String,
+    classes: Vec<String>,
+    css: String,
+}
+
+impl Rule {
+    fn is_for(&self, tag: &Tag) -> bool {
+        let has = |class: &String| tag.own("class").split_whitespace().any(|own| own == class);
+        (self.element.is_empty() || self.element == tag.name) && self.classes.iter().all(has)
+    }
+}
+
 struct Reader {
     blocks: Vec<Block>,
     /// How many letters still fit.
     left: usize,
     /// Of its style sheets, those for single elements and classes.
-    rules: Vec<(Selector, String)>,
+    rules: Vec<Rule>,
     keeps_css: bool,
 }
 
 impl Reader {
-    fn children(&mut self, of: ElementRef, style: &Style, look: Look, depth: usize) {
-        for child in of.children() {
+    fn children(&mut self, of: &Handle, style: &Style, look: Look, depth: usize) {
+        for child in of.children.borrow().iter() {
             if self.left == 0 {
                 return;
             }
-            if let Node::Text(text) = child.value() {
-                self.write(text, &style.run, look);
-            } else if let Some(child) = ElementRef::wrap(child) {
-                self.element(child, style, look, depth + 1);
+            match &child.data {
+                NodeData::Text { contents } => self.write(&contents.borrow(), &style.run, look),
+                NodeData::Element { name, attrs, .. } => {
+                    let tag = Tag {
+                        name: &name.local,
+                        attributes: &attrs.borrow(),
+                    };
+                    self.element(child, &tag, style, look, depth + 1);
+                }
+                _ => {}
             }
         }
     }
 
-    fn element(&mut self, element: ElementRef, style: &Style, look: Look, depth: usize) {
-        let name = element.value().name();
+    fn element(&mut self, element: &Handle, tag: &Tag, style: &Style, look: Look, depth: usize) {
+        let name = tag.name;
         if depth > DEEPEST || matches!(name, "head" | "style" | "script" | "title" | "template") {
             return;
         }
         let before = &style.block;
-        let style = self.styled(element, style);
+        let style = self.styled(tag, style);
         let own = match name {
             "h1" => Some(Look::Title),
             "h2" | "h3" | "h4" | "h5" | "h6" => Some(Look::Heading),
@@ -425,12 +461,21 @@ fn tidy(cell: &mut Vec<Run>, look: Look) {
 
 /// The rules of its style sheets for elements and classes, such as `h1.western`. Those for classes
 /// come last, because they count more.
-fn rules_of(page: &Html) -> Vec<(Selector, String)> {
-    let sheets = Selector::parse("style").expect("it is valid");
-    let text: String = page
-        .select(&sheets)
-        .flat_map(|sheet| sheet.text())
-        .collect();
+fn rules_of(page: &Handle) -> Vec<Rule> {
+    let mut text = String::new();
+    let mut left = vec![(page.clone(), false)];
+    while let Some((node, is_sheet)) = left.pop() {
+        let is_sheet = match &node.data {
+            NodeData::Text { contents } if is_sheet => {
+                text += &contents.borrow();
+                continue;
+            }
+            NodeData::Element { name, .. } => &*name.local == "style",
+            _ => false,
+        };
+        let children = node.children.borrow();
+        left.extend(children.iter().rev().map(|child| (child.clone(), is_sheet)));
+    }
     let text = text.replace("<!--", "").replace("-->", "");
     let mut rest = text.as_str();
     let mut bare = String::new();
@@ -449,22 +494,25 @@ fn rules_of(page: &Html) -> Vec<(Selector, String)> {
                 .all(|letter| letter.is_ascii_alphanumeric() || "._-".contains(letter))
         };
         for name in names.split(',').map(str::trim).filter(is_simple) {
-            if let Ok(selector) = Selector::parse(name) {
-                rules.push((name.contains('.'), selector, own.to_owned()));
-            }
+            let mut parts = name.split('.').map(str::to_owned);
+            rules.push(Rule {
+                element: parts.next().unwrap_or_default().to_lowercase(),
+                classes: parts.collect(),
+                css: own.to_owned(),
+            });
         }
     }
-    rules.sort_by_key(|(is_class, ..)| *is_class);
-    let rules = rules.into_iter();
-    rules.map(|(_, selector, own)| (selector, own)).collect()
+    rules.retain(|rule| !rule.element.is_empty() || !rule.classes.is_empty());
+    rules.sort_by_key(|rule| !rule.classes.is_empty());
+    rules
 }
 
 impl Reader {
-    fn styled(&self, element: ElementRef, before: &Style) -> Style {
+    fn styled(&self, tag: &Tag, before: &Style) -> Style {
         let mut style = before.clone();
         let run = &mut style.run;
-        let name = element.value().name();
-        let own = |name| element.value().attr(name).unwrap_or_default();
+        let name = tag.name;
+        let own = |name| tag.own(name);
         match name {
             "b" | "strong" | "th" => run.bold = true,
             "i" | "em" => run.italic = true,
@@ -495,8 +543,8 @@ impl Reader {
             _ => {}
         }
         let sheets = self.rules.iter();
-        let sheets = sheets.filter(|(selector, _)| selector.matches(&element));
-        let sheets = sheets.map(|(_, own)| own.as_str());
+        let sheets = sheets.filter(|rule| rule.is_for(tag));
+        let sheets = sheets.map(|rule| rule.css.as_str());
         for rule in sheets.chain([own("style")]).flat_map(|own| own.split(';')) {
             if let Some((property, value)) = rule.split_once(':') {
                 let property = property.trim().to_lowercase();

@@ -11,8 +11,9 @@ repository.workspace = true
 aws-lc-rs.workspace = true
 base64 = "0.22"
 fae-protocol.workspace = true
+html5ever = "0.40"
 image.workspace = true
-scraper = { version = "0.29", default-features = false }
+markup5ever_rcdom = "0.40"
 serde.workspace = true
 serde_json.workspace = true
 
