@@ -1,37 +1,41 @@
 ---
 title: Kerberos
-description: Let people sign in to a shared server with their ticket from Active Directory or FreeIPA.
+description: Let people open their virtual desktops without signing in again.
 ---
 
-Let people open their virtual desktops on a shared server without signing in again, once they have signed in to their own computer. You need Active Directory, FreeIPA or
-another Kerberos realm. It isn't available for your own virtual desktops.
+In a network with Active Directory or FreeIPA, people sign in to their own computer. With Kerberos, that is enough for Fae too. They open their virtual desktops on a shared server without typing a password again.
+
+Kerberos works only on a shared server, not for your own virtual desktops. It is best together with another sign-in method, for people who connect from a computer outside of your network.
 
 ## Setup
 
-1. Put a key for the service `HTTP/server.example.com`, with the server's full name, into `/etc/krb5.keytab`.
-2. Name the realm:
+1. Create a key for the service `HTTP/server.example.com`, with the full name of your server, and save it in `/etc/krb5.keytab`. In Active Directory and FreeIPA, this is called a keytab.
 
-```toml title="/etc/fae/kerberos.toml"
-realm = "EXAMPLE.COM"
+2. Write the name of your realm into this file:
 
-# The rest is optional.
-keytab = "/etc/fae/fae.keytab"              # default: /etc/krb5.keytab
-passwords = false                           # no passwords next to this
+   ```toml title="/etc/fae/kerberos.toml"
+   realm = "EXAMPLE.COM"
 
-[[accounts]]                                # default: zoe@EXAMPLE.COM uses the Linux account zoe
-person = "zoe@EXAMPLE.COM"
-account = "ec2-user"
-```
+   # The rest is optional.
+   # Default: /etc/krb5.keytab
+   keytab = "/etc/fae/fae.keytab"
+   # No passwords next to this
+   passwords = false
+
+   # Default: zoe@EXAMPLE.COM uses the Linux account zoe
+   [[accounts]]
+   person = "zoe@EXAMPLE.COM"
+   account = "ec2-user"
+   ```
 
 ## Signing in
 
-People have to use the full name of the server:
+In the Fae app, people connect with the full name of the server:
 
 ```sh
 fae connect --kerberos fae://server.example.com
 ```
 
-On Windows, their sign-in to the computer is enough. On Linux and macOS, they may have to run `kinit` first.
+On Windows, nothing else is needed. On Linux and macOS, people may have to run `kinit` first.
 
-In a browser, this works only if its settings allow it for your server. In Chrome, that is the policy `AuthServerAllowlist`, and in Firefox it is
-`network.negotiate-auth.trusted-uris`.
+Browsers use Kerberos only for servers that you allow. In Chrome, set the policy `AuthServerAllowlist`, and in Firefox `network.negotiate-auth.trusted-uris`.

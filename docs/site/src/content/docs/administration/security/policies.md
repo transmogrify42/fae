@@ -106,11 +106,15 @@ unless { context.managedDevice };
 For this last one, mark the computers that you manage. Either your device manager gives each of them a certificate, or your sign-in provider adds a claim. Set up either or both on the server:
 
 ```toml title="/etc/fae/devices.toml"
-authorities = "/etc/fae/devices-ca.pem"     # issues certificates only to managed computers
-revoked = ["/etc/fae/devices-revoked.pem"]  # optional
+# Issues certificates only to managed computers
+authorities = "/etc/fae/devices-ca.pem"
+# Optional
+revoked = ["/etc/fae/devices-revoked.pem"]
 
-claim = "managed"                           # in the provider's ID token, or a SAML attribute
-values = ["true"]                           # optional: any of these counts
+# In the provider's ID token, or a SAML attribute
+claim = "managed"
+# Optional: any of these counts
+values = ["true"]
 ```
 
 The account `fae` has to be able to read the authorities. Restart the service after you change them. In a browser, people don't have to do anything else. In the app, they add `--device-certificate laptop.pem`, or `--managed-computer` on macOS and Windows. Links from `fae share` and connections over

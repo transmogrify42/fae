@@ -28,8 +28,11 @@ To check that it works, open `https://server` in a browser, with the name of you
 Give everyone the address of the server. In a browser, it is `https://server`. In the Fae app, people enter `server`, or use a terminal:
 
 ```sh
-fae connect server        # opens your virtual desktop, or starts one
-fae connect server:work   # opens the one with the name work
+# Opens your virtual desktop, or starts one
+fae connect server
+
+# Opens the one with the name work
+fae connect server:work
 ```
 
 If someone's username on the server is different from the one on their own computer, they write `zoe@server`. People who prefer a terminal on the server can also [use `fae start`](/fae/desktops/managing/).

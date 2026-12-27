@@ -3,58 +3,69 @@ title: PKI
 description: Let people sign in with personal certificates and smart cards.
 ---
 
-Let people sign in with a personal certificate instead of a password. The certificate is a file on their computer, or on a smart card such as an employee badge.
-This is for you if your organization already issues certificates to people.
+If your organization gives people personal certificates, for example on their employee badge, they can use them to sign in to Fae. They don't need a password, and you don't have to add each person, because everyone with a valid certificate can sign in.
 
-Everyone who has a valid certificate can sign in, so you don't have to add people one by one.
+You can use PKI for your own virtual desktops and for a shared server. If your organization doesn't issue certificates yet, another [sign-in method](/fae/administration/server/setup/#sign-in-methods) is easier to set up.
 
 ## Setup
 
-You need the certificate of the authority as a file. Run this on the server:
+Certificates are issued by an authority. Get the certificate of this authority as a file, and start the setup on the server:
 
 ```sh
-fae auth add pki        # for your own desktops
+fae auth add pki        # for your own virtual desktops
 sudo fae auth add pki   # on a shared server
 ```
 
-For your own virtual desktops, also enter the name in your certificate, its DN. This prints it:
+For your own virtual desktops, also enter the name in your certificate, so that you are the owner. This command shows it:
 
 ```sh
 openssl x509 -in me.pem -noout -subject
 ```
 
-On a shared server, restart the service afterwards with `sudo systemctl restart fae`, so that browsers offer the right certificates. You can also
-set this up in the [admin console](/fae/administration/server/admin-console/), under **Authentication**.
+On a shared server, restart the service with `sudo systemctl restart fae`, so that browsers offer the right certificates. You can also do the setup under **Authentication** in the [admin console](/fae/administration/server/admin-console/).
 
-## Certificates and smart cards
+## Signing in
 
-In the app, name the file with your certificate, or use your smart card. In a browser, choose your certificate from the list that opens:
+In a browser, people open the address of the server, and choose their certificate from a list.
+
+In the Fae app, it depends on where the certificate is:
 
 ```sh
-fae connect server:32 --certificate zoe.pem
-fae connect server:32 --smart-card
+# In a file
+fae connect server:work --certificate zoe.pem
+
+# On a smart card
+fae connect server:work --smart-card
+
+# In the keychain of macOS, or in the store of Windows
+fae connect server:work --my-certificate
 ```
 
-For smart cards, the computer in front of you needs [OpenSC](https://github.com/OpenSC/OpenSC). If your card has a library of its own, name it, such as
-`--smart-card=/usr/lib/library.so`.
-
-On macOS and Windows, `--my-certificate` uses the certificates in the keychain or in the Windows certificate store.
+For a smart card, install [OpenSC](https://github.com/OpenSC/OpenSC) on the computer with the card reader. If the card comes with its own software, name its library, such as `--smart-card=/usr/lib/library.so`.
 
 ## Settings
 
-Use this file to turn off passwords, or to lock out people whose certificates were revoked. For your own virtual desktops, it is `~/.config/fae/certificates.toml`.
+The setup writes this file. For your own virtual desktops, it is `~/.config/fae/certificates.toml`. You can change it, for example to turn off passwords:
 
 ```toml title="/etc/fae/certificates.toml"
-authorities = "/etc/fae/people-ca.pem"      # who issues certificates to people
+# Who issues certificates to people
+authorities = "/etc/fae/people-ca.pem"
 
 # The rest is optional.
-revoked = ["/etc/fae/revoked.pem"]          # lists of revoked certificates
-person = "common-name"                      # or "email", or "principal-name" from Active Directory
-domain = "example.com"                      # zoe@example.com uses the Linux account zoe
-passwords = false                           # no passwords next to this
+# Lists of revoked certificates
+revoked = ["/etc/fae/revoked.pem"]
+# Or "email", or "principal-name" from Active Directory
+person = "common-name"
+# zoe@example.com uses the Linux account zoe
+domain = "example.com"
+# No passwords next to this
+passwords = false
 ```
 
-- The account `fae` has to be able to read the authorities. Restart the service after you change them.
-- New lists of revoked certificates apply right away. Keep them current: once a list has expired, nobody can sign in with a certificate.
-- The organizational units in a certificate are the person's groups. You can use them in [policies](/fae/administration/security/policies/) and to
-  [let people in](/fae/administration/users/groups/).
+If a certificate is stolen, the authority puts it on a list of revoked certificates. With `revoked`, nobody can sign in with one of those. New lists are used right away. Replace a list before it expires, because nobody can sign in with a certificate after that.
+
+The account `fae` needs permission to read the file with the authorities. Restart the service after you change that file.
+
+## Groups
+
+The organizational units in a certificate count as groups. You can [share with them](/fae/administration/users/groups/#groups-from-your-provider), and use them in [policies](/fae/administration/security/policies/).

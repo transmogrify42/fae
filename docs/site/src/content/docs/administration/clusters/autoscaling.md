@@ -14,9 +14,12 @@ Add this to the list of servers on the gateway:
 ```toml title="/etc/fae/servers.toml"
 [power]
 command = ["/usr/local/sbin/power"] # gets "on" or "off", and the server's name
-ready = 1                           # servers of each kind that stay on with room for a desktop
-idle-minutes = 30                   # how long a server has no desktops before it is turned off
-desktops = 20                       # how many a server takes. Default: no limit
+# Servers of each kind that stay on with room for a desktop
+ready = 1
+# How long a server has no desktops before it is turned off
+idle-minutes = 30
+# How many a server takes. Default: no limit
+desktops = 20
 
 [[servers]]
 name = "render-1"

@@ -12,10 +12,14 @@ Choose where recordings are saved and how long they stay:
 
 ```toml title="/etc/fae/recordings.toml"
 # All of these are optional.
-folder = "/recordings"  # instead of people's homes
-days = 30               # how long recordings are kept
-remember-hours = 168    # how far back time travel can go. Without this, as far as people want
-read-text = false       # don't read the text on the screen for the search
+# Instead of people's homes
+folder = "/recordings"
+# How long recordings are kept
+days = 30
+# How far back time travel can go. Without this, as far as people want
+remember-hours = 168
+# Don't read the text on the screen for the search
+read-text = false
 ```
 
 Older recordings are deleted within an hour while their owner has a virtual desktop open, and otherwise when they start the next one.

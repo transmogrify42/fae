@@ -13,12 +13,15 @@ List the types in this file on the server. If you have a [gateway](/fae/administ
 
 ```toml title="/etc/fae/pools.toml"
 [[pools]]
-name = "Office"                     # what people choose
+# What people choose
+name = "Office"
 
 [[pools]]
 name = "CAD"
-servers = ["render-1", "render-2"]  # default: all servers
-command = ["startxfce4"]            # default: the installed desktop environment
+# Default: all servers
+servers = ["render-1", "render-2"]
+# Default: the installed desktop environment
+command = ["startxfce4"]
 ```
 
 ## Access
@@ -43,7 +46,8 @@ Write the name of the image instead of a command:
 [[pools]]
 name = "CAD"
 image = "registry.example.com/cad:2026.1"
-options = ["--volume=/projects:/projects"]  # optional: more options for Podman
+# Optional: more options for Podman
+options = ["--volume=/projects:/projects"]
 ```
 
 An image needs a desktop environment and the programs that you want to offer. This is a small one with only Xfce:
