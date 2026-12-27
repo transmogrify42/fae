@@ -57,6 +57,8 @@ const MODE: &str = "fae";
 const EXTENSION: &str = "in-front@fae";
 const EXTENSION_CODE: &str = include_str!("gnome_shell/extension.js");
 
+const SPEAKERS: &str = include_str!("gnome_sound.conf");
+
 /// The programs stop in this order.
 pub struct GnomeDesktop {
     shell: Program,
@@ -91,7 +93,7 @@ impl GnomeDesktop {
             .env("RUNNING_UNDER_GDM", "yes");
         let mut pipewire = own.command("pipewire");
         let mut wireplumber = own.command("wireplumber");
-        // The sound goes to Fae. This is for pictures.
+        // It has nothing to do with the computer's own sound.
         wireplumber.args(["--profile", "video-only"]);
 
         let session = gnome_session::Session::default();
@@ -105,7 +107,16 @@ impl GnomeDesktop {
         wait_for("PipeWire", &mut pipewire, || {
             UnixStream::connect(own.folder.path().join("pipewire-0")).is_ok()
         })?;
-        let others = vec![Program::start(&mut wireplumber)?, pipewire];
+        // Most apps find Fae's sound server without this. It ends by itself if PipeWire can't do it.
+        let config = record.folder.join("sound.conf");
+        std::fs::write(&config, SPEAKERS)?;
+        let mut speakers = own.command("pipewire");
+        speakers.arg("--config").arg(&config);
+        let others = vec![
+            Program::start(&mut speakers)?,
+            Program::start(&mut wireplumber)?,
+            pipewire,
+        ];
         let mut desktop = Self {
             shell: Program::start(&mut shell)?,
             others,
