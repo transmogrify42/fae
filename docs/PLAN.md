@@ -2415,10 +2415,10 @@ Results so far:
     - GNOME needs `/tmp/.X11-unix` to belong to root or to the person. In a container for several people it may belong to the first.
       Fae says so.
     - A picture that was copied in KDE and is read by an X11 program has other bytes than the original. Why isn't known.
-    - GNOME's picture goes through the main memory, also with a GPU.
+    - GNOME's picture goes through the main memory, also with a GPU. Fae doesn't tell GNOME which GPU `--gpu` has chosen.
   - Not tested: any GPU (see `docs/GPU-TESTS.md`), a computer where someone is signed in at the monitor, desktops of the managed
-    service, sway and other compositors, input methods for Chinese and Japanese, scaling in KDE, GNOME 47 to 49, and
-    Rocky Linux 8 with this change.
+    service, sway and other compositors, input methods for Chinese and Japanese, scaling in KDE, GNOME 47 to 49, `fae channel`,
+    policies and watermarks on these desktops, and Rocky Linux 8 with this change.
 
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?

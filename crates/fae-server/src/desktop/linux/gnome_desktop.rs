@@ -18,6 +18,7 @@ use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
 use zbus::blocking::fdo::DBusProxy;
@@ -53,6 +54,9 @@ const SETTINGS: [(&str, bool); 3] = [
     ("/org/gnome/desktop/lockdown/disable-user-switching", true),
     ("/org/gnome/shell/always-show-log-out", true),
 ];
+
+/// How long GNOME can take for an answer. If it hangs, Fae must not.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 const MODE: &str = "fae";
 const EXTENSION: &str = "in-front@fae";
@@ -105,6 +109,7 @@ impl GnomeDesktop {
             .name(gnome_session::NAME)?
             .serve_at(gnome_session::PLACE, session.clone())?
             .serve_at(Presence::PLACE, Presence)?
+            .method_timeout(PATIENCE)
             .build()?;
         session.listen(&connection, wake)?;
         let mut pipewire = Program::start(&mut pipewire)?;
