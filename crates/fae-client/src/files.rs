@@ -21,6 +21,9 @@ const WIDTH: f32 = 656.0;
 const HEIGHT: f32 = 560.0;
 const ROW: f32 = 40.0;
 
+/// How wide the window is, at least, that has its buttons beside the way to the folder.
+const NARROW: f32 = 440.0;
+
 /// Where the columns after the name start, from the right.
 const CHANGED: f32 = 236.0;
 const SIZE: f32 = 104.0;
@@ -54,6 +57,8 @@ pub enum Done {
     Closed,
     /// They want to choose files to upload.
     Upload,
+    /// They want to choose folders to upload.
+    UploadFolder,
     /// They want to choose where this file goes.
     Download {
         path: String,
@@ -152,12 +157,16 @@ impl Files {
         folder.filter(|folder| folder.problem.is_empty())
     }
 
-    /// To the folder that the window shows, or else to the one for downloads.
+    /// Files and folders, to the folder that the window shows, or else to the one for downloads.
     pub fn upload(&self, files: Vec<PathBuf>) {
         if self.may.send && !files.is_empty() {
             let folder = self.shown().map(|folder| folder.path.clone().into_owned());
             let folder = folder.unwrap_or_default();
-            self.wish(Wish::Upload { files, folder });
+            self.wish(Wish::Upload {
+                files,
+                folder,
+                back: self.courier.clone(),
+            });
         }
     }
 
@@ -244,12 +253,12 @@ impl Files {
                     });
                 });
                 ui.add_space(16.0);
+                // The way to the folder needs all of its line there.
+                let is_narrow = size.x < NARROW;
                 row(ui, 36.0, |ui| {
-                    if self.may.send {
+                    if self.may.send && !is_narrow {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if button(ui, "Upload", true, vec2(0.0, 36.0)).clicked() {
-                                done = Done::Upload;
-                            }
+                            draw_uploads(ui, 0.0, &mut done);
                             ui.add_space(8.0);
                             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                 self.draw_way(ui);
@@ -259,6 +268,16 @@ impl Files {
                         self.draw_way(ui);
                     }
                 });
+                let mut above = 96.0;
+                if self.may.send && is_narrow {
+                    ui.add_space(8.0);
+                    row(ui, 36.0, |ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            draw_uploads(ui, (size.x - 8.0) / 2.0, &mut done);
+                        });
+                    });
+                    above += 44.0;
+                }
                 ui.add_space(12.0);
                 if self.may.get {
                     let count = self.transfers.len().min(2) as f32;
@@ -267,7 +286,7 @@ impl Files {
                     } else {
                         0.0
                     };
-                    let wanted = self.draw_folder(ui, (size.y - 96.0 - below).max(120.0));
+                    let wanted = self.draw_folder(ui, (size.y - above - below).max(120.0));
                     if let Some((path, size)) = wanted {
                         done = Done::Download { path, size };
                     }
@@ -311,6 +330,7 @@ impl Files {
             }
         });
         let way = ScrollArea::horizontal()
+            .id_salt("way")
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .stick_to_right(true);
         way.show(ui, |ui| {
@@ -466,6 +486,18 @@ impl Files {
             }
             State::Failed(reason) => reason.clone(),
         }
+    }
+}
+
+/// The buttons to upload something, from the right. They are at least this wide.
+fn draw_uploads(ui: &mut Ui, width: f32, done: &mut Done) {
+    let size = vec2(width, 36.0);
+    if button(ui, "Upload", true, size).clicked() {
+        *done = Done::Upload;
+    }
+    ui.add_space(4.0);
+    if button(ui, "Upload folder", false, size).clicked() {
+        *done = Done::UploadFolder;
     }
 }
 

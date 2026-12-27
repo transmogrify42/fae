@@ -1040,7 +1040,8 @@ impl Panel {
                 match self.files.draw(&context) {
                     Done::Nothing => {}
                     Done::Closed => next = None,
-                    Done::Upload => self.loader.pick_uploads(),
+                    Done::Upload => self.loader.pick_uploads(false),
+                    Done::UploadFolder => self.loader.pick_uploads(true),
                     Done::Download { path, size } => self.loader.pick_place(path, size),
                 }
             }

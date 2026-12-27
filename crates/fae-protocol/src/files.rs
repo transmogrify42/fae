@@ -21,6 +21,8 @@ pub enum FilesWanted<'a> {
     Get(FileInfo<'a>),
     /// What `Printed` said, with the same path.
     GetPrinted(FileInfo<'a>),
+    /// In the folder in `path`, or in the one for downloads if that is empty.
+    MakeFolder(FileInfo<'a>),
     Received(FileProgress),
     Stop(u64),
 }
@@ -36,7 +38,7 @@ pub enum FilesTold<'a> {
     Received(FileProgress),
     /// This person has printed something, as PDF. The path is only to find it again.
     Printed(FileInfo<'a>),
-    /// A whole file has arrived in the desktop. This is where it is.
+    /// A whole file has arrived in the desktop, or a folder is there. This is where it is.
     Done(FileInfo<'a>),
     Stopped {
         number: u64,
@@ -51,6 +53,8 @@ pub struct FileInfo<'a> {
     pub path: Cow<'a, str>,
     pub name: Cow<'a, str>,
     pub size: u64,
+    /// An answer to the same got lost with a connection, so this may be there already.
+    pub is_again: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -70,6 +74,8 @@ pub struct FileProgress {
 pub struct MayUseFiles {
     pub send: bool,
     pub get: bool,
+    /// Older desktops can't, and don't answer.
+    pub make_folders: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -122,6 +128,7 @@ impl<'a> FileInfo<'a> {
             path: from.get_path()?.to_str()?.into(),
             name: from.get_name()?.to_str()?.into(),
             size: from.get_size(),
+            is_again: from.get_is_again(),
         })
     }
 
@@ -130,6 +137,7 @@ impl<'a> FileInfo<'a> {
         to.set_path(&*self.path);
         to.set_name(&*self.name);
         to.set_size(self.size);
+        to.set_is_again(self.is_again);
     }
 
     fn bytes(&self) -> usize {
@@ -210,6 +218,7 @@ impl<'a> FilesWanted<'a> {
             Which::Part(part) => Self::Part(FilePart::read(part?)?),
             Which::Get(file) => Self::Get(FileInfo::read(file?)?),
             Which::GetPrinted(file) => Self::GetPrinted(FileInfo::read(file?)?),
+            Which::MakeFolder(folder) => Self::MakeFolder(FileInfo::read(folder?)?),
             Which::Received(progress) => Self::Received(FileProgress::read(progress?)),
             Which::Stop(number) => Self::Stop(number),
         }))
@@ -222,6 +231,7 @@ impl<'a> FilesWanted<'a> {
             Self::Part(part) => part.write(to.init_part()),
             Self::Get(file) => file.write(to.init_get()),
             Self::GetPrinted(file) => file.write(to.init_get_printed()),
+            Self::MakeFolder(folder) => folder.write(to.init_make_folder()),
             Self::Received(progress) => progress.write(to.init_received()),
             Self::Stop(number) => to.set_stop(*number),
         }
@@ -230,7 +240,10 @@ impl<'a> FilesWanted<'a> {
     pub(crate) fn bytes(&self) -> usize {
         match self {
             Self::List(folder) => folder.len(),
-            Self::Send(file) | Self::Get(file) | Self::GetPrinted(file) => file.bytes(),
+            Self::Send(file)
+            | Self::Get(file)
+            | Self::GetPrinted(file)
+            | Self::MakeFolder(file) => file.bytes(),
             Self::Part(part) => part.data.len(),
             Self::Received(_) | Self::Stop(_) => 0,
         }
@@ -250,6 +263,7 @@ impl<'a> FilesTold<'a> {
                 Self::MayUse(MayUseFiles {
                     send: may.get_send(),
                     get: may.get_get(),
+                    make_folders: may.get_make_folders(),
                 })
             }
             Which::Folder(folder) => Self::Folder(Folder::read(folder?)?),
@@ -274,6 +288,7 @@ impl<'a> FilesTold<'a> {
                 let mut to = to.init_may_use();
                 to.set_send(may.send);
                 to.set_get(may.get);
+                to.set_make_folders(may.make_folders);
             }
             Self::Folder(folder) => folder.write(to.init_folder()),
             Self::Opened(file) => file.write(to.init_opened()),

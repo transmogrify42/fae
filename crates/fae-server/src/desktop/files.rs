@@ -4,14 +4,14 @@
 use super::policies::Action;
 use super::system;
 use super::viewers::Viewers;
-use fae_protocol::saving::{Unfinished, downloads};
+use fae_protocol::saving::{self, Unfinished, downloads, is_empty_folder};
 use fae_protocol::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, PART, Pace, ToClient,
 };
 use std::collections::HashMap;
 use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tokio::sync::{Semaphore, mpsc};
@@ -30,7 +30,7 @@ const MOST_ENTRIES: usize = 10_000;
 const LOOK: Duration = Duration::from_secs(1);
 
 const TOO_MANY: &str = "Too many files at once";
-const NOT_TO: &str = "You don't have permission to copy this file to the desktop";
+const NOT_TO: &str = "You don't have permission to copy this to the desktop";
 const NOT_FROM: &str = "You don't have permission to copy this from the desktop";
 
 /// The files of one connection.
@@ -82,6 +82,7 @@ impl Files {
             FilesWanted::Send(file) => self.copy(file, to_desktop),
             FilesWanted::Get(file) => self.copy(file, from_desktop),
             FilesWanted::GetPrinted(file) => self.copy(file, from_printer),
+            FilesWanted::MakeFolder(folder) => self.copy(folder, make_folder),
             FilesWanted::Part(FilePart { number, data }) => {
                 self.pass_on(number, Arrived::Part(data.to_owned()));
             }
@@ -148,9 +149,8 @@ impl Person {
         (self.viewers).may_copy_file(self.id, action, path, bytes)
     }
 
-    fn note(&self, action: Action, path: &Path, bytes: u64) {
-        let path = system::written(path);
-        self.viewers.note_file(self.id, action, &path, bytes);
+    fn note(&self, action: Action, path: &str, bytes: u64) {
+        self.viewers.note_file(self.id, action, path, bytes);
     }
 }
 
@@ -222,11 +222,27 @@ fn find_folder(path: &str) -> Result<PathBuf, String> {
     path.canonicalize().map_err(explain)
 }
 
+/// Where something from the person goes: the folder for downloads if `path` is empty.
+fn find_target(path: &str, name: &str) -> Result<PathBuf, String> {
+    if !system::is_file_name(name) {
+        return Err("This name can't be used on the desktop".into());
+    }
+    if !path.is_empty() {
+        return find_folder(path);
+    }
+    let folder = downloads().ok_or("You have no home folder")?;
+    fs::create_dir_all(&folder).map_err(explain)?;
+    folder.canonicalize().map_err(explain)
+}
+
+/// Policies tell a folder from a file by the slash at the end.
+fn with_slash(path: &str) -> String {
+    format!("{}/", path.trim_end_matches('/'))
+}
+
 fn list(person: &Person, folder: &str) -> Result<Folder<'static>, String> {
-    // Policies tell a folder from a file by the slash at the end.
     let may = |path: &str| {
-        let path = format!("{}/", path.trim_end_matches('/'));
-        let may = person.may(Action::FileDownload, &path, 0);
+        let may = person.may(Action::FileDownload, &with_slash(path), 0);
         let why = "You don't have permission to see this folder";
         may.then_some(()).ok_or(why)
     };
@@ -280,16 +296,7 @@ fn to_desktop(
     mut arriving: mpsc::Receiver<Arrived>,
 ) -> Result<(), String> {
     let name = &*file.name;
-    if !system::is_file_name(name) {
-        return Err("This name can't be used on the desktop".into());
-    }
-    let folder = if file.path.is_empty() {
-        let folder = downloads().ok_or("You have no home folder")?;
-        fs::create_dir_all(&folder).map_err(explain)?;
-        folder.canonicalize().map_err(explain)?
-    } else {
-        find_folder(&file.path)?
-    };
+    let folder = find_target(&file.path, name)?;
     let action = Action::FileUpload;
     let mut permission = Permission::ask(person, action, folder.join(name), file.size)?;
     if !system::has_room(&folder, file.size) {
@@ -321,13 +328,45 @@ fn to_desktop(
         }));
     }
     permission.check()?;
-    let name = unfinished.keep(name).map_err(explain)?;
-    person.note(action, &folder.join(&name), bytes);
+    let name = if file.is_again && unfinished.is_there(name).unwrap_or(false) {
+        name.to_owned()
+    } else {
+        unfinished.keep(name).map_err(explain)?
+    };
+    person.note(action, &system::written(&folder.join(&name)), bytes);
     person.tell(FilesTold::Done(FileInfo {
         number: file.number,
         path: system::written(&folder).into(),
         name: name.into(),
         size: bytes,
+        ..FileInfo::default()
+    }));
+    Ok(())
+}
+
+fn make_folder(
+    person: &Person,
+    wanted: &FileInfo,
+    _: mpsc::Receiver<Arrived>,
+) -> Result<(), String> {
+    let action = Action::FileUpload;
+    let folder = find_target(&wanted.path, &wanted.name)?;
+    let path = |name: &str| with_slash(&system::written(&folder.join(name)));
+    if !person.may(action, &path(&wanted.name), 0) {
+        return Err(NOT_TO.into());
+    }
+    let name = &*wanted.name;
+    let name = if wanted.is_again && is_empty_folder(&folder.join(name)).unwrap_or(false) {
+        name.to_owned()
+    } else {
+        saving::make_folder(&folder, name).map_err(explain)?
+    };
+    person.note(action, &path(&name), 0);
+    person.tell(FilesTold::Done(FileInfo {
+        number: wanted.number,
+        path: system::written(&folder).into(),
+        name: name.into(),
+        ..FileInfo::default()
     }));
     Ok(())
 }
@@ -352,7 +391,7 @@ fn from_desktop(
     let name = from.file_name().unwrap_or_default();
     let name = name.to_string_lossy();
     send(wanted.number, &name, file, permission, arriving, || {
-        person.note(action, &path, about.len());
+        person.note(action, &system::written(&path), about.len());
     })
 }
 
@@ -388,6 +427,7 @@ fn send(
         path: system::written(&permission.path).into(),
         name: name.into(),
         size,
+        ..FileInfo::default()
     }));
     let mut pace = Pace::default();
     let mut part = vec![0; PART];
@@ -436,6 +476,7 @@ mod tests {
     use crate::desktop::keys::Grant;
     use crate::desktop::viewers::tests::{nobody, nobody_with, policies};
     use fae_protocol::{Access, Received, receive};
+    use std::path::Path;
 
     struct Test {
         folder: PathBuf,
@@ -465,19 +506,35 @@ mod tests {
             receive(&mut &message[..]).await.unwrap().unwrap()
         }
 
-        /// The last word about a file that goes to the desktop.
-        async fn send(&mut self, number: u64, name: &str, size: u64, data: &[u8]) -> String {
-            let path = system::written(&self.folder);
-            self.files.wanted(FilesWanted::Send(FileInfo {
+        /// Something with this name in the test's folder.
+        fn info(&self, number: u64, name: &str, size: u64) -> FileInfo<'static> {
+            FileInfo {
                 number,
-                path: path.into(),
-                name: name.into(),
+                path: system::written(&self.folder).into(),
+                name: name.to_owned().into(),
                 size,
-            }));
+                is_again: false,
+            }
+        }
+
+        async fn send(&mut self, number: u64, name: &str, size: u64, data: &[u8]) -> String {
+            let file = self.info(number, name, size);
+            self.files.wanted(FilesWanted::Send(file));
             for data in data.chunks(PART) {
                 self.files
                     .wanted(FilesWanted::Part(FilePart { number, data }));
             }
+            self.answer().await
+        }
+
+        async fn make_folder(&mut self, number: u64, name: &str) -> String {
+            let folder = self.info(number, name, 0);
+            self.files.wanted(FilesWanted::MakeFolder(folder));
+            self.answer().await
+        }
+
+        /// The last word about something that goes to the desktop.
+        async fn answer(&mut self) -> String {
             loop {
                 let message = self.next().await;
                 match message.to_client().unwrap().unwrap() {
@@ -557,12 +614,7 @@ mod tests {
         assert!(test.get(9, Path::new("a.txt")).await.is_err());
 
         // The connection ends in the middle.
-        let file = FileInfo {
-            number: 10,
-            path: system::written(&test.folder).into(),
-            name: "half".into(),
-            size: 10,
-        };
+        let file = test.info(10, "half", 10);
         test.files.wanted(FilesWanted::Send(file));
         let data = &[1; 5];
         let number = 10;
@@ -576,10 +628,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_new_folder_never_joins_another_one() {
+        let mut test = Test::new("folders", &nobody(), Grant::owner());
+        assert_eq!(test.make_folder(1, "data.v1").await, "data.v1");
+        fs::write(test.folder.join("data.v1/a"), "1").unwrap();
+        assert_eq!(test.make_folder(2, "data.v1").await, "data.v1 (2)");
+        assert_eq!(test.make_folder(3, ".hidden").await, ".hidden");
+        // A file has the name already.
+        fs::write(test.folder.join("notes"), "1").unwrap();
+        assert_eq!(test.make_folder(4, "notes").await, "notes (2)");
+        for name in ["", ".", "..", "a/b", "../a", "/a"] {
+            let answer = test.make_folder(5, name).await;
+            assert!(answer.starts_with("stopped"), "{name}: {answer}");
+        }
+        let folders = [".hidden", "data.v1", "data.v1 (2)", "notes", "notes (2)"];
+        assert_eq!(test.names(), folders);
+        assert_eq!(fs::read(test.folder.join("data.v1/a")).unwrap(), b"1");
+
+        for (path, reason) in [("nowhere", "This isn't a whole path"), ("/nowhere", GONE)] {
+            let folder = FileInfo {
+                path: path.into(),
+                ..test.info(6, "a", 0)
+            };
+            test.files.wanted(FilesWanted::MakeFolder(folder));
+            assert_eq!(test.answer().await, format!("stopped: {reason}"));
+        }
+    }
+
+    #[tokio::test]
+    async fn what_comes_again_is_there_only_once() {
+        let mut test = Test::new("again", &nobody(), Grant::owner());
+        let again = |mut file: FileInfo<'static>| {
+            file.is_again = true;
+            file
+        };
+        assert_eq!(test.send(1, "a", 3, b"one").await, "a");
+        for (number, data, name) in [(2, b"one", "a"), (3, b"two", "a (2)")] {
+            let file = again(test.info(number, "a", 3));
+            test.files.wanted(FilesWanted::Send(file));
+            let part = FilePart { number, data };
+            test.files.wanted(FilesWanted::Part(part));
+            assert_eq!(test.answer().await, name);
+        }
+        assert_eq!(test.make_folder(4, "b").await, "b");
+        let folder = FilesWanted::MakeFolder(again(test.info(5, "b", 0)));
+        test.files.wanted(folder.clone());
+        assert_eq!(test.answer().await, "b");
+        fs::write(test.folder.join("b/c"), "1").unwrap();
+        test.files.wanted(folder);
+        assert_eq!(test.answer().await, "b (2)");
+        assert_eq!(test.names(), ["a", "a (2)", "b", "b (2)"]);
+    }
+
+    #[tokio::test]
     async fn policies_decide_about_paths_and_links_dont_get_around_them() {
         let text = r#"permit (principal, action, resource);
             forbid (principal, action == Fae::Action::"fileDownload", resource)
             when { context has file && context.file.path like "*/secret/*" };
+            forbid (principal, action == Fae::Action::"fileUpload", resource)
+            when { context has file && context.file.path like "*/private/*" };
             forbid (principal, action == Fae::Action::"fileUpload", resource)
             when { context.sizeBytes > 5 || context has file && context.file.type == "exe" };"#;
         let viewers = nobody_with(policies("files", text));
@@ -609,10 +716,22 @@ mod tests {
         assert_eq!(test.send(2, "a", 6, b"123456").await, refused);
         assert_eq!(test.send(3, "a.EXE", 1, b"1").await, refused);
         assert_eq!(test.send(4, "a.txt", 1, b"1").await, "a.txt");
+        assert_eq!(test.make_folder(5, "private").await, refused);
+        assert_eq!(test.make_folder(6, "public").await, "public");
+        // Going around it with another way to the same place doesn't help.
+        fs::create_dir(test.folder.join("private")).unwrap();
+        let around = test.folder.join("public/../private");
+        let folder = FileInfo {
+            path: system::written(&around).into(),
+            ..test.info(7, "a", 0)
+        };
+        test.files.wanted(FilesWanted::MakeFolder(folder));
+        assert_eq!(test.answer().await, refused);
 
         let guest = Grant::guest("Zo\u{eb}", Access::Control).unwrap();
         let mut test = Test::new("files-guest", &nobody(), guest);
         assert_eq!(test.send(1, "a", 1, b"1").await, refused);
+        assert_eq!(test.make_folder(3, "b").await, refused);
         fs::write(test.folder.join("a"), "1").unwrap();
         let answer = test.get(2, &test.folder.join("a")).await;
         assert_eq!(answer, Err(NOT_FROM.into()));

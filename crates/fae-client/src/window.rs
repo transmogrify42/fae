@@ -36,6 +36,7 @@ use image::{ImageFormat, RgbaImage};
 use std::collections::HashSet;
 use std::io::Cursor;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -139,7 +140,7 @@ pub enum Happened {
     Watched(u64, player::News),
     /// In the session with this number.
     Files(u64, News),
-    /// Someone has chosen these files to upload.
+    /// Someone has chosen these files or folders to upload.
     Upload(Vec<PathBuf>),
     /// Someone has chosen where to put a file.
     Download(FilesWish),
@@ -205,10 +206,17 @@ impl Loader {
         let _ = self.proxy.send_event(Happened::Unplugged(number));
     }
 
-    /// Lets the person choose files to upload.
-    pub fn pick_uploads(&self) {
+    /// Lets the person choose what to upload. Most systems can't offer files and folders in one
+    /// dialog.
+    pub fn pick_uploads(&self, wants_folders: bool) {
+        let dialog = dialog(&self.window);
+        type Choice = Pin<Box<dyn Future<Output = Option<Vec<rfd::FileHandle>>> + Send>>;
         // macOS wants this on the main thread.
-        let choice = dialog(&self.window).pick_files();
+        let choice: Choice = if wants_folders {
+            Box::pin(dialog.pick_folders())
+        } else {
+            Box::pin(dialog.pick_files())
+        };
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
             let files = pollster::block_on(choice).unwrap_or_default();

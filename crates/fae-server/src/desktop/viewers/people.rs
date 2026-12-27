@@ -400,9 +400,11 @@ impl Viewers {
             let could_chat = std::mem::replace(&mut member.may_chat, may_chat);
             let may_use_board = may(Action::Whiteboard);
             let could_use_board = std::mem::replace(&mut member.may_use_board, may_use_board);
+            let may_send = may(Action::FileUpload);
             let may_use_files = MayUseFiles {
-                send: may(Action::FileUpload),
+                send: may_send,
                 get: may(Action::FileDownload),
+                make_folders: may_send,
             };
             let could_use_files = std::mem::replace(&mut member.may_use_files, may_use_files);
             let may_listen = may(Action::Listen);

@@ -1,7 +1,8 @@
 // The window with the desktop's files, and what is on its way.
 
-import type { Entry, Folder, Input, Transfer } from "./between.ts";
+import type { Entry, Folder, Input, Item, Transfer } from "./between.ts";
 import * as dialog from "./dialog.ts";
+import { foldersOf, read } from "./tree.ts";
 
 /** How long to show that a file has arrived. The browser shows downloads itself. */
 const DONE = { upload: 6000, download: 1500 };
@@ -80,12 +81,13 @@ export class Files {
   #way = this.#window.querySelector("ol")!;
   #up = this.#window.querySelector<HTMLButtonElement>(".up")!;
   #note = this.#window.querySelector<HTMLElement>(".about")!;
-  #chooser = this.#window.querySelector<HTMLInputElement>("[type=file]")!;
   /** Files on their way. */
   #going = document.querySelector<HTMLElement>("#going")!;
   /** Shows where files would go while someone drags them. */
   #target = document.querySelector<HTMLElement>("#target")!;
   #tell: (input: Input) => void;
+  /** Those that the page chooses are below zero, and the others above. */
+  #keys = 0;
   #home: string | undefined;
   #folder: Folder | undefined;
   #column: Column = "name";
@@ -94,7 +96,6 @@ export class Files {
   /** Whether there is a desktop to drop something on. */
   isReady = (): boolean => false;
   onClose = (): void => {};
-  onProblem = (_: string): void => {};
 
   constructor(tell: (input: Input) => void) {
     this.#tell = tell;
@@ -102,13 +103,11 @@ export class Files {
       this.#attach();
       this.onClose();
     });
-    const find = (what: string): HTMLElement => this.#window.querySelector<HTMLElement>(what)!;
-    find(".upload").addEventListener("click", () => this.#chooser.click());
-    this.#up.addEventListener("click", () => this.#list(above(this.#folder?.path ?? "")));
-    this.#chooser.addEventListener("change", () => {
-      this.#upload([...this.#chooser.files!]);
-      this.#chooser.value = "";
+    this.#offer(".upload.files", "[multiple]", (files) => this.#upload(files));
+    this.#offer(".upload.folder", "[webkitdirectory]", (files) => {
+      foldersOf(files).forEach(({ name, is }) => void this.#uploadFolder(name, is));
     });
+    this.#up.addEventListener("click", () => this.#list(above(this.#folder?.path ?? "")));
     const heads = this.#window.querySelectorAll<HTMLElement>("th[data-column]");
     for (const head of heads) {
       head.addEventListener("click", () => {
@@ -129,7 +128,10 @@ export class Files {
   allow(canSend: boolean, canGet: boolean): void {
     this.#canSend = canSend;
     this.#canGet = canGet;
-    this.#window.querySelector<HTMLElement>(".upload")!.hidden = !canSend;
+    const find = (what: string): HTMLElement => this.#window.querySelector<HTMLElement>(what)!;
+    find(".upload.files").hidden = !canSend;
+    // Not all browsers can choose folders.
+    find(".upload.folder").hidden = !canSend || !("webkitdirectory" in HTMLInputElement.prototype);
     if (!canSend && !canGet) {
       this.close();
     }
@@ -234,11 +236,27 @@ export class Files {
     return row;
   }
 
+  /** This button lets someone choose what to upload. */
+  #offer(button: string, chooser: string, upload: (files: File[]) => void): void {
+    const input = this.#window.querySelector<HTMLInputElement>(chooser)!;
+    this.#window.querySelector(button)!.addEventListener("click", () => input.click());
+    input.addEventListener("change", () => {
+      upload([...input.files!]);
+      input.value = "";
+    });
+  }
+
   /** To the folder that the window shows, or else to the one for downloads. */
   #upload(files: File[]): void {
     if (files.length > 0) {
       this.#tell({ does: "upload", files, folder: this.#shown?.path ?? "" });
     }
+  }
+
+  async #uploadFolder(name: string, inside: Item["is"] | Promise<Item["is"]>): Promise<void> {
+    const key = --this.#keys;
+    this.#tell({ does: "upload folder", key, name, folder: this.#shown?.path ?? "" });
+    this.#tell({ does: "fill folder", key, is: await inside });
   }
 
   /** The folder that someone sees now, if they can. */
@@ -281,12 +299,18 @@ export class Files {
       if (!this.#canSend || !this.isReady()) {
         return;
       }
-      const items = [...event.dataTransfer!.items].filter(({ kind }) => kind === "file");
-      const files = items.filter((item) => !item.webkitGetAsEntry()?.isDirectory);
-      if (files.length < items.length) {
-        this.onProblem("Folders can't be uploaded. Compress the folder, then upload that file.");
+      const files: File[] = [];
+      // They are all gone once this has returned.
+      for (const item of event.dataTransfer!.items) {
+        const entry = item.webkitGetAsEntry();
+        const file = item.getAsFile();
+        if (entry?.isDirectory) {
+          void this.#uploadFolder(entry.name, read(entry as FileSystemDirectoryEntry));
+        } else if (file) {
+          files.push(file);
+        }
       }
-      this.#upload(files.map((item) => item.getAsFile()).filter((file) => file !== null));
+      this.#upload(files);
     });
   }
 
@@ -299,6 +323,10 @@ export class Files {
     const { key, state } = transfer;
     let row = this.#going.querySelector<HTMLElement>(`[data-key="${key}"]`);
     if (!row) {
+      // Someone has stopped it already.
+      if (state === "going") {
+        return;
+      }
       row = document.createElement("li");
       row.dataset.key = String(key);
       row.innerHTML =

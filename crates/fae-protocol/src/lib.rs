@@ -2845,6 +2845,7 @@ mod tests {
             path: "/home/zo\u{eb}".into(),
             name: "Notes.txt".into(),
             size: 1 << 40,
+            is_again: true,
         }
     }
 
@@ -3050,6 +3051,7 @@ mod tests {
                 data: &[7; PART],
             })),
             ToServer::Files(FilesWanted::Get(file())),
+            ToServer::Files(FilesWanted::MakeFolder(file())),
             ToServer::Files(FilesWanted::Received(FileProgress {
                 number: 4,
                 bytes: 1 << 40,
@@ -3364,6 +3366,7 @@ mod tests {
             ToClient::Files(FilesTold::MayUse(MayUseFiles {
                 send: true,
                 get: false,
+                make_folders: true,
             })),
             ToClient::Files(FilesTold::Folder(Folder {
                 path: "/home".into(),

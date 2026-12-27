@@ -649,6 +649,9 @@ struct FilesWanted {
     stop @5 :UInt64;           # Either direction.
     getPrinted @6 :File;
     # The same as `get`, for what `printed` said. Its path is only to find it again.
+    makeFolder @7 :File;
+    # In the folder with this path, or in the one for downloads if that is empty. The answer is
+    # `done`, with the name that it has there, or `stopped`. The size doesn't count.
   }
 }
 
@@ -659,7 +662,9 @@ struct FilesTold {
     opened @2 :File;           # The answer to `get`. The parts follow.
     part @3 :FilePart;
     received @4 :FileProgress;
-    done @5 :File;             # A whole file has arrived in the desktop, with the name it has there.
+    done @5 :File;
+    # A whole file has arrived in the desktop, or a folder is there. The path is that of the folder
+    # that it is in, and the name is the one it has there.
     stopped @6 :FileStopped;
     printed @7 :File;          # This person has printed something, as PDF. There is no number.
   }
@@ -670,6 +675,9 @@ struct File {
   path @1 :Text;
   name @2 :Text;
   size @3 :UInt64;
+  isAgain @4 :Bool;
+  # The connection was lost before the answer. So this may be there already, and there is no second
+  # one if that is the same file, or an empty folder.
 }
 
 struct FilePart {
@@ -692,6 +700,7 @@ struct FileStopped {
 struct MayUseFiles {
   send @0 :Bool;
   get @1 :Bool;
+  makeFolders @2 :Bool;        # Older desktops don't know `makeFolder`, and never answer it.
 }
 
 struct Folder {

@@ -355,7 +355,6 @@ for (const button of document.querySelectorAll(".to-call")) {
 const files = new Files(tell);
 files.isReady = () => cover.hidden === true;
 files.onClose = takeKeyboard;
-files.onProblem = say;
 const toFiles = document.querySelectorAll<HTMLElement>(".to-files");
 for (const button of toFiles) {
   button.addEventListener("click", () => {

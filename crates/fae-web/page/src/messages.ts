@@ -6635,7 +6635,13 @@ export const FilesWanted_Which = {
 * The same as `get`, for what `printed` said. Its path is only to find it again.
 *
 */
-  GET_PRINTED: 6
+  GET_PRINTED: 6,
+  /**
+* In the folder with this path, or in the one for downloads if that is empty. The answer is
+* `done`, with the name that it has there, or `stopped`. The size doesn't count.
+*
+*/
+  MAKE_FOLDER: 7
 } as const;
 export type FilesWanted_Which = (typeof FilesWanted_Which)[keyof typeof FilesWanted_Which];
 /**
@@ -6651,6 +6657,7 @@ export class FilesWanted extends $.Struct {
   static readonly RECEIVED = FilesWanted_Which.RECEIVED;
   static readonly STOP = FilesWanted_Which.STOP;
   static readonly GET_PRINTED = FilesWanted_Which.GET_PRINTED;
+  static readonly MAKE_FOLDER = FilesWanted_Which.MAKE_FOLDER;
   static readonly _capnp = {
     displayName: "FilesWanted",
     id: "d9408ecc3e63646d",
@@ -6824,6 +6831,36 @@ export class FilesWanted extends $.Struct {
     $.utils.setUint16(0, 6, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  _adoptMakeFolder(value: $.Orphan<File>): void {
+    $.utils.setUint16(0, 7, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownMakeFolder(): $.Orphan<File> {
+    return $.utils.disown(this.makeFolder);
+  }
+  /**
+* In the folder with this path, or in the one for downloads if that is empty. The answer is
+* `done`, with the name that it has there, or `stopped`. The size doesn't count.
+*
+*/
+  get makeFolder(): File {
+    $.utils.testWhich("makeFolder", $.utils.getUint16(0, this), 7, this);
+    return $.utils.getStruct(0, File, this);
+  }
+  _hasMakeFolder(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initMakeFolder(): File {
+    $.utils.setUint16(0, 7, this);
+    return $.utils.initStructAt(0, File, this);
+  }
+  get _isMakeFolder(): boolean {
+    return $.utils.getUint16(0, this) === 7;
+  }
+  set makeFolder(value: File) {
+    $.utils.setUint16(0, 7, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "FilesWanted_" + super.toString(); }
   which(): FilesWanted_Which {
     return $.utils.getUint16(0, this) as FilesWanted_Which;
@@ -6844,7 +6881,8 @@ export const FilesTold_Which = {
   PART: 3,
   RECEIVED: 4,
   /**
-* A whole file has arrived in the desktop, with the name it has there.
+* A whole file has arrived in the desktop, or a folder is there. The path is that of the folder
+* that it is in, and the name is the one it has there.
 *
 */
   DONE: 5,
@@ -7011,7 +7049,8 @@ export class FilesTold extends $.Struct {
     return $.utils.disown(this.done);
   }
   /**
-* A whole file has arrived in the desktop, with the name it has there.
+* A whole file has arrived in the desktop, or a folder is there. The path is that of the folder
+* that it is in, and the name is the one it has there.
 *
 */
   get done(): File {
@@ -7095,7 +7134,7 @@ export class File extends $.Struct {
   static readonly _capnp = {
     displayName: "File",
     id: "fbeea54c66552e6c",
-    size: new $.ObjectSize(16, 2),
+    size: new $.ObjectSize(24, 2),
   };
   get number(): bigint {
     return $.utils.getUint64(0, this);
@@ -7120,6 +7159,17 @@ export class File extends $.Struct {
   }
   set size(value: bigint) {
     $.utils.setUint64(8, value, this);
+  }
+  /**
+* The connection was lost before the answer. So this may be there already, and there is no second
+* one if that is the same file, or an empty folder.
+*
+*/
+  get isAgain(): boolean {
+    return $.utils.getBit(128, this);
+  }
+  set isAgain(value: boolean) {
+    $.utils.setBit(128, value, this);
   }
   toString(): string { return "File_" + super.toString(); }
 }
@@ -7225,6 +7275,16 @@ export class MayUseFiles extends $.Struct {
   }
   set get(value: boolean) {
     $.utils.setBit(1, value, this);
+  }
+  /**
+* Older desktops don't know `makeFolder`, and never answer it.
+*
+*/
+  get makeFolders(): boolean {
+    return $.utils.getBit(2, this);
+  }
+  set makeFolders(value: boolean) {
+    $.utils.setBit(2, value, this);
   }
   toString(): string { return "MayUseFiles_" + super.toString(); }
 }

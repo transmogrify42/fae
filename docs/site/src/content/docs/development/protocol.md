@@ -894,6 +894,7 @@ Exactly one of these at a time.
 | 4 | `received` | [`FileProgress`](#fileprogress) |  |
 | 5 | `stop` | `UInt64` | Either direction. |
 | 6 | `getPrinted` | [`File`](#file) | The same as `get`, for what `printed` said. Its path is only to find it again. |
+| 7 | `makeFolder` | [`File`](#file) | In the folder with this path, or in the one for downloads if that is empty. The answer is `done`, with the name that it has there, or `stopped`. The size doesn't count. |
 
 ### FilesTold
 
@@ -906,7 +907,7 @@ Exactly one of these at a time.
 | 2 | `opened` | [`File`](#file) | The answer to `get`. The parts follow. |
 | 3 | `part` | [`FilePart`](#filepart) |  |
 | 4 | `received` | [`FileProgress`](#fileprogress) |  |
-| 5 | `done` | [`File`](#file) | A whole file has arrived in the desktop, with the name it has there. |
+| 5 | `done` | [`File`](#file) | A whole file has arrived in the desktop, or a folder is there. The path is that of the folder that it is in, and the name is the one it has there. |
 | 6 | `stopped` | [`FileStopped`](#filestopped) |  |
 | 7 | `printed` | [`File`](#file) | This person has printed something, as PDF. There is no number. |
 
@@ -918,6 +919,7 @@ Exactly one of these at a time.
 | 1 | `path` | `Text` |  |
 | 2 | `name` | `Text` |  |
 | 3 | `size` | `UInt64` |  |
+| 4 | `isAgain` | `Bool` | The connection was lost before the answer. So this may be there already, and there is no second one if that is the same file, or an empty folder. |
 
 ### FilePart
 
@@ -948,6 +950,7 @@ How much has arrived. Whoever sends doesn't have more on the way than the connec
 | --- | --- | --- | --- |
 | 0 | `send` | `Bool` |  |
 | 1 | `get` | `Bool` |  |
+| 2 | `makeFolders` | `Bool` | Older desktops don't know `makeFolder`, and never answer it. |
 
 ### Folder
 

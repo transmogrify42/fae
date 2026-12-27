@@ -63,6 +63,7 @@ mod ssh_questions;
 mod start;
 mod themes;
 mod timeline;
+mod tree;
 pub mod tunnel;
 mod ui;
 mod usb;

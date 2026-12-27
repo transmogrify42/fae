@@ -2878,6 +2878,7 @@ dialog {
   nav {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 0.25rem;
     min-width: 0;
   }
@@ -2938,15 +2939,28 @@ dialog {
   }
 
   nav .upload {
-    margin-left: auto;
+    flex: none;
+    margin-left: 0.25rem;
     padding: 0 1.125rem;
     font-weight: 600;
-    color: var(--panel);
-    background: var(--text);
     border-radius: 1.125rem;
 
-    &:hover {
-      background: var(--text-less);
+    &.files {
+      color: var(--panel);
+      background: var(--text);
+
+      &:hover {
+        background: var(--text-less);
+      }
+    }
+
+    &.folder {
+      color: var(--text);
+      background: var(--fill);
+
+      &:hover {
+        background: var(--fill-more);
+      }
     }
 
     &[hidden] {
@@ -3116,6 +3130,24 @@ dialog {
 @media (max-width: 36rem) {
   #files :is(th, td):nth-child(2) {
     display: none;
+  }
+
+  /* The way to the folder needs all of its line. */
+  #files nav {
+    flex-wrap: wrap;
+    gap: 0.75rem 0.25rem;
+  }
+
+  #files ol {
+    flex-basis: calc(100% - 3rem);
+  }
+
+  #files nav .upload {
+    flex: 1;
+
+    &.folder {
+      margin-left: 0;
+    }
   }
 }
 

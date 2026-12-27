@@ -98,6 +98,9 @@ export type Input =
   | { does: "list"; folder: string }
   /** An empty folder is the one for downloads. */
   | { does: "upload"; files: File[]; folder: string }
+  /** Reading what is in it can take a while. The page chooses a key below zero. */
+  | { does: "upload folder"; key: number; name: string; folder: string }
+  | { does: "fill folder"; key: number; is: Item["is"] }
   | { does: "download"; path: string; size: number }
   | { does: "stop copying"; key: number }
   | { does: "record"; isOn: boolean }
@@ -204,7 +207,10 @@ export type Watching =
   | { does: "peek"; at: number }
   | { does: "stop watching" };
 
-/** A file on its way to the desktop or from there. */
+/** Something in a folder that someone uploads: a file, another folder, or why it is left out. */
+export type Item = { name: string; is: File | Item[] | string };
+
+/** A file on its way to the desktop or from there, or a folder with everything in it. */
 export type Transfer = {
   key: number;
   name: string;
