@@ -3,67 +3,77 @@ title: Accessibility
 description: Use a virtual desktop with only a keyboard, with a screen reader or with larger text.
 ---
 
+If you work with a screen reader, large text or only a keyboard, you can work the same way in a virtual desktop. One thing is different: the programs in it
+run on another computer, so the screen reader and the text size of your own computer don't apply to them. You set those up in the virtual desktop instead.
+
 ## Keyboard
 
-To use Fae without a mouse, open its panel with the keyboard. The panel is a small bar at the top of the window, with Fae's settings, file transfer and
-other controls:
+In your programs, type and use shortcuts as you always do. When you want something from Fae itself, such as sending a file or changing a setting, you need
+the toolbar. It's a row of buttons at the top of the window, and it stays hidden while you work so that it doesn't cover your programs:
 
-![A spreadsheet in a virtual desktop. The panel is a small bar in the middle of the top edge, with Settings, Whiteboard and Files.](../../../assets/panel-place.webp)
+![A spreadsheet in a virtual desktop. The toolbar is in the middle of the top edge, with Settings, Whiteboard and Files.](../../../assets/toolbar.webp)
 
-1. Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Period</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Period</kbd> on a Mac. The panel opens, with a blue outline around the first button.
-2. Press <kbd>Tab</kbd> until the outline is around the button that you want, and then <kbd>Space</kbd>:
+To open it without a mouse, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Period</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Period</kbd> on a Mac. A blue outline shows which button you are on:
 
-   ![Tab moves the blue outline from Settings to Whiteboard, and Space opens the whiteboard.](../../../assets/keyboard.webp)
+![Tab moves the blue outline from Settings to Whiteboard, and Space opens the whiteboard.](../../../assets/keyboard.webp)
 
-3. Press <kbd>Escape</kbd> to go back to your programs.
+When you are done, press <kbd>Escape</kbd>, and you are back in the program that you were using.
 
-For full screen and more, see [Keyboard shortcuts](/fae/reference/shortcuts/).
+:::tip
+If you only want to change a setting, you can skip the toolbar. <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Comma</kbd> opens the settings directly, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Comma</kbd> on a Mac.
+You can find the rest under [Keyboard shortcuts](/fae/reference/shortcuts/).
+:::
 
 ## Screen reader
 
-To hear the programs in a virtual desktop read aloud, run the screen reader Orca in it. You hear it through your own speakers. Keep using your own screen
-reader, such as NVDA or VoiceOver, for Fae's panel and settings.
+You'll use two screen readers side by side. The one on your own computer, such as NVDA or VoiceOver, reads Fae's toolbar and settings. For the menus, documents
+and windows inside the virtual desktop, use Orca, the screen reader that comes with most Linux systems. You hear it through your own speakers or headphones.
 
-1. Install Orca on the computer that runs your virtual desktops. If you aren't its administrator, ask them to do this.
+Orca has to be installed on the computer that runs your virtual desktops. If someone else looks after that computer, send them this:
 
-   ```sh
-   # Debian and Ubuntu
-   sudo apt install orca speech-dispatcher espeak-ng
+```sh
+# Debian and Ubuntu
+sudo apt install orca speech-dispatcher espeak-ng
 
-   # Red Hat, Rocky and Fedora
-   sudo dnf install orca speech-dispatcher
-   ```
+# Red Hat, Rocky and Fedora
+sudo dnf install orca speech-dispatcher
+```
 
-2. Sign in to that computer over SSH with your own account, and make Orca start with every new virtual desktop:
+Next, make Orca start together with your virtual desktops, so that it's already speaking when you connect and you never have to look for it on the screen.
+Sign in to that computer over SSH and run this once:
 
-   ```sh
-   mkdir -p ~/.config/autostart
-   cat > ~/.config/autostart/orca.desktop <<END
-   [Desktop Entry]
-   Type=Application
-   Name=Orca
-   Exec=orca
-   END
-   ```
+```sh
+mkdir -p ~/.config/autostart
+cat > ~/.config/autostart/orca.desktop <<END
+[Desktop Entry]
+Type=Application
+Name=Orca
+Exec=orca
+END
+```
 
-3. [Start a new virtual desktop](/fae/desktops/managing/#starting-and-stopping) and connect to it. Orca isn't added to those that are already running.
+From now on, every virtual desktop that you [start](/fae/desktops/managing/#starting-and-stopping) has Orca in it. One that is already running doesn't, so save
+your work there and start a new one.
 
-If you hear nothing, see [Troubleshooting](/fae/troubleshooting/#there-is-no-sound).
+If you connect and hear nothing, see [There is no sound](/fae/troubleshooting/#there-is-no-sound).
 
 ## Larger text
 
-To make everything in a virtual desktop larger, lower its resolution. Less fits on the screen then.
-
-1. Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Comma</kbd> to open Fae's settings, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Comma</kbd> on a Mac.
-2. Under **Resolution**, choose a size that is smaller than your window, such as 1280 × 720:
-
-   ![The top of the settings, with the list for the resolution marked.](../../../assets/resolution.webp)
-
-The text is larger right away:
+A virtual desktop is normally as large as your window. That gives you a lot of room on a big monitor, but it can also make menus and text tiny. Choose a lower
+resolution, and everything in the virtual desktop gets larger:
 
 ![The same spreadsheet in the same window. Its text is larger with 1280 × 720 than with Automatic.](../../../assets/larger.webp)
 
-To go back, choose **Automatic**.
+Open the settings with <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Comma</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Comma</kbd> on a Mac. **Resolution** is at the top:
 
-Fae's panel and settings stay the same size. To make them larger too, zoom the page in your browser. In the Fae app, increase the display scale in the settings
-of your own computer.
+![The top of the settings, with the list for the resolution marked.](../../../assets/resolution.webp)
+
+Start with 1280 × 720, and try the others until the text is comfortable to read. The lower the resolution, the larger the text, but the less fits on the screen.
+Choose **Automatic** to go back.
+
+:::tip
+If the text is only too small in one program, try that program's own zoom first. You keep the room for everything else.
+:::
+
+Fae's toolbar and settings don't change with the resolution. To make those larger, zoom the page in your browser, or increase the display scale of your own
+computer if you use the Fae app.
