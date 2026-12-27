@@ -41,7 +41,7 @@ These files are in your home folder, and you don't have to be an administrator t
 | `~/.config/fae/people.toml` | [Whom you let in](/fae/collaboration/sharing/), with groups, aliases and blocks |
 | `~/.config/fae/openid.toml` | [OAuth](/fae/administration/users/authentication/oauth/) for your own virtual desktops |
 | `~/.config/fae/certificates.toml` | [PKI](/fae/administration/users/authentication/pki/) for your own virtual desktops |
-| `~/.config/fae/service.toml` | Port and certificate of the address with [all your virtual desktops](/fae/desktops/managing/#opening) |
+| `~/.config/fae/service.toml` | Port and certificate of the address with [all your virtual desktops](/fae/desktops/managing/#listing-virtual-desktops) |
 
 ## Data
 

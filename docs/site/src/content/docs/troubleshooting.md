@@ -20,7 +20,7 @@ The firewall of the server probably blocks the connection. Which port you have t
 | You connect with | Port |
 | --- | --- |
 | A number, such as `fae server:32` | 8000 plus the number, here 8032 |
-| A name, such as `fae server:work`, or the [list of your virtual desktops](/fae/desktops/managing/#opening) | 8443 |
+| A name, such as `fae server:work`, or the [list of your virtual desktops](/fae/desktops/managing/#listing-virtual-desktops) | 8443 |
 | The address of a [shared server](/fae/administration/server/setup/) | 443 |
 
 Open the port for both UDP and TCP. On Red Hat, Rocky and Fedora:

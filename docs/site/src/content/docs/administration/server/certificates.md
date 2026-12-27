@@ -35,7 +35,7 @@ If you use Fae only for yourself, run this once. You don't have to repeat it aft
 fae service start --certificate server.crt --key server.key
 ```
 
-This is for the page with [all your virtual desktops](/fae/desktops/managing/#opening) at `https://server:8443`. If you also open them directly by their number, such as `https://server:8032`, set these variables before you start a virtual desktop, for example in `~/.profile`:
+This is for the page with [all your virtual desktops](/fae/desktops/managing/#listing-virtual-desktops) at `https://server:8443`. If you also open them directly by their number, such as `https://server:8032`, set these variables before you start a virtual desktop, for example in `~/.profile`:
 
 ```sh
 export FAE_CERTIFICATE=~/server.crt FAE_KEY=~/server.key
