@@ -5,9 +5,7 @@ sidebar:
 description: Start virtual desktops, come back to them, protect them and end them.
 ---
 
-You can manage virtual desktops from the command line or from a graphical interface, on the computer in front of you or on a remote one. The `fae` command does everything described here. The Fae app and the browser cover the two most common tasks, opening a virtual desktop and starting a new one.
-
-The first sections explain how to start, open, find and stop your virtual desktops. The later ones explain how to open one where you can't sign in, protect it with a password, and connect to a computer's primary screen.
+You can manage virtual desktops from the command line or from a graphical interface, on the computer in front of you or on a remote one. The Fae app and the browser can list, open and start them. For everything else, use the `fae` command.
 
 ## Starting
 
