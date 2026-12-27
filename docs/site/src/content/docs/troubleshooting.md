@@ -18,7 +18,7 @@ The server's firewall is probably closed. Fae needs these ports, for both UDP an
 | Port | What for |
 | --- | --- |
 | 8000 plus the virtual desktop's number, such as 8032 for desktop 32 | To open a virtual desktop by its number |
-| 8443 | To [list all your virtual desktops](/fae/desktops/managing/#listing-your-virtual-desktops), to open one by its name, and to sign in with OAuth |
+| 8443 | To [list all your virtual desktops](/fae/desktops/managing/#listing-virtual-desktops), to open one by its name, and to sign in with OAuth |
 | 443 | For a [shared server](/fae/administration/server/setup/), which needs no other |
 
 On Red Hat, Rocky and Fedora, this opens one of them:
