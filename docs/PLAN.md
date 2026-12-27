@@ -2239,8 +2239,12 @@ Phase 7 brings the microphone and camera that this needs.
 ### Phase 12: Release
 
 - Build: signed packages, updates, accessibility.
-- Build: idle timeouts, and GPU limits per user where drivers allow. "Running it safely" promises
-  them, but no phase had them, so they were missed. Policies already limit how many desktops there
+- Build: an administrator can have desktops suspended, and later ended, when nobody has been
+  connected for some time. Both are off by default. Suspended programs are frozen and stay in memory.
+  Try this first with programs that use the GPU. Saving a desktop to disk is left out for now: a
+  GPU's memory can't be saved reliably, and Linux only hibernates whole computers.
+- Build: GPU limits per user where drivers allow. "Running it safely" promises
+  these and idle timeouts, but no phase had them, so they were missed. Policies already limit how many desktops there
   are, and systemd can limit CPU and memory per account. Test those two under real load.
 - Build: a standby gateway that takes over when the first one fails, so that people can still
   connect. Test: the first one is killed while people are connected and while someone signs in.
