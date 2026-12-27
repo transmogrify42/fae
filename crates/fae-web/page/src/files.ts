@@ -2,6 +2,7 @@
 
 import type { Entry, Folder, Input, Item, Transfer } from "./between.ts";
 import * as dialog from "./dialog.ts";
+import * as menu from "./menu.ts";
 import { foldersOf, read } from "./tree.ts";
 
 /** How long to show that a file has arrived. The browser shows downloads itself. */
@@ -103,8 +104,16 @@ export class Files {
       this.#attach();
       this.onClose();
     });
-    this.#offer(".upload.files", "[multiple]", (files) => this.#upload(files));
-    this.#offer(".upload.folder", "[webkitdirectory]", (files) => {
+    const upload = this.#window.querySelector<HTMLButtonElement>(".upload")!;
+    const uploads = this.#window.querySelector<HTMLElement>("#uploads")!;
+    // Browsers can't offer files and folders in one dialog, and some can't choose folders at all.
+    const canChooseFolders = "webkitdirectory" in HTMLInputElement.prototype;
+    if (canChooseFolders) {
+      menu.setUp(upload, uploads);
+    }
+    const files = canChooseFolders ? uploads.querySelector<HTMLElement>(".files")! : upload;
+    this.#offer(files, "[multiple]", (files) => this.#upload(files));
+    this.#offer(uploads.querySelector<HTMLElement>(".folder")!, "[webkitdirectory]", (files) => {
       foldersOf(files).forEach(({ name, is }) => void this.#uploadFolder(name, is));
     });
     this.#up.addEventListener("click", () => this.#list(above(this.#folder?.path ?? "")));
@@ -128,10 +137,7 @@ export class Files {
   allow(canSend: boolean, canGet: boolean): void {
     this.#canSend = canSend;
     this.#canGet = canGet;
-    const find = (what: string): HTMLElement => this.#window.querySelector<HTMLElement>(what)!;
-    find(".upload.files").hidden = !canSend;
-    // Not all browsers can choose folders.
-    find(".upload.folder").hidden = !canSend || !("webkitdirectory" in HTMLInputElement.prototype);
+    this.#window.querySelector<HTMLElement>(".upload")!.hidden = !canSend;
     if (!canSend && !canGet) {
       this.close();
     }
@@ -237,9 +243,9 @@ export class Files {
   }
 
   /** This button lets someone choose what to upload. */
-  #offer(button: string, chooser: string, upload: (files: File[]) => void): void {
+  #offer(button: HTMLElement, chooser: string, upload: (files: File[]) => void): void {
     const input = this.#window.querySelector<HTMLInputElement>(chooser)!;
-    this.#window.querySelector(button)!.addEventListener("click", () => input.click());
+    button.addEventListener("click", () => input.click());
     input.addEventListener("change", () => {
       upload([...input.files!]);
       input.value = "";

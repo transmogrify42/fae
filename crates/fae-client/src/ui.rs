@@ -5,9 +5,9 @@ use egui::epaint::text::{
     VariationCoords,
 };
 use egui::{
-    Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Layout, Margin, Painter, Pos2,
-    Rect, Response, Role, Sense, Shadow, Stroke, StrokeKind, Theme, Ui, Vec2, ViewportId,
-    WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Layout, Margin, Painter,
+    Popup, Pos2, Rect, RectAlign, Response, Role, Sense, Shadow, Stroke, StrokeKind, Theme, Ui,
+    Vec2, ViewportId, WidgetInfo, pos2, vec2,
 };
 use egui_system_font_provider::SystemFontProvider;
 use egui_winit::accesskit_winit;
@@ -456,6 +456,42 @@ pub fn button(ui: &mut Ui, text: &str, is_main: bool, size: Vec2) -> Response {
     ui.painter().galley(place, galley, letters);
     ring(ui, &response, radius);
     response
+}
+
+/// Something to choose in a menu. `is_current` is for menus in which one always is chosen.
+pub fn menu_item(ui: &mut Ui, icon: Icon, label: &str, is_current: Option<bool>) -> Response {
+    let colors = Colors::of(ui.ctx());
+    let (area, response) = ui.allocate_exact_size(vec2(180.0, 32.0), Sense::click());
+    response.widget_info(|| match is_current {
+        Some(is_current) => WidgetInfo::selected(Role::MenuItemRadio, true, is_current, label),
+        None => WidgetInfo::labeled(Role::MenuItem, true, label),
+    });
+    if response.hovered() || is_current == Some(true) {
+        let fill = if response.hovered() {
+            colors.fill_more
+        } else {
+            colors.fill
+        };
+        ui.painter().rect_filled(area, 8.0, fill);
+    }
+    let middle = area.left_center() + vec2(20.0, 0.0);
+    let stroke = Stroke::new(1.4, colors.text);
+    icon.paint(ui.painter(), middle, 18.0, stroke);
+    let start = area.left_center() + vec2(38.0, 0.0);
+    let font = FontId::proportional(15.0);
+    (ui.painter()).text(start, Align2::LEFT_CENTER, label, font, colors.text);
+    ring(ui, &response, 8.0);
+    response
+}
+
+/// Opens below this button.
+pub fn menu(button: &Response) -> Popup<'_> {
+    let colors = Colors::of(&button.ctx);
+    Popup::menu(button)
+        // The buttons that have one are at the right edge of what they are in.
+        .align(RectAlign::BOTTOM_END)
+        .gap(6.0)
+        .frame(card(colors, 14).inner_margin(6))
 }
 
 pub fn field(ui: &mut Ui, text: &mut String, hint: &str, is_secret: bool) -> Response {

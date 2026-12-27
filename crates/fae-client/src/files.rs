@@ -3,10 +3,11 @@
 use crate::chat::{day, when};
 use crate::courier::{News, State, Transfer, Wish};
 use crate::session::Remote;
-use crate::ui::{Colors, Icon, bold, button, card, cross, icon_button, ring, row};
+use crate::ui::{Colors, Icon, bold, button, card, cross, icon_button, menu, menu_item, ring, row};
 use egui::{
-    Align, Align2, Area, Color32, FontId, Frame, Id, Label, Layout, Margin, Modal, Order, Rect,
-    RichText, Role, ScrollArea, Sense, Stroke, TextWrapMode, Ui, WidgetInfo, pos2, vec2,
+    Align, Align2, Area, Color32, FontId, Frame, Id, Key, Label, Layout, Margin, Modal, Order,
+    Popup, Rect, RichText, Role, ScrollArea, Sense, Stroke, TextWrapMode, Ui, WidgetInfo, pos2,
+    vec2,
 };
 use fae_protocol::{Entry, FilesWanted, Folder, MayUseFiles, ToServer};
 use std::cmp::Reverse;
@@ -20,9 +21,6 @@ const DONE: Duration = Duration::from_secs(6);
 const WIDTH: f32 = 656.0;
 const HEIGHT: f32 = 560.0;
 const ROW: f32 = 40.0;
-
-/// How wide the window is, at least, that has its buttons beside the way to the folder.
-const NARROW: f32 = 440.0;
 
 /// Where the columns after the name start, from the right.
 const CHANGED: f32 = 236.0;
@@ -55,15 +53,22 @@ pub struct Files {
 pub enum Done {
     Nothing,
     Closed,
-    /// They want to choose files to upload.
-    Upload,
-    /// They want to choose folders to upload.
-    UploadFolder,
+    /// They want to choose what to upload.
+    Upload(Choice),
     /// They want to choose where this file goes.
     Download {
         path: String,
         size: u64,
     },
+}
+
+/// What the system lets someone choose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    Files,
+    Folders,
+    /// Only macOS can offer both in one dialog.
+    Both,
 }
 
 impl Files {
@@ -253,12 +258,12 @@ impl Files {
                     });
                 });
                 ui.add_space(16.0);
-                // The way to the folder needs all of its line there.
-                let is_narrow = size.x < NARROW;
                 row(ui, 36.0, |ui| {
-                    if self.may.send && !is_narrow {
+                    if self.may.send {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            draw_uploads(ui, 0.0, &mut done);
+                            if let Some(choice) = draw_upload(ui) {
+                                done = Done::Upload(choice);
+                            }
                             ui.add_space(8.0);
                             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                 self.draw_way(ui);
@@ -268,16 +273,6 @@ impl Files {
                         self.draw_way(ui);
                     }
                 });
-                let mut above = 96.0;
-                if self.may.send && is_narrow {
-                    ui.add_space(8.0);
-                    row(ui, 36.0, |ui| {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            draw_uploads(ui, (size.x - 8.0) / 2.0, &mut done);
-                        });
-                    });
-                    above += 44.0;
-                }
                 ui.add_space(12.0);
                 if self.may.get {
                     let count = self.transfers.len().min(2) as f32;
@@ -286,7 +281,7 @@ impl Files {
                     } else {
                         0.0
                     };
-                    let wanted = self.draw_folder(ui, (size.y - above - below).max(120.0));
+                    let wanted = self.draw_folder(ui, (size.y - 96.0 - below).max(120.0));
                     if let Some((path, size)) = wanted {
                         done = Done::Download { path, size };
                     }
@@ -489,16 +484,25 @@ impl Files {
     }
 }
 
-/// The buttons to upload something, from the right. They are at least this wide.
-fn draw_uploads(ui: &mut Ui, width: f32, done: &mut Done) {
-    let size = vec2(width, 36.0);
-    if button(ui, "Upload", true, size).clicked() {
-        *done = Done::Upload;
+/// Returns what someone wants to choose from.
+fn draw_upload(ui: &mut Ui) -> Option<Choice> {
+    let upload = button(ui, "Upload", true, vec2(0.0, 36.0));
+    if cfg!(target_os = "macos") {
+        return upload.clicked().then_some(Choice::Both);
     }
-    ui.add_space(4.0);
-    if button(ui, "Upload folder", false, size).clicked() {
-        *done = Done::UploadFolder;
+    let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&upload));
+    if is_open && ui.input(|input| input.key_pressed(Key::Escape)) {
+        // Whoever closes the menu with the keyboard goes on from its button.
+        upload.request_focus();
+        ui.ctx().request_repaint();
     }
+    let shown = menu(&upload).show(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let files = menu_item(ui, Icon::File, "Files", None).clicked();
+        let folder = menu_item(ui, Icon::Folder, "Folder", None).clicked();
+        (files.then_some(Choice::Files)).or(folder.then_some(Choice::Folders))
+    });
+    shown.and_then(|shown| shown.inner)
 }
 
 /// Only its text, until the mouse is there.

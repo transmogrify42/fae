@@ -9,6 +9,7 @@ use crate::clipboard::{self, Change};
 use crate::courier::{News, Wish as FilesWish, safe_name};
 use crate::device;
 use crate::drops::Drops;
+use crate::files::Choice;
 use crate::fingers::Fingers;
 use crate::gamepads;
 use crate::images;
@@ -209,20 +210,20 @@ impl Loader {
         let _ = self.proxy.send_event(Happened::Unplugged(number));
     }
 
-    /// Lets the person choose what to upload. Most systems can't offer files and folders in one
-    /// dialog.
-    pub fn pick_uploads(&self, wants_folders: bool) {
+    /// Lets the person choose what to upload.
+    pub fn pick_uploads(&self, choice: Choice) {
         let dialog = dialog(&self.window);
-        type Choice = Pin<Box<dyn Future<Output = Option<Vec<rfd::FileHandle>>> + Send>>;
+        type Chosen = Pin<Box<dyn Future<Output = Option<Vec<rfd::FileHandle>>> + Send>>;
         // macOS wants this on the main thread.
-        let choice: Choice = if wants_folders {
-            Box::pin(dialog.pick_folders())
-        } else {
-            Box::pin(dialog.pick_files())
+        let chosen: Chosen = match choice {
+            #[cfg(target_os = "macos")]
+            Choice::Both => Box::pin(dialog.pick_files_or_folders()),
+            Choice::Folders => Box::pin(dialog.pick_folders()),
+            _ => Box::pin(dialog.pick_files()),
         };
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
-            let files = pollster::block_on(choice).unwrap_or_default();
+            let files = pollster::block_on(chosen).unwrap_or_default();
             let files = files.iter().map(|file| file.path().to_owned());
             let _ = proxy.send_event(Happened::Upload(files.collect()));
         });
