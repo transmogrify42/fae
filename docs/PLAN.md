@@ -2455,6 +2455,7 @@ Results so far:
     - People who came 300 times while the desktop was being suspended over and over never got a frozen one.
     - A gateway with two servers and three people, whose service was killed and started again in between: all three desktops were
       suspended on time, were still found, and woke with their programs.
+    - The same three with `end-after-hours = 1`: they ended after an hour, no program was left, and the audit log has it.
   - Measured with a debug build on 4 cores: Xfce with 55 programs stops in 24 ms and wakes in 4 ms. A browser shows the picture 0.2 to
     0.4 s after opening the link, as with one that isn't suspended. The programs go from 27% of one core, for a video, to nothing,
     and Fae and its X server take 0.25%. Memory isn't freed: 688 MB for the programs and 236 MB for Fae and its X server.
@@ -2465,7 +2466,7 @@ Results so far:
     - Nobody is warned before a desktop ends, and unsaved work is lost. The console doesn't show that one is suspended.
     - With Ubuntu 24.04's WirePlumber 0.4, GNOME on Wayland stays black, because it doesn't know `--profile`. That was so before
       this change. The test used another configuration for it.
-  - Not tested: any GPU (see `docs/GPU-TESTS.md`), KDE, GNOME 50, Rocky Linux 8 and 9, freezing for hours or days, a real computer
+  - Not tested: any GPU (see `docs/GPU-TESTS.md`), KDE, GNOME 50, Rocky Linux 8 and 9, waking after more than six minutes, a real computer
     that sleeps, a recording or an agent in a running desktop (only in unit tests), and macOS. It compiles for Windows.
 
 ## Open questions
