@@ -42,7 +42,3 @@ In a browser, paste with <kbd>Ctrl</kbd> <kbd>V</kbd>, or <kbd>Command</kbd> <kb
 ## Shared virtual desktops
 
 In a [shared virtual desktop](/fae/collaboration/sharing/), only the owner can transfer files or copy and paste between the computers, unless the administrator of a shared server [allows it for others](/fae/administration/security/policies/). An administrator can also turn these features off for everyone, including owners.
-
-:::caution
-This doesn't protect the owner's files from people who have control of the virtual desktop. They can open and delete them with its programs, just as the owner can.
-:::
