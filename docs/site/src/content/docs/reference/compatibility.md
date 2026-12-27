@@ -25,7 +25,7 @@ The columns Linux, macOS and Windows are for the Fae app on your own computer:
 | Copy and paste text | Yes | Untested | Untested | Yes | Yes | Untested |
 | Copy and paste images and rich text | Yes | Untested | Untested | Yes | Untested | Untested |
 | Upload and download files | Yes | Untested | Untested | Yes | Yes | Untested |
-| Drop files on the virtual desktop | Untested | Untested | Untested | Yes | Untested | Untested |
+| Drag and drop files | Yes | Untested | Untested | Yes | Untested | Untested |
 | Printing | Yes | Untested | Untested | Yes | Untested | Untested |
 | Touch | Yes | No | Untested | Yes | Untested | Untested |
 | Single apps with their title, size and closing | Yes | Untested | Untested | Title and icon | Untested | Untested |
@@ -43,7 +43,7 @@ The columns Linux, macOS and Windows are for the Fae app on your own computer:
 
 Some details:
 
-- **Linux:** most tests ran with X11. With Wayland, only the picture, keyboard, mouse and several monitors were tested. You can't drop files on the window with Wayland yet.
+- **Linux:** most tests ran with X11. With Wayland, only the picture, keyboard, mouse, several monitors, and drag and drop were tested.
 - **macOS:** the window, shortcuts, full screen and settings of the app work. It hasn't been tested with a virtual desktop on a Linux server.
 - **Windows:** security keys only work for administrators.
 - **Phones and tablets:** the keyboard and zoom were tested only in a simulated phone.

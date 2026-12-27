@@ -15,10 +15,6 @@ To save it somewhere else, open the toolbar at the top edge of the window and ch
 
 Uploads never overwrite anything. If the folder already contains `Flight data.csv`, for example, the new file is saved next to it as `Flight data (2).csv`.
 
-:::note
-Drag and drop doesn't work yet in the Fae app on Linux desktops that use Wayland. Choose **Upload** in the Files window instead, or open the virtual desktop in a browser.
-:::
-
 ## Downloading files
 
 Downloads start from the same window. Choose **Files** in the toolbar, find the file, and click it to save it on the local computer. The bottom of the window shows how much has arrived, and the **x** next to it cancels the download:
