@@ -14,6 +14,7 @@ use connections::Controllers;
 use gvdb::write::{FileWriter, HashTableBuilder};
 use std::error::Error;
 use std::ffi::OsString;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -79,6 +80,7 @@ impl GnomeDesktop {
         for (program, package) in NEEDED {
             need(program, package)?;
         }
+        check_x_sockets()?;
         let (own, controllers) =
             OwnSession::start(wanted, display, record, viewers, |command, folder| {
                 prepare(command, wanted, folder, record)
@@ -362,6 +364,19 @@ fn wanted_at_start(text: &str, desktops: &str) -> Option<String> {
         programs::find(needed)?;
     }
     value("Exec").map(without_codes)
+}
+
+/// GNOME ends without a word to people if someone else has made the folder. That happens in
+/// containers for several people, where nothing makes it at the start.
+fn check_x_sockets() -> Result<()> {
+    const FOLDER: &str = "/tmp/.X11-unix";
+    let is_right = std::fs::metadata(FOLDER).map_or(true, |folder| {
+        [0, rustix::process::geteuid().as_raw()].contains(&folder.uid())
+    });
+    is_right.then_some(()).ok_or_else(|| {
+        let fix = format!("`sudo chown root {FOLDER}` corrects that");
+        format!("GNOME only starts if {FOLDER} belongs to root or to you. {fix}").into()
+    })
 }
 
 #[cfg(test)]
