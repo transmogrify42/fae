@@ -5,21 +5,19 @@ sidebar:
 description: Start, open, leave and end virtual desktops.
 ---
 
-Closing the window doesn't close a virtual desktop. Your programs stay open and keep working, so a long calculation continues while you are away. The next time you connect, everything is where you left it.
-
-You can have several virtual desktops, for example to keep two projects apart.
+A virtual desktop stays open until you shut it down. You can close its window in the middle of a long calculation, and the calculation carries on until you come back to check the result. You can also keep several virtual desktops running side by side, so that each project has its own windows and programs.
 
 ## Starting
 
-Run this in a terminal:
+To start a virtual desktop, open a terminal and give it a name:
 
 ```sh
 fae start :work
 ```
 
-`work` is a name that you choose. You need it to open the virtual desktop. If you run only `fae start`, you get a number instead, such as 32, and can use it in place of a name in all commands on this page.
+The name is how you'll find it again, so pick something that tells you what it's for. If you leave it out, Fae assigns a number such as 32, which you can use anywhere this page uses a name.
 
-If several desktop environments are installed, add the command that starts the one you want:
+A new virtual desktop runs the desktop environment that's installed on the computer. If there's more than one, add the command that starts the one you want. This example starts KDE Plasma:
 
 ```sh
 fae start :work -- startplasma-x11
@@ -27,74 +25,64 @@ fae start :work -- startplasma-x11
 
 ## Opening
 
-In the Fae app, enter the name of the computer and the name of the virtual desktop, or use a terminal:
+To open a virtual desktop, type its address into the Fae app or put it after `fae` in a terminal. The address is made up of the computer's name and the name you chose:
 
 ```sh
 fae server:work
 ```
 
-If you don't remember the name, enter only `server`. In a browser, open `https://server:8443`. You then see all your virtual desktops, and can also start a new one:
+If you can't remember what you called it, leave the name out and connect to the computer itself with `fae connect server`, or go to `https://server:8443` in a browser. Fae then lists everything you have running there. You can also start a new virtual desktop from the list, without using a terminal:
 
 ![The list of virtual desktops. Choose work or simulation to open it, or New desktop to start another one.](../../../assets/list.webp)
 
-## Leaving and ending
+## Closing and shutting down
 
-To leave, close the window. When you no longer need the virtual desktop, end it. This closes all its programs, so save your work first.
+When you close the window, only the window goes away. The virtual desktop and all its programs keep running, and the same is true if you lose your connection.
 
-| What you do | What happens |
-| --- | --- |
-| Close the window, or lose the connection | Everything stays open |
-| Log out in the virtual desktop's own menu | The virtual desktop ends |
-| Run `fae stop work` | The virtual desktop ends, also if you can't open it any more |
-| Restart the computer | All its virtual desktops end |
+To shut a virtual desktop down, log out from its own menu, just as you would on any Linux computer. If you can't open it, or don't want to, you can do the same from a terminal:
 
-To see what is still running, use `fae list`.
+```sh
+fae stop work
+```
+
+Either way, its programs close too, so save your work first. Restarting the computer also shuts down every virtual desktop on it. Run `fae list` beforehand if you aren't sure what's still open.
 
 ## Passwords
 
-If a virtual desktop contains something confidential, you can protect it with a password of its own:
+If you're working on something confidential, you can give a virtual desktop a password of its own:
 
 ```sh
 fae password work
 ```
 
-You then need two things to open it: your normal sign-in and this password. The same is true for everyone you [share it with](/fae/collaboration/sharing/). To remove the password, run `fae password work --remove`.
+From then on, nobody can open it with a normal sign-in alone. You'll be asked for the password as well, and so will anyone you've [shared it with](/fae/collaboration/sharing/). When you no longer need it, remove it with `fae password work --remove`.
 
 ## One-time links
 
-With a one-time link, you can open a virtual desktop on a computer where you can't sign in, for example because your SSH key isn't on it:
+A one-time link lets you open a virtual desktop without signing in. It's useful when you're at a computer that doesn't have your SSH key or certificate. Create the link before you go, and choose whether it should open in the Fae app or in a browser:
 
 ```sh
-fae url work             # for the Fae app
-fae url work --browser   # for a browser
+fae url work             # opens in the Fae app
+fae url work --browser   # opens in a browser
 ```
 
-Send the link to yourself and open it within a day. It works for one computer. On that computer, you can open this virtual desktop again later, but none of your others.
+The link expires after a day and only works on the first computer that opens it. That computer can then come back to this virtual desktop whenever you like, but it can't open any of your others.
 
 :::caution
-Whoever opens the link first can do everything that you can. To let someone else in, [share the virtual desktop](/fae/collaboration/sharing/) instead.
+Whoever opens the link gets in as you and can do everything you can, so keep it to yourself. If you want to let someone else in, [share the virtual desktop](/fae/collaboration/sharing/) instead.
 :::
 
 ## Primary screen
 
-Fae can also show you the real screen of a computer, with the programs that are already open on it. You can use this to continue at home with what you started at the office.
+Fae can also connect you to the screen that's physically attached to a computer. If you left a document open at the office, for example, you can pick it up from home exactly as it was.
 
-**On Linux,** the screen has the number 0. Run the first command on the office computer, also over SSH, and the second one at home:
+How you set this up depends on the office computer:
 
-```sh
-fae start :0
-fae office-pc:0
-```
+- **Linux:** the attached screen is always number 0. Run `fae start :0` on the office computer, which also works over SSH. Then connect from home with `fae office-pc:0`, using that computer's name.
+- **Windows and macOS:** before you leave the office, run `fae start` and then `fae url` to create a link. Open the link when you get home.
 
-**On Windows and macOS,** run these commands on the office computer before you leave, and open the link at home:
+macOS and some Linux desktops, such as KDE, ask for permission the first time, and you can only answer on the office computer itself. It's worth trying it out once before you rely on it.
 
-```sh
-fae start
-fae url
-```
-
-The first time, macOS and some Linux desktops, such as KDE, ask for permission on the screen of the office computer. Do this while you are still there.
-
-:::caution[Others can see your screen]
-On Windows, macOS and Linux with Wayland, the monitor in the office shows everything that you do, and you have to leave the computer unlocked. On Linux with X11, the monitor stays dark, and the computer is locked when you disconnect.
+:::caution[People in the office may see your screen]
+On Windows, macOS and Linux with Wayland, the office monitor shows everything you do, and the computer has to stay unlocked while you're away. On Linux with X11, the monitor goes dark while you're connected, and the computer locks itself when you disconnect.
 :::
