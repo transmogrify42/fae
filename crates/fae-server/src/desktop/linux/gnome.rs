@@ -60,6 +60,8 @@ pub struct Shared {
     cast: Proxy<'static>,
     streams: Vec<Stream>,
     pictures: Vec<Picture>,
+    /// Whether all monitors are Fae's.
+    is_own: bool,
     has_ended: Arc<AtomicBool>,
 }
 
@@ -196,6 +198,7 @@ impl Gnome {
             cast,
             streams: Vec::new(),
             pictures: Vec::new(),
+            is_own: false,
             has_ended: Arc::clone(&has_ended),
         };
         std::thread::spawn(move || {
@@ -238,7 +241,8 @@ impl Gnome {
 
     /// Lets Fae add monitors, in a desktop that has none of its own.
     pub fn open_empty(&self, changed: Ping) -> Result<Shared, Problem> {
-        let session = self.begin(changed)?;
+        let mut session = self.begin(changed)?;
+        session.is_own = true;
         session.input.call::<_, _, ()>("Start", &())?;
         Ok(session)
     }
@@ -353,9 +357,13 @@ impl Shared {
         self.input.call_noreply(what, how)
     }
 
-    /// GNOME wants pixels.
+    /// GNOME counts pixels on monitors that it shares, but not on those that it has made for Fae.
     fn find(&self, spot: Spot) -> (&str, f64, f64) {
-        let (x, y) = spot.pixels;
+        let (x, y) = if self.is_own {
+            spot.units
+        } else {
+            spot.pixels
+        };
         (self.streams[spot.picture].name.as_str(), x, y)
     }
 }
