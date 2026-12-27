@@ -20,26 +20,27 @@ between programs on your own computer.
 
 ## Resolution
 
-Normally, the resolution is the same as the size of the window. On a large monitor, that gives you a lot of room but small text. With a lower resolution, everything is larger
+Normally, the resolution is the same as the size of the window. On a large monitor, you get a lot of room but small text. With a lower resolution, everything is larger
 and less fits:
 
 ![The same spreadsheet in the same window. Its text is larger with 1280 × 720 than with Automatic.](../../../assets/larger.webp)
 
-To change it, move the pointer to the top edge of the window, choose **Settings** in the toolbar, and pick a **Resolution**:
+To change the resolution, move the pointer to the top edge of the window, choose **Settings** in the toolbar, and pick one under **Resolution**:
 
 ![The top of the settings, with the list for the resolution marked.](../../../assets/resolution.webp)
 
-It is then the same whatever the size of your window, until you choose **Automatic** again.
+The resolution no longer changes with the size of the window. To go back, choose **Automatic**.
 
 On a high-resolution screen, such as a Mac's Retina display, text can look a little soft. Turn on **Sharper text** in the settings to use every pixel of your screen.
 Everything gets smaller, so also raise the scaling in the virtual desktop's own display settings to the percentage shown under the switch.
 
 ## Phones and tablets
 
-On a phone, you see the whole virtual desktop at once and zoom in on the part that you need. To open it there, choose **Show code** in the settings on your computer, and
-scan the code with the phone:
+To use the virtual desktop on your phone, open the settings on your computer, choose **Show code**, and scan the code with the phone's camera:
 
 ![The settings, with the button Show code marked.](../../../assets/another-device.webp)
+
+The phone shows the whole virtual desktop, so everything is small at first:
 
 - **Zoom and move:** use two fingers.
 - **Type:** tap the keyboard button at the top.
