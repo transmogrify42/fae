@@ -19,6 +19,8 @@ import { Call } from "./call.ts";
 import { Camera } from "./camera.ts";
 import { Chat } from "./chat.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
+import { ClipboardSettings } from "./clipboard-settings.ts";
+import { Desk, History, ServerShelf, type Told } from "./clippings.ts";
 import { Files } from "./files.ts";
 import { Form, type Other } from "./form.ts";
 import { Gamepads } from "./gamepads.ts";
@@ -35,6 +37,7 @@ import { Recordings } from "./recordings.ts";
 import { Settings } from "./settings.ts";
 import { Microphone } from "./microphone.ts";
 import { Sound } from "./sound.ts";
+import { Strip } from "./strip.ts";
 import * as theme from "./theme.ts";
 import { SoftKeys } from "./softkeys.ts";
 import { Fingers, stylus } from "./touch.ts";
@@ -364,6 +367,69 @@ for (const button of toFiles) {
     files.open();
   });
 }
+const strip = new Strip();
+strip.onClose = takeKeyboard;
+strip.onProblem = say;
+strip.onSettings = () => clipboardSettings.open();
+strip.onPaste = (card) => ask(() => desk.ask({ does: "paste", id: card.id }));
+const desk = new Desk((about, data) => tell({ does: "clippings", about: JSON.stringify(about), data }));
+const clipboardSettings = new ClipboardSettings((wanted) => ask(() => desk.ask(wanted)));
+clipboardSettings.onClose = takeKeyboard;
+let clippings: History | undefined;
+clipboardSettings.onClear = () => ask(() => clippings?.clear());
+
+/** Says why if it doesn't work. */
+function ask(what: () => Promise<unknown> | undefined): void {
+  what()?.catch((reason: Error) => say(reason.message));
+}
+
+/** None if there is no history here, such as on an older desktop. */
+function setClippings(history: History | undefined): void {
+  clippings = strip.history = history;
+  shape(() => {
+    for (const button of toClipboard) {
+      button.hidden = !history;
+    }
+  });
+}
+
+function hearClippings(told: Told, data: Uint8Array<ArrayBuffer>): void {
+  switch (told.tells) {
+    case "rules": {
+      const { rules } = told;
+      clipboardSettings.rules = rules;
+      if (rules.signIn !== (clippings !== undefined)) {
+        setClippings(rules.signIn ? new History(new ServerShelf(desk)) : undefined);
+      }
+      break;
+    }
+    case "changed":
+      strip.refresh();
+      break;
+    case "copied":
+    case "pasted":
+      break;
+    default:
+      desk.hear(told, data);
+  }
+}
+
+function openStrip(): void {
+  if (clippings && people.canControl) {
+    // The desktop doesn't hear when these go up.
+    letGo();
+    show(undefined);
+    pen.putDown();
+    strip.open();
+  }
+}
+settings.onClipboard = openStrip;
+document.querySelector("#clipboard-keys")!.textContent = IS_MAC ? "Control-Command-V" : "Ctrl+Alt+V";
+const toClipboard = document.querySelectorAll<HTMLElement>(".to-clipboard, #to-clipboard");
+for (const button of document.querySelectorAll(".to-clipboard")) {
+  button.addEventListener("click", openStrip);
+}
+
 document.querySelector("#alone .settings")!.addEventListener("click", openSettings);
 people.onAnswer = () => shape();
 
@@ -636,6 +702,8 @@ function hear({ data }: MessageEvent<ToPage>): void {
       void sayLayout();
       pointAs();
       settings.sayAll();
+      desk.startOver();
+      desk.say({ does: "start", collects: false });
       sound.sayAll();
       call.sayAll();
       gamepads.startOver();
@@ -760,6 +828,9 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "copied":
       void clipboard.copied(data.things);
+      break;
+    case "clippings":
+      hearClippings(JSON.parse(data.about) as Told, data.data);
       break;
     case "blocked":
       say(data.reason);
@@ -899,6 +970,9 @@ function say(text: string): void {
 function showCover(): void {
   held.clear();
   settings.close();
+  strip.close();
+  clipboardSettings.close();
+  desk.startOver();
   anotherDevice.close();
   devices.forEach((device) => (device.app = ""));
   chat.clear();
@@ -1146,6 +1220,12 @@ function isSettingsShortcut(event: KeyboardEvent): boolean {
   return ctrlKey && (IS_MAC ? metaKey : altKey) && code === "Comma";
 }
 
+/** Many programs paste with Control and V, so those in the desktop keep that. */
+function isClipboardShortcut(event: KeyboardEvent): boolean {
+  const { ctrlKey, metaKey, altKey, code } = event;
+  return ctrlKey && (IS_MAC ? metaKey : altKey) && code === "KeyV";
+}
+
 /** The key next to it opens the panel, and Tab goes on from there. */
 function isPeopleShortcut(event: KeyboardEvent): boolean {
   const { ctrlKey, metaKey, altKey, code } = event;
@@ -1177,6 +1257,13 @@ addEventListener("keydown", (event) => {
   finishPaste();
   // What a keyboard on the screen writes comes with the text.
   if (!isActive(event) || isComposing(event) || softKeys.isOpen) {
+    return;
+  }
+  if (clippings && isClipboardShortcut(event) && !board.isOpen) {
+    event.preventDefault();
+    if (!event.repeat) {
+      openStrip();
+    }
     return;
   }
   const pastes = isPaste(event) && !event.repeat && people.canControl && !board.isOpen;

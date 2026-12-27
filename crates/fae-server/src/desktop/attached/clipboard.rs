@@ -3,7 +3,8 @@
 //! What someone copies on their own computer goes on the clipboard here right away, if they may
 //! paste.
 
-use super::super::system::clipboard_changes;
+use super::super::clippings::CopiedFrom;
+use super::super::system::{InFront, clipboard_changes};
 use super::super::viewers::Viewers;
 use fae_clipboard::Things;
 use fae_protocol::{CopiedPart, Gathering, Kind};
@@ -14,6 +15,9 @@ use tokio::sync::oneshot;
 /// How long someone's next key waits until apps can paste what they have copied.
 const MOMENT: Duration = Duration::from_millis(300);
 
+/// How long something from a history may take to get here.
+const PATIENCE: Duration = Duration::from_secs(5);
+
 /// How often to look whether something was copied here.
 const LOOK: Duration = Duration::from_millis(200);
 
@@ -22,8 +26,7 @@ enum Change {
     /// They have copied something, and can be asked for it.
     Offer {
         by: u64,
-        number: u64,
-        kinds: Vec<Kind>,
+        what: Copying,
         done: oneshot::Sender<()>,
     },
     Part {
@@ -34,6 +37,14 @@ enum Change {
         size: u64,
         data: Vec<u8>,
     },
+}
+
+/// What someone brings along.
+pub enum Copying {
+    /// They can be asked for it, with this number.
+    Offer(u64, Vec<Kind>),
+    /// It is here already.
+    Things(Things),
 }
 
 /// Copies lead to the same clipboard.
@@ -51,6 +62,7 @@ impl Clipboard {
                     viewers,
                     seen: clipboard_changes(),
                     coming: None,
+                    in_front: InFront,
                 }
                 .run(&changes),
                 None => log!("There is no clipboard here"),
@@ -58,18 +70,23 @@ impl Clipboard {
         Ok(Self(send))
     }
 
-    /// Waits until apps would get it, because the next key may paste it.
-    pub async fn offer(&self, by: u64, number: u64, kinds: Vec<Kind>) {
+    /// Waits until apps would get it, because the next key may paste it. Nothing says when an app
+    /// has pasted it, so it isn't in a history either.
+    pub async fn offer(&self, by: u64, what: Copying, _is_secret: bool) {
+        self.put(by, what, MOMENT).await;
+    }
+
+    /// The same for something from a history that they paste now. Returns whether other keys do
+    /// that, or none if this didn't work.
+    pub async fn paste(&self, by: u64, what: Copying) -> Option<bool> {
+        self.put(by, what, PATIENCE).await.then_some(false)
+    }
+
+    async fn put(&self, by: u64, what: Copying, patience: Duration) -> bool {
         let (done, is_done) = oneshot::channel();
-        let offer = Change::Offer {
-            by,
-            number,
-            kinds,
-            done,
-        };
-        if self.0.send(offer).is_ok() {
-            let _ = tokio::time::timeout(MOMENT, is_done).await;
-        }
+        let offer = Change::Offer { by, what, done };
+        let is_sent = self.0.send(offer).is_ok();
+        is_sent && matches!(tokio::time::timeout(patience, is_done).await, Ok(Ok(())))
     }
 
     pub fn arrived(&self, from: u64, part: CopiedPart) {
@@ -88,7 +105,7 @@ impl Clipboard {
 struct Coming {
     by: u64,
     things: Vec<Gathering>,
-    _done: oneshot::Sender<()>,
+    done: oneshot::Sender<()>,
 }
 
 struct Shared {
@@ -97,6 +114,7 @@ struct Shared {
     /// How often it had changed when this last looked.
     seen: u64,
     coming: Option<Coming>,
+    in_front: InFront,
 }
 
 impl Shared {
@@ -119,19 +137,20 @@ impl Shared {
         }
     }
 
-    fn copy_out(&self, things: Things) {
+    fn copy_out(&mut self, things: Things) {
         let (things, too_large): (Things, Things) =
             (things.into_iter()).partition(|(kind, data)| data.len() <= kind.most());
         let too_large = too_large.first().map(|(kind, _)| *kind);
-        self.viewers.copy_out(things, too_large);
+        let from = CopiedFrom::look(&mut self.in_front);
+        let from = (!self.system.has_secret()).then_some(&from);
+        self.viewers.copy_out(things, too_large, from);
     }
 
     fn change(&mut self, change: Change) {
         match change {
             Change::Offer {
                 by,
-                number,
-                kinds,
+                what: Copying::Offer(number, kinds),
                 done,
             } => {
                 let kinds = kinds.into_iter();
@@ -139,11 +158,15 @@ impl Shared {
                 for want in things.iter_mut().filter_map(Gathering::want) {
                     self.viewers.want_copied(by, want);
                 }
-                self.coming = Some(Coming {
-                    by,
-                    things,
-                    _done: done,
-                });
+                self.coming = Some(Coming { by, things, done });
+            }
+            Change::Offer {
+                what: Copying::Things(things),
+                done,
+                ..
+            } => {
+                self.coming = None;
+                self.keep(things, done);
             }
             Change::Part {
                 from,
@@ -189,12 +212,15 @@ impl Shared {
                 self.viewers.has_pasted(from, thing.kind, thing.data.len());
             }
             let things = coming.things.into_iter();
-            let kept = self
-                .system
-                .keep(things.map(|thing| (thing.kind, thing.data)).collect());
-            if kept {
-                self.seen = clipboard_changes();
-            }
+            let things = things.map(|thing| (thing.kind, thing.data)).collect();
+            self.keep(things, coming.done);
+        }
+    }
+
+    fn keep(&mut self, things: Things, done: oneshot::Sender<()>) {
+        if self.system.keep(things) {
+            self.seen = clipboard_changes();
+            let _ = done.send(());
         }
     }
 }

@@ -3,6 +3,7 @@
 use super::account;
 use super::audit::Audit;
 use super::certificates::{Certificates, Files};
+use super::clippings::Collector;
 use super::connections::Connections;
 use super::network::{self, Port};
 use super::noting;
@@ -201,6 +202,12 @@ impl Running {
                 viewers.send_stills_to(noting::start(viewers.clone(), started.in_front));
             }
             Err(reason) => log!("Recording is off: {reason}"),
+        }
+        let name = options.name.as_ref().map(ToString::to_string);
+        let title = description.title();
+        match Collector::start(viewers.clone(), title, display, name.as_deref()) {
+            Ok(history) => viewers.keep_clippings(history),
+            Err(reason) => log!("There is no clipboard history: {reason}"),
         }
         let connections = Connections::start(
             record,

@@ -269,6 +269,12 @@ function write(input: Exclude<Input, Wish | { does: "offer" }>, message: ToServe
       place.y = input.y;
       break;
     }
+    case "clippings": {
+      const clippings = message._initClippings();
+      clippings.about = input.about;
+      clippings._initData(input.data.length).copyBuffer(input.data);
+      break;
+    }
     case "learn": {
       const list = message._initCharacters(input.characters.length);
       input.characters.forEach(({ code, level, character }, i) => {
@@ -737,6 +743,12 @@ async function connect(
       case ToClient.COPIED:
         copies.hear(message.copied);
         break;
+      case ToClient.CLIPPINGS: {
+        const { about, data } = message.clippings;
+        const part = data.toUint8Array().slice() as Uint8Array<ArrayBuffer>;
+        tell({ tells: "clippings", about, data: part });
+        break;
+      }
       case ToClient.BLOCKED:
         tell({ tells: "blocked", reason: message.blocked });
         break;

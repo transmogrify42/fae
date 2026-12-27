@@ -1,0 +1,21 @@
+[package]
+name = "fae-clippings"
+description = "The clipboard history of the Fae virtual desktop system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+
+[dependencies]
+aws-lc-rs.workspace = true
+base64 = "0.22"
+fae-protocol.workspace = true
+image.workspace = true
+rustls.workspace = true
+scraper = { version = "0.29", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true

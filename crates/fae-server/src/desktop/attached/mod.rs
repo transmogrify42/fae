@@ -9,7 +9,7 @@ mod speakers;
 mod translating;
 
 pub use canvas::Canvas;
-pub use clipboard::Clipboard;
+pub use clipboard::{Clipboard, Copying};
 pub use speakers::record_speakers;
 
 use super::connections::Controllers;
@@ -345,6 +345,13 @@ impl Attached {
                 self.theirs.press(code, down, computer)
             }
             Input::Text(text) => computer.write(&text),
+            Input::Paste { .. } => {
+                let holds = if cfg!(target_os = "macos") { 125 } else { 29 };
+                for (code, down) in [(holds, true), (47, true), (47, false), (holds, false)] {
+                    self.theirs.press(code, down, computer)?;
+                }
+                Ok(())
+            }
             Input::Pointer { x, y } => {
                 let size = self.canvas.size();
                 let inside = |place: i32, size: u16| place.clamp(0, i32::from(size) - 1);

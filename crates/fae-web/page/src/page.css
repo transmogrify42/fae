@@ -526,7 +526,7 @@ button.device,
   }
 }
 
-#island > #alone :is(.settings, .to-board, .to-chat, .to-files) {
+#island > #alone :is(.settings, .to-board, .to-chat, .to-files, .to-clipboard) {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -3997,5 +3997,787 @@ main fieldset {
 
   60% {
     opacity: 0.35;
+  }
+}
+
+/*
+ * The clipboard history: a strip of glass at the bottom, with large cards. The window itself is all of
+ * the page and can't be seen, so that a click next to the strip closes it.
+ */
+#strip {
+  --glass: light-dark(rgb(250 246 252 / 0.66), rgb(28 22 38 / 0.62));
+  --paper: light-dark(#fff, #26252c);
+  --text: light-dark(#1b1720, #f7f5fa);
+  --dim: light-dark(#4b4453, #cfc8d8);
+  --fill: light-dark(rgb(40 10 60 / 0.1), rgb(255 255 255 / 0.16));
+  --focus: light-dark(#0a6cff, #7fbaff);
+  --rim: light-dark(rgb(255 255 255 / 0.75), rgb(255 255 255 / 0.2));
+  --mark: light-dark(#ffdf6b, #7a5d00);
+
+  inset: 0;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+
+  svg {
+    flex: none;
+    width: 1.375rem;
+    height: 1.375rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  button {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 0.625rem;
+    height: 2.75rem;
+    padding: 0 1.125rem;
+    font: 600 1.0625rem / 1 atkinson, sans-serif;
+    color: inherit;
+    white-space: nowrap;
+    background: none;
+    border: 0;
+    border-radius: 1.375rem;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--fill);
+    }
+  }
+
+  :is(button, input, .paper):focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 0;
+  }
+
+  > section,
+  > form,
+  > .menu {
+    background: var(--glass);
+    backdrop-filter: blur(2.75rem) saturate(1.7);
+    box-shadow:
+      inset 0 0 0 1px var(--rim),
+      0 1.5rem 5rem rgb(10 0 30 / 0.45);
+  }
+
+  > section {
+    position: absolute;
+    inset: auto 0 0;
+    display: block;
+    height: 25.25rem;
+    box-shadow:
+      inset 0 1px 0 var(--rim),
+      0 -1rem 4.375rem rgb(10 0 30 / 0.35);
+    animation: rise 260ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  nav {
+    display: flex;
+    align-items: center;
+    justify-content: safe center;
+    gap: 0.375rem;
+    box-sizing: border-box;
+    height: 3.875rem;
+    padding: 1.125rem 2rem 0;
+
+    > div {
+      display: flex;
+      gap: 0.375rem;
+      min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+      /* So that nothing cuts off what shows the focus. */
+      padding: 4px;
+      margin: -4px;
+    }
+
+    [aria-pressed="true"] {
+      background: var(--fill);
+    }
+
+    :is(.find, .new, .settings) {
+      width: 2.75rem;
+      padding: 0;
+    }
+
+    [aria-pressed] span {
+      overflow: hidden;
+      max-width: 12rem;
+      line-height: 1.3;
+      text-overflow: ellipsis;
+    }
+  }
+
+  i:empty {
+    flex: none;
+    width: 0.8125rem;
+    height: 0.8125rem;
+    border-radius: 50%;
+  }
+
+  .down {
+    width: 1rem;
+    height: 1rem;
+    margin: 0 -0.25rem 0 -0.25rem;
+  }
+
+  nav label {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.625rem;
+    box-sizing: border-box;
+    height: 2.75rem;
+    padding: 0 1rem;
+    border-radius: 1.375rem;
+
+    input {
+      min-width: 0;
+      padding: 0;
+      font: 600 1.0625rem / 1.3 atkinson, sans-serif;
+      color: inherit;
+      background: none;
+      border: 0;
+      outline: 0;
+      appearance: none;
+    }
+
+    input::placeholder {
+      color: var(--dim);
+    }
+
+    input::-webkit-search-cancel-button {
+      display: none;
+    }
+  }
+
+  nav > div label {
+    background: var(--fill);
+
+    input {
+      width: 9rem;
+      field-sizing: content;
+    }
+  }
+
+  /* It has the keyboard all the time, and only shows once someone searches. */
+  nav > label {
+    width: 26.25rem;
+    max-width: 60vw;
+    margin-right: 0.875rem;
+    background: var(--fill);
+    box-shadow: 0 0 0 3px var(--focus);
+
+    input {
+      flex: 1;
+      font-size: 1.125rem;
+      font-weight: 450;
+    }
+
+    .clear {
+      width: 1.75rem;
+      height: 1.75rem;
+      padding: 0;
+      margin-right: -0.375rem;
+    }
+
+    .clear svg {
+      width: 1.125rem;
+      height: 1.125rem;
+    }
+  }
+
+  &:not(.searches) nav > label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    opacity: 0;
+  }
+
+  &.searches nav {
+    .find,
+    [aria-pressed] span,
+    .new {
+      display: none;
+    }
+
+    [aria-pressed] {
+      min-width: 2.75rem;
+      padding: 0 0.5rem;
+    }
+  }
+
+  .cards {
+    display: flex;
+    gap: 1.375rem;
+    box-sizing: border-box;
+    height: 21.375rem;
+    padding: 1.375rem 2rem;
+    overflow: auto hidden;
+    scrollbar-width: none;
+    outline: 0;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  .empty {
+    display: grid;
+    place-items: center;
+    height: 18rem;
+    margin: 0;
+    font-size: 1.25rem;
+    color: var(--dim);
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  article {
+    position: relative;
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: 17.25rem;
+    height: 18rem;
+    scroll-margin: 0 2rem;
+    background: var(--paper);
+    border-radius: 1.5rem;
+    box-shadow: 0 0.5rem 1.75rem rgb(20 0 40 / 0.22);
+    cursor: pointer;
+
+    &[aria-selected="true"] {
+      box-shadow:
+        0 0 0 5px var(--focus),
+        0 0.875rem 2.5rem rgb(20 0 40 / 0.34);
+    }
+
+    > div {
+      flex: 1;
+      min-height: 0;
+      box-sizing: border-box;
+      padding: 1.25rem 1.375rem 0;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      border-radius: 1.5rem 1.5rem 0 0;
+      mask-image: linear-gradient(#000 80%, transparent);
+    }
+
+    > .plain {
+      white-space: pre-wrap;
+    }
+
+    > .terminal {
+      color: #eceef2;
+      background: #17181c;
+      mask-image: none;
+
+      em {
+        font-style: normal;
+        color: #8fd18a;
+      }
+
+      var {
+        font-style: normal;
+        color: #f0b072;
+      }
+
+      mark {
+        color: #fff;
+        background: #8a6a00;
+        box-shadow: 0 0 0 2px #8a6a00;
+      }
+    }
+
+    > .link {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0.375rem;
+      padding-bottom: 1rem;
+      mask-image: none;
+
+      b {
+        display: -webkit-box;
+        overflow: hidden;
+        font-size: 1.5rem;
+        line-height: 1.2;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 5;
+      }
+
+      span {
+        overflow: hidden;
+        color: var(--dim);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+
+    > .picture {
+      display: grid;
+      place-items: center;
+      padding: 0;
+      mask-image: none;
+
+      img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: top;
+      }
+
+      .small {
+        width: auto;
+        height: auto;
+      }
+    }
+
+    footer {
+      position: relative;
+      flex: none;
+      box-sizing: border-box;
+      height: 4.5rem;
+      padding: 0.75rem 5.75rem 0 1.375rem;
+      color: #fff;
+      background: var(--band, #3d4048);
+      border-radius: 0 0 1.5rem 1.5rem;
+
+      :is(b, time) {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      b {
+        font-size: 1.125rem;
+        line-height: 1.6rem;
+      }
+
+      time {
+        font-size: 0.9375rem;
+        line-height: 1.35rem;
+      }
+
+      img {
+        position: absolute;
+        right: 0.875rem;
+        bottom: 0.75rem;
+        width: 4.125rem;
+        height: 4.125rem;
+        object-fit: contain;
+        filter: drop-shadow(0 3px 6px rgb(0 0 0 / 0.35));
+      }
+    }
+  }
+
+  article > .more {
+    position: absolute;
+    top: 0.625rem;
+    right: 0.625rem;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    color: var(--text);
+    background: var(--paper);
+    box-shadow: 0 1px 6px rgb(20 0 40 / 0.3);
+
+    svg {
+      stroke-width: 2.4;
+    }
+  }
+
+  mark {
+    color: inherit;
+    background: var(--mark);
+    border-radius: 4px;
+    box-shadow: 0 0 0 2px var(--mark);
+  }
+
+  /* What is on a card, and in the editor. */
+  :is(article > div, .paper) {
+    p,
+    h1,
+    h2,
+    ul,
+    pre,
+    table {
+      margin: 0 0 0.4em;
+    }
+
+    h1 {
+      font-size: 1.39em;
+      font-weight: 700;
+      line-height: 1.15;
+    }
+
+    h2 {
+      font-size: 1.15em;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    ul {
+      padding-left: 1.2em;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    td {
+      padding: 0.375rem 0.5rem 0.375rem 0;
+      border-bottom: 1px solid light-dark(#e6e3ea, #45424d);
+
+      &:last-child:not(:first-child) {
+        padding-right: 0;
+        text-align: right;
+      }
+    }
+
+    tr:first-child td {
+      font-size: 1.125rem;
+      font-weight: 700;
+    }
+
+    pre {
+      font: 1rem / 1.55 atkinson-mono, monospace;
+      white-space: pre-wrap;
+    }
+
+    &.serif {
+      font-family: "Liberation Serif", "Times New Roman", Georgia, serif;
+      font-size: 1.125rem;
+      line-height: 1.4;
+    }
+
+    &.mono {
+      font: 1rem / 1.55 atkinson-mono, monospace;
+    }
+  }
+
+  /* Where someone changes the text of a card. */
+  &.edits nav {
+    visibility: hidden;
+  }
+
+  > form {
+    --glass: light-dark(rgb(250 246 252 / 0.86), rgb(28 22 38 / 0.86));
+
+    position: absolute;
+    bottom: 22.625rem;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    width: 38.75rem;
+    max-width: calc(100vw - 2rem);
+    height: 25rem;
+    max-height: calc(100dvh - 23.5rem);
+    padding: 0.875rem;
+    border-radius: 1.875rem;
+
+    &[hidden] {
+      display: none;
+    }
+
+    /* It points at its card. */
+    &::after {
+      content: "";
+      position: absolute;
+      top: 100%;
+      left: calc(var(--arrow) - 1.125rem);
+      width: 2.25rem;
+      height: 0.9375rem;
+      background: var(--glass);
+      clip-path: polygon(0 0, 100% 0, 50% 100%);
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    header p {
+      display: flex;
+      gap: 0.25rem;
+      margin: 0;
+    }
+
+    header p button {
+      width: 2.75rem;
+      padding: 0;
+      font-size: 1.25rem;
+      font-weight: 500;
+
+      &[aria-pressed="true"] {
+        background: var(--fill);
+      }
+    }
+
+    .cancel {
+      background: var(--fill);
+    }
+
+    .save {
+      color: #fff;
+      background: #0a6cff;
+
+      &:hover {
+        background: #0060ea;
+      }
+    }
+
+    .paper {
+      flex: 1;
+      min-height: 0;
+      padding: 1.625rem 1.875rem;
+      overflow: auto;
+      font-size: 1.25rem;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+      background: var(--paper);
+      border-radius: 1.125rem;
+    }
+
+    .paper:focus-visible {
+      outline: 0;
+    }
+
+    .serif {
+      font-size: 1.375rem;
+    }
+
+    .serif h1 {
+      font-size: 2rem;
+    }
+  }
+
+  > .menu {
+    --glass: light-dark(rgb(255 255 255 / 0.92), rgb(38 37 44 / 0.94));
+
+    inset: auto;
+    box-sizing: border-box;
+    min-width: 13rem;
+    max-width: 22rem;
+    max-height: 80vh;
+    padding: 0.5rem;
+    margin: 0;
+    overflow: auto;
+    color: inherit;
+    border: 0;
+    border-radius: 1.375rem;
+
+    button {
+      justify-content: start;
+      width: 100%;
+      height: 2.5rem;
+      padding: 0 2.5rem 0 0.875rem;
+      font-weight: 500;
+      border-radius: 0.875rem;
+    }
+
+    button:focus-visible {
+      background: var(--fill);
+      outline: 0;
+    }
+
+    [aria-checked="true"] {
+      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%230a6cff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 10.500l4 4 8-9'/%3E%3C/svg%3E")
+        right 0.75rem center / 1.125rem no-repeat;
+    }
+
+    hr {
+      height: 1px;
+      margin: 0.375rem 0.875rem;
+      background: var(--fill);
+      border: 0;
+    }
+  }
+
+  /* On a low screen, some of the desktop is still there to see. */
+  @media (max-height: 35rem) {
+    > section {
+      height: 19.5rem;
+    }
+
+    nav {
+      padding-top: 0.5rem;
+      height: 3.25rem;
+    }
+
+    .cards {
+      height: 16.25rem;
+      padding-block: 0.75rem;
+    }
+
+    article {
+      height: 14.5rem;
+    }
+
+    > form {
+      inset: 0.5rem 0.5rem auto;
+      bottom: auto;
+      height: 15rem;
+      max-height: calc(100dvh - 1rem);
+      z-index: 1;
+    }
+  }
+}
+
+/* Only the chosen one shows it, and the one under the mouse. */
+@media (hover: hover) {
+  #strip article:not(:hover) .more {
+    display: none;
+  }
+}
+
+@media (max-width: 40rem) {
+  #strip nav {
+    justify-content: safe start;
+    padding-inline: 1rem;
+  }
+
+  #strip .cards {
+    padding-inline: 1rem;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 4rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #strip > section {
+    animation: none;
+  }
+}
+
+/* Whoever wants less to shine through, or whose browser can't blur it. */
+@media (prefers-reduced-transparency: reduce) {
+  #strip {
+    --glass: light-dark(#f3eff5, #221d2b) !important;
+  }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  #strip {
+    --glass: light-dark(#f3eff5f5, #221d2bf5);
+  }
+}
+
+#clipboard-settings {
+  width: 40rem;
+  padding: 2rem;
+  background: light-dark(rgb(250 246 252 / 0.84), rgb(28 22 38 / 0.8));
+  backdrop-filter: blur(2.75rem) saturate(1.7);
+  border-radius: 2.25rem;
+
+  &[open] {
+    gap: 0;
+  }
+
+  header {
+    margin-bottom: 0.75rem;
+  }
+
+  h2 {
+    font-size: 2.125rem;
+    line-height: 1.3;
+  }
+
+  > :is(label, div) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding: 0.875rem 0;
+  }
+
+  b {
+    display: block;
+    font-size: 1.1875rem;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  small {
+    font-size: 1rem;
+    line-height: 1.4;
+    color: light-dark(#4b4453, #cfc8d8);
+  }
+
+  :is(select, div > button) {
+    flex: none;
+    height: 2.75rem;
+    padding: 0 1.125rem;
+    font: 600 1.0625rem / 1 atkinson, sans-serif;
+    color: inherit;
+    background: light-dark(rgb(40 10 60 / 0.1), rgb(255 255 255 / 0.16));
+    border: 0;
+    border-radius: 1.375rem;
+    cursor: pointer;
+  }
+
+  [role="switch"] {
+    position: relative;
+    flex: none;
+    width: 3.625rem;
+    height: 2.125rem;
+    margin: 0;
+    appearance: none;
+    background: light-dark(rgb(40 10 60 / 0.3), rgb(255 255 255 / 0.3));
+    border-radius: 1.0625rem;
+    cursor: pointer;
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0.1875rem auto auto 0.1875rem;
+      width: 1.75rem;
+      height: 1.75rem;
+      background: #fff;
+      border-radius: 50%;
+      box-shadow: 0 0.0625rem 0.25rem rgb(0 0 0 / 0.25);
+      transition: left 150ms;
+    }
+
+    &:checked {
+      background: #1f8f4e;
+    }
+
+    &:checked::after {
+      left: 1.6875rem;
+    }
+  }
+
+  :focus-visible {
+    outline: 3px solid light-dark(#0a6cff, #7fbaff);
+    outline-offset: 2px;
   }
 }

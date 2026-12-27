@@ -6,6 +6,7 @@
 
 mod calls;
 mod cards;
+mod clippings;
 pub mod color;
 mod copies;
 pub mod ctaphid;
@@ -28,6 +29,10 @@ pub mod web;
 pub use calls::{Caller, Filmed, InCall, MayCall};
 pub use cards::{CardAction, CardAnswer, CardCall, CardReader};
 pub use channels::{Channel, ChannelEvent};
+pub use clippings::{
+    Clipping, Clippings, Holder, MOST_IN_FACE, Piece, Rules, Settings, Source, Target, Told,
+    Wanted, written,
+};
 pub use copies::{Clipboard, CopiedPart, Gathering, Kind};
 pub use devices::{
     BREAK, CD, CTS, DSR, DTR, Device, DeviceKind, FlowControl, Parity, RI, RTS, Serial,
@@ -269,6 +274,8 @@ pub enum ToServer<'a> {
     },
     /// What this person's camera sees, for the call.
     ShowFace(Filmed<'a>),
+    /// About the clipboard history.
+    Clippings(Clippings<'a>),
     /// The most that pictures may take, in kilobits per second. Zero for no limit.
     Limit(u32),
     /// What keys type, from a client that only learns that from pressing them.
@@ -1104,6 +1111,8 @@ pub enum ToClient<'a> {
     FaceArrived(u64),
     /// Someone needs the next [`ToServer::ShowFace`] to be whole.
     WantFace,
+    /// About the clipboard history.
+    Clippings(Clippings<'a>),
     /// 10 ms of it. Numbers count on while there is silence, which isn't sent.
     Sound {
         number: u64,
@@ -1594,6 +1603,7 @@ impl Received {
                 }
             }
             Which::ShowFace(filmed) => ToServer::ShowFace(Filmed::read(filmed?)?),
+            Which::Clippings(what) => ToServer::Clippings(read_clippings(what?)?),
             Which::Limit(limit) => ToServer::Limit(limit),
             Which::AreYouThere(()) => ToServer::AreYouThere,
             Which::Text(text) => ToServer::Text(text?.to_str()?),
@@ -1964,6 +1974,7 @@ impl Received {
             }
             Which::FaceArrived(number) => ToClient::FaceArrived(number),
             Which::WantFace(()) => ToClient::WantFace,
+            Which::Clippings(what) => ToClient::Clippings(read_clippings(what?)?),
             Which::AskPassword(()) => ToClient::AskPassword,
             Which::Sign(sign) => {
                 let sign = sign?;
@@ -2137,6 +2148,7 @@ impl ToServer<'_> {
             Self::Copied(what) => what.bytes(),
             Self::Speak { packet, .. } | Self::Talk { packet, .. } => packet.len(),
             Self::ShowFace(filmed) => filmed.data.len(),
+            Self::Clippings(what) => what.about.len() + what.data.len(),
             Self::Film { data, .. } => data.len(),
             Self::CardReaders(readers) => readers.iter().map(CardReader::bytes).sum(),
             Self::CardAnswer(answer) => answer.data.len(),
@@ -2214,6 +2226,7 @@ impl ToServer<'_> {
                 sound.set_packet(packet);
             }
             Self::ShowFace(filmed) => filmed.write(message.init_show_face()),
+            Self::Clippings(ref what) => write_clippings(what, message.init_clippings()),
             Self::Limit(limit) => message.set_limit(limit),
             Self::AreYouThere => message.set_are_you_there(()),
             Self::Text(text) => message.set_text(text),
@@ -2428,11 +2441,24 @@ impl ToServer<'_> {
     }
 }
 
+fn read_clippings(from: messages_capnp::clippings::Reader<'_>) -> Result<Clippings<'_>, Error> {
+    Ok(Clippings {
+        about: from.get_about()?.to_str()?,
+        data: from.get_data()?,
+    })
+}
+
+fn write_clippings(what: &Clippings, mut to: messages_capnp::clippings::Builder) {
+    to.set_about(what.about);
+    to.set_data(what.data);
+}
+
 impl ToClient<'_> {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut builder = builder(match self {
             Self::Sound { packet, .. } | Self::Voices { packet, .. } => packet.len(),
             Self::Face { filmed, .. } => filmed.data.len(),
+            Self::Clippings(what) => what.about.len() + what.data.len(),
             Self::Callers(callers) => callers.len() * 16,
             Self::Files(what) => what.bytes(),
             Self::Copied(what) => what.bytes(),
@@ -2654,6 +2680,7 @@ impl ToClient<'_> {
             }
             Self::FaceArrived(number) => message.set_face_arrived(number),
             Self::WantFace => message.set_want_face(()),
+            Self::Clippings(ref what) => write_clippings(what, message.init_clippings()),
             Self::AskPassword => message.set_ask_password(()),
             Self::Sign { key, challenge } => {
                 let mut sign = message.init_sign();
@@ -2946,6 +2973,10 @@ mod tests {
                 proves_password: true,
             }),
             ToServer::Answer("a password"),
+            ToServer::Clippings(Clippings {
+                about: r#"{"does":"list"}"#,
+                data: &[7; 5000],
+            }),
             ToServer::AskForControl,
             ToServer::Draw(line()),
             ToServer::ClearDrawings,
@@ -3212,6 +3243,10 @@ mod tests {
                 5,
             ))),
             ToClient::Blocked("not here"),
+            ToClient::Clippings(Clippings {
+                about: r#"{"tells":"changed"}"#,
+                data: &[7; 5000],
+            }),
             ToClient::OpenedDesktop(32.into()),
             ToClient::OpenedDesktop(Spot {
                 server: "render-1",

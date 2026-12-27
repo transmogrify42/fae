@@ -72,6 +72,8 @@ export class Settings {
   onSound = (_isWanted: boolean): void => {};
   /** The person wants to see the recordings. */
   onRecordings = (): void => {};
+  /** The person wants to see what they have copied. */
+  onClipboard = (): void => {};
   onClose = (): void => {};
 
   constructor(fullScreenKeys: string, tell: (input: Input) => void) {
@@ -143,6 +145,10 @@ export class Settings {
         this.#days.closest("label")!.hidden = true;
         this.#remember.value = String(this.#remembers);
       }
+    });
+    this.#window.querySelector("#to-clipboard button")!.addEventListener("click", () => {
+      this.close();
+      this.onClipboard();
     });
     this.#window.querySelector(".to-recordings button")!.addEventListener("click", () => {
       this.close();

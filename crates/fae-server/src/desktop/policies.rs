@@ -91,10 +91,12 @@ pub enum Action {
     /// See the desktop without their name over it.
     SkipWatermark,
     SkipHiddenWatermark,
+    /// Keep a history of the clipboard.
+    KeepClipboard,
 }
 
 impl Action {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Join,
         Self::Control,
         Self::CopyOut,
@@ -119,6 +121,7 @@ impl Action {
         Self::WatchRecordings,
         Self::SkipWatermark,
         Self::SkipHiddenWatermark,
+        Self::KeepClipboard,
     ];
 
     /// As policies call it.
@@ -148,6 +151,7 @@ impl Action {
             Self::WatchRecordings => "watchRecordings",
             Self::SkipWatermark => "skipWatermark",
             Self::SkipHiddenWatermark => "skipHiddenWatermark",
+            Self::KeepClipboard => "keepClipboardHistory",
         }
     }
 }
@@ -294,6 +298,8 @@ fn wrong(file: &Path, reason: impl Display) -> String {
 pub struct Policies {
     administrator: RwLock<Source>,
     owner: RwLock<Source>,
+    /// The account of the desktop's owner.
+    owned_by: String,
     desktop: Entity,
 }
 
@@ -302,8 +308,20 @@ pub struct Policies {
 pub enum What<'a> {
     Any,
     Copied(Kind),
+    /// Where the clipboard's history is.
+    Kept(Keeping),
     /// Its path.
     File(&'a str),
+}
+
+/// Where someone keeps the history of their clipboard, and what opens it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keeping {
+    /// On the server. The server has the key, so signing in is enough.
+    SignIn,
+    /// On the server. Only its owner has the key.
+    Certificate,
+    ThisComputer,
 }
 
 /// What policies and the audit log call it.
@@ -343,25 +361,11 @@ impl Policies {
         display: u32,
         name: Option<&str>,
     ) -> Result<Self, String> {
-        let mut about = HashMap::from([
-            (
-                "owner".to_owned(),
-                RestrictedExpression::new_entity_uid(id("Person", account)),
-            ),
-            (
-                "display".to_owned(),
-                RestrictedExpression::new_long(display.into()),
-            ),
-        ]);
-        if let Some(name) = name {
-            let name = RestrictedExpression::new_string(name.to_owned());
-            about.insert("name".to_owned(), name);
-        }
-        let desktop = Entity::new(id("Desktop", &format!(":{display}")), about, HashSet::new());
         Ok(Self {
             administrator: Source::load(administrator, check, DEFAULT)?.into(),
             owner: Source::load(owner, check_more, "")?.into(),
-            desktop: desktop.map_err(|reason| reason.to_string())?,
+            owned_by: account.to_owned(),
+            desktop: entity(account, display, name)?,
         })
     }
 
@@ -397,6 +401,34 @@ impl Policies {
         bytes: u64,
         what: What,
     ) -> Verdict {
+        self.decide_for(self.desktop.clone(), subject, action, bytes, what)
+    }
+
+    /// Whether someone may take this out of another desktop of the same owner, or this one.
+    pub fn may_copy_out_of(
+        &self,
+        (display, name): (u32, &str),
+        subject: &Subject,
+        kind: Kind,
+        bytes: u64,
+    ) -> bool {
+        let name = Some(name).filter(|name| !name.is_empty());
+        let Ok(desktop) = entity(&self.owned_by, display, name) else {
+            return false;
+        };
+        let what = What::Copied(kind);
+        let verdict = self.decide_for(desktop, subject, Action::CopyOut, bytes, what);
+        verdict.is_allowed
+    }
+
+    fn decide_for(
+        &self,
+        desktop: Entity,
+        subject: &Subject,
+        action: Action,
+        bytes: u64,
+        what: What,
+    ) -> Verdict {
         let mut context = json!({
             "role": subject.role(),
             "oneTimeLink": subject.who.came_by_link(),
@@ -419,9 +451,18 @@ impl Policies {
                     context["file"] = json!({ "path": path, "type": kind });
                 }
             }
+            Action::KeepClipboard => {
+                let (storage, unlocked_with) = match what {
+                    What::Kept(Keeping::Certificate) => ("server", "certificate"),
+                    What::Kept(Keeping::ThisComputer) => ("thisComputer", "nothing"),
+                    _ => ("server", "signIn"),
+                };
+                context["storage"] = storage.into();
+                context["unlockedWith"] = unlocked_with.into();
+            }
             _ => {}
         }
-        self.ask(subject, action.name(), self.desktop.clone(), context)
+        self.ask(subject, action.name(), desktop, context)
     }
 
     /// Whether someone may start another desktop with the managed service.
@@ -473,6 +514,26 @@ impl Policies {
             owner
         }
     }
+}
+
+/// A desktop, as policies see it.
+fn entity(account: &str, display: u32, name: Option<&str>) -> Result<Entity, String> {
+    let mut about = HashMap::from([
+        (
+            "owner".to_owned(),
+            RestrictedExpression::new_entity_uid(id("Person", account)),
+        ),
+        (
+            "display".to_owned(),
+            RestrictedExpression::new_long(display.into()),
+        ),
+    ]);
+    if let Some(name) = name {
+        let name = RestrictedExpression::new_string(name.to_owned());
+        about.insert("name".to_owned(), name);
+    }
+    let desktop = Entity::new(id("Desktop", &format!(":{display}")), about, HashSet::new());
+    desktop.map_err(|reason| reason.to_string())
 }
 
 fn make_request(
@@ -668,12 +729,13 @@ mod tests {
     fn without_a_policy_only_owners_copy_text_and_files() {
         let policies = Policies::standard();
         for (access, allowed) in [
-            (Access::Owner, [true; 24]),
+            (Access::Owner, [true; 25]),
             (
                 Access::Control,
                 [
                     true, true, false, false, false, false, true, true, true, true, false, true,
                     true, false, false, false, false, false, true, true, false, false, true, true,
+                    true,
                 ],
             ),
             (
@@ -681,6 +743,7 @@ mod tests {
                 [
                     true, false, false, false, false, false, true, true, true, true, false, true,
                     true, false, false, false, false, false, false, true, false, false, true, true,
+                    true,
                 ],
             ),
         ] {
@@ -732,6 +795,29 @@ mod tests {
         }
         std::fs::remove_file(files.0.join("policy")).unwrap();
         assert!(!policies.update() && !owner(Action::Control, 0));
+    }
+
+    #[test]
+    fn a_history_follows_the_desktop_that_something_comes_from() {
+        let files = Files::new("history");
+        let text = r#"permit (principal, action, resource);
+            forbid (principal, action == Fae::Action::"clipboardCopyOut", resource)
+            when { resource.display == 7 || resource has name && resource.name == "wing" };
+            forbid (principal, action == Fae::Action::"keepClipboardHistory", resource)
+            when { context.storage == "server" && context.unlockedWith == "signIn" };"#;
+        let policies = Policies::from_file(files.write("policy", text)).unwrap();
+        let who = someone(Access::Owner);
+        let subject = Subject::new(&who, Client::default());
+        let from = |desktop| policies.may_copy_out_of(desktop, &subject, Kind::Text, 5);
+        assert!(from((1, "")) && from((8, "tail")));
+        assert!(!from((7, "")) && !from((8, "wing")));
+        let keep = |keeping| {
+            let what = What::Kept(keeping);
+            let verdict = policies.decide_about(&subject, Action::KeepClipboard, 0, what);
+            verdict.is_allowed
+        };
+        assert!(!keep(Keeping::SignIn));
+        assert!(keep(Keeping::Certificate) && keep(Keeping::ThisComputer));
     }
 
     #[test]
