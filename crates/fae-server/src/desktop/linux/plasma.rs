@@ -4,7 +4,7 @@
 use super::in_front::{InFront, Look};
 use super::keyboard::Layouts;
 use super::keymap;
-use super::kinds::Kinds;
+use super::kinds::{App, Kinds};
 use super::own_session::OwnSession;
 use crate::desktop::recordings::Front;
 use serde::{Deserialize, Serialize};
@@ -128,6 +128,7 @@ impl Told {
 struct Active {
     told: Told,
     window: Option<Window>,
+    app: App,
     kinds: Kinds,
     connection: Connection,
     script: PathBuf,
@@ -148,6 +149,7 @@ pub fn in_front(folder: &Path, own: &OwnSession) -> Result<InFront> {
     let mut active = Active {
         told,
         window: None,
+        app: App::default(),
         kinds: Kinds::default(),
         connection,
         script,
@@ -191,20 +193,18 @@ impl Look for Active {
         let Some(window) = &self.window else {
             return Front::default();
         };
-        let app = self.kinds.of(&[&window.entry, &window.class]);
+        self.app = self.kinds.of(&[&window.entry, &window.class]);
+        let names = [&self.app.name, &window.class];
+        let name = names.into_iter().find(|name| !name.is_empty());
         Front {
-            kind: app.kind.into(),
-            app: if app.name.is_empty() {
-                window.class.clone()
-            } else {
-                app.name
-            },
+            kind: self.app.kind.into(),
+            app: name.cloned().unwrap_or_default(),
             title: window.title.clone(),
         }
     }
 
     fn icon(&self) -> Option<Vec<u8>> {
-        None
+        self.app.icon()
     }
 
     fn area(&self) -> Option<[i32; 4]> {

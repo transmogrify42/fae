@@ -36,6 +36,26 @@ pub struct App {
     /// What people call it. Empty if it isn't certain that this is the app.
     pub name: String,
     pub kind: &'static str,
+    /// What its entry says about it: a name or a file.
+    icon: String,
+}
+
+impl App {
+    /// Its icon, as a PNG file. None if it only has one in another format, as many of KDE's do.
+    pub fn icon(&self) -> Option<Vec<u8>> {
+        if self.icon.is_empty() {
+            return None;
+        }
+        // The first one is best. An absolute path stays as it is when joined to a folder.
+        let places = ["64x64", "128x128", "48x48", "256x256", "32x32"]
+            .map(|size| format!("icons/hicolor/{size}/apps"));
+        let places = places.iter().map(String::as_str).chain(["pixmaps"]);
+        let name = self.icon.trim_end_matches(".png");
+        let folders = data_folders();
+        places
+            .flat_map(|place| folders.iter().map(move |folder| folder.join(place)))
+            .find_map(|folder| std::fs::read(folder.join(format!("{name}.png"))).ok())
+    }
 }
 
 /// Finds out what apps are for.
@@ -56,8 +76,13 @@ impl Kinds {
     }
 }
 
-/// The more important ones come first.
 fn folders() -> Vec<PathBuf> {
+    let all = data_folders().into_iter();
+    all.map(|folder| folder.join("applications")).collect()
+}
+
+/// The more important ones come first.
+fn data_folders() -> Vec<PathBuf> {
     let own = std::env::var_os("XDG_DATA_HOME").filter(|folder| !folder.is_empty());
     let own = own.map(PathBuf::from);
     let own = own.or_else(|| Some(std::env::home_dir()?.join(".local/share")));
@@ -65,7 +90,6 @@ fn folders() -> Vec<PathBuf> {
     let shared = shared.unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     own.into_iter()
         .chain(std::env::split_paths(&shared))
-        .map(|folder| folder.join("applications"))
         .collect()
 }
 
@@ -132,6 +156,7 @@ impl Names {
             app: App {
                 name: value("Name").unwrap_or_default().to_owned(),
                 kind,
+                icon: value("Icon").unwrap_or_default().to_owned(),
             },
         })
     }
@@ -169,7 +194,8 @@ mod tests {
         ] {
             let name = name.to_owned();
             let kind = "Email";
-            assert_eq!(kinds.of(&["", id]), App { name, kind }, "{id}");
+            let app = kinds.of(&["", id]);
+            assert_eq!((app.name, app.kind), (name, kind), "{id}");
         }
         assert_eq!(kinds.of(&["Shell", "shell"]).kind, "Terminal");
         assert_eq!(kinds.of(&["mystery", "other"]), App::default());
