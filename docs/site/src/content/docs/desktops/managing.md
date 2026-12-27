@@ -9,7 +9,7 @@ A virtual desktop is a complete desktop, with its own windows and programs, that
 with `fae start`, and then open it from wherever you are. It keeps running when you disconnect, until you stop it or the computer restarts.
 
 You can have several on one computer, for example one for each project. This page covers looking after them: starting and stopping, giving them names,
-finding them again, and protecting them with a password. It also shows how to get to your own computer from somewhere else, with everything that is open on its screen. If you haven't
+finding them again, and protecting them with a password. It also shows how to share the computer's primary screen. If you haven't
 started a virtual desktop yet, begin with the [quick start](/fae/start/first-desktop/).
 
 ## Starting and stopping
@@ -110,10 +110,10 @@ fae password 32 --remove
 Everyone has to enter it when they connect, after they have signed in, and so do you. Fae doesn't ask again after a short loss of the
 network.
 
-## Desktop :0
+## Sharing the computer's primary screen
 
-Instead of a virtual desktop, you can also use the desktop that is open on a computer's own screen. From home, for example, you can continue in the programs that
-you left open on your computer in the office.
+Fae can also share the computer's primary screen, the one that you see when you sit in front of it, instead of a virtual desktop. From home, for example, you can
+continue in the programs that you left open on your computer in the office.
 
 **On Linux**, it is number 0:
 

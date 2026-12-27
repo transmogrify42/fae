@@ -49,8 +49,8 @@ into one from a Mac, or copied, or listened. Chromium was version 159, and Firef
 
 ## Operating systems
 
-The first column is for virtual desktops, which run on Linux only. The others are for what is already open on a
-[computer's own screen](/fae/desktops/managing/#desktop-0).
+The first column is for virtual desktops, which run on Linux only. The others are for
+[sharing the computer's primary screen](/fae/desktops/managing/#sharing-the-computers-primary-screen).
 
 | Feature | Virtual desktop | X11 | Wayland | Windows | macOS |
 | --- | --- | --- | --- | --- | --- |
