@@ -4011,7 +4011,7 @@ main fieldset {
   --text: light-dark(#17141b, #f7f5fa);
   /* Softer, for longer text on paper. */
   --ink: light-dark(#34303a, #d9d5df);
-  --dim: light-dark(#4b4453, #cfc8d8);
+  --dim: light-dark(#3a3442, #cfc8d8);
   --fill: light-dark(rgb(40 10 60 / 0.1), rgb(255 255 255 / 0.16));
   --focus: light-dark(#0a6cff, #7fbaff);
   --rim: light-dark(rgb(255 255 255 / 0.75), rgb(255 255 255 / 0.2));

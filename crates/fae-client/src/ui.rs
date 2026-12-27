@@ -6,9 +6,9 @@ use egui::epaint::text::{
     VariationCoords,
 };
 use egui::{
-    Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Layout, Margin, Painter,
-    Popup, Pos2, Rect, RectAlign, Response, Role, Sense, Shadow, Stroke, StrokeKind, Theme, Ui,
-    Vec2, ViewportId, WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, LayerId, Layout, Margin,
+    Order, Painter, Popup, Pos2, Rect, RectAlign, Response, Role, Sense, Shadow, Stroke,
+    StrokeKind, Theme, Ui, Vec2, ViewportId, WidgetInfo, pos2, vec2,
 };
 use egui_system_font_provider::SystemFontProvider;
 use egui_winit::accesskit_winit;
@@ -508,6 +508,22 @@ pub fn menu(button: &Response) -> Popup<'_> {
         .align(RectAlign::BOTTOM_END)
         .gap(6.0)
         .frame(card(colors, 14).inner_margin(6))
+}
+
+/// Finishes a list to choose from.
+pub fn list(ui: &Ui, response: &Response, label: &str, chosen: &str) {
+    // A press and a release in one frame would open it behind its window, and the next click would
+    // go to what is there.
+    let opened = LayerId::new(Order::Foreground, response.id.with("popup"));
+    if ui.layer_id().order == opened.order {
+        ui.ctx().set_sublayer(ui.layer_id(), opened);
+    }
+    ring(ui, response, 12.0);
+    response.widget_info(|| {
+        let mut info = WidgetInfo::labeled(Role::ComboBox, true, label);
+        info.current_text_value = Some(chosen.into());
+        info
+    });
 }
 
 pub fn field(ui: &mut Ui, text: &mut String, hint: &str, is_secret: bool) -> Response {
@@ -1064,5 +1080,52 @@ mod tests {
         assert_eq!(initials("tester"), "T");
         assert_eq!(initials("kim.lee@example"), "KE");
         assert_eq!(initials(""), "");
+    }
+
+    #[test]
+    fn a_list_opens_above_its_window_however_quick_the_click_is() {
+        let context = egui::Context::default();
+        let mut time = 0.0;
+        // Shows a window with a list. Returns where both are.
+        let mut show = |events: Vec<egui::Event>| {
+            time += 1.0;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut found = None;
+            let mut output = |ui: &mut Ui| {
+                egui::Modal::new(egui::Id::unique("window")).show(ui.ctx(), |ui| {
+                    ui.set_min_size(vec2(400.0, 300.0));
+                    let shown = egui::ComboBox::from_id_salt("list")
+                        .show_ui(ui, |ui| ui.label("One").rect.center());
+                    list(ui, &shown.response, "List", "One");
+                    found = Some((shown.response.rect.center(), shown.inner));
+                });
+            };
+            context.run_ui(input, &mut output).textures_delta.clear();
+            found.unwrap()
+        };
+        let click = |pos: Pos2| {
+            let press = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            vec![egui::Event::PointerMoved(pos), press(true), press(false)]
+        };
+        show(vec![]);
+        let (button, _) = show(vec![]);
+        // Open it, close it with a click beside it, and open it again.
+        for pos in [button, button + vec2(0.0, 200.0), button] {
+            show(click(pos));
+            show(vec![]);
+        }
+        let choice = show(vec![]).1.expect("the list is open");
+        let on_top = context.layer_id_at(choice).unwrap();
+        assert_ne!(on_top.id, egui::Id::unique("window"));
     }
 }

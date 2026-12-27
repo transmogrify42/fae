@@ -5,7 +5,7 @@ use crate::clipboard_settings::ClipboardSettings;
 use crate::connecting::Connecting;
 use crate::recordings::Recordings;
 use crate::strip::Strip;
-use crate::ui::{Colors, Icon, bold, button, card, cross, ring, row, toggle};
+use crate::ui::{self, Colors, Icon, bold, button, card, cross, ring, row, toggle};
 use egui::{
     Align, Align2, Color32, ComboBox, CornerRadius, FontId, Frame, Id, Layout, Margin, Modal, Rect,
     RichText, Role, ScrollArea, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
@@ -624,12 +624,7 @@ pub fn choice<T: Copy + PartialEq>(
                     ui.selectable_value(chosen, one, name(one));
                 }
             });
-        ring(ui, &list.response, 12.0);
-        list.response.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::ComboBox, true, label);
-            info.current_text_value = Some(name(*chosen));
-            info
-        });
+        ui::list(ui, &list.response, label, &name(*chosen));
     };
     if about.is_empty() {
         row(ui, 44.0, |ui| {

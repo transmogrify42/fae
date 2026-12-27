@@ -110,7 +110,7 @@ impl Colors {
                 paper: Color32::WHITE,
                 text: opaque(0x17141b),
                 ink: opaque(0x34303a),
-                dim: opaque(0x4b4453),
+                dim: opaque(0x3a3442),
                 fill: clear(40, 10, 60, 26),
                 focus: MAIN,
                 rim: clear(255, 255, 255, 191),

@@ -471,7 +471,12 @@ impl Reader {
             "u" | "ins" => run.underline = true,
             "s" | "strike" | "del" => run.strike = true,
             "a" if self.keeps_css && is_link(own("href")) => run.link = own("href").into(),
-            "font" if !self.keeps_css => name_typefaces(&mut run.css, own("face")),
+            "font" if !self.keeps_css => {
+                // Many only have a color.
+                if !own("face").is_empty() {
+                    name_typefaces(&mut run.css, own("face"));
+                }
+            }
             "font" => {
                 put(&mut run.css, "color", own("color"));
                 put(&mut run.css, "font-family", own("face"));
@@ -701,6 +706,8 @@ mod tests {
         ] {
             assert_eq!(typefaces(value), names, "{value}");
         }
+        let red = "<p style='font-family: Inter'>a <font color=red>b</font></p>";
+        assert_eq!(Rich::read(red, 10).blocks[0].cells[0].len(), 1);
         let bad = r#"<p style="font-family: Inter&quot;}*{background:url(//example.org)}">a</p>"#;
         assert!(Rich::read(bad, 10).is_plain());
     }

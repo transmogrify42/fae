@@ -2,7 +2,7 @@
 
 use crate::history::{State, Wish};
 use crate::settings::{choice, setting, switch};
-use crate::ui::{Colors, Icon, bold, button, ring};
+use crate::ui::{self, Colors, Icon, bold, button, ring};
 use crate::unlocking::code_of;
 use egui::text::LayoutJob;
 use egui::{
@@ -165,12 +165,7 @@ fn unlock_with(ui: &mut Ui, state: &State, wish: &mut Option<Wish>) {
                 }
             }
         });
-        ring(ui, &shown.response, 12.0);
-        shown.response.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::ComboBox, true, label);
-            info.current_text_value = Some(name.into());
-            info
-        });
+        ui::list(ui, &shown.response, label, name);
     });
 }
 
