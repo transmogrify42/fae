@@ -35,6 +35,7 @@ mod shader;
 mod sharing;
 mod sockets;
 mod sound;
+mod surroundings;
 mod touching;
 mod translating;
 mod typing;

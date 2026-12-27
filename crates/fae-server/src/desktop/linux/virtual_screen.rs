@@ -2,30 +2,20 @@
 
 use super::Events;
 use super::app::{self, App};
-use super::camera::Camera;
-use super::cards::Cards;
 use super::clipboard::Clipboard;
 use super::compositor::{ClientState, Compositor};
-use super::connections::Controllers;
 use super::container::Running;
-use super::devices;
-use super::gamepads::{Gamepads, Offered};
 use super::gpu::Gpu;
 use super::in_front::InFront;
 use super::input::Input;
-use super::monitors::{self, Monitors, Need, Wish};
-use super::mouse3d::{self, Mice};
+use super::monitors::{Monitors, Need, Wish};
 use super::nvidia_apps;
-use super::printing::Printing;
 use super::programs::{self, Program};
 use super::records::Record;
 use super::screen::{Screen, Started};
-use super::security_keys::SecurityKeys;
-use super::serial_ports::SerialPorts;
 use super::sessions::Session;
-use super::sound::Sound;
 use super::streams::Streams;
-use super::usb_devices::UsbDevices;
+use super::surroundings::Surroundings;
 use super::viewers::Viewers;
 use super::windows::Windows;
 use super::x_display::{XDisplay, write_secret};
@@ -56,15 +46,7 @@ pub struct VirtualScreen {
     _container: Option<Running>,
     app: Option<App>,
     xwayland: Program,
-    _sound: Option<Sound>,
-    _printing: Option<Printing>,
-    _camera: Option<Camera>,
-    _cards: Option<Cards>,
-    _keys: Option<SecurityKeys>,
-    _ports: Option<SerialPorts>,
-    _usb: Option<UsbDevices>,
-    _mouse3d: Option<mouse3d::Offered>,
-    _gamepads: Option<Offered>,
+    _surroundings: Surroundings,
     _key: Key,
     events: EventLoop<'static, Compositor>,
     clients: DisplayHandle,
@@ -120,59 +102,7 @@ impl VirtualScreen {
             None => choose_program(&options.command, options.is_app)?,
         };
         prepare_program(&mut command, display, &key.file);
-        if let Err(reason) = monitors::prepare(&mut command, &record.folder) {
-            log!("The desktop can ask about new monitors: {reason}");
-        }
-        let sound = Sound::start(&record.folder, viewers.clone());
-        match &sound {
-            Ok(sound) => drop(command.env("PULSE_SERVER", sound.server())),
-            Err(reason) => log!("This desktop has no sound: {reason}"),
-        }
-        let printing = Printing::start(&record.folder, viewers.clone());
-        match &printing {
-            Ok(printing) => drop(command.env("CUPS_SERVER", printing.server())),
-            Err(reason) => log!("Apps can't print on people's own computers: {reason}"),
-        }
-        let camera = Camera::start(&record.folder, viewers.clone());
-        match &camera {
-            Ok(camera) => camera.prepare(&mut command),
-            Err(reason) => log!("Apps have no camera: {reason}"),
-        }
-        let cards = Cards::start(&record.folder, viewers.clone());
-        match &cards {
-            Ok(cards) => cards.prepare(&mut command),
-            Err(reason) => log!("Apps have no smart cards: {reason}"),
-        }
-        let keys = SecurityKeys::start(&record.folder, viewers.clone());
-        match &keys {
-            Ok(keys) => keys.prepare(&mut command),
-            Err(reason) => log!("Apps have no security keys: {reason}"),
-        }
-        let ports = SerialPorts::start(&record.folder, viewers.clone());
-        match &ports {
-            Ok(ports) => ports.prepare(&mut command),
-            Err(reason) => log!("Apps have no serial ports: {reason}"),
-        }
-        let usb = UsbDevices::start(&record.folder, viewers.clone());
-        match &usb {
-            Ok(usb) => usb.prepare(&mut command),
-            Err(reason) => log!("Apps have no USB devices: {reason}"),
-        }
-        let gamepads = Gamepads::new(&record.folder);
-        let offered = gamepads.offer(&record.folder, viewers.clone());
-        match &offered {
-            Ok(offered) => offered.prepare(&mut command),
-            Err(reason) => log!("Apps have no gamepads: {reason}"),
-        }
-        let mice = Mice::new();
-        let mouse3d = mice.offer(&record.folder);
-        match &mouse3d {
-            Ok(mouse3d) => mouse3d.prepare(&mut command),
-            Err(reason) => log!("Apps have no 3D mouse: {reason}"),
-        }
-        if let Err(reason) = devices::prepare(&mut command, &record.folder) {
-            log!("Apps have no camera and no gamepads: {reason}");
-        }
+        let (surroundings, controllers) = Surroundings::start(&mut command, record, viewers);
         if let Some(node) = nvidia {
             nvidia_apps::prepare(&mut command, &record.folder, &node)?;
         }
@@ -227,15 +157,7 @@ impl VirtualScreen {
             _container: container,
             app,
             xwayland,
-            _sound: sound.ok(),
-            _printing: printing.ok(),
-            _camera: camera.ok(),
-            _cards: cards.ok(),
-            _keys: keys.ok(),
-            _ports: ports.ok(),
-            _usb: usb.ok(),
-            _mouse3d: mouse3d.ok(),
-            _gamepads: offered.ok(),
+            _surroundings: surroundings,
             _key: key,
             events,
             clients,
@@ -249,7 +171,7 @@ impl VirtualScreen {
             program,
             in_front: InFront::new(way_in.clone()),
             clipboard: Clipboard::start(way_in, viewers.clone())?,
-            controllers: Controllers { gamepads, mice },
+            controllers,
             hides_monitor: false,
         })
     }

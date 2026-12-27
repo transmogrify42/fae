@@ -130,13 +130,11 @@ impl Compositor {
         self.type_text();
         self.touch_early();
         let wait = self.draw()?;
-        Ok(
-            if self.keys.typing.is_done() && !self.touching.has_early() {
-                wait
-            } else {
-                wait.min(self.streams.frame())
-            },
-        )
+        Ok(if self.keys.is_done() && !self.touching.has_early() {
+            wait
+        } else {
+            wait.min(self.streams.frame())
+        })
     }
 
     fn draw(&mut self) -> Result<Duration, Box<dyn Error>> {

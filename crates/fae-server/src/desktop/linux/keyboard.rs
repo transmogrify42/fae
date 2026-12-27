@@ -26,19 +26,56 @@ pub struct Keys {
     keymap: Option<String>,
     /// Those of `MODIFIERS` that are down.
     modifiers: BTreeSet<u16>,
-    pub(super) typing: Typing,
+    typing: Typing,
 }
 
-impl Compositor {
+/// Programs get keys and layouts from this.
+pub trait Keyboard {
+    /// Returns whether the desktop can use the keymap.
+    fn load(&mut self, keymap: &str) -> bool;
+
+    /// Uses this layout of the keymap.
+    fn choose(&mut self, layout: u8);
+
+    fn press(&mut self, code: u16, down: bool);
+}
+
+impl Keys {
+    pub fn is_done(&self) -> bool {
+        self.typing.is_done()
+    }
+
+    /// Does nothing with other input.
+    pub fn handle(&mut self, input: Input, keyboard: &mut impl Keyboard) {
+        match input {
+            // X11 numbers keys from 8 to 255.
+            Input::Key { code, down } if code <= 247 => {
+                if self.typing.is_done() {
+                    self.press_key(code, down, keyboard);
+                } else {
+                    self.typing.press(code, down);
+                }
+            }
+            Input::Text(text) => {
+                self.typing.write(&text);
+                self.type_text(keyboard);
+            }
+            Input::Layout(_)
+            | Input::Keymap(_)
+            | Input::LayoutInKeymap(_)
+            | Input::Characters(_) => self.set_layout(input, keyboard),
+            _ => {}
+        }
+    }
+
     /// Changes the keyboard layout to what a viewer has, given in one of four ways. Does
     /// nothing if they come back with the same one, because they may have chosen another in
     /// the desktop's own settings since.
-    fn set_layout(&mut self, input: Input) {
+    fn set_layout(&mut self, input: Input, keyboard: &mut impl Keyboard) {
         let same_kind = |old: &Input| discriminant(old) == discriminant(&input);
-        if self.keys.layout.contains(&input) {
+        if self.layout.contains(&input) {
             return;
         }
-        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
         let learned = if let Input::Characters(characters) = &input {
             let new = keymap::with_characters(self.current_keymap(), characters);
             if new.is_none() {
@@ -48,12 +85,12 @@ impl Compositor {
         } else {
             None
         };
-        let modifiers = self.let_go_of_modifiers();
+        self.let_go_of_modifiers(keyboard);
         // The others keep what the keymap has for typing text.
         if matches!(input, Input::Layout(_) | Input::Keymap(_)) {
-            self.keys.typing.forget();
+            self.typing.forget();
         }
-        let load = |keymap| self.load_keymap(keymap);
+        let load = |keymap| self.load_keymap(keymap, keyboard);
         let is_known = match &input {
             Input::Layout(layout) => {
                 // This computer may know the language but not one of the options after it.
@@ -65,8 +102,7 @@ impl Compositor {
             }
             Input::Keymap(text) => keymap::checked(text).is_some_and(load),
             Input::LayoutInKeymap(number) => {
-                let layout = Layout((*number).into());
-                keyboard.with_xkb_state(self, |mut state| state.set_layout(layout));
+                keyboard.choose(*number);
                 true
             }
             Input::Characters(_) => learned.is_some_and(load),
@@ -75,89 +111,103 @@ impl Compositor {
         if !is_known {
             log!("A viewer has a keyboard layout that doesn't work here");
         }
-        self.press_all(modifiers);
+        self.press_modifiers(keyboard);
         // Another keymap starts with its first layout.
         if matches!(input, Input::LayoutInKeymap(_)) {
-            self.keys.layout.retain(|old| !same_kind(old));
+            self.layout.retain(|old| !same_kind(old));
         } else {
-            self.keys.layout = vec![];
+            self.layout = vec![];
         }
         // With these it is no longer what someone else had before, and they can come again.
         if !matches!(input, Input::Characters(_)) {
-            self.keys.layout.push(input);
+            self.layout.push(input);
         }
     }
 
     /// The complete description of the current one.
     fn current_keymap(&self) -> String {
         let from_the_start = || keymap::with_layout("us").expect("it is a safe name");
-        self.keys.keymap.clone().unwrap_or_else(from_the_start)
+        self.keymap.clone().unwrap_or_else(from_the_start)
     }
 
-    fn load_keymap(&mut self, keymap: String) -> bool {
-        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
-        let is_right = keyboard.set_keymap_from_string(self, keymap.clone());
-        is_right.map(|()| self.keys.keymap = Some(keymap)).is_ok()
-    }
-
-    /// Returns those that were down, to press them again. Xwayland forgets them when it gets
-    /// another keymap.
-    fn let_go_of_modifiers(&mut self) -> BTreeSet<u16> {
-        let modifiers = self.keys.modifiers.clone();
-        for &code in &modifiers {
-            self.pass_on_key(code, false);
+    fn load_keymap(&mut self, keymap: String, keyboard: &mut impl Keyboard) -> bool {
+        let is_right = keyboard.load(&keymap);
+        if is_right {
+            self.keymap = Some(keymap);
         }
-        modifiers
+        is_right
     }
 
-    fn press_all(&mut self, modifiers: BTreeSet<u16>) {
-        for code in modifiers {
-            self.pass_on_key(code, true);
+    /// For as long as something else is done with the keyboard. Xwayland forgets them when it gets
+    /// another keymap.
+    fn let_go_of_modifiers(&self, keyboard: &mut impl Keyboard) {
+        for &code in &self.modifiers {
+            keyboard.press(code, false);
+        }
+    }
+
+    fn press_modifiers(&self, keyboard: &mut impl Keyboard) {
+        for &code in &self.modifiers {
+            keyboard.press(code, true);
         }
     }
 
     /// Types what waits, as far as that is possible now.
-    pub(super) fn type_text(&mut self) {
-        if self.keys.typing.is_done() {
+    pub fn type_text(&mut self, keyboard: &mut impl Keyboard) {
+        if self.typing.is_done() {
             return;
         }
-        let batch = self.keys.typing.next(Instant::now());
+        let batch = self.typing.next(Instant::now());
         if !batch.lent.is_empty() {
-            let modifiers = self.let_go_of_modifiers();
+            self.let_go_of_modifiers(keyboard);
             let keymap = keymap::with_text(self.current_keymap(), &batch.lent);
-            let is_ready = keymap.is_some_and(|keymap| self.load_keymap(keymap));
-            self.press_all(modifiers);
+            let is_ready = keymap.is_some_and(|keymap| self.load_keymap(keymap, keyboard));
+            self.press_modifiers(keyboard);
             if !is_ready {
                 log!("The keyboard layout can't be changed to type text");
-                self.keys.typing.forget();
+                self.typing.forget();
             }
         }
         for step in batch.steps {
             match step {
-                Step::Press { code, down } => self.press_key(code, down),
+                Step::Press { code, down } => self.press_key(code, down, keyboard),
                 Step::Write(code) => {
                     // With Control down, for example, it would mean something else.
-                    let modifiers = self.let_go_of_modifiers();
-                    self.pass_on_key(code, true);
-                    self.pass_on_key(code, false);
-                    self.press_all(modifiers);
+                    self.let_go_of_modifiers(keyboard);
+                    keyboard.press(code, true);
+                    keyboard.press(code, false);
+                    self.press_modifiers(keyboard);
                 }
             }
         }
     }
 
-    fn press_key(&mut self, code: u16, down: bool) {
+    fn press_key(&mut self, code: u16, down: bool, keyboard: &mut impl Keyboard) {
         if MODIFIERS.contains(&code) {
             if down {
-                self.keys.modifiers.insert(code);
+                self.modifiers.insert(code);
             } else {
-                self.keys.modifiers.remove(&code);
+                self.modifiers.remove(&code);
             }
         }
-        self.pass_on_key(code, down);
+        keyboard.press(code, down);
+    }
+}
+
+/// What viewers type in Fae's own compositor goes to its only window.
+impl Keyboard for Compositor {
+    fn load(&mut self, keymap: &str) -> bool {
+        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
+        (keyboard.set_keymap_from_string(self, keymap.to_owned())).is_ok()
     }
 
-    fn pass_on_key(&mut self, code: u16, down: bool) {
+    fn choose(&mut self, layout: u8) {
+        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
+        let layout = Layout(layout.into());
+        keyboard.with_xkb_state(self, |mut state| state.set_layout(layout));
+    }
+
+    fn press(&mut self, code: u16, down: bool) {
         let state = if down {
             KeyState::Pressed
         } else {
@@ -172,6 +222,19 @@ impl Compositor {
         let code = (u32::from(code) + 8).into();
         keyboard.input_forward(self, code, state, serial, time, modifiers_changed);
     }
+}
+
+impl Compositor {
+    /// The keyboard needs all of this while it is used.
+    fn with_keys(&mut self, use_them: impl FnOnce(&mut Keys, &mut Self)) {
+        let mut keys = std::mem::take(&mut self.keys);
+        use_them(&mut keys, self);
+        self.keys = keys;
+    }
+
+    pub(super) fn type_text(&mut self) {
+        self.with_keys(Keys::type_text);
+    }
 
     pub fn handle(&mut self, input: Input) {
         if let Input::Touch(touch) = input {
@@ -180,31 +243,21 @@ impl Compositor {
         }
         let (serial, time) = (SERIAL_COUNTER.next_serial(), self.time());
         let pointer = self.seat.get_pointer().expect("the seat has a pointer");
-        let is_key = matches!(input, Input::Key { .. });
         match input {
-            // X11 numbers keys from 8 to 255.
-            Input::Key { code, down } if code <= 247 => {
-                if self.keys.typing.is_done() {
-                    self.press_key(code, down);
-                } else {
-                    self.keys.typing.press(code, down);
-                }
-            }
-            Input::Key { .. } | Input::Touch(_) => {}
+            Input::Touch(_) => {}
             Input::CloseApp => {
                 if let Some(windows) = &self.windows {
                     windows.close();
                 }
             }
-            Input::Text(text) => {
-                self.keys.typing.write(&text);
-                self.type_text();
-            }
-            Input::Layout(_)
+            Input::Key { .. }
+            | Input::Text(_)
+            | Input::Layout(_)
             | Input::Keymap(_)
             | Input::LayoutInKeymap(_)
             | Input::Characters(_) => {
-                self.set_layout(input);
+                self.with_keys(|keys, all| keys.handle(input, all));
+                return;
             }
             Input::Resize { width, height } => {
                 self.ask_for_size(Wish {
@@ -259,8 +312,6 @@ impl Compositor {
                 pointer.axis(self, frame);
             }
         }
-        if !is_key {
-            pointer.frame(self);
-        }
+        pointer.frame(self);
     }
 }
