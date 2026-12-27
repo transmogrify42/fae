@@ -16,6 +16,7 @@ mod gnome_desktop;
 mod gnome_screen;
 mod gnome_session;
 mod gpu;
+mod hosting;
 mod in_front;
 mod keyboard;
 mod keymap;
@@ -23,11 +24,13 @@ mod kinds;
 mod meanings;
 mod monitors;
 mod mouse3d;
+mod nested_screen;
 mod nvidia;
 mod nvidia_apps;
 mod offered;
 mod open_screen;
 mod outputs;
+mod own_session;
 mod pipewire;
 mod pods;
 mod portal;
@@ -40,6 +43,7 @@ mod shader;
 mod sharing;
 mod sockets;
 mod sound;
+mod stage;
 mod surroundings;
 mod touching;
 mod translating;
@@ -73,6 +77,7 @@ use calloop::channel::Channel;
 use calloop::ping::PingSource;
 use gnome_screen::GnomeScreen;
 use input::Input;
+use nested_screen::NestedScreen;
 use open_screen::OpenScreen;
 use policies::Action;
 use records::{Claim, Record};
@@ -207,6 +212,8 @@ pub fn start(
             let session = Session::preferred()?;
             if session.is_wayland && session.is_gnome() {
                 GnomeScreen::start(&session, options, display, record, viewers, events)
+            } else if session.is_wayland {
+                NestedScreen::start(&session, options, display, record, viewers, events)
             } else {
                 VirtualScreen::start(Some(&session), options, display, record, viewers, events)
             }

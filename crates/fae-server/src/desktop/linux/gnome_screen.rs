@@ -94,7 +94,7 @@ impl GnomeScreen {
         let gpu = Gpu::open(options.gpu.as_deref(), size)?;
         let (desktop, controllers) =
             GnomeDesktop::start(session, display, record, viewers, wake.clone())?;
-        let pipewire = desktop.folder.path().join("pipewire-0");
+        let pipewire = desktop.own.folder.path().join("pipewire-0");
         let gnome = Gnome::new(desktop.connection.clone(), pipewire);
         let have_changed = Arc::new(AtomicBool::new(false));
         let changed = Arc::clone(&have_changed);

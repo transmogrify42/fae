@@ -2,11 +2,11 @@
 //! to run. Nothing of it touches the person's own files, or a GNOME that they run elsewhere.
 
 use super::gnome_session::{self, Presence};
+use super::own_session::{OwnSession, copy_variables, need, wait_for};
 use super::programs::{self, Program};
 use super::records::Record;
 use super::sessions::{Session, entry, without_codes};
 use super::sockets::RunFolder;
-use super::surroundings::Surroundings;
 use super::viewers::Viewers;
 use super::x_display::XDisplay;
 use super::{Wake, connections};
@@ -16,22 +16,16 @@ use std::error::Error;
 use std::ffi::OsString;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
 use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
 use zbus::blocking::fdo::DBusProxy;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-/// How long a part gets to start.
-const PATIENCE: Duration = Duration::from_secs(30);
-const LOOK: Duration = Duration::from_millis(20);
-
 /// What GNOME needs, and the packages that usually have it.
-const NEEDED: [(&str, &str); 5] = [
+const NEEDED: [(&str, &str); 4] = [
     ("gnome-shell", "gnome-shell"),
-    ("dbus-daemon", "dbus-daemon"),
     ("pipewire", "pipewire"),
     ("wireplumber", "wireplumber"),
     ("Xwayland", "xwayland or xorg-x11-server-Xwayland"),
@@ -67,11 +61,9 @@ const EXTENSION_CODE: &str = include_str!("gnome_shell/extension.js");
 pub struct GnomeDesktop {
     shell: Program,
     others: Vec<Program>,
-    bus: Program,
     pub connection: Connection,
     pub session: gnome_session::Session,
-    _surroundings: Surroundings,
-    pub folder: RunFolder,
+    pub own: OwnSession,
 }
 
 impl GnomeDesktop {
@@ -83,33 +75,13 @@ impl GnomeDesktop {
         wake: Wake,
     ) -> Result<(Self, Controllers)> {
         for (program, package) in NEEDED {
-            if programs::find(program).is_none() {
-                return Err(format!(
-                    "GNOME needs {program}, which is not installed. It comes in the package {package}"
-                )
-                .into());
-            }
+            need(program, package)?;
         }
-        let folder = RunFolder::create(&record.folder)?;
-        let address = format!("unix:path={}", folder.path().join("bus").display());
-        // Everything else is started with the same variables as this.
-        let mut bus = Command::new("dbus-daemon");
-        bus.args(["--session", "--nofork", "--nopidfile", "--address"])
-            .arg(&address)
-            .env("DBUS_SESSION_BUS_ADDRESS", &address);
-        prepare(&mut bus, wanted, &folder, record)?;
-        bus.env(super::OWN_DISPLAY, display.to_string());
-        let (surroundings, controllers) = Surroundings::start(&mut bus, record, viewers);
-        if !has_system_bus() {
-            // GNOME ends without one. This one has none of its services, which GNOME can take.
-            bus.env("DBUS_SYSTEM_BUS_ADDRESS", &address);
-        }
-        let like = |program: &str| {
-            let mut command = Command::new(program);
-            copy_variables(&bus, &mut command);
-            command
-        };
-        let mut shell = like("gnome-shell");
+        let (own, controllers) =
+            OwnSession::start(wanted, display, record, viewers, |command, folder| {
+                prepare(command, wanted, folder, record)
+            })?;
+        let mut shell = own.command("gnome-shell");
         shell
             .args(["--headless", "--mode", MODE])
             // Programs in snaps only get to see names like this. Others count from zero.
@@ -117,17 +89,13 @@ impl GnomeDesktop {
             .arg(format!("wayland-{}", 1000 + display))
             // Then the X server for its apps takes a number that nobody expects to be free.
             .env("RUNNING_UNDER_GDM", "yes");
-        let mut pipewire = like("pipewire");
-        let mut wireplumber = like("wireplumber");
+        let mut pipewire = own.command("pipewire");
+        let mut wireplumber = own.command("wireplumber");
         // The sound goes to Fae. This is for pictures.
         wireplumber.args(["--profile", "video-only"]);
 
-        let mut bus = Program::start(&mut bus)?;
-        wait_for("The message bus", &mut bus, || {
-            UnixStream::connect(folder.path().join("bus")).is_ok()
-        })?;
         let session = gnome_session::Session::default();
-        let connection = Builder::address(address.as_str())?
+        let connection = Builder::address(own.address.as_str())?
             .name(gnome_session::NAME)?
             .serve_at(gnome_session::PLACE, session.clone())?
             .serve_at(Presence::PLACE, Presence)?
@@ -135,17 +103,15 @@ impl GnomeDesktop {
         session.listen(&connection, wake)?;
         let mut pipewire = Program::start(&mut pipewire)?;
         wait_for("PipeWire", &mut pipewire, || {
-            UnixStream::connect(folder.path().join("pipewire-0")).is_ok()
+            UnixStream::connect(own.folder.path().join("pipewire-0")).is_ok()
         })?;
         let others = vec![Program::start(&mut wireplumber)?, pipewire];
         let mut desktop = Self {
             shell: Program::start(&mut shell)?,
             others,
-            bus,
             connection,
             session,
-            _surroundings: surroundings,
-            folder,
+            own,
         };
         desktop.wait_for_shell()?;
         desktop.start_others(&shell);
@@ -185,7 +151,7 @@ impl GnomeDesktop {
     }
 
     pub fn has_ended(&mut self) -> bool {
-        self.session.has_ended() || self.shell.has_ended() || self.bus.has_ended()
+        self.session.has_ended() || self.shell.has_ended() || self.own.bus.has_ended()
     }
 
     /// The X server for apps that need one.
@@ -206,63 +172,14 @@ impl Drop for GnomeDesktop {
     }
 }
 
-fn copy_variables(from: &Command, to: &mut Command) {
-    for (name, value) in from.get_envs() {
-        match value {
-            Some(value) => to.env(name, value),
-            None => to.env_remove(name),
-        };
-    }
-    to.stdin(Stdio::null()).stdout(super::to_errors());
-}
-
-fn wait_for(name: &str, program: &mut Program, is_ready: impl Fn() -> bool) -> Result<()> {
-    let started = Instant::now();
-    while !is_ready() {
-        if program.has_ended() {
-            return Err(
-                format!("{name} stopped at its start. The desktop's log may say why").into(),
-            );
-        }
-        if started.elapsed() > PATIENCE {
-            return Err(format!("{name} did not start in time").into());
-        }
-        std::thread::sleep(LOOK);
-    }
-    Ok(())
-}
-
-fn has_system_bus() -> bool {
-    std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_some()
-        || [
-            "/run/dbus/system_bus_socket",
-            "/var/run/dbus/system_bus_socket",
-        ]
-        .iter()
-        .any(|path| UnixStream::connect(path).is_ok())
-}
-
-/// Says what kind of session it is, and adds Fae's settings to the person's.
+/// Adds Fae's settings to the person's.
 fn prepare(
     command: &mut Command,
     wanted: &Session,
     folder: &RunFolder,
     record: &Record,
 ) -> Result<()> {
-    wanted.describe(command);
-    command
-        .env("XDG_SESSION_TYPE", "wayland")
-        .env("PIPEWIRE_RUNTIME_DIR", folder.path())
-        .stdin(Stdio::null())
-        .stdout(super::to_errors());
-    super::forget_place(command);
-    command.env_remove("DISPLAY").env_remove("XAUTHORITY");
-    // Programs keep their sockets there.
-    let own = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
-    if !own.is_some_and(|own| own.is_dir()) {
-        command.env("XDG_RUNTIME_DIR", folder.path());
-    }
-
+    command.env("PIPEWIRE_RUNTIME_DIR", folder.path());
     let data = record.folder.join("data");
     write_extension(&data.join("gnome-shell/extensions").join(EXTENSION))?;
     write_mode(&data.join("gnome-shell/modes"), &wanted.shell_mode())?;
