@@ -26,7 +26,7 @@ You can also do this under **Users** in the [admin console](/fae/administration/
 
 ![The users Andy, Eva and Zoe, how each of them signs in, and what they can open.](../../../../assets/users.webp)
 
-New users can't open anything yet. [Share a virtual desktop](/fae/collaboration/sharing/#users-and-groups) with them.
+New users can't open anything yet. [Share a virtual desktop](/fae/collaboration/sharing/#sharing-with-people-who-sign-in) with them.
 
 On a shared server, people who sign in with a password are the accounts of the server, so you add them there, for example with `useradd`.
 

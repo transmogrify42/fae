@@ -24,4 +24,4 @@ To let someone else sign in with their key, add it:
 fae user add ben --ssh-key ben.pub
 ```
 
-Then [share a virtual desktop](/fae/collaboration/sharing/#users-and-groups) with them.
+Then [share a virtual desktop](/fae/collaboration/sharing/#sharing-with-people-who-sign-in) with them.

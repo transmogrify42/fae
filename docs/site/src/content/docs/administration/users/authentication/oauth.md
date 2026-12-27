@@ -27,7 +27,7 @@ console](/fae/administration/server/admin-console/), under **Authentication**.
 The next time that people connect, they sign in on the provider's page. From the app, that page opens in the browser and shows a number, which has to match
 the one in the app. Tell people to stop if they see it without having started the app.
 
-Nobody can open your virtual desktops just because they can sign in. [Sharing](/fae/collaboration/sharing/#users-and-groups) shows how to let
+Nobody can open your virtual desktops just because they can sign in. [Sharing](/fae/collaboration/sharing/#sharing-with-people-who-sign-in) shows how to let
 them in.
 
 ## Settings
