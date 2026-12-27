@@ -1,7 +1,10 @@
 //! What apps are called and what they are for. Each one says it in its desktop file, so there is no list of apps here.
 
 use super::sessions::entry;
+use super::windows::as_png;
 use crate::desktop::noting::WEB;
+use resvg::tiny_skia::{Pixmap, Transform};
+use resvg::usvg::{Options, Resolvers, Tree};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -41,21 +44,53 @@ pub struct App {
 }
 
 impl App {
-    /// Its icon, as a PNG file. None if it only has one in another format, as many of KDE's do.
+    /// Its icon, as a PNG file. None if it has none in the usual places.
     pub fn icon(&self) -> Option<Vec<u8>> {
+        /// The first one is best. KDE's apps only have theirs in KDE's own style.
+        const PLACES: [&str; 9] = [
+            "hicolor/64x64/apps",
+            "hicolor/128x128/apps",
+            "hicolor/48x48/apps",
+            "hicolor/scalable/apps",
+            "breeze/apps/64",
+            "breeze/apps/48",
+            "hicolor/256x256/apps",
+            "hicolor/32x32/apps",
+            "../pixmaps",
+        ];
         if self.icon.is_empty() {
             return None;
         }
-        // The first one is best. An absolute path stays as it is when joined to a folder.
-        let places = ["64x64", "128x128", "48x48", "256x256", "32x32"]
-            .map(|size| format!("icons/hicolor/{size}/apps"));
-        let places = places.iter().map(String::as_str).chain(["pixmaps"]);
-        let name = self.icon.trim_end_matches(".png");
+        let name = self.icon.trim_end_matches(".png").trim_end_matches(".svg");
         let folders = data_folders();
-        places
-            .flat_map(|place| folders.iter().map(move |folder| folder.join(place)))
-            .find_map(|folder| std::fs::read(folder.join(format!("{name}.png"))).ok())
+        let mut all = PLACES.iter().flat_map(|place| {
+            // An absolute path stays as it is when joined to a folder.
+            let in_place = move |folder: &PathBuf| folder.join("icons").join(place).join(name);
+            folders.iter().map(in_place)
+        });
+        all.find_map(|path| {
+            let path = path.to_str()?;
+            let drawing = || drawn(&std::fs::read(format!("{path}.svg")).ok()?);
+            std::fs::read(format!("{path}.png")).ok().or_else(drawing)
+        })
     }
+}
+
+/// An SVG file as a PNG file.
+fn drawn(svg: &[u8]) -> Option<Vec<u8>> {
+    const SIDE: u32 = 64;
+    let drawing = Tree::from_data(svg, &Options::default(), &Resolvers::default()).ok()?;
+    let mut picture = Pixmap::new(SIDE, SIDE)?;
+    let size = drawing.size();
+    let scale = SIDE as f32 / size.width().max(size.height());
+    let scale = Transform::from_scale(scale, scale);
+    resvg::render(&drawing, scale, &mut picture.as_mut());
+    let mut colors = Vec::new();
+    for pixel in picture.pixels() {
+        let color = pixel.demultiply();
+        colors.extend([color.red(), color.green(), color.blue(), color.alpha()]);
+    }
+    as_png(SIDE, SIDE, &colors)
 }
 
 /// Finds out what apps are for.
@@ -199,5 +234,17 @@ mod tests {
         }
         assert_eq!(kinds.of(&["Shell", "shell"]).kind, "Terminal");
         assert_eq!(kinds.of(&["mystery", "other"]), App::default());
+    }
+
+    #[test]
+    fn drawings_become_pictures() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2">
+            <path fill="#f00" d="M0 0h1v2H0z"/></svg>"##;
+        let picture = image::load_from_memory(&drawn(svg.as_bytes()).unwrap()).unwrap();
+        let picture = picture.into_rgba8();
+        assert_eq!(picture.dimensions(), (64, 64));
+        assert_eq!(picture.get_pixel(5, 5).0, [255, 0, 0, 255]);
+        assert_eq!(picture.get_pixel(60, 5).0[3], 0);
+        assert_eq!(drawn(b"<svg"), None);
     }
 }

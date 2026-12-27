@@ -39,6 +39,9 @@ const LOOK: Duration = Duration::from_millis(200);
 /// What this offers has this too, because the compositor also tells this about it.
 const OURS: &str = "application/x-fae";
 
+/// KDE marks what it offers again with this.
+const PUT_BACK: &str = "application/x-kde-onlyReplaceEmpty";
+
 /// What apps can ask for to get something of this kind. The first is the best.
 fn names(kind: Kind) -> &'static [&'static str] {
     match kind {
@@ -65,6 +68,8 @@ struct Copied {
     number: u64,
     from: CopiedFrom,
     is_secret: bool,
+    /// Whether it only comes in one form, or comes from a clipboard manager.
+    may_be_kept: bool,
     have: Vec<(Kind, Vec<u8>)>,
     too_large: Option<Kind>,
 }
@@ -138,7 +143,8 @@ pub async fn run(
                 None => return Ok(()),
             },
             Some(copied) = copied.recv() => {
-                if copied.number == app.copies {
+                let is_kept = copied.may_be_kept && app.viewers.have_copied(&copied.have);
+                if copied.number == app.copies && !is_kept {
                     let from = (!copied.is_secret).then_some(&copied.from);
                     (app.viewers).copy_out(copied.have, copied.too_large, from);
                 }
@@ -262,12 +268,14 @@ impl App {
         // The compositor has a copy of the other ends then.
         connection.flush()?;
         let (send, number) = (self.read.clone(), self.copies);
+        let may_be_kept = names_there.len() == 1 || names_there.iter().any(|name| name == PUT_BACK);
         let from = CopiedFrom::look(&mut self.in_front);
         std::thread::spawn(move || {
             let (have, too_large) = read_all(pipes);
             let _ = send.send(Copied {
                 number,
                 from,
+                may_be_kept,
                 is_secret: mark.is_some_and(says_secret),
                 have,
                 too_large,
@@ -283,11 +291,10 @@ fn ask_for(offer: &Offer, name: &str) -> std::io::Result<PipeReader> {
     Ok(ours)
 }
 
-/// Until it says that it isn't, it is one.
 fn says_secret(mark: PipeReader) -> bool {
     let mut text = Vec::new();
     let read = mark.take(16).read_to_end(&mut text);
-    read.is_err() || text.is_empty() || is_secret(&text)
+    read.is_err() || is_secret(&text)
 }
 
 /// Returns what is there, and what was too large.

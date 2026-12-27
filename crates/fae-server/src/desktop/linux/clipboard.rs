@@ -44,6 +44,8 @@ x11rb::atom_manager! {
     AtomsCookie {
         CLIPBOARD,
         TARGETS,
+        TIMESTAMP,
+        MULTIPLE,
         UTF8_STRING,
         STRING,
         TEXT,
@@ -190,6 +192,8 @@ struct Reading {
     left: Vec<Kind>,
     /// It can be a secret, and nobody has asked about that yet.
     may_be_secret: bool,
+    /// Whether it only comes in one form.
+    may_be_kept: bool,
     is_secret: bool,
     from: CopiedFrom,
     have: Vec<(Kind, Vec<u8>)>,
@@ -350,6 +354,7 @@ impl App {
                         target: self.atoms.TARGETS,
                         left: Vec::new(),
                         may_be_secret: false,
+                        may_be_kept: false,
                         is_secret: false,
                         from: CopiedFrom::look(&mut self.in_front),
                         have: Vec::new(),
@@ -426,7 +431,8 @@ impl App {
             self.reading = Some(reading);
             return self.ask();
         }
-        if !reading.have.is_empty() || reading.too_large.is_some() {
+        let is_kept = reading.may_be_kept && self.viewers.have_copied(&reading.have);
+        if !is_kept && (!reading.have.is_empty() || reading.too_large.is_some()) {
             let from = (!reading.is_secret).then_some(&reading.from);
             (self.viewers).copy_out(reading.have, reading.too_large, from);
         }
@@ -470,6 +476,16 @@ impl App {
             let targets: Vec<_> = read.value32().into_iter().flatten().collect();
             let ways = |kind| self.atoms.targets(kind);
             let has = |kind| targets.iter().any(|target| ways(kind).contains(target));
+            let atoms = &self.atoms;
+            // X servers of Wayland desktops add a second name to text.
+            let others = [
+                atoms.TARGETS,
+                atoms.TIMESTAMP,
+                atoms.MULTIPLE,
+                atoms.UTF8_STRING,
+            ];
+            let forms = targets.iter().filter(|target| !others.contains(target));
+            reading.may_be_kept = forms.count() <= 1;
             reading.may_be_secret = targets.contains(&self.atoms.SECRET);
             reading.left = worth_reading(has);
             return self.read_next();
@@ -568,9 +584,9 @@ impl App {
     }
 }
 
-/// Whether the mark of a password manager says so.
+/// Whether the mark of a password manager says so. An empty one can be a mistake.
 pub fn is_secret(mark: &[u8]) -> bool {
-    mark.starts_with(b"secret")
+    mark.is_empty() || mark.starts_with(b"secret")
 }
 
 /// What to read from an app that has these, the last one first. Some draw an image of every

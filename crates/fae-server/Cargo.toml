@@ -63,6 +63,7 @@ object.workspace = true
 openidconnect = { version = "4.1", default-features = false }
 pollster = "0.4"
 pulseaudio = "0.3"
+resvg = { version = "0.51.0", default-features = false }
 rusty_h264.workspace = true
 smithay.workspace = true
 ua-cryptography-xml-c14n = "0.1.6"

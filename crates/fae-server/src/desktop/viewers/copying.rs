@@ -62,6 +62,14 @@ impl Viewers {
         list.copied = Copied { number, things };
     }
 
+    /// Whether these are what was copied last. When an app ends, some desktops go on offering one
+    /// form of what it had copied. Nobody has copied that, and it can still be a secret.
+    pub fn have_copied(&self, things: &[(Kind, Vec<u8>)]) -> bool {
+        let list = self.list();
+        let mut things = things.iter().peekable();
+        things.peek().is_some() && things.all(|thing| list.copied.things.contains(thing))
+    }
+
     /// The answer to someone who wants a part of what was copied.
     pub fn copied_part(&self, id: u64, number: u64, kind: Kind, start: u64) -> Vec<u8> {
         let list = self.list();
