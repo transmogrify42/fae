@@ -146,6 +146,13 @@ impl Program {
         !matches!(self.0.try_wait(), Ok(None))
     }
 
+    /// Doesn't wait for that, which dropping it does.
+    #[cfg(target_os = "linux")]
+    pub fn ask_to_end(&self) {
+        // This fails if everything has already ended, which is fine.
+        let _ = kill_process_group(Pid::from_child(&self.0), Signal::TERM);
+    }
+
     /// Its input and output, if both were piped.
     pub fn pipes(&mut self) -> Option<(std::process::ChildStdin, std::process::ChildStdout)> {
         Some((self.0.stdin.take()?, self.0.stdout.take()?))

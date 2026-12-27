@@ -5,7 +5,6 @@ use super::input::Input;
 use super::keymap;
 use super::monitors::Wish;
 use super::typing::{Step, Typing};
-use fae_protocol::Monitor;
 use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
 use smithay::input::keyboard::Layout;
 use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent};
@@ -241,37 +240,22 @@ impl Compositor {
             self.touch(touch);
             return;
         }
+        if input.is_typing() {
+            self.with_keys(|keys, all| keys.handle(input, all));
+            return;
+        }
         let (serial, time) = (SERIAL_COUNTER.next_serial(), self.time());
         let pointer = self.seat.get_pointer().expect("the seat has a pointer");
         match input {
-            Input::Touch(_) => {}
             Input::CloseApp => {
                 if let Some(windows) = &self.windows {
                     windows.close();
                 }
             }
-            Input::Key { .. }
-            | Input::Text(_)
-            | Input::Layout(_)
-            | Input::Keymap(_)
-            | Input::LayoutInKeymap(_)
-            | Input::Characters(_) => {
-                self.with_keys(|keys, all| keys.handle(input, all));
-                return;
-            }
-            Input::Resize { width, height } => {
-                self.ask_for_size(Wish {
-                    size: super::Size::nearest(width.into(), height.into()),
-                    monitors: Vec::new(),
-                });
-            }
-            Input::Arrange(monitors) => {
-                let (width, height) = Monitor::whole(&monitors);
-                let size = super::Size::nearest(width.into(), height.into());
-                // Otherwise they are more than a desktop can have, and it stays in one piece.
-                let fits = monitors.len() > 1 && (size.width, size.height) == (width, height);
-                let monitors = if fits { monitors } else { Vec::new() };
-                self.ask_for_size(Wish { size, monitors });
+            Input::Resize { .. } | Input::Arrange(_) => {
+                if let Some(wish) = Wish::of(&input) {
+                    self.ask_for_size(wish);
+                }
             }
             Input::Pointer { x, y } => {
                 let window = self.shell.toplevel_surfaces().first();
@@ -311,6 +295,8 @@ impl Compositor {
                 }
                 pointer.axis(self, frame);
             }
+            // Those are done.
+            _ => {}
         }
         pointer.frame(self);
     }

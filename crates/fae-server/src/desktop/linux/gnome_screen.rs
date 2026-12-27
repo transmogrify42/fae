@@ -1,0 +1,357 @@
+//! A desktop of its own that runs GNOME on Wayland. GNOME can't run in a window of another
+//! compositor any more, so it draws by itself, without a monitor. Fae gives it monitors, takes their
+//! pictures and passes on what people do.
+
+use super::casting::{Canvas, Cast, Monitor, REST};
+use super::gnome::{Gnome, Shared};
+use super::gnome_desktop::GnomeDesktop;
+use super::gpu::Gpu;
+use super::in_front::Look;
+use super::input::Input;
+use super::keyboard::Keys;
+use super::kinds::Kinds;
+use super::meanings::Meanings;
+use super::monitors::Wish;
+use super::pipewire::Wanted;
+use super::records::Record;
+use super::screen::{Screen, Started};
+use super::sessions::Session;
+use super::sharing::Session as _;
+use super::streams::Streams;
+use super::viewers::Viewers;
+use super::{Clipboard, Drawing, Events, Options};
+use crate::desktop::recordings::Front;
+use calloop::EventLoop;
+use calloop::channel::Event;
+use calloop::ping::make_ping;
+use std::error::Error;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+use zbus::blocking::Proxy;
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+/// How long GNOME gets to show its first picture before people can connect anyway.
+const START: Duration = Duration::from_secs(20);
+
+/// The fields stop in this order.
+pub struct GnomeScreen {
+    screen: Inner,
+    events: EventLoop<'static, Inner>,
+    desktop: GnomeDesktop,
+}
+
+struct Inner {
+    canvas: Canvas,
+    cast: Cast<Shared>,
+    typist: Typist,
+    wish: Wish,
+    /// What each monitor was last asked to be.
+    asked: Vec<Wanted>,
+    /// Whether they are where they should be.
+    is_arranged: bool,
+    /// GNOME has changed one, or someone has in its settings.
+    have_changed: Arc<AtomicBool>,
+    events: calloop::LoopHandle<'static, Self>,
+}
+
+/// How GNOME gets keys.
+enum Typist {
+    /// With the keyboard layout of whoever types.
+    Keys(Keys),
+    /// Before version 50, it keeps its own.
+    Meanings(Meanings),
+}
+
+impl GnomeScreen {
+    pub fn start(
+        session: &Session,
+        options: &Options,
+        display: u32,
+        record: &Record,
+        viewers: &Viewers,
+        Events { woken, inputs }: Events,
+    ) -> Result<Started> {
+        let events: EventLoop<Inner> = EventLoop::try_new()?;
+        events.handle().insert_source(woken, |(), &mut (), _| {})?;
+        let (wake, changes) = make_ping()?;
+        events
+            .handle()
+            .insert_source(changes, |(), &mut (), _| {})?;
+        events
+            .handle()
+            .insert_source(inputs, |event, _, screen| {
+                if let Event::Msg(input) = event
+                    && let Err(reason) = screen.handle(input)
+                {
+                    log!("Can't pass on what someone did: {reason}");
+                }
+            })
+            .map_err(|reason| reason.to_string())?;
+        let size = (options.size.width.into(), options.size.height.into()).into();
+        let gpu = Gpu::open(options.gpu.as_deref(), size)?;
+        let (desktop, controllers) =
+            GnomeDesktop::start(session, display, record, viewers, wake.clone())?;
+        let pipewire = desktop.folder.path().join("pipewire-0");
+        let gnome = Gnome::new(desktop.connection.clone(), pipewire);
+        let have_changed = Arc::new(AtomicBool::new(false));
+        let changed = Arc::clone(&have_changed);
+        let on_change = wake.clone();
+        gnome.watch_monitors(move || {
+            changed.store(true, Ordering::Relaxed);
+            on_change.ping();
+        })?;
+        let shared = gnome.open_empty(wake)?;
+        let typist = if shared.takes_keymaps() {
+            Typist::Keys(Keys::default())
+        } else {
+            Typist::Meanings(Meanings::default())
+        };
+        let screen = Inner {
+            canvas: Canvas::new(Streams::start(gpu, viewers.clone())?),
+            cast: Cast::new(Box::new(shared), Vec::new()),
+            typist,
+            wish: Wish {
+                size: options.size,
+                monitors: Vec::new(),
+            },
+            asked: Vec::new(),
+            is_arranged: false,
+            have_changed,
+            events: events.handle(),
+        };
+        let mut screen = Self {
+            screen,
+            events,
+            desktop,
+        };
+        screen.wait_for_picture()?;
+        let way_in = screen.desktop.x_display()?;
+        Ok(Started {
+            in_front: Box::new(InFront::new(&screen.desktop.connection)?),
+            // GNOME shares it with its X server.
+            clipboard: Clipboard::start(way_in, viewers.clone())?,
+            screen: Box::new(screen),
+            program: session.name.clone(),
+            controllers,
+            hides_monitor: false,
+        })
+    }
+
+    fn wait_for_picture(&mut self) -> Result<()> {
+        let started = Instant::now();
+        while started.elapsed() < START {
+            if self.has_ended() {
+                return Err("GNOME stopped at its start. The desktop's log may say why".into());
+            }
+            self.step()?;
+            let mut monitors = self.screen.cast.monitors.iter();
+            if monitors.any(|monitor| monitor.stream.size().0 > 0) {
+                return Ok(());
+            }
+        }
+        log!("GNOME shows nothing yet");
+        Ok(())
+    }
+}
+
+impl Screen for GnomeScreen {
+    fn streams(&mut self) -> &mut Streams {
+        &mut self.screen.canvas.streams
+    }
+
+    fn step(&mut self) -> Result<()> {
+        let wait = self.screen.update().unwrap_or_else(|reason| {
+            log!("Could not take a picture: {reason}");
+            Duration::from_millis(100)
+        });
+        Ok(self.events.dispatch(wait, &mut self.screen)?)
+    }
+
+    fn has_ended(&mut self) -> bool {
+        self.screen.cast.session.has_ended() || self.desktop.has_ended()
+    }
+
+    fn drawing(&self) -> Drawing {
+        // GNOME uses the same GPU as Fae, if there is one.
+        match self.screen.canvas.streams.gpu.render_node {
+            Some(_) => Drawing::OnGpu,
+            None => Drawing::OnCpu,
+        }
+    }
+
+    fn screenshot(&mut self, path: &Path) -> Result<()> {
+        self.screen.canvas.screenshot(path)
+    }
+}
+
+impl Inner {
+    /// Does what is due, and returns how long to wait for the next time.
+    fn update(&mut self) -> Result<Duration> {
+        self.follow_wish()?;
+        let mut wait = self.canvas.draw(&mut self.cast)?;
+        if let Typist::Keys(keys) = &mut self.typist {
+            keys.type_text(&mut *self.cast.session);
+            if !keys.is_done() {
+                wait = wait.min(self.canvas.streams.frame());
+            }
+        }
+        self.canvas.send()?;
+        Ok(wait.min(REST))
+    }
+
+    /// Gives GNOME the monitors that people have asked for. It says so when it has them.
+    fn follow_wish(&mut self) -> Result<()> {
+        let rate = self.canvas.streams.viewers.screen_rate();
+        let wanted = self.wanted(rate);
+        while self.cast.monitors.len() > wanted.len() {
+            if let Some(monitor) = self.cast.monitors.pop() {
+                monitor.close(&self.events);
+            }
+            self.asked.pop();
+            self.cast.session.remove_monitor()?;
+            self.is_arranged = false;
+        }
+        for (index, wanted) in wanted.iter().enumerate() {
+            let Some(monitor) = self.cast.monitors.get_mut(index) else {
+                // GNOME numbers them as they come, so one waits for the other.
+                let picture = self.cast.session.add_monitor()?;
+                let monitor = Monitor::open(picture, Some(*wanted), &self.events)?;
+                self.cast.monitors.push(monitor);
+                self.asked.push(*wanted);
+                self.is_arranged = false;
+                return Ok(());
+            };
+            let asked = &mut self.asked[index];
+            if monitor.stream.size() != asked.size {
+                if asked.size != wanted.size && monitor.stream.size().0 > 0 {
+                    *asked = *wanted;
+                    monitor.stream.ask_for(*wanted);
+                }
+                return Ok(());
+            }
+            if asked != wanted {
+                // GNOME only looks at the rate of a monitor that gets another size.
+                let mut next = *wanted;
+                if asked.size == wanted.size {
+                    next.size.1 += 2;
+                }
+                *asked = next;
+                monitor.stream.ask_for(next);
+                self.is_arranged = false;
+                return Ok(());
+            }
+        }
+        if !self.is_arranged {
+            self.is_arranged = true;
+            self.arrange();
+        }
+        if self.have_changed.swap(false, Ordering::Relaxed) {
+            let known = self.cast.session.gnome.own_monitors()?;
+            self.cast
+                .place(known.iter().map(|one| (one.place, one.size)));
+        }
+        Ok(())
+    }
+
+    fn wanted(&self, rate: u16) -> Vec<Wanted> {
+        let like = |width: u16, height: u16| Wanted {
+            size: (width.into(), height.into()),
+            rate,
+        };
+        if self.wish.monitors.is_empty() {
+            return vec![like(self.wish.size.width, self.wish.size.height)];
+        }
+        let monitors = self.wish.monitors.iter();
+        monitors.map(|one| like(one.width, one.height)).collect()
+    }
+
+    fn arrange(&self) {
+        if self.wish.monitors.is_empty() {
+            return;
+        }
+        let places = self.wish.monitors.iter();
+        let places: Vec<_> = places.map(|one| (one.x.into(), one.y.into())).collect();
+        // It doesn't take gaps, for example. They are next to each other then.
+        if let Err(reason) = self.cast.session.gnome.arrange(&places) {
+            log!("GNOME can't put the monitors where they should be: {reason}");
+        }
+    }
+
+    fn handle(&mut self, input: Input) -> Result<()> {
+        if let Some(wish) = Wish::of(&input) {
+            self.wish = wish;
+            return Ok(());
+        }
+        let session = &mut *self.cast.session;
+        match &mut self.typist {
+            Typist::Keys(keys) if input.is_typing() => {
+                keys.handle(input, session);
+                Ok(())
+            }
+            Typist::Meanings(meanings) if input.is_typing() => {
+                meanings.handle(&input, session)?;
+                Ok(())
+            }
+            _ => self.cast.handle(input),
+        }
+    }
+}
+
+/// Asks Fae's extension in GNOME, because apps on Wayland don't tell others about their windows.
+struct InFront {
+    extension: Proxy<'static>,
+    area: Option<[i32; 4]>,
+    kinds: Kinds,
+}
+
+impl InFront {
+    fn new(bus: &zbus::blocking::Connection) -> zbus::Result<Self> {
+        let extension = Proxy::new(
+            bus,
+            "org.gnome.Shell",
+            "/org/fae/InFront",
+            "org.fae.InFront",
+        )?;
+        Ok(Self {
+            extension,
+            area: None,
+            kinds: Kinds::default(),
+        })
+    }
+}
+
+impl Look for InFront {
+    fn now(&mut self) -> Front {
+        self.area = None;
+        let answer = self.extension.call("Look", &());
+        let Ok((names, area)): zbus::Result<(Vec<String>, Vec<i32>)> = answer else {
+            return Front::default();
+        };
+        let Ok([entry, name, class, title]) = <[String; 4]>::try_from(names) else {
+            return Front::default();
+        };
+        self.area = area.try_into().ok();
+        let app = self.kinds.of(&[entry.trim_end_matches(".desktop"), &class]);
+        let names = [app.name, name, class];
+        Front {
+            kind: app.kind.into(),
+            app: names
+                .into_iter()
+                .find(|name| !name.is_empty())
+                .unwrap_or_default(),
+            title,
+        }
+    }
+
+    fn icon(&self) -> Option<Vec<u8>> {
+        let icon: Vec<u8> = self.extension.call("Icon", &()).ok()?;
+        (!icon.is_empty()).then_some(icon)
+    }
+
+    fn area(&self) -> Option<[i32; 4]> {
+        self.area
+    }
+}

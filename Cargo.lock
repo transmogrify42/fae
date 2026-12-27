@@ -2427,6 +2427,7 @@ dependencies = [
  "fae-x264",
  "flate2",
  "futures-util",
+ "gvdb",
  "image",
  "libloading 0.9.1",
  "miette",
@@ -3051,6 +3052,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b17e70c989c36bad147b27a58d148c0741c51448aa5653436547323e524d0ab"
 dependencies = [
  "euclid",
+]
+
+[[package]]
+name = "gvdb"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c28284f834fe0083db924efe590a684fe81c661c6269fc536ae964ab01adc111"
+dependencies = [
+ "serde",
+ "zerocopy 0.8.66",
+ "zvariant",
 ]
 
 [[package]]

@@ -6,7 +6,7 @@ use super::clipboard::Clipboard;
 use super::compositor::{ClientState, Compositor};
 use super::container::Running;
 use super::gpu::Gpu;
-use super::in_front::InFront;
+use super::in_front;
 use super::input::Input;
 use super::monitors::{Monitors, Need, Wish};
 use super::nvidia_apps;
@@ -54,7 +54,9 @@ pub struct VirtualScreen {
 }
 
 impl VirtualScreen {
+    /// Without `session`, it runs what the options say.
     pub fn start(
+        session: Option<&Session>,
         options: &Options,
         display: u32,
         record: &Record,
@@ -99,7 +101,7 @@ impl VirtualScreen {
         let ready = when_ready(&mut xwayland);
         let (program, mut command) = match &options.container {
             Some(container) => container.choose_program(&options.command),
-            None => choose_program(&options.command, options.is_app)?,
+            None => choose_program(session, &options.command, options.is_app)?,
         };
         prepare_program(&mut command, display, &key.file);
         let (surroundings, controllers) = Surroundings::start(&mut command, record, viewers);
@@ -169,7 +171,7 @@ impl VirtualScreen {
         Ok(Started {
             screen: Box::new(screen),
             program,
-            in_front: InFront::new(way_in.clone()),
+            in_front: in_front::Windows::in_front(way_in.clone()),
             clipboard: Clipboard::start(way_in, viewers.clone())?,
             controllers,
             hides_monitor: false,
@@ -284,9 +286,14 @@ fn when_ready(xwayland: &mut Program) -> Receiver<()> {
 }
 
 /// What to run, and what to call it.
-fn choose_program(wanted: &[OsString], is_app: bool) -> Result<(String, Command)> {
-    let (name, inner) = match wanted {
-        [program, arguments @ ..] => {
+fn choose_program(
+    session: Option<&Session>,
+    wanted: &[OsString],
+    is_app: bool,
+) -> Result<(String, Command)> {
+    let (name, inner) = match (session, wanted) {
+        (Some(session), _) => (session.name.clone(), session.command()),
+        (None, [program, arguments @ ..]) => {
             let mut command = if is_app {
                 app::wrap(program)
             } else {
@@ -295,10 +302,7 @@ fn choose_program(wanted: &[OsString], is_app: bool) -> Result<(String, Command)
             command.args(arguments);
             (program.to_string_lossy().into_owned(), command)
         }
-        [] => {
-            let session = Session::preferred()?;
-            (session.name.clone(), session.command())
-        }
+        (None, []) => return Err("There is no program to run".into()),
     };
     if programs::find("dbus-run-session").is_none() {
         return Ok((name, inner));
@@ -316,26 +320,14 @@ fn choose_program(wanted: &[OsString], is_app: bool) -> Result<(String, Command)
 fn prepare_program(command: &mut Command, display: u32, key: &Path) {
     command
         .env("DISPLAY", format!(":{display}"))
+        .env(super::OWN_DISPLAY, display.to_string())
         .env("XAUTHORITY", key)
         .env("XDG_SESSION_TYPE", "x11")
         .stdin(Stdio::null())
-        .stdout(
-            rustix::stdio::stderr()
-                .try_clone_to_owned()
-                .map_or_else(|_| Stdio::null(), Stdio::from),
-        );
-    // These describe the place that Fae was started from.
-    for other in [
-        "WAYLAND_DISPLAY",
-        "WAYLAND_SOCKET",
-        "DBUS_SESSION_BUS_ADDRESS",
-        "SESSION_MANAGER",
-        "XDG_SEAT",
-        "XDG_VTNR",
-        "WINDOWID",
-    ] {
-        command.env_remove(other);
-    }
+        .stdout(super::to_errors());
+    super::forget_place(command);
+    // Two desktops of one person can't share a message bus.
+    command.env_remove("DBUS_SESSION_BUS_ADDRESS");
 }
 
 /// The secret that apps need to open windows on this display.

@@ -38,6 +38,22 @@ pub enum Input {
     Text(String),
 }
 
+impl Input {
+    /// Whether it is about the keyboard.
+    #[cfg(target_os = "linux")]
+    pub fn is_typing(&self) -> bool {
+        matches!(
+            self,
+            Self::Key { .. }
+                | Self::Text(_)
+                | Self::Layout(_)
+                | Self::Keymap(_)
+                | Self::LayoutInKeymap(_)
+                | Self::Characters(_)
+        )
+    }
+}
+
 /// A finger, or a pen.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Touch {

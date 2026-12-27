@@ -4,7 +4,7 @@
 use super::Size;
 use super::gpu::Source;
 use super::input::{Input, Touch};
-use super::pipewire::Stream;
+use super::pipewire::{Stream, Wanted};
 use super::sharing::{Picture, Session, Spot};
 use super::streams::Streams;
 use calloop::generic::Generic;
@@ -50,8 +50,12 @@ pub struct Monitor {
 
 impl Monitor {
     /// `handle` belongs to the loop that has to look at the picture when it changes.
-    pub fn open<T>(picture: Picture, handle: &LoopHandle<'static, T>) -> Result<Self> {
-        let stream = Stream::open(picture.socket, picture.node)?;
+    pub fn open<T>(
+        picture: Picture,
+        wanted: Option<Wanted>,
+        handle: &LoopHandle<'static, T>,
+    ) -> Result<Self> {
+        let stream = Stream::open(picture.socket, picture.node, wanted)?;
         // `Cast::hear` takes in what it says.
         let socket = stream.socket().try_clone_to_owned()?;
         let source = Generic::new(socket, Interest::READ, Mode::Level);
@@ -94,6 +98,16 @@ impl<S: Session + ?Sized> Cast<S> {
     pub fn close<T>(self, handle: &LoopHandle<'static, T>) {
         for monitor in self.monitors {
             monitor.close(handle);
+        }
+    }
+
+    /// Takes over where the desktop has them, and how large, as it counts.
+    pub fn place(&mut self, places: impl Iterator<Item = ((i32, i32), (i32, i32))>) {
+        for (monitor, (place, size)) in self.monitors.iter_mut().zip(places) {
+            monitor.place = place;
+            monitor.size = Some(size);
+            // `arrange` finds all of it out again.
+            monitor.pixels = (0, 0);
         }
     }
 

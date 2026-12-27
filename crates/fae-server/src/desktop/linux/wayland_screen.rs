@@ -7,25 +7,21 @@ use super::clipboard::Clipboard;
 use super::connections::Controllers;
 use super::gamepads::Gamepads;
 use super::gpu::Gpu;
-use super::in_front::InFront;
+use super::in_front;
 use super::input::Input;
-use super::keymap;
 use super::listening::Listening;
+use super::meanings::Meanings;
 use super::mouse3d::Mice;
 use super::records::Record;
 use super::screen::{Screen, Started};
 use super::sharing::{self, Picture, Problem, Session, Way};
 use super::streams::Streams;
-use super::translating::Theirs;
 use super::viewers::Viewers;
 use super::x_display::{XDisplay, programs_on};
 use super::{Drawing, Options, Size};
 use calloop::generic::Generic;
 use calloop::ping::{Ping, PingSource, make_ping};
 use calloop::{EventLoop, Interest, LoopHandle, Mode, PostAction};
-use smithay::input::keyboard::Keysym;
-use smithay::input::keyboard::keysyms as names;
-use std::collections::BTreeMap;
 use std::error::Error;
 use std::ffi::OsString;
 use std::os::fd::OwnedFd;
@@ -75,9 +71,7 @@ pub struct WaylandScreen {
     due: Instant,
     has_ended: bool,
     handle: LoopHandle<'static, Self>,
-    theirs: Theirs,
-    /// What the keys that are down have typed. None if they went as they are.
-    held: BTreeMap<u16, Option<Keysym>>,
+    meanings: Meanings,
 }
 
 type Opened = std::result::Result<(Box<dyn Session>, Vec<Picture>), Problem>;
@@ -175,8 +169,7 @@ impl WaylandScreen {
             due: Instant::now(),
             has_ended: false,
             handle: waits.handle(),
-            theirs: Theirs::default(),
-            held: BTreeMap::new(),
+            meanings: Meanings::default(),
         };
         screen.listen(events, open.changes)?;
         screen.show(open.session, open.pictures)?;
@@ -187,7 +180,7 @@ impl WaylandScreen {
                 screen,
             }),
             program: open.display.desktop(),
-            in_front: InFront::new(open.display.clone()),
+            in_front: in_front::Windows::in_front(open.display.clone()),
             clipboard: Clipboard::start(open.display, viewers.clone())?,
             // Programs that run already can't be told about these.
             controllers: Controllers {
@@ -241,7 +234,7 @@ impl WaylandScreen {
 
     fn show(&mut self, session: Box<dyn Session>, pictures: Vec<Picture>) -> Result<()> {
         let monitors = pictures.into_iter();
-        let monitors = monitors.map(|picture| Monitor::open(picture, &self.handle));
+        let monitors = monitors.map(|picture| Monitor::open(picture, None, &self.handle));
         self.cast = Some(Cast::new(session, monitors.collect::<Result<_>>()?));
         self.is_lost = false;
         Ok(())
@@ -300,12 +293,8 @@ impl WaylandScreen {
     }
 
     fn close_cast(&mut self) {
-        // GNOME would take Shift for held forever, also at its own keyboard.
-        while let Some((code, symbol)) = self.held.pop_first() {
-            // The session may have ended already.
-            let _ = self.pass_on(code, symbol, false);
-        }
         if let Some(cast) = self.cast.take() {
+            self.meanings.let_go(&*cast.session);
             cast.close(&self.handle);
         }
     }
@@ -337,57 +326,13 @@ impl WaylandScreen {
         let Some(cast) = &mut self.cast else {
             return Ok(());
         };
-        let session = &cast.session;
         match input {
-            Input::Key { code, down } => self.press_key(code, down)?,
-            Input::Text(text) => {
-                for character in text.chars() {
-                    let symbol = match character {
-                        '\n' => Some(Keysym::Return),
-                        '\t' => Some(Keysym::Tab),
-                        _ => keymap::symbol(character.into()),
-                    };
-                    if let Some(symbol) = symbol {
-                        session.press_symbol(symbol.raw(), true)?;
-                        session.press_symbol(symbol.raw(), false)?;
-                    }
-                }
-            }
-            Input::Layout(_)
-            | Input::Keymap(_)
-            | Input::LayoutInKeymap(_)
-            | Input::Characters(_) => self.theirs.learn(&input),
             // The monitor belongs to whoever sits there.
             Input::Resize { .. } | Input::Arrange(_) | Input::CloseApp => {}
+            input if self.meanings.handle(&input, &*cast.session)? => {}
             input => cast.handle(input)?,
         }
         Ok(())
-    }
-
-    /// Tells the desktop what the key types with the layout of whoever types. It finds the key for
-    /// that in its own.
-    fn press_key(&mut self, code: u16, down: bool) -> Result<()> {
-        let theirs = self.theirs.symbol(code, down);
-        if down {
-            self.held.insert(code, theirs);
-            return self.pass_on(code, theirs, true);
-        }
-        match self.held.remove(&code) {
-            Some(symbol) => self.pass_on(code, symbol, false),
-            None => Ok(()),
-        }
-    }
-
-    fn pass_on(&self, code: u16, symbol: Option<Keysym>, down: bool) -> Result<()> {
-        let Some(Cast { session, .. }) = &self.cast else {
-            return Ok(());
-        };
-        match symbol {
-            // The others have its effect already.
-            Some(symbol) if symbol.raw() == names::KEY_Caps_Lock => Ok(()),
-            Some(symbol) => Ok(session.press_symbol(symbol.raw(), down)?),
-            None => Ok(session.press_key(code, down)?),
-        }
     }
 }
 

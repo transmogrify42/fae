@@ -8,7 +8,7 @@ use super::clipboard::Clipboard;
 use super::connections::Controllers;
 use super::gamepads::Gamepads;
 use super::gpu::{Gpu, Source};
-use super::in_front::InFront;
+use super::in_front;
 use super::input::{Input, OneFinger};
 use super::keymap;
 use super::listening::Listening;
@@ -133,7 +133,7 @@ impl OpenScreen {
                 screen,
             }),
             program: open.display.desktop(),
-            in_front: InFront::new(open.display.clone()),
+            in_front: in_front::Windows::in_front(open.display.clone()),
             clipboard: Clipboard::start(open.display, viewers.clone())?,
             // Programs that run already can't be told about these.
             controllers: Controllers {
