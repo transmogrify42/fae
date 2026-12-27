@@ -26,7 +26,7 @@ The messages are defined in
 [`messages.capnp`](https://github.com/transmogrify42/fae/blob/main/crates/fae-protocol/schema/messages.capnp). There are two at the top: `ToServer` for everything that a client
 sends, and `ToClient` for everything that it receives. Each holds exactly one of the kinds in the list.
 
-## How messages are written
+## Message format
 
 Every message uses the standard stream format of [Cap'n Proto](https://capnproto.org/encoding.html), in a single segment:
 
@@ -41,7 +41,7 @@ been let in. The connection ends if a message is larger or damaged.
 
 WebSocket frames and QUIC packets have no meaning of their own: one message can span several, and several can share one.
 
-## Reaching a desktop
+## Connecting
 
 1. The client connects with QUIC, using the ALPN name `fae`. If there is no connection after one second, it also tries
    HTTPS, and keeps whichever works first.
@@ -63,7 +63,7 @@ WebSocket frames and QUIC packets have no meaning of their own: one message can 
 
 If the desktop doesn't let the client in, it answers `refused` with a reason for people to read, and the connection ends.
 
-### Proving who someone is
+### Authentication
 
 A connection proves this in one of four ways:
 
@@ -106,7 +106,7 @@ connection gets smaller pictures. A slow decoder gets fewer pictures at full qua
 
 A client that can't decode a picture sends `startOver`, and receives a whole one.
 
-## Keys that must not get stuck
+## Stuck keys
 
 While a key, a button or a finger is down, the client repeats its message every 200 ms. The desktop lets go one second after the last
 one. A lost connection therefore can't leave a key pressed.

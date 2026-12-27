@@ -6,7 +6,7 @@ description: Build, sign, test and publish packages and this documentation.
 This page is for the people who publish Fae. It goes through a release in order: building the packages, signing and testing them, and publishing them together
 with this documentation. Making the signing key comes first, and you do that only once.
 
-## Once: a key for the Linux packages
+## Signing key
 
 Make the key on a computer that only you use, and keep a copy of it offline. Whoever has it can sign updates for everyone.
 
@@ -17,7 +17,7 @@ gpg --armor --export "Fae packages" > docs/site/public/fae.asc
 
 Commit `fae.asc`. The installation instructions load it from this documentation.
 
-## Build
+## Packages
 
 Set `version` in `Cargo.toml` and run `cargo check`, so that `Cargo.lock` has it too. Then build from a clean checkout of that
 commit. On Linux, for Linux:
@@ -55,7 +55,7 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc-posix
 
 Sign `fae.exe` before you make the installer, and then the installer. Without that, Windows warns people about both.
 
-## Publish
+## Publishing
 
 Before the first release, remove the note about it from the [installation page](/fae/start/install/).
 

@@ -3,11 +3,11 @@ title: Policies
 description: Decide who may connect, control, copy, record and more, and from where.
 ---
 
-Policies are rules about what people may do in desktops. With them, you can say that nobody copies files out, that people outside the office can only
-watch, or that only one group may start desktops. You don't need any to use Fae. For letting someone watch or use a desktop,
+Policies are rules about what people may do in virtual desktops. With them, you can say that nobody copies files out, that people outside the office can only
+watch, or that only one group may start virtual desktops. You don't need any to use Fae. For letting someone watch or use a virtual desktop,
 [sharing](/fae/collaboration/sharing/) is enough.
 
-Policies are mostly for administrators of a shared server, because they count for everyone there, also for people in their own desktops. Whatever someone allows with
+Policies are mostly for administrators of a shared server, because they count for everyone there, also for people in their own virtual desktops. Whatever someone allows with
 `fae allow` or a link, a policy can still forbid.
 
 You write policies in [Cedar](https://www.cedarpolicy.com), a small language that reads almost like a sentence:
@@ -19,12 +19,12 @@ forbid (principal is Fae::Guest, action == Fae::Action::"control", resource);
 
 [The policy reference](/fae/reference/policies/) lists every action and everything that a policy can ask about.
 
-## Where to write them
+## Policy files
 
 | File | Who writes it | What it does |
 | --- | --- | --- |
 | `/etc/fae/policy.cedar` | An administrator | Replaces the policies that Fae has by itself |
-| `~/.config/fae/policy.cedar` | Anyone, for their own desktops | Can only forbid more |
+| `~/.config/fae/policy.cedar` | Anyone, for their own virtual desktops | Can only forbid more |
 
 Changes apply within seconds, also to people who are connected.
 
@@ -34,12 +34,12 @@ Because the administrator's file replaces Fae's own policies, begin with a copy 
 fae policy default | sudo tee /etc/fae/policy.cedar
 ```
 
-They let owners do everything in their desktops. Others can watch, listen, draw, chat, use the whiteboard and join calls. With control, they can
+They let owners do everything in their virtual desktops. Others can watch, listen, draw, chat, use the whiteboard and join calls. With control, they can
 also use the mouse and keyboard, but not copy, transfer files or print.
 
 ## Examples
 
-Nobody copies files or text out of a desktop, not even its owner:
+Nobody copies files or text out of a virtual desktop, not even its owner:
 
 ```cedar
 forbid (
@@ -56,7 +56,7 @@ forbid (principal, action == Fae::Action::"control", resource)
 unless { context has address && context.address.isInRange(ip("10.0.0.0/8")) };
 ```
 
-There are at most ten desktops on a server. People read the message:
+There are at most ten virtual desktops on a server. People read the message:
 
 ```cedar
 @message("All desktops are taken. Try again later.")
@@ -74,7 +74,7 @@ when {
 };
 ```
 
-Everyone with control can record the desktop. Fae's own policies let only its owner do that:
+Everyone with control can record the virtual desktop. Fae's own policies let only its owner do that:
 
 ```cedar
 permit (principal, action == Fae::Action::"record", resource)
@@ -87,7 +87,7 @@ AI agents can look, but not use the mouse and keyboard. For a single agent, writ
 forbid (principal is Fae::Agent, action == Fae::Action::"control", resource);
 ```
 
-[One-time links](/fae/desktops/managing/#open-a-desktop-where-you-cant-sign-in) don't work:
+[One-time links](/fae/desktops/managing/#one-time-links) don't work:
 
 ```cedar
 forbid (principal, action == Fae::Action::"join", resource)
@@ -117,7 +117,7 @@ The account `fae` has to be able to read the authorities. Restart the service af
 themselves. The app needs `--device-certificate laptop.pem`, or `--managed-computer` on macOS and Windows. Links from `fae share` and connections over
 SSH never count as managed.
 
-## Try them out
+## Testing
 
 Check a file before you use it, and ask what would happen for someone:
 

@@ -32,10 +32,11 @@ pub enum Command {
     /// It keeps running until you stop it or log out of it. If the display is open already, such as
     /// :0 on the computer's own monitor, that desktop is shared.
     Start {
-        /// The display number, such as 32 or :32 [default: the next free one]
-        #[arg(value_parser = display, hide = ONLY_SHARES)]
-        display: Option<u32>,
-        /// What to call it, such as work
+        /// What to call it, such as work or :work, or the display number to use, such as 32 or :32
+        /// [default: no name, and the next free number]
+        #[arg(value_parser = new_desktop)]
+        desktop: Option<Which>,
+        /// What to call it, if you choose the number too
         #[arg(long)]
         name: Option<Name>,
         /// Width and height in pixels
@@ -188,17 +189,42 @@ pub enum Command {
     CheckWindows,
 }
 
-fn display(text: &str) -> Result<u32, String> {
-    let number = match text.rsplit_once(':') {
+fn new_desktop(text: &str) -> Result<Which, String> {
+    let desktop = match text.rsplit_once(':') {
         Some((computer, _)) if !computer.is_empty() => {
             return Err("run `fae start` on that computer, for example with ssh".into());
         }
-        Some((_, number)) => number,
+        Some((_, desktop)) => desktop,
         None => text,
     };
-    number
-        .parse()
-        .map_err(|_| "write a number, such as 32 or :32".into())
+    desktop.parse()
+}
+
+/// The name and the number of a new desktop.
+fn choice(
+    desktop: Option<Which>,
+    name: Option<Name>,
+) -> Result<(Option<Name>, Option<u32>), String> {
+    let (name, display) = match (desktop, name) {
+        (Some(Which::Name(_)), Some(_)) => return Err("A desktop has only one name".into()),
+        (Some(Which::Name(name)), None) => (Some(name), None),
+        (Some(Which::Display(display)), name) => (name, Some(display)),
+        (None, name) => (name, None),
+    };
+    // Otherwise nothing could tell the two apart.
+    let running = desktop::list()?;
+    let same = |desktop: &&Desktop| name.is_some() && desktop.name == name;
+    if let Some(desktop) = running.iter().find(same) {
+        let connect = desktop.address().map_or_else(
+            || format!("fae connect {}", desktop.display),
+            |address| format!("fae {address}"),
+        );
+        let (name, display) = (name.unwrap(), desktop.display);
+        return Err(format!(
+            "Your desktop {name} is running already, on :{display}. Connect to it with `{connect}`"
+        ));
+    }
+    Ok((name, display))
 }
 
 #[derive(clap::Args)]
@@ -221,7 +247,7 @@ impl Command {
     pub fn run(self) -> Result<String, String> {
         match self {
             Self::Start {
-                display,
+                desktop,
                 name,
                 size,
                 gpu,
@@ -235,6 +261,7 @@ impl Command {
                 image,
                 command,
             } => {
+                let (name, display) = choice(desktop, name)?;
                 let screenshot = screenshot
                     .map(std::path::absolute)
                     .transpose()

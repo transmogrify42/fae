@@ -10,9 +10,9 @@ doesn't need this. It remembers the server's certificate, and notices if it chan
 You can get a certificate from your organization, from Let's Encrypt or with `tailscale cert`. It has to be for the name that people type to reach the
 server.
 
-## On a shared server
+## Shared servers
 
-Write where the files are, and make sure that the account `fae` can read them:
+Tell the service where the certificate and its key are, and make sure that the account `fae` can read them:
 
 ```sh title="/etc/fae/service.env"
 FAE_CERTIFICATE=/etc/fae/server.crt
@@ -23,15 +23,15 @@ FAE_KEY=/etc/fae/server.key
 sudo systemctl restart fae
 ```
 
-## For your own desktops
+## Your own virtual desktops
 
-Give it to your service, which remembers it:
+Give the certificate to your [Fae service](/fae/desktops/managing/#the-fae-service), which remembers it:
 
 ```sh
 fae service start --certificate server.crt --key server.key
 ```
 
-That covers the address with [all your desktops](/fae/desktops/managing/#choose-from-all-your-desktops). For desktops that you open by their number, set
+That covers the address with [all your virtual desktops](/fae/desktops/managing/#listing-your-virtual-desktops). For virtual desktops that you open by their number, set
 these variables before you start them, for example in `~/.profile`:
 
 ```sh
@@ -39,6 +39,6 @@ export FAE_CERTIFICATE=~/server.crt FAE_KEY=~/server.key
 fae start
 ```
 
-## When a certificate is renewed
+## Certificate renewal
 
 You don't have to do anything. Fae reads the files again every hour.

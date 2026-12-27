@@ -18,13 +18,13 @@ Wherever a command takes a desktop, use its name or its display number, such as 
 Start a desktop, or share one that is open already. It keeps running until you stop it or log out of it. If the display is open already, such as :0 on the computer's own monitor, that desktop is shared.
 
 ```sh
-fae start [OPTIONS] [DISPLAY] [-- <COMMAND>...]
+fae start [OPTIONS] [DESKTOP] [-- <COMMAND>...]
 ```
 
 | Argument | Meaning |
 | --- | --- |
-| `[DISPLAY]` | The display number, such as 32 or :32. Default: the next free one. |
-| `--name <NAME>` | What to call it, such as work. |
+| `[DESKTOP]` | What to call it, such as work or :work, or the display number to use, such as 32 or :32. Default: no name, and the next free number. |
+| `--name <NAME>` | What to call it, if you choose the number too. |
 | `--size <SIZE>` | Width and height in pixels. Default: `1920x1080`. |
 | `--gpu <DEVICE>` | The GPU to draw on, such as /dev/dri/renderD128. Default: the first one, or the CPU if there is none. |
 | `--port <PORT>` | The port for connections with a link, for UDP and TCP. Default: 8000 plus the display number. |

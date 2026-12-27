@@ -9,7 +9,7 @@ that it runs. It is part of the [gateway](/fae/administration/clusters/gateway/)
 The gateway knows which servers are empty or full, but not how to turn yours on. You give it a command for that. So it works with any cloud, with virtual
 machines and with real ones.
 
-## Set it up
+## Setup
 
 Add this to the list of servers on the gateway:
 
@@ -42,12 +42,12 @@ esac
 
 It runs as root. It only has to begin the change, and has to exit with an error if that fails.
 
-## What happens then
+## Scaling rules
 
-- When someone starts a desktop and no server has room, the gateway starts another one. The person reads that it takes a few minutes, and gets their desktop when
+- When someone starts a virtual desktop and no server has room, the gateway starts another one. The person reads that it takes a few minutes, and gets it when
   it is ready.
-- A server is full when it has as many desktops as `desktops` allows, or when it uses more than 80% of its processors, memory or GPU.
-- A server that has had no desktops for `idle-minutes` is turned off, unless it is one of those that stay `ready`.
+- A server is full when it has as many virtual desktops as `desktops` allows, or when it uses more than 80% of its processors, memory or GPU.
+- A server that has had no virtual desktops for `idle-minutes` is turned off, unless it is one of those that stay `ready`.
 
 A server that hasn't answered for ten minutes counts as off. So the list can also have servers that don't exist yet, and your command creates them when they
 are needed.

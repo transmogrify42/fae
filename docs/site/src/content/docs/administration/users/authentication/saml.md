@@ -7,9 +7,9 @@ SAML lets people sign in to a shared server with the account that they already h
 [OAuth](/fae/administration/users/authentication/oauth/), but is older and takes more to set up. Use it if your organization's provider supports only SAML, and not
 OpenID Connect.
 
-It isn't available for your own desktops.
+It isn't available for your own virtual desktops.
 
-## Set it up
+## Setup
 
 1. Register a service at your provider:
 

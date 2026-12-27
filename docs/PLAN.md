@@ -152,7 +152,7 @@ The console and the commands change the same settings files, which people can al
 - Changing users and authentication is a permission of its own, apart from ending desktops.
 
 ### Desktops
-- A desktop can have a name: `fae start --name work`, then `fae stop work`. Names belong
+- A desktop can have a name: `fae start :work`, then `fae stop work`. Names belong
   to a person, so `work` is short for `jdf/work` and two people can both have one. The
   full name is for reaching someone else's desktop, where that is allowed. With the
   managed service, `fae` asks it which desktop a name means; without it, `fae` looks at

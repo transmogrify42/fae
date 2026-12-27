@@ -9,13 +9,13 @@ file links to the page that explains it.
 Fae works without any of these files. You write one only when you want something other than the default. Most changes apply right away, and the linked
 pages say where that isn't so.
 
-## Settings
+## Settings files
 
 | File | Purpose |
 | --- | --- |
 | `/etc/fae/service.env` | [Certificate](/fae/administration/server/certificates/) for a shared server |
-| `/etc/fae/banner.md` | [Text before signing in](/fae/administration/server/setup/#change-the-sign-in-page) |
-| `/etc/fae/page.toml` | [Look of the sign-in page](/fae/administration/server/setup/#change-the-sign-in-page) |
+| `/etc/fae/banner.md` | [Text before signing in](/fae/administration/server/setup/#sign-in-page) |
+| `/etc/fae/page.toml` | [Look of the sign-in page](/fae/administration/server/setup/#sign-in-page) |
 | `/etc/fae/policy.cedar` | [Policies](/fae/administration/security/policies/) |
 | `/etc/fae/openid.toml` | [OAuth](/fae/administration/users/authentication/oauth/) |
 | `/etc/fae/saml.toml` | [SAML](/fae/administration/users/authentication/saml/) |
@@ -27,20 +27,20 @@ pages say where that isn't so.
 | `/etc/fae/gateways.toml` | Gateways that can sign people in on this server. Written by `fae service trust` |
 | `/etc/fae/pools.toml` | [Desktop types](/fae/administration/server/desktop-types/) |
 | `/etc/fae/recordings.toml` | [Recordings](/fae/administration/security/recording-settings/) |
-| `/etc/fae/history.toml` | [History in the admin console](/fae/administration/server/admin-console/#how-long-history-is-kept) |
+| `/etc/fae/history.toml` | [History in the admin console](/fae/administration/server/admin-console/#usage-history) |
 | `/etc/pam.d/fae` | How passwords are checked, and who can sign in |
 | `/etc/fae/people.toml` | [Groups](/fae/administration/users/groups/), aliases and [blocks](/fae/administration/users/managing-users/) for everyone |
-| `~/.config/fae/policy.cedar` | [Policies](/fae/administration/security/policies/) of a desktop's owner |
+| `~/.config/fae/policy.cedar` | [Policies](/fae/administration/security/policies/) of a virtual desktop's owner |
 | `~/.config/fae/people.toml` | [Whom you let in](/fae/collaboration/sharing/), with groups, aliases and blocks |
-| `~/.config/fae/openid.toml` | [OAuth](/fae/administration/users/authentication/oauth/) for your own desktops |
-| `~/.config/fae/certificates.toml` | [PKI](/fae/administration/users/authentication/pki/) for your own desktops |
-| `~/.config/fae/service.toml` | Port and certificate of [your own service](/fae/desktops/managing/#choose-from-all-your-desktops) |
+| `~/.config/fae/openid.toml` | [OAuth](/fae/administration/users/authentication/oauth/) for your own virtual desktops |
+| `~/.config/fae/certificates.toml` | [PKI](/fae/administration/users/authentication/pki/) for your own virtual desktops |
+| `~/.config/fae/service.toml` | Port and certificate of [your own service](/fae/desktops/managing/#the-fae-service) |
 
-## Data
+## Data folders
 
 | Folder | Content |
 | --- | --- |
 | `/etc/fae/tokens` | Hashes of [tokens for programs](/fae/administration/server/api/) |
 | `/var/lib/fae/history` | History for the admin console |
 | `/var/log/fae` | [Audit log](/fae/administration/security/audit-log/) of a shared server |
-| `~/.local/state/fae` | Each person's desktops, recordings and audit log |
+| `~/.local/state/fae` | Each person's virtual desktops, recordings and audit log |

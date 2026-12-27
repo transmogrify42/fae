@@ -1,13 +1,13 @@
 ---
 title: Quick start
-description: Start a desktop on a Linux computer, and open it from another one.
+description: Start a virtual desktop on a Linux computer, and open it from another one.
 ---
 
-This page takes you from an installed Fae to a desktop that you can open from anywhere. You need a Linux computer that runs the
+This page takes you from an installed Fae to a virtual desktop that you can open from anywhere. You need a Linux computer that runs the
 desktop, with [Fae and a desktop environment](/fae/start/install/) such as GNOME or Xfce. In the examples, that computer is called
 `server`, and your username there is `zoe`. You don't need administrator rights.
 
-## Start a desktop
+## Your first virtual desktop
 
 On the server, in a terminal or over SSH, run:
 
@@ -40,9 +40,9 @@ Connect from another computer:
 If several desktop environments are installed and you aren't using one already, Fae also asks which one you want. It remembers your
 answers, so the next `fae start` asks nothing.
 
-You can close the terminal now. The desktop keeps running.
+You can close the terminal now. The virtual desktop keeps running.
 
-## Open it from another computer
+## Connecting with the app
 
 Type the address that `fae start` printed into a terminal:
 
@@ -67,9 +67,9 @@ fae connect server:32 --smart-card           # on a smart card
 The app may show you a fingerprint the first time that you connect to a server. It protects you from a computer that only pretends to be
 yours. Run `fae service status` on the server, and continue if it prints the same one.
 
-## Open it in a browser
+## Connecting with a browser
 
-On a computer, phone or tablet where Fae isn't installed, open `https://server:8032`. The port is always 8000 plus the number of the desktop, so
+On a computer, phone or tablet where Fae isn't installed, open `https://server:8032`. The port is always 8000 plus the number of the virtual desktop, so
 desktop 5 is at port 8005.
 
 The browser warns you about the server's certificate, because Fae has made it itself. You can continue, or
@@ -78,15 +78,15 @@ The browser warns you about the server's certificate, because Fae has made it it
 Once you are connected on one device, you can also bring in your phone without typing anything. Open the settings, choose **Show code**
 next to **Another device**, and scan the code.
 
-## Find your way around
+## The panel
 
-The desktop fills the window. Everything that belongs to Fae itself is in a panel at the top edge: move the pointer there and it opens,
+The virtual desktop fills the window. Everything that belongs to Fae itself is in a panel at the top edge: move the pointer there and it opens,
 with the settings, files, chat and more. For full screen, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>, or
 <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>F</kbd> on a Mac.
 
 When you are done, just close the window. Your programs stay open, and you find them as you left them.
 
-## If you can't connect
+## Connection problems
 
 The server's firewall is the usual reason. It has to allow port 8032 for desktop 32, for UDP and TCP.
 [Troubleshooting](/fae/troubleshooting/#you-cant-connect) shows how to open it, and what to do if only SSH gets through.

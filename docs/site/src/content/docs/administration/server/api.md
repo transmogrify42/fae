@@ -4,10 +4,10 @@ description: Watch and manage your servers from a script or another program.
 ---
 
 The API lets your own programs do what you can do in the [admin console](/fae/administration/server/admin-console/). Your monitoring could read how busy the servers are, or
-a script could keep new desktops away from a server before you update it. It uses plain HTTPS requests with JSON. This page shows how to
+a script could keep new virtual desktops away from a server before you update it. It uses plain HTTPS requests with JSON. This page shows how to
 get access, and lists everything that you can ask for.
 
-## Get access
+## Access tokens
 
 1. Create a token on the server. The name is up to you:
 
@@ -35,23 +35,23 @@ get access, and lists everything that you can ask for.
 
 When you no longer need it, `sudo fae service token monitoring --remove` ends it.
 
-## Read
+## Status and history
 
 | Address | Response |
 | --- | --- |
-| `/api/status` | All servers and desktops now, with their load and who is connected |
-| `/api/history?days=30` | How much desktops and servers were used |
+| `/api/status` | All servers and virtual desktops now, with their load and who is connected |
+| `/api/history?days=30` | How much virtual desktops and servers were used |
 | `/api/people` | Everyone, the groups and the ways to sign in. This needs `administer` |
 
-## Give orders
+## Servers and virtual desktops
 
 Send one of these to `/api/orders`:
 
 | Order | Effect |
 | --- | --- |
-| `{"does": "end", "server": "render-1", "display": 3}` | Ends a desktop and its programs |
-| `{"does": "announce", "text": "…"}` | Shows a message on all desktops. `server` and `display` limit it |
-| `{"does": "rest", "server": "render-1", "rests": true}` | Keeps new desktops away from a server, until `false` |
+| `{"does": "end", "server": "render-1", "display": 3}` | Ends a virtual desktop and its programs |
+| `{"does": "announce", "text": "…"}` | Shows a message on all virtual desktops. `server` and `display` limit it |
+| `{"does": "rest", "server": "render-1", "rests": true}` | Keeps new virtual desktops away from a server, until `false` |
 | `{"does": "turn", "server": "render-1", "on": false}` | Turns a server off or on |
 | `{"does": "sign-out", "person": "zoe"}` | Makes someone sign in again everywhere |
 
@@ -64,7 +64,7 @@ curl -H "Authorization: Bearer $TOKEN" https://server/api/orders \
 
 `server` is only needed with a gateway. If an order fails, the status isn't 200, and `problem` in the response says why.
 
-## Change people
+## Users and groups
 
 Send one of these to `/api/people`:
 
