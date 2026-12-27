@@ -2466,7 +2466,7 @@ Results so far:
     - With Ubuntu 24.04's WirePlumber 0.4, GNOME on Wayland stays black, because it doesn't know `--profile`. That was so before
       this change. The test used another configuration for it.
   - Not tested: any GPU (see `docs/GPU-TESTS.md`), KDE, GNOME 50, Rocky Linux 8 and 9, freezing for hours or days, a real computer
-    that sleeps, a recording or an agent in a running desktop (only in unit tests), and that Windows and macOS still compile.
+    that sleeps, a recording or an agent in a running desktop (only in unit tests), and macOS. It compiles for Windows.
 
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?
