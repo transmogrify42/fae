@@ -56,15 +56,19 @@ fae-va.workspace = true
 fae-vaapi.workspace = true
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+gvdb = "0.10"
 libloading.workspace = true
 nvml-wrapper = "0.13"
 object.workspace = true
 openidconnect = { version = "4.1", default-features = false }
 pollster = "0.4"
 pulseaudio = "0.3"
+resvg = { version = "0.51.0", default-features = false }
 rusty_h264.workspace = true
 smithay.workspace = true
 ua-cryptography-xml-c14n = "0.1.6"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-scanner.workspace = true
 x11rb = { workspace = true, features = ["cursor", "damage", "randr", "shm", "xfixes", "xinput", "xtest"] }
 x509-parser = { version = "0.18", default-features = false }

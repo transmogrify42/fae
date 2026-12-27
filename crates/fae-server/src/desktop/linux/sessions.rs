@@ -3,10 +3,10 @@
 use super::programs;
 use crate::identity::{read_own, write_own};
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-/// An installed X11 desktop, such as Xfce.
+/// An installed desktop, such as Xfce.
 #[derive(Debug, PartialEq)]
 pub struct Session {
     /// Its file name, such as `xfce`.
@@ -15,6 +15,7 @@ pub struct Session {
     run: String,
     /// What it calls itself in `XDG_CURRENT_DESKTOP`.
     desktop_names: Option<String>,
+    pub is_wayland: bool,
 }
 
 impl Session {
@@ -23,7 +24,7 @@ impl Session {
     pub fn preferred() -> Result<Self, String> {
         let current = Self::current().or_else(|| chosen().map(|id| (id, String::new())));
         sorted(current.as_ref()).into_iter().next().ok_or_else(|| {
-            "No X11 desktop is installed here. Install one, such as Xfce, or say what to \
+            "No desktop is installed here. Install one, such as GNOME or Xfce, or say what to \
              run, as in `fae start -- xterm`"
                 .into()
         })
@@ -60,18 +61,9 @@ impl Session {
         if let Some(id) = of_this("DESKTOP_SESSION") {
             return Some((id, of_this("XDG_CURRENT_DESKTOP").unwrap_or_default()));
         }
-        let programs = std::fs::read_dir("/proc").ok()?.flatten();
-        programs.into_iter().find_map(|program| {
-            // Only this person's own can be read.
-            let variables = std::fs::read(program.path().join("environ")).ok()?;
-            let find = |wanted: &str| {
-                let mut all = variables.split(|&byte| byte == 0);
-                let value = all.find_map(|one| one.strip_prefix(wanted.as_bytes()))?;
-                let value = String::from_utf8(value.to_vec()).ok()?;
-                Some(value).filter(|value| !value.is_empty())
-            };
-            let names = find("XDG_CURRENT_DESKTOP=").unwrap_or_default();
-            Some((find("DESKTOP_SESSION=")?, names))
+        all_variables().find_map(|variables| {
+            let names = variables.get("XDG_CURRENT_DESKTOP").unwrap_or_default();
+            Some((variables.get("DESKTOP_SESSION")?, names))
         })
     }
 
@@ -83,14 +75,58 @@ impl Session {
 
     pub fn command(&self) -> Command {
         let mut command = Command::new("sh");
+        command.args(["-c", &format!("exec {}", self.run)]);
+        self.describe(&mut command);
         command
-            .args(["-c", &format!("exec {}", self.run)])
-            .env("DESKTOP_SESSION", &self.id);
+    }
+
+    /// Tells a program in which desktop it runs.
+    pub fn describe(&self, command: &mut Command) {
+        command.env("DESKTOP_SESSION", &self.id);
         if let Some(names) = &self.desktop_names {
             command.env("XDG_CURRENT_DESKTOP", names);
         }
-        command
     }
+
+    /// Whether it is GNOME itself. Others have its name too, because they use its apps.
+    pub fn is_gnome(&self) -> bool {
+        self.family() == "GNOME" && self.run.contains("gnome-session")
+    }
+
+    pub fn is_plasma(&self) -> bool {
+        self.family() == "KDE"
+    }
+
+    /// Which variant of GNOME it is, such as `classic`. Systems have their own.
+    pub fn shell_mode(&self) -> String {
+        let words = || self.run.split_whitespace();
+        let value = |name| words().find_map(|word| word.strip_prefix(name));
+        let mode = value("GNOME_SHELL_SESSION_MODE=").or_else(|| value("--session="));
+        let mode = mode.or_else(|| words().skip_while(|word| *word != "--session").nth(1));
+        mode.unwrap_or("user").to_owned()
+    }
+}
+
+/// What a program was started with.
+pub struct Variables(Vec<u8>);
+
+impl Variables {
+    /// None if it is empty or not there.
+    pub fn get(&self, name: &str) -> Option<String> {
+        let mut all = self.0.split(|&byte| byte == 0);
+        let value = all.find_map(|one| one.strip_prefix(name.as_bytes())?.strip_prefix(b"="))?;
+        let value = String::from_utf8(value.to_vec()).ok()?;
+        Some(value).filter(|value| !value.is_empty())
+    }
+}
+
+/// Those of all programs that this person runs. Nobody else's can be read.
+pub fn all_variables() -> impl Iterator<Item = Variables> {
+    let programs = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    programs.filter_map(|program| {
+        let variables = std::fs::read(program.path().join("environ")).ok()?;
+        Some(Variables(variables))
+    })
 }
 
 /// The file with the answer of someone who had to choose.
@@ -103,7 +139,25 @@ fn chosen() -> Option<String> {
 
 /// All that are installed. Those like `current` come first.
 fn sorted(current: Option<&(String, String)>) -> Vec<Session> {
-    let mut sessions: Vec<_> = folders().iter().flat_map(|folder| read(folder)).collect();
+    in_order(
+        read_all("xsessions", false),
+        read_all("wayland-sessions", true),
+        current,
+    )
+}
+
+/// Where a desktop has both, X11 stays: everyone's desktops have been that until now, and Fae draws
+/// them with less work.
+fn in_order(
+    mut sessions: Vec<Session>,
+    for_wayland: Vec<Session>,
+    current: Option<&(String, String)>,
+) -> Vec<Session> {
+    let has_x11 = |family: &str| sessions.iter().any(|session| session.family() == family);
+    let only: Vec<_> = (for_wayland.into_iter())
+        .filter(|session| !has_x11(session.family()))
+        .collect();
+    sessions.extend(only);
     sessions.sort_by_key(|session: &Session| {
         let id = session.id.clone();
         // The same desktop can have another file name for Wayland.
@@ -111,21 +165,21 @@ fn sorted(current: Option<&(String, String)>) -> Vec<Session> {
             let is_like_it = session.desktop_names.as_ref() == Some(names);
             (id == *current, is_like_it)
         });
-        (!is_it, !is_like_it, id.len(), id)
+        (!is_it, !is_like_it, session.is_wayland, id.len(), id)
     });
     sessions
 }
 
-fn folders() -> Vec<PathBuf> {
+fn read_all(kind: &str, is_wayland: bool) -> Vec<Session> {
     let shared = std::env::var_os("XDG_DATA_DIRS")
         .filter(|folders| !folders.is_empty())
         .unwrap_or_else(|| OsString::from("/usr/local/share:/usr/share"));
     std::env::split_paths(&shared)
-        .map(|folder| folder.join("xsessions"))
+        .flat_map(|folder| read(&folder.join(kind), is_wayland))
         .collect()
 }
 
-fn read(folder: &Path) -> Vec<Session> {
+fn read(folder: &Path, is_wayland: bool) -> Vec<Session> {
     let Ok(files) = std::fs::read_dir(folder) else {
         return Vec::new();
     };
@@ -134,7 +188,7 @@ fn read(folder: &Path) -> Vec<Session> {
         .filter_map(|file| {
             let path = file.path();
             let id = path.file_name()?.to_str()?.strip_suffix(".desktop")?;
-            parse(id, &std::fs::read_to_string(&path).ok()?)
+            parse(id, &std::fs::read_to_string(&path).ok()?, is_wayland)
         })
         .collect()
 }
@@ -152,7 +206,7 @@ pub fn entry(text: &str) -> Vec<(&str, &str)> {
 }
 
 /// Reads a session file. None if it is hidden or what it needs is missing.
-fn parse(id: &str, text: &str) -> Option<Session> {
+fn parse(id: &str, text: &str, is_wayland: bool) -> Option<Session> {
     let values = entry(text);
     let value = |wanted| {
         let mut found = values.iter().filter(|(key, _)| *key == wanted);
@@ -171,11 +225,12 @@ fn parse(id: &str, text: &str) -> Option<Session> {
         run: without_codes(value("Exec")?),
         desktop_names: value("DesktopNames")
             .map(|names| names.trim_end_matches(';').replace(';', ":")),
+        is_wayland,
     })
 }
 
 /// Removes codes such as `%U`, which stand for files to open.
-fn without_codes(run: &str) -> String {
+pub fn without_codes(run: &str) -> String {
     let mut result = String::new();
     let mut letters = run.chars();
     while let Some(letter) = letters.next() {
@@ -197,7 +252,7 @@ mod tests {
         let text = "# comment\n[Desktop Entry]\nName=Xfce Session\nName[de]=Sitzung\n\
                     Exec=startxfce4 %U --rate=50%%\nDesktopNames=XFCE;X-Test;\n\
                     [Other]\nName=Wrong\n";
-        let session = parse("xfce", text).unwrap();
+        let session = parse("xfce", text, false).unwrap();
         assert_eq!(session.name, "Xfce Session");
         assert_eq!(session.run, "startxfce4  --rate=50%");
         assert_eq!(session.desktop_names.as_deref(), Some("XFCE:X-Test"));
@@ -206,11 +261,55 @@ mod tests {
     #[test]
     fn skips_what_cannot_run() {
         let start = "[Desktop Entry]\nName=Test\n";
-        assert_eq!(parse("test", start), None);
+        assert_eq!(parse("test", start, false), None);
         for extra in ["Hidden=true", "NoDisplay=true", "TryExec=/no/such/program"] {
             let text = format!("{start}Exec=true\n{extra}\n");
-            assert_eq!(parse("test", &text), None, "{extra}");
+            assert_eq!(parse("test", &text, false), None, "{extra}");
         }
-        assert!(parse("test", &format!("{start}Exec=true\nTryExec=sh\n")).is_some());
+        assert!(parse("test", &format!("{start}Exec=true\nTryExec=sh\n"), false).is_some());
+    }
+
+    #[test]
+    fn x11_stays_where_a_desktop_has_both() {
+        let session = |id: &str, names: &str, is_wayland| {
+            let text = format!("[Desktop Entry]\nExec=gnome-session\nDesktopNames={names}\n");
+            parse(id, &text, is_wayland).unwrap()
+        };
+        let x11 = || {
+            vec![
+                session("xfce", "XFCE", false),
+                session("gnome-xorg", "GNOME", false),
+            ]
+        };
+        let wayland = || {
+            vec![
+                session("gnome", "GNOME", true),
+                session("ubuntu", "KDE", true),
+            ]
+        };
+        let ids = |current: Option<&str>| {
+            let current = current.map(|id| (id.to_owned(), String::new()));
+            let all = in_order(x11(), wayland(), current.as_ref());
+            all.into_iter().map(|one| one.id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(None), ["xfce", "gnome-xorg", "ubuntu"]);
+        assert_eq!(ids(Some("ubuntu"))[0], "ubuntu");
+    }
+
+    #[test]
+    fn knows_variants_of_gnome() {
+        let of = |run: &str| {
+            let text = format!("[Desktop Entry]\nExec={run}\nDesktopNames=a;GNOME;\n");
+            let session = parse("test", &text, true).unwrap();
+            (session.is_gnome(), session.shell_mode())
+        };
+        assert_eq!(of("/usr/bin/gnome-session"), (true, "user".into()));
+        assert_eq!(
+            of("gnome-session --session=ubuntu"),
+            (true, "ubuntu".into())
+        );
+        let classic = "env GNOME_SHELL_SESSION_MODE=classic gnome-session";
+        assert_eq!(of(classic), (true, "classic".into()));
+        assert!(!of("budgie-desktop").0);
     }
 }

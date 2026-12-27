@@ -281,13 +281,16 @@ pub fn best_icon(mut all: &[u32]) -> Option<Vec<u8>> {
         let [blue, green, red, alpha] = pixel.to_le_bytes();
         [red, green, blue, alpha]
     });
-    let pixels: Vec<u8> = pixels.collect();
+    as_png(width, height, &pixels.collect::<Vec<u8>>())
+}
+
+pub fn as_png(width: u32, height: u32, pixels: &[u8]) -> Option<Vec<u8>> {
     let mut file = Vec::new();
     let mut encoder = png::Encoder::new(&mut file, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().ok()?;
-    writer.write_image_data(&pixels).ok()?;
+    writer.write_image_data(pixels).ok()?;
     writer.finish().ok()?;
     Some(file)
 }

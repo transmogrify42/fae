@@ -563,9 +563,9 @@ SSH tunnel:
   documentation says NVIDIA's closed driver lacks. It works on
   NVIDIA (see `docs/results/desktop-t4-rocky8.md`) and is unproven on AMD and Intel. The fallback is headless Xorg.
 - Wayland desktops should run the same way: as one full-screen window inside our
-  compositor, with no code for any particular desktop. Sway does this today. KDE and
-  GNOME are unproven. Only a desktop that can't do it gets a separate backend, using
-  PipeWire for capture.
+  compositor, with as little code for any particular desktop as possible. Sway and KDE do
+  this. Only a desktop that can't do it gets a separate backend, using PipeWire for
+  capture. That is GNOME, since version 50.
 - Windows: virtual display driver plus Desktop Duplication.
 - macOS: ScreenCaptureKit plus VideoToolbox.
 - Desktop client: Rust, for Windows, macOS and Linux, with hardware decoding.
@@ -2378,6 +2378,47 @@ Results so far:
     their own ports counts as a device for each. Changing where the history is kept doesn't move its cards. Copying something
     again after going back to "Your sign-in" can make a second card.
   - Behind a gateway, each server has a history of its own, because it is among the account's files there.
+
+- Desktops on Wayland: GNOME 50 and KDE Plasma 6.6. Ubuntu 26.04 has no GNOME on X11 any more, so `fae start` found nothing there.
+  - `fae start` finds the sessions in `wayland-sessions` too. If a desktop is there for both, it takes X11 as before, so nobody's
+    desktop changes with an update. It names the package if a program is missing.
+  - KDE, and in principle every other compositor that can run in a window, runs inside Fae's own compositor. Special for KDE are only the
+    keymap, which it doesn't take from its window, and the name of the app in front (`plasma.rs`).
+  - GNOME 50 can't run in a window. `gnome-shell --headless` is its own compositor, and Fae asks it for the picture with PipeWire and gives
+    it the input, as it does for a GNOME that someone shares (`gnome_desktop.rs`). Fae plays the parts of GNOME's session that need
+    systemd. A small extension, only for this desktop, tells which app is in front. The settings that turn the lock screen off are
+    only for this desktop too.
+  - Both have a message bus of their own, so several run at once for one account. They need no root, no login screen and no systemd.
+  - Tested in a container with Ubuntu 26.04, as an ordinary user, without a GPU:
+    - Both: starting, stopping, logging out, two desktops at once, an account with a very long home folder, and killing Fae, which
+      leaves nothing behind. Typing with umlauts, the mouse, scrolling, touch in Chromium, a new size for the window, and sound.
+      The clipboard with text, rich text and pictures, also with X11 programs. The clipboard's history with the app and its icon, older
+      cards pasted into an editor and terminals, and a password manager's mark. An AI agent that clicks and types.
+    - GNOME: two monitors, twice the scale, and sound from programs that only know PipeWire. A crash of the shell ends that desktop only.
+    - KDE: after a crash, its compositor starts again with the apps still open. The panel doesn't come back without systemd.
+    - Xfce and a single xterm on Ubuntu 24.04 work as before.
+  - Measured on 4 cores without a GPU at 1920x1080, with the viewer on the same computer. Frames per second, and the load of
+    the whole computer in percent of one core:
+
+    | | Scrolling text | Video 720p60 | glxgears 1280x720 |
+    |---|---|---|---|
+    | GNOME 50 on Wayland | 48, 291% | 42, 327% | 44, 332% |
+    | GNOME 46 on X11 | 58, 268% | 41, 295% | 33, 296% |
+    | Plasma 6.6 on Wayland | 53, 127% | 57, 224% | 60, 273% |
+    | Xfce on X11 | 57, 124% | 57, 221% | 60, 267% |
+
+    GNOME draws with OpenGL on the CPU, on both. At 1280x720, GNOME 50 has 59 frames/s.
+  - Not working:
+    - KDE has one monitor. Its own settings for keyboard layouts do nothing, because the layout comes from whoever types.
+    - The first swipe with a finger in GNOME is ignored. The next ones work.
+    - Ubuntu's terminal, Ptyxis, doesn't open in a container without systemd, because it asks systemd to start its shell.
+    - GNOME needs `/tmp/.X11-unix` to belong to root or to the person. In a container for several people it may belong to the first.
+      Fae says so.
+    - A picture that was copied in KDE and is read by an X11 program has other bytes than the original. Why isn't known.
+    - GNOME's picture goes through the main memory, also with a GPU. Fae doesn't tell GNOME which GPU `--gpu` has chosen.
+  - Not tested: any GPU (see `docs/GPU-TESTS.md`), a computer where someone is signed in at the monitor, desktops of the managed
+    service, sway and other compositors, input methods for Chinese and Japanese, scaling in KDE, GNOME 47 to 49, `fae channel`,
+    policies and watermarks on these desktops, and Rocky Linux 8 with this change.
 
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?

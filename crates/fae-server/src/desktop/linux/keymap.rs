@@ -196,6 +196,27 @@ pub fn character(symbol: Keysym) -> Option<char> {
         .filter(|character| !character.is_control())
 }
 
+/// The parts of a keymap, as files that XKB can put together again: the folder of each, and what is in
+/// it. None if it isn't right.
+pub fn as_files(keymap: String) -> Option<Vec<(&'static str, String)>> {
+    const PARTS: [(&str, &str); 4] = [
+        ("keycodes", "xkb_keycodes"),
+        ("types", "xkb_types"),
+        ("compat", "xkb_compatibility"),
+        ("symbols", "xkb_symbols"),
+    ];
+    let text = compile(keymap)?.get_as_string(KEYMAP_FORMAT_TEXT_V1);
+    let part = |start: &str| {
+        let part = &text[text.find(&format!("\n{start} "))?..];
+        // Only the end of a part has no space in front of it.
+        Some(part[..part.find("\n};")? + 3].to_owned())
+    };
+    let parts = PARTS.iter();
+    parts
+        .map(|(folder, start)| Some((*folder, part(start)?)))
+        .collect()
+}
+
 /// The capital letter of a small one, and the other way around.
 pub fn other_case(symbol: Keysym) -> Option<Keysym> {
     let letter = symbol.key_char()?;
@@ -303,6 +324,27 @@ mod tests {
         let again = with_text(keymap, &[(95, 'x')]).unwrap();
         assert_eq!(typed(&again, &[], 95).key_char(), Some('x'));
         assert_eq!(typed(&again, &[], 112).key_char(), Some('\u{e9}'));
+    }
+
+    #[test]
+    fn a_keymap_is_the_same_from_files() {
+        let folder = std::env::temp_dir().join(format!("fae-keymap-{}", std::process::id()));
+        let keymap = with_text(with_layout("de").unwrap(), &[(95, '\u{65e5}')]).unwrap();
+        for (name, text) in as_files(keymap).unwrap() {
+            std::fs::create_dir_all(folder.join(name)).unwrap();
+            std::fs::write(folder.join(name).join("fae"), text).unwrap();
+        }
+        let mut files = Context::new(xkb::CONTEXT_NO_DEFAULT_INCLUDES);
+        assert!(files.include_path_append(&folder));
+        let text = "xkb_keymap { xkb_keycodes { include \"fae\" }; xkb_types { include \"fae\" }; \
+                    xkb_compat { include \"fae\" }; xkb_symbols { include \"fae\" }; };";
+        let format = KEYMAP_FORMAT_TEXT_V1;
+        let made = Keymap::new_from_string(&files, text.into(), format, COMPILE_NO_FLAGS);
+        std::fs::remove_dir_all(&folder).unwrap();
+        let made = made.unwrap().get_as_string(format);
+        assert_eq!(typed(&made, &[], 95).key_char(), Some('\u{65e5}'));
+        assert_eq!(typed(&made, &[], 21).key_char(), Some('z'));
+        assert_eq!(typed(&made, &[RIGHT_ALT.into()], 16).key_char(), Some('@'));
     }
 
     #[test]

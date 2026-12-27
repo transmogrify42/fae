@@ -12,6 +12,37 @@ use tokio::task::LocalSet;
 /// The longest name that a socket can have.
 const LONGEST: usize = 107;
 
+/// Room for the names of sockets that other programs make in a folder.
+const ROOM: usize = 40;
+
+/// A folder for the sockets of a desktop's own programs. It goes when this is dropped.
+pub struct RunFolder(PathBuf);
+
+impl RunFolder {
+    /// `folder` is one that only this person can open.
+    pub fn create(folder: &Path) -> io::Result<Self> {
+        let mut path = folder.join("run");
+        // One could be left from a crash.
+        let _ = std::fs::remove_dir_all(&path);
+        if path.as_os_str().len() > LONGEST - ROOM {
+            path = std::env::temp_dir().join(format!("fae-run-{}", std::process::id()));
+        }
+        // This fails if someone else has made it.
+        std::fs::DirBuilder::new().mode(0o700).create(&path)?;
+        Ok(Self(path))
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for RunFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Answers apps on a socket, in a thread of its own, until this is dropped.
 pub struct Served {
     socket: Socket,

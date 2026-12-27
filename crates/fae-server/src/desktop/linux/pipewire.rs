@@ -224,6 +224,14 @@ pub struct Cursor {
     pub pixels: Vec<u8>,
 }
 
+/// What Fae's own monitors are like.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wanted {
+    pub size: (u32, u32),
+    /// Pictures per second.
+    pub rate: u16,
+}
+
 /// Pictures of a desktop.
 pub struct Stream {
     functions: &'static Functions,
@@ -268,8 +276,13 @@ static LISTENER: Listener = Listener {
 };
 
 impl Stream {
-    /// Receives what `node` sends. The socket leads to a PipeWire server.
-    pub fn open(socket: UnixStream, node: u32) -> Result<Self, Box<dyn Error>> {
+    /// Receives what `node` sends. The socket leads to a PipeWire server. Without `wanted`, it takes
+    /// pictures of any size.
+    pub fn open(
+        socket: UnixStream,
+        node: u32,
+        wanted: Option<Wanted>,
+    ) -> Result<Self, Box<dyn Error>> {
         const INPUT: c_int = 0;
         const CONNECT_ITSELF: c_int = 1;
         const MAP: c_int = 1 << 2;
@@ -325,7 +338,7 @@ impl Stream {
             (*made.state).stream = made.stream;
             let (hook, state) = (&raw mut *made._hook, made.state.cast());
             (functions.pw_stream_add_listener)(made.stream, hook, &raw const LISTENER, state);
-            let format = format();
+            let format = format(wanted);
             let mut wanted = [format.as_ptr()];
             let how = CONNECT_ITSELF | MAP | ONLY_THIS;
             let (list, count) = (wanted.as_mut_ptr(), wanted.len() as u32);
@@ -335,6 +348,14 @@ impl Stream {
             }
             Ok(made)
         }
+    }
+
+    /// Asks a desktop that makes a monitor for this to change it.
+    pub fn ask_for(&mut self, wanted: Wanted) {
+        let format = format(Some(wanted));
+        let mut list = [format.as_ptr()];
+        // SAFETY: the stream is there, and PipeWire copies the list.
+        unsafe { (self.functions.pw_stream_update_params)(self.stream, list.as_mut_ptr(), 1) };
     }
 
     /// Can be read when there is something to take in.
@@ -440,22 +461,30 @@ impl Drop for Stream {
 }
 
 /// What pictures Fae takes.
-fn format() -> Object {
+fn format(wanted: Option<Wanted>) -> Object {
     const VIDEO: u32 = 2;
     const NOT_COMPRESSED: u32 = 1;
-    let sizes = [(1920, 1080), (1, 1), (16384, 16384)];
-    pods::object(
-        FORMAT,
-        ALL_FORMATS,
-        &[
-            (1, Values::Id(VIDEO)),
-            (2, Values::Id(NOT_COMPRESSED)),
-            (0x2_0001, Values::OneOfIds(&[BGRX, BGRA])),
+    // Zero means whenever something changes.
+    const CHANGES: (u32, u32) = (0, 1);
+    let mut values = vec![
+        (1, Values::Id(VIDEO)),
+        (2, Values::Id(NOT_COMPRESSED)),
+        (0x2_0001, Values::OneOfIds(&[BGRX, BGRA])),
+    ];
+    if let Some(Wanted { size, rate }) = wanted {
+        values.extend([
+            (FORMAT_SIZE, Values::Rectangle(size)),
+            (0x2_0004, Values::Fraction(CHANGES)),
+            (0x2_0005, Values::Fraction((rate.into(), 1))),
+        ]);
+    } else {
+        let sizes = [(1920, 1080), (1, 1), (16384, 16384)];
+        values.extend([
             (FORMAT_SIZE, Values::Rectangles(sizes)),
-            // Zero means whenever something changes.
-            (0x2_0004, Values::Fractions([(60, 1), (0, 1), (1000, 1)])),
-        ],
-    )
+            (0x2_0004, Values::Fractions([(60, 1), CHANGES, (1000, 1)])),
+        ]);
+    }
+    pods::object(FORMAT, ALL_FORMATS, &values)
 }
 
 /// How the pictures come: in memory, with what has changed and with the cursor.

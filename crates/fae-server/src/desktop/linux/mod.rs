@@ -4,26 +4,37 @@ mod app;
 mod away;
 mod camera;
 mod cards;
+mod casting;
 mod clipboard;
 mod compositor;
 mod container;
+mod data_control;
 mod devices;
 mod drm;
 mod gamepads;
 mod gnome;
+mod gnome_desktop;
+mod gnome_screen;
+mod gnome_session;
 mod gpu;
+mod hosting;
 mod in_front;
 mod keyboard;
 mod keymap;
 mod kinds;
+mod meanings;
 mod monitors;
 mod mouse3d;
+mod nested_screen;
 mod nvidia;
 mod nvidia_apps;
 mod offered;
 mod open_screen;
 mod outputs;
+mod own_session;
+mod pasting;
 mod pipewire;
+mod plasma;
 mod pods;
 mod portal;
 mod printing;
@@ -35,6 +46,8 @@ mod shader;
 mod sharing;
 mod sockets;
 mod sound;
+mod stage;
+mod surroundings;
 mod touching;
 mod translating;
 mod typing;
@@ -65,16 +78,20 @@ use super::{
 
 use calloop::channel::Channel;
 use calloop::ping::PingSource;
+use gnome_screen::GnomeScreen;
 use input::Input;
+use nested_screen::NestedScreen;
 use open_screen::OpenScreen;
 use policies::Action;
 use records::{Claim, Record};
 use screen::Started;
+use sessions::Session;
 use std::error::Error;
 use std::os::fd::OwnedFd;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixListener};
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use tokio::net::TcpStream;
 use viewers::Viewers;
 use virtual_screen::VirtualScreen;
@@ -83,8 +100,15 @@ use x_display::{XDisplay, open_socket};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-/// The display that this program shows its windows on, if there is one.
+/// Tells the programs in a desktop of Fae's own which one it is. On Wayland, the X server for apps has
+/// another number.
+const OWN_DISPLAY: &str = "FAE_DISPLAY";
+
+/// The desktop that this program shows its windows on, if there is one.
 pub fn own_display() -> Option<u32> {
+    if let Ok(display) = std::env::var(OWN_DISPLAY) {
+        return display.parse().ok();
+    }
     let display = std::env::var("DISPLAY").ok()?;
     let display = display.strip_prefix(':')?;
     display.split('.').next()?.parse().ok()
@@ -187,7 +211,37 @@ pub fn start(
     match open {
         Some(Open::X11(open)) => OpenScreen::start(*open, options, record, viewers, events),
         Some(Open::Wayland(open)) => WaylandScreen::start(*open, options, record, viewers, events),
-        None => VirtualScreen::start(options, display, record, viewers, events),
+        None if options.command.is_empty() && options.container.is_none() => {
+            let session = Session::preferred()?;
+            if session.is_wayland && session.is_gnome() {
+                GnomeScreen::start(&session, options, display, record, viewers, events)
+            } else if session.is_wayland {
+                NestedScreen::start(&session, options, display, record, viewers, events)
+            } else {
+                VirtualScreen::start(Some(&session), options, display, record, viewers, events)
+            }
+        }
+        None => VirtualScreen::start(None, options, display, record, viewers, events),
+    }
+}
+
+/// Programs in a desktop print to its log.
+fn to_errors() -> Stdio {
+    let errors = rustix::stdio::stderr().try_clone_to_owned();
+    errors.map_or_else(|_| Stdio::null(), Stdio::from)
+}
+
+/// Takes away what describes the place that Fae was started from.
+fn forget_place(command: &mut Command) {
+    for variable in [
+        "WAYLAND_DISPLAY",
+        "WAYLAND_SOCKET",
+        "SESSION_MANAGER",
+        "XDG_SEAT",
+        "XDG_VTNR",
+        "WINDOWID",
+    ] {
+        command.env_remove(variable);
     }
 }
 
