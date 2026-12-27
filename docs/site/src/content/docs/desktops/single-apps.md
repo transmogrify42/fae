@@ -19,7 +19,7 @@ fae run ssh://zoe@server blender Turbofan.blend
 You can leave out `zoe@` if your account has the same name on both computers. The app uses the files on the server, not those of your own computer.
 
 When you close the window, the app ends. If you have unsaved changes, it can ask about them first, as usual. If only the connection breaks, the app keeps running on the server. It is still in the [list of your virtual
-desktops](/fae/desktops/managing/#listing-virtual-desktops) on the server.
+desktops](/fae/desktops/managing/#opening) on the server.
 
 ## Requirements
 

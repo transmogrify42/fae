@@ -1,21 +1,21 @@
 ---
 title: Quick start
-description: Start your first virtual desktop, and open it.
+description: Start a virtual desktop, and open it in the Fae app or a browser.
 ---
 
-In a few minutes, you have a Linux desktop that you can leave at any time, and find again with all your programs still open.
+Start a virtual desktop on a Linux computer, and open it in the Fae app or a browser.
 
-You need a Linux computer with [Fae and a desktop environment](/fae/start/install/). In the examples, this computer is called `server`, and the username is `zoe`. You don't need administrator rights.
+First [install Fae and a desktop environment](/fae/start/install/) on the Linux computer. In the examples, this computer is called `server` and your username is `zoe`. Use your own names instead.
 
 ## 1. Start a virtual desktop
 
-Open a terminal on the Linux computer, or connect to it with SSH, and run:
+In a terminal on the Linux computer, run:
 
 ```sh
 fae start
 ```
 
-The first time, you choose how you want to sign in from other computers. For a first try, choose a password. It is only for Fae, so don't use the one of your Linux account.
+The first time, you choose how to sign in. Choose 3 and enter a new password, because this is the easiest method. You can [change it later](/fae/administration/server/setup/#sign-in-methods).
 
 ```text
 Choose how to sign in to Fae:
@@ -36,46 +36,49 @@ Connect from another computer:
   fae server:32
 ```
 
-The number 32 stands for this virtual desktop. You need it to connect. You can close the terminal now.
+The last line is the address of your virtual desktop: the name of the computer, and the number 32.
 
-## 2. Connect
+## 2. Open it
 
-**With the app:** run the command that you got from `fae start`, or open Fae and enter the address `server:32`:
+### In the Fae app
+
+Enter `server:32` in the app, or run this in a terminal:
 
 ```sh
 fae server:32
 ```
 
-If your username on the server is different from the one on this computer, write `fae zoe@server:32`.
+If you have a different username on the Linux computer, put it in front, such as `zoe@server:32`.
 
-You may see a fingerprint the first time, which shows whether you are really connected to your own server. Run `fae service status` on the server, and continue if both fingerprints are the same.
+The app may show you a fingerprint and ask whether this is the right computer. To check, run `fae service status` on the Linux computer. If you see the same fingerprint there, continue. Then enter the password that you chose.
 
-**With a browser:** open `https://server:8032`. The number at the end is always 8000 plus the number of the virtual desktop. Your browser warns you about the server's certificate, because it was made on the server and not by a company that browsers know. For a first try on your own network, you can continue.
-Later, you can [use a certificate that browsers trust](/fae/administration/server/certificates/).
+### In a browser
 
-Enter your username and password, and you see your virtual desktop.
+Open `https://server:8032`. The port is 8000 plus the number of the virtual desktop.
+
+The browser warns you that it doesn't know the certificate of this computer. On your own network, you can continue for now, and [install a certificate](/fae/administration/server/certificates/) later. Then enter your username and the password that you chose.
 
 :::tip[If you can't connect]
-The server's firewall probably blocks the connection. [Allow port 8032](/fae/troubleshooting/#you-cant-connect) for UDP and TCP.
+A firewall on the Linux computer probably blocks the connection. [Allow port 8032](/fae/troubleshooting/#you-cant-connect).
 :::
 
-## 3. Look around
+## 3. Use it
 
-Use the virtual desktop like any other computer. Move the pointer to the top edge of the window to open the toolbar:
+Your programs, files and settings are the ones of the Linux computer. For full screen, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>F</kbd> on a Mac.
+
+For everything else, move the pointer to the top edge of the window. The toolbar appears:
 
 ![The toolbar at the top of the window, with the buttons Settings, Whiteboard and Files.](../../../assets/toolbar.webp)
 
-For full screen, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>F</kbd> on a Mac.
+## 4. Leave it or end it
 
-## 4. Leave and come back
+Close the window to leave. Your programs stay open, and you can continue the next time you connect.
 
-Close the window when you are done. Your programs stay open. When you connect again, you can continue where you stopped.
-
-To end the virtual desktop with all its programs, log out from its menu, or run `fae stop 32`.
+If you don't need the virtual desktop any more, save your work and log out from its menu. This closes all its programs.
 
 ## Next steps
 
-- [Manage several virtual desktops](/fae/desktops/managing/), and give them names.
-- [Copy files](/fae/desktops/files/) between your computer and the virtual desktop.
-- [Share a virtual desktop](/fae/collaboration/sharing/) with someone.
-- [Set up a server](/fae/administration/server/setup/) for several people.
+- [Name your virtual desktops](/fae/desktops/managing/), and use several at once
+- [Upload and download files](/fae/desktops/files/)
+- [Share a virtual desktop](/fae/collaboration/sharing/) with someone
+- [Set up a server](/fae/administration/server/setup/) for several people
