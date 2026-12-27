@@ -92,7 +92,17 @@ sudo dnf install epel-release   # not on Fedora
 sudo dnf install xfce4-session xfdesktop xfwm4 xfce4-panel xfce4-terminal
 ```
 
-GNOME, KDE Plasma and other desktop environments that work with X11 are fine too. If several are installed, you can choose one when you start a virtual desktop.
+GNOME, KDE Plasma and other desktop environments that work with X11 are fine too. On newer systems, such as Ubuntu 26.04, GNOME and KDE Plasma only run on Wayland, which works as well:
+
+```sh
+# GNOME on Ubuntu 26.04
+sudo apt install ubuntu-session dbus-daemon pipewire wireplumber
+
+# KDE Plasma on Ubuntu 26.04
+sudo apt install plasma-desktop plasma-session-wayland dbus-daemon
+```
+
+If several are installed, you can choose one when you start a virtual desktop. If one can run on both, it runs on X11.
 
 ## Updates
 

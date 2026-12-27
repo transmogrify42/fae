@@ -113,7 +113,7 @@ sudo sysctl net.ipv4.tcp_allowed_congestion_control="reno cubic bbr"
 ## A virtual desktop doesn't start
 
 - **No desktop environment is installed.** [Install one](/fae/start/install/#desktop-environments), or start only a program, such as `fae start -- xterm`.
-- **GNOME doesn't start.** GNOME works only if you have really signed in to the server, for example with SSH. It doesn't start if you changed to the user with `sudo` or `su`.
+- **GNOME on X11 doesn't start.** It works only if you have really signed in to the server, for example with SSH. It doesn't start if you changed to the user with `sudo` or `su`.
 
 ## The GPU isn't used
 

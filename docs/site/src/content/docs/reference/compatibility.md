@@ -72,4 +72,20 @@ Virtual desktops need Linux. On the other systems, you can only [share the prima
 | Single apps | Yes | No | No | No | No |
 | Many people on one computer | Yes | No | No | No | No |
 
+### Desktop environments
+
+These desktop environments were tested in virtual desktops. The two on Wayland were only tested without a GPU:
+
+| Desktop environment | System | Several monitors |
+| --- | --- | --- |
+| GNOME 50 on Wayland | Ubuntu 26.04 | Yes |
+| GNOME 46 on X11 | Ubuntu 24.04 | As one wide screen |
+| KDE Plasma 6.6 on Wayland | Ubuntu 26.04 | No |
+| KDE Plasma 5.27 on X11 | Ubuntu 24.04 | As one wide screen |
+| Xfce on X11 | Ubuntu 24.04 | Yes |
+
+KDE Plasma on Wayland ignores the keyboard layout in its own settings, and uses the layout of the local computer instead. GNOME 50 ignores the first swipe on a touchscreen.
+
+### Shared screens
+
 On Windows and macOS, you can't see or unlock the lock screen. On Windows, you also can't use windows of programs that run as administrator. The Mac was tested only with Chrome on the same Mac.
