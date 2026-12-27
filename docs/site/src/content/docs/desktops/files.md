@@ -21,7 +21,7 @@ Drag and drop doesn't work yet in the Fae app on Linux desktops that use Wayland
 
 ## Downloading files
 
-Downloads start from the same window. Choose **Files** in the toolbar, find the file, and click it to save it on the local computer. The bottom of the window shows how much has arrived, and the cross next to it cancels the download:
+Downloads start from the same window. Choose **Files** in the toolbar, find the file, and click it to save it on the local computer. The bottom of the window shows how much has arrived, and the **x** next to it cancels the download:
 
 ![The file Wind tunnel.mp4 is downloading, with a progress bar and a button to cancel.](../../../assets/download.webp)
 

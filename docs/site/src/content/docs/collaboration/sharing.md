@@ -69,7 +69,7 @@ fae disallow guest work   # when you are done
 
 While others are connected, you see a circle for each of them at the top of the window. Choose the circles to see everyone's name, give or take away control, or remove someone:
 
-![Ana can control and Ben can only watch. The switch next to a name gives and takes away control, and the cross removes a person.](../../../assets/people-control.webp)
+![Ana can control and Ben can only watch. The switch next to a name gives and takes away control, and the x removes a person.](../../../assets/people-control.webp)
 
 People who watch can also ask you for control. You then see their name at the top of the window, and choose **Allow** or **Decline**:
 
