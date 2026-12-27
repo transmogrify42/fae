@@ -4,6 +4,7 @@ mod app;
 mod away;
 mod camera;
 mod cards;
+mod casting;
 mod clipboard;
 mod compositor;
 mod container;
