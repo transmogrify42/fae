@@ -63,7 +63,9 @@ export type Input =
   | { does: "allow"; person: bigint; control: boolean }
   | { does: "remove"; person: bigint }
   /** What was copied on the person's computer. */
-  | { does: "offer"; things: Blob[] }
+  | { does: "offer"; things: Blob[]; number: number; pastes: boolean }
+  /** About the clipboard history. */
+  | { does: "clippings"; about: string; data: Uint8Array<ArrayBuffer> }
   | { does: "ask for control" }
   | { does: "draw"; on: Surface; line: Stroke }
   | { does: "erase"; on: Surface; mark: Mark }
@@ -452,7 +454,8 @@ export type ToPage =
   | { tells: "typing"; people: bigint[] }
   | { tells: "said"; said: Said[] }
   /** In the desktop. */
-  | { tells: "copied"; things: Blob[] }
+  | { tells: "copied"; things: Blob[]; number: number }
+  | { tells: "clippings"; about: string; data: Uint8Array<ArrayBuffer> }
   | { tells: "may copy files"; canSend: boolean; canGet: boolean; canPause: boolean }
   | { tells: "folder"; folder: Folder }
   | { tells: "copying"; transfer: Transfer }

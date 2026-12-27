@@ -129,6 +129,17 @@ pub fn with_text(keymap: String, keys: &[(u16, char)]) -> Option<String> {
     with_lines(&keymap, &lines)
 }
 
+/// The key that types this, without any other.
+pub fn key_of(keymap: String, character: char) -> Option<u16> {
+    let keymap = compile(keymap)?;
+    let state = xkb::State::new(&keymap);
+    let symbol = Keysym::from_char(character);
+    let codes = keymap.min_keycode().raw()..=keymap.max_keycode().raw();
+    let mut codes = codes.map(Keycode::new);
+    let code = codes.find(|code| state.key_get_one_sym(*code) == symbol)?;
+    u16::try_from(code.raw() - 8).ok()
+}
+
 pub fn compile(keymap: String) -> Option<Keymap> {
     let context = Context::new(CONTEXT_NO_FLAGS);
     Keymap::new_from_string(&context, keymap, KEYMAP_FORMAT_TEXT_V1, COMPILE_NO_FLAGS)

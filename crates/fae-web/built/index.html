@@ -20,6 +20,7 @@
           <button type="button" class="settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 4.5L8.7 2.2L11.3 2.2L11.5 4.5L12.8 5.0L14.6 3.5L16.5 5.4L15.0 7.2L15.5 8.5L17.8 8.7L17.8 11.3L15.5 11.5L15.0 12.8L16.5 14.6L14.6 16.5L12.8 15.0L11.5 15.5L11.3 17.8L8.7 17.8L8.5 15.5L7.2 15.0L5.4 16.5L3.5 14.6L5.0 12.8L4.5 11.5L2.2 11.3L2.2 8.7L4.5 8.5L5.0 7.2L3.5 5.4L5.4 3.5L7.2 5.0z"/><circle cx="10" cy="10" r="2.400"/></svg>Settings</button>
           <button type="button" class="to-board" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="3.500" width="15" height="10.500" rx="1.500"/><path d="M7 17l1-3M13 17l-1-3M6 10c1.300-3 2.700-3 4-1.200s2.700 1.800 4-1.200"/></svg>Whiteboard</button>
           <button type="button" class="to-chat" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.500h10a2.500 2.500 0 012.500 2.500v5.500A2.500 2.500 0 0115 14H9.500L6 17v-3H5a2.500 2.500 0 01-2.500-2.500V6A2.500 2.500 0 015 3.500z"/></svg><span>Chat</span></button>
+          <button type="button" class="to-clipboard" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.500 4H6a1.500 1.500 0 00-1.500 1.500v10A1.500 1.500 0 006 17h8a1.500 1.500 0 001.500-1.500v-10A1.500 1.500 0 0014 4h-1.500"/><rect x="7.500" y="2.500" width="5" height="3" rx="1"/></svg>Clipboard</button>
           <button type="button" class="to-files" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.500 5.500a1.500 1.500 0 011.500-1.500h3.600l1.900 2H16a1.500 1.500 0 011.500 1.500v7a1.500 1.500 0 01-1.500 1.500H4a1.500 1.500 0 01-1.500-1.500z"/></svg>Files</button>
         </div>
         <div id="question" role="alert"></div>
@@ -51,7 +52,8 @@
             <button type="button" class="to-board" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.500" y="3.500" width="15" height="10.500" rx="1.500"/><path d="M7 17l1-3M13 17l-1-3M6 10c1.300-3 2.700-3 4-1.200s2.700 1.800 4-1.200"/></svg>Whiteboard</button>
             <button type="button" class="to-chat"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.500h10a2.500 2.500 0 012.500 2.500v5.500A2.500 2.500 0 0115 14H9.500L6 17v-3H5a2.500 2.500 0 01-2.500-2.500V6A2.500 2.500 0 015 3.500z"/></svg><span>Chat</span></button>
             <button type="button" class="to-call" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.200 3.200l2.100-.7a1 1 0 011.200.6l1.100 2.700a1 1 0 01-.3 1.100L7.100 8a9.500 9.500 0 004.900 4.900l1.100-1.200a1 1 0 011.100-.3l2.700 1.100a1 1 0 01.6 1.200l-.7 2.100a1.600 1.600 0 01-1.700 1.100C8.700 16.200 3.800 11.300 3.100 4.900a1.600 1.600 0 011.100-1.700z"/></svg><span>Call</span></button>
-            <button type="button" class="to-files" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.500 5.500a1.500 1.500 0 011.500-1.500h3.600l1.900 2H16a1.500 1.500 0 011.500 1.500v7a1.500 1.500 0 01-1.500 1.500H4a1.500 1.500 0 01-1.500-1.500z"/></svg>Files</button>
+            <button type="button" class="to-clipboard" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.500 4H6a1.500 1.500 0 00-1.500 1.500v10A1.500 1.500 0 006 17h8a1.500 1.500 0 001.500-1.500v-10A1.500 1.500 0 0014 4h-1.500"/><rect x="7.500" y="2.500" width="5" height="3" rx="1"/></svg>Clipboard</button>
+          <button type="button" class="to-files" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.500 5.500a1.500 1.500 0 011.500-1.500h3.600l1.900 2H16a1.500 1.500 0 011.500 1.500v7a1.500 1.500 0 01-1.500 1.500H4a1.500 1.500 0 01-1.500-1.500z"/></svg>Files</button>
             <button type="button" class="clear" hidden>Clear drawings</button>
           </footer>
           <fieldset id="looks">
@@ -155,6 +157,10 @@
         <label id="sound" hidden><span>Sound <small>Hear what the desktop plays</small></span>
           <input type="checkbox" role="switch" name="sound">
         </label>
+        <div id="to-clipboard" hidden>
+          <span>Clipboard history <small id="clipboard-keys"></small></span>
+          <button type="button">Change</button>
+        </div>
         <div id="other-devices" hidden>
           <span>Open on another device <small>Scan a QR code or copy a link</small></span>
           <button type="button">Show QR code</button>
@@ -276,6 +282,67 @@
           <option value="8">8×</option>
         </select>
       </footer>
+    </dialog>
+    <dialog id="strip" aria-label="Clipboard">
+      <section>
+        <nav role="none">
+          <button type="button" class="find" aria-label="Search" title="Search"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 3.500a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11zM13 13l4 4"/></svg></button>
+          <label><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 3.500a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11zM13 13l4 4"/></svg><input type="search" role="combobox" placeholder="Search" aria-label="Search the clipboard history" aria-expanded="true" aria-controls="cards" aria-describedby="strip-keys" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus><button type="button" class="clear" aria-label="Clear the search" title="Clear the search"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button></label>
+          <p id="strip-keys" hidden>Type to search. The left and right arrows choose a card, and Enter pastes it</p>
+          <button type="button" class="all" aria-pressed="true" title="Clipboard"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM10 6.500V10l2.500 1.500"/></svg><span>Clipboard</span></button>
+          <div role="group" aria-label="Groups"></div>
+          <button type="button" class="new" aria-label="New group" title="New group"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
+        </nav>
+        <div class="cards" id="cards" role="listbox" aria-label="Cards" aria-orientation="horizontal" tabindex="-1"></div>
+        <p class="empty" role="status" hidden></p>
+      </section>
+      <form aria-label="Edit" hidden>
+        <header>
+          <button type="button" class="cancel">Cancel</button>
+          <p>
+            <button type="button" value="bold" aria-label="Bold" title="Bold"><strong>B</strong></button>
+            <button type="button" value="italic" aria-label="Italic" title="Italic"><i>I</i></button>
+            <button type="button" value="underline" aria-label="Underline" title="Underline"><u>U</u></button>
+            <button type="button" value="strikeThrough" aria-label="Strikethrough" title="Strikethrough"><s>S</s></button>
+          </p>
+          <button class="save">Save</button>
+        </header>
+        <div class="paper" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Text" spellcheck="false"></div>
+      </form>
+      <div class="menu" popover role="menu" aria-label="Card"></div>
+    </dialog>
+    <dialog id="clipboard-settings" autofocus aria-labelledby="clipboard-title">
+      <header>
+        <h2 id="clipboard-title">Clipboard</h2>
+        <button type="button" class="close" aria-label="Close" title="Close"></button>
+      </header>
+      <label><span><strong>Keep a history</strong><small>Passwords from password managers are left out</small></span>
+        <input type="checkbox" role="switch" name="on">
+      </label>
+      <fieldset aria-label="Where to keep it">
+        <label><input type="radio" name="where" value="server"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="4" width="17" height="7" rx="2"/><rect x="3.500" y="13" width="17" height="7" rx="2"/><path d="M7 7.500h.01M7 16.500h.01M11 7.500h6M11 16.500h6"/></svg><strong>On the server</strong><small>On all your devices</small></label>
+        <label><input type="radio" name="where" value="here"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.500" y="5" width="15" height="10.500" rx="1.800"/><path d="M2.500 18.800h19"/></svg><strong>In this browser</strong><small>Only on this computer</small></label>
+      </fieldset>
+      <div class="unlocking"><span><strong>Unlock with</strong><small>The history is encrypted on the server</small></span>
+        <button type="button" popovertarget="ways" aria-haspopup="menu"></button>
+        <div id="ways" popover role="menu" aria-label="Unlock with">
+          <button type="button" role="menuitemradio" value="signIn"><strong>Your sign-in</strong><small>Opens on any device. Nothing is lost if you replace your password or certificate</small></button>
+          <button type="button" role="menuitemradio" value="certificate"><strong>Your certificate</strong><small>Only you can open it. Nobody can recover it if you lose the certificate</small></button>
+          <p>You can change this in the Fae app</p>
+        </div>
+      </div>
+      <div class="devices" role="group" aria-label="Devices"></div>
+      <label><span><strong>Keep for</strong><small>Cards in groups stay until deleted</small></span>
+        <select name="days">
+          <option value="1">1 day</option>
+          <option value="7">7 days</option>
+          <option value="30">30 days</option>
+          <option value="365">1 year</option>
+        </select>
+      </label>
+      <div><span><strong>Clear history</strong><small>Cards in groups stay</small></span>
+        <button type="button" class="clear">Clear</button>
+      </div>
     </dialog>
     <dialog id="another-device" autofocus aria-labelledby="another-device-title">
       <header>

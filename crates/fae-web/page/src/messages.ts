@@ -386,7 +386,12 @@ export const ToServer_Which = {
 * the desktop's owner.
 *
 */
-  IDENTIFIED: 84
+  IDENTIFIED: 84,
+  /**
+* Nothing about the clipboard history comes before `start`.
+*
+*/
+  CLIPPINGS: 85
 } as const;
 export type ToServer_Which = (typeof ToServer_Which)[keyof typeof ToServer_Which];
 export class ToServer extends $.Struct {
@@ -475,6 +480,7 @@ export class ToServer extends $.Struct {
   static readonly PASSWORD_START = ToServer_Which.PASSWORD_START;
   static readonly SIGNATURE = ToServer_Which.SIGNATURE;
   static readonly IDENTIFIED = ToServer_Which.IDENTIFIED;
+  static readonly CLIPPINGS = ToServer_Which.CLIPPINGS;
   static readonly _capnp = {
     displayName: "ToServer",
     id: "ef4b8a102730db9f",
@@ -2291,6 +2297,35 @@ export class ToServer extends $.Struct {
     $.utils.setUint16(0, 84, this);
     $.utils.setText(0, value, this);
   }
+  _adoptClippings(value: $.Orphan<Clippings>): void {
+    $.utils.setUint16(0, 85, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownClippings(): $.Orphan<Clippings> {
+    return $.utils.disown(this.clippings);
+  }
+  /**
+* Nothing about the clipboard history comes before `start`.
+*
+*/
+  get clippings(): Clippings {
+    $.utils.testWhich("clippings", $.utils.getUint16(0, this), 85, this);
+    return $.utils.getStruct(0, Clippings, this);
+  }
+  _hasClippings(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initClippings(): Clippings {
+    $.utils.setUint16(0, 85, this);
+    return $.utils.initStructAt(0, Clippings, this);
+  }
+  get _isClippings(): boolean {
+    return $.utils.getUint16(0, this) === 85;
+  }
+  set clippings(value: Clippings) {
+    $.utils.setUint16(0, 85, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "ToServer_" + super.toString(); }
   which(): ToServer_Which {
     return $.utils.getUint16(0, this) as ToServer_Which;
@@ -2569,7 +2604,8 @@ export const ToClient_Which = {
 * Sign in at this port instead, on the same computer.
 *
 */
-  GO_TO: 61
+  GO_TO: 61,
+  CLIPPINGS: 62
 } as const;
 export type ToClient_Which = (typeof ToClient_Which)[keyof typeof ToClient_Which];
 export class ToClient extends $.Struct {
@@ -2635,6 +2671,7 @@ export class ToClient extends $.Struct {
   static readonly ASK_PASSWORD = ToClient_Which.ASK_PASSWORD;
   static readonly SIGN = ToClient_Which.SIGN;
   static readonly GO_TO = ToClient_Which.GO_TO;
+  static readonly CLIPPINGS = ToClient_Which.CLIPPINGS;
   static readonly _capnp = {
     displayName: "ToClient",
     id: "81418efb0ce25dc8",
@@ -3989,6 +4026,31 @@ export class ToClient extends $.Struct {
   set goTo(value: number) {
     $.utils.setUint16(0, 61, this);
     $.utils.setUint16(4, value, this);
+  }
+  _adoptClippings(value: $.Orphan<Clippings>): void {
+    $.utils.setUint16(0, 62, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownClippings(): $.Orphan<Clippings> {
+    return $.utils.disown(this.clippings);
+  }
+  get clippings(): Clippings {
+    $.utils.testWhich("clippings", $.utils.getUint16(0, this), 62, this);
+    return $.utils.getStruct(0, Clippings, this);
+  }
+  _hasClippings(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initClippings(): Clippings {
+    $.utils.setUint16(0, 62, this);
+    return $.utils.initStructAt(0, Clippings, this);
+  }
+  get _isClippings(): boolean {
+    return $.utils.getUint16(0, this) === 62;
+  }
+  set clippings(value: Clippings) {
+    $.utils.setUint16(0, 62, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "ToClient_" + super.toString(); }
   which(): ToClient_Which {
@@ -11146,6 +11208,51 @@ export class Face extends $.Struct {
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
   toString(): string { return "Face_" + super.toString(); }
+}
+/**
+* Something about the clipboard history of the person who is connected. `clippings.rs` in
+* `fae-protocol` has all of them.
+*
+*/
+export class Clippings extends $.Struct {
+  static readonly _capnp = {
+    displayName: "Clippings",
+    id: "f847c1ee3d461846",
+    size: new $.ObjectSize(0, 2),
+  };
+  /**
+* As JSON.
+*
+*/
+  get about(): string {
+    return $.utils.getText(0, this);
+  }
+  set about(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  _adoptData(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownData(): $.Orphan<$.Data> {
+    return $.utils.disown(this.data);
+  }
+  /**
+* What belongs to it, such as a card. It may be encrypted.
+*
+*/
+  get data(): $.Data {
+    return $.utils.getData(1, this);
+  }
+  _hasData(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initData(length: number): $.Data {
+    return $.utils.initData(1, length, this);
+  }
+  set data(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
+  }
+  toString(): string { return "Clippings_" + super.toString(); }
 }
 ToServer._Characters = $.CompositeList(Character);
 ToServer._CardReaders = $.CompositeList(CardReader);

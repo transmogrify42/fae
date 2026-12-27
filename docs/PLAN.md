@@ -2239,6 +2239,15 @@ Phase 7 brings the microphone and camera that this needs.
 ### Phase 12: Release
 
 - Build: signed packages, updates, accessibility.
+- Build: an administrator can have desktops suspended, and later ended, when nobody has been
+  connected for some time. Both are off by default. Suspended programs are frozen and stay in memory.
+  Try this first with programs that use the GPU. Saving a desktop to disk is left out for now: a
+  GPU's memory can't be saved reliably, and Linux only hibernates whole computers.
+- Build: GPU limits per user where drivers allow. "Running it safely" promises
+  these and idle timeouts, but no phase had them, so they were missed. Policies already limit how many desktops there
+  are, and systemd can limit CPU and memory per account. Test those two under real load.
+- Build: a standby gateway that takes over when the first one fails, so that people can still
+  connect. Test: the first one is killed while people are connected and while someone signs in.
 - Build: documentation, as a site made with Starlight that gets users and administrators
   going. It is concise, in correct English, and never writes about software as if it were a
   person. It has examples that work when copied, and screenshots where they help.
@@ -2337,6 +2346,38 @@ Results so far:
     - One "Upload" button, with a menu for files or a folder. On a Mac, one dialog offers both, but nobody has opened it yet.
     - Pausing and resuming transfers, which also go on after a lost connection instead of starting over. Tested in Chromium and with
       the client on X11, by comparing 500 MB files and a folder of 212 files. Not tested in Firefox and Safari, on Windows and on a Mac.
+
+- A history of the clipboard. Ctrl Alt V (Ctrl Command V on a Mac) shows it as cards on glass over the desktop, in both clients.
+  - Done: cards with text, rich text, tables, code, links and pictures, and the desktop, program and time they came from. Pasting,
+    searching, groups, editing, and settings. Nothing in a card is ever fetched. A card that nobody edited is pasted as it was copied.
+  - Cards are in Fae's typefaces, or in the one that the text was copied in, if the computer that shows them has it.
+  - It keeps what someone copies in a desktop, and what they paste into it. In a shared desktop, a copy belongs to who typed or
+    clicked last, and only if they may copy out. What a password manager marks as secret is left out.
+  - It is on the server, one for all desktops of an account, or on the person's computer or in their browser. Guests only have the
+    second. Files are encrypted with AES-256-GCM.
+  - "Your sign-in": the server has the key, beside the history. Whoever controls the server or the account's files can open it. It
+    protects copies of the history without its key.
+  - "Your certificate" or "Your devices": only clients have the key, wrapped for each one with HPKE, or RSA-OAEP. A new device
+    shows a code, and one that has the key lets it in. A certificate that can only sign can't open it, nor can one in the stores of macOS
+    and Windows or with P-384, so those computers get a key of their own. The desktop still sees what is copied in it, and the
+    server still serves the page to browsers. A removed device keeps the key it had.
+  - Policies: `keepClipboardHistory` turns it off or demands a certificate. Copying out is checked again for the desktop that a card is
+    from, and pasting in for the desktop it goes to. A policy file from before this has no such rule, so the history is off with it. The
+    audit log says that a history was opened or changed, never what is in it.
+  - Limits: 1000 cards and 512 MB together, 32 MB for each, 100 groups, and 1 day to 1 year.
+  - Measured with the release build of `fae-clippings` on this computer: 5.9 ms to keep a text, 77 ms for a picture of 1.7 MB with
+    its preview, 186 ms for 32 MB of text, and 8.4 ms to list and open 1000 cards.
+  - Tested with both clients on X11: copying in two desktops and pasting an older card into the other, 16 copies in two desktops at
+    the same time, restarts, a guest, policies for each rule, a password manager's mark in the desktop and on one's own computer,
+    allowing and removing a browser, both ways of unlocking and back, and no plain text on disk or in the browser's storage. Pasted
+    rich text is the same bytes as the copied. Certificates in a file and on an emulated smart card, both with P-256.
+  - Not tested: a Mac, Windows, Wayland, Firefox and Safari, a real smart card, an RSA certificate with a running desktop, the
+    history behind a gateway, one that is full, and screen readers. The client compiles for Windows. For a Mac, only
+    `fae-clipboard` was checked.
+  - Known: editing a table loses its borders and widths, and editing text with pictures loses those. A browser that opens desktops at
+    their own ports counts as a device for each. Changing where the history is kept doesn't move its cards. Copying something
+    again after going back to "Your sign-in" can make a second card.
+  - Behind a gateway, each server has a history of its own, because it is among the account's files there.
 
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?

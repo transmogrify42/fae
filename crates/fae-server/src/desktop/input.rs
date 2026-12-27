@@ -36,6 +36,11 @@ pub enum Input {
     Touch(Touch),
     /// To be typed.
     Text(String),
+    /// Presses the keys that paste. Terminals have others, because Control and V mean something else
+    /// to what runs in them.
+    Paste {
+        in_terminal: bool,
+    },
 }
 
 /// A finger, or a pen.

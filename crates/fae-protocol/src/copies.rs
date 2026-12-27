@@ -4,13 +4,15 @@
 use crate::files::PART;
 use crate::messages_capnp::{CopiedKind, clipboard};
 use capnp::Error;
+use serde::{Deserialize, Serialize};
 
 /// How many parts of the same thing are on their way at once. More would be quicker on long ways,
 /// but others would wait longer on slow ones. Files are more careful. Here an app waits, and some
 /// give up after a few seconds.
 const AT_ONCE: usize = 8;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Kind {
     Text,
     /// Text with its look, as HTML.

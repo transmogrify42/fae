@@ -48,7 +48,7 @@ mod x_display;
 pub use super::unix::*;
 pub use away::{COMMAND as GUARD, guard};
 pub use calloop::ping::Ping as Wake;
-pub use clipboard::Clipboard;
+pub use clipboard::{Clipboard, Copying};
 pub use gamepads::Gamepads;
 pub use gpu::{Gpu, OnGpu, Source};
 pub use in_front::InFront;

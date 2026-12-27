@@ -1,5 +1,7 @@
 //! This computer's clipboard, for text and images to and from a desktop.
 
+mod secret;
+
 use arboard::ImageData;
 use fae_protocol::Kind;
 use image::{ExtendedColorType, ImageEncoder, ImageFormat, codecs::png};
@@ -43,6 +45,11 @@ impl Clipboard {
         self.is_new(&(image.width, image.height, &image.bytes))
             .then(|| write(&image))?
             .map(|image| vec![(Kind::Image, image)])
+    }
+
+    /// Whether a password manager has put it there.
+    pub fn has_secret(&self) -> bool {
+        secret::is_there()
     }
 
     fn is_new(&mut self, what: &impl Hash) -> bool {

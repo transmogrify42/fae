@@ -21,6 +21,10 @@ permit (
 )
 when { context.role == "owner" };
 
+// Everyone has their own, and nobody sees that of someone else.
+@id("clipboard-history")
+permit (principal, action == Fae::Action::"keepClipboardHistory", resource);
+
 // The owner's files. In control, someone could still open them in the desktop.
 @id("files-for-owners")
 permit (

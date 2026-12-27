@@ -4,8 +4,10 @@
 //! is an app like all others: it asks for what other apps copy, and answers for what people
 //! bring along. What someone has copied at home stays there until something here pastes it.
 
+use super::in_front::InFront;
 use super::viewers::Viewers;
 use super::x_display::XDisplay;
+use crate::desktop::clippings::{CopiedFrom, TERMINAL};
 use fae_protocol::{CopiedPart, Gathering, Kind};
 use std::error::Error;
 use std::time::Duration;
@@ -47,6 +49,8 @@ x11rb::atom_manager! {
         PNG: b"image/png",
         INCR,
         FAE_COPIED,
+        // Password managers have it, whichever desktop they were made for.
+        SECRET: b"x-kde-passwordManagerHint",
     }
 }
 
@@ -72,9 +76,17 @@ enum Change {
     /// They have copied something, and can be asked for it.
     Offer {
         by: u64,
-        number: u64,
-        kinds: Vec<Kind>,
+        what: Copying,
+        /// It isn't for a history: it is a secret, or comes from there.
+        is_noted: bool,
         done: oneshot::Sender<()>,
+    },
+    /// The same for something that apps paste right away. Then they hear whether a terminal is in
+    /// front.
+    Paste {
+        by: u64,
+        what: Copying,
+        done: oneshot::Sender<bool>,
     },
     Part {
         from: u64,
@@ -84,6 +96,14 @@ enum Change {
         size: u64,
         data: Vec<u8>,
     },
+}
+
+/// What someone brings along.
+pub enum Copying {
+    /// They can be asked for it, with this number.
+    Offer(u64, Vec<Kind>),
+    /// It is here already.
+    Things(Vec<(Kind, Vec<u8>)>),
 }
 
 /// Copies lead to the same clipboard.
@@ -111,17 +131,25 @@ impl Clipboard {
     }
 
     /// Waits until apps would get it, because the next key may paste it.
-    pub async fn offer(&self, by: u64, number: u64, kinds: Vec<Kind>) {
+    pub async fn offer(&self, by: u64, what: Copying, is_secret: bool) {
         let (done, is_done) = oneshot::channel();
         let offer = Change::Offer {
             by,
-            number,
-            kinds,
+            what,
+            is_noted: is_secret,
             done,
         };
         if self.0.send(offer).is_ok() {
             let _ = tokio::time::timeout(MOMENT, is_done).await;
         }
+    }
+
+    /// The same for something from a history that they paste now. Returns whether a terminal is in
+    /// front, or none if this didn't work.
+    pub async fn paste(&self, by: u64, what: Copying) -> Option<bool> {
+        let (done, is_done) = oneshot::channel();
+        self.0.send(Change::Paste { by, what, done }).ok()?;
+        tokio::time::timeout(PATIENCE, is_done).await.ok()?.ok()
     }
 
     pub fn arrived(&self, from: u64, part: CopiedPart) {
@@ -146,6 +174,32 @@ struct Offered {
     /// These apps wait for something that is coming.
     waiting: Vec<(Kind, SelectionRequestEvent)>,
     until: Option<Instant>,
+    since: Instant,
+    /// Whether an app has pasted it.
+    is_pasted: bool,
+    /// Whether the history has it, or must not.
+    is_noted: bool,
+}
+
+impl Offered {
+    fn new(by: u64, what: Copying, is_noted: bool) -> Self {
+        let (number, kinds, have) = match what {
+            Copying::Offer(number, kinds) => (number, kinds, Vec::new()),
+            Copying::Things(things) => (0, things.iter().map(|(kind, _)| *kind).collect(), things),
+        };
+        Self {
+            by,
+            number,
+            kinds,
+            have,
+            coming: Vec::new(),
+            waiting: Vec::new(),
+            until: None,
+            since: Instant::now(),
+            is_pasted: false,
+            is_noted,
+        }
+    }
 }
 
 /// What is read from the app here that has the clipboard.
@@ -153,6 +207,10 @@ struct Reading {
     /// What that app was asked for.
     target: Atom,
     left: Vec<Kind>,
+    /// It can be a secret, and nobody has asked about that yet.
+    may_be_secret: bool,
+    is_secret: bool,
+    from: CopiedFrom,
     have: Vec<(Kind, Vec<u8>)>,
     /// What has arrived so far of something that comes in parts.
     parts: Option<Vec<u8>>,
@@ -167,6 +225,7 @@ struct App {
     /// None while another app has the clipboard.
     offered: Option<Offered>,
     reading: Option<Reading>,
+    in_front: InFront,
 }
 
 impl App {
@@ -201,6 +260,7 @@ impl App {
             viewers,
             offered: None,
             reading: None,
+            in_front: InFront::new(display.clone()),
         })
     }
 
@@ -233,25 +293,22 @@ impl App {
         match change {
             Change::Offer {
                 by,
-                number,
-                kinds,
+                what,
+                is_noted,
                 done,
             } => {
-                self.give_up(None)?;
-                self.offered = Some(Offered {
-                    by,
-                    number,
-                    kinds,
-                    have: Vec::new(),
-                    coming: Vec::new(),
-                    waiting: Vec::new(),
-                    until: None,
-                });
-                let clipboard = self.atoms.CLIPBOARD;
-                self.connection
-                    .set_selection_owner(self.window, clipboard, CURRENT_TIME)?
-                    .check()?;
+                self.own(Offered::new(by, what, is_noted))?;
                 let _ = done.send(());
+                Ok(())
+            }
+            Change::Paste { by, what, done } => {
+                let in_terminal = self.in_front.now().kind == TERMINAL;
+                self.own(Offered::new(by, what, true))?;
+                if in_terminal {
+                    // Some paste what was selected last instead.
+                    self.take(AtomEnum::PRIMARY.into())?;
+                }
+                let _ = done.send(in_terminal);
                 Ok(())
             }
             Change::Part {
@@ -274,6 +331,17 @@ impl App {
         }
     }
 
+    fn own(&mut self, offered: Offered) -> Result<()> {
+        self.give_up(None)?;
+        self.offered = Some(offered);
+        self.take(self.atoms.CLIPBOARD)
+    }
+
+    fn take(&self, selection: Atom) -> Result<()> {
+        let owned = (self.connection).set_selection_owner(self.window, selection, CURRENT_TIME)?;
+        Ok(owned.check()?)
+    }
+
     /// Adds a part to what is coming, and gives it to apps once it is whole.
     fn gather(&mut self, from: u64, part: &CopiedPart) -> Result<()> {
         let Some(offered) = &mut self.offered else {
@@ -287,7 +355,9 @@ impl App {
         let is_first = part.start == 0;
         let may = !is_first || part.size == 0 || self.viewers.may_paste(from, part.kind, part.size);
         if !may || !offered.coming[place].add(part) {
-            return self.give_up(Some(part.kind));
+            offered.kinds.retain(|kind| *kind != part.kind);
+            self.give_up(Some(part.kind))?;
+            return self.note();
         }
         if !offered.coming[place].is_whole() {
             offered.until = Some(Instant::now() + PATIENCE);
@@ -308,7 +378,47 @@ impl App {
         for (_, request) in waiting {
             self.give(&request, part.kind)?;
         }
+        self.note()
+    }
+
+    /// Adds what someone has pasted to their history. An app takes only one kind, so this asks for
+    /// the others first.
+    fn note(&mut self) -> Result<()> {
+        let Some(offered) = &mut self.offered else {
+            return Ok(());
+        };
+        if !offered.is_pasted || offered.is_noted {
+            return Ok(());
+        }
+        let is_here = |kind: &Kind| offered.have.iter().any(|(one, _)| one == kind);
+        let missing: Vec<_> = (offered.kinds.iter().copied())
+            .filter(|kind| !is_here(kind))
+            .collect();
+        if missing.is_empty() {
+            offered.is_noted = true;
+            (self.viewers).remember_pasted(offered.by, offered.number, &offered.have);
+        }
+        for kind in missing {
+            self.fetch(kind);
+        }
         Ok(())
+    }
+
+    /// Asks whoever has it for this kind. Returns whether it comes.
+    fn fetch(&mut self, kind: Kind) -> bool {
+        let Some(offered) = &mut self.offered else {
+            return false;
+        };
+        if !offered.coming.iter().any(|coming| coming.kind == kind) {
+            let mut coming = Gathering::new(offered.number, kind);
+            let asked = coming.want();
+            if asked.is_none_or(|want| !self.viewers.want_copied(offered.by, want)) {
+                // They have left.
+                return false;
+            }
+            offered.coming.push(coming);
+        }
+        true
     }
 
     /// Tells apps that still wait that there is nothing of this kind, or nothing at all.
@@ -337,6 +447,9 @@ impl App {
                     self.reading = Some(Reading {
                         target: self.atoms.TARGETS,
                         left: Vec::new(),
+                        may_be_secret: false,
+                        is_secret: false,
+                        from: CopiedFrom::look(&mut self.in_front),
                         have: Vec::new(),
                         parts: None,
                         too_large: None,
@@ -366,7 +479,7 @@ impl App {
             {
                 self.read(false)?;
             }
-            Event::SelectionClear(_) => {
+            Event::SelectionClear(event) if event.selection == self.atoms.CLIPBOARD => {
                 self.give_up(None)?;
                 self.offered = None;
             }
@@ -399,13 +512,21 @@ impl App {
         let Some(mut reading) = self.reading.take() else {
             return Ok(());
         };
+        if std::mem::take(&mut reading.may_be_secret) {
+            reading.target = self.atoms.SECRET;
+            // Until it says that it isn't.
+            reading.is_secret = true;
+            self.reading = Some(reading);
+            return self.ask();
+        }
         if let Some(kind) = reading.left.pop() {
             reading.target = self.atoms.targets(kind)[0];
             self.reading = Some(reading);
             return self.ask();
         }
         if !reading.have.is_empty() || reading.too_large.is_some() {
-            self.viewers.copy_out(reading.have, reading.too_large);
+            let from = (!reading.is_secret).then_some(&reading.from);
+            (self.viewers).copy_out(reading.have, reading.too_large, from);
         }
         Ok(())
     }
@@ -439,8 +560,13 @@ impl App {
             return Ok(());
         }
         let is_last = reading.parts.is_none() || read.value.is_empty();
+        if reading.target == self.atoms.SECRET {
+            reading.is_secret = read.value.starts_with(b"secret");
+            return self.read_next();
+        }
         let Some(kind) = kind else {
             let targets: Vec<_> = read.value32().into_iter().flatten().collect();
+            reading.may_be_secret = targets.contains(&self.atoms.SECRET);
             reading.left = offers(&self.atoms, &targets);
             return self.read_next();
         };
@@ -487,21 +613,21 @@ impl App {
         let Some(kind) = kind.filter(|kind| offered.kinds.contains(kind)) else {
             return self.answer(&request, NONE);
         };
+        offered.is_pasted |= self
+            .viewers
+            .has_used_since(offered.by, offered.since.into_std());
         if offered.have.iter().any(|(one, _)| *one == kind) {
-            return self.give(&request, kind);
+            self.give(&request, kind)?;
+            return self.note();
         }
-        if !offered.coming.iter().any(|coming| coming.kind == kind) {
-            let mut coming = Gathering::new(offered.number, kind);
-            let asked = coming.want();
-            if asked.is_none_or(|want| !self.viewers.want_copied(offered.by, want)) {
-                // They have left.
-                return self.answer(&request, NONE);
-            }
-            offered.coming.push(coming);
+        if !self.fetch(kind) {
+            return self.answer(&request, NONE);
         }
-        offered.waiting.push((kind, request));
-        (offered.until).get_or_insert_with(|| Instant::now() + PATIENCE);
-        Ok(())
+        if let Some(offered) = &mut self.offered {
+            offered.waiting.push((kind, request));
+            (offered.until).get_or_insert_with(|| Instant::now() + PATIENCE);
+        }
+        self.note()
     }
 
     fn give(&self, request: &SelectionRequestEvent, kind: Kind) -> Result<()> {

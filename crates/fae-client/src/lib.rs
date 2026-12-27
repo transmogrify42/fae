@@ -12,6 +12,7 @@ mod channels;
 mod chat;
 mod chat_window;
 mod clipboard;
+mod clipboard_settings;
 mod composer;
 mod connecting;
 mod courier;
@@ -24,6 +25,8 @@ mod files;
 mod finding;
 mod fingers;
 mod gamepads;
+mod glass;
+mod history;
 pub mod identity;
 mod images;
 mod kept;
@@ -62,11 +65,15 @@ pub mod sound;
 pub mod ssh;
 mod ssh_questions;
 mod start;
+mod strip;
+mod styled;
 mod themes;
 mod timeline;
 mod tree;
 pub mod tunnel;
+mod typefaces;
 mod ui;
+mod unlocking;
 mod usb;
 mod wake;
 mod watching;
@@ -102,7 +109,7 @@ pub fn start(find_local: FindLocal, link: Option<String>) -> Result<(), String> 
 
 fn show_route(route: impl session::Route + Send + 'static, options: Options) -> Result<(), String> {
     let found = start::Found {
-        begin: start::begin(route),
+        begin: start::begin(route, None),
         runtime: None,
     };
     window::show(found, options)

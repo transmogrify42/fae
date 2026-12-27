@@ -19,12 +19,16 @@ import { Call } from "./call.ts";
 import { Camera } from "./camera.ts";
 import { Chat } from "./chat.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
+import { ClipboardSettings } from "./clipboard-settings.ts";
+import { Desk, type Told } from "./clippings.ts";
 import { Files } from "./files.ts";
 import { Form, type Other } from "./form.ts";
 import { Gamepads } from "./gamepads.ts";
 import * as island from "./island.ts";
 import * as side from "./side.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
+import { Keeping } from "./keeping.ts";
+import { KINDS, TYPES } from "./face.ts";
 import { Layout } from "./layout.ts";
 import { colorOf, Overlay } from "./overlay.ts";
 import { type Paper, Pen } from "./pen.ts";
@@ -35,6 +39,7 @@ import { Recordings } from "./recordings.ts";
 import { Settings } from "./settings.ts";
 import { Microphone } from "./microphone.ts";
 import { Sound } from "./sound.ts";
+import { Strip } from "./strip.ts";
 import * as theme from "./theme.ts";
 import { SoftKeys } from "./softkeys.ts";
 import { Fingers, stylus } from "./touch.ts";
@@ -364,6 +369,82 @@ for (const button of toFiles) {
     files.open();
   });
 }
+const strip = new Strip();
+strip.onClose = takeKeyboard;
+strip.onProblem = say;
+strip.onPaste = (card) => ask(() => keeping.paste(card, (things) => offer(things, true)));
+const desk = new Desk((about, data) => tell({ does: "clippings", about: JSON.stringify(about), data }));
+const keeping = new Keeping(desk);
+const clipboardSettings = new ClipboardSettings(keeping);
+clipboardSettings.onClose = takeKeyboard;
+clipboardSettings.onClear = () => ask(() => keeping.clear());
+keeping.onProblem = say;
+keeping.onChange = () => {
+  strip.show(keeping.history, keeping.state);
+  clipboardSettings.show();
+  shape(() => {
+    for (const button of toClipboard) {
+      button.hidden = !keeping.history;
+    }
+  });
+};
+
+/** Says why if it doesn't work. */
+function ask(what: () => Promise<unknown> | undefined): void {
+  what()?.catch((reason: Error) => say(reason.message));
+}
+
+/** How many things the desktop was offered. */
+let offers = 0;
+
+/** The desktop can have these if an app there pastes. */
+function offer(things: Blob[], isFromHistory: boolean): void {
+  const number = ++offers;
+  tell({ does: "offer", things, number, pastes: isFromHistory });
+  if (isFromHistory) {
+    const kinds = things.map(({ type }) => KINDS.find((kind) => TYPES[kind] === type)!);
+    desk.say({ does: "pasteOffer", number, kinds });
+  } else {
+    keeping.offered(number, things);
+  }
+}
+
+function hearClippings(told: Told, data: Uint8Array<ArrayBuffer>): void {
+  switch (told.tells) {
+    case "rules":
+      keeping.follow(told.rules);
+      break;
+    case "changed":
+      keeping.changed();
+      break;
+    case "copied":
+      keeping.copied(told.number, told.source, data);
+      break;
+    case "pasted":
+      keeping.pasted(told.number);
+      break;
+    default:
+      desk.hear(told, data);
+  }
+}
+
+function openStrip(): void {
+  if (keeping.history && people.canControl) {
+    // The desktop doesn't hear when these go up.
+    letGo();
+    show(undefined);
+    pen.putDown();
+    strip.open();
+  }
+}
+settings.onClipboard = () => clipboardSettings.open();
+document.querySelector("#clipboard-keys")!.textContent =
+  `${IS_MAC ? "Control-Command-V" : "Ctrl+Alt+V"} shows what you copied`;
+const toClipboard = document.querySelectorAll<HTMLElement>(".to-clipboard, #to-clipboard");
+for (const button of document.querySelectorAll(".to-clipboard")) {
+  button.addEventListener("click", openStrip);
+}
+
 document.querySelector("#alone .settings")!.addEventListener("click", openSettings);
 people.onAnswer = () => shape();
 
@@ -636,6 +717,8 @@ function hear({ data }: MessageEvent<ToPage>): void {
       void sayLayout();
       pointAs();
       settings.sayAll();
+      desk.startOver();
+      keeping.start();
       sound.sayAll();
       call.sayAll();
       gamepads.startOver();
@@ -760,6 +843,10 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "copied":
       void clipboard.copied(data.things);
+      keeping.arrived(data.number, data.things);
+      break;
+    case "clippings":
+      hearClippings(JSON.parse(data.about) as Told, data.data);
       break;
     case "blocked":
       say(data.reason);
@@ -899,6 +986,9 @@ function say(text: string): void {
 function showCover(): void {
   held.clear();
   settings.close();
+  strip.close();
+  clipboardSettings.close();
+  desk.startOver();
   anotherDevice.close();
   devices.forEach((device) => (device.app = ""));
   chat.clear();
@@ -1146,6 +1236,12 @@ function isSettingsShortcut(event: KeyboardEvent): boolean {
   return ctrlKey && (IS_MAC ? metaKey : altKey) && code === "Comma";
 }
 
+/** Many programs paste with Control and V, so those in the desktop keep that. */
+function isClipboardShortcut(event: KeyboardEvent): boolean {
+  const { ctrlKey, metaKey, altKey, code } = event;
+  return ctrlKey && (IS_MAC ? metaKey : altKey) && code === "KeyV";
+}
+
 /** The key next to it opens the panel, and Tab goes on from there. */
 function isPeopleShortcut(event: KeyboardEvent): boolean {
   const { ctrlKey, metaKey, altKey, code } = event;
@@ -1177,6 +1273,13 @@ addEventListener("keydown", (event) => {
   finishPaste();
   // What a keyboard on the screen writes comes with the text.
   if (!isActive(event) || isComposing(event) || softKeys.isOpen) {
+    return;
+  }
+  if (keeping.history && isClipboardShortcut(event) && !board.isOpen) {
+    event.preventDefault();
+    if (!event.repeat) {
+      openStrip();
+    }
     return;
   }
   const pastes = isPaste(event) && !event.repeat && people.canControl && !board.isOpen;
@@ -1241,7 +1344,7 @@ addEventListener("paste", (event) => {
     event.preventDefault();
     const things = clipboard.pasted(event);
     if (things.length > 0) {
-      tell({ does: "offer", things });
+      offer(things, false);
     }
   }
 });

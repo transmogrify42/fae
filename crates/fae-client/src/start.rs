@@ -4,7 +4,7 @@
 use crate::channels::ForChannel;
 use crate::connecting::Threads;
 use crate::courier;
-use crate::identity::Identity;
+use crate::identity::{Identity, Proof};
 use crate::images;
 use crate::kept::{self, Recent};
 use crate::network::Network;
@@ -74,9 +74,11 @@ pub struct Helpers {
     pub files: Sender<courier::Wish>,
     pub devices: Threads,
     pub sound: Speakers,
+    /// The certificate that they have signed in with.
+    pub identity: Option<Arc<Identity>>,
 }
 
-pub fn begin(route: impl Route + Send + 'static) -> Begin {
+pub fn begin(route: impl Route + Send + 'static, identity: Option<Arc<Identity>>) -> Begin {
     Box::new(|proxy, number, channels| {
         let (files, wishes) = channel();
         let (events, for_files) = (proxy.clone(), files.clone());
@@ -124,6 +126,7 @@ pub fn begin(route: impl Route + Send + 'static) -> Begin {
                 files,
                 devices,
                 sound,
+                identity,
             },
         })
     })
@@ -279,10 +282,10 @@ pub fn find(
 fn find_now(address: Address, find_local: FindLocal, mut asker: Asker) -> Result<Found, String> {
     let begin = match address {
         Address::There { .. } => return find_now(reaching::find(address)?, find_local, asker),
-        Address::Link(link) => begin(Network::new(link)),
+        Address::Link(link) => begin(Network::new(link), None),
         Address::OverSsh { computer, desktop } => {
             let questions = Questions::new(Box::new(asker));
-            begin(Ssh::new(&computer, desktop.as_ref(), Some(questions)))
+            begin(Ssh::new(&computer, desktop.as_ref(), Some(questions)), None)
         }
         Address::Here(desktop) => begin_local(find_local(desktop.as_ref())?),
         Address::Service {
@@ -307,7 +310,7 @@ fn find_now(address: Address, find_local: FindLocal, mut asker: Asker) -> Result
 }
 
 pub fn begin_local(desktop: Local) -> Begin {
-    begin(crate::local::Local(Some(desktop)))
+    begin(crate::local::Local(Some(desktop)), None)
 }
 
 /// Signs in to the managed service, and opens a desktop there.
@@ -315,7 +318,7 @@ pub fn sign_in(
     place: Place,
     account: Option<&str>,
     desktop: Option<&Which>,
-    proof: Option<crate::identity::Proof>,
+    proof: Option<Proof>,
     device: Option<Identity>,
     terminal: &mut impl Terminal,
 ) -> Result<Found, String> {
@@ -326,10 +329,14 @@ pub fn sign_in(
         .build()
         .map_err(|reason| format!("Can't connect: {reason}"))?;
     let device = device.map(Arc::new);
+    let identity = match &proof {
+        Some(Proof::Certificate(identity)) => Some(Arc::clone(identity)),
+        _ => None,
+    };
     let sign_in = service::sign_in(place, account, desktop, proof, device, terminal);
     let service = runtime.block_on(sign_in)?;
     Ok(Found {
-        begin: begin(service),
+        begin: begin(service, identity),
         runtime: Some(runtime),
     })
 }
