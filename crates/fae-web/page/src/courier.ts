@@ -1,7 +1,8 @@
 // Brings files to the desktop and back, a few at once, without filling the connection.
 
-import type { Input, ToPage, Transfer } from "./between.ts";
+import type { Input, Item, ToPage, Transfer } from "./between.ts";
 import { type FilePart, FilesTold, type FilesWanted } from "./messages.ts";
+import { UNREADABLE } from "./tree.ts";
 
 /** The desktop's own numbers for the same are in `files.rs`, which also says why. */
 export const PART = 32 << 10;
@@ -67,14 +68,27 @@ const PIECE = 4 << 20;
 const NEWS = 100;
 
 type Job = {
+  /** Everything in a folder has the key of that folder, and the page only hears of the whole. */
   about: Transfer;
-  /** On this connection. Without one it waits. */
-  number: bigint | undefined;
+  /** The last one that it had. If an upload is paused, the desktop may still say that it is done. */
+  number: bigint;
+  /** On this connection. If not, it waits. */
+  isGoing: boolean;
+  /** It was already on its way before. */
+  isAgain: boolean;
+  /** To go on with an upload. Empty if the desktop can't. */
+  key: Uint8Array;
+  /** Another number whenever the file has changed. */
+  changed: bigint;
   /** What goes to the desktop. */
   file: File | undefined;
   /** Where it is there, or the folder that it goes to. */
   path: string;
+  /** What to upload into it once the desktop has made it. Only folders have this. */
+  inside: Item[] | undefined;
   pace: Pace;
+  /** How much was there already. None until the desktop says so. */
+  from: number | undefined;
   read: number;
   isReading: boolean;
   /** What has arrived. The browser moves blobs to the disk if there is much. */
@@ -84,10 +98,66 @@ type Job = {
   told: number;
 };
 
-export type Wish = Extract<Input, { does: "upload" | "download" | "stop copying" }>;
+/** A folder on its way to the desktop. */
+type Uploading = {
+  about: Transfer;
+  /** What isn't a job yet, and which folder in the desktop it goes to. */
+  waiting: { item: Item; path: string }[];
+  count: number;
+  /** Without the files that are on their way. */
+  bytes: number;
+  /** How many didn't get there, and what happened to the first. */
+  lost: number;
+  problem: string;
+  /** The folder in the desktop that it is in, once it is there. */
+  place: string | undefined;
+  told: number;
+};
+
+/** How many there are with those inside of them, and their size. */
+function sum(items: Item[]): { count: number; size: number } {
+  let [count, size] = [items.length, 0];
+  for (const { is } of items) {
+    if (is instanceof File) {
+      size += is.size;
+    } else if (typeof is !== "string") {
+      const inside = sum(is);
+      count += inside.count;
+      size += inside.size;
+    }
+  }
+  return { count, size };
+}
+
+const TOO_OLD = "Folders can only be uploaded after this virtual desktop is restarted.";
+
+const UNEXPECTED = "The desktop sent something unexpected.";
+
+const WISHES = [
+  "upload",
+  "upload folder",
+  "fill folder",
+  "download",
+  "stop copying",
+  "pause copying",
+  "resume copying",
+] as const;
+
+export type Wish = Extract<Input, { does: (typeof WISHES)[number] }>;
+
+export function isWish(data: { does: string }): data is Wish {
+  return (WISHES as readonly string[]).includes(data.does);
+}
 
 export class Courier {
-  #jobs = new Map<number, Job>();
+  #canMakeFolders = false;
+  /** Whether the desktop keeps what has arrived there. */
+  #canPause = false;
+  /** Files that nobody wants any more. If this connection is lost, the desktop may not know it. */
+  #cancelled: Uint8Array[] = [];
+  /** Of a folder, only those that are next. */
+  #jobs = new Set<Job>();
+  #folders = new Map<number, Uploading>();
   #tell: (message: ToPage) => void;
   #send: (write: (message: FilesWanted) => void) => void;
   #keys = 0;
@@ -101,9 +171,14 @@ export class Courier {
     this.#send = send;
   }
 
-  /** The desktop has forgotten what was on its way before this connection. */
+  /** What was on its way has to be asked for again. */
   connected(): void {
-    this.#jobs.forEach((job) => reset(job));
+    this.#jobs.forEach((job) => {
+      job.isAgain ||= job.isGoing;
+      job.isGoing = false;
+      job.number = 0n;
+    });
+    this.#cancelled.splice(0).forEach((key) => this.#ask(key));
     this.#begin();
   }
 
@@ -115,54 +190,211 @@ export class Courier {
       case "download":
         this.#add(wish.path.slice(wish.path.lastIndexOf("/") + 1), wish.size, wish.path);
         break;
+      case "upload folder":
+        this.#addFolder(wish);
+        break;
+      case "fill folder":
+        this.#fill(wish.key, wish.is);
+        break;
       case "stop copying": {
-        const number = this.#jobs.get(wish.key)?.number;
-        if (number !== undefined) {
-          this.#send((message) => (message.stop = number));
+        for (const job of this.#jobs) {
+          const { about, number, isGoing, key } = job;
+          if (about.key !== wish.key) {
+            continue;
+          }
+          if (isGoing) {
+            this.#send((message) => (message.stop = number));
+          }
+          this.#forget(key);
+          this.#jobs.delete(job);
         }
-        this.#jobs.delete(wish.key);
+        this.#folders.delete(wish.key);
+        break;
       }
+      case "pause copying":
+        this.#pause(wish.key);
+        break;
+      case "resume copying":
+        this.#resume(wish.key);
     }
     this.#begin();
   }
 
+  /** Nothing of it stays in the desktop. */
+  #forget(key: Uint8Array): void {
+    if (key.length > 0) {
+      this.#ask(key);
+      this.#cancelled.push(key);
+    }
+  }
+
+  #ask(forget: Uint8Array): void {
+    this.#send((message) => message._initForget(forget.length).copyBuffer(forget));
+  }
+
+  /** What the page hears of: a folder, or a file alone. */
+  #whole(key: number): Transfer | undefined {
+    const isIt = ({ about }: Job): boolean => about.key === key;
+    return this.#folders.get(key)?.about ?? [...this.#jobs].find(isIt)?.about;
+  }
+
+  #pause(key: number): void {
+    const about = this.#whole(key);
+    // It may have arrived a moment ago.
+    if (about?.state !== "going") {
+      return;
+    }
+    about.state = "paused";
+    this.#tell({ tells: "copying", transfer: { ...about } });
+    for (const job of this.#jobs) {
+      // Folders are made at once, so there is nothing to pause.
+      if (job.about.key !== key || job.inside || !job.isGoing) {
+        continue;
+      }
+      const { number } = job;
+      job.isGoing = false;
+      job.isAgain = true;
+      if (job.key.length > 0) {
+        this.#send((message) => (message.pause = number));
+      } else {
+        // Its rest comes later, and nothing else about this one matters.
+        job.number = 0n;
+        this.#send((message) => (message.stop = number));
+      }
+    }
+  }
+
+  #resume(key: number): void {
+    const about = this.#whole(key);
+    if (about?.state === "paused") {
+      about.state = this.#folders.has(key) ? "going" : "waiting";
+      this.#tell({ tells: "copying", transfer: { ...about } });
+    }
+  }
+
   #add(name: string, size: number, path: string, file?: File, isPrint = false): void {
-    const key = ++this.#keys;
-    const about: Transfer = {
-      key,
-      name,
-      size,
-      isUpload: file !== undefined,
-      isPrint,
-      bytes: 0,
-      state: "waiting",
-      text: "",
+    const about = describe(++this.#keys, name, size, file !== undefined, isPrint);
+    this.#say(this.#start(about, path, file));
+  }
+
+  #start(about: Transfer, path: string, file?: File, inside?: Item[]): Job {
+    const job: Job = {
+      about,
+      number: 0n,
+      isGoing: false,
+      isAgain: false,
+      key: new Uint8Array(),
+      changed: BigInt(Math.max(0, file?.lastModified ?? 0)),
+      file,
+      path,
+      inside,
+      pace: new Pace(),
+      from: undefined,
+      read: 0,
+      isReading: false,
+      blobs: [],
+      parts: [],
+      kept: 0,
+      told: 0,
     };
-    const job = { about, file, path } as Job;
-    reset(job);
-    this.#jobs.set(key, job);
-    this.#say(job);
+    this.#jobs.add(job);
+    return job;
+  }
+
+  #addFolder({ key, name, folder: path }: Extract<Wish, { does: "upload folder" }>): void {
+    const about = describe(key, name, 0, true);
+    if (this.#canMakeFolders) {
+      const top = { item: { name, is: [] }, path };
+      const empty = { count: 0, bytes: 0, lost: 0, problem: "", place: undefined, told: 0 };
+      this.#folders.set(key, { about, waiting: [top], ...empty });
+    } else {
+      Object.assign(about, { state: "failed", text: TOO_OLD });
+    }
+    this.#tell({ tells: "copying", transfer: { ...about } });
+  }
+
+  #fill(key: number, is: Item["is"]): void {
+    const folder = this.#folders.get(key);
+    // Someone may have stopped it.
+    if (folder) {
+      const top = folder.waiting[0]!.item;
+      top.is = is;
+      const { count, size } = sum([top]);
+      folder.count = count - 1;
+      Object.assign(folder.about, { size, state: "going" });
+      this.#sayFolder(folder);
+    }
+  }
+
+  /** Makes the next part of a folder a job. Returns whether there was one. */
+  #takePart(): boolean {
+    // Before a folder is going, nobody has read what is in it.
+    const isNext = ({ about, waiting }: Uploading): boolean =>
+      about.state === "going" && waiting.length > 0;
+    const folder = [...this.#folders.values()].find(isNext);
+    if (!folder) {
+      return false;
+    }
+    const { item, path } = folder.waiting.pop()!;
+    const { name, is } = item;
+    const { key } = folder.about;
+    if (is instanceof File) {
+      this.#start(describe(key, name, is.size, true), path, is);
+    } else if (typeof is === "string") {
+      this.#finishPart(folder, describe(key, name, 0, true), undefined, "failed", is);
+    } else {
+      this.#start(describe(key, name, 0, true), path, undefined, is);
+    }
+    return true;
   }
 
   #begin(): void {
-    const jobs = [...this.#jobs.values()];
-    const going = jobs.filter(({ number }) => number !== undefined);
-    const waiting = jobs.filter(({ number }) => number === undefined);
-    for (const job of waiting.slice(0, Math.max(0, AT_ONCE - going.length))) {
+    for (;;) {
+      const jobs = [...this.#jobs];
+      const going = jobs.filter(({ isGoing }) => isGoing);
+      if (going.length >= AT_ONCE) {
+        return;
+      }
+      const isNext = ({ isGoing, about: { key } }: Job): boolean =>
+        !isGoing && this.#whole(key)?.state !== "paused";
+      const job = jobs.find(isNext);
+      if (!job) {
+        if (this.#takePart()) {
+          continue;
+        }
+        return;
+      }
       const number = ++this.#numbers;
-      job.number = number;
-      job.about.state = "going";
+      if (job.file && this.#canPause && job.key.length === 0) {
+        job.key = crypto.getRandomValues(new Uint8Array(16));
+      }
+      // The desktop says first how much of it is there.
+      const asks = job.isAgain && job.key.length > 0;
+      const { about, changed, key } = job;
+      const has = job.file ? 0 : about.bytes;
+      if (job.file && !asks) {
+        about.bytes = 0;
+      }
+      about.state = "going";
+      Object.assign(job, { number, isGoing: true, pace: new Pace(), told: 0 });
+      startAt(job, asks ? undefined : 0);
       this.#say(job);
       this.#send((message) => {
-        const file = job.file
-          ? message._initSend()
-          : job.about.isPrint
-            ? message._initGetPrinted()
-            : message._initGet();
+        const file = job.inside
+          ? message._initMakeFolder()
+          : job.file
+            ? message._initSend()
+            : job.about.isPrint
+              ? message._initGetPrinted()
+              : message._initGet();
         file.number = number;
         file.path = job.path;
-        file.name = job.about.name;
-        file.size = BigInt(job.about.size);
+        file.name = about.name;
+        file.size = BigInt(about.size);
+        file.isAgain = job.isAgain;
+        file.changed = changed;
+        file.from = BigInt(has);
+        file._initKey(key.length).copyBuffer(key);
       });
       void this.#push(job);
     }
@@ -172,11 +404,10 @@ export class Courier {
   hear(told: FilesTold): boolean {
     switch (told.which()) {
       case FilesTold.OPENED: {
-        const { number, size, name } = told.opened;
+        const { number, size, name, changed, from } = told.opened;
         const job = this.#find(number);
-        if (job) {
-          Object.assign(job.about, { size: Number(size), name });
-          this.#end(job);
+        if (job?.isGoing) {
+          this.#open(job, { size: Number(size), name, changed, from: Number(from) });
         }
         return true;
       }
@@ -188,7 +419,7 @@ export class Courier {
         const job = this.#find(number);
         if (job) {
           job.about.bytes = Number(bytes);
-          job.pace.arrived(job.about.bytes, performance.now());
+          job.pace.arrived(job.about.bytes - (job.from ?? 0), performance.now());
           this.#say(job, true);
           void this.#push(job);
         }
@@ -198,8 +429,8 @@ export class Courier {
         const { number, path, name } = told.done;
         const job = this.#find(number);
         if (job) {
-          this.#finish(job, "done", path);
           job.about.name = name;
+          this.#finish(job, "done", path);
         }
         return true;
       }
@@ -211,6 +442,10 @@ export class Courier {
         }
         return true;
       }
+      case FilesTold.MAY_USE:
+        this.#canMakeFolders = told.mayUse.makeFolders;
+        this.#canPause = told.mayUse.pause;
+        return false;
       case FilesTold.PRINTED: {
         const { path, name, size } = told.printed;
         this.#add(name, Number(size), path, undefined, true);
@@ -223,19 +458,82 @@ export class Courier {
   }
 
   #find(number: bigint): Job | undefined {
-    return [...this.#jobs.values()].find((job) => job.number === number);
+    return [...this.#jobs].find((job) => job.number === number);
   }
 
   #finish(job: Job, state: "done" | "failed", text: string): void {
-    this.#jobs.delete(job.about.key);
-    job.about.state = state;
-    job.about.text = text;
-    this.#say(job);
+    this.#jobs.delete(job);
+    const folder = this.#folders.get(job.about.key);
+    if (folder) {
+      this.#finishPart(folder, job.about, job.inside, state, text);
+    } else {
+      job.about.state = state;
+      job.about.text = text;
+      this.#say(job);
+    }
     this.#begin();
+  }
+
+  #finishPart(
+    folder: Uploading,
+    about: Transfer,
+    inside: Item[] | undefined,
+    state: "done" | "failed",
+    text: string,
+  ): void {
+    if (state === "failed") {
+      if (folder.lost === 0) {
+        folder.problem = folder.place === undefined ? text : `${about.name}: ${text}`;
+      }
+      folder.lost += 1 + sum(inside ?? []).count;
+    } else if (inside) {
+      const path = `${text === "/" ? "" : text}/${about.name}`;
+      inside.forEach((item) => folder.waiting.push({ item, path }));
+      if (folder.place === undefined) {
+        // The one that someone has chosen.
+        folder.place = text;
+        folder.about.name = about.name;
+      }
+    } else {
+      folder.bytes += about.size;
+    }
+    const { key } = about;
+    if (folder.waiting.length === 0 && ![...this.#jobs].some((job) => job.about.key === key)) {
+      this.#folders.delete(key);
+      const { place, lost, count, problem } = folder;
+      if (place === undefined || lost > 0) {
+        folder.about.state = "failed";
+        folder.about.text =
+          place === undefined
+            ? problem
+            : `${lost} of ${count} items couldn't be uploaded. ${problem}`;
+      } else {
+        folder.about.state = "done";
+        folder.about.text = place;
+      }
+      this.#tell({ tells: "copying", transfer: { ...folder.about } });
+    } else {
+      this.#sayFolder(folder);
+    }
+  }
+
+  #sayFolder(folder: Uploading): void {
+    const now = performance.now();
+    if (now - folder.told > NEWS) {
+      folder.told = now;
+      const jobs = [...this.#jobs].filter(({ about }) => about.key === folder.about.key);
+      folder.about.bytes = jobs.reduce((sum, { about }) => sum + about.bytes, folder.bytes);
+      this.#tell({ tells: "copying", transfer: { ...folder.about } });
+    }
   }
 
   /** `isMore` if it only says how far it is, which can wait. */
   #say(job: Job, isMore = false): void {
+    const folder = this.#folders.get(job.about.key);
+    if (folder) {
+      this.#sayFolder(folder);
+      return;
+    }
     const now = performance.now();
     if (!isMore || now - job.told > NEWS) {
       job.told = now;
@@ -246,15 +544,21 @@ export class Courier {
   /** Sends as much of it as may go now. */
   async #push(job: Job): Promise<void> {
     const { file, number, pace } = job;
-    if (!file || number === undefined || job.isReading) {
+    if (!file || !job.isGoing || job.from === undefined || job.isReading) {
       return;
     }
+    // Someone can pause it while this waits for the disk.
+    const isStill = (): boolean => job.isGoing && job.number === number;
     job.isReading = true;
     try {
-      while (job.number === number && pace.hasRoom && job.read < file.size) {
+      while (isStill() && pace.hasRoom && job.read < file.size) {
         if (job.kept === job.read) {
           const next = file.slice(job.read, job.read + PIECE);
-          job.parts = [new Uint8Array(await next.arrayBuffer())];
+          const data = new Uint8Array(await next.arrayBuffer());
+          if (!isStill()) {
+            return;
+          }
+          job.parts = [data];
           job.kept += next.size;
           continue;
         }
@@ -270,19 +574,41 @@ export class Courier {
         pace.sent(data.length, performance.now());
       }
     } catch {
-      if (job.number === number && this.#jobs.has(job.about.key)) {
+      if (isStill() && this.#jobs.has(job)) {
         this.#send((message) => (message.stop = number));
-        this.#finish(job, "failed", "This file can't be read. It may have been moved or changed.");
+        this.#finish(job, "failed", UNREADABLE);
       }
     }
-    if (job.number === number) {
+    if (isStill()) {
       job.isReading = false;
     }
   }
 
+  /** The desktop knows where it goes on. */
+  #open(job: Job, { size, name, changed, from }: Opened): void {
+    const { about, number } = job;
+    if (from !== 0 && (about.isUpload ? from > about.size : from !== about.bytes)) {
+      this.#send((message) => (message.stop = number));
+      this.#finish(job, "failed", UNEXPECTED);
+      return;
+    }
+    about.bytes = from;
+    if (about.isUpload) {
+      startAt(job, from);
+      void this.#push(job);
+      return;
+    }
+    Object.assign(about, { size, name });
+    job.changed = changed;
+    if (from === 0) {
+      Object.assign(job, { blobs: [], parts: [], kept: 0 });
+    }
+    this.#end(job);
+  }
+
   #keep({ number, data }: FilePart): void {
     const job = this.#find(number);
-    if (!job) {
+    if (!job?.isGoing) {
       return;
     }
     const { about } = job;
@@ -318,18 +644,22 @@ export class Courier {
   }
 }
 
-/** So that it starts from the beginning. */
-function reset(job: Job): void {
-  job.about.bytes = 0;
-  job.about.state = "waiting";
-  Object.assign(job, {
-    number: undefined,
-    pace: new Pace(),
-    read: 0,
-    isReading: false,
-    blobs: [],
-    parts: [],
-    kept: 0,
-    told: 0,
-  });
+function describe(
+  key: number,
+  name: string,
+  size: number,
+  isUpload: boolean,
+  isPrint = false,
+): Transfer {
+  return { key, name, size, isUpload, isPrint, bytes: 0, state: "waiting", text: "" };
+}
+
+type Opened = { size: number; name: string; changed: bigint; from: number };
+
+/** Where to go on reading what goes to the desktop. What has arrived from there stays. */
+function startAt(job: Job, from: number | undefined): void {
+  if (job.file) {
+    const read = from ?? 0;
+    Object.assign(job, { from, read, kept: read, parts: [], isReading: false });
+  }
 }

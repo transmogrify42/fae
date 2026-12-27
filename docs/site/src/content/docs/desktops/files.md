@@ -1,40 +1,40 @@
 ---
 title: Files and clipboard
-description: Upload files to a remote computer, download files from it, and copy and paste in both directions.
+description: Upload and download files, and copy and paste between the local and the remote computer.
 ---
 
 Virtual desktops can transfer files and share the clipboard between the local and the remote computer. This page describes how to upload and download files, and how to copy and paste text and images.
 
 ## Uploading files
 
-Files dragged from the local computer onto the virtual desktop are uploaded to the **Downloads** folder in the home folder on the remote computer. Dragging isn't supported yet in the app on Linux with Wayland.
+The quickest way to upload a file or a folder is to drag and drop it onto the virtual desktop. It is saved on the remote computer, in the **Downloads** folder.
 
-To upload to another folder, move the pointer to the top edge of the window and choose **Files** in the toolbar. The Files window shows the folders of the remote computer. Open the folder, and then choose **Upload** or drag the files into it:
+To save it somewhere else, open the toolbar at the top edge of the window and choose **Files**. This opens a window with the folders of the remote computer. Once the right folder is open, drag and drop the files into it, or choose **Upload** to pick files or a folder:
 
 ![The Documents folder of the remote computer in the Files window. Upload adds files to this folder, and choosing a file downloads it.](../../../assets/files.webp)
 
-An upload never replaces an existing file. If the name is already taken, the new file gets a number, such as `Flight data (2).csv`.
-
-Folders can't be uploaded directly. Compress a folder to a zip file first.
+Uploads never overwrite anything. If the folder already contains `Flight data.csv`, for example, the new file is saved next to it as `Flight data (2).csv`.
 
 ## Downloading files
 
-Choose **Files** in the toolbar, open the folder, and choose a file to download it to the local computer.
+Downloads start from the same window. Choose **Files** in the toolbar, find the file, and click it to save it on the local computer. The bottom of the window shows how much has arrived, and the **x** next to it cancels the download:
 
-Transfers continue when the Files window is closed, but the window of the virtual desktop has to stay open until they finish. If the connection is lost, the transfer starts again after reconnecting.
+![The file Wind tunnel.mp4 is downloading, with a progress bar and buttons to pause and to cancel.](../../../assets/download.webp)
+
+To pause a transfer, choose **Pause** next to its progress. **Resume** continues it from the same point. This works for uploads as well as downloads.
+
+Large files can take a while, and there is no need to wait for them. The Files window can be closed while a transfer is running, as long as the virtual desktop itself stays open. If the connection drops, the transfer continues as soon as it is back.
 
 ## Copy and paste
 
-Text and images copied on the local computer can be pasted into programs in the virtual desktop, and the other way round. Formatting such as bold text and links is kept. Images can be up to 32 MB. Files can't be copied and pasted.
+Fae manages copy and paste between your computer and the virtual desktop. If you copy something on your computer, it's available on the virtual desktop. The same is true the other way around.
+
+This works for text, including its formatting and links, and for images up to 32 MB. Files have to be uploaded or downloaded instead.
 
 :::tip
-In a browser, paste with <kbd>Ctrl</kbd> <kbd>V</kbd>, or <kbd>Command</kbd> <kbd>V</kbd> on a Mac. The **Paste** command in a program's menu may insert something that was copied earlier.
+In a browser, paste with <kbd>Ctrl</kbd> <kbd>V</kbd>, or <kbd>Command</kbd> <kbd>V</kbd> on a Mac. Choosing **Paste** from a program's menu can insert something that was copied earlier.
 :::
 
 ## Shared virtual desktops
 
-In a [shared virtual desktop](/fae/collaboration/sharing/), only the owner can upload, download, and copy and paste between the two computers. On a shared server, an administrator can [allow this for others](/fae/administration/security/policies/) or forbid it for everyone.
-
-:::caution
-People with control of a virtual desktop can use its programs to open and delete the owner's files on the remote computer.
-:::
+In a [shared virtual desktop](/fae/collaboration/sharing/), only the owner can transfer files or copy and paste between the computers, unless the administrator of a shared server [allows it for others](/fae/administration/security/policies/). An administrator can also turn these features off for everyone, including owners.

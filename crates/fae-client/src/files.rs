@@ -3,10 +3,13 @@
 use crate::chat::{day, when};
 use crate::courier::{News, State, Transfer, Wish};
 use crate::session::Remote;
-use crate::ui::{Colors, Icon, bold, button, card, cross, icon_button, ring, row};
+use crate::ui::{
+    Colors, Icon, bold, button, card, cross, icon_button, menu, menu_item, ring, row, small_button,
+};
 use egui::{
-    Align, Align2, Area, Color32, FontId, Frame, Id, Label, Layout, Margin, Modal, Order, Rect,
-    RichText, Role, ScrollArea, Sense, Stroke, TextWrapMode, Ui, WidgetInfo, pos2, vec2,
+    Align, Align2, Area, Color32, FontId, Frame, Id, Key, Label, Layout, Margin, Modal, Order,
+    Popup, Rect, RichText, Role, ScrollArea, Sense, Stroke, TextWrapMode, Ui, WidgetInfo, pos2,
+    vec2,
 };
 use fae_protocol::{Entry, FilesWanted, Folder, MayUseFiles, ToServer};
 use std::cmp::Reverse;
@@ -52,13 +55,22 @@ pub struct Files {
 pub enum Done {
     Nothing,
     Closed,
-    /// They want to choose files to upload.
-    Upload,
+    /// They want to choose what to upload.
+    Upload(Choice),
     /// They want to choose where this file goes.
     Download {
         path: String,
         size: u64,
     },
+}
+
+/// What the system lets someone choose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    Files,
+    Folders,
+    /// Only macOS can offer both in one dialog.
+    Both,
 }
 
 impl Files {
@@ -122,7 +134,7 @@ impl Files {
                 match self.transfers.iter_mut().find(same) {
                     Some(place) => *place = (transfer, until),
                     // Someone has stopped it already.
-                    None if transfer.state == State::Going => {}
+                    None if matches!(transfer.state, State::Going | State::Paused) => {}
                     None => self.transfers.push((transfer, until)),
                 }
             }
@@ -152,12 +164,16 @@ impl Files {
         folder.filter(|folder| folder.problem.is_empty())
     }
 
-    /// To the folder that the window shows, or else to the one for downloads.
+    /// Files and folders, to the folder that the window shows, or else to the one for downloads.
     pub fn upload(&self, files: Vec<PathBuf>) {
         if self.may.send && !files.is_empty() {
             let folder = self.shown().map(|folder| folder.path.clone().into_owned());
             let folder = folder.unwrap_or_default();
-            self.wish(Wish::Upload { files, folder });
+            self.wish(Wish::Upload {
+                files,
+                folder,
+                back: self.courier.clone(),
+            });
         }
     }
 
@@ -247,8 +263,8 @@ impl Files {
                 row(ui, 36.0, |ui| {
                     if self.may.send {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if button(ui, "Upload", true, vec2(0.0, 36.0)).clicked() {
-                                done = Done::Upload;
+                            if let Some(choice) = draw_upload(ui) {
+                                done = Done::Upload(choice);
                             }
                             ui.add_space(8.0);
                             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -311,6 +327,7 @@ impl Files {
             }
         });
         let way = ScrollArea::horizontal()
+            .id_salt("way")
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .stick_to_right(true);
         way.show(ui, |ui| {
@@ -415,13 +432,13 @@ impl Files {
     fn draw_transfers(&mut self, ui: &mut Ui, most: f32) {
         // What is happening now comes first.
         let place = |state: &State| match state {
-            State::Going | State::Failed(_) => 0,
+            State::Going | State::Paused | State::Failed(_) => 0,
             State::Waiting => 1,
             State::Done(_) => 2,
         };
         let mut order: Vec<&Transfer> = self.transfers.iter().map(|(one, _)| one).collect();
         order.sort_by_key(|transfer| place(&transfer.state));
-        let mut gone = None;
+        let mut wish = None;
         let list = ScrollArea::vertical().max_height(most);
         list.show(ui, |ui| {
             for (index, transfer) in order.into_iter().enumerate() {
@@ -430,31 +447,28 @@ impl Files {
                 }
                 let text = self.describe(transfer);
                 ui.push_id(transfer.key, |ui| {
-                    if transfer_row(ui, transfer, &text) {
-                        gone = Some(transfer.key);
-                    }
+                    wish = transfer_row(ui, transfer, &text, self.may.pause).or(wish.take());
                 });
             }
         });
-        if let Some(key) = gone {
-            self.transfers.retain(|(transfer, _)| transfer.key != key);
-            self.wish(Wish::Stop(key));
+        if let Some(wish) = wish {
+            if let Wish::Stop(key) = wish {
+                self.transfers.retain(|(transfer, _)| transfer.key != key);
+            }
+            self.wish(wish);
         }
     }
 
     fn describe(&self, transfer: &Transfer) -> String {
+        let much = |what| {
+            let (bytes, all) = (size(transfer.bytes), size(transfer.size));
+            format!("{what}, {bytes} of {all}")
+        };
         match &transfer.state {
             State::Waiting => "Waiting".into(),
-            State::Going => format!(
-                "{}, {} of {}",
-                if transfer.is_upload {
-                    "Uploading"
-                } else {
-                    "Downloading"
-                },
-                size(transfer.bytes),
-                size(transfer.size)
-            ),
+            State::Going if transfer.is_upload => much("Uploading"),
+            State::Going => much("Downloading"),
+            State::Paused => much("Paused"),
             State::Done(_) if transfer.is_print => "Ready to print".into(),
             State::Done(folder) if transfer.is_upload => {
                 format!("Uploaded to {}", self.name_of(folder))
@@ -467,6 +481,27 @@ impl Files {
             State::Failed(reason) => reason.clone(),
         }
     }
+}
+
+/// Returns what someone wants to choose from.
+fn draw_upload(ui: &mut Ui) -> Option<Choice> {
+    let upload = button(ui, "Upload", true, vec2(0.0, 36.0));
+    if cfg!(target_os = "macos") {
+        return upload.clicked().then_some(Choice::Both);
+    }
+    let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&upload));
+    if is_open && ui.input(|input| input.key_pressed(Key::Escape)) {
+        // Whoever closes the menu with the keyboard goes on from its button.
+        upload.request_focus();
+        ui.ctx().request_repaint();
+    }
+    let shown = menu(&upload).show(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let files = menu_item(ui, Icon::File, "Files", None).clicked();
+        let folder = menu_item(ui, Icon::Folder, "Folder", None).clicked();
+        (files.then_some(Choice::Files)).or(folder.then_some(Choice::Folders))
+    });
+    shown.and_then(|shown| shown.inner)
 }
 
 /// Only its text, until the mouse is there.
@@ -543,31 +578,47 @@ fn entry_row(ui: &mut Ui, entry: &Entry) -> bool {
     response.clicked()
 }
 
-/// Returns whether someone wants it to go away.
-fn transfer_row(ui: &mut Ui, transfer: &Transfer, text: &str) -> bool {
+/// Returns what someone wants to happen with it.
+fn transfer_row(ui: &mut Ui, transfer: &Transfer, text: &str, can_pause: bool) -> Option<Wish> {
     let colors = Colors::of(ui.ctx());
     ui.spacing_mut().item_spacing.y = 0.0;
     let is_problem = matches!(transfer.state, State::Failed(_));
     let color = if is_problem { colors.text } else { colors.dim };
     let font = FontId::proportional(13.0);
-    let width = ui.available_width() - 40.0;
+    let pause = match transfer.state {
+        State::Going if can_pause && !transfer.is_print => {
+            Some((Icon::Pause, "Pause", Wish::Pause(transfer.key)))
+        }
+        State::Paused => Some((Icon::Play, "Resume", Wish::Resume(transfer.key))),
+        _ => None,
+    };
+    let width = ui.available_width() - if pause.is_some() { 68.0 } else { 40.0 };
     // Everything else is short.
     let text_now = (ui.painter()).layout(text.to_owned(), font, color, width);
-    let is_gone = row(ui, 20.0 + text_now.size().y.max(18.0), |ui| {
+    let wish = row(ui, 20.0 + text_now.size().y.max(18.0), |ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let is_going = matches!(transfer.state, State::Going | State::Waiting);
+            let is_going = matches!(
+                transfer.state,
+                State::Going | State::Waiting | State::Paused
+            );
             let label = if is_going { "Cancel" } else { "Dismiss" };
             let is_gone = cross(ui, label, true).clicked();
+            let mut wish = is_gone.then_some(Wish::Stop(transfer.key));
+            if let Some((icon, label, changes)) = pause
+                && small_button(ui, icon, label).clicked()
+            {
+                wish = Some(changes);
+            }
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
                 ui.add(Label::new(RichText::new(&transfer.name).font(bold(15.0))));
                 ui.label(text_now);
             });
-            is_gone
+            wish
         })
         .inner
     });
-    if transfer.state == State::Going {
+    if matches!(transfer.state, State::Going | State::Paused) {
         ui.add_space(6.0);
         let (area, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
@@ -575,9 +626,11 @@ fn transfer_row(ui: &mut Ui, transfer: &Transfer, text: &str) -> bool {
         ui.painter().rect_filled(area, 2.0, colors.fill_more);
         let share = transfer.bytes as f32 / transfer.size.max(1) as f32;
         let done = area.with_max_x(area.left() + area.width() * share);
-        ui.painter().rect_filled(done, 2.0, colors.text);
+        let is_going = transfer.state == State::Going;
+        let color = if is_going { colors.text } else { colors.dim };
+        ui.painter().rect_filled(done, 2.0, color);
     }
-    is_gone
+    wish
 }
 
 pub fn size(bytes: u64) -> String {

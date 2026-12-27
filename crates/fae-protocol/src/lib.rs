@@ -2845,6 +2845,10 @@ mod tests {
             path: "/home/zo\u{eb}".into(),
             name: "Notes.txt".into(),
             size: 1 << 40,
+            is_again: true,
+            changed: 1 << 60,
+            from: 1 << 39,
+            key: [7; 16][..].to_owned().into(),
         }
     }
 
@@ -3050,11 +3054,14 @@ mod tests {
                 data: &[7; PART],
             })),
             ToServer::Files(FilesWanted::Get(file())),
+            ToServer::Files(FilesWanted::MakeFolder(file())),
             ToServer::Files(FilesWanted::Received(FileProgress {
                 number: 4,
                 bytes: 1 << 40,
             })),
             ToServer::Files(FilesWanted::Stop(4)),
+            ToServer::Files(FilesWanted::Pause(4)),
+            ToServer::Files(FilesWanted::Forget(&[7; 16])),
             ToServer::FitEveryone(true),
             ToServer::AskForQuality,
             ToServer::Say(Message {
@@ -3364,6 +3371,8 @@ mod tests {
             ToClient::Files(FilesTold::MayUse(MayUseFiles {
                 send: true,
                 get: false,
+                make_folders: true,
+                pause: true,
             })),
             ToClient::Files(FilesTold::Folder(Folder {
                 path: "/home".into(),

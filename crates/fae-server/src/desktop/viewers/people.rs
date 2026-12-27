@@ -85,6 +85,14 @@ pub(super) struct Same {
     name: Option<String>,
 }
 
+impl Same {
+    /// Whether they came with the same token, or are the same to Fae.
+    fn is_same(&self, other: &Self) -> bool {
+        (self.token.is_some() && self.token == other.token)
+            || (self.name.is_some() && self.name == other.name)
+    }
+}
+
 impl From<&Member> for Same {
     fn from(member: &Member) -> Self {
         let known = member.who.known.as_ref();
@@ -93,6 +101,21 @@ impl From<&Member> for Same {
             token: member.token,
             name: known.map(|known| known.name.clone()),
         }
+    }
+}
+
+/// Whose a file is that hasn't arrived yet.
+pub struct Whose {
+    /// The connection.
+    id: u64,
+    is_owner: bool,
+    same: Same,
+}
+
+impl Whose {
+    /// Whether this is the same person, also on another connection.
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.id == other.id || (self.is_owner && other.is_owner) || self.same.is_same(&other.same)
     }
 }
 
@@ -171,13 +194,9 @@ fn denied(action: Action, why: &[String]) -> Value {
 }
 
 impl Viewer {
-    /// Whether this is the one with that number, or the same person: they came with the same token, or
-    /// are the same to Fae.
+    /// Whether this is the one with that number, or the same person.
     pub(super) fn is_same(&self, id: u64, member: &Same) -> bool {
-        let own = Same::from(&self.member);
-        self.id == id
-            || (own.token.is_some() && own.token == member.token)
-            || (own.name.is_some() && own.name == member.name)
+        self.id == id || Same::from(&self.member).is_same(member)
     }
 
     fn hears(&self) -> bool {
@@ -400,9 +419,13 @@ impl Viewers {
             let could_chat = std::mem::replace(&mut member.may_chat, may_chat);
             let may_use_board = may(Action::Whiteboard);
             let could_use_board = std::mem::replace(&mut member.may_use_board, may_use_board);
+            let may_send = may(Action::FileUpload);
+            let may_get = may(Action::FileDownload);
             let may_use_files = MayUseFiles {
-                send: may(Action::FileUpload),
-                get: may(Action::FileDownload),
+                send: may_send,
+                get: may_get,
+                make_folders: may_send,
+                pause: may_send || may_get,
             };
             let could_use_files = std::mem::replace(&mut member.may_use_files, may_use_files);
             let may_listen = may(Action::Listen);
@@ -765,6 +788,16 @@ impl Viewers {
     /// What the microphones have heard since the last time.
     pub fn take_voices(&self) -> Vec<Voice> {
         std::mem::take(&mut self.list().voices)
+    }
+
+    pub fn whose(&self, id: u64) -> Option<Whose> {
+        let list = self.list();
+        let member = &list.find(id)?.member;
+        Some(Whose {
+            id,
+            is_owner: member.who.access == Access::Owner,
+            same: Same::from(member),
+        })
     }
 
     /// Whether someone may copy this file.

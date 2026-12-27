@@ -23,7 +23,7 @@ import {
 } from "./between.ts";
 import { Connection } from "./connection.ts";
 import { Copies } from "./copies.ts";
-import { Courier, type Wish } from "./courier.ts";
+import { Courier, isWish, type Wish } from "./courier.ts";
 import {
   Access,
   type Answer as AnswerMessage,
@@ -177,10 +177,6 @@ const copies = new Copies(
   (things) => tell({ tells: "copied", things }),
   (write) => current?.send((message) => write(message._initCopied())),
 );
-
-function isWish(data: Choice | Input): data is Wish {
-  return ["upload", "download", "stop copying"].includes(data.does);
-}
 
 /** What this person watches instead of the desktop as it is now. */
 let player: Player | undefined;
@@ -900,8 +896,8 @@ function hearFiles(told: FilesTold): void {
   }
   switch (told.which()) {
     case FilesTold.MAY_USE: {
-      const { send, get } = told.mayUse;
-      tell({ tells: "may copy files", canSend: send, canGet: get });
+      const { send, get, pause } = told.mayUse;
+      tell({ tells: "may copy files", canSend: send, canGet: get, canPause: pause });
       break;
     }
     case FilesTold.FOLDER: {

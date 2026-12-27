@@ -8,6 +8,8 @@ use crate::chat_window::ChatWindow;
 use crate::clipboard::{self, Change};
 use crate::courier::{News, Wish as FilesWish, safe_name};
 use crate::device;
+use crate::drops::Drops;
+use crate::files::Choice;
 use crate::fingers::Fingers;
 use crate::gamepads;
 use crate::images;
@@ -36,6 +38,7 @@ use image::{ImageFormat, RgbaImage};
 use std::collections::HashSet;
 use std::io::Cursor;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -139,7 +142,9 @@ pub enum Happened {
     Watched(u64, player::News),
     /// In the session with this number.
     Files(u64, News),
-    /// Someone has chosen these files to upload.
+    /// Someone drags files over this window, or drops them there.
+    Dragged(WindowId, WindowEvent),
+    /// Someone has chosen these files or folders to upload.
     Upload(Vec<PathBuf>),
     /// Someone has chosen where to put a file.
     Download(FilesWish),
@@ -205,13 +210,20 @@ impl Loader {
         let _ = self.proxy.send_event(Happened::Unplugged(number));
     }
 
-    /// Lets the person choose files to upload.
-    pub fn pick_uploads(&self) {
+    /// Lets the person choose what to upload.
+    pub fn pick_uploads(&self, choice: Choice) {
+        let dialog = dialog(&self.window);
+        type Chosen = Pin<Box<dyn Future<Output = Option<Vec<rfd::FileHandle>>> + Send>>;
         // macOS wants this on the main thread.
-        let choice = dialog(&self.window).pick_files();
+        let chosen: Chosen = match choice {
+            #[cfg(target_os = "macos")]
+            Choice::Both => Box::pin(dialog.pick_files_or_folders()),
+            Choice::Folders => Box::pin(dialog.pick_folders()),
+            _ => Box::pin(dialog.pick_files()),
+        };
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
-            let files = pollster::block_on(choice).unwrap_or_default();
+            let files = pollster::block_on(chosen).unwrap_or_default();
             let files = files.iter().map(|file| file.path().to_owned());
             let _ = proxy.send_event(Happened::Upload(files.collect()));
         });
@@ -614,6 +626,7 @@ impl ApplicationHandler<Happened> for Program {
                     shown.window.request_redraw();
                 }
             }
+            Happened::Dragged(id, event) => return self.window_event(events, id, event),
             Happened::Upload(files) => {
                 if let Some(Desktop { app, .. }) = &mut self.desktop
                     && let Some(shown) = &app.shown
@@ -724,6 +737,7 @@ struct App {
     /// What came for the panel before there was a window.
     early: Vec<Event>,
     early_files: Vec<News>,
+    may_upload: bool,
     /// Who else is connected, for the title.
     others: String,
     /// Otherwise this person can only watch. The desktop makes sure of it.
@@ -789,6 +803,7 @@ struct Shown {
     /// The windows on other monitors.
     beside: Vec<Beside>,
     chat: Option<ChatWindow>,
+    drops: Drops,
     /// How many messages the title says are new.
     unread: usize,
     /// The part of the window that the desktop has.
@@ -804,6 +819,11 @@ struct Shown {
 impl Shown {
     fn is_full_screen(&self) -> bool {
         self.window.fullscreen().is_some()
+    }
+
+    fn set_full_screen(&self, is_wanted: bool) {
+        let wanted = is_wanted.then_some(Fullscreen::Borderless(None));
+        self.window.set_fullscreen(wanted);
     }
 }
 
@@ -840,6 +860,7 @@ impl App {
             name: String::new(),
             early: Vec::new(),
             early_files: Vec::new(),
+            may_upload: false,
             others: String::new(),
             can_control: true,
             one_app: OneApp::default(),
@@ -865,7 +886,7 @@ impl App {
             return Ok(());
         };
         let is_wanted =
-            self.choices.all_monitors && !self.one_app.is_shown() && shown.is_full_screen();
+            !self.choices.one_monitor && !self.one_app.is_shown() && shown.is_full_screen();
         let monitors = if is_wanted {
             Monitors::find(events)
         } else {
@@ -1023,6 +1044,11 @@ impl App {
             self.remote.decode_on(gpu);
         }
         window.set_visible(true);
+        let proxy = self.proxy.clone();
+        let drops = Drops::watch(events.owned_display_handle(), move |id, event| {
+            // This only fails after the window has closed.
+            let _ = proxy.send_event(Happened::Dragged(id, event));
+        });
         self.shown = Some(Shown {
             shortcuts: Shortcuts::default(),
             window,
@@ -1030,6 +1056,7 @@ impl App {
             panel,
             beside: Vec::new(),
             chat: None,
+            drops,
             unread: 0,
             free: egui::Rect::ZERO,
             layer: None,
@@ -1171,7 +1198,8 @@ impl App {
         self.down.insert(code);
         if self.is_full_screen_shortcut(code) {
             if !event.repeat {
-                self.switch_full_screen();
+                let shift = [keys::LEFT_SHIFT, keys::RIGHT_SHIFT];
+                self.switch_full_screen(shift.iter().any(|key| self.down.contains(key)));
             }
         } else if self.is_settings_shortcut(code) {
             self.open_settings();
@@ -1228,7 +1256,7 @@ impl App {
     }
 
     /// Control, Command and F on a Mac, as in its own apps. Elsewhere Control, Alt and Enter,
-    /// because apps in the desktop use F11 themselves.
+    /// because apps in the desktop use F11 themselves. With Shift, it stays on one monitor.
     fn is_full_screen_shortcut(&self, code: u16) -> bool {
         let last: &[u16] = if cfg!(target_os = "macos") {
             &[keys::F]
@@ -1270,8 +1298,10 @@ impl App {
 
     #[cfg(target_os = "macos")]
     fn choose(&mut self, choice: menu::Choice) {
-        if choice == menu::Choice::FullScreen {
-            return self.switch_full_screen();
+        match choice {
+            menu::Choice::FullScreen => return self.switch_full_screen(false),
+            menu::Choice::OneMonitor => return self.switch_full_screen(true),
+            _ => {}
         }
         self.let_go();
         if choice == menu::Choice::People {
@@ -1377,13 +1407,13 @@ impl App {
         }
         let is_full_screen = shown.is_full_screen();
         let old = std::mem::replace(&mut self.choices, new);
+        if new.full_screen != old.full_screen && new.full_screen != is_full_screen {
+            shown.set_full_screen(new.full_screen);
+        }
         if (new.size, new.all_pixels) != (old.size, old.all_pixels) {
             self.fit_desktop();
         }
-        if new.full_screen != old.full_screen && new.full_screen != is_full_screen {
-            self.switch_full_screen();
-        }
-        if new.all_monitors != old.all_monitors {
+        if new.one_monitor != old.one_monitor {
             self.spread_now();
         }
         if new.limit != old.limit {
@@ -1435,10 +1465,25 @@ impl App {
         }
     }
 
-    fn switch_full_screen(&self) {
-        let Some(shown) = &self.shown else { return };
-        let wanted = (!shown.is_full_screen()).then_some(Fullscreen::Borderless(None));
-        shown.window.set_fullscreen(wanted);
+    /// The same way again leaves full screen, and the other way changes to that. With only one
+    /// monitor, both are the same.
+    fn switch_full_screen(&mut self, one_monitor: bool) {
+        // Another window may have the keyboard after this, and then the desktop doesn't hear when
+        // these go up.
+        self.let_go();
+        let Some(shown) = &mut self.shown else { return };
+        let is_same =
+            self.choices.one_monitor == one_monitor || !shown.panel.may_use_several(&shown.window);
+        let leaves = shown.is_full_screen() && is_same;
+        shown.set_full_screen(!leaves);
+        for choices in [&mut self.choices, &mut shown.panel.choices] {
+            choices.full_screen = !leaves;
+            choices.one_monitor = one_monitor;
+        }
+        // The settings may be open.
+        shown.panel.change();
+        shown.window.request_redraw();
+        self.spread_now();
     }
 
     fn press(&mut self, what: Held, down: bool) {
@@ -1634,8 +1679,10 @@ impl App {
     }
 
     fn hear_files(&mut self, news: News) {
-        if let News::Printed(file) = &news {
-            browser::open_file(file);
+        match &news {
+            News::Printed(file) => browser::open_file(file),
+            News::MayUse(may) => self.may_upload = may.send,
+            _ => {}
         }
         if let Some(shown) = &mut self.shown {
             shown.panel.hear_files(news);
@@ -1812,9 +1859,9 @@ impl App {
     fn wait(&mut self, events: &ActiveEventLoop) -> Option<Instant> {
         if let Err(reason) = self.spread(events) {
             // One window still shows everything.
-            self.choices.all_monitors = false;
+            self.choices.one_monitor = true;
             if let Some(shown) = &mut self.shown {
-                shown.panel.choices.all_monitors = false;
+                shown.panel.choices.one_monitor = true;
             }
             self.spread_now();
             self.tell(reason);
@@ -1841,6 +1888,9 @@ impl App {
         let (mut draws, mut asks, mut panel_next) = (false, false, None);
         if let Some(shown) = &mut self.shown {
             asks = shown.panel.wait();
+            let windows = shown.beside.iter().map(|beside| &beside.window);
+            let windows = windows.chain([&shown.window]).filter(|_| self.may_upload);
+            shown.drops.allow(windows.map(|window| window.id()));
             draws = shown.panel.is_stale();
             panel_next = shown.panel.next();
             if let Some(chat) = &mut shown.chat {
@@ -2057,6 +2107,19 @@ impl App {
                 ..
             } if self.is_shortcut(event) => return,
             WindowEvent::Focused(_) => self.down.clear(),
+            // Keys that were down before this window had the keyboard. Someone may keep holding
+            // them after a shortcut has opened a window on another monitor.
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: true,
+                ..
+            } => {
+                if let PhysicalKey::Code(code) = event.physical_key
+                    && event.state == ElementState::Pressed
+                {
+                    self.down.extend(keys::key(code));
+                }
+            }
             WindowEvent::Touch(touch) => return self.touch(*touch),
             // Some systems also move the mouse to where a finger is.
             WindowEvent::CursorMoved { .. } if !self.fingers.is_empty() => return,
@@ -2082,6 +2145,10 @@ impl App {
                 if let Some(shown) = &mut self.shown {
                     shown.painter.resize(size);
                     shown.window.request_redraw();
+                    // The system has its own ways into full screen and out of it.
+                    let is_full_screen = shown.is_full_screen();
+                    self.choices.full_screen = is_full_screen;
+                    shown.panel.choices.full_screen = is_full_screen;
                     self.fit_at = Some(Instant::now() + SETTLED);
                     shown.panel.people.stop_fitting(&self.remote);
                     self.share_shortcuts(true);

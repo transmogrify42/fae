@@ -8,14 +8,14 @@ use crate::prose::{Ink, draw_block};
 use crate::session::Remote;
 use crate::settings::ChatPlace;
 use crate::ui::{
-    Colors, Face, Icon, bold, button, card, color_of, cross, icon_button, opaque, pressed, ring,
-    row,
+    Colors, Face, Icon, bold, button, card, color_of, cross, icon_button, menu, menu_item, opaque,
+    pressed, ring, row,
 };
 use crate::window::{Loaded, Loader};
 use egui::{
-    Align, Align2, Color32, ColorImage, EventFilter, FontId, Frame, Grid, Id, Image, Key, Label,
-    Layout, Margin, Modal, Popup, PopupCloseBehavior, Rect, Response, RichText, Role, ScrollArea,
-    Sense, Stroke, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align, Color32, ColorImage, EventFilter, FontId, Frame, Grid, Id, Image, Key, Label, Layout,
+    Margin, Modal, Popup, PopupCloseBehavior, Rect, Response, RichText, Role, ScrollArea, Sense,
+    Stroke, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use fae_protocol::{Answer, AnswerState, Permission, Said, ToServer};
 use std::time::{Duration, Instant};
@@ -67,36 +67,13 @@ const PLACES: [(ChatPlace, Icon, &str); 4] = [
 
 /// A button that opens the places where the chat can be.
 fn choose_place(ui: &mut Ui, place: &mut ChatPlace) {
-    let colors = Colors::of(ui.ctx());
     let now = PLACES.iter().find(|one| one.0 == *place);
     let icon = now.map_or(Icon::DockRight, |one| one.1);
     let button = icon_button(ui, icon, "Move the chat", 28.0);
-    let popup = Popup::menu(&button)
-        .gap(6.0)
-        .frame(card(colors, 14).inner_margin(6));
-    popup.show(|ui| {
+    menu(&button).show(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (one, icon, label) in PLACES {
-            let (area, response) = ui.allocate_exact_size(vec2(180.0, 32.0), Sense::click());
-            let is_current = one == *place;
-            response
-                .widget_info(|| WidgetInfo::selected(Role::MenuItemRadio, true, is_current, label));
-            if response.hovered() || is_current {
-                let fill = if response.hovered() {
-                    colors.fill_more
-                } else {
-                    colors.fill
-                };
-                ui.painter().rect_filled(area, 8.0, fill);
-            }
-            let middle = area.left_center() + vec2(20.0, 0.0);
-            let stroke = Stroke::new(1.4, colors.text);
-            icon.paint(ui.painter(), middle, 18.0, stroke);
-            let start = area.left_center() + vec2(38.0, 0.0);
-            let font = FontId::proportional(15.0);
-            (ui.painter()).text(start, Align2::LEFT_CENTER, label, font, colors.text);
-            ring(ui, &response, 8.0);
-            if response.clicked() {
+            if menu_item(ui, icon, label, Some(one == *place)).clicked() {
                 *place = one;
             }
         }

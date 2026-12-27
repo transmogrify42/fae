@@ -19,7 +19,8 @@ base64 = "0.22"
 cryptoki = "0.12"
 egui = { version = "0.38", default-features = false }
 egui-wgpu = { version = "0.38", default-features = false }
-egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "wayland", "x11"] }
+# Its feature "clipboard" would also ask Wayland for what src/drops.rs needs for itself.
+egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "arboard", "wayland", "x11"] }
 egui_system_font_provider = "0.38"
 fontique = "0.13"
 futures-util = { version = "0.3", default-features = false }

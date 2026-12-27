@@ -14,6 +14,7 @@ use super::strangers::Place;
 use super::system::{
     self, Clipboard as OwnClipboard, Door, Gamepads, Inputs, Local, LocalTask, Mice,
 };
+use super::uploads::Uploads;
 use super::viewers::showing::Surface;
 use super::viewers::{Room, Viewers};
 use super::watching::Watching;
@@ -57,6 +58,7 @@ pub struct Controllers {
 pub struct Shared {
     pub title: Arc<str>,
     pub viewers: Viewers,
+    uploads: Arc<Uploads>,
     input: Inputs,
     clipboard: OwnClipboard,
     controllers: Controllers,
@@ -91,6 +93,7 @@ impl Connections {
         let shared = Shared {
             title: desktop.title().into(),
             viewers,
+            uploads: Arc::default(),
             input,
             clipboard,
             controllers,
@@ -166,10 +169,11 @@ async fn watch_settings(shared: Shared) {
         viewers.update_typing();
         viewers.look_after_tapes();
         agents.update(viewers, inputs);
-        let looking = viewers.clone();
+        let (looking, uploads) = (viewers.clone(), Arc::clone(&shared.uploads));
         // The files can be on another computer that is slow or gone.
         let looked = tokio::task::spawn_blocking(move || {
             looking.update_policies();
+            uploads.tidy();
             identity::everyone()
         });
         match looked.await {
@@ -353,7 +357,8 @@ async fn talk(
     let (to_copies, mut from_copies) = mpsc::channel::<Vec<u8>>(PARTS);
     let (to_channels, mut from_channels) = mpsc::channel::<Vec<u8>>(2);
     let mut watching = Watching::new(joined.id, shared.viewers.clone(), to_files.clone());
-    let mut files = Files::new(joined.id, shared.viewers.clone(), to_files);
+    let uploads = Arc::clone(&shared.uploads);
+    let mut files = Files::new(joined.id, shared.viewers.clone(), uploads, to_files);
     let sending = async {
         loop {
             let sent = tokio::select! {

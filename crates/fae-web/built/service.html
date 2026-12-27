@@ -118,7 +118,12 @@
         <button type="button" class="up" aria-label="Up one folder" title="Up one folder"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16.500V4M5 9l5-5 5 5"/></svg></button>
         <ol></ol>
         <button type="button" class="upload">Upload</button>
+        <div id="uploads" popover role="menu" aria-label="Upload">
+          <button type="button" role="menuitem" class="files" autofocus><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11.500 2.500H6A1.500 1.500 0 004.500 4v12A1.500 1.500 0 006 17.500h8a1.500 1.500 0 001.500-1.500V6.500zM11.500 2.500v4h4"/></svg>Files</button>
+          <button type="button" role="menuitem" class="folder"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.500 5.500a1.500 1.500 0 011.500-1.500h3.600l1.900 2H16a1.500 1.500 0 011.500 1.500v7a1.500 1.500 0 01-1.500 1.500H4a1.500 1.500 0 01-1.500-1.500z"/></svg>Folder</button>
+        </div>
         <input type="file" multiple hidden>
+        <input type="file" webkitdirectory hidden>
       </nav>
       <div>
         <table>

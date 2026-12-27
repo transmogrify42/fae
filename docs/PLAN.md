@@ -2326,8 +2326,17 @@ Results so far:
     which can't use them.
 
 - The documentation, rewritten page by page for the people who use Fae, with cropped and labelled pictures.
-  - Next: full screen as the documentation already describes it. Ctrl Alt Enter covers all monitors, and Ctrl Alt Shift Enter only one. On a
-    Mac, these are Ctrl Command F and Ctrl Shift Command F. This replaces the setting "Use all monitors" of Phase 8.
+  - Built with it, because the documentation describes them:
+    - Ctrl Alt Enter covers all monitors, and Ctrl Alt Shift Enter only one. On a Mac, these are Ctrl Command F and Ctrl Shift
+      Command F. This replaces the setting "Use all monitors" of Phase 8. Tested on X11 with two monitors, not on Wayland, Windows
+      or a Mac. On X11, Fae doesn't notice if the window manager ends full screen.
+    - Uploading whole folders. Tested in Chromium and with the client on X11: 1000 files, 500 MB and a connection lost in the middle.
+    - Drag and drop on Wayland, which winit doesn't have. Tested on sway, GNOME, KWin and Weston, and from GNOME's and KDE's file
+      managers. Not tested with a window on a second monitor. On GNOME without Xwayland, Fae's own text fields can't paste from other
+      programs any more.
+    - One "Upload" button, with a menu for files or a folder. On a Mac, one dialog offers both, but nobody has opened it yet.
+    - Pausing and resuming transfers, which also go on after a lost connection instead of starting over. Tested in Chromium and with
+      the client on X11, by comparing 500 MB files and a folder of 212 files. Not tested in Firefox and Safari, on Windows and on a Mac.
 
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?

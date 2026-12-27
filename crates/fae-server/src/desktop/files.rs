@@ -3,15 +3,16 @@
 
 use super::policies::Action;
 use super::system;
+use super::uploads::{About, Place, Upload, Uploads};
 use super::viewers::Viewers;
-use fae_protocol::saving::{Unfinished, downloads};
+use fae_protocol::saving::{self, Unfinished, changed, downloads, is_empty_folder};
 use fae_protocol::{
     Entry, FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, PART, Pace, ToClient,
 };
 use std::collections::HashMap;
 use std::fs::{self, File, Metadata};
-use std::io::{self, ErrorKind, Read, Write};
-use std::path::{Path, PathBuf};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tokio::sync::{Semaphore, mpsc};
@@ -30,15 +31,23 @@ const MOST_ENTRIES: usize = 10_000;
 const LOOK: Duration = Duration::from_secs(1);
 
 const TOO_MANY: &str = "Too many files at once";
-const NOT_TO: &str = "You don't have permission to copy this file to the desktop";
+const NOT_TO: &str = "You don't have permission to copy this to the desktop";
 const NOT_FROM: &str = "You don't have permission to copy this from the desktop";
 
 /// The files of one connection.
 pub struct Files {
     person: Person,
+    uploads: Arc<Uploads>,
     room: Arc<Semaphore>,
     /// Those on their way, by number.
-    going: HashMap<u64, mpsc::Sender<Arrived>>,
+    going: HashMap<u64, Going>,
+}
+
+/// Dropping it ends it. What has arrived in the desktop stays where it is.
+struct Going {
+    to: mpsc::Sender<Arrived>,
+    /// Only for uploads.
+    place: Option<Place>,
 }
 
 /// Whoever is connected, and the way to them.
@@ -57,9 +66,15 @@ enum Arrived {
 
 impl Files {
     /// Answers go to `to`.
-    pub fn new(id: u64, viewers: Viewers, to: mpsc::Sender<Vec<u8>>) -> Self {
+    pub fn new(
+        id: u64,
+        viewers: Viewers,
+        uploads: Arc<Uploads>,
+        to: mpsc::Sender<Vec<u8>>,
+    ) -> Self {
         Self {
             person: Person { id, viewers, to },
+            uploads,
             room: Arc::new(Semaphore::new(MOST)),
             going: HashMap::new(),
         }
@@ -79,24 +94,51 @@ impl Files {
                     person.tell(FilesTold::Folder(listed));
                 });
             }
-            FilesWanted::Send(file) => self.copy(file, to_desktop),
-            FilesWanted::Get(file) => self.copy(file, from_desktop),
-            FilesWanted::GetPrinted(file) => self.copy(file, from_printer),
+            FilesWanted::Send(file) => {
+                let place = self.place_of(&file.key);
+                self.copy(file, Some(place.clone()), move |person, file, arriving| {
+                    to_desktop(person, file, &place, arriving).inspect_err(|_| place.forget())
+                });
+            }
+            FilesWanted::Get(file) => self.copy(file, None, from_desktop),
+            FilesWanted::GetPrinted(file) => self.copy(file, None, from_printer),
+            FilesWanted::MakeFolder(folder) => {
+                self.copy(folder, None, |person, folder, _| {
+                    make_folder(person, folder)
+                });
+            }
             FilesWanted::Part(FilePart { number, data }) => {
                 self.pass_on(number, Arrived::Part(data.to_owned()));
             }
             FilesWanted::Received(FileProgress { number, bytes }) => {
                 self.pass_on(number, Arrived::Progress(bytes));
             }
-            FilesWanted::Stop(number) => drop(self.going.remove(&number)),
+            FilesWanted::Pause(number) => drop(self.going.remove(&number)),
+            FilesWanted::Stop(number) => {
+                let going = self.going.remove(&number);
+                forget(going.and_then(|going| going.place));
+            }
+            FilesWanted::Forget(key) => forget(Some(self.place_of(key))),
         }
     }
 
-    fn copy(&mut self, file: FileInfo, how: How) {
+    fn place_of(&self, key: &[u8]) -> Place {
+        let whose = self.person.viewers.whose(self.person.id);
+        self.uploads.open(key, whose)
+    }
+
+    fn copy(
+        &mut self,
+        file: FileInfo,
+        place: Option<Place>,
+        how: impl FnOnce(&Person, &FileInfo, mpsc::Receiver<Arrived>) -> Result<(), String>
+        + Send
+        + 'static,
+    ) {
         let number = file.number;
         let (person, file) = (self.person.clone(), file.into_owned());
-        let (sender, arriving) = mpsc::channel(WAITING);
-        self.going.retain(|_, going| !going.is_closed());
+        let (to, arriving) = mpsc::channel(WAITING);
+        self.going.retain(|_, going| !going.to.is_closed());
         let has_started = self.start(move || {
             if let Err(reason) = how(&person, &file, arriving) {
                 person.tell(FilesTold::Stopped {
@@ -106,8 +148,9 @@ impl Files {
             }
         });
         if has_started {
-            self.going.insert(number, sender);
+            self.going.insert(number, Going { to, place });
         } else {
+            forget(place);
             let reason = TOO_MANY;
             let stopped = ToClient::Files(FilesTold::Stopped { number, reason });
             let _ = self.person.to.try_send(stopped.to_bytes());
@@ -129,13 +172,18 @@ impl Files {
     /// Whoever sends more than there is room for doesn't keep to the pace, and has to start over.
     fn pass_on(&mut self, number: u64, what: Arrived) {
         let going = self.going.get(&number);
-        if going.is_some_and(|going| going.try_send(what).is_err()) {
+        if going.is_some_and(|going| going.to.try_send(what).is_err()) {
             self.going.remove(&number);
         }
     }
 }
 
-type How = fn(&Person, &FileInfo, mpsc::Receiver<Arrived>) -> Result<(), String>;
+/// Removes what has arrived, which can take a while.
+fn forget(place: Option<Place>) {
+    if let Some(place) = place {
+        drop(spawn_blocking(move || place.forget()));
+    }
+}
 
 impl Person {
     /// Returns whether they are still there.
@@ -148,9 +196,8 @@ impl Person {
         (self.viewers).may_copy_file(self.id, action, path, bytes)
     }
 
-    fn note(&self, action: Action, path: &Path, bytes: u64) {
-        let path = system::written(path);
-        self.viewers.note_file(self.id, action, &path, bytes);
+    fn note(&self, action: Action, path: &str, bytes: u64) {
+        self.viewers.note_file(self.id, action, path, bytes);
     }
 }
 
@@ -222,11 +269,27 @@ fn find_folder(path: &str) -> Result<PathBuf, String> {
     path.canonicalize().map_err(explain)
 }
 
+/// Where something from the person goes: the folder for downloads if `path` is empty.
+fn find_target(path: &str, name: &str) -> Result<PathBuf, String> {
+    if !system::is_file_name(name) {
+        return Err("This name can't be used on the desktop".into());
+    }
+    if !path.is_empty() {
+        return find_folder(path);
+    }
+    let folder = downloads().ok_or("You have no home folder")?;
+    fs::create_dir_all(&folder).map_err(explain)?;
+    folder.canonicalize().map_err(explain)
+}
+
+/// Policies tell a folder from a file by the slash at the end.
+fn with_slash(path: &str) -> String {
+    format!("{}/", path.trim_end_matches('/'))
+}
+
 fn list(person: &Person, folder: &str) -> Result<Folder<'static>, String> {
-    // Policies tell a folder from a file by the slash at the end.
     let may = |path: &str| {
-        let path = format!("{}/", path.trim_end_matches('/'));
-        let may = person.may(Action::FileDownload, &path, 0);
+        let may = person.may(Action::FileDownload, &with_slash(path), 0);
         let why = "You don't have permission to see this folder";
         may.then_some(()).ok_or(why)
     };
@@ -277,57 +340,106 @@ fn seconds(about: &Metadata) -> u64 {
 fn to_desktop(
     person: &Person,
     file: &FileInfo,
+    place: &Place,
     mut arriving: mpsc::Receiver<Arrived>,
 ) -> Result<(), String> {
     let name = &*file.name;
-    if !system::is_file_name(name) {
-        return Err("This name can't be used on the desktop".into());
-    }
-    let folder = if file.path.is_empty() {
-        let folder = downloads().ok_or("You have no home folder")?;
-        fs::create_dir_all(&folder).map_err(explain)?;
-        folder.canonicalize().map_err(explain)?
-    } else {
-        find_folder(&file.path)?
-    };
+    let folder = find_target(&file.path, name)?;
     let action = Action::FileUpload;
     let mut permission = Permission::ask(person, action, folder.join(name), file.size)?;
-    if !system::has_room(&folder, file.size) {
+    let about = About {
+        folder: folder.clone(),
+        name: name.to_owned(),
+        size: file.size,
+        changed: file.changed,
+    };
+    let had = place.take(&about);
+    let mut bytes = had.as_ref().map_or(0, |had| had.bytes);
+    if !system::has_room(&folder, file.size - bytes) {
         return Err(NO_ROOM.into());
     }
-    let hidden = format!(
-        ".fae-{}-{}-{}.part",
-        std::process::id(),
-        person.id,
-        file.number
-    );
-    let mut unfinished = Unfinished::new(&folder, &hidden).map_err(explain)?;
-    let mut bytes = 0;
+    let number = file.number;
+    let upload = if let Some(had) = had {
+        had
+    } else {
+        let hidden = format!(".fae-{}-{}-{number}.part", std::process::id(), person.id);
+        Upload {
+            about,
+            unfinished: Unfinished::new(&folder, &hidden).map_err(explain)?,
+            bytes,
+        }
+    };
+    let Some(turn) = place.fill(upload) else {
+        return Ok(());
+    };
+    // Whoever sends it again waits until they know where to go on.
+    if file.is_again && !file.key.is_empty() {
+        person.tell(FilesTold::Opened(FileInfo {
+            number,
+            path: system::written(&folder).into(),
+            name: name.into(),
+            size: file.size,
+            changed: file.changed,
+            from: bytes,
+            ..FileInfo::default()
+        }));
+    }
     while bytes < file.size {
         let part = match arriving.blocking_recv() {
             Some(Arrived::Part(part)) => part,
             Some(Arrived::Progress(_)) => continue,
-            None => return Err("This was stopped".into()),
+            // Someone has paused or stopped it, or the connection is lost.
+            None => return Ok(()),
         };
         permission.still()?;
-        bytes += part.len() as u64;
-        if bytes > file.size {
+        if bytes + part.len() as u64 > file.size {
             return Err("This file was larger than it seemed".into());
         }
-        unfinished.file.write_all(&part).map_err(explain)?;
-        person.tell(FilesTold::Received(FileProgress {
-            number: file.number,
-            bytes,
-        }));
+        let Some(now) = place.add(turn, &part).map_err(explain)? else {
+            return Ok(());
+        };
+        bytes = now;
+        person.tell(FilesTold::Received(FileProgress { number, bytes }));
     }
     permission.check()?;
-    let name = unfinished.keep(name).map_err(explain)?;
-    person.note(action, &folder.join(&name), bytes);
+    let Some(Upload { unfinished, .. }) = place.finish(turn) else {
+        return Ok(());
+    };
+    let name = if file.is_again && unfinished.is_there(name).unwrap_or(false) {
+        name.to_owned()
+    } else {
+        unfinished.keep(name).map_err(explain)?
+    };
+    person.note(action, &system::written(&folder.join(&name)), bytes);
     person.tell(FilesTold::Done(FileInfo {
-        number: file.number,
+        number,
         path: system::written(&folder).into(),
         name: name.into(),
         size: bytes,
+        ..FileInfo::default()
+    }));
+    Ok(())
+}
+
+fn make_folder(person: &Person, wanted: &FileInfo) -> Result<(), String> {
+    let action = Action::FileUpload;
+    let folder = find_target(&wanted.path, &wanted.name)?;
+    let path = |name: &str| with_slash(&system::written(&folder.join(name)));
+    if !person.may(action, &path(&wanted.name), 0) {
+        return Err(NOT_TO.into());
+    }
+    let name = &*wanted.name;
+    let name = if wanted.is_again && is_empty_folder(&folder.join(name)).unwrap_or(false) {
+        name.to_owned()
+    } else {
+        saving::make_folder(&folder, name).map_err(explain)?
+    };
+    person.note(action, &path(&name), 0);
+    person.tell(FilesTold::Done(FileInfo {
+        number: wanted.number,
+        path: system::written(&folder).into(),
+        name: name.into(),
+        ..FileInfo::default()
     }));
     Ok(())
 }
@@ -351,8 +463,8 @@ fn from_desktop(
     let permission = Permission::ask(person, action, path.clone(), about.len())?;
     let name = from.file_name().unwrap_or_default();
     let name = name.to_string_lossy();
-    send(wanted.number, &name, file, permission, arriving, || {
-        person.note(action, &path, about.len());
+    send(wanted, &name, file, permission, arriving, || {
+        person.note(action, &system::written(&path), about.len());
     })
 }
 
@@ -366,14 +478,14 @@ fn from_printer(
     let file = File::open(&path).map_err(explain)?;
     let size = file.metadata().map_err(explain)?.len();
     let permission = Permission::ask(person, Action::Print, path, size)?;
-    send(wanted.number, &name, file, permission, arriving, || {
+    send(wanted, &name, file, permission, arriving, || {
         person.viewers.forget_printed(&wanted.path);
     })
 }
 
-/// Sends a file that is open. `is_done` comes before the last part.
+/// Sends a file that is open, or the rest of it. `is_done` comes before the last part.
 fn send(
-    number: u64,
+    wanted: &FileInfo,
     name: &str,
     mut file: File,
     mut permission: Permission,
@@ -382,23 +494,36 @@ fn send(
 ) -> Result<(), String> {
     let person = permission.person;
     let about = file.metadata().map_err(explain)?;
-    let size = about.len();
+    let (number, size, changed) = (wanted.number, about.len(), changed(&about));
+    // The rest of another version would make a file that never was.
+    let is_same = changed != 0 && wanted.changed == changed && wanted.size == size;
+    let from = if is_same && wanted.from < size {
+        wanted.from
+    } else {
+        0
+    };
+    file.seek(SeekFrom::Start(from)).map_err(explain)?;
     person.tell(FilesTold::Opened(FileInfo {
         number,
         path: system::written(&permission.path).into(),
         name: name.into(),
         size,
+        changed,
+        from,
+        ..FileInfo::default()
     }));
     let mut pace = Pace::default();
     let mut part = vec![0; PART];
-    let mut sent = 0;
+    let mut sent = from;
     let mut is_done = Some(is_done);
     while sent < size {
         while !pace.has_room() {
             match arriving.blocking_recv() {
-                Some(Arrived::Progress(bytes)) => pace.arrived(bytes, Instant::now()),
+                Some(Arrived::Progress(bytes)) => {
+                    pace.arrived(bytes.saturating_sub(from), Instant::now());
+                }
                 Some(Arrived::Part(_)) => {}
-                None => return Err("This was stopped".into()),
+                None => return Ok(()),
             }
         }
         permission.still()?;
@@ -436,6 +561,20 @@ mod tests {
     use crate::desktop::keys::Grant;
     use crate::desktop::viewers::tests::{nobody, nobody_with, policies};
     use fae_protocol::{Access, Received, receive};
+    use std::path::Path;
+
+    fn connect(
+        viewers: &Viewers,
+        who: Grant,
+        uploads: Arc<Uploads>,
+    ) -> (Files, mpsc::Receiver<Vec<u8>>) {
+        let (joined, _) = viewers.join(who, Client::default(), None);
+        let (to, told) = mpsc::channel(4);
+        let files = Files::new(joined.id, viewers.clone(), uploads, to);
+        // The viewer has to stay until the end.
+        std::mem::forget(joined);
+        (files, told)
+    }
 
     struct Test {
         folder: PathBuf,
@@ -447,16 +586,61 @@ mod tests {
         fn new(name: &str, viewers: &Viewers, who: Grant) -> Self {
             let folder = std::env::temp_dir().join(format!("fae-{name}-{}", std::process::id()));
             fs::create_dir_all(&folder).unwrap();
-            let (joined, _) = viewers.join(who, Client::default(), None);
-            let (to, told) = mpsc::channel(4);
-            let files = Files::new(joined.id, viewers.clone(), to);
-            // The viewer has to stay until the end.
-            std::mem::forget(joined);
+            let (files, told) = connect(viewers, who, Arc::default());
             Self {
                 folder: folder.canonicalize().unwrap(),
                 files,
                 told,
             }
+        }
+
+        /// The old connection is still there, and doesn't know that it is lost.
+        fn connect_again(&mut self, who: Grant) -> Files {
+            let (viewers, uploads) = (&self.files.person.viewers, &self.files.uploads);
+            let (files, told) = connect(viewers, who, Arc::clone(uploads));
+            self.told = told;
+            std::mem::replace(&mut self.files, files)
+        }
+
+        /// Sends the first part of something, and waits until it is there.
+        async fn begin(&mut self, file: &FileInfo<'static>, data: &[u8]) {
+            let number = file.number;
+            self.files.wanted(FilesWanted::Send(file.clone()));
+            self.files
+                .wanted(FilesWanted::Part(FilePart { number, data }));
+            let message = self.next().await;
+            let bytes = data.len() as u64;
+            let received = FilesTold::Received(FileProgress { number, bytes });
+            assert_eq!(
+                message.to_client().unwrap(),
+                Some(ToClient::Files(received))
+            );
+        }
+
+        /// Where a file goes on, or why it doesn't.
+        async fn go_on(&mut self, number: u64, file: &FileInfo<'static>) -> Result<u64, String> {
+            self.files.wanted(FilesWanted::Send(FileInfo {
+                number,
+                is_again: true,
+                ..file.clone()
+            }));
+            let message = self.next().await;
+            match message.to_client().unwrap().unwrap() {
+                ToClient::Files(FilesTold::Opened(opened)) => Ok(opened.from),
+                ToClient::Files(FilesTold::Stopped { reason, .. }) => Err(reason.to_owned()),
+                other => panic!("{other:?}"),
+            }
+        }
+
+        /// Removing a file takes a moment.
+        async fn waits_for(&self, names: &[&str]) {
+            for _ in 0..500 {
+                if self.names() == names {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("{:?} are there", self.names());
         }
 
         async fn next(&mut self) -> Received {
@@ -465,19 +649,35 @@ mod tests {
             receive(&mut &message[..]).await.unwrap().unwrap()
         }
 
-        /// The last word about a file that goes to the desktop.
-        async fn send(&mut self, number: u64, name: &str, size: u64, data: &[u8]) -> String {
-            let path = system::written(&self.folder);
-            self.files.wanted(FilesWanted::Send(FileInfo {
+        /// Something with this name in the test's folder.
+        fn info(&self, number: u64, name: &str, size: u64) -> FileInfo<'static> {
+            FileInfo {
                 number,
-                path: path.into(),
-                name: name.into(),
+                path: system::written(&self.folder).into(),
+                name: name.to_owned().into(),
                 size,
-            }));
+                ..FileInfo::default()
+            }
+        }
+
+        async fn send(&mut self, number: u64, name: &str, size: u64, data: &[u8]) -> String {
+            let file = self.info(number, name, size);
+            self.files.wanted(FilesWanted::Send(file));
             for data in data.chunks(PART) {
                 self.files
                     .wanted(FilesWanted::Part(FilePart { number, data }));
             }
+            self.answer().await
+        }
+
+        async fn make_folder(&mut self, number: u64, name: &str) -> String {
+            let folder = self.info(number, name, 0);
+            self.files.wanted(FilesWanted::MakeFolder(folder));
+            self.answer().await
+        }
+
+        /// The last word about something that goes to the desktop.
+        async fn answer(&mut self) -> String {
             loop {
                 let message = self.next().await;
                 match message.to_client().unwrap().unwrap() {
@@ -557,12 +757,7 @@ mod tests {
         assert!(test.get(9, Path::new("a.txt")).await.is_err());
 
         // The connection ends in the middle.
-        let file = FileInfo {
-            number: 10,
-            path: system::written(&test.folder).into(),
-            name: "half".into(),
-            size: 10,
-        };
+        let file = test.info(10, "half", 10);
         test.files.wanted(FilesWanted::Send(file));
         let data = &[1; 5];
         let number = 10;
@@ -571,8 +766,166 @@ mod tests {
         test.next().await;
         assert_eq!(test.names().len(), 4);
         test.files.wanted(FilesWanted::Stop(number));
+        test.waits_for(&["a (2).txt", "a.txt", "empty"]).await;
+    }
+
+    #[tokio::test]
+    async fn an_upload_goes_on_after_a_pause_and_on_a_new_connection() {
+        let everyone = policies("pause", "permit (principal, action, resource);");
+        let mut test = Test::new("pause", &nobody_with(everyone), Grant::owner());
+        let file = FileInfo {
+            changed: 5,
+            key: vec![1; 16].into(),
+            ..test.info(1, "a", 9)
+        };
+        test.begin(&file, b"123").await;
+        test.files.wanted(FilesWanted::Pause(1));
+        assert_eq!(test.go_on(2, &file).await, Ok(3));
+        let part = |number, data| FilesWanted::Part(FilePart { number, data });
+        test.files.wanted(part(2, b"456"));
         test.next().await;
-        assert_eq!(test.names(), ["a (2).txt", "a.txt", "empty"]);
+        let mut old = test.connect_again(Grant::owner());
+        assert_eq!(test.go_on(3, &file).await, Ok(6));
+        // This was still on its way on the old one.
+        old.wanted(part(2, b"xxx"));
+        test.files.wanted(part(3, b"789"));
+        assert_eq!(test.answer().await, "a");
+        assert_eq!(fs::read(test.folder.join("a")).unwrap(), b"123456789");
+        assert_eq!(test.names(), ["a"]);
+
+        // Another version starts over.
+        let file = FileInfo { number: 4, ..file };
+        test.begin(&file, b"123").await;
+        test.files.wanted(FilesWanted::Pause(4));
+        let file = FileInfo { changed: 6, ..file };
+        assert_eq!(test.go_on(5, &file).await, Ok(0));
+        test.files.wanted(part(5, b"12"));
+        test.next().await;
+        test.files.wanted(FilesWanted::Pause(5));
+
+        // Someone else doesn't get there, and can't remove it.
+        let guest = Grant::guest("Zo\u{eb}", Access::Control).unwrap();
+        drop(test.connect_again(guest));
+        test.files.wanted(FilesWanted::Forget(&file.key));
+        assert_eq!(test.go_on(1, &file).await, Ok(0));
+        test.files.wanted(FilesWanted::Stop(1));
+        drop(test.connect_again(Grant::owner()));
+        assert_eq!(test.go_on(6, &file).await, Ok(2));
+        test.files.wanted(FilesWanted::Pause(6));
+        test.files.wanted(FilesWanted::Forget(&file.key));
+        test.waits_for(&["a"]).await;
+    }
+
+    #[tokio::test]
+    async fn nobody_goes_on_without_permission() {
+        let text = r#"permit (principal, action, resource);
+            forbid (principal, action == Fae::Action::"fileUpload", resource)
+            when { context.role == "watching" };"#;
+        let viewers = nobody_with(policies("gone", text));
+        let guest = Grant::guest("Zo\u{eb}", Access::Control).unwrap();
+        let mut test = Test::new("gone", &viewers, guest);
+        let file = FileInfo {
+            changed: 5,
+            key: vec![1; 16].into(),
+            ..test.info(1, "a", 9)
+        };
+        test.begin(&file, b"123").await;
+        test.files.wanted(FilesWanted::Pause(1));
+        viewers.set_access(test.files.person.id, Access::Watching);
+        assert_eq!(test.go_on(2, &file).await, Err(NOT_TO.into()));
+        test.waits_for(&[]).await;
+    }
+
+    #[tokio::test]
+    async fn a_download_goes_on_only_if_the_file_is_still_the_same() {
+        let mut test = Test::new("rest", &nobody(), Grant::owner());
+        let place = test.folder.join("a");
+        fs::write(&place, "123456789").unwrap();
+        let mut file = FileInfo {
+            path: system::written(&place).into(),
+            ..FileInfo::default()
+        };
+        // What is known of it before, and what comes then.
+        for (from, text, expected) in [
+            (0, "123456789", "123456789"),
+            (6, "123456789", "789"),
+            // As long as before, but another one.
+            (6, "abcdefghi", "abcdefghi"),
+            (6, "abc", "abc"),
+        ] {
+            if fs::read_to_string(&place).unwrap() != text {
+                fs::write(&place, text).unwrap();
+            }
+            file.number += 1;
+            file.from = from;
+            test.files.wanted(FilesWanted::Get(file.clone()));
+            let message = test.next().await;
+            let ToClient::Files(FilesTold::Opened(opened)) = message.to_client().unwrap().unwrap()
+            else {
+                panic!("It isn't open");
+            };
+            (file.size, file.changed) = (opened.size, opened.changed);
+            assert_eq!(opened.from, text.len() as u64 - expected.len() as u64);
+            let message = test.next().await;
+            let ToClient::Files(FilesTold::Part(part)) = message.to_client().unwrap().unwrap()
+            else {
+                panic!("Nothing follows");
+            };
+            assert_eq!(part.data, expected.as_bytes());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_folder_never_joins_another_one() {
+        let mut test = Test::new("folders", &nobody(), Grant::owner());
+        assert_eq!(test.make_folder(1, "data.v1").await, "data.v1");
+        fs::write(test.folder.join("data.v1/a"), "1").unwrap();
+        assert_eq!(test.make_folder(2, "data.v1").await, "data.v1 (2)");
+        assert_eq!(test.make_folder(3, ".hidden").await, ".hidden");
+        // A file has the name already.
+        fs::write(test.folder.join("notes"), "1").unwrap();
+        assert_eq!(test.make_folder(4, "notes").await, "notes (2)");
+        for name in ["", ".", "..", "a/b", "../a", "/a"] {
+            let answer = test.make_folder(5, name).await;
+            assert!(answer.starts_with("stopped"), "{name}: {answer}");
+        }
+        let folders = [".hidden", "data.v1", "data.v1 (2)", "notes", "notes (2)"];
+        assert_eq!(test.names(), folders);
+        assert_eq!(fs::read(test.folder.join("data.v1/a")).unwrap(), b"1");
+
+        for (path, reason) in [("nowhere", "This isn't a whole path"), ("/nowhere", GONE)] {
+            let folder = FileInfo {
+                path: path.into(),
+                ..test.info(6, "a", 0)
+            };
+            test.files.wanted(FilesWanted::MakeFolder(folder));
+            assert_eq!(test.answer().await, format!("stopped: {reason}"));
+        }
+    }
+
+    #[tokio::test]
+    async fn what_comes_again_is_there_only_once() {
+        let mut test = Test::new("again", &nobody(), Grant::owner());
+        let again = |mut file: FileInfo<'static>| {
+            file.is_again = true;
+            file
+        };
+        assert_eq!(test.send(1, "a", 3, b"one").await, "a");
+        for (number, data, name) in [(2, b"one", "a"), (3, b"two", "a (2)")] {
+            let file = again(test.info(number, "a", 3));
+            test.files.wanted(FilesWanted::Send(file));
+            let part = FilePart { number, data };
+            test.files.wanted(FilesWanted::Part(part));
+            assert_eq!(test.answer().await, name);
+        }
+        assert_eq!(test.make_folder(4, "b").await, "b");
+        let folder = FilesWanted::MakeFolder(again(test.info(5, "b", 0)));
+        test.files.wanted(folder.clone());
+        assert_eq!(test.answer().await, "b");
+        fs::write(test.folder.join("b/c"), "1").unwrap();
+        test.files.wanted(folder);
+        assert_eq!(test.answer().await, "b (2)");
+        assert_eq!(test.names(), ["a", "a (2)", "b", "b (2)"]);
     }
 
     #[tokio::test]
@@ -580,6 +933,8 @@ mod tests {
         let text = r#"permit (principal, action, resource);
             forbid (principal, action == Fae::Action::"fileDownload", resource)
             when { context has file && context.file.path like "*/secret/*" };
+            forbid (principal, action == Fae::Action::"fileUpload", resource)
+            when { context has file && context.file.path like "*/private/*" };
             forbid (principal, action == Fae::Action::"fileUpload", resource)
             when { context.sizeBytes > 5 || context has file && context.file.type == "exe" };"#;
         let viewers = nobody_with(policies("files", text));
@@ -609,10 +964,22 @@ mod tests {
         assert_eq!(test.send(2, "a", 6, b"123456").await, refused);
         assert_eq!(test.send(3, "a.EXE", 1, b"1").await, refused);
         assert_eq!(test.send(4, "a.txt", 1, b"1").await, "a.txt");
+        assert_eq!(test.make_folder(5, "private").await, refused);
+        assert_eq!(test.make_folder(6, "public").await, "public");
+        // Going around it with another way to the same place doesn't help.
+        fs::create_dir(test.folder.join("private")).unwrap();
+        let around = test.folder.join("public/../private");
+        let folder = FileInfo {
+            path: system::written(&around).into(),
+            ..test.info(7, "a", 0)
+        };
+        test.files.wanted(FilesWanted::MakeFolder(folder));
+        assert_eq!(test.answer().await, refused);
 
         let guest = Grant::guest("Zo\u{eb}", Access::Control).unwrap();
         let mut test = Test::new("files-guest", &nobody(), guest);
         assert_eq!(test.send(1, "a", 1, b"1").await, refused);
+        assert_eq!(test.make_folder(3, "b").await, refused);
         fs::write(test.folder.join("a"), "1").unwrap();
         let answer = test.get(2, &test.folder.join("a")).await;
         assert_eq!(answer, Err(NOT_FROM.into()));

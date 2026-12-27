@@ -62,6 +62,7 @@ impl Viewers {
             path: (&key).into(),
             name: (&name).into(),
             size: bytes,
+            ..FileInfo::default()
         })));
         let what = json!({ "name": name, "bytes": bytes });
         self.audit

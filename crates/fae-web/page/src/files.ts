@@ -1,7 +1,9 @@
 // The window with the desktop's files, and what is on its way.
 
-import type { Entry, Folder, Input, Transfer } from "./between.ts";
+import type { Entry, Folder, Input, Item, Transfer } from "./between.ts";
 import * as dialog from "./dialog.ts";
+import * as menu from "./menu.ts";
+import { foldersOf, read } from "./tree.ts";
 
 /** How long to show that a file has arrived. The browser shows downloads itself. */
 const DONE = { upload: 6000, download: 1500 };
@@ -67,6 +69,8 @@ export function sorted(entries: Entry[], column: Column): Entry[] {
 const ICONS = {
   folder: "M2.5 5.500a1.500 1.500 0 011.500-1.500h3.600l1.900 2H16a1.500 1.500 0 011.500 1.500v7a1.500 1.500 0 01-1.500 1.500H4a1.500 1.500 0 01-1.500-1.500z",
   file: "M11.500 2.500H6A1.500 1.500 0 004.500 4v12A1.500 1.500 0 006 17.500h8a1.500 1.500 0 001.500-1.500V6.500zM11.500 2.500v4h4",
+  pause: "M6.500 4.500v11M13.500 4.500v11",
+  play: "M6.500 4l9.500 6-9.500 6z",
   download: "M10 3.500v9M6.500 9.300l3.500 3.500 3.500-3.500M4 16.500h12",
 };
 
@@ -80,21 +84,22 @@ export class Files {
   #way = this.#window.querySelector("ol")!;
   #up = this.#window.querySelector<HTMLButtonElement>(".up")!;
   #note = this.#window.querySelector<HTMLElement>(".about")!;
-  #chooser = this.#window.querySelector<HTMLInputElement>("[type=file]")!;
   /** Files on their way. */
   #going = document.querySelector<HTMLElement>("#going")!;
   /** Shows where files would go while someone drags them. */
   #target = document.querySelector<HTMLElement>("#target")!;
   #tell: (input: Input) => void;
+  /** Those that the page chooses are below zero, and the others above. */
+  #keys = 0;
   #home: string | undefined;
   #folder: Folder | undefined;
   #column: Column = "name";
   #canSend = false;
   #canGet = false;
+  #canPause = false;
   /** Whether there is a desktop to drop something on. */
   isReady = (): boolean => false;
   onClose = (): void => {};
-  onProblem = (_: string): void => {};
 
   constructor(tell: (input: Input) => void) {
     this.#tell = tell;
@@ -102,13 +107,19 @@ export class Files {
       this.#attach();
       this.onClose();
     });
-    const find = (what: string): HTMLElement => this.#window.querySelector<HTMLElement>(what)!;
-    find(".upload").addEventListener("click", () => this.#chooser.click());
-    this.#up.addEventListener("click", () => this.#list(above(this.#folder?.path ?? "")));
-    this.#chooser.addEventListener("change", () => {
-      this.#upload([...this.#chooser.files!]);
-      this.#chooser.value = "";
+    const upload = this.#window.querySelector<HTMLButtonElement>(".upload")!;
+    const uploads = this.#window.querySelector<HTMLElement>("#uploads")!;
+    // Browsers can't offer files and folders in one dialog, and some can't choose folders at all.
+    const canChooseFolders = "webkitdirectory" in HTMLInputElement.prototype;
+    if (canChooseFolders) {
+      menu.setUp(upload, uploads);
+    }
+    const files = canChooseFolders ? uploads.querySelector<HTMLElement>(".files")! : upload;
+    this.#offer(files, "[multiple]", (files) => this.#upload(files));
+    this.#offer(uploads.querySelector<HTMLElement>(".folder")!, "[webkitdirectory]", (files) => {
+      foldersOf(files).forEach(({ name, is }) => void this.#uploadFolder(name, is));
     });
+    this.#up.addEventListener("click", () => this.#list(above(this.#folder?.path ?? "")));
     const heads = this.#window.querySelectorAll<HTMLElement>("th[data-column]");
     for (const head of heads) {
       head.addEventListener("click", () => {
@@ -120,15 +131,16 @@ export class Files {
     this.#followDrags();
     // Leaving the page ends them.
     addEventListener("beforeunload", (event) => {
-      if (this.#going.querySelector("[data-state=going], [data-state=waiting]")) {
+      if (this.#going.querySelector("[data-state=going], [data-state=waiting], [data-state=paused]")) {
         event.preventDefault();
       }
     });
   }
 
-  allow(canSend: boolean, canGet: boolean): void {
+  allow(canSend: boolean, canGet: boolean, canPause = false): void {
     this.#canSend = canSend;
     this.#canGet = canGet;
+    this.#canPause = canPause;
     this.#window.querySelector<HTMLElement>(".upload")!.hidden = !canSend;
     if (!canSend && !canGet) {
       this.close();
@@ -234,11 +246,27 @@ export class Files {
     return row;
   }
 
+  /** This button lets someone choose what to upload. */
+  #offer(button: HTMLElement, chooser: string, upload: (files: File[]) => void): void {
+    const input = this.#window.querySelector<HTMLInputElement>(chooser)!;
+    button.addEventListener("click", () => input.click());
+    input.addEventListener("change", () => {
+      upload([...input.files!]);
+      input.value = "";
+    });
+  }
+
   /** To the folder that the window shows, or else to the one for downloads. */
   #upload(files: File[]): void {
     if (files.length > 0) {
       this.#tell({ does: "upload", files, folder: this.#shown?.path ?? "" });
     }
+  }
+
+  async #uploadFolder(name: string, inside: Item["is"] | Promise<Item["is"]>): Promise<void> {
+    const key = --this.#keys;
+    this.#tell({ does: "upload folder", key, name, folder: this.#shown?.path ?? "" });
+    this.#tell({ does: "fill folder", key, is: await inside });
   }
 
   /** The folder that someone sees now, if they can. */
@@ -281,12 +309,18 @@ export class Files {
       if (!this.#canSend || !this.isReady()) {
         return;
       }
-      const items = [...event.dataTransfer!.items].filter(({ kind }) => kind === "file");
-      const files = items.filter((item) => !item.webkitGetAsEntry()?.isDirectory);
-      if (files.length < items.length) {
-        this.onProblem("Folders can't be uploaded. Compress the folder, then upload that file.");
+      const files: File[] = [];
+      // They are all gone once this has returned.
+      for (const item of event.dataTransfer!.items) {
+        const entry = item.webkitGetAsEntry();
+        const file = item.getAsFile();
+        if (entry?.isDirectory) {
+          void this.#uploadFolder(entry.name, read(entry as FileSystemDirectoryEntry));
+        } else if (file) {
+          files.push(file);
+        }
       }
-      this.#upload(files.map((item) => item.getAsFile()).filter((file) => file !== null));
+      this.#upload(files);
     });
   }
 
@@ -299,11 +333,19 @@ export class Files {
     const { key, state } = transfer;
     let row = this.#going.querySelector<HTMLElement>(`[data-key="${key}"]`);
     if (!row) {
+      // Someone has stopped it already.
+      if (state === "going" || state === "paused") {
+        return;
+      }
       row = document.createElement("li");
       row.dataset.key = String(key);
       row.innerHTML =
-        '<strong></strong><small></small><progress></progress><button type="button" class="close"></button>';
-      row.querySelector("button")!.addEventListener("click", () => {
+        `<strong></strong><small></small><progress></progress><button type="button" class="pause">${icon("pause")}${icon("play")}</button><button type="button" class="close"></button>`;
+      row.querySelector("button.pause")!.addEventListener("click", () => {
+        const isPaused = row!.dataset.state === "paused";
+        this.#tell({ does: isPaused ? "resume copying" : "pause copying", key });
+      });
+      row.querySelector(".close")!.addEventListener("click", () => {
         this.#tell({ does: "stop copying", key });
         row!.remove();
       });
@@ -317,8 +359,11 @@ export class Files {
     bar.max = Math.max(1, transfer.size);
     bar.value = transfer.bytes;
     bar.ariaLabel = transfer.name;
-    const button = row.querySelector("button")!;
-    button.title = button.ariaLabel = state === "waiting" || state === "going" ? "Cancel" : "Dismiss";
+    const pause = row.querySelector<HTMLButtonElement>("button.pause")!;
+    pause.hidden = state !== "paused" && !(state === "going" && this.#canPause && !transfer.isPrint);
+    pause.title = pause.ariaLabel = state === "paused" ? "Resume" : "Pause";
+    const close = row.querySelector<HTMLButtonElement>(".close")!;
+    close.title = close.ariaLabel = state === "done" || state === "failed" ? "Dismiss" : "Cancel";
     if (state === "done") {
       setTimeout(() => row.remove(), transfer.isUpload ? DONE.upload : DONE.download);
       if (transfer.isUpload && this.#shown?.path === transfer.text) {
@@ -333,6 +378,8 @@ export class Files {
         return "Waiting";
       case "going":
         return `${isUpload ? "Uploading" : "Downloading"}, ${size(bytes)} of ${size(all)}`;
+      case "paused":
+        return `Paused, ${size(bytes)} of ${size(all)}`;
       case "done":
         if (isPrint) {
           return "Ready to print";

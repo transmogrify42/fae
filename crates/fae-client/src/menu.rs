@@ -29,6 +29,8 @@ pub enum Choice {
     Camera,
     Panel(Place),
     FullScreen,
+    /// In full screen, but without the other monitors.
+    OneMonitor,
     Numbers,
     Minimize,
     Help,
@@ -74,7 +76,11 @@ impl Items {
         key: Option<Code>,
     ) -> muda::Result<()> {
         // Command alone belongs to the programs in the desktop.
-        let keys = key.map(|key| Accelerator::new(Modifiers::CONTROL | Modifiers::META, key));
+        let mut held = Modifiers::CONTROL | Modifiers::META;
+        if choice == Choice::OneMonitor {
+            held |= Modifiers::SHIFT;
+        }
+        let keys = key.map(|key| Accelerator::new(held, key));
         let item = MenuItem::new(name, ALWAYS.contains(&choice), keys);
         to.append(&item)?;
         self.plain.push((item, choice));
@@ -159,6 +165,8 @@ impl Menus {
 
         let view = menu("View")?;
         items.plain(&view, "Full Screen", Choice::FullScreen, Some(Code::KeyF))?;
+        let one = "Full Screen on One Monitor";
+        items.plain(&view, one, Choice::OneMonitor, Some(Code::KeyF))?;
         view.append(&line())?;
         for (name, place) in [
             ("Float Panel", Place::Float),

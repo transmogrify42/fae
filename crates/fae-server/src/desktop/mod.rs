@@ -47,6 +47,7 @@ mod streams;
 mod timing;
 #[cfg(unix)]
 mod unix;
+mod uploads;
 mod using;
 mod viewers;
 mod voices;
