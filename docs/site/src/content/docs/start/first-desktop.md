@@ -73,8 +73,7 @@ desktop 5 is at port 8005.
 You see a warning about the server's certificate the first time. You can continue, or
 [use a certificate that browsers trust](/fae/administration/server/certificates/).
 
-Once you are connected on one device, you can also bring in your phone without typing anything. Open the settings, choose **Show code**
-next to **Another device**, and scan the code.
+You can also [open it on your phone](/fae/desktops/display/#phones-and-tablets) by scanning a code, without typing the address.
 
 ## The panel
 

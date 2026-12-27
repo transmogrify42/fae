@@ -36,11 +36,15 @@ Everything gets smaller, so also raise the scaling in the virtual desktop's own 
 
 ## Phones and tablets
 
-To use the virtual desktop on your phone, open the settings on your computer, choose **Show code**, and scan the code with the phone's camera:
+To open the virtual desktop on your phone, go to the settings on your computer. Next to **Open on another device**, choose **Show QR code**, and scan it with the phone's camera:
 
-![The settings, with the button Show code marked.](../../../assets/another-device.webp)
+![The setting Open on another device, with the button Show QR code marked.](../../../assets/another-device.webp)
 
-The phone shows the whole virtual desktop, so everything is small at first:
+The code works once, within 10 minutes. Don't let anyone else scan it, because it can give full control of your virtual desktop.
+
+For a computer without a camera, choose **Copy link** next to the code, send the link to yourself, and open it on that computer.
+
+On the phone, you see the whole virtual desktop, so everything is small at first:
 
 - **Zoom and move:** use two fingers.
 - **Type:** tap the keyboard button at the top.

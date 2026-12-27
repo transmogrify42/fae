@@ -146,7 +146,7 @@ impl Page {
             Self::Connection => "Connection",
             Self::Devices => "Devices",
             Self::Recording => "Recording",
-            Self::AnotherDevice => "Another device",
+            Self::AnotherDevice => "Open on another device",
         }
     }
 
@@ -428,9 +428,9 @@ impl Settings {
             choices.is_muted = !plays;
         }
         if parts.is_owner {
-            let about = "Continue on your phone or elsewhere";
-            let shows = setting(ui, "Another device", about, |ui| {
-                button(ui, "Show code", false, vec2(0.0, 32.0)).clicked()
+            let about = "Scan a QR code or copy a link";
+            let shows = setting(ui, "Open on another device", about, |ui| {
+                button(ui, "Show QR code", false, vec2(0.0, 32.0)).clicked()
             });
             if shows {
                 parts.another_device.ask();
