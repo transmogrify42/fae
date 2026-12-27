@@ -72,7 +72,7 @@ export class Settings {
   onSound = (_isWanted: boolean): void => {};
   /** The person wants to see the recordings. */
   onRecordings = (): void => {};
-  /** The person wants to see what they have copied. */
+  /** The person wants to change what happens with what they copy. */
   onClipboard = (): void => {};
   onClose = (): void => {};
 

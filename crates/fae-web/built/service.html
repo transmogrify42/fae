@@ -158,8 +158,8 @@
           <input type="checkbox" role="switch" name="sound">
         </label>
         <div id="to-clipboard" hidden>
-          <span>Clipboard <small id="clipboard-keys"></small></span>
-          <button type="button">Show</button>
+          <span>Clipboard history <small id="clipboard-keys"></small></span>
+          <button type="button">Change</button>
         </div>
         <div id="other-devices" hidden>
           <span>Open on another device <small>Scan a QR code or copy a link</small></span>
@@ -292,7 +292,6 @@
           <button type="button" class="all" aria-pressed="true" title="Clipboard"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM10 6.500V10l2.500 1.500"/></svg><span>Clipboard</span></button>
           <div role="group" aria-label="Groups"></div>
           <button type="button" class="new" aria-label="New group" title="New group"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
-          <button type="button" class="settings" aria-label="Clipboard settings" title="Clipboard settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 4.5L8.7 2.2L11.3 2.2L11.5 4.5L12.8 5.0L14.6 3.5L16.5 5.4L15.0 7.2L15.5 8.5L17.8 8.7L17.8 11.3L15.5 11.5L15.0 12.8L16.5 14.6L14.6 16.5L12.8 15.0L11.5 15.5L11.3 17.8L8.7 17.8L8.5 15.5L7.2 15.0L5.4 16.5L3.5 14.6L5.0 12.8L4.5 11.5L2.2 11.3L2.2 8.7L4.5 8.5L5.0 7.2L3.5 5.4L5.4 3.5L7.2 5.0z"/><circle cx="10" cy="10" r="2.400"/></svg></button>
         </nav>
         <div class="cards" id="cards" role="listbox" aria-label="Cards" aria-orientation="horizontal" tabindex="-1"></div>
         <p class="empty" role="status" hidden></p>

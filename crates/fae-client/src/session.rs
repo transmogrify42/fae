@@ -98,6 +98,8 @@ pub enum Event {
     WantFace,
     /// Something about the clipboard, as `ToClient::Copied` says it.
     Clipboard(Received),
+    /// Something about the history of the clipboard, as `ToClient::Clippings` says it.
+    Clippings(Received),
     /// Something this person tried isn't allowed, and why.
     Blocked(String),
     /// From the administrator.
@@ -660,6 +662,7 @@ impl Session {
                 }
                 Ok(Some(ToClient::Recordings(_))) => passes_on = Some(Event::Recordings),
                 Ok(Some(ToClient::Copied(_))) => passes_on = Some(Event::Clipboard),
+                Ok(Some(ToClient::Clippings(_))) => passes_on = Some(Event::Clippings),
                 Ok(Some(ToClient::Monitors(monitors))) => on_event(Event::Monitors(monitors)),
                 Ok(Some(ToClient::App(app))) => on_event(Event::App(app.into_owned())),
                 Ok(Some(ToClient::BlockCapture(is_on))) => on_event(Event::BlockCapture(is_on)),

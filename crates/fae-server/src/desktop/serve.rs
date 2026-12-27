@@ -204,7 +204,8 @@ impl Running {
             Err(reason) => log!("Recording is off: {reason}"),
         }
         let name = options.name.as_ref().map(ToString::to_string);
-        let title = description.title();
+        // People see it on cards, which have little room.
+        let title = name.clone().unwrap_or_else(|| description.title());
         match Collector::start(viewers.clone(), title, display, name.as_deref()) {
             Ok(history) => viewers.keep_clippings(history),
             Err(reason) => log!("There is no clipboard history: {reason}"),

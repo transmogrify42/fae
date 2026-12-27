@@ -36,6 +36,8 @@ export class Strip {
   #history: History | undefined;
   /** The id of a group. Empty for everything. */
   #group = "";
+  /** What it says while nothing was copied. */
+  emptiness = "";
   #shown: Card[] = [];
   /** The id of the card that Enter pastes. */
   #chosen = "";
@@ -44,7 +46,6 @@ export class Strip {
   #naming: string | undefined;
   #editing: Card | undefined;
   onPaste = (_card: Card): void => {};
-  onSettings = (): void => {};
   onProblem = (_text: string): void => {};
   onClose = (): void => {};
 
@@ -56,10 +57,6 @@ export class Strip {
     this.#find(".clear").addEventListener("click", () => this.#stopSearching());
     this.#find(".all").addEventListener("click", () => this.#open(""));
     this.#find(".new").addEventListener("click", () => void this.#newGroup());
-    this.#find(".settings").addEventListener("click", () => {
-      this.close();
-      this.onSettings();
-    });
     this.#search.addEventListener("input", () => {
       this.#window.classList.toggle("searches", this.#search.value !== "");
       this.#count = SOME;
@@ -339,7 +336,7 @@ export class Strip {
     this.#cards.hidden = isEmpty;
     this.#empty.hidden = !isEmpty;
     this.#empty.textContent =
-      words.length > 0 ? "Nothing found" : this.#group === "" ? "What you copy appears here" : "No cards in this group yet";
+      words.length > 0 ? "Nothing found" : this.#group === "" ? this.emptiness : "No cards in this group yet";
   }
 
   #showTabs(): void {

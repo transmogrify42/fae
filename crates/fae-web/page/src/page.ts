@@ -370,7 +370,6 @@ for (const button of toFiles) {
 const strip = new Strip();
 strip.onClose = takeKeyboard;
 strip.onProblem = say;
-strip.onSettings = () => clipboardSettings.open();
 strip.onPaste = (card) => ask(() => desk.ask({ does: "paste", id: card.id }));
 const desk = new Desk((about, data) => tell({ does: "clippings", about: JSON.stringify(about), data }));
 const clipboardSettings = new ClipboardSettings((wanted) => ask(() => desk.ask(wanted)));
@@ -398,6 +397,7 @@ function hearClippings(told: Told, data: Uint8Array<ArrayBuffer>): void {
     case "rules": {
       const { rules } = told;
       clipboardSettings.rules = rules;
+      strip.emptiness = rules.settings.isOn ? "What you copy appears here" : "The history is off. You can turn it on in Settings";
       if (rules.signIn !== (clippings !== undefined)) {
         setClippings(rules.signIn ? new History(new ServerShelf(desk)) : undefined);
       }
@@ -423,8 +423,9 @@ function openStrip(): void {
     strip.open();
   }
 }
-settings.onClipboard = openStrip;
-document.querySelector("#clipboard-keys")!.textContent = IS_MAC ? "Control-Command-V" : "Ctrl+Alt+V";
+settings.onClipboard = () => clipboardSettings.open();
+document.querySelector("#clipboard-keys")!.textContent =
+  `${IS_MAC ? "Control-Command-V" : "Ctrl+Alt+V"} shows what you copied`;
 const toClipboard = document.querySelectorAll<HTMLElement>(".to-clipboard, #to-clipboard");
 for (const button of document.querySelectorAll(".to-clipboard")) {
   button.addEventListener("click", openStrip);

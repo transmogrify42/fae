@@ -2044,6 +2044,7 @@ impl App {
             }
             // Something else has it already.
             Event::Files(_) | Event::Sound(..) | Event::Face(_) | Event::AtDevice(_) => {}
+            Event::Clippings(_) => {}
             Event::Clipboard(message) => self.tell_clipboard(Change::Heard(message)),
             Event::Quality(quality, round_trip) => {
                 if let Some(shown) = &mut self.shown {
