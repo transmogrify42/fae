@@ -300,7 +300,7 @@
         <header>
           <button type="button" class="cancel">Cancel</button>
           <p>
-            <button type="button" value="bold" aria-label="Bold" title="Bold"><b>B</b></button>
+            <button type="button" value="bold" aria-label="Bold" title="Bold"><strong>B</strong></button>
             <button type="button" value="italic" aria-label="Italic" title="Italic"><i>I</i></button>
             <button type="button" value="underline" aria-label="Underline" title="Underline"><u>U</u></button>
             <button type="button" value="strikeThrough" aria-label="Strikethrough" title="Strikethrough"><s>S</s></button>
@@ -316,10 +316,23 @@
         <h2 id="clipboard-title">Clipboard</h2>
         <button type="button" class="close" aria-label="Close" title="Close"></button>
       </header>
-      <label><span><b>Keep a history</b><small>Passwords from password managers are left out</small></span>
+      <label><span><strong>Keep a history</strong><small>Passwords from password managers are left out</small></span>
         <input type="checkbox" role="switch" name="on">
       </label>
-      <label><span><b>Keep for</b><small>Cards in groups stay until deleted</small></span>
+      <fieldset aria-label="Where to keep it">
+        <label><input type="radio" name="where" value="server"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="4" width="17" height="7" rx="2"/><rect x="3.500" y="13" width="17" height="7" rx="2"/><path d="M7 7.500h.01M7 16.500h.01M11 7.500h6M11 16.500h6"/></svg><strong>On the server</strong><small>On all your devices</small></label>
+        <label><input type="radio" name="where" value="here"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.500" y="5" width="15" height="10.500" rx="1.800"/><path d="M2.500 18.800h19"/></svg><strong>In this browser</strong><small>Only on this computer</small></label>
+      </fieldset>
+      <div class="unlocking"><span><strong>Unlock with</strong><small>The history is encrypted on the server</small></span>
+        <button type="button" popovertarget="ways" aria-haspopup="menu"></button>
+        <div id="ways" popover role="menu" aria-label="Unlock with">
+          <button type="button" role="menuitemradio" value="signIn"><strong>Your sign-in</strong><small>Opens on any device. Nothing is lost if you replace your password or certificate</small></button>
+          <button type="button" role="menuitemradio" value="certificate"><strong>Your certificate</strong><small>Only you can open it. Nobody can recover it if you lose the certificate</small></button>
+          <p>You can change this in the Fae app</p>
+        </div>
+      </div>
+      <div class="devices" role="group" aria-label="Devices"></div>
+      <label><span><strong>Keep for</strong><small>Cards in groups stay until deleted</small></span>
         <select name="days">
           <option value="1">1 day</option>
           <option value="7">7 days</option>
@@ -327,7 +340,7 @@
           <option value="365">1 year</option>
         </select>
       </label>
-      <div><span><b>Clear history</b><small>Cards in groups stay</small></span>
+      <div><span><strong>Clear history</strong><small>Cards in groups stay</small></span>
         <button type="button" class="clear">Clear</button>
       </div>
     </dialog>

@@ -102,10 +102,10 @@ function content(face: Face, words: string[]): HTMLElement {
       box.className = "terminal";
       box.append(pre(shown, true));
     } else if (rich && !isFar) {
-      box.className = rich.font;
+      box.classList.toggle("code", rich.isCode);
       box.append(...build(rich.blocks));
-    } else if (rich?.font === "mono") {
-      box.className = "mono";
+    } else if (rich?.isCode) {
+      box.className = "code";
       box.append(pre(shown, false));
     } else {
       box.className = "plain";
@@ -124,10 +124,12 @@ function pre(text: string, isColored: boolean): HTMLElement {
     return box;
   }
   let at = 0;
-  for (const found of text.matchAll(/^[ \t]*([^\s=]+)|(?<![\w.-])-?\d+(?:\.\d+)?(?![\w.])/gm)) {
-    const colored = found[1] ?? found[0];
-    const start = found.index + found[0].length - colored.length;
-    const name = document.createElement(found[1] === undefined ? "var" : "em");
+  for (const found of text.matchAll(/^[ \t]*([^\s=]+)|(?<=\s)(-+[a-z][\w-]*)|(?<![\w.-])-?\d+(?:\.\d+)?(?![\w.])/gim)) {
+    const [all, first, option] = found;
+    const colored = first ?? all;
+    const start = found.index + all.length - colored.length;
+    // An option has no color, but stays in one line.
+    const name = document.createElement(first ? "em" : option ? "span" : "var");
     name.textContent = colored;
     box.append(text.slice(at, start), name);
     at = start + colored.length;

@@ -64,7 +64,13 @@ impl Viewers {
     }
 
     fn rules(&self, viewer: &Viewer, settings: Settings, desktop: String) -> Rules {
-        let may = |keeping| self.may_keep(viewer, keeping);
+        // It would stay empty for someone who can neither copy nor paste.
+        let kinds = [Kind::Text, Kind::RichText, Kind::Image];
+        let ways = [Action::CopyOut, Action::PasteIn];
+        let is_useful = ways.into_iter().any(|way| {
+            (kinds.into_iter()).any(|kind| self.may_use_clipboard(viewer, way, kind, 0).is_ok())
+        });
+        let may = |keeping| is_useful && self.may_keep(viewer, keeping);
         // What is on the server belongs to the account that this runs with.
         let is_owner = viewer.member.who.access == Access::Owner;
         Rules {
@@ -164,6 +170,11 @@ impl Viewers {
         let list = self.list();
         let used = list.find(id).and_then(|viewer| viewer.member.used);
         used.is_some_and(|used| used > then)
+    }
+
+    /// Whether anyone here has a client that shows the history.
+    pub fn show_clippings(&self) -> bool {
+        self.list().viewers.iter().any(Viewer::knows_clippings)
     }
 
     /// Tells the owner's clients that there is something new.

@@ -1,8 +1,8 @@
 //! Text with a look, for a field in which someone changes it.
 
-use egui::TextBuffer;
 use egui::text::CharIndex;
-use fae_clippings::{Block, Font, Look, Rich, Run};
+use egui::{FontFamily, TextBuffer};
+use fae_clippings::{Block, Look, Rich, Run, typefaces_of};
 use std::cell::{Ref, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
@@ -16,13 +16,21 @@ pub struct Mark {
     pub style: Style,
     /// All letters of a line have the same one, and the end of the line too.
     pub look: Look,
+    /// Which one in `kept` belongs to this letter, and to its line.
+    pub dress: usize,
+    pub block: usize,
 }
+
+/// What nobody can change here, but the app gets back: CSS, and where a link leads to.
+type Dress = (String, String);
 
 pub struct Styled {
     text: String,
     /// One for each letter. The field only shows the text to whoever lays it out, who has these too.
     marks: Rc<RefCell<Vec<Mark>>>,
-    font: Font,
+    is_code: bool,
+    /// The first one is empty.
+    kept: Vec<Dress>,
     /// What someone has just chosen for the next letter, and where that would be.
     next: Option<(usize, Style)>,
 }
@@ -32,28 +40,43 @@ impl Styled {
         let mut new = Self {
             text: String::new(),
             marks: Rc::default(),
-            font: rich.font,
+            is_code: rich.is_code,
+            kept: vec![Dress::default()],
             next: None,
         };
+        let mut line = Mark::default();
         for (index, block) in rich.blocks.iter().enumerate() {
-            let look = block.look;
             if index > 0 {
-                let look = rich.blocks[index - 1].look;
-                let style = Style::default();
-                new.push("\n", Mark { style, look });
+                new.push("\n", line);
             }
+            line = Mark {
+                look: block.look,
+                block: new.keep(&block.css, ""),
+                ..Mark::default()
+            };
             for (index, cell) in block.cells.iter().enumerate() {
                 if index > 0 {
-                    let style = Style::default();
-                    new.push("\t", Mark { style, look });
+                    new.push("\t", line);
                 }
                 for run in cell {
-                    let style = [run.bold, run.italic, run.underline, run.strike];
-                    new.push(&run.text, Mark { style, look });
+                    let mark = Mark {
+                        style: [run.bold, run.italic, run.underline, run.strike],
+                        dress: new.keep(&run.css, &run.link),
+                        ..line
+                    };
+                    new.push(&run.text, mark);
                 }
             }
         }
         new
+    }
+
+    fn keep(&mut self, css: &str, link: &str) -> usize {
+        let same = |kept: &Dress| kept.0 == css && kept.1 == link;
+        self.kept.iter().position(same).unwrap_or_else(|| {
+            self.kept.push((css.into(), link.into()));
+            self.kept.len() - 1
+        })
     }
 
     fn push(&mut self, text: &str, mark: Mark) {
@@ -61,8 +84,20 @@ impl Styled {
         self.marks.borrow_mut().extend(text.chars().map(|_| mark));
     }
 
-    pub fn font(&self) -> Font {
-        self.font
+    /// For each `dress` of a mark, its typeface when it isn't bold, and when it is.
+    pub fn typefaces(
+        &self,
+        mut find: impl FnMut(&[&str], bool) -> Option<FontFamily>,
+    ) -> Vec<[Option<FontFamily>; 2]> {
+        let kept = self.kept.iter().map(|(css, _)| {
+            let names = typefaces_of(css);
+            [find(&names, false), find(&names, true)]
+        });
+        kept.collect()
+    }
+
+    pub fn is_code(&self) -> bool {
+        self.is_code
     }
 
     pub fn marks(&self) -> Rc<RefCell<Vec<Mark>>> {
@@ -79,17 +114,15 @@ impl Styled {
         let mut marks = &all[..];
         for line in self.text.split('\n') {
             let (own, after) = marks.split_at(line.chars().count());
-            let look = own
-                .first()
-                .or(after.first())
-                .map_or(Look::Text, |mark| mark.look);
+            let first = own.first().or(after.first()).copied().unwrap_or_default();
+            let look = first.look;
             marks = after.get(1..).unwrap_or_default();
             let mut cells = vec![Vec::new()];
             for (letter, mark) in line.chars().zip(own) {
                 if look == Look::Row && letter == '\t' {
                     cells.push(Vec::new());
                 } else if let Some(cell) = cells.last_mut() {
-                    add(cell, letter, mark.style);
+                    self.add(cell, letter, *mark);
                 }
             }
             // Lines of code belong together.
@@ -97,16 +130,17 @@ impl Styled {
                 && let Some(before) = blocks.last_mut().filter(|block| block.look == look)
                 && let Some(cell) = before.cells.first_mut()
             {
-                add(cell, '\n', Style::default());
+                self.add(cell, '\n', Mark::default());
                 for (letter, mark) in line.chars().zip(own) {
-                    add(cell, letter, mark.style);
+                    self.add(cell, letter, *mark);
                 }
                 continue;
             }
-            blocks.push(Block { look, cells });
+            let css = self.kept[first.block].0.clone();
+            blocks.push(Block { look, css, cells });
         }
         Rich {
-            font: self.font,
+            is_code: self.is_code,
             blocks,
         }
     }
@@ -146,14 +180,11 @@ impl Styled {
             (Some((letter, mark)), _) if letter != '\n' => mark,
             // It is the first in its line.
             (_, Some(mark)) => mark,
-            (Some((_, mark)), None) => Mark {
-                // After a heading comes text.
-                look: match mark.look {
-                    Look::Title | Look::Heading => Look::Text,
-                    look => look,
-                },
-                ..mark
-            },
+            // After a heading comes text.
+            (Some((_, mark)), None) if matches!(mark.look, Look::Title | Look::Heading) => {
+                Mark::default()
+            }
+            (Some((_, mark)), None) => mark,
             (None, None) => Mark::default(),
         };
         if let Some((_, style)) = self.next.filter(|(next, _)| *next == place) {
@@ -162,28 +193,30 @@ impl Styled {
         mark
     }
 
+    fn add(&self, cell: &mut Vec<Run>, letter: char, mark: Mark) {
+        let [bold, italic, underline, strike] = mark.style;
+        let (css, link) = self.kept[mark.dress].clone();
+        let run = Run {
+            text: letter.into(),
+            bold,
+            italic,
+            underline,
+            strike,
+            css,
+            link,
+        };
+        match cell.last_mut().filter(|last| last.looks_like(&run)) {
+            Some(last) => last.text.push(letter),
+            None => cell.push(run),
+        }
+    }
+
     fn byte(&self, letter: usize) -> usize {
         let mut letters = self.text.char_indices();
         letters
             .nth(letter)
             .map_or(self.text.len(), |(byte, _)| byte)
     }
-}
-
-fn add(cell: &mut Vec<Run>, letter: char, style: Style) {
-    let [bold, italic, underline, strike] = style;
-    let same = |run: &&mut Run| [run.bold, run.italic, run.underline, run.strike] == style;
-    if let Some(run) = cell.last_mut().filter(same) {
-        run.text.push(letter);
-        return;
-    }
-    cell.push(Run {
-        text: letter.into(),
-        bold,
-        italic,
-        underline,
-        strike,
-    });
 }
 
 impl TextBuffer for Styled {
@@ -246,6 +279,11 @@ mod tests {
                     <table><tr><td>x<td><i>1</i></table><pre>if a:\n  b</pre>";
         let rich = Rich::read(html, usize::MAX);
         assert_eq!(rich.blocks.len(), 6);
+        assert_eq!(Styled::new(&rich).rich(), rich);
+        let html = "<h1 style='text-align:center'>Red</h1><p style='color:red;margin-left:1cm'>\
+                    One <a href='https://example.org'>two</a></p>";
+        let rich = Rich::read_all(html);
+        assert_eq!(rich.blocks[1].cells[0][1].css, "color:red");
         assert_eq!(Styled::new(&rich).rich(), rich);
     }
 

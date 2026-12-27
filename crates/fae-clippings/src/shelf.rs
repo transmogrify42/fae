@@ -30,6 +30,7 @@ const DAY: u64 = 24 * 60 * 60 * 1000;
 const MOST_GROUPS: usize = 100;
 const MOST_HOLDERS: usize = 32;
 
+const CHANGED: &str = "The history has changed on another device. Open it again";
 const FULL: &str = "The clipboard history is full. Delete some cards first";
 
 /// What the file about the history has.
@@ -66,7 +67,11 @@ pub struct Collected {
 
 impl Collected {
     /// Its card, and the id of its icon if it has one. `before` finds the face of one that is there.
-    pub fn clipping(&self, key: &Key, before: impl Fn(&str) -> Option<Face>) -> (Clipping, Face) {
+    pub fn clipping(
+        &self,
+        key: &Key,
+        mut before: impl FnMut(&str) -> Option<Face>,
+    ) -> (Clipping, Face) {
         let mut id = key.id(&self.things);
         let mut old = before(&id);
         // Someone has changed that one, so it is something else now.
@@ -99,7 +104,8 @@ impl Collected {
 pub struct Shelf {
     folder: PathBuf,
     keys: PathBuf,
-    next: Option<About>,
+    /// The one that takes the place of this one soon, and what this one's cards are called.
+    next: Option<(String, About)>,
 }
 
 impl Shelf {
@@ -116,6 +122,16 @@ impl Shelf {
         let about = fs::read(self.folder.join("history.json")).ok();
         let about = about.and_then(|about| serde_json::from_slice(&about).ok());
         about.unwrap_or_default()
+    }
+
+    /// Another one whenever something has changed, whoever did that. Files appear by getting another
+    /// name, and folders remember when that last happened.
+    pub fn stamp(&self) -> [Option<SystemTime>; 2] {
+        let changed = |folder: &Path| fs::metadata(folder).and_then(|about| about.modified()).ok();
+        [
+            changed(&self.folder),
+            changed(&self.folder.join(self.about().cards)),
+        ]
     }
 
     pub fn settings(&self) -> Settings {
@@ -157,6 +173,10 @@ impl Shelf {
     pub fn hold(&self, holder: Holder, only_asks: bool) -> Result<(), String> {
         let is_removed = holder.wrapped.is_empty() && !only_asks;
         self.change(|about| {
+            // It isn't sealed any more, and nobody needs that.
+            if !about.settings.is_sealed {
+                return;
+            }
             let known = about.holders.iter().position(|one| one.id == holder.id);
             match known {
                 Some(_) if only_asks => {}
@@ -170,13 +190,14 @@ impl Shelf {
 
     fn cards(&self, target: Target) -> Result<About, String> {
         if target == Target::Next {
-            return self.next.clone().ok_or_else(|| "Nothing has begun".into());
+            let next = self.next.as_ref().map(|(_, next)| next.clone());
+            return next.ok_or_else(|| "Nothing has begun".into());
         }
         let about = self.about();
         if about.settings.is_sealed == (target == Target::Sealed) {
             Ok(about)
         } else {
-            Err("The history has changed on another device. Open it again".into())
+            Err(CHANGED.into())
         }
     }
 
@@ -207,26 +228,33 @@ impl Shelf {
 
     /// Starts an empty history that takes the place of this one after `turn`.
     pub fn begin(&mut self, is_sealed: bool, holders: Vec<Holder>) -> Result<(), String> {
-        self.next = Some(About {
+        let about = self.about();
+        let next = About {
             settings: Settings {
                 is_sealed,
-                ..self.settings()
+                ..about.settings
             },
             cards: format!("cards-{}", fresh()?),
             holders,
-        });
+        };
+        self.next = Some((about.cards, next));
         Ok(())
     }
 
     /// The old history goes away, and its key.
     pub fn turn(&mut self) -> Result<(), String> {
-        let next = self.next.take().ok_or("Nothing has begun")?;
+        let (old, next) = self.next.take().ok_or("Nothing has begun")?;
         make_folder(&self.folder.join(&next.cards))?;
-        let mut old = String::new();
+        let mut is_same = true;
         self.change(|about| {
-            old.clone_from(&about.cards);
-            *about = next;
+            is_same = about.cards == old;
+            if is_same {
+                next.clone_into(about);
+            }
         })?;
+        if !is_same {
+            return Err(CHANGED.into());
+        }
         let _ = fs::remove_file(self.keys.join(&old));
         let _ = fs::remove_dir_all(self.folder.join(&old));
         Ok(())
@@ -736,7 +764,10 @@ mod tests {
     fn a_sealed_one_takes_its_place_and_the_key_goes() {
         let place = Place::new("sealed");
         let mut shelf = place.shelf();
+        let empty = shelf.stamp();
         shelf.collect(text("open")).unwrap();
+        assert_ne!(shelf.stamp(), empty);
+        assert_eq!(shelf.stamp(), place.shelf().stamp());
         let old = shelf.list().remove(0);
         let holder = Holder {
             id: "me".into(),

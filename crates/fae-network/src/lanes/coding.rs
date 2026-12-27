@@ -195,7 +195,7 @@ mod tests {
         let missing = [105, 106, 107, 115];
         let parities = [(0, 100..110), (1, 100..120), (2, 104..125), (3, 110..130)];
         assert_eq!(solve(&missing, &parities), missing);
-        assert_eq!(solve(&missing, &parities[..3]), []);
+        assert_eq!(solve(&missing, &parities[..3]), Vec::<u32>::new());
         assert_eq!(solve(&missing, &parities[3..]), [115]);
     }
 

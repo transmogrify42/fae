@@ -856,7 +856,13 @@ impl App {
             // This only fails after the window has closed.
             move |news| drop(proxy.send_event(Happened::History(number, news)))
         };
-        history::start(remote.clone(), clipboard.clone(), changes, tell);
+        history::start(
+            remote.clone(),
+            clipboard.clone(),
+            helpers.identity.clone(),
+            changes,
+            tell,
+        );
         Self {
             helpers,
             clipboard,

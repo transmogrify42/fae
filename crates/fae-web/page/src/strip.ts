@@ -3,6 +3,7 @@
 
 import { about, draw, matches, wordsOf } from "./cards.ts";
 import { type Card, fresh, type Group, type History } from "./clippings.ts";
+import type { State } from "./keeping.ts";
 import { faceOf, readText, type Thing } from "./face.ts";
 import * as rich from "./rich.ts";
 
@@ -36,11 +37,11 @@ export class Strip {
   #history: History | undefined;
   /** The id of a group. Empty for everything. */
   #group = "";
-  /** What it says while nothing was copied. */
-  emptiness = "";
+  #state: State | undefined;
   #shown: Card[] = [];
   /** The id of the card that Enter pastes. */
   #chosen = "";
+  #hasChosen = false;
   #count = SOME;
   /** The group whose name is being written. */
   #naming: string | undefined;
@@ -68,7 +69,7 @@ export class Strip {
         return;
       }
       if ((event.target as Element).closest(".more")) {
-        this.#choose(card.id);
+        this.#pick(card.id);
         this.#openMenu(this.#itemsFor(card), event);
       } else {
         this.#paste(card);
@@ -78,7 +79,7 @@ export class Strip {
       const card = this.#cardAt(event.target);
       if (card) {
         event.preventDefault();
-        this.#choose(card.id);
+        this.#pick(card.id);
         this.#openMenu(this.#itemsFor(card), event);
       }
     });
@@ -156,12 +157,17 @@ export class Strip {
     return this.#window.open;
   }
 
-  set history(history: History | undefined) {
-    this.#history = history;
-    if (history) {
-      history.onChange = () => this.isOpen && this.#show(false);
-    } else {
-      this.close();
+  /** The history that is there now, and what is new about it. */
+  show(history: History | undefined, state: State | undefined): void {
+    this.#state = state;
+    if (history !== this.#history) {
+      this.#history = history;
+      this.#drawn.clear();
+      history ? (history.onChange = () => this.isOpen && this.#show(false)) : this.close();
+    }
+    if (this.isOpen) {
+      this.#show(false);
+      this.refresh();
     }
   }
 
@@ -264,7 +270,7 @@ export class Strip {
     }
     const card = this.#shown[place];
     if (card) {
-      this.#choose(card.id);
+      this.#pick(card.id);
       this.#elementOf(card.id)?.scrollIntoView({ inline: place === 0 ? "end" : "nearest", block: "nearest" });
     }
   }
@@ -276,6 +282,12 @@ export class Strip {
   #cardAt(target: EventTarget | null): Card | undefined {
     const element = target instanceof Element ? target.closest("article") : undefined;
     return this.#shown.find(({ id }) => `card-${id}` === element?.id);
+  }
+
+  /** Someone goes to this one. */
+  #pick(id: string): void {
+    this.#hasChosen = true;
+    this.#choose(id);
   }
 
   #choose(id: string): void {
@@ -308,7 +320,9 @@ export class Strip {
       words.length > 0
         ? all.filter((card) => matches(card, words))
         : all.filter(({ face }) => this.#group === "" || face.groups.includes(this.#group));
-    if (startsOver || !this.#shown.some(({ id }) => id === this.#chosen)) {
+    this.#hasChosen &&= !startsOver;
+    // What comes while they look goes first, unless they have gone to another one.
+    if (!this.#hasChosen || !this.#shown.some(({ id }) => id === this.#chosen)) {
       this.#chosen = this.#shown[0]?.id ?? "";
     }
     this.#showTabs();
@@ -336,8 +350,22 @@ export class Strip {
     const isEmpty = this.#shown.length === 0;
     this.#cards.hidden = isEmpty;
     this.#empty.hidden = !isEmpty;
-    this.#empty.textContent =
-      words.length > 0 ? "Nothing found" : this.#group === "" ? this.emptiness : "No cards in this group yet";
+    const { code, problem, settings } = this.#state ?? {};
+    this.#window.classList.toggle("closed", code !== undefined || problem !== undefined);
+    if (code !== undefined) {
+      const [how, shown] = [document.createElement("span"), document.createElement("code")];
+      how.textContent = "To see your history here, allow this code in the clipboard settings of a device that shows it";
+      shown.textContent = code;
+      this.#empty.replaceChildren(how, shown);
+    } else if (words.length > 0) {
+      this.#empty.textContent = "Nothing found";
+    } else if (this.#group !== "") {
+      this.#empty.textContent = "No cards in this group yet";
+    } else {
+      const isOn = settings?.isOn ?? true;
+      this.#empty.textContent =
+        problem ?? (isOn ? "What you copy appears here" : "The history is off. You can turn it on in Settings");
+    }
   }
 
   #showTabs(): void {
@@ -527,10 +555,10 @@ export class Strip {
       return thing && readText(thing.data);
     };
     const html = find("richText");
-    const formatted = html === undefined ? undefined : rich.read(html);
+    const formatted = html === undefined ? undefined : rich.readAll(html);
     const text = find("text") ?? "";
     this.#editing = card;
-    this.#choose(card.id);
+    this.#pick(card.id);
     this.#paper.replaceChildren();
     if (formatted && !rich.isPlain(formatted)) {
       this.#paper.append(...rich.build(formatted.blocks));
@@ -540,7 +568,7 @@ export class Strip {
       lines.append(...text.split("\n").flatMap((line, at) => (at > 0 ? [document.createElement("br"), line] : [line])));
       this.#paper.append(lines);
     }
-    this.#paper.className = `paper ${card.face.source.isTerminal ? "mono" : (formatted?.font ?? "sans")}`;
+    this.#paper.className = `paper ${card.face.source.isTerminal || formatted?.isCode ? "code" : ""}`;
     this.#window.classList.add("edits");
     this.#editor.hidden = false;
     this.#elementOf(card.id)?.scrollIntoView({ inline: "nearest", block: "nearest" });
@@ -557,8 +585,11 @@ export class Strip {
   }
 
   #showStyles(): void {
+    // A heading is always bold, so that isn't something to turn off.
+    const at = getSelection()?.focusNode;
+    const isHeading = (at instanceof Element ? at : at?.parentElement)?.closest("h1, h2") != null;
     for (const button of this.#editor.querySelectorAll<HTMLButtonElement>("[value]")) {
-      button.ariaPressed = String(document.queryCommandState(button.value));
+      button.ariaPressed = String(document.queryCommandState(button.value) && !(isHeading && button.value === "bold"));
     }
   }
 
@@ -582,13 +613,13 @@ export class Strip {
       this.#delete(card);
       return;
     }
-    const font = (["mono", "serif"] as const).find((font) => this.#paper.classList.contains(font)) ?? "sans";
-    const formatted: rich.Rich = { font, blocks: rich.readTree(this.#paper) };
-    const isPlain = !this.#paper.querySelector("b, strong, i, em, u, s, strike, h1, h2, li, td");
-    const text = isPlain ? written : rich.textOf(formatted.blocks);
+    const blocks = rich.readEditor(this.#paper);
+    // Plain text can have empty lines, and what a terminal shows.
+    const isPlain = !this.#paper.querySelector("[data-css], [data-block], [data-link], b, strong, i, em, u, s, strike, h1, h2, li, td");
+    const text = isPlain ? written : rich.textOf(blocks);
     const things: Thing[] = [{ kind: "text", data: new TextEncoder().encode(text) }];
     if (!isPlain) {
-      things.push({ kind: "richText", data: new TextEncoder().encode(rich.htmlOf(formatted)) });
+      things.push({ kind: "richText", data: new TextEncoder().encode(rich.htmlOf(blocks)) });
     }
     this.#stopEditing();
     try {

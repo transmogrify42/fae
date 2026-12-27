@@ -4,18 +4,21 @@
 use crate::glass::Pane;
 use crate::history::{Card, Cards, Group, News, State, Wish};
 use crate::styled::{Mark, Styled};
+use crate::typefaces::Typefaces;
 use crate::ui::{Icon, bold, opaque};
 use aws_lc_rs::rand;
 use egui::epaint::{Mesh, RectShape};
 use egui::text::{CCursor, CCursorRange, CharIndex, LayoutJob, TextFormat, TextWrapping};
 use egui::{
-    Align2, Area, Color32, Context, CornerRadius, EventFilter, FontFamily, FontId, Frame, Galley,
-    Id, Key, Modifiers, Order, Pos2, Rect, Response, Role, ScrollArea, Sense, Shadow, Stroke,
-    StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
-    vec2,
+    Align, Align2, Area, Color32, Context, CornerRadius, EventFilter, FontFamily, FontId, Frame,
+    Galley, Id, Key, Modifiers, Order, Pos2, Rect, Response, Role, ScrollArea, Sense, Shadow,
+    Stroke, StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo,
+    pos2, vec2,
 };
-use fae_clippings::{Block, Face, Font, Look, Run};
+use fae_clippings::{Block, Face, Look, Run, typefaces_of};
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,6 +26,8 @@ use std::time::Duration;
 /// still there to see.
 const HEIGHT: f32 = 404.0;
 const NAV: f32 = 62.0;
+/// While there is only a code to see.
+const CODE_HEIGHT: f32 = 168.0;
 const LOW_SCREEN: f32 = 560.0;
 const LOW_HEIGHT: f32 = 312.0;
 const LOW_NAV: f32 = 52.0;
@@ -71,6 +76,8 @@ struct Colors {
     solid: Color32,
     paper: Color32,
     text: Color32,
+    /// Softer, for longer text on paper.
+    ink: Color32,
     dim: Color32,
     fill: Color32,
     focus: Color32,
@@ -84,10 +91,11 @@ impl Colors {
         let clear = Color32::from_rgba_unmultiplied;
         if context.global_style().visuals.dark_mode {
             Self {
-                glass: clear(28, 22, 38, 158),
+                glass: clear(20, 16, 27, 189),
                 solid: opaque(0x26252c),
                 paper: opaque(0x26252c),
                 text: opaque(0xf7f5fa),
+                ink: opaque(0xd9d5df),
                 dim: opaque(0xcfc8d8),
                 fill: clear(255, 255, 255, 41),
                 focus: opaque(0x7fbaff),
@@ -100,7 +108,8 @@ impl Colors {
                 glass: clear(250, 246, 252, 168),
                 solid: Color32::WHITE,
                 paper: Color32::WHITE,
-                text: opaque(0x1b1720),
+                text: opaque(0x17141b),
+                ink: opaque(0x34303a),
                 dim: opaque(0x4b4453),
                 fill: clear(40, 10, 60, 26),
                 focus: MAIN,
@@ -128,6 +137,7 @@ pub struct Strip {
     shown: Vec<Arc<Card>>,
     /// The id of the card that Enter pastes, and where it is.
     chosen: String,
+    has_chosen: bool,
     chosen_area: Option<Rect>,
     /// The keyboard has gone there, and someone wants to see it.
     follows: bool,
@@ -137,6 +147,7 @@ pub struct Strip {
     editor: Option<Editor>,
     /// Pictures and icons that have been there to see, by their ids. The number says which one it is.
     textures: HashMap<String, (u64, Option<TextureHandle>)>,
+    typefaces: Rc<RefCell<Typefaces>>,
     is_new: bool,
 }
 
@@ -183,6 +194,7 @@ struct Editor {
 struct Ink<'a> {
     colors: &'a Colors,
     words: &'a [String],
+    typefaces: Rc<RefCell<Typefaces>>,
 }
 
 impl Strip {
@@ -264,7 +276,9 @@ impl Strip {
         };
         self.shown = self.cards.all.iter().filter(is_wanted).cloned().collect();
         let is_there = |card: &Arc<Card>| card.clipping.id == self.chosen;
-        if starts_over || !self.shown.iter().any(is_there) {
+        self.has_chosen &= !starts_over;
+        // What comes while they look goes first, unless they have gone to another one.
+        if !self.has_chosen || !self.shown.iter().any(is_there) {
             let first = self.shown.first();
             self.chosen = first.map_or(String::new(), |card| card.clipping.id.clone());
             self.follows = true;
@@ -306,6 +320,7 @@ impl Strip {
                 let at = self.shown.iter().position(|card| card.clipping.id == id);
                 let others = at.map(|at| (self.shown.get(at + 1), at.checked_sub(1)));
                 let next = others.and_then(|(after, before)| after.or(self.shown.get(before?)));
+                self.has_chosen = true;
                 self.chosen = next.map_or(String::new(), |card| card.clipping.id.clone());
                 self.wishes.push(Wish::Delete(id));
             }
@@ -330,7 +345,9 @@ impl Strip {
         let colors = Colors::of(context);
         let all = context.content_rect();
         let is_low = all.height() < LOW_SCREEN;
-        let (height, nav) = if is_low {
+        let (height, nav) = if self.state.code.is_some() {
+            (CODE_HEIGHT, 0.0)
+        } else if is_low {
             (LOW_HEIGHT, LOW_NAV)
         } else {
             (HEIGHT, NAV)
@@ -340,7 +357,7 @@ impl Strip {
             area,
             radius: 0.0,
             tint: colors.glass,
-            shadow: (64.0, 0.2),
+            shadow: (24.0, 0.1),
         }];
         // "2 minutes ago" isn't true for long.
         context.request_repaint_after(Duration::from_secs(30));
@@ -357,7 +374,9 @@ impl Strip {
             if self.editor.is_none() {
                 stays = self.hear_keys(ui);
                 let place = area.with_max_y(area.top() + nav);
-                self.nav(ui, place.with_min_y(place.bottom() - BUTTON), &colors);
+                if self.state.code.is_none() {
+                    self.nav(ui, place.with_min_y(place.bottom() - BUTTON), &colors);
+                }
             }
             let room = area.with_min_y(area.top() + nav);
             stays &= self.draw_cards(ui, room, &colors);
@@ -417,6 +436,7 @@ impl Strip {
                 let last = self.shown.len() - 1;
                 let next = at.saturating_add_signed(step).min(last);
                 self.chosen = self.shown[next].clipping.id.clone();
+                self.has_chosen = true;
                 self.follows = true;
             }
         }
@@ -700,11 +720,39 @@ impl Strip {
     // The cards.
 
     fn draw_cards(&mut self, ui: &mut Ui, room: Rect, colors: &Colors) -> bool {
+        if let Some(code) = &self.state.code {
+            let how = "To see your history here, allow this code in the clipboard settings of \
+                       a device that shows it";
+            let layout = |text: &str, font| {
+                let mut job =
+                    LayoutJob::simple(text.into(), font, colors.text, room.width() - 64.0);
+                job.halign = Align::Center;
+                ui.painter().layout_job(job)
+            };
+            let how_text = layout(how, FontId::proportional(20.0));
+            let code_text = layout(code, FontId::monospace(28.0));
+            let gap = 24.0;
+            let whole = how_text.size().y + gap + code_text.size().y;
+            let top = room.center_top() + vec2(0.0, (room.height() - whole) / 2.0);
+            let under = top + vec2(0.0, how_text.size().y + gap);
+            let place = code_text.rect.translate(under.to_vec2());
+            let place = place.expand2(vec2(20.0, 8.0));
+            ui.painter().rect_filled(place, 16.0, colors.fill);
+            ui.painter().galley(top, how_text, colors.text);
+            ui.painter().galley(under, code_text, colors.text);
+            let id = ui.scope_id().with("code");
+            let response = ui.interact(room, id, Sense::hover());
+            let label = format!("{how}: {code}");
+            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &label));
+            return true;
+        }
         if self.shown.is_empty() {
             let text = if !self.query.is_empty() {
                 "Nothing found"
             } else if !self.group.is_empty() {
                 "No cards in this group yet"
+            } else if self.state.is_turning {
+                "Your history is being encrypted"
             } else if self.state.settings.is_on {
                 "What you copy appears here"
             } else {
@@ -722,6 +770,7 @@ impl Strip {
         let ink = Ink {
             colors,
             words: &words,
+            typefaces: Rc::clone(&self.typefaces),
         };
         let height = CARD.y.min(room.height() - 2.0 * 12.0);
         let mut act = None;
@@ -811,9 +860,9 @@ impl Strip {
             job.wrap = TextWrapping::truncate_at_width(room);
             painter.layout_job(job)
         };
-        let name = line(where_from(&card.face).into(), bold(18.0));
+        let name = line(where_from(&card.face).into(), bold(17.0));
         let time = ago(card.clipping.at, fae_clippings::now());
-        let time = line(time, FontId::proportional(15.0));
+        let time = line(time, FontId::proportional(14.0));
         let left = band.left() + 22.0;
         let middle = |y: f32, galley: &Galley| pos2(left, band.top() + y - galley.size().y / 2.0);
         painter.galley(middle(25.0, &name), name, Color32::WHITE);
@@ -857,6 +906,7 @@ impl Strip {
         }
         if opens {
             self.chosen.clone_from(&card.clipping.id);
+            self.has_chosen = true;
             self.menu = Some(Menu::new(corner, self.items_for(card)));
         } else if response.clicked() {
             return Some(Act::Paste(card.clipping.id.clone()));
@@ -918,10 +968,10 @@ impl Strip {
         }
         let inside = Rect::from_min_max(area.min + vec2(22.0, 20.0), area.max - vec2(22.0, 0.0));
         if let Some(link) = &face.link {
-            let title = Text::new(bold(24.0), colors.text).line(29.0);
+            let title = Text::new(bold(22.0), colors.text).line(27.0);
             let title = title.job(&link.title, ink, inside.width(), 5);
             let title = painter.layout_job(title);
-            let host = Text::new(FontId::proportional(17.0), colors.dim);
+            let host = Text::new(FontId::proportional(15.0), colors.dim);
             let host = painter.layout_job(host.job(&link.host, ink, inside.width(), 1));
             let height = title.size().y + 6.0 + host.size().y;
             let top = area.center().y - height / 2.0 + 2.0;
@@ -946,7 +996,7 @@ impl Strip {
             .map_or(rest.len(), |(at, _)| at);
         let mut text = String::from(if far.is_some() { "…" } else { "" });
         text += rest[..cut].trim_start();
-        let mono = FontId::monospace(16.0);
+        let mono = FontId::monospace(14.5);
         let width = inside.width();
         if is_terminal {
             let job = shell(&text, &mono, ink, width);
@@ -962,19 +1012,19 @@ impl Strip {
                         break;
                     }
                     let at = Rect::from_min_max(pos2(inside.left(), top), inside.max);
-                    top += draw_block(&painter, at, block, is_first, rich.font, ink);
+                    top += draw_block(&painter, at, block, is_first, rich.is_code, ink);
                     is_first = block.look != Look::Row;
                 }
             }
             rich => {
-                let is_mono = rich.as_ref().is_some_and(|rich| rich.font == Font::Mono);
-                let font = if is_mono {
-                    mono
+                let is_code = rich.as_ref().is_some_and(|rich| rich.is_code);
+                let plain = if is_code {
+                    Text::new(mono, colors.ink)
                 } else {
-                    FontId::proportional(17.0)
+                    Text::new(FontId::proportional(16.0), colors.ink)
                 };
-                let text = Text::new(font, colors.text).job(&text, ink, width, usize::MAX);
-                painter.galley(inside.min, painter.layout_job(text), colors.text);
+                let text = plain.job(&text, ink, width, usize::MAX);
+                painter.galley(inside.min, painter.layout_job(text), colors.ink);
             }
         }
         // The text goes on, so it fades.
@@ -1201,10 +1251,13 @@ impl Strip {
             );
             ui.painter().rect_filled(paper, 18.0, colors.paper);
             let inside = paper.shrink2(vec2(30.0, 26.0));
-            let sizes = Sizes::of(editor.text.font(), editor.is_terminal, true);
+            let sizes = Sizes::of(editor.text.is_code() || editor.is_terminal, true);
             let marks = editor.text.marks();
+            let typefaces = editor.text.typefaces(|names, is_bold| {
+                (self.typefaces.borrow_mut()).find(context, names, is_bold)
+            });
             let mut layout = |ui: &Ui, text: &dyn egui::TextBuffer, width: f32| {
-                let job = sizes.job(text.as_str(), &marks.borrow(), colors, width);
+                let job = sizes.job(text.as_str(), &marks.borrow(), &typefaces, colors, width);
                 ui.painter().layout_job(job)
             };
             let mut child = ui.new_child(UiBuilder::new().max_rect(inside));
@@ -1439,7 +1492,7 @@ struct Text {
 
 impl Text {
     fn new(font: FontId, color: Color32) -> Self {
-        let line_height = Some((font.size * 1.45).round());
+        let line_height = Some((font.size * line_of(&font.family)).round());
         Self {
             format: TextFormat {
                 font_id: font,
@@ -1509,7 +1562,7 @@ const SHELL: Color32 = Color32::from_rgb(0xec, 0xee, 0xf2);
 fn shell(text: &str, font: &FontId, ink: &Ink, width: f32) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = width;
-    let plain = Text::new(font.clone(), SHELL).line(25.0).format;
+    let plain = Text::new(font.clone(), SHELL).format;
     let colored = |color| TextFormat {
         color: opaque(color),
         ..plain.clone()
@@ -1544,65 +1597,65 @@ fn shell(text: &str, font: &FontId, ink: &Ink, width: f32) -> LayoutJob {
 
 /// How large each look is, on a card or in the editor.
 struct Sizes {
-    font: Font,
-    is_mono: bool,
+    is_code: bool,
     text: f32,
     title: f32,
     heading: f32,
 }
 
 impl Sizes {
-    fn of(font: Font, is_mono: bool, is_editor: bool) -> Self {
-        let text = match (font, is_editor) {
-            (Font::Serif, true) => 22.0,
-            (Font::Serif, false) => 18.0,
-            (Font::Sans, true) => 20.0,
-            (Font::Sans, false) => 17.0,
-            (Font::Mono, _) => 16.0,
-        };
+    fn of(is_code: bool, is_editor: bool) -> Self {
+        let scale = if is_editor { 1.2 } else { 1.0 };
         Self {
-            font,
-            is_mono: is_mono || font == Font::Mono,
-            text,
-            title: if is_editor { 32.0 } else { text * 1.39 },
-            heading: text * 1.15,
+            is_code,
+            text: scale * if is_code { 14.5 } else { 16.0 },
+            title: scale * 21.0,
+            heading: scale * 18.0,
         }
     }
 
-    fn format(&self, mark: Mark, color: Color32) -> TextFormat {
-        let [bold, italics, underline, strike] = mark.style;
+    /// `own` is the typeface that it was copied in, if it is there.
+    fn format(&self, mark: Mark, own: Option<FontFamily>, colors: &Colors) -> TextFormat {
+        let [_, italics, underline, strike] = mark.style;
         let is_large = matches!(mark.look, Look::Title | Look::Heading);
-        let family = match (
-            self.is_mono || mark.look == Look::Code,
-            self.font,
-            bold || is_large,
-        ) {
-            (true, _, true) => FontFamily::Name("code-bold".into()),
-            (true, _, false) => FontFamily::Monospace,
-            (_, Font::Serif, true) => FontFamily::Name("serif-bold".into()),
-            (_, Font::Serif, false) => FontFamily::Name("serif".into()),
-            (_, _, true) => FontFamily::Name("bold".into()),
-            (_, _, false) => FontFamily::Proportional,
+        let is_bold = is_bold(mark);
+        let is_code = self.is_code || mark.look == Look::Code;
+        let usual = match (is_code, is_bold) {
+            (true, true) => FontFamily::Name("code-bold".into()),
+            (true, false) => FontFamily::Monospace,
+            (false, true) => FontFamily::Name("bold".into()),
+            (false, false) => FontFamily::Proportional,
         };
+        let color = if is_bold { colors.text } else { colors.ink };
         let size = match mark.look {
             Look::Title => self.title,
             Look::Heading => self.heading,
             _ => self.text,
         };
-        let line = Stroke::new(1.0, color);
+        let stroke = Stroke::new(1.0, color);
+        let line = if is_large { 1.2 } else { line_of(&usual) };
+        let family = own.unwrap_or(usual);
         TextFormat {
             font_id: FontId::new(size, family),
             color,
             italics,
-            underline: if underline { line } else { Stroke::NONE },
-            strikethrough: if strike { line } else { Stroke::NONE },
-            line_height: Some((size * if is_large { 1.2 } else { 1.4 }).round()),
+            underline: if underline { stroke } else { Stroke::NONE },
+            strikethrough: if strike { stroke } else { Stroke::NONE },
+            line_height: Some((size * line).round()),
+            extra_letter_spacing: if is_large { size * -0.018 } else { 0.0 },
             ..TextFormat::default()
         }
     }
 
     /// For the editor.
-    fn job(&self, text: &str, marks: &[Mark], colors: &Colors, width: f32) -> LayoutJob {
+    fn job(
+        &self,
+        text: &str,
+        marks: &[Mark],
+        typefaces: &[[Option<FontFamily>; 2]],
+        colors: &Colors,
+        width: f32,
+    ) -> LayoutJob {
         let mut job = LayoutJob::default();
         job.wrap.max_width = width;
         let mut letters = text.char_indices().zip(marks).peekable();
@@ -1621,12 +1674,14 @@ impl Sizes {
             } else {
                 0.0
             };
-            job.append(&text[start..end], indent, self.format(*mark, colors.text));
+            let own = typefaces.get(mark.dress).cloned().unwrap_or_default();
+            let own = own[usize::from(is_bold(*mark))].clone();
+            job.append(&text[start..end], indent, self.format(*mark, own, colors));
             is_first = last == '\n';
         }
         if job.sections.is_empty() {
             // Otherwise the cursor has no height.
-            let format = self.format(Mark::default(), colors.text);
+            let format = self.format(Mark::default(), None, colors);
             job.append("", 0.0, format);
         }
         job
@@ -1658,16 +1713,30 @@ impl Sizes {
 
 const BULLET: f32 = 21.0;
 
+/// Headings always are.
+fn is_bold(mark: Mark) -> bool {
+    mark.style[0] || matches!(mark.look, Look::Title | Look::Heading)
+}
+
+/// How high a line is for the size of its letters.
+fn line_of(family: &FontFamily) -> f32 {
+    if *family == FontFamily::Monospace {
+        1.65
+    } else {
+        1.5
+    }
+}
+
 /// Returns how much room it has taken.
 fn draw_block(
     painter: &egui::Painter,
     area: Rect,
     block: &Block,
     is_first: bool,
-    font: Font,
+    is_code: bool,
     ink: &Ink,
 ) -> f32 {
-    let sizes = Sizes::of(font, false, false);
+    let sizes = Sizes::of(is_code, false);
     let lay_out = |runs: &[Run], width: f32, is_first: bool| {
         let mut job = LayoutJob::default();
         job.wrap.max_width = width;
@@ -1676,14 +1745,23 @@ fn draw_block(
             let mark = Mark {
                 style,
                 look: block.look,
+                ..Mark::default()
             };
-            let format = sizes.format(mark, ink.colors.text);
+            let own = (ink.typefaces.borrow_mut()).find(
+                painter.ctx(),
+                &typefaces_of(&run.css),
+                is_bold(mark),
+            );
+            let mut format = sizes.format(mark, own, ink.colors);
+            if is_first {
+                format.font_id.size = 15.0;
+            }
             add(&mut job, &run.text, &format, ink);
         }
         painter.layout_job(job)
     };
-    let gap = sizes.text * 0.4;
-    let text = ink.colors.text;
+    let gap = 8.0;
+    let text = ink.colors.ink;
     match block.look {
         Look::Row => {
             let count = block.cells.len().max(1);
@@ -1702,11 +1780,11 @@ fn draw_block(
                 } else {
                     left
                 };
-                painter.galley(pos2(left, area.top() + 6.0), cell, text);
+                painter.galley(pos2(left, area.top() + 7.0), cell, text);
             }
-            let bottom = area.top() + highest + 12.0;
+            let bottom = area.top() + highest + 14.0;
             painter.hline(area.x_range(), bottom, Stroke::new(1.0, ink.colors.line));
-            highest + 13.0
+            highest + 15.0
         }
         Look::Item => {
             let start = area.min + vec2(BULLET, 0.0);
@@ -1850,6 +1928,7 @@ mod tests {
         let ink = Ink {
             colors: &colors,
             words: &words,
+            typefaces: Rc::default(),
         };
         let text = Text::new(FontId::proportional(17.0), colors.text);
         let job = text.job("Hello İ LOud", &ink, 100.0, 9);

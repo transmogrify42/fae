@@ -1,6 +1,6 @@
 //! What a card shows. It is small, so that a client can have all of them at once, and search them.
 
-use crate::rich::{Font, Rich};
+use crate::rich::Rich;
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use fae_protocol::{Kind, Source};
@@ -90,7 +90,7 @@ impl Face {
         Self {
             link: link(text.trim(), rich.as_ref()),
             text: text.chars().take(TEXT).collect(),
-            rich: rich.filter(|rich| !rich.is_plain() || rich.font != Font::Sans),
+            rich: rich.filter(|rich| !rich.is_plain() || rich.is_code),
             picture: find(Kind::Image).and_then(picture),
             parts: things
                 .iter()
@@ -290,12 +290,14 @@ pub fn color_of(icon: &[u8]) -> String {
     if weight < all * 0.03 {
         return GRAY.into();
     }
-    let mut color = [red, green, blue].map(|part| part / weight);
-    // Strong enough to be a color, and with a contrast of 5 to 1.
-    let gray = color.iter().sum::<f64>() / 3.0;
-    color = color.map(|part| (gray + (part - gray) * 1.25).clamp(0.0, 1.0));
-    while contrast_with_white(color) < 5.0 {
-        color = color.map(|part| part * 0.96);
+    // The mean of many shades is pale, so it gets more of its color.
+    let brightest = red.max(green).max(blue);
+    let saturation = 1.0 - red.min(green).min(blue) / brightest;
+    let more = (saturation * 1.15 + 0.18).min(0.88) / saturation;
+    let mut color = [red, green, blue].map(|part| 1.0 - (1.0 - part / brightest) * more);
+    // White text on it has a contrast of 5.4 to 1.
+    while contrast_with_white(color) < 5.4 {
+        color = color.map(|part| part * 0.98);
     }
     let [red, green, blue] = color.map(|part| (part * 255.0).round() as u8);
     format!("#{red:02x}{green:02x}{blue:02x}")

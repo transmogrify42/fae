@@ -4006,9 +4006,11 @@ main fieldset {
  * the page and can't be seen, so that a click next to the strip closes it.
  */
 #strip {
-  --glass: light-dark(rgb(250 246 252 / 0.66), rgb(28 22 38 / 0.62));
+  --glass: light-dark(rgb(250 246 252 / 0.66), rgb(20 16 27 / 0.74));
   --paper: light-dark(#fff, #26252c);
-  --text: light-dark(#1b1720, #f7f5fa);
+  --text: light-dark(#17141b, #f7f5fa);
+  /* Softer, for longer text on paper. */
+  --ink: light-dark(#34303a, #d9d5df);
   --dim: light-dark(#4b4453, #cfc8d8);
   --fill: light-dark(rgb(40 10 60 / 0.1), rgb(255 255 255 / 0.16));
   --focus: light-dark(#0a6cff, #7fbaff);
@@ -4061,7 +4063,7 @@ main fieldset {
     }
   }
 
-  :is(button, input, .paper):focus-visible {
+  button:focus-visible {
     outline: 3px solid var(--focus);
     outline-offset: 0;
   }
@@ -4083,17 +4085,12 @@ main fieldset {
     height: 25.25rem;
     box-shadow:
       inset 0 1px 0 var(--rim),
-      0 -1rem 4.375rem rgb(10 0 30 / 0.35);
+      0 -0.25rem 1.5rem rgb(10 0 30 / 0.1);
     animation: rise 260ms cubic-bezier(0.2, 0.9, 0.3, 1);
   }
 
   > section > * {
     max-width: none;
-  }
-
-  /* What is around it shows that already. */
-  nav input:focus-visible {
-    outline: 0;
   }
 
   nav {
@@ -4178,6 +4175,7 @@ main fieldset {
 
   nav > div label {
     background: var(--fill);
+    box-shadow: inset 0 0 0 2px var(--focus);
 
     input {
       width: 9rem;
@@ -4286,7 +4284,9 @@ main fieldset {
       min-height: 0;
       box-sizing: border-box;
       padding: 1.25rem 1.375rem 0;
-      color: var(--text);
+      font-size: 1rem;
+      line-height: 1.5;
+      color: var(--ink);
       overflow: hidden;
       overflow-wrap: anywhere;
       border-radius: 1.5rem 1.5rem 0 0;
@@ -4298,6 +4298,7 @@ main fieldset {
     }
 
     > .terminal {
+      font: 450 0.90625rem / 1.65 atkinson-mono, monospace;
       color: #eceef2;
       background: #17181c;
       mask-image: none;
@@ -4310,6 +4311,10 @@ main fieldset {
       var {
         font-style: normal;
         color: #f0b072;
+      }
+
+      span {
+        display: inline-block;
       }
 
       mark {
@@ -4330,14 +4335,18 @@ main fieldset {
       b {
         display: -webkit-box;
         overflow: hidden;
-        font-size: 1.5rem;
+        font-size: 1.375rem;
+        font-weight: 620;
         line-height: 1.2;
+        letter-spacing: -0.018em;
+        color: var(--text);
         -webkit-box-orient: vertical;
         -webkit-line-clamp: 5;
       }
 
       span {
         overflow: hidden;
+        font-size: 0.9375rem;
         color: var(--dim);
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -4381,12 +4390,13 @@ main fieldset {
       }
 
       b {
-        font-size: 1.125rem;
+        font-size: 1.0625rem;
+        font-weight: 620;
         line-height: 1.6rem;
       }
 
       time {
-        font-size: 0.9375rem;
+        font-size: 0.875rem;
         line-height: 1.35rem;
       }
 
@@ -4427,14 +4437,21 @@ main fieldset {
 
   /* What is on a card, and in the editor. */
   :is(article > div, .paper) {
+    --usual: atkinson, sans-serif;
+
     p,
     h1,
     h2,
     ul,
     pre,
     table {
-      margin: 0 0 0.4em;
+      margin: 0 0 0.5rem;
       letter-spacing: normal;
+    }
+
+    :is(b, strong) {
+      font-weight: 680;
+      color: var(--text);
     }
 
     p {
@@ -4444,15 +4461,19 @@ main fieldset {
     }
 
     h1 {
-      font-size: 1.39em;
-      font-weight: 700;
-      line-height: 1.15;
+      font-size: 1.3125em;
+      font-weight: 680;
+      line-height: 1.2;
+      letter-spacing: -0.018em;
+      color: var(--text);
     }
 
     h2 {
-      font-size: 1.15em;
-      font-weight: 700;
+      font-size: 1.125em;
+      font-weight: 680;
       line-height: 1.2;
+      letter-spacing: -0.018em;
+      color: var(--text);
     }
 
     ul {
@@ -4461,11 +4482,14 @@ main fieldset {
 
     table {
       width: 100%;
+      font-variant-numeric: tabular-nums;
       border-collapse: collapse;
     }
 
     td {
-      padding: 0.375rem 0.5rem 0.375rem 0;
+      padding: 0.4375rem 0.5rem 0.4375rem 0;
+      font-size: 1em;
+      line-height: 1.5;
       border-bottom: 1px solid light-dark(#e6e3ea, #45424d);
 
       &:last-child:not(:first-child) {
@@ -4475,23 +4499,28 @@ main fieldset {
     }
 
     tr:first-child td {
-      font-size: 1.125rem;
-      font-weight: 700;
+      font-size: 0.9375em;
+      font-weight: 620;
+      color: var(--text);
     }
 
     pre {
-      font: 1rem / 1.55 atkinson-mono, monospace;
       white-space: pre-wrap;
     }
 
-    &.serif {
-      font-family: "Liberation Serif", "Times New Roman", Georgia, serif;
-      font-size: 1.125rem;
-      line-height: 1.4;
+    :is(pre, code),
+    &.code {
+      --usual: atkinson-mono, monospace;
+
+      font: 450 0.90625em / 1.65 atkinson-mono, monospace;
     }
 
-    &.mono {
-      font: 1rem / 1.55 atkinson-mono, monospace;
+    &.code {
+      font-size: 0.90625rem;
+    }
+
+    &:is(.code, .terminal) pre {
+      font-size: 1em;
     }
   }
 
@@ -4573,24 +4602,23 @@ main fieldset {
       min-height: 0;
       padding: 1.625rem 1.875rem;
       overflow: auto;
-      font-size: 1.25rem;
-      line-height: 1.45;
+      font-size: 1.1875rem;
+      line-height: 1.5;
+      color: var(--ink);
       overflow-wrap: anywhere;
       background: var(--paper);
       border-radius: 1.125rem;
     }
 
-    .paper:focus-visible {
+    /* The cursor in it shows that already. */
+    .paper {
       outline: 0;
     }
 
-    .serif {
-      font-size: 1.375rem;
-    }
+  }
 
-    .serif h1 {
-      font-size: 2rem;
-    }
+  > form .paper.code {
+    font-size: 1.0625rem;
   }
 
   > .menu {
@@ -4703,6 +4731,41 @@ main fieldset {
   }
 }
 
+/* While nothing here has the key. */
+#strip.closed {
+  > section {
+    height: 10.5rem;
+  }
+
+  nav {
+    position: absolute;
+    visibility: hidden;
+  }
+
+  .empty {
+    box-sizing: border-box;
+    gap: 0.875rem;
+    align-content: center;
+    height: 100%;
+    padding: 0 2rem;
+    line-height: 1.35;
+    color: var(--text);
+    text-align: center;
+
+    &[hidden] {
+      display: none;
+    }
+
+    code {
+      padding: 0.5rem 1.25rem;
+      font-size: 1.75rem;
+      letter-spacing: 0.05em;
+      background: var(--fill);
+      border-radius: 1rem;
+    }
+  }
+}
+
 @supports not (backdrop-filter: blur(1px)) {
   #strip {
     --glass: light-dark(#f3eff5f5, #221d2bf5);
@@ -4729,7 +4792,8 @@ main fieldset {
     line-height: 1.3;
   }
 
-  > :is(label, div) {
+  > :is(label, div),
+  .devices > div {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -4737,7 +4801,7 @@ main fieldset {
     padding: 0.875rem 0;
   }
 
-  b {
+  strong {
     display: block;
     font-size: 1.1875rem;
     font-weight: 700;
@@ -4750,6 +4814,128 @@ main fieldset {
     color: light-dark(#4b4453, #cfc8d8);
   }
 
+  [hidden] {
+    display: none !important;
+  }
+
+  .devices {
+    display: block;
+    padding: 0;
+
+    span {
+      margin-right: auto;
+    }
+
+    button {
+      margin-left: -0.75rem;
+    }
+  }
+
+  fieldset {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin: 0.5rem 0 0.75rem;
+    padding: 0;
+    border: 0;
+
+    label {
+      padding: 1.375rem;
+      background: light-dark(#fff, rgb(255 255 255 / 0.1));
+      border-radius: 1.5rem;
+      cursor: pointer;
+
+      &:has(:checked) {
+        box-shadow: 0 0 0 0.25rem light-dark(#0a6cff, #5b9dff);
+      }
+
+      &:has(:focus-visible) {
+        outline: 3px solid light-dark(#0a6cff, #7fbaff);
+        outline-offset: 6px;
+      }
+    }
+
+    input {
+      position: absolute;
+      opacity: 0;
+    }
+
+    svg {
+      display: block;
+      width: 2.75rem;
+      height: 2.75rem;
+      margin-bottom: 0.75rem;
+      fill: none;
+      stroke: light-dark(#0a6cff, #7fb2ff);
+      stroke-width: 1.6;
+      stroke-linecap: round;
+    }
+  }
+
+  .unlocking > button {
+    anchor-name: --unlocking;
+
+    &::after {
+      content: "";
+      display: inline-block;
+      width: 0.4375rem;
+      height: 0.4375rem;
+      margin: 0 0.125rem 0.1875rem 0.75rem;
+      border: solid;
+      border-width: 0 0.125rem 0.125rem 0;
+      rotate: 45deg;
+    }
+  }
+
+  #ways {
+    position-anchor: --unlocking;
+    position-area: bottom span-left;
+    position-try-fallbacks: flip-block;
+    width: 25rem;
+    margin: 0.5rem 0;
+    padding: 0.5rem;
+    color: inherit;
+    background: light-dark(#fdfbfe, #2b2633);
+    border: 0;
+    border-radius: 1.5rem;
+    box-shadow: 0 1rem 3.5rem rgb(20 0 40 / 0.35);
+
+    button {
+      position: relative;
+      display: block;
+      width: 100%;
+      height: auto;
+      padding: 0.875rem 1.125rem 0.875rem 3.125rem;
+      text-align: left;
+      color: inherit;
+      background: none;
+      border-radius: 1.0625rem;
+      cursor: default;
+
+      &[aria-checked="true"] {
+        background: light-dark(rgb(40 10 60 / 0.07), rgb(255 255 255 / 0.1));
+
+        &::before {
+          content: "";
+          position: absolute;
+          left: 1.375rem;
+          top: 1.125rem;
+          width: 0.4375rem;
+          height: 0.8125rem;
+          border: solid light-dark(#0a6cff, #7fb2ff);
+          border-width: 0 0.1875rem 0.1875rem 0;
+          rotate: 45deg;
+        }
+      }
+    }
+
+    p {
+      margin: 0.5rem 1.125rem 0.625rem 3.125rem;
+      font-size: 1rem;
+      color: light-dark(#4b4453, #cfc8d8);
+    }
+  }
+
   :is(select, div > button) {
     flex: none;
     height: 2.75rem;
@@ -4757,9 +4943,14 @@ main fieldset {
     font: 600 1.0625rem / 1 atkinson, sans-serif;
     color: inherit;
     background: light-dark(rgb(40 10 60 / 0.1), rgb(255 255 255 / 0.16));
-    border: 0;
+    border: 0 solid transparent;
     border-radius: 1.375rem;
     cursor: pointer;
+  }
+
+  /* Otherwise its arrow is right at the edge. */
+  label > select {
+    border-right: 0.75rem solid transparent;
   }
 
   [role="switch"] {

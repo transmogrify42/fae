@@ -14,13 +14,17 @@ use fae_protocol::{
     Clipping, Clippings, MOST_IN_FACE, Piece, Settings, Source, Target, ToClient, Told, Wanted,
     written,
 };
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
 
 /// How many messages of one person may wait. The parts of the largest image are half as many.
 const WAITING: usize = 512;
+
+/// This person's other desktops change the same history, and only the files say so.
+const BETWEEN_LOOKS: Duration = Duration::from_secs(2);
 
 /// The parts of a body are this large.
 const PART: usize = 128 << 10;
@@ -94,11 +98,21 @@ impl Collector {
         let (to, from) = sync_channel(4);
         let collect = move |from: Receiver<Collected>| {
             shelf.tidy();
-            while let Ok(what) = from.recv() {
-                match shelf.collect(what) {
-                    Ok(true) => viewers.clippings_changed(),
-                    Ok(false) => {}
-                    Err(reason) => log!("Can't add to the clipboard history: {reason}"),
+            let mut stamp = shelf.stamp();
+            loop {
+                let has_new = match from.recv_timeout(BETWEEN_LOOKS) {
+                    Ok(what) => shelf.collect(what).unwrap_or_else(|reason| {
+                        log!("Can't add to the clipboard history: {reason}");
+                        false
+                    }),
+                    Err(RecvTimeoutError::Timeout) if viewers.show_clippings() => false,
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                };
+                let before = std::mem::replace(&mut stamp, shelf.stamp());
+                if has_new || stamp != before {
+                    viewers.tell_clipping_rules();
+                    viewers.clippings_changed();
                 }
             }
         };
@@ -332,7 +346,11 @@ impl Work {
                 self.arriving = Some((id, body));
                 return Ok(None);
             }
-            Wanted::Save { clipping, into } => {
+            Wanted::Save {
+                clipping,
+                into,
+                before,
+            } => {
                 let body = self.arriving.take().filter(|(id, _)| *id == clipping.id);
                 let body = body.map(|(_, body)| body.ok_or("A part of this card is missing"));
                 let body = body.transpose()?;
@@ -340,7 +358,10 @@ impl Work {
                 if data.len() > MOST_IN_FACE || into != Target::Next && !may_collect(is_sealed) {
                     return Err(NOT_LIKE_THIS.into());
                 }
-                let before = shelf.find(&clipping.id).filter(|_| into != Target::Next);
+                let before = match into {
+                    Target::Next => Some(self.find(shelf, &before)?),
+                    _ => shelf.find(&clipping.id),
+                };
                 let clipping = self.stamped(clipping, before);
                 shelf.save(into, &clipping, data, body.as_deref())?;
             }

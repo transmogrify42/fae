@@ -2348,6 +2348,7 @@ dependencies = [
  "pollster 0.4.0",
  "pulseaudio",
  "quinn",
+ "rcgen",
  "rfd",
  "rustix 1.1.7",
  "rustls",

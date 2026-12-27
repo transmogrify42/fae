@@ -149,6 +149,10 @@ pub enum Wanted {
     Save {
         clipping: Clipping,
         into: Target,
+        /// Its id in the history that is there, if this goes to the next one. It stays with the
+        /// desktop that it comes from.
+        #[serde(default)]
+        before: String,
     },
     /// An icon or a group.
     Put {

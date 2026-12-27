@@ -20,13 +20,15 @@ import { Camera } from "./camera.ts";
 import { Chat } from "./chat.ts";
 import { Clipboard, isPaste } from "./clipboard.ts";
 import { ClipboardSettings } from "./clipboard-settings.ts";
-import { Desk, History, ServerShelf, type Told } from "./clippings.ts";
+import { Desk, type Told } from "./clippings.ts";
 import { Files } from "./files.ts";
 import { Form, type Other } from "./form.ts";
 import { Gamepads } from "./gamepads.ts";
 import * as island from "./island.ts";
 import * as side from "./side.ts";
 import { BUTTONS, KEYS } from "./keys.ts";
+import { Keeping } from "./keeping.ts";
+import { KINDS, TYPES } from "./face.ts";
 import { Layout } from "./layout.ts";
 import { colorOf, Overlay } from "./overlay.ts";
 import { type Paper, Pen } from "./pen.ts";
@@ -370,44 +372,56 @@ for (const button of toFiles) {
 const strip = new Strip();
 strip.onClose = takeKeyboard;
 strip.onProblem = say;
-strip.onPaste = (card) => ask(() => desk.ask({ does: "paste", id: card.id }));
+strip.onPaste = (card) => ask(() => keeping.paste(card, (things) => offer(things, true)));
 const desk = new Desk((about, data) => tell({ does: "clippings", about: JSON.stringify(about), data }));
-const clipboardSettings = new ClipboardSettings((wanted) => ask(() => desk.ask(wanted)));
+const keeping = new Keeping(desk);
+const clipboardSettings = new ClipboardSettings(keeping);
 clipboardSettings.onClose = takeKeyboard;
-let clippings: History | undefined;
-clipboardSettings.onClear = () => ask(() => clippings?.clear());
+clipboardSettings.onClear = () => ask(() => keeping.clear());
+keeping.onProblem = say;
+keeping.onChange = () => {
+  strip.show(keeping.history, keeping.state);
+  clipboardSettings.show();
+  shape(() => {
+    for (const button of toClipboard) {
+      button.hidden = !keeping.history;
+    }
+  });
+};
 
 /** Says why if it doesn't work. */
 function ask(what: () => Promise<unknown> | undefined): void {
   what()?.catch((reason: Error) => say(reason.message));
 }
 
-/** None if there is no history here, such as on an older desktop. */
-function setClippings(history: History | undefined): void {
-  clippings = strip.history = history;
-  shape(() => {
-    for (const button of toClipboard) {
-      button.hidden = !history;
-    }
-  });
+/** How many things the desktop was offered. */
+let offers = 0;
+
+/** The desktop can have these if an app there pastes. */
+function offer(things: Blob[], isFromHistory: boolean): void {
+  const number = ++offers;
+  tell({ does: "offer", things, number, pastes: isFromHistory });
+  if (isFromHistory) {
+    const kinds = things.map(({ type }) => KINDS.find((kind) => TYPES[kind] === type)!);
+    desk.say({ does: "pasteOffer", number, kinds });
+  } else {
+    keeping.offered(number, things);
+  }
 }
 
 function hearClippings(told: Told, data: Uint8Array<ArrayBuffer>): void {
   switch (told.tells) {
-    case "rules": {
-      const { rules } = told;
-      clipboardSettings.rules = rules;
-      strip.emptiness = rules.settings.isOn ? "What you copy appears here" : "The history is off. You can turn it on in Settings";
-      if (rules.signIn !== (clippings !== undefined)) {
-        setClippings(rules.signIn ? new History(new ServerShelf(desk)) : undefined);
-      }
+    case "rules":
+      keeping.follow(told.rules);
       break;
-    }
     case "changed":
-      strip.refresh();
+      keeping.changed();
       break;
     case "copied":
+      keeping.copied(told.number, told.source, data);
+      break;
     case "pasted":
+      keeping.pasted(told.number);
       break;
     default:
       desk.hear(told, data);
@@ -415,7 +429,7 @@ function hearClippings(told: Told, data: Uint8Array<ArrayBuffer>): void {
 }
 
 function openStrip(): void {
-  if (clippings && people.canControl) {
+  if (keeping.history && people.canControl) {
     // The desktop doesn't hear when these go up.
     letGo();
     show(undefined);
@@ -704,7 +718,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       pointAs();
       settings.sayAll();
       desk.startOver();
-      desk.say({ does: "start", collects: false });
+      keeping.start();
       sound.sayAll();
       call.sayAll();
       gamepads.startOver();
@@ -829,6 +843,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       break;
     case "copied":
       void clipboard.copied(data.things);
+      keeping.arrived(data.number, data.things);
       break;
     case "clippings":
       hearClippings(JSON.parse(data.about) as Told, data.data);
@@ -1260,7 +1275,7 @@ addEventListener("keydown", (event) => {
   if (!isActive(event) || isComposing(event) || softKeys.isOpen) {
     return;
   }
-  if (clippings && isClipboardShortcut(event) && !board.isOpen) {
+  if (keeping.history && isClipboardShortcut(event) && !board.isOpen) {
     event.preventDefault();
     if (!event.repeat) {
       openStrip();
@@ -1329,7 +1344,7 @@ addEventListener("paste", (event) => {
     event.preventDefault();
     const things = clipboard.pasted(event);
     if (things.length > 0) {
-      tell({ does: "offer", things });
+      offer(things, false);
     }
   }
 });

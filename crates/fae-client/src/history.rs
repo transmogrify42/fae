@@ -4,11 +4,15 @@
 //! It has its own thread, which waits for the desktop's answers, and for the disk.
 
 use crate::clipboard;
+use crate::identity::Identity;
 use crate::session::Remote;
+use crate::unlocking::{self, Unlocking};
 use egui::ColorImage;
-use fae_clippings::{Block, Collected, Face, Font, Rich, Run, Shelf, Things, body, parts_of};
+use fae_clippings::{
+    Block, Collected, Face, Key, KeyBytes, Rich, Run, Shelf, Things, body, parts_of,
+};
 use fae_protocol::{
-    Clipping, Clippings, Kind, Piece, Received, Rules, Settings, Source, Target, ToClient,
+    Clipping, Clippings, Holder, Kind, Piece, Received, Rules, Settings, Source, Target, ToClient,
     ToServer, Told, Wanted, written,
 };
 use serde::{Deserialize, Serialize};
@@ -61,6 +65,14 @@ pub enum Wish {
     },
     /// Whether to keep it on this computer.
     KeepHere(bool),
+    /// Whether only their certificate and their devices open the one on the server.
+    Seal(bool),
+    /// Lets this one open it.
+    Allow(Holder),
+    /// No longer, or not at all.
+    Forbid(Holder),
+    /// Gives up what nobody can open any more.
+    StartOver,
 }
 
 pub enum News {
@@ -77,6 +89,14 @@ pub struct State {
     pub is_here: bool,
     /// Those of the place where it is.
     pub settings: Settings,
+    /// Someone has to allow this computer first, and compares this code.
+    pub code: Option<String>,
+    /// They have a certificate that opens it, or would. Otherwise that is this computer.
+    pub has_certificate: bool,
+    /// It is being encrypted again, which can take a while.
+    pub is_turning: bool,
+    /// The others that open it, or ask for that.
+    pub holders: Vec<Holder>,
 }
 
 impl State {
@@ -168,9 +188,39 @@ impl Place for Shelf {
     }
 }
 
+/// Which history something goes to, and what it is encrypted with here. None if the desktop does that.
+struct Goal {
+    target: Target,
+    key: Option<Key>,
+}
+
+impl Goal {
+    fn new(target: Target, key: Option<&KeyBytes>) -> Self {
+        Self {
+            target,
+            key: key.map(Key::new),
+        }
+    }
+
+    fn seal(&self, piece: Piece, id: &str, data: Vec<u8>) -> Result<Vec<u8>, String> {
+        match &self.key {
+            Some(key) => key.seal(piece, id, &data),
+            None => Ok(data),
+        }
+    }
+
+    /// Those that come from the desktop's own key are as good as any.
+    fn id(&self, things: &Things, before: &str) -> String {
+        (self.key.as_ref()).map_or_else(|| before.to_owned(), |key| key.id(things))
+    }
+}
+
 /// Asks the desktop, and waits for its answers.
 struct Desk {
     remote: Remote,
+    goal: Goal,
+    /// Those that `list` has found.
+    holders: Vec<Holder>,
     changes: Receiver<Change>,
     /// What came while this waited for something else.
     later: VecDeque<Change>,
@@ -208,6 +258,143 @@ impl Desk {
         self.answer()
     }
 
+    /// None if it is damaged, or if this doesn't have its key.
+    fn open(&self, piece: Piece, id: &str, data: Vec<u8>) -> Option<Vec<u8>> {
+        match &self.goal.key {
+            Some(key) => key.open(piece, id, &data),
+            None => Some(data),
+        }
+    }
+
+    fn put(&mut self, goal: &Goal, piece: Piece, id: &str, data: Vec<u8>) -> Result<(), String> {
+        let data = goal.seal(piece, id, data)?;
+        let wanted = Wanted::Put {
+            piece,
+            id: id.to_owned(),
+            into: goal.target,
+        };
+        self.ask(&wanted, &data).map(drop)
+    }
+
+    /// `before` is its id in the history that is there, if this is for the next one.
+    fn send(
+        &mut self,
+        goal: &Goal,
+        clipping: &Clipping,
+        face: &Face,
+        body: Option<Vec<u8>>,
+        before: String,
+    ) -> Result<(), String> {
+        let id = &clipping.id;
+        if let Some(body) = body {
+            let body = goal.seal(Piece::Body, id, body)?;
+            for (index, part) in body.chunks(PART).enumerate() {
+                let wanted = Wanted::Part {
+                    id: id.clone(),
+                    start: (index * PART) as u64,
+                    size: body.len() as u64,
+                };
+                self.say(&wanted, part);
+            }
+        }
+        let wanted = Wanted::Save {
+            clipping: clipping.clone(),
+            into: goal.target,
+            before,
+        };
+        let face = goal.seal(Piece::Face, id, in_json(face))?;
+        self.ask(&wanted, &face).map(drop)
+    }
+
+    /// Lends it out, because `put` and `send` need the rest of this.
+    fn with_goal<T>(&mut self, act: impl FnOnce(&mut Self, &Goal) -> T) -> T {
+        let goal = std::mem::replace(&mut self.goal, Goal::new(Target::Open, None));
+        let done = act(self, &goal);
+        self.goal = goal;
+        done
+    }
+
+    /// Puts a copy that the desktop can't read into a sealed history.
+    fn collect(&mut self, what: &Collected) -> Result<(), String> {
+        let goal = Goal::new(self.goal.target, None);
+        let goal = std::mem::replace(&mut self.goal, goal);
+        let Some(key) = &goal.key else {
+            return Ok(());
+        };
+        let before = |id: &str| {
+            let ids = [id.to_owned()];
+            let face = self.read(Piece::Face, &ids).ok()?.remove(id)?;
+            serde_json::from_slice(&key.open(Piece::Face, id, &face)?).ok()
+        };
+        let (clipping, face) = what.clipping(key, before);
+        let icon = &clipping.icon;
+        let mut done = Ok(());
+        if !icon.is_empty() {
+            done = self.put(&goal, Piece::Icon, icon, what.icon.clone());
+        }
+        let body = body(&what.things);
+        let done =
+            done.and_then(|()| self.send(&goal, &clipping, &face, Some(body), String::new()));
+        self.goal = goal;
+        done
+    }
+
+    /// Makes a history with another key out of this one. The other one goes away with its key.
+    fn turn(&mut self, key: Option<&KeyBytes>, holders: Vec<Holder>) -> Result<(), String> {
+        let next = Goal::new(Target::Next, key);
+        let is_sealed = key.is_some();
+        self.ask(&Wanted::Begin { is_sealed, holders }, &[])?;
+        // What someone copies meanwhile comes along too.
+        let mut done = HashMap::new();
+        let groups = loop {
+            let (mut clippings, groups) = self.list()?;
+            clippings.retain(|clipping| done.get(&clipping.id) != Some(&clipping.changed));
+            if clippings.is_empty() {
+                break groups;
+            }
+            for clipping in clippings {
+                done.insert(clipping.id.clone(), clipping.changed);
+                self.turn_one(&next, clipping)?;
+            }
+        };
+        for (id, group) in self.read(Piece::Group, &groups)? {
+            self.put(&next, Piece::Group, &id, group)?;
+        }
+        self.ask(&Wanted::Turn, &[]).map(drop)
+    }
+
+    fn turn_one(&mut self, next: &Goal, clipping: Clipping) -> Result<(), String> {
+        let before = clipping.id.clone();
+        let ids = [before.clone()];
+        let face = self.read(Piece::Face, &ids)?.remove(&before);
+        let face: Option<Face> = face.and_then(|face| serde_json::from_slice(&face).ok());
+        let body = match self.body(&before) {
+            Err(reason) if reason == LOST => return Err(reason),
+            body => body.ok(),
+        };
+        let things = face.as_ref().zip(body.as_ref());
+        let things = things.and_then(|(face, body)| parts_of(body, &face.parts));
+        // What is damaged stays behind.
+        let (Some(face), Some(body), Some(things)) = (face, body, things) else {
+            return Ok(());
+        };
+        let icons = [clipping.icon.clone()];
+        let icon = match clipping.icon.is_empty() {
+            true => None,
+            false => self.read(Piece::Icon, &icons)?.remove(&clipping.icon),
+        };
+        let icon = icon.map(|icon| vec![(Kind::Image, icon)]);
+        let clipping = Clipping {
+            id: next.id(&things, &before),
+            icon: (icon.as_ref()).map_or_else(String::new, |icon| next.id(icon, &clipping.icon)),
+            ..clipping
+        };
+        if let Some((_, icon)) = icon.and_then(|mut icon| icon.pop()) {
+            self.put(next, Piece::Icon, &clipping.icon, icon)?;
+        }
+        self.send(next, &clipping, &face, Some(body), before)
+    }
+
     fn body(&mut self, id: &str) -> Result<Vec<u8>, String> {
         let mut body = Vec::new();
         loop {
@@ -220,7 +407,7 @@ impl Desk {
             };
             body.extend(&data);
             if body.len() as u64 >= size {
-                return Ok(body);
+                return self.open(Piece::Body, id, body).ok_or_else(|| GONE.into());
             }
             if data.is_empty() {
                 return Err(GONE.into());
@@ -234,8 +421,13 @@ impl Place for Desk {
     fn list(&mut self) -> Result<(Vec<Clipping>, Vec<String>), String> {
         match self.ask(&Wanted::List, &[])?.0 {
             Told::List {
-                clippings, groups, ..
-            } => Ok((clippings, groups)),
+                clippings,
+                groups,
+                holders,
+            } => {
+                self.holders = holders;
+                Ok((clippings, groups))
+            }
             _ => Err("The desktop has said something else".into()),
         }
     }
@@ -257,6 +449,7 @@ impl Place for Desk {
         for _ in 0..count {
             if let (Told::Piece { id, .. }, data) = self.answer()?
                 && !data.is_empty()
+                && let Some(data) = self.open(piece, &id, data)
             {
                 found.insert(id, data);
             }
@@ -270,29 +463,12 @@ impl Place for Desk {
         face: &Face,
         body: Option<&[u8]>,
     ) -> Result<(), String> {
-        let body = body.unwrap_or_default();
-        for (index, part) in body.chunks(PART).enumerate() {
-            let wanted = Wanted::Part {
-                id: clipping.id.clone(),
-                start: (index * PART) as u64,
-                size: body.len() as u64,
-            };
-            self.say(&wanted, part);
-        }
-        let wanted = Wanted::Save {
-            clipping: clipping.clone(),
-            into: Target::Open,
-        };
-        self.ask(&wanted, &in_json(face)).map(drop)
+        let body = body.map(<[u8]>::to_vec);
+        self.with_goal(|desk, goal| desk.send(goal, clipping, face, body, String::new()))
     }
 
     fn save_group(&mut self, id: &str, group: &[u8]) -> Result<(), String> {
-        let wanted = Wanted::Put {
-            piece: Piece::Group,
-            id: id.to_owned(),
-            into: Target::Open,
-        };
-        self.ask(&wanted, group).map(drop)
+        self.with_goal(|desk, goal| desk.put(goal, Piece::Group, id, group.to_vec()))
     }
 
     fn delete(&mut self, id: &str) -> Result<(), String> {
@@ -335,12 +511,15 @@ fn in_json(what: &impl Serialize) -> Vec<u8> {
 pub fn start(
     remote: Remote,
     clipboard: Sender<clipboard::Change>,
+    identity: Option<Arc<Identity>>,
     changes: Receiver<Change>,
     tell: impl Fn(News) + Send + 'static,
 ) {
     let history = History {
         desk: Desk {
             remote,
+            goal: Goal::new(Target::Open, None),
+            holders: Vec::new(),
             changes,
             later: VecDeque::new(),
         },
@@ -348,7 +527,11 @@ pub fn start(
         clipboard,
         tell: Box::new(tell),
         state: State::default(),
+        rules: None,
         is_told: false,
+        unlocking: Unlocking::new(identity),
+        key: None,
+        has_asked: false,
         is_seen: false,
         known: BTreeMap::new(),
         icons: HashMap::new(),
@@ -366,8 +549,14 @@ struct History {
     clipboard: Sender<clipboard::Change>,
     tell: Box<dyn Fn(News) + Send>,
     state: State,
+    /// The last ones that the desktop has told.
+    rules: Option<Rules>,
     /// Whether the desktop knows that this collects.
     is_told: bool,
+    unlocking: Unlocking,
+    /// The one of a sealed history, once something here has opened it.
+    key: Option<KeyBytes>,
+    has_asked: bool,
     /// Someone looks at it.
     is_seen: bool,
     /// By their ids.
@@ -380,18 +569,25 @@ impl History {
         while let Some(change) = self.desk.next() {
             let done = match change {
                 Change::Connected => {
-                    self.is_told = false;
+                    (self.is_told, self.has_asked) = (false, false);
+                    self.rules = None;
                     self.desk.say(&Wanted::Start { collects: false }, &[]);
                     Ok(())
                 }
                 Change::Lost => Ok(()),
-                Change::Told(Told::Rules { rules }, _) => {
-                    self.follow(rules);
+                // They come again after each list, too.
+                Change::Told(Told::Rules { rules }, _) if self.rules.as_ref() == Some(&rules) => {
                     Ok(())
                 }
-                Change::Told(Told::Changed, _) if self.is_seen && !self.state.is_here => {
-                    self.refresh()
+                Change::Told(Told::Rules { rules }, _) => {
+                    self.rules = Some(rules.clone());
+                    self.follow(rules)
                 }
+                Change::Told(Told::Changed, _) if self.state.is_here => Ok(()),
+                Change::Told(Told::Changed, _) if self.state.settings.is_sealed => {
+                    self.look_at_holders()
+                }
+                Change::Told(Told::Changed, _) if self.is_seen => self.refresh(),
                 Change::Told(..) => Ok(()),
                 Change::Collect(things, source, icon) => self.collect(things, source, icon),
                 Change::Wish(wish) => self.fulfil(wish),
@@ -402,7 +598,7 @@ impl History {
         }
     }
 
-    fn follow(&mut self, rules: Rules) {
+    fn follow(&mut self, rules: Rules) -> Result<(), String> {
         let wants_here = crate::kept::keeps_clipboard_here();
         let can_here = rules.this_computer && self.here.is_some();
         let is_here = can_here && (wants_here || !rules.on_server());
@@ -417,12 +613,127 @@ impl History {
             },
             is_here,
             rules,
+            ..State::default()
         };
         self.state.rules.this_computer = can_here;
-        if std::mem::replace(&mut self.is_told, is_here) != is_here {
-            self.desk.say(&Wanted::Start { collects: is_here }, &[]);
+        let is_sealed = self.state.settings.is_sealed && !is_here;
+        self.state.has_certificate = self.unlocking.has_certificate();
+        if is_sealed {
+            self.unlock()?;
+        } else {
+            self.open_with(None);
         }
+        let collects = is_here || self.key.is_some();
+        if std::mem::replace(&mut self.is_told, collects) != collects {
+            self.desk.say(&Wanted::Start { collects }, &[]);
+        }
+        self.tell_state();
+        // An administrator can allow only one of the two.
+        let rules = &self.state.rules;
+        let has_other = rules.on_server() && !is_here;
+        let must_turn = has_other
+            && !(if is_sealed {
+                rules.certificate
+            } else {
+                rules.sign_in
+            });
+        if must_turn && self.state.code.is_none() {
+            return self.turn(!is_sealed);
+        }
+        Ok(())
+    }
+
+    fn tell_state(&self) {
         (self.tell)(News::State(self.state.clone()));
+    }
+
+    fn open_with(&mut self, key: Option<KeyBytes>) {
+        if key != self.key {
+            self.known.clear();
+            self.icons.clear();
+        }
+        self.key = key;
+        let target = if key.is_some() {
+            Target::Sealed
+        } else {
+            Target::Open
+        };
+        self.desk.goal = Goal::new(target, self.key.as_ref());
+    }
+
+    /// Finds the key of a sealed history, or asks the other devices for it.
+    fn unlock(&mut self) -> Result<(), String> {
+        self.desk.list()?;
+        let key = self.unlocking.open(&self.desk.holders);
+        self.open_with(key);
+        self.state.code = None;
+        let own = self.unlocking.own();
+        self.state.has_certificate = self.desk.holders.iter().any(|holder| holder.is_certificate);
+        let Some(key) = key else {
+            let own = own?;
+            self.state.code = Some(unlocking::code_of(&own));
+            let is_there = |holder: &Holder| holder.id == own.id;
+            // Once is enough, because someone can have said no.
+            if !std::mem::replace(&mut self.has_asked, true)
+                && !self.desk.holders.iter().any(is_there)
+            {
+                self.desk.ask(&Wanted::Ask { holder: own }, &[])?;
+            }
+            return Ok(());
+        };
+        // This computer was allowed earlier, and now there is a certificate that can do the same, such
+        // as a renewed one.
+        if let Ok(own) = own
+            && own.is_certificate
+            && !(self.desk.holders.iter())
+                .any(|holder| holder.id == own.id && !holder.wrapped.is_empty())
+        {
+            self.hold(unlocking::allow(&key, own)?)?;
+        }
+        self.show_holders();
+        Ok(())
+    }
+
+    fn hold(&mut self, holder: Holder) -> Result<(), String> {
+        self.desk.ask(&Wanted::Hold { holder }, &[]).map(drop)
+    }
+
+    fn show_holders(&mut self) {
+        let others = self.desk.holders.iter();
+        let others = others.filter(|holder| !self.unlocking.is_own(holder));
+        self.state.holders = others.cloned().collect();
+    }
+
+    /// Something has changed in a sealed history.
+    fn look_at_holders(&mut self) -> Result<(), String> {
+        let before = self.desk.holders.clone();
+        self.desk.list()?;
+        if self.desk.holders != before {
+            // It can have another key now.
+            self.follow(self.state.rules.clone())?;
+        }
+        if self.is_seen && self.key.is_some() {
+            self.refresh()?;
+        }
+        Ok(())
+    }
+
+    fn turn(&mut self, is_sealed: bool) -> Result<(), String> {
+        self.state.is_turning = true;
+        self.tell_state();
+        let done = self.turn_all(is_sealed);
+        self.state.is_turning = false;
+        self.tell_state();
+        done
+    }
+
+    fn turn_all(&mut self, is_sealed: bool) -> Result<(), String> {
+        if !is_sealed {
+            return self.desk.turn(None, Vec::new());
+        }
+        let key = Key::make()?;
+        let own = unlocking::allow(&key, self.unlocking.own()?)?;
+        self.desk.turn(Some(&key), vec![own])
     }
 
     fn place(&mut self) -> &mut dyn Place {
@@ -516,11 +827,13 @@ impl History {
             display: 0,
             name: String::new(),
         };
-        if let Some(here) = self.here.as_ref().filter(|_| self.state.is_here)
-            && here.collect(what)?
-            && self.is_seen
-        {
-            self.refresh()?;
+        if let Some(here) = self.here.as_ref().filter(|_| self.state.is_here) {
+            if here.collect(what)? && self.is_seen {
+                self.refresh()?;
+            }
+        } else if self.key.is_some() && self.state.settings.is_on {
+            // The desktop then says that something has changed.
+            self.desk.collect(&what)?;
         }
         Ok(())
     }
@@ -544,7 +857,7 @@ impl History {
                     return Ok(());
                 }
             }
-            Wish::Paste(id) if self.state.is_here => {
+            Wish::Paste(id) if self.state.is_here || self.key.is_some() => {
                 let things = self.things(&id)?;
                 // This only fails after the window has closed.
                 let _ = self.clipboard.send(clipboard::Change::Paste(things));
@@ -589,14 +902,38 @@ impl History {
             Wish::Clear => self.place().clear()?,
             Wish::Set { is_on, days } => {
                 self.place().set(is_on, days)?;
-                self.follow(self.state.rules.clone());
                 // The desktop says it itself.
-                return Ok(());
+                return if self.state.is_here {
+                    self.follow(self.state.rules.clone())
+                } else {
+                    Ok(())
+                };
             }
             Wish::KeepHere(is_here) => {
                 crate::kept::keep_clipboard_here(is_here);
-                self.follow(self.state.rules.clone());
+                self.follow(self.state.rules.clone())?;
             }
+            Wish::Seal(is_sealed) => return self.turn(is_sealed),
+            Wish::Allow(holder) => {
+                let key = self.key.ok_or(LOST)?;
+                return self.hold(unlocking::allow(&key, holder)?);
+            }
+            Wish::Forbid(holder) => {
+                let wrapped = String::new();
+                return self.hold(Holder { wrapped, ..holder });
+            }
+            Wish::StartOver => {
+                let is_sealed = !self.state.rules.sign_in;
+                let holders = match is_sealed {
+                    true => vec![unlocking::allow(&Key::make()?, self.unlocking.own()?)?],
+                    false => Vec::new(),
+                };
+                self.desk.ask(&Wanted::Begin { is_sealed, holders }, &[])?;
+                return self.desk.ask(&Wanted::Turn, &[]).map(drop);
+            }
+        }
+        if self.state.code.is_some() {
+            return Ok(());
         }
         if self.is_seen { self.refresh() } else { Ok(()) }
     }
@@ -621,7 +958,7 @@ fn readable(things: &Things) -> Rich {
         let mut found = things.iter().filter(move |(one, _)| *one == kind);
         found.next().map(|(_, data)| String::from_utf8_lossy(data))
     };
-    let rich = find(Kind::RichText).map(|html| Rich::read(&html, usize::MAX));
+    let rich = find(Kind::RichText).map(|html| Rich::read_all(&html));
     if let Some(rich) = rich.filter(|rich| !rich.is_plain()) {
         return rich;
     }
@@ -634,7 +971,7 @@ fn readable(things: &Things) -> Rich {
         ..Block::default()
     };
     Rich {
-        font: Font::Sans,
+        is_code: false,
         blocks: text.split('\n').map(block).collect(),
     }
 }

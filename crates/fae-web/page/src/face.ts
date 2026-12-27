@@ -46,6 +46,8 @@ export const TYPES: Record<Kind, string> = {
   image: "image/png",
 };
 
+export const KINDS = Object.keys(TYPES) as Kind[];
+
 export function readText(data: Uint8Array): string {
   return new TextDecoder().decode(data);
 }
@@ -61,7 +63,7 @@ export async function faceOf(things: Thing[], source: Source): Promise<Face> {
   return {
     link: linkOf(text.trim(), formatted) ?? null,
     text: [...text.slice(0, 2 * TEXT)].slice(0, TEXT).join(""),
-    rich: formatted && (!rich.isPlain(formatted) || formatted.font !== "sans") ? formatted : null,
+    rich: formatted && (!rich.isPlain(formatted) || formatted.isCode) ? formatted : null,
     picture: (image && (await pictureOf(image))) ?? null,
     parts: things.map(({ kind, data }) => [kind, data.length]),
     source,

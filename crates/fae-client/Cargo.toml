@@ -88,5 +88,6 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 fae-x264.workspace = true
 tokio = { workspace = true, features = ["net"] }

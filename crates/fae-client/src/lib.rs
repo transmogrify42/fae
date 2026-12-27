@@ -71,7 +71,9 @@ mod themes;
 mod timeline;
 mod tree;
 pub mod tunnel;
+mod typefaces;
 mod ui;
+mod unlocking;
 mod usb;
 mod wake;
 mod watching;
@@ -107,7 +109,7 @@ pub fn start(find_local: FindLocal, link: Option<String>) -> Result<(), String> 
 
 fn show_route(route: impl session::Route + Send + 'static, options: Options) -> Result<(), String> {
     let found = start::Found {
-        begin: start::begin(route),
+        begin: start::begin(route, None),
         runtime: None,
     };
     window::show(found, options)

@@ -1,25 +1,20 @@
 //! Formatted text, as far as cards show it: what is bold and so on, headings, lists and tables. Apps
 //! write HTML in many ways. All of them become the same few things here, so nothing in it can run, or
 //! ask for something from the network.
+//!
+//! Whoever changes some of it also needs its typefaces, sizes and colors, so that an app gets those
+//! back. Only the CSS below comes along, and only with values that are harmless. Cards only need the
+//! names of the typefaces, and show those that are installed.
 
-use scraper::{ElementRef, Html, Node};
+use scraper::{ElementRef, Html, Node, Selector};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Rich {
-    pub font: Font,
+    /// It has the letters of a terminal or an editor, which all are as wide.
+    pub is_code: bool,
     pub blocks: Vec<Block>,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Font {
-    /// What HTML has if it says nothing.
-    #[default]
-    Serif,
-    Sans,
-    Mono,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +36,8 @@ pub enum Look {
 #[serde(default, rename_all = "camelCase")]
 pub struct Block {
     pub look: Look,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub css: String,
     /// Only rows have more than one.
     pub cells: Vec<Vec<Run>>,
 }
@@ -58,7 +55,43 @@ pub struct Run {
     pub underline: bool,
     #[serde(skip_serializing_if = "is_false")]
     pub strike: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub css: String,
+    /// Where it leads to.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub link: String,
 }
+
+/// What stays of the CSS of text and of whole blocks.
+const TEXT_CSS: [&str; 4] = ["color", "background-color", "font-family", "font-size"];
+const BLOCK_CSS: [&str; 6] = [
+    "text-align",
+    "line-height",
+    "margin-top",
+    "margin-bottom",
+    "margin-left",
+    "text-indent",
+];
+const LONGEST_VALUE: usize = 200;
+const LONGEST_NAME: usize = 64;
+const MOST_NAMES: usize = 4;
+/// These name no typeface.
+const GENERIC: [&str; 11] = [
+    "serif",
+    "sans-serif",
+    "monospace",
+    "cursive",
+    "fantasy",
+    "system-ui",
+    "emoji",
+    "math",
+    "inherit",
+    "initial",
+    "unset",
+];
+const LONGEST_LINK: usize = 2000;
+/// More rules than this, no clipboard needs.
+const MOST_RULES: usize = 500;
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde needs it")]
 fn is_false(is: &bool) -> bool {
@@ -69,16 +102,27 @@ fn is_false(is: &bool) -> bool {
 const DEEPEST: usize = 200;
 
 impl Rich {
-    /// Reads HTML, up to about this many letters of its text.
+    /// What a card shows of HTML, up to about this many letters of its text.
     pub fn read(html: &str, most: usize) -> Self {
+        Self::read_with(html, most, false)
+    }
+
+    /// All of it, for someone who changes it.
+    pub fn read_all(html: &str) -> Self {
+        Self::read_with(html, usize::MAX, true)
+    }
+
+    fn read_with(html: &str, most: usize, keeps_css: bool) -> Self {
         // Windows puts something before it.
         let html = html.find('<').map_or(html, |start| &html[start..]);
         let page = Html::parse_document(html);
         let mut reader = Reader {
             blocks: Vec::new(),
             left: most,
+            rules: rules_of(&page),
+            keeps_css,
         };
-        reader.children(page.root_element(), &Run::default(), Look::Text, 0);
+        reader.children(page.root_element(), &Style::default(), Look::Text, 0);
         let mut blocks = reader.blocks;
         for block in &mut blocks {
             block
@@ -88,7 +132,7 @@ impl Rich {
         }
         blocks.retain(|block| block.cells.iter().any(|cell| !cell.is_empty()));
         Self {
-            font: font(html),
+            is_code: is_code(html),
             blocks,
         }
     }
@@ -96,8 +140,11 @@ impl Rich {
     /// Whether there is anything that plain text doesn't have.
     pub fn is_plain(&self) -> bool {
         self.blocks.iter().all(|block| {
-            let is_plain = |run: &Run| !(run.bold || run.italic || run.underline || run.strike);
-            block.look == Look::Text && block.cells.iter().flatten().all(is_plain)
+            let bare = Run::default();
+            let is_plain = |run: &Run| run.looks_like(&bare);
+            block.look == Look::Text
+                && block.css.is_empty()
+                && block.cells.iter().flatten().all(is_plain)
         })
     }
 
@@ -109,11 +156,7 @@ impl Rich {
 
     /// For apps. The page makes the same.
     pub fn html(&self) -> String {
-        let mut html = String::from(match self.font {
-            Font::Serif => r#"<meta charset="utf-8"><div style="font-family: serif">"#,
-            Font::Sans => r#"<meta charset="utf-8"><div style="font-family: sans-serif">"#,
-            Font::Mono => r#"<meta charset="utf-8"><div style="font-family: monospace">"#,
-        });
+        let mut html = String::from(r#"<meta charset="utf-8">"#);
         let mut before = Look::Text;
         for block in &self.blocks {
             if block.look != before {
@@ -129,7 +172,7 @@ impl Rich {
                 Look::Row => "tr",
                 Look::Code => "pre",
             };
-            html += &format!("<{tag}>");
+            html += &format!("<{tag}{}>", style(&block.css));
             for cell in &block.cells {
                 let cell: String = cell.iter().map(Run::html).collect();
                 html += &match block.look {
@@ -139,7 +182,7 @@ impl Rich {
             }
             html += &format!("</{tag}>");
         }
-        html + around(before).1 + "</div>"
+        html + around(before).1
     }
 }
 
@@ -166,41 +209,72 @@ impl Run {
                 html = format!("<{tag}>{html}</{tag}>");
             }
         }
+        if !self.link.is_empty() {
+            html = format!("<a href=\"{}\">{html}</a>", quoted(&self.link));
+        }
+        if !self.css.is_empty() {
+            html = format!("<span{}>{html}</span>", style(&self.css));
+        }
         html
     }
 
-    fn looks_like(&self, other: &Self) -> bool {
+    pub fn looks_like(&self, other: &Self) -> bool {
         (self.bold, self.italic, self.underline, self.strike)
             == (other.bold, other.italic, other.underline, other.strike)
+            && self.css == other.css
+            && self.link == other.link
     }
+}
+
+fn style(css: &str) -> String {
+    if css.is_empty() {
+        String::new()
+    } else {
+        format!(" style=\"{}\"", quoted(css))
+    }
+}
+
+fn quoted(text: &str) -> String {
+    text.replace('&', "&amp;").replace('"', "&quot;")
+}
+
+/// What comes from the elements around it.
+#[derive(Clone, Default)]
+struct Style {
+    run: Run,
+    block: String,
 }
 
 struct Reader {
     blocks: Vec<Block>,
     /// How many letters still fit.
     left: usize,
+    /// Of its style sheets, those for single elements and classes.
+    rules: Vec<(Selector, String)>,
+    keeps_css: bool,
 }
 
 impl Reader {
-    fn children(&mut self, of: ElementRef, style: &Run, look: Look, depth: usize) {
+    fn children(&mut self, of: ElementRef, style: &Style, look: Look, depth: usize) {
         for child in of.children() {
             if self.left == 0 {
                 return;
             }
             if let Node::Text(text) = child.value() {
-                self.write(text, style, look);
+                self.write(text, &style.run, look);
             } else if let Some(child) = ElementRef::wrap(child) {
                 self.element(child, style, look, depth + 1);
             }
         }
     }
 
-    fn element(&mut self, element: ElementRef, style: &Run, look: Look, depth: usize) {
+    fn element(&mut self, element: ElementRef, style: &Style, look: Look, depth: usize) {
         let name = element.value().name();
         if depth > DEEPEST || matches!(name, "head" | "style" | "script" | "title" | "template") {
             return;
         }
-        let style = styled(element, style);
+        let before = &style.block;
+        let style = self.styled(element, style);
         let own = match name {
             "h1" => Some(Look::Title),
             "h2" | "h3" | "h4" | "h5" | "h6" => Some(Look::Heading),
@@ -221,15 +295,15 @@ impl Reader {
             _ if look == Look::Row => self.children(element, &style, look, depth),
             "p" | "div" | "ul" | "ol" | "table" | "blockquote" | "section" | "article" | "body" => {
                 // A list in a table of contents, a paragraph in a list, and so on.
-                self.start(look);
+                self.start(look, &style.block);
                 self.children(element, &style, look, depth);
-                self.start(look);
+                self.start(look, before);
             }
             _ => match own {
                 Some(own) => {
-                    self.start(own);
+                    self.start(own, &style.block);
                     self.children(element, &style, own, depth);
-                    self.start(look);
+                    self.start(look, before);
                 }
                 None => self.children(element, &style, look, depth),
             },
@@ -237,13 +311,14 @@ impl Reader {
     }
 
     /// A new block, unless the last one has nothing in it yet.
-    fn start(&mut self, look: Look) {
+    fn start(&mut self, look: Look, css: &str) {
         let cells = if look == Look::Row {
             Vec::new()
         } else {
             vec![Vec::new()]
         };
-        let block = Block { look, cells };
+        let css = css.to_owned();
+        let block = Block { look, css, cells };
         let is_unused = |last: &Block| {
             let mut runs = last.cells.iter().flatten();
             runs.all(|run| run.text.trim().is_empty())
@@ -299,7 +374,7 @@ impl Reader {
         if self.blocks.is_empty() {
             self.blocks.push(Block {
                 look,
-                cells: Vec::new(),
+                ..Block::default()
             });
         }
         let last = self.blocks.last_mut().expect("there is one now");
@@ -348,60 +423,182 @@ fn tidy(cell: &mut Vec<Run>, look: Look) {
     *cell = all;
 }
 
-fn styled(element: ElementRef, before: &Run) -> Run {
-    let mut style = before.clone();
-    match element.value().name() {
-        "b" | "strong" | "th" => style.bold = true,
-        "i" | "em" => style.italic = true,
-        "u" | "ins" => style.underline = true,
-        "s" | "strike" | "del" => style.strike = true,
-        _ => {}
+/// The rules of its style sheets for elements and classes, such as `h1.western`. Those for classes
+/// come last, because they count more.
+fn rules_of(page: &Html) -> Vec<(Selector, String)> {
+    let sheets = Selector::parse("style").expect("it is valid");
+    let text: String = page
+        .select(&sheets)
+        .flat_map(|sheet| sheet.text())
+        .collect();
+    let text = text.replace("<!--", "").replace("-->", "");
+    let mut rest = text.as_str();
+    let mut bare = String::new();
+    while let Some((before, after)) = rest.split_once("/*") {
+        bare += before;
+        rest = after.split_once("*/").map_or("", |(_, rest)| rest);
     }
-    let own = element
-        .value()
-        .attr("style")
-        .unwrap_or_default()
-        .to_lowercase();
-    for rule in own.split(';') {
-        let Some((name, value)) = rule.split_once(':') else {
+    bare += rest;
+    let mut rules = Vec::new();
+    for rule in bare.split('}').take(MOST_RULES) {
+        let Some((names, own)) = rule.split_once('{') else {
             continue;
         };
-        let value = value.trim();
-        match name.trim() {
-            "font-weight" => {
-                style.bold = value.starts_with("bold")
-                    || value.parse().is_ok_and(|weight: u32| weight >= 600);
+        let is_simple = |name: &&str| {
+            name.chars()
+                .all(|letter| letter.is_ascii_alphanumeric() || "._-".contains(letter))
+        };
+        for name in names.split(',').map(str::trim).filter(is_simple) {
+            if let Ok(selector) = Selector::parse(name) {
+                rules.push((name.contains('.'), selector, own.to_owned()));
             }
-            "font-style" => style.italic = value.starts_with("italic"),
-            "text-decoration" | "text-decoration-line" => {
-                style.underline |= value.contains("underline");
-                style.strike |= value.contains("line-through");
+        }
+    }
+    rules.sort_by_key(|(is_class, ..)| *is_class);
+    let rules = rules.into_iter();
+    rules.map(|(_, selector, own)| (selector, own)).collect()
+}
+
+impl Reader {
+    fn styled(&self, element: ElementRef, before: &Style) -> Style {
+        let mut style = before.clone();
+        let run = &mut style.run;
+        let name = element.value().name();
+        let own = |name| element.value().attr(name).unwrap_or_default();
+        match name {
+            "b" | "strong" | "th" => run.bold = true,
+            "i" | "em" => run.italic = true,
+            "u" | "ins" => run.underline = true,
+            "s" | "strike" | "del" => run.strike = true,
+            "a" if self.keeps_css && is_link(own("href")) => run.link = own("href").into(),
+            "font" if !self.keeps_css => name_typefaces(&mut run.css, own("face")),
+            "font" => {
+                put(&mut run.css, "color", own("color"));
+                put(&mut run.css, "font-family", own("face"));
+                let size = match own("size") {
+                    "1" => "x-small",
+                    "2" => "small",
+                    "3" => "medium",
+                    "4" => "large",
+                    "5" => "x-large",
+                    "6" => "xx-large",
+                    "7" => "xxx-large",
+                    _ => "",
+                };
+                put(&mut run.css, "font-size", size);
             }
             _ => {}
         }
+        let sheets = self.rules.iter();
+        let sheets = sheets.filter(|(selector, _)| selector.matches(&element));
+        let sheets = sheets.map(|(_, own)| own.as_str());
+        for rule in sheets.chain([own("style")]).flat_map(|own| own.split(';')) {
+            if let Some((property, value)) = rule.split_once(':') {
+                let property = property.trim().to_lowercase();
+                self.apply(&mut style, name, &property, value.trim());
+            }
+        }
+        style
     }
-    style
+
+    fn apply(&self, style: &mut Style, element: &str, property: &str, value: &str) {
+        let run = &mut style.run;
+        let small = value.to_lowercase();
+        match property {
+            // A heading is bold anyway.
+            "font-weight" if !matches!(element, "h1" | "h2" | "h3" | "h4" | "h5" | "h6") => {
+                run.bold = small.starts_with("bold")
+                    || small.parse().is_ok_and(|weight: u32| weight >= 600);
+            }
+            "font-style" => run.italic = small.starts_with("italic"),
+            "text-decoration" | "text-decoration-line" => {
+                run.underline |= small.contains("underline");
+                run.strike |= small.contains("line-through");
+            }
+            "font-family" if !self.keeps_css => name_typefaces(&mut run.css, value),
+            _ if !self.keeps_css => {}
+            "background" => put(&mut run.css, "background-color", value),
+            _ if TEXT_CSS.contains(&property) => put(&mut run.css, property, value),
+            _ if BLOCK_CSS.contains(&property) => put(&mut style.block, property, value),
+            _ => {}
+        }
+    }
 }
 
-/// The kind of the first typeface that it names.
-fn font(html: &str) -> Font {
+/// The typefaces that something was copied in, the best one first.
+pub fn typefaces_of(css: &str) -> Vec<&str> {
+    let own = css
+        .split(';')
+        .find_map(|rule| rule.strip_prefix("font-family:"));
+    own.map(typefaces).unwrap_or_default()
+}
+
+/// Only plain names, because they go into CSS, and nothing generic.
+fn typefaces(value: &str) -> Vec<&str> {
+    let is_name = |name: &&str| {
+        let mut letters = name.chars();
+        letters.all(|letter| letter.is_alphanumeric() || " .&+-_".contains(letter))
+            && name.chars().any(char::is_alphanumeric)
+            && name.chars().count() <= LONGEST_NAME
+            && !name.starts_with("ui-")
+            && !GENERIC.contains(&&*name.to_lowercase())
+    };
+    let names = value.split(',');
+    let names = names.map(|name| name.trim().trim_matches(['"', '\'']).trim());
+    names.filter(is_name).take(MOST_NAMES).collect()
+}
+
+/// Nothing if there are only generic ones, so that a card looks as usual.
+fn name_typefaces(css: &mut String, value: &str) {
+    let names = typefaces(value);
+    if names.is_empty() {
+        css.clear();
+    } else {
+        put(css, "font-family", &names.join(", "));
+    }
+}
+
+fn is_link(address: &str) -> bool {
+    let starts = ["https://", "http://", "mailto:"];
+    address.len() <= LONGEST_LINK && starts.iter().any(|start| address.starts_with(start))
+}
+
+/// Sets this in the CSS, if it is harmless. Nothing here can load something or end the attribute.
+fn put(css: &mut String, name: &str, value: &str) {
+    let value = value.replace('"', "'");
+    let functions = ["rgb(", "rgba(", "hsl(", "hsla("];
+    let is_color = functions.iter().any(|start| value.starts_with(start));
+    let is_harmless = |letter: char| {
+        letter.is_alphanumeric()
+            || " #%.,'+-_".contains(letter)
+            || is_color && "()/".contains(letter)
+    };
+    let says_nothing = ["", "inherit", "initial", "unset", "transparent"].contains(&&*value);
+    if says_nothing || value.chars().count() > LONGEST_VALUE || !value.chars().all(is_harmless) {
+        return;
+    }
+    let is_other = |rule: &&str| rule.split_once(':').is_some_and(|(other, _)| other != name);
+    let mut all: Vec<_> = css.split(';').filter(is_other).collect();
+    let new = format!("{name}:{value}");
+    all.push(&new);
+    *css = all.join(";");
+}
+
+/// Whether the first typeface that it names is one for code.
+fn is_code(html: &str) -> bool {
     let html = html.to_lowercase();
     let named = ["font-family:", "face=\""].iter().filter_map(|name| {
         let start = html.find(name)?;
         Some((start, &html[start + name.len()..]))
     });
-    let Some((_, first)) = named.min_by_key(|(start, _)| *start) else {
-        return Font::Serif;
-    };
-    let first = first.split([';', '}', '>']).next().unwrap_or_default();
-    let has = |names: &[&str]| names.iter().any(|name| first.contains(name));
-    if has(&["mono", "courier", "consol", "menlo"]) {
-        Font::Mono
-    } else if !has(&["sans"]) && has(&["serif", "times", "georgia", "garamond", "cambria"]) {
-        Font::Serif
-    } else {
-        Font::Sans
-    }
+    named
+        .min_by_key(|(start, _)| *start)
+        .is_some_and(|(_, first)| {
+            let first = first.split([';', '}', '>']).next().unwrap_or_default();
+            ["mono", "courier", "consol", "menlo"]
+                .iter()
+                .any(|name| first.contains(name))
+        })
 }
 
 #[cfg(test)]
@@ -449,6 +646,41 @@ mod tests {
     }
 
     #[test]
+    fn what_someone_changes_keeps_its_typefaces_and_colors() {
+        let html = r##"<style>/* } */ p.western { font-family: "Liberation Serif", serif;
+            font-size: 12pt; background: transparent } p { margin-bottom: 0.1in; font-size: 9pt }
+            h1 { font-weight: normal }</style>
+            <h1><font size="5" color="#c9211e" face="Carlito, sans-serif">Lift</font></h1>
+            <p class="western">It <span style='color: rgb(1, 2, 3)'>stalls</span>
+            <a href="https://example.org/?a&amp;b">here</a>
+            <a href="javascript:x">no</a><i style="color: url(https://example.org);
+            font-family: a} b; background: red url(x); position: fixed">x</i></p>"##;
+        let rich = Rich::read_all(html);
+        let [title, text] = &rich.blocks[..] else {
+            panic!("{rich:?}");
+        };
+        let of_title = "color:#c9211e;font-family:Carlito, sans-serif;font-size:x-large";
+        assert_eq!(title.cells[0][0].css, of_title);
+        assert_eq!(text.css, "margin-bottom:0.1in");
+        let runs = &text.cells[0];
+        let font = "font-family:'Liberation Serif', serif;font-size:12pt";
+        assert_eq!(runs[0].css, font);
+        assert_eq!(runs[1].css, format!("{font};color:rgb(1, 2, 3)"));
+        assert_eq!(runs[3].link, "https://example.org/?a&b");
+        let last = runs.last().unwrap();
+        assert_eq!((&*last.css, &*last.link, last.italic), (font, "", true));
+        assert_eq!(Rich::read_all(&rich.html()), rich, "{}", rich.html());
+        assert!(!rich.html().contains("url") && !rich.html().contains("javascript"));
+        // Cards only need the typefaces.
+        let card = Rich::read(html, 1000);
+        assert_eq!(card.blocks[0].cells[0][0].css, "font-family:Carlito");
+        assert_eq!(
+            typefaces_of(&card.blocks[1].cells[0][0].css),
+            ["Liberation Serif"]
+        );
+    }
+
+    #[test]
     fn it_stops_when_there_is_enough() {
         let html = format!("<p>{}</p>", "é".repeat(5000));
         assert_eq!(Rich::read(&html, 100).text().chars().count(), 100);
@@ -457,23 +689,31 @@ mod tests {
     }
 
     #[test]
-    fn typefaces_have_a_kind() {
-        for (html, kind) in [
-            ("<p>a</p>", Font::Serif),
+    fn only_names_of_typefaces_come_along() {
+        for (value, names) in [
             (
-                "<p style='font-family: Inter, sans-serif'>a</p>",
-                Font::Sans,
+                "'Noto Sans', \"M+ 1p\", sans-serif",
+                &["Noto Sans", "M+ 1p"][..],
             ),
-            (
-                r#"<font face="Liberation Serif, serif">a</font>"#,
-                Font::Serif,
-            ),
-            (
-                "<pre style='font-family:JetBrains Mono'>a</pre>",
-                Font::Mono,
-            ),
+            ("x'), url(https://example.org/a), Inter", &["Inter"]),
+            ("a:b, expression(1), \\41, {}, *, <b>, /**/", &[]),
+            ("ui-monospace, Serif, -", &[]),
         ] {
-            assert_eq!(Rich::read(html, 10).font, kind, "{html}");
+            assert_eq!(typefaces(value), names, "{value}");
+        }
+        let bad = r#"<p style="font-family: Inter&quot;}*{background:url(//example.org)}">a</p>"#;
+        assert!(Rich::read(bad, 10).is_plain());
+    }
+
+    #[test]
+    fn code_is_known_by_its_typeface() {
+        for (html, is_code) in [
+            ("<p>a</p>", false),
+            ("<p style='font-family: Fira Mono, monospace'>a</p>", true),
+            (r#"<font face="Liberation Serif">a</font>"#, false),
+            ("<pre style='font-family:JetBrains Mono'>a</pre>", true),
+        ] {
+            assert_eq!(Rich::read(html, 10).is_code, is_code, "{html}");
         }
     }
 }

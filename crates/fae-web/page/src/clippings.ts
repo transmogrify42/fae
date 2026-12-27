@@ -1,7 +1,8 @@
 // The history of the clipboard. Something in it is a clipping, and people see it as a card. The
 // messages are those of `clippings.rs` in `fae-protocol`.
 
-import { bodyOf, type Face, type Kind, type Source, type Thing, thingsOf } from "./face.ts";
+import { bodyOf, type Face, faceOf, type Kind, type Source, type Thing, thingsOf } from "./face.ts";
+import { idOf, type Keys, open, type Piece, seal } from "./sealing.ts";
 
 /** What isn't encrypted, whoever has the key. */
 export type Clipping = {
@@ -20,7 +21,6 @@ export type Clipping = {
   name: string;
 };
 
-type Piece = "face" | "body" | "icon" | "group";
 type Target = "open" | "sealed" | "next";
 
 /** A device or a certificate that can open a sealed history. */
@@ -53,7 +53,8 @@ export type Wanted =
   | { does: "set"; isOn: boolean; days: number }
   | { does: "begin"; isSealed: boolean; holders: Holder[] }
   | { does: "ask" | "hold"; holder: Holder }
-  | { does: "paste"; id: string };
+  | { does: "paste"; id: string }
+  | { does: "pasteOffer"; number: number; kinds: Kind[] };
 
 type Answer =
   | { tells: "list"; clippings: Clipping[]; groups: string[]; holders: Holder[] }
@@ -133,6 +134,8 @@ export class Desk {
 
 /** Where a history is. `shelf.rs` is one, too. */
 export interface Shelf {
+  /** Only if this page has them, and not the desktop. */
+  keys?: Keys | undefined;
   list(): Promise<{ clippings: Clipping[]; groups: string[] }>;
   /** What is gone or damaged is left out. */
   read(piece: Piece, ids: string[]): Promise<Map<string, Uint8Array<ArrayBuffer>>>;
@@ -148,11 +151,22 @@ export interface Shelf {
 export class ServerShelf implements Shelf {
   #desk: Desk;
 
-  constructor(desk: Desk) {
+  keys: Keys | undefined;
+
+  constructor(desk: Desk, keys?: Keys) {
     this.#desk = desk;
+    this.keys = keys;
   }
 
-  async list(): Promise<{ clippings: Clipping[]; groups: string[] }> {
+  get #target(): Target {
+    return this.keys ? "sealed" : "open";
+  }
+
+  #seal(piece: Piece, id: string, data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+    return this.keys ? seal(this.keys, piece, id, data) : Promise.resolve(data);
+  }
+
+  async list(): Promise<{ clippings: Clipping[]; groups: string[]; holders: Holder[] }> {
     const [[answer] = []] = await this.#desk.ask({ does: "list" });
     if (answer?.tells !== "list") {
       throw new Error("The desktop said something else");
@@ -171,6 +185,12 @@ export class ServerShelf implements Shelf {
         if (answer.tells === "piece" && data.length > 0) {
           found.set(answer.id, data);
         }
+      }
+    }
+    if (this.keys) {
+      for (const [id, sealed] of found) {
+        const data = await open(this.keys, piece, id, sealed);
+        data ? found.set(id, data) : found.delete(id);
       }
     }
     return found;
@@ -193,14 +213,17 @@ export class ServerShelf implements Shelf {
 
   async save(clipping: Clipping, face: Face, body?: Uint8Array<ArrayBuffer>): Promise<void> {
     const { id } = clipping;
-    for (let start = 0; body && start < body.length; start += PART) {
-      this.#desk.say({ does: "part", id, start, size: body.length }, body.slice(start, start + PART));
+    // All of it goes at once, so that nothing else comes between its parts.
+    const sealed = await this.#seal("face", id, write(face));
+    const all = body && (await this.#seal("body", id, body));
+    for (let start = 0; all && start < all.length; start += PART) {
+      this.#desk.say({ does: "part", id, start, size: all.length }, all.slice(start, start + PART));
     }
-    await this.#desk.ask({ does: "save", clipping, into: "open" }, write(face));
+    await this.#desk.ask({ does: "save", clipping, into: this.#target }, sealed);
   }
 
   async put(piece: "icon" | "group", id: string, data: Uint8Array<ArrayBuffer>): Promise<void> {
-    await this.#desk.ask({ does: "put", piece, id, into: "open" }, data);
+    await this.#desk.ask({ does: "put", piece, id, into: this.#target }, await this.#seal(piece, id, data));
   }
 
   async delete(ids: string[]): Promise<void> {
@@ -216,7 +239,7 @@ export class ServerShelf implements Shelf {
   }
 }
 
-function write(what: unknown): Uint8Array<ArrayBuffer> {
+export function write(what: unknown): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(JSON.stringify(what));
 }
 
@@ -237,6 +260,8 @@ export class History {
   #shelf: Shelf;
   #faces = new Map<string, Card>();
   #icons = new Map<string, Promise<string | undefined>>();
+  /** The icons that this page has added. */
+  #put = new Set<string>();
   cards: Card[] = [];
   groups = new Map<string, Group>();
   /** There is something new to show. */
@@ -313,6 +338,34 @@ export class History {
       throw new Error("This card is gone");
     }
     return thingsOf(body, face.parts);
+  }
+
+  /** Puts something at the top. Only for a history whose keys are here. */
+  async collect(things: Thing[], source: Source, icon: Uint8Array<ArrayBuffer>): Promise<void> {
+    const keys = this.#shelf.keys!;
+    let id = await idOf(keys, things);
+    const faceBefore = async (): Promise<Face | undefined> => {
+      const known = this.#faces.get(id)?.face;
+      const data = known ? undefined : (await this.#shelf.read("face", [id])).get(id);
+      return known ?? (data && readJson<Face>(data));
+    };
+    let before = await faceBefore();
+    // Someone has changed that one, so it is something else now.
+    while (before?.isEdited) {
+      id = await idOf(keys, [{ kind: "text", data: new TextEncoder().encode(id) }]);
+      before = await faceBefore();
+    }
+    // The same as before stays in its groups.
+    const face = { ...(await faceOf(things, source)), groups: before?.groups ?? [] };
+    const iconId = icon.length > 0 ? await idOf(keys, [{ kind: "image", data: icon }]) : "";
+    if (iconId !== "" && !this.#put.has(iconId)) {
+      await this.#shelf.put("icon", iconId, icon);
+      this.#put.add(iconId);
+    }
+    const body = bodyOf(things);
+    const kinds = things.map(({ kind }) => kind);
+    const more = { changed: 0, bytes: body.length, isKept: face.groups.length > 0, display: 0, name: "" };
+    await this.#shelf.save({ id, at: Date.now(), kinds, icon: iconId, ...more }, face, body);
   }
 
   /** Keeps everything else about the card. */

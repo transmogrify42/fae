@@ -12,7 +12,7 @@ use egui::{
 };
 use egui_system_font_provider::SystemFontProvider;
 use egui_winit::accesskit_winit;
-use fontique::{Attributes, Collection, FontWeight, GenericFamily, QueryFamily, SourceCache};
+use fontique::{Collection, GenericFamily, QueryFamily, SourceCache};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use winit::event::WindowEvent;
@@ -306,39 +306,9 @@ fn add_fonts(context: &egui::Context) {
         };
         context.add_font(FontInsert::new(name, data, vec![family]));
     }
-    add_serif(context, text);
     context.add_font_provider(Arc::new(Emoji::default()));
     // For other scripts.
     context.add_font_provider(Arc::new(SystemFontProvider::new()));
-}
-
-/// The system's own one with serifs, for text that was copied with those. Without one, the usual font
-/// takes its place.
-fn add_serif(context: &egui::Context, usual: &'static [u8]) {
-    let mut fonts = Collection::new(Default::default());
-    let mut files = SourceCache::new(Default::default());
-    for (name, weight) in [("serif", 450.0), ("serif-bold", 700.0)] {
-        let mut query = fonts.query(&mut files);
-        query.set_families([
-            QueryFamily::Named("Liberation Serif"),
-            QueryFamily::Named("Times New Roman"),
-            QueryFamily::Named("Georgia"),
-            QueryFamily::Generic(GenericFamily::Serif),
-        ]);
-        query.set_attributes(Attributes {
-            weight: FontWeight::new(weight),
-            ..Attributes::default()
-        });
-        let data = match query.first_available_font() {
-            Some(font) => egui::FontData::from_blob(font.blob.into_raw_parts().0, font.index),
-            None => egui::FontData::from_static(usual),
-        };
-        let family = InsertFontFamily {
-            family: FontFamily::Name(name.into()),
-            priority: FontPriority::Highest,
-        };
-        context.add_font(FontInsert::new(name, data, vec![family]));
-    }
 }
 
 /// Takes a key from what has happened. egui's own way also finds it with Shift.
@@ -727,7 +697,6 @@ pub enum Icon {
     Check,
     Server,
     Computer,
-    Person,
     DockLeft,
     DockRight,
     DockBottom,
@@ -1013,10 +982,6 @@ impl Icon {
             Self::Computer => {
                 rectangle((3.5, 3.5), (16.5, 13.0), 1.5);
                 line(&[(1.5, 16.0), (18.5, 16.0)]);
-            }
-            Self::Person => {
-                painter.circle_stroke(at(10.0, 6.5), 3.5 * scale, stroke);
-                arc(10.0, 17.5, 6.5, 0.5, 1.0);
             }
             Self::Search => {
                 painter.circle_stroke(at(8.5, 8.5), 5.5 * scale, stroke);

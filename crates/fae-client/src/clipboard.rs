@@ -40,7 +40,7 @@ pub fn start(remote: Remote, history: Sender<history::Change>) -> Sender<Change>
                 history,
                 number: 0,
                 offered: Vec::new(),
-                is_secret: false,
+                stays_out: false,
                 coming: Vec::new(),
                 copied: None,
             }
@@ -58,8 +58,8 @@ struct Clipboard {
     /// Only this. The desktop has no business with what someone copies in their other programs
     /// meanwhile.
     offered: Things,
-    /// It is a password or the like.
-    is_secret: bool,
+    /// It is a password or the like, or it comes from the history already.
+    stays_out: bool,
     /// What was copied in the desktop, and isn't all here yet.
     coming: Vec<Gathering>,
     /// Which of the desktop's offers belongs in the history, and where it was copied.
@@ -79,7 +79,7 @@ impl Clipboard {
                         continue;
                     };
                     if let Some(things) = system.look() {
-                        self.is_secret = system.has_secret();
+                        self.stays_out = system.has_secret();
                         self.offered = things;
                         self.offer();
                     }
@@ -93,14 +93,14 @@ impl Clipboard {
                     self.copied = Some((number, source, icon));
                 }
                 Change::Pasted(number) => {
-                    if number == self.number && !self.is_secret {
+                    if number == self.number && !self.stays_out {
                         self.collect(self.offered.clone(), Source::default(), Vec::new());
                     }
                 }
                 Change::Paste(things) => {
                     self.number += 1;
                     let kinds = things.iter().map(|(kind, _)| *kind).collect();
-                    (self.offered, self.is_secret) = (things, false);
+                    (self.offered, self.stays_out) = (things, true);
                     let number = self.number;
                     history::say(&self.remote, &Wanted::PasteOffer { number, kinds }, &[]);
                 }
@@ -120,7 +120,7 @@ impl Clipboard {
     fn offer(&mut self) {
         if !self.offered.is_empty() {
             self.number += 1;
-            if self.is_secret {
+            if self.stays_out {
                 let number = self.number;
                 history::say(&self.remote, &Wanted::Secret { number }, &[]);
             }

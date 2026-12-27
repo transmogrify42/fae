@@ -112,7 +112,7 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
   } else if (data.does === "show face") {
     current?.send((message) => writeFilmed(message._initShowFace(), data));
   } else if (data.does === "offer") {
-    copies.offer(data.things);
+    copies.offer(data.things, data.number, data.pastes);
   } else if (isWatching(data)) {
     watch(data);
   } else if (isInput(data)) {
@@ -174,7 +174,7 @@ const courier = new Courier(tell, (write) => {
 });
 
 const copies = new Copies(
-  (things) => tell({ tells: "copied", things }),
+  (things, number) => tell({ tells: "copied", things, number }),
   (write) => current?.send((message) => write(message._initCopied())),
 );
 

@@ -184,6 +184,15 @@ pub fn keep_clipboard_here(is_here: bool) {
     write("clipboard-place", if is_here { "here" } else { "server" });
 }
 
+/// The key of this computer for sealed histories, if there is no keychain for it.
+pub fn device_key() -> Option<Vec<u8>> {
+    std::fs::read(folder().ok()?.join("device-key")).ok()
+}
+
+pub fn keep_device_key(key: &[u8]) {
+    write("device-key", key);
+}
+
 /// The addresses of a computer's network cards, with six bytes each. Empty if they aren't known.
 pub fn cards(computer: &str) -> Vec<u8> {
     let all = read("cards").unwrap_or_default();
