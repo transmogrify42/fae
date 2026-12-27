@@ -7,16 +7,16 @@ Virtual desktops can transfer files and share the clipboard between the local an
 
 ## Uploading files
 
-The quickest way to upload a file or a folder is to drag it onto the virtual desktop. It is saved on the remote computer, in the **Downloads** folder.
+The quickest way to upload a file or a folder is to drag and drop it onto the virtual desktop. It is saved on the remote computer, in the **Downloads** folder.
 
-To save it somewhere else, open the toolbar at the top edge of the window and choose **Files**. This opens a window with the folders of the remote computer. Once the right folder is open, drag the files into it, or choose **Upload** to pick them from a list:
+To save it somewhere else, open the toolbar at the top edge of the window and choose **Files**. This opens a window with the folders of the remote computer. Once the right folder is open, drag and drop the files into it, or choose **Upload** to pick them from a list:
 
 ![The Documents folder of the remote computer in the Files window. Upload adds files to this folder, and choosing a file downloads it.](../../../assets/files.webp)
 
 Uploads never overwrite anything. If the folder already contains `Flight data.csv`, for example, the new file is saved next to it as `Flight data (2).csv`.
 
 :::note
-Dragging doesn't work yet in the app on Linux with Wayland. Use the Files window there instead.
+Drag and drop doesn't work yet in the Fae app on Linux desktops that use Wayland. Choose **Upload** in the Files window instead, or open the virtual desktop in a browser.
 :::
 
 ## Downloading files
