@@ -1,21 +1,21 @@
 ---
 title: Quick start
-description: Start your first virtual desktop on a Linux computer, and open it from another one.
+description: Start your first virtual desktop, and open it.
 ---
 
-A virtual desktop is a Linux desktop that runs on a server, and that you use from another computer. You can close your laptop, and everything keeps running until you come back.
+In a few minutes, you have a Linux desktop that you can leave at any time, and find again with all your programs still open.
 
-To try it, you need a Linux computer with [Fae and a desktop environment](/fae/start/install/), and a second computer to connect from. The Linux computer is called `server` in the examples, and the username is `zoe`. You don't need administrator rights.
+You need a Linux computer with [Fae and a desktop environment](/fae/start/install/). In the examples, this computer is called `server`, and the username is `zoe`. You don't need administrator rights.
 
 ## 1. Start a virtual desktop
 
-Open a terminal on the server, or connect to it with SSH, and run:
+Open a terminal on the Linux computer, or connect to it with SSH, and run:
 
 ```sh
 fae start
 ```
 
-The first time, you choose how you want to sign in from other computers. For a first try, choose a password. It is only for Fae, so don't use the one of your account on the server.
+The first time, you choose how you want to sign in from other computers. For a first try, choose a password. It is only for Fae, so don't use the one of your Linux account.
 
 ```text
 Choose how to sign in to Fae:
@@ -69,9 +69,9 @@ For full screen, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>, or <kbd>
 
 ## 4. Leave and come back
 
-Close the window when you are done. Your programs stay open on the server. When you connect again, from this computer or another one, you can continue where you stopped.
+Close the window when you are done. Your programs stay open. When you connect again, you can continue where you stopped.
 
-To end the virtual desktop with all its programs, log out from its menu, or run `fae stop 32` on the server.
+To end the virtual desktop with all its programs, log out from its menu, or run `fae stop 32`.
 
 ## Next steps
 

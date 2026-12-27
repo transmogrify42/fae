@@ -5,32 +5,29 @@ sidebar:
 description: Start virtual desktops, come back to them, protect them and end them.
 ---
 
-A virtual desktop runs on a server, which can be any Linux computer with [Fae installed](/fae/start/install/), and keeps running until you end it. Close the window or
-turn off your own computer, and your programs still run on the server. When you connect again, from any computer, everything is as you left it.
-
-You can have several virtual desktops at once, for example one for each project.
+Give each of your projects its own virtual desktop, with its own windows and programs. When you want to work on something else, close the window and open another virtual desktop. The first one keeps running, so when you come back, everything is as you left it.
 
 ## Starting and stopping
 
-Start a virtual desktop in a terminal on the server, or over SSH:
+Start a virtual desktop in a terminal:
 
 ```sh
 fae start
 ```
 
-Each one gets a number, such as 32. On your own computer, open it with the name of the server and the number:
+You get the address that you open it with, such as `server:32`. It consists of the name of the computer and the number of the virtual desktop:
 
 ```sh
 fae server:32
 ```
 
-To leave the virtual desktop running, just close the window. To end the virtual desktop with all its programs, save your work and log out from its menu, or run this on the server:
+When you close the window, the virtual desktop keeps running. To end it with all its programs, log out from its menu, or use its number:
 
 ```sh
 fae stop 32
 ```
 
-A restart of the server also ends all virtual desktops, so save your work before one.
+Save your work first. Do the same before you restart the computer, because this ends all virtual desktops.
 
 ## Names
 
@@ -43,27 +40,27 @@ fae start :work
 Then use the name in place of the number:
 
 ```sh
-fae server:work    # on your own computer
-fae stop work      # on the server
+fae server:work
+fae stop work
 ```
 
 ## Listing virtual desktops
 
-If you don't remember what you left running, connect without a number or name:
+If you don't remember what you left running, leave out the name:
 
 ```sh
 fae connect server
 ```
 
-You see your virtual desktops on that server, and can start another one without a terminal. In a browser, you get the same list at `https://server:8443`.
+You see all your virtual desktops, and can open one or start another. In a browser, you get the same list at `https://server:8443`.
 
-![The list of virtual desktops on a server. Choose work or simulation to open it, or New desktop to start another one.](../../../assets/list.webp)
+![The list of virtual desktops. Choose work or simulation to open it, or New desktop to start another one.](../../../assets/list.webp)
 
-On the server, `fae list` also shows their numbers.
+In a terminal, `fae list` shows them with their numbers.
 
 ## One-time links
 
-Sometimes you want to connect from a computer where you can't sign in, for example because your SSH key or certificate isn't on it. Make a link on the server:
+Sometimes you want to connect from a computer where you can't sign in, for example because your SSH key or certificate isn't on it. Make a link:
 
 ```sh
 fae url work             # opens in the Fae app

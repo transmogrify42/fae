@@ -1,9 +1,9 @@
 ---
 title: Single apps
-description: Run one app on a server and use it in a window on your own computer.
+description: Run one app on another computer and use it in a window on your own computer.
 ---
 
-Sometimes you need only one program from a server, for example because it isn't available for your own computer, or because it needs a fast GPU or large files that are on the server. Instead of a whole virtual desktop, you can open just that app. It gets a
+Sometimes you need only one program from another computer, for example because it isn't available for your own, or because it needs a fast GPU or large files that are on the other one. Instead of a whole virtual desktop, you can open just that app. It gets a
 window of its own, next to the programs of your own computer:
 
 ![Blender in a window with its own title and task bar button, in front of a local spreadsheet.](../../../assets/single-app.webp)

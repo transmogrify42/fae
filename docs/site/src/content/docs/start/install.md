@@ -3,14 +3,13 @@ title: Installation
 description: Install Fae on Linux, macOS and Windows.
 ---
 
-Your virtual desktops run on one computer, the server, and you open them from others, such as your laptop. The server needs Fae and a [desktop environment](#desktop-environments). On the other computers, you can
-install Fae too, or use a browser and install nothing.
+To run virtual desktops, you need a Linux computer with Fae and a [desktop environment](#desktop-environments). To open them, use the Fae app on Linux, macOS or Windows, or any browser.
 
-| Computer | What to install |
+| You want to | What to install |
 | --- | --- |
-| Server with Linux | Fae and a desktop environment |
-| Your own Linux, macOS or Windows computer | Fae, or nothing if you use a browser |
-| Phone or tablet | Nothing, because you use a browser |
+| Run virtual desktops | Fae and a desktop environment |
+| Open them with the app | Fae |
+| Open them in a browser, also on a phone or tablet | Nothing |
 
 The app has a few advantages over a browser. It can use [more of your devices](/fae/desktops/devices/), such as smart cards, and all your monitors in full screen.
 
@@ -53,7 +52,7 @@ mv ~/.local/bin/fae.new ~/.local/bin/fae
 
 If the command `fae` isn't found, add `~/.local/bin` to your `PATH`. To update Fae, run the same commands again.
 
-On a server, the package `xwayland` and a desktop environment also have to be installed. If one of them is missing, `fae start` shows you which. Ask your administrator to install it.
+To run virtual desktops, the package `xwayland` and a desktop environment also have to be installed. If one of them is missing, `fae start` shows you which. Ask your administrator to install it.
 
 ## macOS
 
