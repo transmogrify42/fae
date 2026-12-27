@@ -30,7 +30,9 @@ pub enum Values<'a> {
     Ints([i32; 3]),
     /// All bits that are allowed.
     IntFlags(i32),
+    Rectangle((u32, u32)),
     Rectangles([(u32, u32); 3]),
+    Fraction((u32, u32)),
     Fractions([(u32, u32); 3]),
 }
 
@@ -50,6 +52,8 @@ pub fn object(kind: u32, id: u32, values: &[(u32, Values)]) -> Object {
                 choice(&mut body, RANGE, (4, INT), &all.map(|int| int as u32));
             }
             Values::IntFlags(int) => choice(&mut body, FLAGS, (4, INT), &[*int as u32]),
+            Values::Rectangle((one, other)) => body.extend([8, RECTANGLE, *one, *other]),
+            Values::Fraction((one, other)) => body.extend([8, FRACTION, *one, *other]),
             Values::Rectangles(all) => choice(&mut body, RANGE, (8, RECTANGLE), &pairs(all)),
             Values::Fractions(all) => choice(&mut body, RANGE, (8, FRACTION), &pairs(all)),
         }
@@ -106,6 +110,7 @@ mod tests {
                 (1, Values::OneOfIds(&[5, 6])),
                 (2, Values::IntFlags(-1)),
                 (3, Values::Rectangles([(640, 480), (1, 1), (9, 9)])),
+                (5, Values::Fraction((60, 1))),
             ],
         );
         let split = |word: &u64| {
@@ -117,6 +122,7 @@ mod tests {
         assert_eq!(find(&words, 1).map(|both| both[0]), Some(5));
         assert_eq!(find(&words, 2).map(|both| both[0] as i32), Some(-1));
         assert_eq!(find(&words, 3), Some([640, 480]));
+        assert_eq!(find(&words, 5), Some([60, 1]));
         assert_eq!(find(&words, 4), None);
     }
 }

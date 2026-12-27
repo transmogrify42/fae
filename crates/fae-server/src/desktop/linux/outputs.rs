@@ -51,6 +51,10 @@ impl Outputs {
         Ok(outputs)
     }
 
+    pub fn first(&self) -> &Output {
+        &self.shown[0].0
+    }
+
     /// Changes them to these monitors, or to one with this size.
     pub fn show(&mut self, size: Size<i32, Physical>, monitors: &[Monitor]) {
         let one = [(size, (0, 0))];

@@ -11,7 +11,9 @@ use smithay::backend::renderer::element::surface::{
     WaylandSurfaceRenderElement, render_elements_from_surface_tree,
 };
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture, ffi};
-use smithay::backend::renderer::utils::{draw_render_elements, with_renderer_surface_state};
+use smithay::backend::renderer::utils::{
+    SurfaceView, draw_render_elements, with_renderer_surface_state,
+};
 use smithay::backend::renderer::{
     Bind, Color32F, ExportMem, Frame, ImportMem, Offscreen, Renderer,
 };
@@ -19,7 +21,7 @@ use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_shm::Format;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Physical, Rectangle, Size, Transform};
-use smithay::wayland::compositor::get_children;
+use smithay::wayland::compositor::{TraversalAction, get_parent, with_surface_tree_downward};
 use smithay::wayland::shm::with_buffer_contents;
 use std::error::Error;
 use std::ffi::CStr;
@@ -300,13 +302,16 @@ impl Gpu {
         Ok(())
     }
 
-    /// Copies a window from shared memory. Returns false if it isn't just one picture
-    /// there that covers the desktop.
+    /// Copies a window from shared memory. Returns false if what is on top isn't one picture
+    /// there that covers the desktop. Some compositors have others behind it.
     fn copy_window(&self, window: &WlSurface, pixels: &mut [u8]) -> bool {
-        if !get_children(window).is_empty() {
+        let Some(top) = top(window) else {
             return false;
-        }
-        let copied = with_renderer_surface_state(window, |state| {
+        };
+        let copied = with_renderer_surface_state(&top, |state| {
+            if !state.view().is_some_and(is_as_it_is) {
+                return None;
+            }
             state.buffer().and_then(|buffer| {
                 let image = Image::in_shared_memory(buffer, |image| {
                     let covers = image.width >= self.size.w && image.height >= self.size.h;
@@ -390,6 +395,27 @@ impl Gpu {
         image.write_header()?.write_image_data(&pixels)?;
         Ok(())
     }
+}
+
+/// The surface of a window that is in front of its others.
+fn top(window: &WlSurface) -> Option<WlSurface> {
+    let mut all = Vec::new();
+    with_surface_tree_downward(
+        window,
+        (),
+        |_, _, ()| TraversalAction::DoChildren(()),
+        |surface, _, ()| all.push(surface.clone()),
+        |_, _, ()| true,
+    );
+    // Apart from the window itself, it has to be a direct part of it, so that its place is known.
+    let top = all.into_iter().next()?;
+    (top == *window || get_parent(&top).as_ref() == Some(window)).then_some(top)
+}
+
+/// Whether a surface shows its picture at the top left, neither cut nor scaled.
+fn is_as_it_is(view: SurfaceView) -> bool {
+    let whole = Rectangle::from_size(view.dst.to_f64());
+    view.offset == (0, 0).into() && view.src == whole
 }
 
 /// A picture that an app has put in memory it shares with the desktop. Each pixel is blue,

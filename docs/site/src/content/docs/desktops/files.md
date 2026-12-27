@@ -35,9 +35,7 @@ This works for text, including its formatting and links, and for images up to 32
 In a browser, paste with <kbd>Ctrl</kbd> <kbd>V</kbd>, or <kbd>Command</kbd> <kbd>V</kbd> on a Mac. Choosing **Paste** from a program's menu can insert something that was copied earlier.
 :::
 
-## Clipboard history
-
-Fae keeps a history of what was copied in a virtual desktop or pasted into it. All virtual desktops on the same server share it, so something copied in one can be pasted into another.
+Fae also keeps a history of what was copied in a virtual desktop or pasted into it. All virtual desktops on the same server share it, so something copied in one can be pasted into another.
 
 Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>V</kbd> on a Mac, to open it. **Clipboard** in the toolbar does the same. Each card shows what was copied, in which virtual desktop, and when:
 
@@ -49,7 +47,7 @@ Right-click a card to edit or delete it, or to put it into a group. Groups are f
 
 Passwords copied from a password manager are left out if the password manager marks them as secret.
 
-### Settings
+### Clipboard settings
 
 Open **Settings** in the toolbar and choose **Clipboard** to turn the history off, clear it, or change how long cards are kept. In a browser, choose **Change** next to **Clipboard history**:
 

@@ -1,0 +1,145 @@
+//! What desktops on Wayland find around them when they start: a message bus, a folder for sockets, and
+//! what Fae gives to programs. A login screen and systemd do this elsewhere.
+
+use super::connections::Controllers;
+use super::programs::{self, Program};
+use super::records::Record;
+use super::sessions::Session;
+use super::sockets::RunFolder;
+use super::surroundings::Surroundings;
+use super::viewers::Viewers;
+use rustix::process::{Signal, set_parent_process_death_signal};
+use std::error::Error;
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+/// How long a part gets to start.
+const PATIENCE: Duration = Duration::from_secs(30);
+const LOOK: Duration = Duration::from_millis(20);
+
+pub struct OwnSession {
+    pub bus: Program,
+    pub address: String,
+    /// All programs get the variables of this one.
+    like: Command,
+    _surroundings: Surroundings,
+    pub folder: RunFolder,
+}
+
+impl OwnSession {
+    pub fn start(
+        wanted: &Session,
+        display: u32,
+        record: &Record,
+        viewers: &Viewers,
+        prepare: impl FnOnce(&mut Command, &RunFolder) -> Result<()>,
+    ) -> Result<(Self, Controllers)> {
+        need("dbus-daemon", "dbus-daemon")?;
+        let folder = RunFolder::create(&record.folder)?;
+        let address = format!("unix:path={}", folder.path().join("bus").display());
+        let mut like = Command::new("dbus-daemon");
+        like.args(["--session", "--nofork", "--nopidfile", "--address"])
+            .arg(&address)
+            .env("DBUS_SESSION_BUS_ADDRESS", &address)
+            .env("XDG_SESSION_TYPE", "wayland")
+            .env(super::OWN_DISPLAY, display.to_string())
+            .stdin(Stdio::null())
+            .stdout(super::to_errors());
+        wanted.describe(&mut like);
+        super::forget_place(&mut like);
+        like.env_remove("DISPLAY").env_remove("XAUTHORITY");
+        // Programs keep their sockets there.
+        let own = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+        if !own.is_some_and(|own| own.is_dir()) {
+            like.env("XDG_RUNTIME_DIR", folder.path());
+        }
+        prepare(&mut like, &folder)?;
+        let (surroundings, controllers) = Surroundings::start(&mut like, record, viewers);
+        if !has_system_bus() {
+            // GNOME ends without one. This one has none of its services, which desktops can take.
+            like.env("DBUS_SYSTEM_BUS_ADDRESS", &address);
+        }
+        end_with_fae(&mut like);
+        let mut bus = Program::start(&mut like)?;
+        wait_for("The message bus", &mut bus, || {
+            UnixStream::connect(folder.path().join("bus")).is_ok()
+        })?;
+        let all = Self {
+            bus,
+            address,
+            like,
+            _surroundings: surroundings,
+            folder,
+        };
+        Ok((all, controllers))
+    }
+
+    /// A program that finds everything.
+    pub fn command(&self, program: &str) -> Command {
+        let mut command = Command::new(program);
+        self.prepare(&mut command);
+        command
+    }
+
+    pub fn prepare(&self, command: &mut Command) {
+        copy_variables(&self.like, command);
+        end_with_fae(command);
+    }
+}
+
+/// Stops it even if Fae has no time to do that. It has to be started by Fae's main thread, which
+/// lives as long as Fae.
+fn end_with_fae(command: &mut Command) {
+    let end = || Ok(set_parent_process_death_signal(Some(Signal::TERM))?);
+    // SAFETY: it is one system call, which may be made there.
+    unsafe { command.pre_exec(end) };
+}
+
+/// `package` is the one that usually has it.
+pub fn need(program: &str, package: &str) -> Result<()> {
+    programs::find(program).map(|_| ()).ok_or_else(|| {
+        let missing = "which is not installed. It comes in the package";
+        format!("The desktop needs {program}, {missing} {package}").into()
+    })
+}
+
+pub fn copy_variables(from: &Command, to: &mut Command) {
+    for (name, value) in from.get_envs() {
+        match value {
+            Some(value) => to.env(name, value),
+            None => to.env_remove(name),
+        };
+    }
+    to.stdin(Stdio::null()).stdout(super::to_errors());
+}
+
+pub fn wait_for(name: &str, program: &mut Program, is_ready: impl Fn() -> bool) -> Result<()> {
+    let started = Instant::now();
+    while !is_ready() {
+        if program.has_ended() {
+            return Err(
+                format!("{name} stopped at its start. The desktop's log may say why").into(),
+            );
+        }
+        if started.elapsed() > PATIENCE {
+            return Err(format!("{name} did not start in time").into());
+        }
+        std::thread::sleep(LOOK);
+    }
+    Ok(())
+}
+
+fn has_system_bus() -> bool {
+    std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_some()
+        || [
+            "/run/dbus/system_bus_socket",
+            "/var/run/dbus/system_bus_socket",
+        ]
+        .iter()
+        .any(|path| UnixStream::connect(path).is_ok())
+}

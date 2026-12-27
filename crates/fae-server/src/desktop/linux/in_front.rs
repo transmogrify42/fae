@@ -23,7 +23,23 @@ x11rb::atom_manager! {
 const LONGEST: u32 = 256;
 const LONGEST_ICONS: u32 = 1 << 20;
 
-pub struct InFront {
+/// Someone who knows it.
+pub trait Look: Send {
+    /// Empty if there is none, or if the desktop doesn't say.
+    fn now(&mut self) -> Front;
+
+    /// Of the app that `now` has told last, as a PNG file.
+    fn icon(&self) -> Option<Vec<u8>>;
+
+    /// Where the window of the app that `now` has told last is: its left and upper edge, and where
+    /// its right and lower edge end. None if nobody knows it.
+    fn area(&self) -> Option<[i32; 4]>;
+}
+
+pub type InFront = Box<dyn Look>;
+
+/// Asks an X server.
+pub struct Windows {
     display: XDisplay,
     /// None until someone asks.
     open: Option<(RustConnection, Atoms, Window)>,
@@ -32,45 +48,14 @@ pub struct InFront {
     kinds: Kinds,
 }
 
-impl InFront {
-    pub fn new(display: XDisplay) -> Self {
-        Self {
+impl Windows {
+    pub fn in_front(display: XDisplay) -> InFront {
+        Box::new(Self {
             display,
             open: None,
             window: NONE,
             kinds: Kinds::default(),
-        }
-    }
-
-    /// Empty if there is none, or if the desktop doesn't say.
-    pub fn now(&mut self) -> Front {
-        let front = self.look();
-        // The window can have closed just now. If it's the connection, the next one may work.
-        front.unwrap_or_else(|_| {
-            self.open = None;
-            Front::default()
         })
-    }
-
-    /// Of the app that `now` has told last, as a PNG file.
-    pub fn icon(&self) -> Option<Vec<u8>> {
-        let (connection, atoms, _) = self.open.as_ref()?;
-        let (window, name) = (self.window, atoms._NET_WM_ICON);
-        let icons = connection.get_property(false, window, name, AtomEnum::ANY, 0, LONGEST_ICONS);
-        let icons: Vec<_> = icons.ok()?.reply().ok()?.value32()?.collect();
-        best_icon(&icons)
-    }
-
-    /// Where the window of the app that `now` has told last is: its left and upper edge, and where
-    /// its right and lower edge end. None if nobody knows it.
-    pub fn area(&self) -> Option<[i32; 4]> {
-        let (connection, _, root) = self.open.as_ref()?;
-        let size = connection.get_geometry(self.window).ok()?;
-        let corner = connection.translate_coordinates(self.window, *root, 0, 0);
-        let (size, corner) = (size.reply().ok()?, corner.ok()?.reply().ok()?);
-        let (left, top) = (corner.dst_x.into(), corner.dst_y.into());
-        let (width, height) = (i32::from(size.width), i32::from(size.height));
-        Some([left, top, left + width, top + height])
     }
 
     fn look(&mut self) -> Result<Front> {
@@ -116,5 +101,34 @@ impl InFront {
             },
             title: String::from_utf8_lossy(&title).into_owned(),
         })
+    }
+}
+
+impl Look for Windows {
+    fn now(&mut self) -> Front {
+        let front = self.look();
+        // The window can have closed just now. If it's the connection, the next one may work.
+        front.unwrap_or_else(|_| {
+            self.open = None;
+            Front::default()
+        })
+    }
+
+    fn icon(&self) -> Option<Vec<u8>> {
+        let (connection, atoms, _) = self.open.as_ref()?;
+        let (window, name) = (self.window, atoms._NET_WM_ICON);
+        let icons = connection.get_property(false, window, name, AtomEnum::ANY, 0, LONGEST_ICONS);
+        let icons: Vec<_> = icons.ok()?.reply().ok()?.value32()?.collect();
+        best_icon(&icons)
+    }
+
+    fn area(&self) -> Option<[i32; 4]> {
+        let (connection, _, root) = self.open.as_ref()?;
+        let size = connection.get_geometry(self.window).ok()?;
+        let corner = connection.translate_coordinates(self.window, *root, 0, 0);
+        let (size, corner) = (size.reply().ok()?, corner.ok()?.reply().ok()?);
+        let (left, top) = (corner.dst_x.into(), corner.dst_y.into());
+        let (width, height) = (i32::from(size.width), i32::from(size.height));
+        Some([left, top, left + width, top + height])
     }
 }

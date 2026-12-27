@@ -28,6 +28,12 @@ impl XDisplay {
         Self { number, secret }
     }
 
+    /// The secret is in this file.
+    pub fn with_file(number: u32, file: &std::path::Path) -> Result<Self, Box<dyn Error>> {
+        let secret = find_secret(&std::fs::read(file)?, number);
+        Ok(Self { number, secret })
+    }
+
     pub fn number(&self) -> u32 {
         self.number
     }

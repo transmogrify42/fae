@@ -1,8 +1,9 @@
-//! The Wayland side: just enough for a full-screen Xwayland to run on.
+//! The Wayland side: just enough for a full-screen Xwayland, or another compositor, to run on.
 
 use super::drm;
 use super::gpu::{Image, Source};
-use super::keyboard::Keys;
+use super::hosting::Hosting;
+use super::keyboard::{Keys, Layouts};
 use super::monitors::{Monitors, Wish};
 use super::outputs::Outputs;
 use super::streams::Streams;
@@ -73,6 +74,11 @@ pub struct Compositor {
     pub(super) monitors: Option<Monitors>,
     /// Those of the app, if there is no desktop around it.
     pub(super) windows: Option<Windows>,
+    pub(super) clients: DisplayHandle,
+    /// None for programs that use the keymap of their window, as they should.
+    pub(super) layouts: Option<Box<dyn Layouts>>,
+    /// What only other compositors need. Xwayland would do things differently with it.
+    pub(super) hosting: Option<Hosting>,
     // Dropping these would take them away from apps.
     _output_manager: OutputManagerState,
     _viewporter: ViewporterState,
@@ -118,6 +124,9 @@ impl Compositor {
             touching: Touching::new(display),
             outputs: Outputs::new(display, size)?,
             _output_manager: OutputManagerState::new_with_xdg_output::<Self>(display),
+            hosting: None,
+            layouts: None,
+            clients: display.clone(),
             _viewporter: ViewporterState::new::<Self>(display),
         };
         compositor.add_pen(display);
@@ -130,13 +139,11 @@ impl Compositor {
         self.type_text();
         self.touch_early();
         let wait = self.draw()?;
-        Ok(
-            if self.keys.typing.is_done() && !self.touching.has_early() {
-                wait
-            } else {
-                wait.min(self.streams.frame())
-            },
-        )
+        Ok(if self.keys.is_done() && !self.touching.has_early() {
+            wait
+        } else {
+            wait.min(self.streams.frame())
+        })
     }
 
     fn draw(&mut self) -> Result<Duration, Box<dyn Error>> {
@@ -157,6 +164,7 @@ impl Compositor {
             let time = self.time();
             for window in self.windows().iter().chain(&self.cursor) {
                 send_frame_callbacks(window, time);
+                self.has_shown(window);
             }
         }
         let windows = self.windows();
@@ -172,6 +180,15 @@ impl Compositor {
         let windows = self.windows();
         let picture = Source::Windows(&windows);
         self.streams.gpu.screenshot(&picture, path)
+    }
+
+    pub fn has_picture(&self) -> bool {
+        let has = |window: &WlSurface| {
+            with_renderer_surface_state(window, |state| state.buffer().is_some())
+        };
+        self.windows()
+            .iter()
+            .any(|window| has(window) == Some(true))
     }
 
     fn windows(&self) -> Vec<WlSurface> {
@@ -202,9 +219,13 @@ impl Compositor {
         }
     }
 
-    /// Takes over the size of the picture that Xwayland has just handed over.
+    /// Takes over the size of the window that has just got a new picture.
     fn follow_size(&mut self, window: &WlSurface) -> Result<(), Box<dyn Error>> {
-        let picture = with_renderer_surface_state(window, |state| state.buffer_size());
+        // Parts of it can have any size.
+        if !self.windows().contains(window) {
+            return Ok(());
+        }
+        let picture = with_renderer_surface_state(window, |state| state.surface_size());
         let Some(picture) = picture.flatten() else {
             return Ok(());
         };

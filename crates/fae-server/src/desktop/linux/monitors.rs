@@ -3,6 +3,7 @@
 //! part as a monitor.
 
 use super::Size;
+use super::input::Input;
 use super::viewers::Viewers;
 use super::x_display::XDisplay;
 use calloop::channel;
@@ -56,6 +57,27 @@ pub struct Wish {
     pub size: Size,
     /// How it is divided. Empty if there is only one monitor.
     pub monitors: Vec<Monitor>,
+}
+
+impl Wish {
+    /// What a viewer wants. None if it is about something else.
+    pub fn of(input: &Input) -> Option<Self> {
+        match input {
+            Input::Resize { width, height } => Some(Self {
+                size: Size::nearest((*width).into(), (*height).into()),
+                monitors: Vec::new(),
+            }),
+            Input::Arrange(monitors) => {
+                let (width, height) = Monitor::whole(monitors);
+                let size = Size::nearest(width.into(), height.into());
+                // Otherwise they are more than a desktop can have, and it stays in one piece.
+                let fits = monitors.len() > 1 && (size.width, size.height) == (width, height);
+                let monitors = if fits { monitors.clone() } else { Vec::new() };
+                Some(Self { size, monitors })
+            }
+            _ => None,
+        }
+    }
 }
 
 /// What the thread needs from the desktop.
