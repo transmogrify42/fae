@@ -3,37 +3,21 @@ title: Admin console
 description: See what happens on your servers, and manage virtual desktops, users and sign-in in a browser.
 ---
 
-The admin console is a web page for the administrators of a shared server. It shows what is happening on the server right now, and lets you step in: end a
-virtual desktop that is stuck, warn everyone before a restart, or block someone. If you have several servers behind a [gateway](/fae/administration/clusters/gateway/),
-it shows all of them together.
+The admin console is a web page where you see everything that runs on a shared server, and can act on it. If the server is slow, you find out who is using it. Before a restart, you can tell everyone to save their work.
 
-You find it at the address where people sign in, with `/console` at the end, such as `https://server/console`.
+![A list of servers with their CPU and memory use, the number of virtual desktops, and a switch for new ones.](../../../../assets/console-servers.webp)
 
-![The console with six servers, their load, and how many virtual desktops each one has.](../../../../assets/console.webp)
-
-There you can:
-
-- see all servers and virtual desktops, who uses them, and how busy they are
-- end virtual desktops, and sign people out
-- show a message on all virtual desktops, for example before a restart
-- keep new virtual desktops away from a server that you want to update
-- see how much virtual desktops were used in the past weeks, and how good the connections were
-
-**Users** is for [people](/fae/administration/users/managing-users/) and [groups](/fae/administration/users/groups/), and **Authentication** for
-[OAuth](/fae/administration/users/authentication/oauth/) and [PKI](/fae/administration/users/authentication/pki/).
-
-The console never shows what is on someone's virtual desktop.
+If you have several servers behind a [gateway](/fae/administration/clusters/gateway/), you manage all of them on this page.
 
 ## Administrators
 
-At first, nobody can open the console, not even you. You choose who can with a policy. Begin with the policies that Fae uses by default, because your
-file replaces them:
+On a shared server, nobody can open the console until you decide who the administrators are. You do this with a [policy](/fae/administration/security/policies/). First, copy the default policies into a file, because your own file replaces them:
 
 ```sh
 fae policy default | sudo tee /etc/fae/policy.cedar
 ```
 
-Then add who the administrators are:
+Then add this at the end of the file:
 
 ```cedar title="/etc/fae/policy.cedar"
 // Members of this group can do everything in the console.
@@ -47,18 +31,36 @@ permit (
 permit (principal in Fae::Group::"support", action == Fae::Action::"observe", resource);
 ```
 
-`observe` is for looking, `manage` for everything that changes virtual desktops and servers, and `administer` for users and sign-in. The groups are
-[Fae's own](/fae/administration/users/groups/), those of Linux on the server, or those of your sign-in provider.
+The three actions stand for:
 
-With a gateway, its policies alone decide this.
+| Action | What it allows |
+| --- | --- |
+| `observe` | Seeing servers, virtual desktops and usage |
+| `manage` | Ending virtual desktops, signing people out, sending messages and turning servers off |
+| `administer` | Changing users, groups and authentication |
+
+You can use a group from Linux, from your sign-in provider, or [from Fae](/fae/administration/users/groups/). If you have a gateway, only the policies on the gateway count.
+
+Now open the address of your server with `/console` at the end, such as `https://server/console`, and sign in.
+
+## Everyday tasks
+
+- **Find out why a server is slow:** under **Servers**, you see how busy each one is. Under **Desktops**, you see who uses it.
+- **End a virtual desktop:** choose **Desktops**, and end the one that is stuck. Its programs end too, and unsaved work is lost.
+- **Tell people something:** choose **Message everyone**, or **Message** next to one server. The text appears on their virtual desktops.
+- **Prepare a server for an update:** turn off **New desktops** for it. Virtual desktops that are open keep running, but new ones start on other servers.
+- **Plan for more servers:** under **Usage**, you see how much virtual desktops were used in the past weeks, and how good the connections were.
+- **Let people in or keep them out:** choose [**Users**](/fae/administration/users/managing-users/), and choose **Authentication** to set up [OAuth](/fae/administration/users/authentication/oauth/) or [PKI](/fae/administration/users/authentication/pki/).
+
+You can't see what is on someone's virtual desktop in the console.
 
 ## Your own virtual desktops
 
-Without a shared server, you have an admin console too, for your own virtual desktops. It is at `https://server:8443/console`. There, you are the administrator without any policy.
+If you use Fae only for yourself, you have a console too, at `https://server:8443/console`. You can manage the people whom you share with there. You don't need a policy, because you are the administrator.
 
 ## Usage history
 
-The console keeps use and load for 90 days. To change that:
+The numbers under **Usage** are kept for 90 days. To change this, write the number of days into this file:
 
 ```toml title="/etc/fae/history.toml"
 days = 30   # 0 turns the history off

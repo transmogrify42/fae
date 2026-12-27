@@ -1,55 +1,56 @@
 ---
 title: Groups
-description: Allow and block several people together, with your own groups or those of your provider.
+description: Share with several people at once, with your own groups or those of your sign-in provider.
 ---
 
-A group is a name for several people, such as `team` or `students`. Instead of allowing or blocking each of them, you do it once for the group. When someone joins or
-leaves, you only change the group. If your sign-in provider has groups already, Fae can use those.
+If you often share with the same people, put them into a group, such as `team` or `students`. You then share with the group instead of with each person. When someone new joins, you only add them to the group, and they can open everything that the others can.
 
-You can make groups for your own virtual desktops. On a shared server, an administrator can also make them for everyone, with `sudo` in front of the command or
-under **Users** in the [admin console](/fae/administration/server/admin-console/).
+If your organization has groups already, you can [use those](#groups-from-your-provider) and don't have to make your own.
 
 ## Managing groups
 
-A group is made when you add the first person to it:
+Add people to a group with the names that they sign in with. If the group doesn't exist, it is created:
 
 ```sh
 fae group add team andy zoe@example.com
-fae group list
-fae group remove team andy   # Andy is no longer in it
-fae group remove team        # the group is gone
 ```
 
-## Sharing
-
-Everyone can do this for their own virtual desktops, also on a shared server:
+To see your groups, or to remove someone:
 
 ```sh
-fae allow team                 # can watch all your desktops
-fae allow team 32 --control    # can use desktop 32
+fae group list
+fae group remove team andy   # removes Andy from the group
+fae group remove team        # deletes the group
+```
+
+These groups are only for your own virtual desktops. On a shared server, an administrator can make groups for everyone, with `sudo` in front of the command or under **Users** in the [admin console](/fae/administration/server/admin-console/).
+
+## Using a group
+
+Use the name of a group like the name of a person:
+
+```sh
+# The team can watch
+fae allow team work
+
+# The team can also use the mouse and keyboard
+fae allow team work --control
 fae disallow team
 ```
 
-`fae block team` keeps all of them out.
+`fae block team` keeps everyone in the group out. In [policies](/fae/administration/security/policies/), you write the group as `Fae::Group::"team"`.
 
-## Provider groups
+## Groups from your provider
 
-Your sign-in provider probably has groups, and certificates have organizational units. Fae knows someone's groups when they sign in. Write
-`group:` in front of the name, so that Fae doesn't take it for a person:
+When people sign in with OAuth or SAML, the provider can also send the groups that they are in. With PKI, the organizational units in a certificate are the groups. On a shared server, the Linux groups of each account count too.
+
+Write `group:` in front of the name of such a group:
 
 ```sh
-fae allow group:engineers
+fae allow group:engineers work
+
+# Everyone in engineers is now also in team
 fae group add team group:engineers
 ```
 
-For OAuth and SAML, the settings say where the provider puts the groups, such as
-[`groups-claim`](/fae/administration/users/authentication/oauth/#settings). On a shared server, the Linux groups of someone's account count too.
-
-## Policies
-
-All of these groups work in [policies](/fae/administration/security/policies/):
-
-```cedar
-forbid (principal, action == Fae::Action::"fileDownload", resource)
-unless { principal in Fae::Group::"engineers" };
-```
+If this doesn't work, check the setting for groups at your provider and in Fae, such as [`groups-claim`](/fae/administration/users/authentication/oauth/#settings) for OAuth.

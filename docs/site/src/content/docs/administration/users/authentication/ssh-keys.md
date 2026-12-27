@@ -1,31 +1,38 @@
 ---
 title: SSH keys
-description: Sign in to your own virtual desktops with an SSH key.
+description: Sign in to your own virtual desktops with the SSH key that you have already.
 ---
 
-If you use an SSH key to sign in to a computer, you can open your virtual desktops there with the same key. You then never type a password, because
-the app finds the key by itself. Fae uses it only to recognize you. The connection goes straight to the desktop and not through SSH.
+If you already use an SSH key for your server, you can open your virtual desktops with the same key. You don't have to remember another password.
 
-This works for your own virtual desktops, not on a shared server.
+SSH keys work only in the Fae app and only for your own virtual desktops, not in a browser or on a shared server. If you sometimes want to use a browser too, [add a password](/fae/administration/users/authentication/password/) as a second method.
 
 ## Setup
+
+Run this on the server:
 
 ```sh
 fae auth add ssh-key
 ```
 
-Fae suggests the keys that let you in to this computer over SSH now. The app then finds the key by itself when you connect, also if it is
-in an SSH agent. The computer that you connect from needs OpenSSH 8.1 or later.
+You see the keys that can already sign in to your account with SSH. Choose the one that you want to use.
 
-Browsers can't use SSH keys. If you also want to connect from one, add another way, such as a
-[password](/fae/administration/users/authentication/password/).
+## Signing in
 
-## Other users
+Connect as usual. Your key is used by itself, also if it is in an SSH agent:
 
-Add them with their public key:
+```sh
+fae server:work
+```
+
+The computer that you connect from needs OpenSSH 8.1 or later.
+
+## Other people
+
+To let someone else sign in with their key, ask them for the public part, which is a file such as `id_ed25519.pub`. Then add them:
 
 ```sh
 fae user add ben --ssh-key ben.pub
 ```
 
-Then [share a virtual desktop](/fae/collaboration/sharing/#users-and-groups) with them.
+Ben can now sign in. To let them into a virtual desktop, [share it with them](/fae/collaboration/sharing/#sharing-with-people-who-sign-in).

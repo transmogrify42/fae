@@ -2,142 +2,112 @@
 title: Managing virtual desktops
 sidebar:
   label: Managing desktops
-description: Start, name, list and stop virtual desktops, and reach all of them at one address.
+description: Start virtual desktops, come back to them, protect them and end them.
 ---
 
-A virtual desktop is a complete desktop, with its own windows and programs, that runs on a computer without needing a monitor there. You start it
-with `fae start`, and then open it from wherever you are. It keeps running when you disconnect, until you stop it or the computer restarts.
+A virtual desktop runs on a server, which can be any Linux computer with [Fae installed](/fae/start/install/), and keeps running until you end it. Close the window or
+turn off your own computer, and your programs still run on the server. When you connect again, from any computer, everything is as you left it.
 
-You can have several on one computer, for example one for each project. This page covers looking after them: starting and stopping, giving them names,
-finding them again, and protecting them with a password. It also shows how to share the computer's primary screen. If you haven't
-started a virtual desktop yet, begin with the [quick start](/fae/start/first-desktop/).
+You can have several virtual desktops at once, for example one for each project.
 
 ## Starting and stopping
 
-Run these on the computer that has the virtual desktops:
+Start a virtual desktop in a terminal on the server, or over SSH:
 
 ```sh
-fae start          # with the next free number
-fae start :40      # with a number of your choice
-fae stop 40        # ends it and every program in it
+fae start
 ```
 
-Fae starts the desktop environment that is installed. If you want another program instead, put it at the end, such as
-`fae start -- xterm`.
+Each one gets a number, such as 32. On your own computer, open it with the name of the server and the number:
+
+```sh
+fae server:32
+```
+
+To leave the virtual desktop running, just close the window. To end the virtual desktop with all its programs, save your work and log out from its menu, or run this on the server:
+
+```sh
+fae stop 32
+```
+
+A restart of the server also ends all virtual desktops, so save your work before one.
 
 ## Names
 
-A name is easier to remember than a number. You can use it wherever the number would go:
+With more than one virtual desktop, give each a name, so that you don't have to remember numbers:
 
 ```sh
 fae start :work
-fae server:work
 ```
 
-The virtual desktop still gets the next free number. To choose that too, run `fae start :40 --name work`.
+Then use the name in place of the number:
 
-On the computer that has the virtual desktop, `fae connect work` is enough.
+```sh
+fae server:work    # on your own computer
+fae stop work      # on the server
+```
 
 ## Listing virtual desktops
 
-On the computer that has them, this prints the number, name and size of each of your virtual desktops:
-
-```sh
-fae list
-```
-
-From another computer, connect without a name or number. Fae then shows you the same list. You can open a virtual desktop there, or start a new one:
+If you don't remember what you left running, connect without a number or name:
 
 ```sh
 fae connect server
 ```
 
-In a browser, open `https://server:8443`.
+You see your virtual desktops on that server, and can start another one without a terminal. In a browser, you get the same list at `https://server:8443`.
 
-## The Fae service
+![The list of virtual desktops on a server. Choose work or simulation to open it, or New desktop to start another one.](../../../assets/list.webp)
 
-A small service that belongs to you shows the list of your virtual desktops to other computers, and lets you open them by name. `fae start` starts it, so there is
-nothing to set up. If you ever need to look after it:
-
-```sh
-fae service status
-fae service stop
-fae service start
-```
-
-While it is stopped, your virtual desktops keep running, and you can still open them by number. After an update of Fae, stop it and start it again.
-
-If port 8443 is taken, because someone else on the same computer uses Fae too, choose another one. You then need it in the address:
-
-```sh
-fae service start --port 9443
-fae connect fae://server:9443/work
-```
-
-After the computer restarts, the service comes back with your next `fae start`. To have it there right away, run `crontab -e` and add
-this line, with the full path to `fae`:
-
-```text
-@reboot $HOME/.local/bin/fae service start
-```
-
-Some computers end all your programs when you sign out. Then ask an administrator to run `loginctl enable-linger zoe`, with your
-username.
+On the server, `fae list` also shows their numbers.
 
 ## One-time links
 
-A one-time link opens one of your virtual desktops without signing in. Use it when you are at a computer that doesn't have your SSH key or your certificate. Make
-the link on the server, and open it at that computer:
+Sometimes you want to connect from a computer where you can't sign in, for example because your SSH key or certificate isn't on it. Make a link on the server:
 
 ```sh
-fae url 32             # opens in the app
-fae url 32 --browser   # opens in a browser
+fae url work             # opens in the Fae app
+fae url work --browser   # opens in a browser
 ```
 
-The link works once, within a day, and tells Fae that you are the one who opened it. That computer can come back to this virtual desktop later, but
-can't open your others. Don't pass the link on, because whoever opens it is you as far as Fae knows. To let someone else in,
-[share the desktop](/fae/collaboration/sharing/).
+Open the link within a day. It works only once, but from then on, you can open that virtual desktop on that computer whenever you want. That computer can't be used to open your other virtual desktops.
+
+Anyone who opens the link can use your virtual desktop as you, so don't pass it on. To let other people in, [share the virtual desktop](/fae/collaboration/sharing/).
 
 ## Passwords
 
-If a virtual desktop has something sensitive in it, you can give it a password of its own:
+You can lock a virtual desktop with an extra password, for example one with confidential work in it:
 
 ```sh
-fae password 32
-fae password 32 --remove
+fae password work
 ```
 
-Everyone has to enter it when they connect, after they have signed in, and so do you. Fae doesn't ask again after a short loss of the
-network.
+Everyone has to enter this password after signing in, including you and the people you share the virtual desktop with. To remove it, run `fae password work --remove`.
 
 ## Primary screen
 
-Fae can also share the computer's primary screen, the one that you see when you sit in front of it, instead of a virtual desktop. From home, for example, you can
-continue in the programs that you left open on your computer in the office.
+You can also open what is on a computer's own screen, for example to use your work computer from home. You see the programs that are already open on it.
 
-**On Linux**, it is number 0:
+If the work computer runs Linux, its screen is number 0. Start sharing it on the work computer or over SSH, and then open it at home:
 
 ```sh
-fae start :0
-fae url :0
+fae start :0         # on the work computer
+fae work-pc:0        # at home, with the name of the work computer
 ```
 
-What people at the computer see depends on its display system, which `echo $XDG_SESSION_TYPE` prints:
-
-- With **X11**, the monitor is dark while you are connected, and the mouse and keyboard there do nothing. The screen locks when you leave. To
-  help someone who sits there, add `--keep-monitor`, and it stays on.
-- With **Wayland**, the monitor stays on, and you can't see or unlock the lock screen. GNOME works without a question. Others, such as
-  KDE, ask for permission on the monitor the first time, so someone has to be there.
-
-**On Windows and macOS**, open a terminal at the computer itself, because this doesn't work over SSH:
+If it runs Windows or macOS, make a link on the work computer before you leave, and open the link at home:
 
 ```sh
 fae start
 fae url
 ```
 
-The monitor stays on. On a Mac, allow your terminal to record the screen and to control the computer, in System Settings under
-**Privacy & Security**, and then open the terminal again.
+On macOS and some Linux desktops, such as KDE, you have to allow this on the screen of the work computer the first time.
 
-The app can also wake a computer that it has connected to before. Turn on Wake-on-LAN there. Both computers have to be in the same
-network.
+While you are connected, people in the office may see what you do on the monitor:
+
+| Work computer | Its monitor | Before you leave |
+| --- | --- | --- |
+| Linux with X11 | Dark, and locked when you disconnect | Nothing to do |
+| Linux with Wayland | Shows everything that you do | Leave the computer unlocked |
+| Windows and macOS | Shows everything that you do | Leave the computer unlocked |

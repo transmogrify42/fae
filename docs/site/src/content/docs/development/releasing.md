@@ -3,24 +3,26 @@ title: Releasing
 description: Build, sign, test and publish packages and this documentation.
 ---
 
-This page is for the people who publish Fae. It goes through a release in order: building the packages, signing and testing them, and publishing them together
-with this documentation. Making the signing key comes first, and you do that only once.
+This page is for the maintainers of Fae. For a new version, you build and sign the packages for each system, and then publish them together with this documentation.
 
-## Signing key
+## Creating the signing key
 
-Make the key on a computer that only you use, and keep a copy of it offline. Whoever has it can sign updates for everyone.
+You do this only once. Computers install an update only if it is signed with this key, so whoever has the key can send updates to everyone. Create it on a computer that only you use, and keep a copy offline:
 
 ```sh
 gpg --quick-gen-key "Fae packages" rsa4096 sign 5y
 gpg --armor --export "Fae packages" > docs/site/public/fae.asc
 ```
 
-Commit `fae.asc`. The installation instructions load it from this documentation.
+Commit the file `fae.asc`. It is the public part of the key, which people download when they install Fae.
 
-## Packages
+## Building the packages
 
-Set `version` in `Cargo.toml` and run `cargo check`, so that `Cargo.lock` has it too. Then build from a clean checkout of that
-commit. On Linux, for Linux:
+Set `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and commit both. Then build from a clean checkout of this commit.
+
+### Linux
+
+Build the program, test the packages, and sign them:
 
 ```sh
 mkdir -p dist
@@ -31,13 +33,17 @@ scripts/package-linux.sh dist "Fae packages" \
     https://github.com/transmogrify42/fae/releases/download/v1.0.0
 ```
 
-On a Mac, with an Apple Developer ID:
+### macOS
+
+You need a Mac and an Apple Developer ID:
 
 ```sh
 scripts/package-mac.sh dist "Developer ID Application: NAME (TEAM)" PROFILE
 ```
 
-On Windows, or on Linux with MinGW-w64:
+### Windows
+
+Build on Windows, or on Linux with MinGW-w64:
 
 ```sh
 cargo build --release --locked -p fae-cli --target x86_64-pc-windows-gnu
@@ -45,7 +51,7 @@ cp target/x86_64-pc-windows-gnu/release/fae.exe dist/
 scripts/package-windows.sh dist
 ```
 
-On Linux, use the variant of MinGW-w64 with POSIX threads, and set this first:
+On Linux, use the version of MinGW-w64 with POSIX threads, and run this before the build:
 
 ```sh
 export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc-posix
@@ -53,20 +59,17 @@ export CXX_x86_64_pc_windows_gnu=x86_64-w64-mingw32-g++-posix
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc-posix
 ```
 
-Sign `fae.exe` before you make the installer, and then the installer. Without that, Windows warns people about both.
+Sign `fae.exe` before you make the installer, and then sign the installer too. Otherwise, Windows shows a warning when people open them.
 
 ## Publishing
 
 Before the first release, remove the note about it from the [installation page](/fae/start/install/).
 
-1. Make a release on GitHub with the tag that the address above has. Upload everything in `dist/linux`, `Fae.dmg` and `Fae.msi`.
-2. Publish this documentation, with the lists for `dnf`, which point to the release:
+1. Create a release on GitHub. Its tag has to be the same as in the address above, such as `v1.0.0`. Upload everything in `dist/linux`, `Fae.dmg` and `Fae.msi`.
+2. On the same day, publish this documentation. It contains the package lists for `dnf`, while `apt` uses those in the release:
 
    ```sh
    scripts/publish-docs.sh
    ```
 
-The script puts the pages on the branch `gh-pages`. In the repository's settings, under **Pages**, that branch and its folder
-`/ (root)` have to be chosen once.
-
-`apt` reads its lists from the latest release, and `dnf` from this documentation. So publish both on the same day.
+The script saves the pages in the branch `gh-pages`. Before the first time, choose this branch and the folder `/ (root)` in the repository's settings, under **Pages**.

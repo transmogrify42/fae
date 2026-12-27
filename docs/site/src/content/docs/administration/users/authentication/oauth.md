@@ -1,56 +1,63 @@
 ---
 title: OAuth
-description: Let people sign in with the accounts of a provider such as Keycloak, Okta, Entra ID or Google.
+description: Let people sign in with their accounts at Keycloak, Okta, Entra ID, Google or another provider.
 ---
 
-OAuth lets people sign in to Fae with an account that they already have somewhere else, such as at Google or at your organization's Keycloak, Okta or
-Entra ID. Nobody needs another password, and you don't have to add people to Fae one by one. The provider says who someone is, and you decide what they
-may do.
+With OAuth, people sign in to Fae with an account that they already have, for example at Google, or at your organization's Keycloak, Okta or Entra ID. They don't need another password, and you don't have to add each person. If someone leaves the organization and their account is closed, they can't sign in to Fae any more either.
 
-This page shows how to connect Fae to a provider, for your own virtual desktops or for a shared server. It works with every provider that supports OpenID Connect.
+You can use OAuth for your own virtual desktops and for a shared server. It works with every provider that supports OpenID Connect.
 
 ## Setup
 
-Have the settings of your provider open, and run this on the server:
+You need permission to register an application at your provider. Providers call this a client, an app registration or an OAuth app.
 
-```sh
-fae auth add oauth        # for your own desktops
-sudo fae auth add oauth   # on a shared server
-```
+1. Start the setup on the server:
 
-1. Fae shows an address, such as `https://server/`. Make a client for Fae at the provider, and enter this address there as the redirect
-   URI.
-2. Give Fae the address of the provider, the client ID, and the client secret if there is one.
-3. For your own virtual desktops, enter your username at the provider, so that Fae knows which account is you.
+   ```sh
+   fae auth add oauth        # for your own virtual desktops
+   sudo fae auth add oauth   # on a shared server
+   ```
 
-Fae asks the provider about itself before it saves anything. `fae auth test oauth` checks it again later. On a shared server, you can also do all of this in the [admin
-console](/fae/administration/server/admin-console/), under **Authentication**.
+2. You get an address, such as `https://server/`. Register an application at your provider, and enter this address as its redirect URI.
 
-The next time that people connect, Fae sends them to the provider's page. In the app, that page opens in the browser and shows a number, which has to match
-the one in the app. Tell people to stop if they see it without having started the app.
+3. The provider shows you a client ID, and usually a client secret. Enter both in the terminal, together with the provider's own address.
 
-Nobody can open your virtual desktops just because they can sign in. [Sharing](/fae/collaboration/sharing/#users-and-groups) shows how to let
-them in.
+4. For your own virtual desktops, also enter your username at the provider, so that you are the owner.
+
+To check the settings, run `fae auth test oauth`, with `sudo` in front on a shared server. You can also do the setup under **Authentication** in the [admin console](/fae/administration/server/admin-console/).
+
+## Signing in
+
+In a browser, people choose the button with the name of your provider, and sign in on the provider's page.
+
+In the Fae app, the provider's page opens in the browser and shows a number. The app shows a number too, and both have to be the same. Tell people to stop if they get such a page without having opened the app. Someone else may be trying to use their account.
+
+Everyone with an account at the provider can now sign in, but they can't open your virtual desktops until you [share them](/fae/collaboration/sharing/#sharing-with-people-who-sign-in).
 
 ## Settings
 
-On a shared server, the settings are in a file, which has some that the command doesn't ask about. For your own virtual desktops, it is
-`~/.config/fae/openid.toml`.
+The setup writes this file. For your own virtual desktops, it is `~/.config/fae/openid.toml`. You can change it, for example to turn off passwords:
 
 ```toml title="/etc/fae/openid.toml"
-name = "Example Corp"                       # on the button: "Sign in with Example Corp"
+# On the button: "Sign in with Example Corp"
+name = "Example Corp"
 issuer = "https://id.example.com/realms/example"
 client = "fae"
-secret-file = "/etc/fae/openid.secret"      # only root should be able to read it
+# Only root should be able to read it
+secret-file = "/etc/fae/openid.secret"
 
 # The rest is optional.
-passwords = false                           # no passwords next to this
+# No passwords next to this
+passwords = false
 scopes = ["profile", "email"]
-person-claim = "preferred_username"         # says who someone is
-groups-claim = "groups"                     # says which groups they are in
-domain = "example.com"                      # zoe@example.com uses the Linux account zoe
+# Says who someone is
+person-claim = "preferred_username"
+# Says which groups they are in
+groups-claim = "groups"
+# zoe@example.com uses the Linux account zoe
+domain = "example.com"
 ```
 
 :::caution
-For `person-claim`, choose something that people can't change themselves at the provider. Otherwise, they could become someone else.
+`person-claim` is the piece of information that says who someone is. Choose one that people can't change themselves at the provider, because someone could otherwise sign in as another person.
 :::

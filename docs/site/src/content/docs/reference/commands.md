@@ -7,11 +7,11 @@ tableOfContents:
 
 <!-- Made by `UPDATE=1 cargo test -p fae-cli documented`. Don't change it here. -->
 
-This is everything that you can do with `fae` in a terminal, with every option. `fae --help` shows the same there.
+In a terminal, you do everything with the command `fae`. This page lists all its commands and options. You get the same text for one command with `--help`, such as `fae start --help`.
 
-`fae` without a command opens a window with your recent desktops. `fae server:32` is short for `fae connect server:32`.
+`fae` without a command opens the app with the computers that you have connected to before. `fae server:work` is short for `fae connect server:work`.
 
-Wherever a command takes a desktop, use its name or its display number, such as `work`, `32` or `:32`.
+Many commands need to know which virtual desktop you mean. Use its name or its number, such as `work` or `32`.
 
 ## fae start
 

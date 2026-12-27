@@ -1,78 +1,87 @@
 ---
 title: Sharing
-description: Let other people watch your virtual desktop or use it with you.
+description: Let other people watch your virtual desktop, or use it together with you.
 ---
 
-Sharing lets other people into one of your virtual desktops, to look at a problem together, to work on something, or to show it to a whole class. Everyone sees the same
-screen at the same time. For each person, you decide whether they can only watch, or also use the mouse and keyboard. Until you share a virtual desktop, nobody else can
-open it.
+When you share a virtual desktop, other people see the same screen as you, at the same time. You can solve a problem together, work on the same model, or show something to a whole class. Nobody else can open your virtual desktops until you share them.
+
+For each person, you choose between two things:
+
+- **Watching:** they see the screen and hear the sound, but can't change anything.
+- **Control:** they can also use the mouse and keyboard, together with you.
 
 :::caution
-Someone with control can do everything that you can. They can open your files, and use every website and program where you are signed
-in. Give control only to people whom you trust with that.
+Someone with control can do everything that you can. They can open your files, and use every website and program where you are signed in. Give control only to people whom you trust with that.
 :::
 
-There are two ways. Send a **link** to someone who needs to get in once, or who has no account with you. **Allow** people who can sign in to
-your Fae and come back often.
+## Sharing with a link
 
-## Links
-
-A link lets someone in who has no account with you. Make one for each person. The name is what everyone in the virtual desktop sees:
+A link is the quickest way to let someone in, because they don't need an account. Make one for each person on the server, with the name that the others will see, and the name or number of your virtual desktop:
 
 ```sh
-fae share Ana 32                       # Ana can watch
-fae share Ben 32 --control             # Ben can use the mouse and keyboard
-fae share Eva 32 --browser             # opens in a browser, with nothing to install
+fae share Ana work             # Ana can watch
+fae share Ben work --control   # Ben also gets control
 ```
 
-Fae prints the link, and you send it to them. They have to open it within a day. After that it belongs to their computer: they can come
-back with it, and nobody else can use it.
+The link opens in the Fae app. If someone doesn't have the app, add `--browser` to make a link that opens in their browser.
 
-## Users and groups
+Send each person their own link. They have to open it within a day. From then on, they can come back with it on the same computer, but nobody can use it on another one.
 
-People who can sign in to your Fae don't need a link. You allow them by name:
+## Sharing with people who sign in
+
+If you work with someone regularly, let them in with the name of their account instead of sending a link:
 
 ```sh
-fae allow andy 32             # Andy can watch desktop 32
-fae allow andy 32 --control   # and use the mouse and keyboard
-fae allow andy                # can watch all your desktops, also later ones
-fae disallow andy             # ends all of that
+fae allow andy work             # Andy can watch
+fae allow andy work --control   # Andy also gets control
+fae allow andy                  # Andy can watch all of them
 ```
 
-Andy opens the virtual desktop like you do, with `fae server:32`, and signs in as themself.
+Without the name of a virtual desktop, this also applies to those that you start later.
 
-`andy` is the name that Andy signs in with. If that is an account at an OAuth provider or a certificate, use its name, even if they have never been
-here before:
+Andy opens the virtual desktop with `fae server:work`, and signs in with their own account.
+
+If people sign in with OAuth or a certificate, use the name from that:
 
 ```sh
-fae allow andy@example.com 32
-fae allow "CN=Andy,O=Example" 32
+fae allow andy@example.com work
+fae allow "CN=Andy,O=Example" work
 ```
 
-If you often let the same people in, [make them a group](/fae/administration/users/groups/) and allow that. If they should sign in with a
-password or an SSH key, [add them first](/fae/administration/users/managing-users/).
+If people don't have an account on the server yet, [add them as users](/fae/administration/users/managing-users/). To let in several people at once, use the name of a [group](/fae/administration/users/groups/).
 
-## Guests
-
-For a talk or a demonstration, you can let in everyone who can reach the computer, without signing in. They can only watch:
+To stop sharing with someone, use the same name:
 
 ```sh
-fae allow guest 32
-fae disallow guest
+fae disallow andy
 ```
 
-## Participants
+## Sharing with everyone
 
-The panel at the top of the virtual desktop shows everyone who is connected. You can give someone control there, take it back or remove them. People who
-watch can ask you for control.
-
-![The panel, open at the top of a virtual desktop. Ana can control, and Ben can only watch.](../../../assets/panel.webp)
-
-In a terminal, that is:
+For a talk or a demonstration, you can let people watch without a link and without signing in. Everyone who can reach the server can then open the virtual desktop:
 
 ```sh
-fae people 32
-fae people 32 --control Ana
-fae people 32 --watch Ana
-fae people 32 --remove Ana
+fae allow guest work
+fae disallow guest work   # when you are done
 ```
+
+## People in your virtual desktop
+
+While others are connected, you see a circle for each of them at the top of the window. Choose the circles to see everyone's name, give or take away control, or remove someone:
+
+![Ana can control and Ben can only watch. The switch next to a name gives and takes away control, and the cross removes a person.](../../../assets/people-control.webp)
+
+People who watch can also ask you for control. You then see their name at the top of the window, and choose **Allow** or **Decline**:
+
+![Ana is requesting control, with the buttons Decline and Allow.](../../../assets/request-control.webp)
+
+On the server, you can do the same with commands:
+
+```sh
+fae people work                  # who is connected
+fae people work --control Ana
+fae people work --watch Ana
+fae people work --remove Ana
+```
+
+Someone whom you remove can't come back with the same link.

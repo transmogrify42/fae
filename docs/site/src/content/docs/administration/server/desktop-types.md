@@ -3,26 +3,30 @@ title: Desktop types
 description: Offer people a choice of virtual desktops, and run them in containers.
 ---
 
-Desktop types let you offer people on a shared server a choice of virtual desktops. Without them, everyone gets the same kind, the one that is installed there. For
-example, you could have a simple virtual desktop for office work, and one with CAD programs that runs only on servers with a strong GPU. People pick one
-when they start a virtual desktop. A type can also be a container image, so that everyone gets exactly the same programs.
+Not everyone on a shared server needs the same virtual desktop. With desktop types, you can offer a small one for office work and another one with CAD programs, which only runs on the servers with a strong GPU. People choose a type when they start a virtual desktop.
 
-You list the types in a file on the server, or on the [gateway](/fae/administration/clusters/gateway/) if you have one:
+If you don't set up any types, everyone gets the desktop environment that is installed on the server.
+
+## Adding types
+
+List the types in this file on the server. If you have a [gateway](/fae/administration/clusters/gateway/), put it there instead:
 
 ```toml title="/etc/fae/pools.toml"
 [[pools]]
-name = "Office"                     # what people choose
+# What people choose
+name = "Office"
 
 [[pools]]
 name = "CAD"
-servers = ["render-1", "render-2"]  # default: all servers
-command = ["startxfce4"]            # default: the installed desktop environment
+# Default: all servers
+servers = ["render-1", "render-2"]
+# Default: the installed desktop environment
+command = ["startxfce4"]
 ```
 
 ## Access
 
-People see only the types that they may start, and if there is just one, nobody asks them. This [policy](/fae/administration/security/policies/)
-keeps CAD for engineers:
+With a [policy](/fae/administration/security/policies/), you decide who can use which type. With this one, only the group `engineers` can start CAD, and nobody else sees it in the list:
 
 ```cedar title="/etc/fae/policy.cedar"
 forbid (principal, action == Fae::Action::"start", resource)
@@ -30,24 +34,23 @@ when { context has pool && context.pool == "CAD" }
 unless { principal in Fae::Group::"engineers" };
 ```
 
-With a gateway, this one belongs there too.
-
-Fae doesn't divide up a server's processors and memory. systemd can do that for each person, with `CPUQuota=` and `MemoryMax=` for
-`user-.slice`.
+If you have a gateway, put the policy there too.
 
 ## Containers
 
-A container has all programs of a virtual desktop in one image. Everyone gets the same ones on every server, and you can change them without touching the
-servers. Name the image instead of a command:
+If you have many servers, it is a lot of work to keep the same programs installed on all of them. Instead, you can put the programs into a container image, and run a desktop type from it. When you change the image, the programs change on all servers.
+
+Write the name of the image instead of a command:
 
 ```toml title="/etc/fae/pools.toml"
 [[pools]]
 name = "CAD"
 image = "registry.example.com/cad:2026.1"
-options = ["--volume=/projects:/projects"]  # optional: more options for Podman
+# Optional: more options for Podman
+options = ["--volume=/projects:/projects"]
 ```
 
-This makes a small image with Xfce:
+An image needs a desktop environment and the programs that you want to offer. This is a small one with only Xfce:
 
 ```dockerfile title="Containerfile"
 FROM rockylinux/rockylinux:10
@@ -55,13 +58,11 @@ RUN dnf install -y dbus-daemon epel-release && dnf install -y xfce4-session xfde
 CMD ["dbus-run-session", "startxfce4"]
 ```
 
-People find their own files in the virtual desktop, and those stay. Everything else that they change in it is gone when it ends, because each virtual desktop
-starts fresh from the image.
+People have their home folder in the virtual desktop, so their files are kept. Everything else that they change is deleted when the virtual desktop ends, because each one starts fresh from the image.
 
-To change the programs, build the image with a new tag, and write that tag in `pools.toml`. To go back, write the old one. Virtual desktops that are open
-keep the image that they have.
+To change the programs, build the image with a new tag, such as `2026.2`, and write that tag into `pools.toml`. Virtual desktops that are open keep the old image until they end.
 
-Try an image on your own before you offer it:
+You can try an image yourself before you offer it:
 
 ```sh
 fae start --image registry.example.com/cad:2026.1
@@ -69,8 +70,8 @@ fae start --image registry.example.com/cad:2026.1
 
 ### Container requirements
 
-- Podman. Containers run as the person who uses them, without root and without `--privileged`.
-- A range of user IDs for each account in `/etc/subuid` and `/etc/subgid`. `useradd` adds one by itself.
+- Podman on each server. Containers run with the account of the person who uses them, not as root.
+- A range of user IDs for each account in `/etc/subuid` and `/etc/subgid`. For accounts made with `useradd`, it is there already.
 - An image whose glibc is at least as new as the one in Red Hat Enterprise Linux 8.
 - For NVIDIA GPUs, the NVIDIA Container Toolkit, and this command once on each server:
 
@@ -78,9 +79,13 @@ fae start --image registry.example.com/cad:2026.1
   sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
   ```
 
-Podman keeps images in people's homes, which doesn't work if those are on network storage. Then choose another place:
+Podman keeps images in people's home folders. If those are on network storage, that doesn't work, so choose a folder on the server's own disk:
 
 ```toml title="/etc/containers/storage.conf"
 [storage]
 rootless_storage_path = "/var/tmp/containers-$UID"
 ```
+
+## Limits for each person
+
+To stop one person from using the whole server, set `CPUQuota=` and `MemoryMax=` for `user-.slice` in systemd. This limits all virtual desktops of a person together.

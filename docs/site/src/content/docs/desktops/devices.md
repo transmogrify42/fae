@@ -1,57 +1,69 @@
 ---
-title: Devices
-description: Use the sound, camera, smart card and other devices of your own computer in a virtual desktop.
+title: Local devices
+description: Use your own microphone, camera, printer, smart card and USB devices in a virtual desktop.
 ---
 
-You can use the devices of your own computer inside a virtual desktop: your headset, camera, smart card reader and others. Programs there then see them as if they were
-plugged into the computer that the desktop runs on, so you can join a video meeting or sign in with your smart card. This page shows how to turn on
-each kind, and which ones work in the app and in browsers.
+The virtual desktop runs on a server, but your headset, camera and printer are connected to your own computer. You can use them in the virtual desktop all the same, for example to join a video meeting,
+print a drawing, or sign in with a smart card.
 
-Sound needs no setup. You hear the virtual desktop on your own computer, and **Sound** in the settings turns that off. In a browser, it starts after
-your first click or key press.
+Which ones work depends on whether you use the Fae app or a browser:
 
-## Supported devices
+| Device | App | Browser |
+| --- | --- | --- |
+| Speakers, microphone, camera and printer | Yes | Yes |
+| Gamepads and touch screens | Yes | Yes |
+| Pens with pressure | No | Yes |
+| 3D mice | Yes | No |
+| Smart cards and security keys | Yes | No |
+| Serial and USB devices | Yes | No |
 
-| Device | App | Browser | Good to know |
-| --- | --- | --- | --- |
-| Microphone and camera | Yes | Yes | Fae asks when a program starts to record. Browsers need HTTPS |
-| Gamepads | Yes | Yes | Plug one in and press a button. Up to 16 work at once |
-| Touch screens | Yes | Yes | With several fingers |
-| Pens with pressure | No | Yes | In the app, a pen acts as a mouse |
-| Smart cards | Yes | No | The server needs the software for your card, such as OpenSC |
-| Security keys | Yes | No | For passkeys, second factors and SSH. On Windows, only administrators can use them |
-| 3D mice | Yes | No | For programs that support `spacenavd`, such as Blender and FreeCAD |
-| Serial devices | Yes | No | Turn them on under **Devices** in the settings |
-| USB devices | Yes | No | Turn them on under **Devices** in the settings |
+## Sound
 
-Except for smart cards, the server needs no extra software. In your own virtual desktops, only you can connect devices. People with control can use gamepads,
-touch screens and pens.
+You hear the virtual desktop through your own speakers or headphones. In a browser, click into the virtual desktop once to start the sound. To turn it off, use **Sound** in the settings.
 
 ## Microphone and camera
 
-Nothing is sent until you agree. When a program in the virtual desktop starts to use your microphone or camera, Fae asks you. While it is in use, a
-button at the top of the desktop turns it off and on.
+Start the meeting or recording in the virtual desktop as usual. At the top of the window, you are asked whether the program may use your microphone or camera. Nobody can hear or see you before you choose **Allow**:
 
-Programs in the virtual desktop call your camera **Your camera**. 32-bit programs, programs from Flatpak, and those that get their cameras from
-PipeWire can't see it.
+![A question at the top of the window: Cheese wants to use your camera, with the button Allow. Afterwards, a green button turns the camera off and on.](../../../assets/allow-camera.webp)
 
-## Smart cards
+If the program has a list of microphones or cameras, choose **Your microphone** and **Your camera**. Is your camera missing from the list? If you installed the program from Flatpak, install it from the
+packages of your Linux distribution instead. The camera doesn't work in 32-bit programs, or in those that only support PipeWire.
 
-Leave the card in the reader of your own computer. In the virtual desktop, you can use it to sign in to websites, sign documents or connect over
-SSH. If your own computer runs Linux, it needs the package `pcscd`.
+## Printing
+
+Print from any program, and choose the printer **Your-printer**. In a browser, the print dialog of your own computer opens. In the app, the document opens as a PDF, which you then print.
+
+## Gamepads, pens and 3D mice
+
+Plug in a gamepad and press one of its buttons, and you can play or steer with it in the virtual desktop. Touch screens and pens work without any setup. To draw with pen pressure, open the virtual desktop in a browser. In the app, a pen works like a mouse.
+
+A 3D mouse works in programs that support `spacenavd`, such as Blender and FreeCAD.
+
+## Smart cards and security keys
+
+Use the card in your own reader to sign in to websites, sign documents or connect over SSH from the virtual desktop. The software for your card, such as OpenSC, has to be installed on the server. If your own
+computer runs Linux, also install the package `pcscd` on it.
+
+Security keys work for passkeys, second factors and SSH. On Windows, you have to run the Fae app as an administrator to use one.
 
 ## Serial and USB devices
 
-This is for hardware that you program or measure with, such as microcontrollers, debuggers, logic analyzers and Android phones with `adb`.
+You can program a microcontroller, use a debugger or logic analyzer, or reach an Android phone with `adb`, while the device is plugged into your own computer:
 
-1. Plug the device into your computer.
-2. Open the settings, and turn the device on under **Devices**.
+1. Plug in the device.
+2. In the Fae app, move the pointer to the top edge of the window, choose **Settings** in the toolbar, and turn the device on under **Devices**.
 
-While the virtual desktop has a device, programs on your own computer can't use it. Serial devices appear in the desktop as `/dev/ttyUSB500` and
-up.
+Serial devices are at `/dev/ttyUSB500` and up in the virtual desktop. While a device is turned on, other programs on your own computer can't use it.
 
-Webcams, sound cards, disks and keyboards don't work this way. For a disk, [transfer the files](/fae/desktops/files/) instead.
+If you get a message that you don't have permission, it depends on your own computer:
 
-If a device isn't in the list or can't be turned on, your own computer probably doesn't allow it. On Linux, your account needs permission for
-it: for serial devices that is often the group `dialout`, and for USB devices a udev rule. On Windows, a USB device needs the
-WinUSB driver.
+- **Serial device on Linux:** add your account to the group `dialout`, and sign in again.
+- **USB device on Linux:** add a udev rule that gives your account access.
+- **USB device on Windows:** install the WinUSB driver for the device.
+
+Webcams, headsets and disks don't work this way. For files on a disk, [upload them](/fae/desktops/files/#uploading-files).
+
+## Shared virtual desktops
+
+When you [share a virtual desktop](/fae/collaboration/sharing/), people with control can use their own gamepads, touch screens and pens in it. All other devices work only for you.

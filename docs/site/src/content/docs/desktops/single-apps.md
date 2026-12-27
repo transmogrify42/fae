@@ -1,18 +1,28 @@
 ---
 title: Single apps
-description: Run one app on another computer and use it in a window of its own.
+description: Run one app on a server and use it in a window on your own computer.
 ---
 
-If you need only one program from another computer, you don't have to open a whole virtual desktop for it. Fae can show just that program, in a window among
-your own. This is useful for something that you can't install on your own computer, or that needs the files or the power of the other one.
+Sometimes you need only one program from a server, for example because it isn't available for your own computer, or because it needs a fast GPU or large files that are on the server. Instead of a whole virtual desktop, you can open just that app. It gets a
+window of its own, next to the programs of your own computer:
 
-For example, this opens a picture on `server` with GIMP:
+![Blender in a window with its own title and task bar button, in front of a local spreadsheet.](../../../assets/single-app.webp)
+
+## Opening an app
+
+Write the server's address after `ssh://`, and then the command that starts the app. This opens the file `Turbofan.blend` from your home folder on the server in Blender:
 
 ```sh
-fae run ssh://server gimp picture.png
+fae run ssh://zoe@server blender Turbofan.blend
 ```
 
-It behaves like any other window on your computer, but works with the files on the server. When you close it, the app ends.
+You can leave out `zoe@` if your account has the same name on both computers. The app uses the files on the server, not those of your own computer.
 
-Fae reaches the computer through SSH for this, so you need to be able to sign in there with `ssh`. Write the name as you would for `ssh`, such as
-`ssh://zoe@server`. Fae and the app have to be installed there. This needs the Fae app, and doesn't work in a browser.
+When you close the window, the app ends. If you have unsaved changes, it can ask about them first, as usual. If only the connection breaks, the app keeps running on the server. It is still in the [list of your virtual
+desktops](/fae/desktops/managing/#listing-virtual-desktops) on the server.
+
+## Requirements
+
+- Fae is installed on both computers, and the app on the server.
+- You can sign in to the server with `ssh`.
+- You use the Fae app, because this doesn't work in a browser.

@@ -1,59 +1,73 @@
 ---
 title: Time travel and recording
-description: Go back to what was on your screen earlier, search it, ask about it, and record a virtual desktop.
+description: Go back to what was on your screen, search it, and record a virtual desktop.
 ---
 
-Fae can record what happens on a virtual desktop, so that you can go back later and see it again. You can find an error message that you closed too quickly, or a
-website that you had open last week. You can also search the recordings by the text that was on the screen, or ask an AI agent about them.
+You closed an error message before you could read it, or you can't find the website that you had open last week. With time travel on, you can go back to any moment and see what was on the screen of your virtual
+desktop. You can also record on purpose, for example to show a colleague how something is done.
 
-There are two ways to record, and both are off until you turn them on in the settings:
-
-- **Time travel** runs all the time, so that you can go back to something that you didn't know you would need.
-- **Record this desktop** is for one occasion, such as a demonstration. You start it and stop it.
-
-While either is on, a red mark shows that to everyone in the virtual desktop.
+Both are off until you turn them on. When they are on, everyone in the virtual desktop sees a mark at the top of the window.
 
 :::caution
-Whatever is on the screen is in the recording, including a password that a program shows. So are pointers, drawings, sound and the voices of
-calls. What you type, the chat, the whiteboard and cameras are not.
+A recording has everything that is on the screen, also passwords that a program shows, and the sound, including voices in calls. It doesn't have what you type, the chat, the whiteboard or the cameras of a call.
 :::
 
 ## Time travel
 
-Open **Recording** in the settings and choose how much to keep: an hour, a week, a year, any number of days, or everything.
+Move the pointer to the top edge of the window, choose **Settings** in the toolbar, and choose under **Time travel** how much to keep, from an hour to forever. From then on, you can go back to anything on the
+screen.
 
-Your history belongs to you and not to one virtual desktop. It stays when a virtual desktop ends, and goes on in the next one. Each day is one recording, and
-Fae deletes the days that are older than you chose. If the disk gets full, the oldest go first.
+You have to turn on time travel only once. It continues in the virtual desktops that you start later.
 
-Text and little movement need about 5 MB for each minute in which something happens on the screen. Video needs much more.
+## Timeline
 
-You can change your mind at any time. Choosing less, or **Off**, doesn't delete what is there already. To delete days, use the list of
-recordings.
+To go back, open the settings and choose **Show** next to **Recordings**. Time travel makes one recording for each day. Open one, and move the pointer along the timeline to find the moment:
 
-## Timeline and search
+![A timeline with a stretch of color for each program, and a small picture of the terminal that was open at that moment.](../../../assets/timeline.webp)
 
-Choose **Show** next to **Recordings**, and then a day. Move the pointer along the timeline to see which programs were open:
+Click on the timeline to see that moment in full size, or play the recording from there.
 
-![A timeline at the bottom of the picture. It shows which app was in front, with a preview of a terminal.](../../../assets/time-travel.webp)
+## Search
 
-To find a word that you saw, an app or a window, choose the magnifying glass or press <kbd>Ctrl</kbd> <kbd>F</kbd>. Fae reads the text on the
-screen while it records. That happens on the computer that has the virtual desktop, and nothing is sent anywhere.
+If you remember a word that was on the screen, search for it. Choose the magnifying glass above the recording, or press <kbd>Ctrl</kbd> <kbd>F</kbd>, or <kbd>Command</kbd> <kbd>F</kbd> on a Mac:
+
+![The word run-2 is found in the terminal, with the time when it was on the screen.](../../../assets/search-recording.webp)
+
+You can also search for the name of a program or the title of a window. To search all days at once, use the search field in the list of recordings.
+
+The text is read from the screen on the server, and isn't sent anywhere else.
 
 ## AI agents
 
-If you have added an [AI agent](/fae/desktops/agents/), it can search for you:
+If you have set up an [AI agent](/fae/desktops/agents/), you can ask about your recordings instead of searching:
 
-- **In everything you did**: open the list of recordings, type a question such as "What did the flight cost?" and choose **Ask**. The answer comes with
-  the moments that the agent found. Choose one to see the screen as it was then.
-- **In one recording**: drag over a part of the timeline and choose **Ask an agent**, for example to have that hour summarized.
+- **All recordings:** type a question such as "What did the flight cost?" in the list of recordings, and choose **Ask**. With the answer, you get links to the moments that it is based on.
+- **Part of a recording:** drag over a part of the timeline and choose **Ask an agent**, for example to get a summary of that hour.
 
-Only you see the answers. The agent gets the names of apps and windows and the text from the screen, but no pictures. If its AI model
-belongs to another company, that company gets them too.
+![The question What did I change in the spreadsheet, and the answer of the agent.](../../../assets/ask-recording.webp)
+
+Only you see the answers. The agent receives the text that was on the screen and the names of programs and windows, but no pictures. If the agent uses the AI model of another company, that company receives them too.
+
+## Recording
+
+To record something specific, turn on **Record this desktop** in the settings, and turn it off when you are done. The recording is in the same list as those of time travel.
+
+You can only play recordings in Fae. It isn't possible yet to save one as a video file.
 
 ## Storage
 
-Recordings are encrypted files in `~/.local/state/fae/recordings` on the computer that has the virtual desktop. Their keys are next to that folder, in
-`recording-keys`. You can play them only in Fae, because there is no export yet.
+Recordings are in your home folder on the server, in `~/.local/state/fae/recordings`. How much space they need depends on what you do:
 
-In your own virtual desktops, only you can record, watch and delete. On a shared server, the administrator can [change this and limit how much is
-kept](/fae/administration/security/recording-settings/).
+| On the screen | Space for an hour |
+| --- | --- |
+| Nothing changes | None |
+| Typing | About 20 MB |
+| Full pages of new text all the time | About 300 MB |
+| Moving 3D or video | Up to 4 GB |
+
+Days that are older than you chose are deleted, and if the disk is full, the oldest ones first. To delete something yourself, open the list of recordings and delete it there. If you only turn off time travel, what you
+have already is kept.
+
+The recordings are encrypted. If you copy them to another computer, also copy the keys in the folder `recording-keys` next to them.
+
+On a shared server, the administrator can [limit how much is kept](/fae/administration/security/recording-settings/), or decide who can record.

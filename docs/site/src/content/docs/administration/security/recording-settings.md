@@ -1,34 +1,36 @@
 ---
 title: Recording settings
-description: Decide who may record virtual desktops, where recordings are kept, and for how long.
+description: Decide who can record on a shared server, and how long recordings are kept.
 ---
 
-These settings are for administrators of a shared server. They decide where people's [recordings of their virtual desktops](/fae/desktops/recordings/) are saved, how long they stay,
-and who may make and watch them. Without any settings, people decide this themselves. You may want to change that because recordings take up space, and
-can show things that your organization doesn't want to keep.
+People can [record their virtual desktops](/fae/desktops/recordings/), and keep the recordings as long as they want. On a shared server, this can fill the disk, or keep things that your organization has to delete after some time. As an administrator, you can set limits for everyone.
 
-## Storage and retention
+## Storage
 
-This file decides where recordings are saved and how long they stay:
+Write the limits into this file. You can leave out each of them:
 
 ```toml title="/etc/fae/recordings.toml"
-# All of these are optional.
-folder = "/recordings"  # instead of people's homes
-days = 30               # how long recordings are kept
-remember-hours = 168    # how far back time travel can go. Without this, as far as people want
-read-text = false       # don't read the text on the screen for the search
+# Save recordings here instead of in home folders
+folder = "/recordings"
+
+# Delete recordings after 30 days
+days = 30
+
+# With time travel, people can go back 168 hours, a week
+remember-hours = 168
+
+# Don't read the text on the screen. People can't search for it then
+read-text = false
 ```
 
-Fae deletes what is older within an hour while its owner has a virtual desktop open, and otherwise when they start the next one.
+Old recordings are deleted within an hour if their owner has a virtual desktop open. Otherwise, they are deleted when the owner starts the next one.
 
 ## Permissions
 
-By default, only the owner of a virtual desktop can do either. [Policies](/fae/administration/security/policies/) decide it, with the actions `record` and
-`watchRecordings`. This one turns recording and time travel off for everyone:
+With [policies](/fae/administration/security/policies/), you decide who can use the actions `record` and `watchRecordings`. By default, only the owner of a virtual desktop can do both. To turn off recording and time travel for everyone, use this policy:
 
-```cedar
+```cedar title="/etc/fae/policy.cedar"
 forbid (principal, action == Fae::Action::"record", resource);
 ```
 
-If you let other people watch, they can see the recordings of the virtual desktop that is running now, but none from before. Deleting a recording needs both
-actions.
+If you allow other people to watch recordings, they can only see those of the virtual desktop that is running now, not older ones. To delete a recording, someone needs both actions.

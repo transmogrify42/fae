@@ -3,16 +3,20 @@ title: Certificates
 description: Give a server a certificate, so that browsers show no warning.
 ---
 
-A certificate proves to a browser that it has reached the right server. Fae makes one by itself, so every connection is encrypted from the start. But browsers don't
-know who made it, and warn people before they continue. To get rid of the warning, give Fae a certificate that browsers trust. The Fae app
-doesn't need this. It remembers the server's certificate, and notices if it changes.
+When people open a virtual desktop in a browser, the browser warns them that the connection isn't private. This is because Fae makes its own certificate, which browsers don't know. The connection is encrypted anyway, but people shouldn't get used to ignoring such warnings. With a certificate that browsers
+trust, the warning is gone.
 
-You can get a certificate from your organization, from Let's Encrypt or with `tailscale cert`. It has to be for the name that people type to reach the
-server.
+If everyone uses the Fae app, you don't need one.
+
+## Getting a certificate
+
+Your organization may have its own authority for certificates. Otherwise, you can get one for free from [Let's Encrypt](https://letsencrypt.org), or with `tailscale cert` if you use Tailscale. The certificate has to be for the name that people type to reach the server, such as `server.example.com`.
+
+You get two files, the certificate and its key.
 
 ## Shared servers
 
-Tell the service where the certificate and its key are, and make sure that the account `fae` can read them:
+Write the paths of both files into `/etc/fae/service.env`, and restart Fae. The account `fae` needs permission to read them:
 
 ```sh title="/etc/fae/service.env"
 FAE_CERTIFICATE=/etc/fae/server.crt
@@ -25,20 +29,19 @@ sudo systemctl restart fae
 
 ## Your own virtual desktops
 
-Give the certificate to your [Fae service](/fae/desktops/managing/#the-fae-service), which remembers it:
+If you use Fae only for yourself, run this once. You don't have to repeat it after a restart:
 
 ```sh
 fae service start --certificate server.crt --key server.key
 ```
 
-That covers the address with [all your virtual desktops](/fae/desktops/managing/#listing-virtual-desktops). For virtual desktops that you open by their number, set
-these variables before you start them, for example in `~/.profile`:
+This is for the page with [all your virtual desktops](/fae/desktops/managing/#listing-virtual-desktops) at `https://server:8443`. If you also open them directly by their number, such as `https://server:8032`, set these variables before you start a virtual desktop, for example in `~/.profile`:
 
 ```sh
 export FAE_CERTIFICATE=~/server.crt FAE_KEY=~/server.key
 fae start
 ```
 
-## Certificate renewal
+## Renewing a certificate
 
-You don't have to do anything. Fae reads the files again every hour.
+Certificates expire, those from Let's Encrypt after three months. Replace the two files with the new ones, or let the program that renews them do it. The new certificate is used within an hour, and you don't have to restart anything.

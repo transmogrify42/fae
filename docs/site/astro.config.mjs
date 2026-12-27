@@ -50,7 +50,8 @@ const moved = {
   "sign-in/overview": "administration/server/setup",
   "sign-in/personal-certificates": "administration/users/authentication/pki",
   "sign-in/saml": "administration/users/authentication/saml",
-  "use/accessibility": "desktops/accessibility",
+  "desktops/accessibility": "reference/shortcuts",
+  "use/accessibility": "reference/shortcuts",
   "use/agents": "desktops/agents",
   "use/apps": "desktops/single-apps",
   "use/connecting": "start/first-desktop",
@@ -94,7 +95,7 @@ export default defineConfig({
         group("Getting Started", ...pages("start", "install", "first-desktop")),
         group(
           "Virtual Desktops",
-          ...pages("desktops", "managing", "display", "files", "devices", "recordings", "agents", "single-apps", "accessibility"),
+          ...pages("desktops", "managing", "display", "files", "devices", "recordings", "agents", "single-apps"),
         ),
         group("Collaboration", ...pages("collaboration", "sharing", "chat", "calls", "drawing")),
         group(

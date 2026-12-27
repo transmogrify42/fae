@@ -1,15 +1,15 @@
 ---
 title: Configuration files
-description: Every file that administrators can write, and where data is stored.
+description: All files with settings, and the folders where data is stored.
 ---
 
-This is a list of every file with settings for Fae, and of the folders where Fae keeps its data. Use it to find the right file, or to see what to back up. Each
-file links to the page that explains it.
+Fae works without any configuration files. You only create a file if you want to change something, and the page behind each link explains what to write into it. Most changes apply right away.
 
-Fae works without any of these files. You write one only when you want something other than the default. Most changes apply right away, and the linked
-pages say where that isn't so.
+These lists are also useful for a backup.
 
-## Settings files
+## For a shared server
+
+An administrator writes these files. They count for everyone on the server:
 
 | File | Purpose |
 | --- | --- |
@@ -24,19 +24,26 @@ pages say where that isn't so.
 | `/etc/fae/accounts.toml` | [Automatic accounts](/fae/administration/users/managing-users/#linux-accounts) |
 | `/etc/fae/devices.toml` | [Managed computers](/fae/administration/security/policies/#examples) |
 | `/etc/fae/servers.toml` | [Servers behind a gateway](/fae/administration/clusters/gateway/), and [autoscaling](/fae/administration/clusters/autoscaling/) |
-| `/etc/fae/gateways.toml` | Gateways that can sign people in on this server. Written by `fae service trust` |
+| `/etc/fae/gateways.toml` | Gateways that can sign people in on this server. Created by `fae service trust` |
 | `/etc/fae/pools.toml` | [Desktop types](/fae/administration/server/desktop-types/) |
 | `/etc/fae/recordings.toml` | [Recordings](/fae/administration/security/recording-settings/) |
 | `/etc/fae/history.toml` | [History in the admin console](/fae/administration/server/admin-console/#usage-history) |
 | `/etc/pam.d/fae` | How passwords are checked, and who can sign in |
 | `/etc/fae/people.toml` | [Groups](/fae/administration/users/groups/), aliases and [blocks](/fae/administration/users/managing-users/) for everyone |
-| `~/.config/fae/policy.cedar` | [Policies](/fae/administration/security/policies/) of a virtual desktop's owner |
+
+## For your own virtual desktops
+
+These files are in your home folder, and you don't have to be an administrator to change them:
+
+| File | Purpose |
+| --- | --- |
+| `~/.config/fae/policy.cedar` | [Policies](/fae/administration/security/policies/) for your own virtual desktops |
 | `~/.config/fae/people.toml` | [Whom you let in](/fae/collaboration/sharing/), with groups, aliases and blocks |
 | `~/.config/fae/openid.toml` | [OAuth](/fae/administration/users/authentication/oauth/) for your own virtual desktops |
 | `~/.config/fae/certificates.toml` | [PKI](/fae/administration/users/authentication/pki/) for your own virtual desktops |
-| `~/.config/fae/service.toml` | Port and certificate of [your own service](/fae/desktops/managing/#the-fae-service) |
+| `~/.config/fae/service.toml` | Port and certificate of the address with [all your virtual desktops](/fae/desktops/managing/#listing-virtual-desktops) |
 
-## Data folders
+## Data
 
 | Folder | Content |
 | --- | --- |
