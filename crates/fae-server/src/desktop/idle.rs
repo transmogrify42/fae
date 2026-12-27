@@ -240,7 +240,9 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_desktop_wakes_when_someone_comes() {
+        use crate::desktop::linux::freezing::tests::ONE_AT_A_TIME;
         use crate::desktop::viewers::tests::{join, nobody};
+        let _turn = ONE_AT_A_TIME.lock();
         // Nothing runs in this one.
         const DISPLAY: u32 = 4324;
         let settings = Settings {

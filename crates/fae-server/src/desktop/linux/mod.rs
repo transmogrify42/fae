@@ -11,7 +11,7 @@ mod container;
 mod data_control;
 mod devices;
 mod drm;
-mod freezing;
+pub(crate) mod freezing;
 mod gamepads;
 mod gnome;
 mod gnome_desktop;

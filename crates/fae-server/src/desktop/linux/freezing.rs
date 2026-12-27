@@ -63,6 +63,8 @@ impl Frozen {
     pub fn new(display: u32) -> io::Result<Self> {
         let guard = Command::new("sh")
             .args(["-c", GUARD])
+            // It must not stop with the others.
+            .env(OWN_DISPLAY, "")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -218,9 +220,13 @@ fn has_stopped(program: Pid) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
+    use std::sync::Mutex;
+
+    /// To tests, the programs of others that don't know their desktop look like their own.
+    pub static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
     /// One program in the desktop, one that has forgotten its desktop, one whose parent has ended, and one
     /// that someone has stopped.
@@ -259,6 +265,7 @@ mod tests {
 
     #[test]
     fn all_programs_of_a_desktop_stop_and_go_on() {
+        let _turn = ONE_AT_A_TIME.lock();
         adopt();
         let ours = start();
         // Fae itself needs this one.
