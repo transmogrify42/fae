@@ -86,6 +86,21 @@ pub struct Image {
     pub pixels: Vec<u8>,
 }
 
+/// These systems have no virtual desktops, and Fae never stops the programs of an open one.
+pub struct Frozen;
+
+impl Frozen {
+    pub fn new(_display: u32) -> std::io::Result<Self> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn count(&self) -> usize {
+        0
+    }
+}
+
+pub fn bury() {}
+
 enum Heard {
     Wake,
     Input(Input),

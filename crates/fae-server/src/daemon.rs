@@ -122,6 +122,8 @@ pub fn find() -> Result<Option<Daemon>, String> {
 pub fn start(settings: &Settings, mut fae: Command) -> Result<Daemon, String> {
     let problem = |reason| format!("Can't start your service: {reason}");
     let mut child = fae
+        // It belongs to no desktop, also when it is started in one.
+        .env(desktop::OWN_DISPLAY, "")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

@@ -11,6 +11,7 @@ mod container;
 mod data_control;
 mod devices;
 mod drm;
+mod freezing;
 mod gamepads;
 mod gnome;
 mod gnome_desktop;
@@ -62,6 +63,7 @@ pub use super::unix::*;
 pub use away::{COMMAND as GUARD, guard};
 pub use calloop::ping::Ping as Wake;
 pub use clipboard::{Clipboard, Copying};
+pub use freezing::{Frozen, bury};
 pub use gamepads::Gamepads;
 pub use gpu::{Gpu, OnGpu, Source};
 pub use in_front::InFront;
@@ -72,8 +74,8 @@ pub use sound::record_speakers;
 
 // The modules here use these as if they were next to them.
 use super::{
-    Drawing, Options, Size, account, connections, converting, encoders, input, listening, mark,
-    packets, policies, records, screen, streams, tell, viewers, voices,
+    Drawing, OWN_DISPLAY, Options, Size, account, connections, converting, encoders, input,
+    listening, mark, packets, policies, records, screen, streams, tell, viewers, voices,
 };
 
 use calloop::channel::Channel;
@@ -99,10 +101,6 @@ use wayland_screen::{WaylandScreen, is_wayland};
 use x_display::{XDisplay, open_socket};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
-
-/// Tells the programs in a desktop of Fae's own which one it is. On Wayland, the X server for apps has
-/// another number.
-const OWN_DISPLAY: &str = "FAE_DISPLAY";
 
 /// The desktop that this program shows its windows on, if there is one.
 pub fn own_display() -> Option<u32> {
@@ -208,6 +206,9 @@ pub fn start(
     viewers: &Viewers,
     events: Events,
 ) -> Result<Started> {
+    if open.is_none() {
+        freezing::adopt();
+    }
     match open {
         Some(Open::X11(open)) => OpenScreen::start(*open, options, record, viewers, events),
         Some(Open::Wayland(open)) => WaylandScreen::start(*open, options, record, viewers, events),

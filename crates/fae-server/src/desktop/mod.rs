@@ -24,6 +24,7 @@ mod exact;
 mod files;
 mod hidden;
 mod history;
+mod idle;
 mod input;
 pub(crate) mod keys;
 #[cfg(target_os = "linux")]
@@ -207,6 +208,9 @@ pub struct Desktop {
     /// Its own monitor is dark while the owner uses it from another computer.
     #[serde(default)]
     pub hides_monitor: bool,
+    /// Its programs are frozen until someone connects, because nobody has for some time.
+    #[serde(default)]
+    pub is_suspended: bool,
     /// How to reach it over the network. None if it only accepts local connections.
     pub network: Option<Network>,
     /// The person's name, if others can use the same account.
@@ -283,6 +287,11 @@ pub enum Drawing {
     NvidiaNeedsModeset,
 }
 
+/// The variable that tells the programs in a desktop of Fae's own which one it is. On Wayland, the X server
+/// for apps has another number. Fae itself has an empty one: it can be started in one desktop and be
+/// another one.
+pub(crate) const OWN_DISPLAY: &str = "FAE_DISPLAY";
+
 /// The most that a login shell can say before the desktop answers.
 const LONGEST_ANSWER: u64 = 1 << 20;
 
@@ -297,6 +306,7 @@ pub fn start(options: &Options, mut fae: Command) -> Result<Desktop, String> {
 /// The same, and also returns its process.
 pub(crate) fn launch(options: &Options, fae: &mut Command) -> Result<(Desktop, Child), String> {
     let mut child = fae
+        .env(OWN_DISPLAY, "")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
