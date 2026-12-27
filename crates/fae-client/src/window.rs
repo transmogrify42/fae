@@ -8,6 +8,7 @@ use crate::chat_window::ChatWindow;
 use crate::clipboard::{self, Change};
 use crate::courier::{News, Wish as FilesWish, safe_name};
 use crate::device;
+use crate::drops::Drops;
 use crate::fingers::Fingers;
 use crate::gamepads;
 use crate::images;
@@ -140,6 +141,8 @@ pub enum Happened {
     Watched(u64, player::News),
     /// In the session with this number.
     Files(u64, News),
+    /// Someone drags files over this window, or drops them there.
+    Dragged(WindowId, WindowEvent),
     /// Someone has chosen these files or folders to upload.
     Upload(Vec<PathBuf>),
     /// Someone has chosen where to put a file.
@@ -622,6 +625,7 @@ impl ApplicationHandler<Happened> for Program {
                     shown.window.request_redraw();
                 }
             }
+            Happened::Dragged(id, event) => return self.window_event(events, id, event),
             Happened::Upload(files) => {
                 if let Some(Desktop { app, .. }) = &mut self.desktop
                     && let Some(shown) = &app.shown
@@ -732,6 +736,7 @@ struct App {
     /// What came for the panel before there was a window.
     early: Vec<Event>,
     early_files: Vec<News>,
+    may_upload: bool,
     /// Who else is connected, for the title.
     others: String,
     /// Otherwise this person can only watch. The desktop makes sure of it.
@@ -797,6 +802,7 @@ struct Shown {
     /// The windows on other monitors.
     beside: Vec<Beside>,
     chat: Option<ChatWindow>,
+    drops: Drops,
     /// How many messages the title says are new.
     unread: usize,
     /// The part of the window that the desktop has.
@@ -853,6 +859,7 @@ impl App {
             name: String::new(),
             early: Vec::new(),
             early_files: Vec::new(),
+            may_upload: false,
             others: String::new(),
             can_control: true,
             one_app: OneApp::default(),
@@ -1036,6 +1043,11 @@ impl App {
             self.remote.decode_on(gpu);
         }
         window.set_visible(true);
+        let proxy = self.proxy.clone();
+        let drops = Drops::watch(events.owned_display_handle(), move |id, event| {
+            // This only fails after the window has closed.
+            let _ = proxy.send_event(Happened::Dragged(id, event));
+        });
         self.shown = Some(Shown {
             shortcuts: Shortcuts::default(),
             window,
@@ -1043,6 +1055,7 @@ impl App {
             panel,
             beside: Vec::new(),
             chat: None,
+            drops,
             unread: 0,
             free: egui::Rect::ZERO,
             layer: None,
@@ -1665,8 +1678,10 @@ impl App {
     }
 
     fn hear_files(&mut self, news: News) {
-        if let News::Printed(file) = &news {
-            browser::open_file(file);
+        match &news {
+            News::Printed(file) => browser::open_file(file),
+            News::MayUse(may) => self.may_upload = may.send,
+            _ => {}
         }
         if let Some(shown) = &mut self.shown {
             shown.panel.hear_files(news);
@@ -1872,6 +1887,9 @@ impl App {
         let (mut draws, mut asks, mut panel_next) = (false, false, None);
         if let Some(shown) = &mut self.shown {
             asks = shown.panel.wait();
+            let windows = shown.beside.iter().map(|beside| &beside.window);
+            let windows = windows.chain([&shown.window]).filter(|_| self.may_upload);
+            shown.drops.allow(windows.map(|window| window.id()));
             draws = shown.panel.is_stale();
             panel_next = shown.panel.next();
             if let Some(chat) = &mut shown.chat {
