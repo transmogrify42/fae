@@ -2,99 +2,112 @@
 title: Managing virtual desktops
 sidebar:
   label: Managing desktops
-description: Start, name, list, protect and stop virtual desktops.
+description: Start virtual desktops, come back to them, protect them and end them.
 ---
 
-A virtual desktop keeps running when you disconnect. Start one for each project, leave your programs open, and come back to them from any
-computer.
+A virtual desktop runs on a server, which can be any Linux computer with [Fae installed](/fae/start/install/), and keeps running until you end it. Close the window or
+turn off your own computer, and your programs still run on the server. When you connect again, from any computer, everything is as you left it.
 
-In the examples, `server` is the computer that runs your virtual desktops. If you haven't set it up yet, follow the
-[quick start](/fae/start/first-desktop/).
+You can have several virtual desktops at once, for example one for each project.
 
 ## Starting and stopping
 
-On the server:
+Start a virtual desktop in a terminal on the server, or over SSH:
 
 ```sh
-fae start      # prints the number, such as 32
+fae start
+```
+
+Each one gets a number, such as 32. On your own computer, open it with the name of the server and the number:
+
+```sh
+fae server:32
+```
+
+To leave the virtual desktop running, just close the window. To end the virtual desktop with all its programs, save your work and log out from its menu, or run this on the server:
+
+```sh
 fae stop 32
 ```
 
-Save your work before you stop a virtual desktop or restart the server. Both close every program in it.
-
-To use a different desktop environment than usual, add its command, such as `fae start -- startxfce4`.
+A restart of the server also ends all virtual desktops, so save your work before one.
 
 ## Names
 
-With several virtual desktops, names are easier to remember than numbers:
+With more than one virtual desktop, give each a name, so that you don't have to remember numbers:
 
 ```sh
-fae start :work     # on the server
-fae server:work     # on your own computer
+fae start :work
 ```
 
-The name works everywhere that the number does, such as `fae stop work`.
+Then use the name in place of the number:
+
+```sh
+fae server:work    # on your own computer
+fae stop work      # on the server
+```
 
 ## Listing virtual desktops
 
-If you don't remember what is running, connect without a name:
+If you don't remember what you left running, connect without a number or name:
 
 ```sh
 fae connect server
 ```
 
-Choose a virtual desktop to open it, or start a new one. In a browser, go to `https://server:8443`.
+You see your virtual desktops on that server, and can start another one without a terminal. In a browser, you get the same list at `https://server:8443`.
 
-![A page with the virtual desktops work and simulation, and a button for a new one.](../../../assets/list.webp)
+![The list of virtual desktops on a server. Choose work or simulation to open it, or New desktop to start another one.](../../../assets/list.webp)
 
-On the server itself, use `fae list`.
+On the server, `fae list` also shows their numbers.
 
 ## One-time links
 
-To connect from a computer that doesn't have your SSH key or certificate, make a link on the server:
+Sometimes you want to connect from a computer where you can't sign in, for example because your SSH key or certificate isn't on it. Make a link on the server:
 
 ```sh
-fae url 32 --browser
+fae url work             # opens in the Fae app
+fae url work --browser   # opens in a browser
 ```
 
-Open it on the other computer within a day. It works once. Without `--browser`, it opens in the Fae app.
+Open the link within a day. It works only once, but from then on, you can open that virtual desktop on that computer whenever you want. That computer can't be used to open your other virtual desktops.
 
-Keep the link to yourself, because whoever opens it can use your virtual desktop as you. To invite someone else,
-[share it](/fae/collaboration/sharing/) instead.
+Anyone who opens the link can use your virtual desktop as you, so don't pass it on. To let other people in, [share the virtual desktop](/fae/collaboration/sharing/).
 
 ## Passwords
 
-For confidential work, add a password that everyone has to enter after they sign in, including you:
+You can lock a virtual desktop with an extra password, for example one with confidential work in it:
 
 ```sh
-fae password 32
+fae password work
 ```
 
-To remove it, run `fae password 32 --remove`.
+Everyone has to enter this password after signing in, including you and the people you share the virtual desktop with. To remove it, run `fae password work --remove`.
 
 ## Primary screen
 
-Left something open at the office? You can use the computer's own screen from home, with everything that is open on it.
+You can also open what is on a computer's own screen, for example to use your work computer from home. You see the programs that are already open on it.
 
-On Linux, run this on that computer, or over SSH:
+If the work computer runs Linux, its screen is number 0. Start sharing it on the work computer or over SSH, and then open it at home:
 
 ```sh
-fae start :0
-fae url :0
+fae start :0         # on the work computer
+fae work-pc:0        # at home, with the name of the work computer
 ```
 
-On Windows and macOS, run this on the computer before you leave:
+If it runs Windows or macOS, make a link on the work computer before you leave, and open the link at home:
 
 ```sh
 fae start
 fae url
 ```
 
-Open the link that you get on your computer at home.
+On macOS and some Linux desktops, such as KDE, you have to allow this on the screen of the work computer the first time.
 
-Try it once while you are still at the computer. macOS and some Linux desktops, such as KDE, ask for permission on the screen the first time. On
-a Mac, allow your terminal under **Privacy & Security** in System Settings, for the screen recording and for controlling the computer, and then open
-the terminal again.
+While you are connected, people in the office may see what you do on the monitor:
 
-On Windows, macOS and Linux with Wayland, leave the computer unlocked, because you can't unlock it from home. The monitor stays on, so people
-in the office can see what you do. On Linux with X11, the monitor is dark while you are connected, and the screen locks when you leave.
+| Work computer | Its monitor | Before you leave |
+| --- | --- | --- |
+| Linux with X11 | Dark, and locked when you disconnect | Nothing to do |
+| Linux with Wayland | Shows everything that you do | Leave the computer unlocked |
+| Windows and macOS | Shows everything that you do | Leave the computer unlocked |
