@@ -5,7 +5,9 @@ sidebar:
 description: Start virtual desktops, come back to them, protect them and end them.
 ---
 
-You can run several virtual desktops at once, for example one for each project. You manage them with the `fae` command in a terminal, on the computer itself or over SSH. From the Fae app or a browser, you can also open them and start new ones without a terminal.
+You can manage virtual desktops from the command line or from a graphical interface, on the computer in front of you or on a remote one. The `fae` command does everything described here. The Fae app and the browser cover the two most common tasks, opening a virtual desktop and starting a new one.
+
+The first sections explain how to start, stop, name and find your virtual desktops. The later ones explain how to open one where you can't sign in, protect it with a password, and connect to a computer's primary screen.
 
 ## Starting and stopping
 
