@@ -5,18 +5,26 @@ description: Use a virtual desktop with only a keyboard, with a screen reader or
 
 ## Keyboard
 
-Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Period</kbd> to open the panel, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Period</kbd> on a Mac:
+If you don't use a mouse, you can still reach everything in Fae. In your programs, use the keyboard as you always do.
 
-![The panel with Settings, Whiteboard and Files. Tab moves a blue outline from one to the next, and Space opens the one that it is on.](../../../assets/keyboard.webp)
+Fae's own controls, such as the settings and file transfer, are in the panel. This is a small bar at the top of the window, which stays hidden until you
+open it:
 
-<kbd>Escape</kbd> takes you back to your programs.
+![A spreadsheet in a virtual desktop. The panel is a small bar in the middle of the top edge, with Settings, Whiteboard and Files.](../../../assets/panel-place.webp)
 
-To go straight to the settings, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Comma</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Comma</kbd>
-on a Mac.
+With a mouse, you open it by moving the pointer to the top edge. With the keyboard, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Period</kbd>, or
+<kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Period</kbd> on a Mac. A blue outline shows which button you are on:
+
+![Tab moves the blue outline from Settings to Whiteboard, and Space opens the whiteboard.](../../../assets/keyboard.webp)
+
+When you are done, press <kbd>Escape</kbd> to go back to your programs.
 
 ## Screen reader
 
-Your own screen reader reads the panel and the settings. For the programs in the virtual desktop, install Orca on the server:
+If you use a screen reader such as NVDA, VoiceOver or Orca on your own computer, it reads Fae's panel and settings aloud, but not the programs in the
+virtual desktop. To hear those too, run Orca inside the virtual desktop. Its voice comes out of your own speakers, like any other sound there.
+
+First, install Orca on the computer that runs your virtual desktops. This needs administrator rights:
 
 ```sh
 # Debian and Ubuntu
@@ -26,7 +34,10 @@ sudo apt install orca speech-dispatcher espeak-ng
 sudo dnf install orca speech-dispatcher
 ```
 
-Then make it start with every new virtual desktop. You can do this over SSH, before you connect:
+Then sign in to that computer over SSH with your own account. These commands make Orca start by itself in every new virtual desktop, so that it is already
+speaking when you connect:
+
+
 
 ```sh
 mkdir -p ~/.config/autostart
@@ -36,13 +47,22 @@ Type=Application
 Name=Orca
 Exec=orca
 END
-fae start
 ```
+
+Orca isn't added to virtual desktops that are already running. [Start a new one](/fae/desktops/managing/#starting-and-stopping) to use it.
 
 ## Larger text
 
-Open the settings and choose a lower **Resolution**. Everything in the virtual desktop gets larger:
+If text in a virtual desktop is too small to read comfortably, lower its resolution. Everything in it gets larger, and less fits on the screen.
+
+Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Comma</kbd> to open Fae's settings, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Comma</kbd> on a Mac. The resolution
+is at the top:
+
+![The top of the settings, with the list for the resolution marked.](../../../assets/resolution.webp)
+
+**Automatic** matches the size of your window. Choose a smaller size than that, such as 1280 × 720:
 
 ![The same spreadsheet in the same window. Its text is larger with 1280 × 720 than with Automatic.](../../../assets/larger.webp)
 
-To make the panel and the settings larger, zoom the page in a browser. In the app, change the scale of your own system.
+This doesn't change the panel and the settings. To make those larger, zoom the page if you use a browser. If you use the Fae app, increase the display scale
+in the settings of your own computer.
