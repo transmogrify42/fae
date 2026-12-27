@@ -27,6 +27,8 @@ On a shared server, your policies are in `/etc/fae/policy.cedar`. This file repl
 fae policy default | sudo tee /etc/fae/policy.cedar
 ```
 
+New versions of Fae can add actions. They stay forbidden until this file permits them, so compare it with `fae policy default` after an update. The [clipboard history](/fae/desktops/files/#clipboard-history), for example, needs `keepClipboardHistory`.
+
 The default policies allow this:
 
 - **Owners** can do everything in their own virtual desktops.
@@ -75,6 +77,17 @@ when {
   context has file && context.file.path like "/srv/secret/*"
 };
 ```
+
+### Limiting the clipboard history
+
+People can keep a [clipboard history](/fae/desktops/files/#clipboard-history), but on the server only if the server doesn't have the key:
+
+```cedar
+forbid (principal, action == Fae::Action::"keepClipboardHistory", resource)
+when { context.storage == "server" && context.unlockedWith == "signIn" };
+```
+
+To forbid every clipboard history, remove `when` and the condition after it.
 
 ### Allowing control only from the office
 
