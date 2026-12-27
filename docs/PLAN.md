@@ -2418,7 +2418,8 @@ Results so far:
     - GNOME's picture goes through the main memory, also with a GPU. Fae doesn't tell GNOME which GPU `--gpu` has chosen.
   - Not tested: any GPU (see `docs/GPU-TESTS.md`), a computer where someone is signed in at the monitor, desktops of the managed
     service, sway and other compositors, input methods for Chinese and Japanese, scaling in KDE, GNOME 47 to 49, `fae channel`,
-    policies and watermarks on these desktops, and Rocky Linux 8 with this change.
+    and policies and watermarks on these desktops.
+  - Rocky Linux 8 passes the server's tests and starts a program on X11 with this change.
 
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?
