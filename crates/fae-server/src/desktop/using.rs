@@ -591,7 +591,10 @@ impl Steps {
                 sleep(STEP).await;
                 let _keys = hold(&keys);
                 for _ in 0..times {
-                    drop(Down::press(inputs, button, false));
+                    // GNOME misses clicks that take no time.
+                    let button = Down::press(inputs, button, false);
+                    sleep(STEP).await;
+                    drop(button);
                     sleep(STEP).await;
                 }
             }
