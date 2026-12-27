@@ -105,7 +105,7 @@ impl GnomeScreen {
         })?;
         let shared = gnome.open_empty(wake)?;
         let typist = if shared.takes_keymaps() {
-            Typist::Keys(Box::new(Keys::default()))
+            Typist::Keys(Box::default())
         } else {
             Typist::Meanings(Meanings::default())
         };
