@@ -2846,6 +2846,9 @@ mod tests {
             name: "Notes.txt".into(),
             size: 1 << 40,
             is_again: true,
+            changed: 1 << 60,
+            from: 1 << 39,
+            key: [7; 16][..].to_owned().into(),
         }
     }
 
@@ -3057,6 +3060,8 @@ mod tests {
                 bytes: 1 << 40,
             })),
             ToServer::Files(FilesWanted::Stop(4)),
+            ToServer::Files(FilesWanted::Pause(4)),
+            ToServer::Files(FilesWanted::Forget(&[7; 16])),
             ToServer::FitEveryone(true),
             ToServer::AskForQuality,
             ToServer::Say(Message {
@@ -3367,6 +3372,7 @@ mod tests {
                 send: true,
                 get: false,
                 make_folders: true,
+                pause: true,
             })),
             ToClient::Files(FilesTold::Folder(Folder {
                 path: "/home".into(),

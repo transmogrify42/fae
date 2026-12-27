@@ -734,7 +734,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       shape(offerTools);
       break;
     case "may copy files":
-      files.allow(data.canSend, data.canGet);
+      files.allow(data.canSend, data.canGet, data.canPause);
       shape(() => toFiles.forEach((button) => (button.hidden = !files.isAllowed)));
       break;
     case "folder":

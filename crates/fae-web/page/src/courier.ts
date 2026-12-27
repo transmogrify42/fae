@@ -70,10 +70,16 @@ const NEWS = 100;
 type Job = {
   /** Everything in a folder has the key of that folder, and the page only hears of the whole. */
   about: Transfer;
-  /** On this connection. Without one it waits. */
-  number: bigint | undefined;
-  /** It was already on its way when a connection was lost. */
+  /** The last one that it had. If an upload is paused, the desktop may still say that it is done. */
+  number: bigint;
+  /** On this connection. If not, it waits. */
+  isGoing: boolean;
+  /** It was already on its way before. */
   isAgain: boolean;
+  /** To go on with an upload. Empty if the desktop can't. */
+  key: Uint8Array;
+  /** Another number whenever the file has changed. */
+  changed: bigint;
   /** What goes to the desktop. */
   file: File | undefined;
   /** Where it is there, or the folder that it goes to. */
@@ -81,6 +87,8 @@ type Job = {
   /** What to upload into it once the desktop has made it. Only folders have this. */
   inside: Item[] | undefined;
   pace: Pace;
+  /** How much was there already. None until the desktop says so. */
+  from: number | undefined;
   read: number;
   isReading: boolean;
   /** What has arrived. The browser moves blobs to the disk if there is much. */
@@ -123,7 +131,17 @@ function sum(items: Item[]): { count: number; size: number } {
 
 const TOO_OLD = "Folders can only be uploaded after this virtual desktop is restarted.";
 
-const WISHES = ["upload", "upload folder", "fill folder", "download", "stop copying"] as const;
+const UNEXPECTED = "The desktop sent something unexpected.";
+
+const WISHES = [
+  "upload",
+  "upload folder",
+  "fill folder",
+  "download",
+  "stop copying",
+  "pause copying",
+  "resume copying",
+] as const;
 
 export type Wish = Extract<Input, { does: (typeof WISHES)[number] }>;
 
@@ -133,6 +151,10 @@ export function isWish(data: { does: string }): data is Wish {
 
 export class Courier {
   #canMakeFolders = false;
+  /** Whether the desktop keeps what has arrived there. */
+  #canPause = false;
+  /** Files that nobody wants any more. If this connection is lost, the desktop may not know it. */
+  #cancelled: Uint8Array[] = [];
   /** Of a folder, only those that are next. */
   #jobs = new Set<Job>();
   #folders = new Map<number, Uploading>();
@@ -149,12 +171,14 @@ export class Courier {
     this.#send = send;
   }
 
-  /** The desktop has forgotten what was on its way before this connection. */
+  /** What was on its way has to be asked for again. */
   connected(): void {
     this.#jobs.forEach((job) => {
-      job.isAgain ||= job.number !== undefined;
-      reset(job);
+      job.isAgain ||= job.isGoing;
+      job.isGoing = false;
+      job.number = 0n;
     });
+    this.#cancelled.splice(0).forEach((key) => this.#ask(key));
     this.#begin();
   }
 
@@ -174,19 +198,78 @@ export class Courier {
         break;
       case "stop copying": {
         for (const job of this.#jobs) {
-          const { about, number } = job;
+          const { about, number, isGoing, key } = job;
           if (about.key !== wish.key) {
             continue;
           }
-          if (number !== undefined) {
+          if (isGoing) {
             this.#send((message) => (message.stop = number));
           }
+          this.#forget(key);
           this.#jobs.delete(job);
         }
         this.#folders.delete(wish.key);
+        break;
       }
+      case "pause copying":
+        this.#pause(wish.key);
+        break;
+      case "resume copying":
+        this.#resume(wish.key);
     }
     this.#begin();
+  }
+
+  /** Nothing of it stays in the desktop. */
+  #forget(key: Uint8Array): void {
+    if (key.length > 0) {
+      this.#ask(key);
+      this.#cancelled.push(key);
+    }
+  }
+
+  #ask(forget: Uint8Array): void {
+    this.#send((message) => message._initForget(forget.length).copyBuffer(forget));
+  }
+
+  /** What the page hears of: a folder, or a file alone. */
+  #whole(key: number): Transfer | undefined {
+    const isIt = ({ about }: Job): boolean => about.key === key;
+    return this.#folders.get(key)?.about ?? [...this.#jobs].find(isIt)?.about;
+  }
+
+  #pause(key: number): void {
+    const about = this.#whole(key);
+    // It may have arrived a moment ago.
+    if (about?.state !== "going") {
+      return;
+    }
+    about.state = "paused";
+    this.#tell({ tells: "copying", transfer: { ...about } });
+    for (const job of this.#jobs) {
+      // Folders are made at once, so there is nothing to pause.
+      if (job.about.key !== key || job.inside || !job.isGoing) {
+        continue;
+      }
+      const { number } = job;
+      job.isGoing = false;
+      job.isAgain = true;
+      if (job.key.length > 0) {
+        this.#send((message) => (message.pause = number));
+      } else {
+        // Its rest comes later, and nothing else about this one matters.
+        job.number = 0n;
+        this.#send((message) => (message.stop = number));
+      }
+    }
+  }
+
+  #resume(key: number): void {
+    const about = this.#whole(key);
+    if (about?.state === "paused") {
+      about.state = this.#folders.has(key) ? "going" : "waiting";
+      this.#tell({ tells: "copying", transfer: { ...about } });
+    }
   }
 
   #add(name: string, size: number, path: string, file?: File, isPrint = false): void {
@@ -195,8 +278,25 @@ export class Courier {
   }
 
   #start(about: Transfer, path: string, file?: File, inside?: Item[]): Job {
-    const job = { about, file, path, inside, isAgain: false } as Job;
-    reset(job);
+    const job: Job = {
+      about,
+      number: 0n,
+      isGoing: false,
+      isAgain: false,
+      key: new Uint8Array(),
+      changed: BigInt(Math.max(0, file?.lastModified ?? 0)),
+      file,
+      path,
+      inside,
+      pace: new Pace(),
+      from: undefined,
+      read: 0,
+      isReading: false,
+      blobs: [],
+      parts: [],
+      kept: 0,
+      told: 0,
+    };
     this.#jobs.add(job);
     return job;
   }
@@ -251,11 +351,13 @@ export class Courier {
   #begin(): void {
     for (;;) {
       const jobs = [...this.#jobs];
-      const going = jobs.filter(({ number }) => number !== undefined);
+      const going = jobs.filter(({ isGoing }) => isGoing);
       if (going.length >= AT_ONCE) {
         return;
       }
-      const job = jobs.find(({ number }) => number === undefined);
+      const isNext = ({ isGoing, about: { key } }: Job): boolean =>
+        !isGoing && this.#whole(key)?.state !== "paused";
+      const job = jobs.find(isNext);
       if (!job) {
         if (this.#takePart()) {
           continue;
@@ -263,8 +365,19 @@ export class Courier {
         return;
       }
       const number = ++this.#numbers;
-      job.number = number;
-      job.about.state = "going";
+      if (job.file && this.#canPause && job.key.length === 0) {
+        job.key = crypto.getRandomValues(new Uint8Array(16));
+      }
+      // The desktop says first how much of it is there.
+      const asks = job.isAgain && job.key.length > 0;
+      const { about, changed, key } = job;
+      const has = job.file ? 0 : about.bytes;
+      if (job.file && !asks) {
+        about.bytes = 0;
+      }
+      about.state = "going";
+      Object.assign(job, { number, isGoing: true, pace: new Pace(), told: 0 });
+      startAt(job, asks ? undefined : 0);
       this.#say(job);
       this.#send((message) => {
         const file = job.inside
@@ -276,9 +389,12 @@ export class Courier {
               : message._initGet();
         file.number = number;
         file.path = job.path;
-        file.name = job.about.name;
-        file.size = BigInt(job.about.size);
+        file.name = about.name;
+        file.size = BigInt(about.size);
         file.isAgain = job.isAgain;
+        file.changed = changed;
+        file.from = BigInt(has);
+        file._initKey(key.length).copyBuffer(key);
       });
       void this.#push(job);
     }
@@ -288,11 +404,10 @@ export class Courier {
   hear(told: FilesTold): boolean {
     switch (told.which()) {
       case FilesTold.OPENED: {
-        const { number, size, name } = told.opened;
+        const { number, size, name, changed, from } = told.opened;
         const job = this.#find(number);
-        if (job) {
-          Object.assign(job.about, { size: Number(size), name });
-          this.#end(job);
+        if (job?.isGoing) {
+          this.#open(job, { size: Number(size), name, changed, from: Number(from) });
         }
         return true;
       }
@@ -304,7 +419,7 @@ export class Courier {
         const job = this.#find(number);
         if (job) {
           job.about.bytes = Number(bytes);
-          job.pace.arrived(job.about.bytes, performance.now());
+          job.pace.arrived(job.about.bytes - (job.from ?? 0), performance.now());
           this.#say(job, true);
           void this.#push(job);
         }
@@ -329,6 +444,7 @@ export class Courier {
       }
       case FilesTold.MAY_USE:
         this.#canMakeFolders = told.mayUse.makeFolders;
+        this.#canPause = told.mayUse.pause;
         return false;
       case FilesTold.PRINTED: {
         const { path, name, size } = told.printed;
@@ -428,15 +544,21 @@ export class Courier {
   /** Sends as much of it as may go now. */
   async #push(job: Job): Promise<void> {
     const { file, number, pace } = job;
-    if (!file || number === undefined || job.isReading) {
+    if (!file || !job.isGoing || job.from === undefined || job.isReading) {
       return;
     }
+    // Someone can pause it while this waits for the disk.
+    const isStill = (): boolean => job.isGoing && job.number === number;
     job.isReading = true;
     try {
-      while (job.number === number && pace.hasRoom && job.read < file.size) {
+      while (isStill() && pace.hasRoom && job.read < file.size) {
         if (job.kept === job.read) {
           const next = file.slice(job.read, job.read + PIECE);
-          job.parts = [new Uint8Array(await next.arrayBuffer())];
+          const data = new Uint8Array(await next.arrayBuffer());
+          if (!isStill()) {
+            return;
+          }
+          job.parts = [data];
           job.kept += next.size;
           continue;
         }
@@ -452,19 +574,41 @@ export class Courier {
         pace.sent(data.length, performance.now());
       }
     } catch {
-      if (job.number === number && this.#jobs.has(job)) {
+      if (isStill() && this.#jobs.has(job)) {
         this.#send((message) => (message.stop = number));
         this.#finish(job, "failed", UNREADABLE);
       }
     }
-    if (job.number === number) {
+    if (isStill()) {
       job.isReading = false;
     }
   }
 
+  /** The desktop knows where it goes on. */
+  #open(job: Job, { size, name, changed, from }: Opened): void {
+    const { about, number } = job;
+    if (from !== 0 && (about.isUpload ? from > about.size : from !== about.bytes)) {
+      this.#send((message) => (message.stop = number));
+      this.#finish(job, "failed", UNEXPECTED);
+      return;
+    }
+    about.bytes = from;
+    if (about.isUpload) {
+      startAt(job, from);
+      void this.#push(job);
+      return;
+    }
+    Object.assign(about, { size, name });
+    job.changed = changed;
+    if (from === 0) {
+      Object.assign(job, { blobs: [], parts: [], kept: 0 });
+    }
+    this.#end(job);
+  }
+
   #keep({ number, data }: FilePart): void {
     const job = this.#find(number);
-    if (!job) {
+    if (!job?.isGoing) {
       return;
     }
     const { about } = job;
@@ -510,18 +654,12 @@ function describe(
   return { key, name, size, isUpload, isPrint, bytes: 0, state: "waiting", text: "" };
 }
 
-/** So that it starts from the beginning. */
-function reset(job: Job): void {
-  job.about.bytes = 0;
-  job.about.state = "waiting";
-  Object.assign(job, {
-    number: undefined,
-    pace: new Pace(),
-    read: 0,
-    isReading: false,
-    blobs: [],
-    parts: [],
-    kept: 0,
-    told: 0,
-  });
+type Opened = { size: number; name: string; changed: bigint; from: number };
+
+/** Where to go on reading what goes to the desktop. What has arrived from there stays. */
+function startAt(job: Job, from: number | undefined): void {
+  if (job.file) {
+    const read = from ?? 0;
+    Object.assign(job, { from, read, kept: read, parts: [], isReading: false });
+  }
 }

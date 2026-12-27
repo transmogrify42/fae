@@ -3,13 +3,14 @@
 
 use crate::session::Remote;
 use crate::tree::{self, Item, UNREADABLE, What};
-use fae_protocol::saving::Unfinished;
+use fae_protocol::link::Secret;
+use fae_protocol::saving::{Unfinished, changed};
 use fae_protocol::{
     FileInfo, FilePart, FileProgress, FilesTold, FilesWanted, Folder, MayUseFiles, PART, Pace,
     Received, ToClient, ToServer,
 };
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
@@ -43,7 +44,10 @@ pub enum Wish {
         to: PathBuf,
     },
     Stop(u64),
-    /// The desktop has forgotten what was on its way before this connection.
+    Pause(u64),
+    /// From where it was.
+    Resume(u64),
+    /// What was on its way has to be asked for again.
     Connected,
     /// Something about files.
     Heard(Received),
@@ -76,6 +80,8 @@ pub struct Transfer {
 pub enum State {
     Waiting,
     Going,
+    /// Until someone resumes it.
+    Paused,
     /// In this folder, here or in the desktop.
     Done(String),
     /// And why.
@@ -88,6 +94,8 @@ pub fn start(remote: Remote, wishes: Receiver<Wish>, tell: impl Fn(News) + Send 
         remote,
         tell: Box::new(tell),
         can_make_folders: false,
+        can_pause: false,
+        cancelled: Vec::new(),
         jobs: Vec::new(),
         folders: Vec::new(),
         keys: 0,
@@ -100,6 +108,10 @@ struct Courier {
     remote: Remote,
     tell: Box<dyn Fn(News) + Send>,
     can_make_folders: bool,
+    /// Whether the desktop keeps what has arrived there.
+    can_pause: bool,
+    /// Files that nobody wants any more. If this connection is lost, the desktop may not know it.
+    cancelled: Vec<Secret>,
     /// In the order in which people asked. Of a folder, only those that are next.
     jobs: Vec<Job>,
     folders: Vec<Uploading>,
@@ -115,10 +127,17 @@ struct Job {
     path: String,
     /// What to upload into it once the desktop has made it. None for a file.
     inside: Option<Vec<Item>>,
+    /// The last one that it had. If an upload is paused, the desktop may still say that it is done.
+    number: u64,
     /// On this connection. Without one it waits.
     going: Option<Going>,
-    /// It was already on its way when a connection was lost.
+    /// It was already on its way before.
     is_again: bool,
+    /// To go on with an upload. None if the desktop can't.
+    key: Option<Secret>,
+    /// What has arrived of a download, and of which version of the file.
+    unfinished: Option<Unfinished>,
+    changed: u64,
     told: Instant,
 }
 
@@ -142,11 +161,12 @@ struct Uploading {
 }
 
 struct Going {
-    number: u64,
     pace: Pace,
+    /// What to upload.
     file: Option<File>,
+    /// How much was there already. None until the desktop says so.
+    from: Option<u64>,
     read: u64,
-    unfinished: Option<Unfinished>,
 }
 
 /// Whether a file is still on its way.
@@ -172,15 +192,23 @@ impl Courier {
                 Wish::Stop(key) => {
                     let is_it = |job: &mut Job| job.about.key == key;
                     let stopped: Vec<Job> = self.jobs.extract_if(.., is_it).collect();
-                    for going in stopped.into_iter().filter_map(|job| job.going) {
-                        self.ask(FilesWanted::Stop(going.number));
+                    for job in stopped {
+                        if job.going.is_some() {
+                            self.ask(FilesWanted::Stop(job.number));
+                        }
+                        self.forget(job.key);
                     }
                     self.folders.retain(|folder| folder.about.key != key);
                 }
+                Wish::Pause(key) => self.pause(key),
+                Wish::Resume(key) => self.resume(key),
                 Wish::Connected => {
                     for job in &mut self.jobs {
                         job.is_again |= job.going.take().is_some();
-                        job.about.bytes = 0;
+                        job.number = 0;
+                    }
+                    for key in std::mem::take(&mut self.cancelled) {
+                        self.ask(FilesWanted::Forget(&key));
                     }
                 }
                 Wish::Heard(message) => {
@@ -191,6 +219,63 @@ impl Courier {
             }
             self.begin();
         }
+    }
+
+    /// Nothing of it stays in the desktop.
+    fn forget(&mut self, key: Option<Secret>) {
+        if let Some(key) = key {
+            self.ask(FilesWanted::Forget(&key));
+            self.cancelled.push(key);
+        }
+    }
+
+    fn pause(&mut self, key: u64) {
+        let folder = find(&mut self.folders, key).map(|folder| &mut folder.about);
+        let about = folder.or_else(|| {
+            let mut jobs = self.jobs.iter_mut().map(|job| &mut job.about);
+            jobs.find(|about| about.key == key)
+        });
+        // It may have arrived a moment ago.
+        let Some(about) = about.filter(|about| about.state == State::Going) else {
+            return;
+        };
+        about.state = State::Paused;
+        (self.tell)(News::Transfer(about.clone()));
+        // Folders are made at once, so there is nothing to pause.
+        let files = |job: &&mut Job| job.about.key == key && job.inside.is_none();
+        for job in self.jobs.iter_mut().filter(files) {
+            if job.going.take().is_none() {
+                continue;
+            }
+            job.is_again = true;
+            let pause = if job.key.is_some() {
+                FilesWanted::Pause(job.number)
+            } else {
+                // Its rest comes later, and nothing else about this one matters.
+                FilesWanted::Stop(std::mem::take(&mut job.number))
+            };
+            self.remote.send(ToServer::Files(pause));
+        }
+    }
+
+    fn resume(&mut self, key: u64) {
+        let (about, state) = if let Some(folder) = find(&mut self.folders, key) {
+            (&mut folder.about, State::Going)
+        } else if let Some(job) = self.jobs.iter_mut().find(|job| job.about.key == key) {
+            (&mut job.about, State::Waiting)
+        } else {
+            return;
+        };
+        if about.state == State::Paused {
+            about.state = state;
+            (self.tell)(News::Transfer(about.clone()));
+        }
+    }
+
+    fn is_paused(&self, job: &Job) -> bool {
+        let is_it = |folder: &&Uploading| folder.about.key == job.about.key;
+        let folder = self.folders.iter().find(is_it);
+        folder.map_or(&job.about, |folder| &folder.about).state == State::Paused
     }
 
     fn ask(&self, what: FilesWanted) {
@@ -311,7 +396,8 @@ impl Courier {
             if going >= AT_ONCE {
                 return;
             }
-            let Some(place) = self.jobs.iter().position(|job| job.going.is_none()) else {
+            let is_next = |job: &Job| job.going.is_none() && !self.is_paused(job);
+            let Some(place) = self.jobs.iter().position(is_next) else {
                 if self.take_part() {
                     continue;
                 }
@@ -323,23 +409,34 @@ impl Courier {
             let is_file = job.about.is_upload && job.inside.is_none();
             let file = is_file.then(|| File::open(&job.here)).transpose();
             let Ok(file) = file else {
+                let key = job.key;
                 self.finish(place, State::Failed(UNREADABLE.into()));
+                self.forget(key);
                 continue;
             };
             let mut folder = find(&mut self.folders, job.about.key);
             // It may have changed while it waited.
             if let Some(about) = file.as_ref().and_then(|file| file.metadata().ok()) {
+                job.changed = changed(&about);
                 let had = std::mem::replace(&mut job.about.size, about.len());
                 if let Some(folder) = &mut folder {
                     folder.about.size = folder.about.size + about.len() - had;
                 }
             }
+            if is_file && self.can_pause && job.key.is_none() {
+                job.key = new_key();
+            }
+            // The desktop says first how much of it is there.
+            let asks = job.is_again && job.key.is_some();
+            if !asks && job.unfinished.is_none() {
+                job.about.bytes = 0;
+            }
+            job.number = number;
             job.going = Some(Going {
-                number,
                 pace: Pace::default(),
                 file,
+                from: (!asks).then_some(0),
                 read: 0,
-                unfinished: None,
             });
             job.about.state = State::Going;
             if folder.is_none() {
@@ -351,6 +448,9 @@ impl Courier {
                 name: job.about.name.clone().into(),
                 size: job.about.size,
                 is_again: job.is_again,
+                changed: job.changed,
+                from: job.unfinished.as_ref().map_or(0, |_| job.about.bytes),
+                key: job.key.map(Vec::from).unwrap_or_default().into(),
             };
             let wanted = if job.inside.is_some() {
                 FilesWanted::MakeFolder(file)
@@ -370,16 +470,20 @@ impl Courier {
         match told {
             FilesTold::MayUse(may) => {
                 self.can_make_folders = may.make_folders;
+                self.can_pause = may.pause;
                 (self.tell)(News::MayUse(may));
             }
             FilesTold::Printed(file) => self.add_print(&file),
             FilesTold::Folder(folder) => (self.tell)(News::Folder(folder.into_owned())),
-            FilesTold::Opened(file) => self.go_on(file.number, |job, _| job.open(&file)),
+            FilesTold::Opened(file) => {
+                self.go_on(file.number, |job, remote| job.open(&file, remote))
+            }
             FilesTold::Part(part) => self.go_on(part.number, |job, remote| job.keep(part, remote)),
             FilesTold::Received(progress) => self.go_on(progress.number, |job, remote| {
                 job.about.bytes = progress.bytes;
                 if let Some(going) = &mut job.going {
-                    going.pace.arrived(progress.bytes, Instant::now());
+                    let bytes = progress.bytes.saturating_sub(going.from.unwrap_or(0));
+                    going.pace.arrived(bytes, Instant::now());
                 }
                 job.push(remote)
             }),
@@ -396,8 +500,7 @@ impl Courier {
 
     /// Does this with the file that has this number, and tells the window about it.
     fn go_on(&mut self, number: u64, what: impl FnOnce(&mut Job, &Remote) -> Outcome) {
-        let is_it = |job: &Job| (job.going.as_ref()).is_some_and(|going| going.number == number);
-        let Some(place) = self.jobs.iter().position(is_it) else {
+        let Some(place) = self.jobs.iter().position(|job| job.number == number) else {
             return;
         };
         let job = &mut self.jobs[place];
@@ -462,7 +565,7 @@ impl Courier {
                 let inside = inside.unwrap_or_default();
                 folder.lost += 1 + tree::sum(&inside).0;
             }
-            (State::Waiting | State::Going, _) => {}
+            (State::Waiting | State::Going | State::Paused, _) => {}
         }
         let key = job.about.key;
         let is_whole = folder.waiting.is_empty();
@@ -504,6 +607,13 @@ impl Courier {
     }
 }
 
+/// Nobody else can go on with a file without it.
+fn new_key() -> Option<Secret> {
+    let mut key = Secret::default();
+    aws_lc_rs::rand::fill(&mut key).ok()?;
+    Some(key)
+}
+
 const TOO_OLD: &str = "Folders can only be uploaded after this virtual desktop is restarted";
 
 fn find(folders: &mut [Uploading], key: u64) -> Option<&mut Uploading> {
@@ -517,8 +627,12 @@ impl Job {
             here,
             path,
             inside,
+            number: 0,
             going: None,
             is_again: false,
+            key: None,
+            unfinished: None,
+            changed: 0,
             told: Instant::now(),
         }
     }
@@ -528,7 +642,7 @@ impl Job {
         let Some(going) = &mut self.going else {
             return Ok(None);
         };
-        let Some(file) = &mut going.file else {
+        let (Some(file), Some(_)) = (&mut going.file, going.from) else {
             return Ok(None);
         };
         let mut part = vec![0; PART];
@@ -541,28 +655,43 @@ impl Job {
             going.read += count as u64;
             going.pace.sent(count, Instant::now());
             remote.send(ToServer::Files(FilesWanted::Part(FilePart {
-                number: going.number,
+                number: self.number,
                 data: &part[..count],
             })));
         }
         Ok(None)
     }
 
-    fn open(&mut self, file: &FileInfo) -> Outcome {
-        self.about.size = file.size;
-        let folder = self.here.parent().unwrap_or(Path::new("."));
-        let problem = |reason| format!("Can't write to {}: {reason}", folder.display());
-        let hidden = format!(".fae-{}-{}.part", std::process::id(), file.number);
-        let unfinished = Unfinished::new(folder, &hidden).map_err(problem)?;
-        if let Some(going) = &mut self.going {
-            going.unfinished = Some(unfinished);
+    /// The desktop knows where it goes on.
+    fn open(&mut self, file: &FileInfo, remote: &Remote) -> Outcome {
+        let Some(going) = &mut self.going else {
+            return Ok(None);
+        };
+        if self.about.is_upload {
+            let source = going.file.as_mut().filter(|_| file.from <= self.about.size);
+            let source = source.ok_or(UNEXPECTED)?;
+            let start = SeekFrom::Start(file.from);
+            source.seek(start).map_err(|_| UNREADABLE)?;
+            (going.from, going.read) = (Some(file.from), file.from);
+            self.about.bytes = file.from;
+            return self.push(remote);
+        }
+        (self.about.size, self.changed) = (file.size, file.changed);
+        if file.from == 0 {
+            let folder = self.here.parent().unwrap_or(Path::new("."));
+            let problem = |reason| format!("Can't write to {}: {reason}", folder.display());
+            let hidden = format!(".fae-{}-{}.part", std::process::id(), file.number);
+            self.unfinished = Some(Unfinished::new(folder, &hidden).map_err(problem)?);
+            self.about.bytes = 0;
+        } else if self.unfinished.is_none() || file.from != self.about.bytes {
+            return Err(UNEXPECTED.into());
         }
         self.end()
     }
 
     fn keep(&mut self, part: FilePart, remote: &Remote) -> Outcome {
-        let unfinished = self.going.as_mut().and_then(|job| job.unfinished.as_mut());
-        let unfinished = unfinished.ok_or("The desktop sent something unexpected")?;
+        let unfinished = self.unfinished.as_mut().filter(|_| self.going.is_some());
+        let unfinished = unfinished.ok_or(UNEXPECTED)?;
         let problem = |reason| format!("Can't save this file: {reason}");
         unfinished.file.write_all(part.data).map_err(problem)?;
         self.about.bytes += part.data.len() as u64;
@@ -578,8 +707,7 @@ impl Job {
         if self.about.bytes < self.about.size {
             return Ok(None);
         }
-        let unfinished = self.going.as_mut().and_then(|job| job.unfinished.take());
-        let unfinished = unfinished.ok_or("This file didn't arrive")?;
+        let unfinished = self.unfinished.take().ok_or("This file didn't arrive")?;
         let folder = unfinished.folder.to_string_lossy().into_owned();
         let name = self.here.file_name().unwrap_or_default();
         let problem = |reason| format!("Can't save this file: {reason}");
@@ -587,6 +715,8 @@ impl Job {
         Ok(Some(State::Done(folder)))
     }
 }
+
+const UNEXPECTED: &str = "The desktop sent something unexpected";
 
 /// Where to keep something that was printed. Only this person can open the folder.
 fn place_for(name: &str) -> std::io::Result<PathBuf> {
@@ -665,6 +795,7 @@ mod tests {
                 send: true,
                 get: true,
                 make_folders,
+                pause: false,
             }));
             test
         }
@@ -714,6 +845,9 @@ mod tests {
                 FilesWanted::MakeFolder(folder) => self.end(&folder, "/"),
                 FilesWanted::Send(file) if file.size == 0 => self.end(&file, ""),
                 FilesWanted::Send(file) => {
+                    if file.is_again && !file.key.is_empty() {
+                        self.open(&file, 0);
+                    }
                     self.going.insert(file.number, file.into_owned());
                 }
                 FilesWanted::Part(part) => {
@@ -744,7 +878,7 @@ mod tests {
                 News::Transfer(transfer) => panic!("{transfer:?}"),
                 _ => None,
             });
-            let last = news.find(|one| !matches!(one.state, State::Waiting | State::Going));
+            let last = news.find(|one| matches!(one.state, State::Done(_) | State::Failed(_)));
             last.unwrap().state
         }
 
@@ -918,6 +1052,177 @@ mod tests {
         test.answer();
         test.answer();
         assert_eq!(test.there(), ["/home/ann/a"]);
+    }
+
+    impl Test {
+        fn can_pause(self) -> Self {
+            self.say(FilesTold::MayUse(MayUseFiles {
+                send: true,
+                get: true,
+                make_folders: true,
+                pause: true,
+            }));
+            self
+        }
+
+        fn wanted<T>(&mut self, read: impl FnOnce(FilesWanted) -> T) -> T {
+            let message = self.next();
+            match message.to_server().unwrap().unwrap() {
+                ToServer::Files(wanted) => read(wanted),
+                other => panic!("{other:?}"),
+            }
+        }
+
+        fn sends(&mut self) -> FileInfo<'static> {
+            self.wanted(|wanted| match wanted {
+                FilesWanted::Send(file) | FilesWanted::Get(file) => file.into_owned(),
+                other => panic!("{other:?}"),
+            })
+        }
+
+        fn part(&mut self) -> Vec<u8> {
+            self.wanted(|wanted| match wanted {
+                FilesWanted::Part(part) => part.data.to_vec(),
+                other => panic!("{other:?}"),
+            })
+        }
+
+        /// Until a transfer is in this state.
+        fn heard(&self, state: &State) -> Transfer {
+            let news = std::iter::from_fn(|| self.news.recv_timeout(NEWS * 50).ok());
+            let mut news = news.filter_map(|news| match news {
+                News::Transfer(transfer) => Some(transfer),
+                _ => None,
+            });
+            news.find(|one| one.state == *state).unwrap()
+        }
+
+        fn open(&self, file: &FileInfo, from: u64) {
+            let opened = FileInfo {
+                from,
+                ..file.clone()
+            };
+            self.say(FilesTold::Opened(opened));
+        }
+    }
+
+    #[test]
+    fn an_upload_goes_on_from_where_the_desktop_says() {
+        let mut test = Test::new("pause", true).can_pause();
+        let place = test.here.join("a");
+        let mut data = vec![1; PART];
+        data.extend(vec![2; PART]);
+        data.extend(b"end");
+        fs::write(&place, &data).unwrap();
+        test.upload(vec![place.clone()]);
+        let first = test.sends();
+        assert!(!first.is_again && first.key.len() == 16 && first.changed != 0);
+        assert_eq!(test.part(), data[..PART]);
+        assert_eq!(test.part(), data[PART..2 * PART]);
+        let key = test.heard(&State::Going).key;
+        test.wish.send(Wish::Pause(key)).unwrap();
+        test.wanted(|wanted| assert_eq!(wanted, FilesWanted::Pause(first.number)));
+        test.heard(&State::Paused);
+        // Others go on meanwhile, and a new connection doesn't wake it.
+        test.wish.send(Wish::Connected).unwrap();
+        for number in 0..AT_ONCE {
+            test.upload(vec![test.make(&format!("{number}"))]);
+            assert_eq!(test.sends().name, number.to_string());
+            test.part();
+        }
+        test.wish.send(Wish::Stop(key + 1)).unwrap();
+        test.wanted(|wanted| assert!(matches!(wanted, FilesWanted::Stop(_))));
+        test.wanted(|wanted| assert!(matches!(wanted, FilesWanted::Forget(_))));
+        test.wish.send(Wish::Resume(key)).unwrap();
+        let again = test.sends();
+        assert!(again.is_again && again.number != first.number);
+        assert_eq!((&again.key, again.changed), (&first.key, first.changed));
+        test.open(&again, PART as u64);
+        assert_eq!(test.part(), data[PART..2 * PART]);
+        assert_eq!(test.part(), b"end");
+
+        // Cancelling a paused one leaves nothing there, also if the desktop didn't hear it.
+        test.wish.send(Wish::Pause(key)).unwrap();
+        test.wanted(|wanted| assert_eq!(wanted, FilesWanted::Pause(again.number)));
+        test.wish.send(Wish::Stop(key)).unwrap();
+        test.wish.send(Wish::Connected).unwrap();
+        for is_it in [true, false, true] {
+            test.wanted(|wanted| assert_eq!(wanted == FilesWanted::Forget(&first.key), is_it));
+        }
+    }
+
+    #[test]
+    fn a_download_goes_on_with_what_is_here() {
+        let mut test = Test::new("rest", true).can_pause();
+        let here = test.here.clone();
+        let names = || {
+            let names = fs::read_dir(&here).unwrap();
+            let names = names.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+            names.collect::<Vec<_>>()
+        };
+        let (path, to) = ("/home/ann/a".to_owned(), test.here.join("a"));
+        let size = 9;
+        test.wish.send(Wish::Download { path, size, to }).unwrap();
+        let first = test.sends();
+        let opened = FileInfo {
+            changed: 5,
+            ..first
+        };
+        test.open(&opened, 0);
+        let part = |number, data| FilesTold::Part(FilePart { number, data });
+        let received = |number, bytes| FilesWanted::Received(FileProgress { number, bytes });
+        test.say(part(1, b"123"));
+        test.wanted(|wanted| assert_eq!(wanted, received(1, 3)));
+        let key = test.heard(&State::Going).key;
+        test.wish.send(Wish::Pause(key)).unwrap();
+        test.wanted(|wanted| assert_eq!(wanted, FilesWanted::Stop(1)));
+        // This was still on its way.
+        test.say(part(1, b"456"));
+        test.wish.send(Wish::Resume(key)).unwrap();
+        let again = test.sends();
+        assert_eq!((again.from, again.size, again.changed), (3, 9, 5));
+        test.open(&again, 3);
+        test.say(part(2, b"456"));
+        test.wanted(|wanted| assert_eq!(wanted, received(2, 6)));
+        // It has changed when the connection is back.
+        test.wish.send(Wish::Connected).unwrap();
+        let again = test.sends();
+        assert_eq!(again.from, 6);
+        test.open(&FileInfo { size: 3, ..again }, 0);
+        test.say(part(3, b"new"));
+        test.heard(&State::Done(here.to_string_lossy().into_owned()));
+        assert_eq!(fs::read(here.join("a")).unwrap(), b"new");
+        assert_eq!(names(), ["a"]);
+    }
+
+    #[test]
+    fn a_folder_pauses_as_a_whole() {
+        let mut test = Test::new("whole-pause", true).can_pause();
+        for number in 0..9 {
+            test.make(&format!("data/{number}"));
+        }
+        test.upload(vec![test.here.join("data")]);
+        test.answer();
+        let mut going = HashSet::new();
+        for _ in 0..AT_ONCE {
+            going.insert(test.sends().number);
+            test.part();
+        }
+        let key = test.heard(&State::Going).key;
+        test.wish.send(Wish::Pause(key)).unwrap();
+        for _ in 0..AT_ONCE {
+            test.wanted(|wanted| match wanted {
+                FilesWanted::Pause(number) => assert!(going.remove(&number)),
+                other => panic!("{other:?}"),
+            });
+        }
+        test.heard(&State::Paused);
+        test.wish.send(Wish::Connected).unwrap();
+        test.wish.send(Wish::Resume(key)).unwrap();
+        while test.there.len() < 10 {
+            test.answer();
+        }
+        assert_eq!(test.end_of("data"), State::Done("/home/ann".into()));
     }
 
     #[test]

@@ -417,6 +417,12 @@ pub fn cross(ui: &mut Ui, label: &str, is_visible: bool) -> Response {
     response
 }
 
+/// Another one beside a cross, and as quiet.
+pub fn small_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
+    let color = Colors::of(ui.ctx()).dim;
+    round(ui, icon, label, (28.0, 13.0), (None, color))
+}
+
 /// What floats over the desktop.
 pub fn card(colors: &Colors, radius: u8) -> Frame {
     Frame::new()
@@ -962,20 +968,26 @@ impl Icon {
 /// A round button with only an icon.
 pub fn icon_button(ui: &mut Ui, icon: Icon, label: &str, size: f32) -> Response {
     let colors = Colors::of(ui.ctx());
-    round(ui, icon, label, size, (None, colors.dim))
+    round(ui, icon, label, (size, 18.0), (None, colors.dim))
 }
 
 /// For what most people want to do there.
 pub fn main_icon_button(ui: &mut Ui, icon: Icon, label: &str, size: f32) -> Response {
     let colors = Colors::of(ui.ctx());
-    round(ui, icon, label, size, (Some(colors.text), colors.panel))
+    round(
+        ui,
+        icon,
+        label,
+        (size, 18.0),
+        (Some(colors.text), colors.panel),
+    )
 }
 
 fn round(
     ui: &mut Ui,
     icon: Icon,
     label: &str,
-    size: f32,
+    (size, of_icon): (f32, f32),
     (fill, color): (Option<Color32>, Color32),
 ) -> Response {
     let (area, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
@@ -985,7 +997,7 @@ fn round(
         (ui.painter()).circle_filled(area.center(), size / 2.0, fill);
     }
     let stroke = Stroke::new(1.4, color);
-    icon.paint(ui.painter(), area.center(), 18.0, stroke);
+    icon.paint(ui.painter(), area.center(), of_icon, stroke);
     ring(ui, &response, size / 2.0);
     response.on_hover_text(label)
 }

@@ -2,14 +2,21 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Message } from "capnp-es";
 import type { Item, ToPage, Transfer } from "../src/between.ts";
-import { Courier } from "../src/courier.ts";
+import { Courier, PART } from "../src/courier.ts";
 import { FilesTold, FilesWanted } from "../src/messages.ts";
 import { foldersOf } from "../src/tree.ts";
 
 /** A desktop that refuses what is called "bad", and a page. */
 class Desktop {
+  files: Blob[] = [];
   courier = new Courier(
-    (message: ToPage) => message.tells === "copying" && this.news.push(message.transfer),
+    (message: ToPage) => {
+      if (message.tells === "copying") {
+        this.news.push(message.transfer);
+      } else if (message.tells === "downloaded") {
+        this.files.push(message.file);
+      }
+    },
     (write) => {
       const message = new Message().initRoot(FilesWanted);
       write(message);
@@ -22,9 +29,9 @@ class Desktop {
   /** What each file that is on its way still needs. */
   going = new Map<bigint, { path: string; name: string; size: bigint }>();
 
-  constructor(makeFolders = true) {
+  constructor(makeFolders = true, pause = false) {
     this.say((told) => {
-      Object.assign(told._initMayUse(), { send: true, get: true, makeFolders });
+      Object.assign(told._initMayUse(), { send: true, get: true, makeFolders, pause });
     });
   }
 
@@ -80,6 +87,17 @@ class Desktop {
   }
 }
 
+const wait = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+
+/** Those that were asked for since the last time. */
+async function next(desktop: Desktop): Promise<FilesWanted[]> {
+  await wait();
+  return desktop.wanted.splice(0);
+}
+
+const bytesOf = (parts: FilesWanted[]): number[] =>
+  parts.flatMap((wanted) => [...wanted.part.data.toUint8Array()]);
+
 const file = (name: string, text = name): Item => ({ name, is: new File([text], name) });
 
 test("a folder goes with everything in it", async () => {
@@ -133,6 +151,76 @@ test("cancel stops all of a folder", async () => {
   assert.deepEqual(desktop.wanted.map((wanted) => wanted.which()), Array(4).fill(FilesWanted.STOP));
   await desktop.answer();
   assert.equal(desktop.there.length, 1);
+});
+
+test("an upload goes on from where the desktop says", async () => {
+  const desktop = new Desktop(true, true);
+  const data = Uint8Array.from({ length: 2 * PART + 9 }, (_, index) => index % 251);
+  desktop.courier.wish({ does: "upload", files: [new File([data], "a")], folder: "/home" });
+  const [first, ...parts] = await next(desktop);
+  const { number, key, changed, isAgain } = first!.send;
+  assert.ok(!isAgain && key.length === 16 && changed > 0n);
+  assert.deepEqual(bytesOf(parts), [...data.subarray(0, 2 * PART)]);
+  desktop.courier.wish({ does: "pause copying", key: 1 });
+  const [paused, ...none] = await next(desktop);
+  assert.deepEqual([paused!.pause, none.length], [number, 0]);
+  assert.equal(desktop.news.at(-1)!.state, "paused");
+  // A new connection doesn't wake it, and it doesn't hold up others.
+  desktop.courier.connected();
+  const others = ["b", "c", "d", "e"].map((name) => new File([name], name));
+  desktop.courier.wish({ does: "upload", files: others, folder: "/home" });
+  const asked = (await next(desktop)).filter((wanted) => wanted.which() === FilesWanted.SEND);
+  assert.deepEqual(asked.map((wanted) => wanted.send.name), ["b", "c", "d", "e"]);
+
+  desktop.courier.wish({ does: "stop copying", key: 2 });
+  await next(desktop);
+  desktop.courier.wish({ does: "resume copying", key: 1 });
+  const [again, ...early] = await next(desktop);
+  assert.ok(again!.send.isAgain && early.length === 0);
+  assert.deepEqual([...again!.send.key.toUint8Array()], [...key.toUint8Array()]);
+  desktop.say((told) => Object.assign(told._initOpened(), { number: again!.send.number, from: BigInt(PART) }));
+  assert.deepEqual(bytesOf(await next(desktop)), [...data.subarray(PART)]);
+  desktop.courier.wish({ does: "pause copying", key: 1 });
+  desktop.courier.wish({ does: "stop copying", key: 1 });
+  const kinds = (await next(desktop)).map((wanted) => wanted.which());
+  assert.deepEqual(kinds, [FilesWanted.PAUSE, FilesWanted.FORGET]);
+});
+
+test("a download goes on with what is here", async () => {
+  const desktop = new Desktop(true, true);
+  const open = (number: bigint, size: bigint, changed: bigint, from: bigint): void =>
+    desktop.say((told) => Object.assign(told._initOpened(), { number, name: "a", size, changed, from }));
+  const part = (number: bigint, text: string): void =>
+    desktop.say((told) => {
+      const part = told._initPart();
+      part.number = number;
+      part._initData(text.length).copyBuffer(new TextEncoder().encode(text));
+    });
+  desktop.courier.wish({ does: "download", path: "/home/a", size: 9 });
+  open(1n, 9n, 5n, 0n);
+  part(1n, "123");
+  desktop.courier.wish({ does: "pause copying", key: 1 });
+  // This was still on its way.
+  part(1n, "456");
+  await next(desktop);
+  desktop.courier.wish({ does: "resume copying", key: 1 });
+  const { from, size, changed } = (await next(desktop))[0]!.get;
+  assert.deepEqual([from, size, changed], [3n, 9n, 5n]);
+  open(2n, 9n, 5n, 3n);
+  part(2n, "456");
+  desktop.courier.connected();
+  open(3n, 9n, 5n, 6n);
+  part(3n, "789");
+  assert.equal(await desktop.files[0]!.text(), "123456789");
+
+  // Another version starts over.
+  desktop.courier.wish({ does: "download", path: "/home/a", size: 9 });
+  open(4n, 9n, 5n, 0n);
+  part(4n, "123");
+  desktop.courier.connected();
+  open(5n, 3n, 6n, 0n);
+  part(5n, "new");
+  assert.equal(await desktop.files[1]!.text(), "new");
 });
 
 test("older desktops only take files", () => {

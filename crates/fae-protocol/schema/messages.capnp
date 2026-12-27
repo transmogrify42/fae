@@ -644,7 +644,9 @@ struct FilesWanted {
     # To the desktop. The path is that of a folder, or empty for the one for downloads. The parts
     # follow without waiting for an answer.
     part @2 :FilePart;
-    get @3 :File;              # From the desktop. Name and size don't count.
+    get @3 :File;
+    # From the desktop. To go on after a pause or on a new connection, `from` is how much has
+    # arrived, and `size` and `changed` are what `opened` said. Else none of them count.
     received @4 :FileProgress;
     stop @5 :UInt64;           # Either direction.
     getPrinted @6 :File;
@@ -652,6 +654,11 @@ struct FilesWanted {
     makeFolder @7 :File;
     # In the folder with this path, or in the one for downloads if that is empty. The answer is
     # `done`, with the name that it has there, or `stopped`. The size doesn't count.
+    pause @8 :UInt64;
+    # The desktop keeps what has arrived of this file, as it also does if the connection is lost.
+    # To go on, send it again with the same key. To pause a file from the desktop, stop it.
+    forget @9 :Data;
+    # The key of a file that nobody wants to go on with.
   }
 }
 
@@ -659,7 +666,10 @@ struct FilesTold {
   union {
     mayUse @0 :MayUseFiles;    # At the start if this person may, and whenever it changes.
     folder @1 :Folder;
-    opened @2 :File;           # The answer to `get`. The parts follow.
+    opened @2 :File;
+    # The answer to `get`, and the parts follow. Also to `send` if that has a key and is again, and
+    # then the client sends its parts after this. They start at `from`, which is zero if the file
+    # has changed or nothing of it is there.
     part @3 :FilePart;
     received @4 :FileProgress;
     done @5 :File;
@@ -677,7 +687,14 @@ struct File {
   size @3 :UInt64;
   isAgain @4 :Bool;
   # The connection was lost before the answer. So this may be there already, and there is no second
-  # one if that is the same file, or an empty folder.
+  # one if that is the same file, or an empty folder. Also after a pause.
+  changed @5 :UInt64;
+  # Another number whenever the file has changed, for whoever has it. Zero if that isn't known, and
+  # then it always starts over.
+  from @6 :UInt64;             # How much of it is there already.
+  key @7 :Data;
+  # For files to the desktop: 16 random bytes that nobody else knows, or empty. Only the same person
+  # can go on with a file.
 }
 
 struct FilePart {
@@ -701,6 +718,7 @@ struct MayUseFiles {
   send @0 :Bool;
   get @1 :Bool;
   makeFolders @2 :Bool;        # Older desktops don't know `makeFolder`, and never answer it.
+  pause @3 :Bool;              # Older desktops always start over, and don't know `pause`.
 }
 
 struct Folder {

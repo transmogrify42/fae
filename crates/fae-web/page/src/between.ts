@@ -102,7 +102,7 @@ export type Input =
   | { does: "upload folder"; key: number; name: string; folder: string }
   | { does: "fill folder"; key: number; is: Item["is"] }
   | { does: "download"; path: string; size: number }
-  | { does: "stop copying"; key: number }
+  | { does: "stop copying" | "pause copying" | "resume copying"; key: number }
   | { does: "record"; isOn: boolean }
   /** How much of its past the desktop keeps. Zero stops that. */
   | { does: "remember"; minutes: number }
@@ -220,7 +220,7 @@ export type Transfer = {
   /** Both in bytes. */
   size: number;
   bytes: number;
-  state: "waiting" | "going" | "done" | "failed";
+  state: "waiting" | "going" | "paused" | "done" | "failed";
   /** Why it failed, or the folder in the desktop that it is in now. */
   text: string;
 };
@@ -453,7 +453,7 @@ export type ToPage =
   | { tells: "said"; said: Said[] }
   /** In the desktop. */
   | { tells: "copied"; things: Blob[] }
-  | { tells: "may copy files"; canSend: boolean; canGet: boolean }
+  | { tells: "may copy files"; canSend: boolean; canGet: boolean; canPause: boolean }
   | { tells: "folder"; folder: Folder }
   | { tells: "copying"; transfer: Transfer }
   /** From the desktop, or something that was printed there. */

@@ -1,9 +1,10 @@
 //! Keeps files that arrive in parts, so that nobody ever sees half of one.
 
 use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 /// A file that isn't whole yet. It goes away unless it gets its name.
 pub struct Unfinished {
@@ -22,6 +23,11 @@ impl Unfinished {
             path,
             file,
         })
+    }
+
+    /// Whether it still has so many bytes, and nobody has moved or changed it.
+    pub fn has(&self, bytes: u64) -> bool {
+        fs::symlink_metadata(&self.path).is_ok_and(|about| about.is_file() && about.len() == bytes)
     }
 
     /// Also if something with this name is there, because someone wants that.
@@ -84,6 +90,13 @@ fn give_name(from: &Path, folder: &Path, name: &str) -> io::Result<String> {
     fs::rename(from, &path)
         .map(|()| name)
         .inspect_err(|_| drop(fs::remove_file(&path)))
+}
+
+/// Another number whenever a file has changed, or zero if the system doesn't know.
+pub fn changed(about: &Metadata) -> u64 {
+    let changed = about.modified().ok();
+    let since = changed.and_then(|changed| changed.duration_since(UNIX_EPOCH).ok());
+    since.map_or(0, |since| since.as_nanos() as u64)
 }
 
 /// Whether there is an empty folder.

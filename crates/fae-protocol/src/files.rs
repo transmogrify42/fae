@@ -25,6 +25,10 @@ pub enum FilesWanted<'a> {
     MakeFolder(FileInfo<'a>),
     Received(FileProgress),
     Stop(u64),
+    /// The desktop keeps what has arrived of this file.
+    Pause(u64),
+    /// Nobody wants to go on with the file that has this key.
+    Forget(&'a [u8]),
 }
 
 /// What the desktop answers.
@@ -32,7 +36,7 @@ pub enum FilesWanted<'a> {
 pub enum FilesTold<'a> {
     MayUse(MayUseFiles),
     Folder(Folder<'a>),
-    /// The parts follow.
+    /// The parts follow, from one side or the other.
     Opened(FileInfo<'a>),
     Part(FilePart<'a>),
     Received(FileProgress),
@@ -55,6 +59,12 @@ pub struct FileInfo<'a> {
     pub size: u64,
     /// An answer to the same got lost with a connection, so this may be there already.
     pub is_again: bool,
+    /// Another number whenever the file has changed. Zero if that isn't known.
+    pub changed: u64,
+    /// How much of it is there already.
+    pub from: u64,
+    /// Whoever knows it can go on with a file to the desktop. Empty if nobody can.
+    pub key: Cow<'a, [u8]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -76,6 +86,8 @@ pub struct MayUseFiles {
     pub get: bool,
     /// Older desktops can't, and don't answer.
     pub make_folders: bool,
+    /// Whether files can go on from where they were. Older desktops can't.
+    pub pause: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -116,6 +128,7 @@ impl FileInfo<'_> {
         FileInfo {
             path: self.path.into_owned().into(),
             name: self.name.into_owned().into(),
+            key: self.key.into_owned().into(),
             ..self
         }
     }
@@ -129,6 +142,9 @@ impl<'a> FileInfo<'a> {
             name: from.get_name()?.to_str()?.into(),
             size: from.get_size(),
             is_again: from.get_is_again(),
+            changed: from.get_changed(),
+            from: from.get_from(),
+            key: from.get_key()?.into(),
         })
     }
 
@@ -138,10 +154,13 @@ impl<'a> FileInfo<'a> {
         to.set_name(&*self.name);
         to.set_size(self.size);
         to.set_is_again(self.is_again);
+        to.set_changed(self.changed);
+        to.set_from(self.from);
+        to.set_key(&self.key);
     }
 
     fn bytes(&self) -> usize {
-        self.path.len() + self.name.len()
+        self.path.len() + self.name.len() + self.key.len()
     }
 }
 
@@ -221,6 +240,8 @@ impl<'a> FilesWanted<'a> {
             Which::MakeFolder(folder) => Self::MakeFolder(FileInfo::read(folder?)?),
             Which::Received(progress) => Self::Received(FileProgress::read(progress?)),
             Which::Stop(number) => Self::Stop(number),
+            Which::Pause(number) => Self::Pause(number),
+            Which::Forget(key) => Self::Forget(key?),
         }))
     }
 
@@ -234,6 +255,8 @@ impl<'a> FilesWanted<'a> {
             Self::MakeFolder(folder) => folder.write(to.init_make_folder()),
             Self::Received(progress) => progress.write(to.init_received()),
             Self::Stop(number) => to.set_stop(*number),
+            Self::Pause(number) => to.set_pause(*number),
+            Self::Forget(key) => to.set_forget(key),
         }
     }
 
@@ -245,7 +268,8 @@ impl<'a> FilesWanted<'a> {
             | Self::GetPrinted(file)
             | Self::MakeFolder(file) => file.bytes(),
             Self::Part(part) => part.data.len(),
-            Self::Received(_) | Self::Stop(_) => 0,
+            Self::Forget(key) => key.len(),
+            Self::Received(_) | Self::Stop(_) | Self::Pause(_) => 0,
         }
     }
 }
@@ -264,6 +288,7 @@ impl<'a> FilesTold<'a> {
                     send: may.get_send(),
                     get: may.get_get(),
                     make_folders: may.get_make_folders(),
+                    pause: may.get_pause(),
                 })
             }
             Which::Folder(folder) => Self::Folder(Folder::read(folder?)?),
@@ -289,6 +314,7 @@ impl<'a> FilesTold<'a> {
                 to.set_send(may.send);
                 to.set_get(may.get);
                 to.set_make_folders(may.make_folders);
+                to.set_pause(may.pause);
             }
             Self::Folder(folder) => folder.write(to.init_folder()),
             Self::Opened(file) => file.write(to.init_opened()),

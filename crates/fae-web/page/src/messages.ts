@@ -6621,7 +6621,8 @@ export const FilesWanted_Which = {
   SEND: 1,
   PART: 2,
   /**
-* From the desktop. Name and size don't count.
+* From the desktop. To go on after a pause or on a new connection, `from` is how much has
+* arrived, and `size` and `changed` are what `opened` said. Else none of them count.
 *
 */
   GET: 3,
@@ -6641,7 +6642,18 @@ export const FilesWanted_Which = {
 * `done`, with the name that it has there, or `stopped`. The size doesn't count.
 *
 */
-  MAKE_FOLDER: 7
+  MAKE_FOLDER: 7,
+  /**
+* The desktop keeps what has arrived of this file, as it also does if the connection is lost.
+* To go on, send it again with the same key. To pause a file from the desktop, stop it.
+*
+*/
+  PAUSE: 8,
+  /**
+* The key of a file that nobody wants to go on with.
+*
+*/
+  FORGET: 9
 } as const;
 export type FilesWanted_Which = (typeof FilesWanted_Which)[keyof typeof FilesWanted_Which];
 /**
@@ -6658,6 +6670,8 @@ export class FilesWanted extends $.Struct {
   static readonly STOP = FilesWanted_Which.STOP;
   static readonly GET_PRINTED = FilesWanted_Which.GET_PRINTED;
   static readonly MAKE_FOLDER = FilesWanted_Which.MAKE_FOLDER;
+  static readonly PAUSE = FilesWanted_Which.PAUSE;
+  static readonly FORGET = FilesWanted_Which.FORGET;
   static readonly _capnp = {
     displayName: "FilesWanted",
     id: "d9408ecc3e63646d",
@@ -6741,7 +6755,8 @@ export class FilesWanted extends $.Struct {
     return $.utils.disown(this.get);
   }
   /**
-* From the desktop. Name and size don't count.
+* From the desktop. To go on after a pause or on a new connection, `from` is how much has
+* arrived, and `size` and `changed` are what `opened` said. Else none of them count.
 *
 */
   get get(): File {
@@ -6861,6 +6876,51 @@ export class FilesWanted extends $.Struct {
     $.utils.setUint16(0, 7, this);
     $.utils.copyFrom(value, $.utils.getPointer(0, this));
   }
+  /**
+* The desktop keeps what has arrived of this file, as it also does if the connection is lost.
+* To go on, send it again with the same key. To pause a file from the desktop, stop it.
+*
+*/
+  get pause(): bigint {
+    $.utils.testWhich("pause", $.utils.getUint16(0, this), 8, this);
+    return $.utils.getUint64(8, this);
+  }
+  get _isPause(): boolean {
+    return $.utils.getUint16(0, this) === 8;
+  }
+  set pause(value: bigint) {
+    $.utils.setUint16(0, 8, this);
+    $.utils.setUint64(8, value, this);
+  }
+  _adoptForget(value: $.Orphan<$.Data>): void {
+    $.utils.setUint16(0, 9, this);
+    $.utils.adopt(value, $.utils.getPointer(0, this));
+  }
+  _disownForget(): $.Orphan<$.Data> {
+    return $.utils.disown(this.forget);
+  }
+  /**
+* The key of a file that nobody wants to go on with.
+*
+*/
+  get forget(): $.Data {
+    $.utils.testWhich("forget", $.utils.getUint16(0, this), 9, this);
+    return $.utils.getData(0, this);
+  }
+  _hasForget(): boolean {
+    return !$.utils.isNull($.utils.getPointer(0, this));
+  }
+  _initForget(length: number): $.Data {
+    $.utils.setUint16(0, 9, this);
+    return $.utils.initData(0, length, this);
+  }
+  get _isForget(): boolean {
+    return $.utils.getUint16(0, this) === 9;
+  }
+  set forget(value: $.Data) {
+    $.utils.setUint16(0, 9, this);
+    $.utils.copyFrom(value, $.utils.getPointer(0, this));
+  }
   toString(): string { return "FilesWanted_" + super.toString(); }
   which(): FilesWanted_Which {
     return $.utils.getUint16(0, this) as FilesWanted_Which;
@@ -6874,7 +6934,9 @@ export const FilesTold_Which = {
   MAY_USE: 0,
   FOLDER: 1,
   /**
-* The answer to `get`. The parts follow.
+* The answer to `get`, and the parts follow. Also to `send` if that has a key and is again, and
+* then the client sends its parts after this. They start at `from`, which is zero if the file
+* has changed or nothing of it is there.
 *
 */
   OPENED: 2,
@@ -6970,7 +7032,9 @@ export class FilesTold extends $.Struct {
     return $.utils.disown(this.opened);
   }
   /**
-* The answer to `get`. The parts follow.
+* The answer to `get`, and the parts follow. Also to `send` if that has a key and is again, and
+* then the client sends its parts after this. They start at `from`, which is zero if the file
+* has changed or nothing of it is there.
 *
 */
   get opened(): File {
@@ -7134,7 +7198,7 @@ export class File extends $.Struct {
   static readonly _capnp = {
     displayName: "File",
     id: "fbeea54c66552e6c",
-    size: new $.ObjectSize(24, 2),
+    size: new $.ObjectSize(40, 3),
   };
   get number(): bigint {
     return $.utils.getUint64(0, this);
@@ -7162,7 +7226,7 @@ export class File extends $.Struct {
   }
   /**
 * The connection was lost before the answer. So this may be there already, and there is no second
-* one if that is the same file, or an empty folder.
+* one if that is the same file, or an empty folder. Also after a pause.
 *
 */
   get isAgain(): boolean {
@@ -7170,6 +7234,50 @@ export class File extends $.Struct {
   }
   set isAgain(value: boolean) {
     $.utils.setBit(128, value, this);
+  }
+  /**
+* Another number whenever the file has changed, for whoever has it. Zero if that isn't known, and
+* then it always starts over.
+*
+*/
+  get changed(): bigint {
+    return $.utils.getUint64(24, this);
+  }
+  set changed(value: bigint) {
+    $.utils.setUint64(24, value, this);
+  }
+  /**
+* How much of it is there already.
+*
+*/
+  get from(): bigint {
+    return $.utils.getUint64(32, this);
+  }
+  set from(value: bigint) {
+    $.utils.setUint64(32, value, this);
+  }
+  _adoptKey(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(2, this));
+  }
+  _disownKey(): $.Orphan<$.Data> {
+    return $.utils.disown(this.key);
+  }
+  /**
+* For files to the desktop: 16 random bytes that nobody else knows, or empty. Only the same person
+* can go on with a file.
+*
+*/
+  get key(): $.Data {
+    return $.utils.getData(2, this);
+  }
+  _hasKey(): boolean {
+    return !$.utils.isNull($.utils.getPointer(2, this));
+  }
+  _initKey(length: number): $.Data {
+    return $.utils.initData(2, length, this);
+  }
+  set key(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(2, this));
   }
   toString(): string { return "File_" + super.toString(); }
 }
@@ -7285,6 +7393,16 @@ export class MayUseFiles extends $.Struct {
   }
   set makeFolders(value: boolean) {
     $.utils.setBit(2, value, this);
+  }
+  /**
+* Older desktops always start over, and don't know `pause`.
+*
+*/
+  get pause(): boolean {
+    return $.utils.getBit(3, this);
+  }
+  set pause(value: boolean) {
+    $.utils.setBit(3, value, this);
   }
   toString(): string { return "MayUseFiles_" + super.toString(); }
 }

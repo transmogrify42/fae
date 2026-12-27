@@ -69,6 +69,8 @@ export function sorted(entries: Entry[], column: Column): Entry[] {
 const ICONS = {
   folder: "M2.5 5.500a1.500 1.500 0 011.500-1.500h3.600l1.900 2H16a1.500 1.500 0 011.500 1.500v7a1.500 1.500 0 01-1.500 1.500H4a1.500 1.500 0 01-1.500-1.500z",
   file: "M11.500 2.500H6A1.500 1.500 0 004.500 4v12A1.500 1.500 0 006 17.500h8a1.500 1.500 0 001.500-1.500V6.500zM11.500 2.500v4h4",
+  pause: "M6.500 4.500v11M13.500 4.500v11",
+  play: "M6.500 4l9.500 6-9.500 6z",
   download: "M10 3.500v9M6.500 9.300l3.500 3.500 3.500-3.500M4 16.500h12",
 };
 
@@ -94,6 +96,7 @@ export class Files {
   #column: Column = "name";
   #canSend = false;
   #canGet = false;
+  #canPause = false;
   /** Whether there is a desktop to drop something on. */
   isReady = (): boolean => false;
   onClose = (): void => {};
@@ -128,15 +131,16 @@ export class Files {
     this.#followDrags();
     // Leaving the page ends them.
     addEventListener("beforeunload", (event) => {
-      if (this.#going.querySelector("[data-state=going], [data-state=waiting]")) {
+      if (this.#going.querySelector("[data-state=going], [data-state=waiting], [data-state=paused]")) {
         event.preventDefault();
       }
     });
   }
 
-  allow(canSend: boolean, canGet: boolean): void {
+  allow(canSend: boolean, canGet: boolean, canPause = false): void {
     this.#canSend = canSend;
     this.#canGet = canGet;
+    this.#canPause = canPause;
     this.#window.querySelector<HTMLElement>(".upload")!.hidden = !canSend;
     if (!canSend && !canGet) {
       this.close();
@@ -330,14 +334,18 @@ export class Files {
     let row = this.#going.querySelector<HTMLElement>(`[data-key="${key}"]`);
     if (!row) {
       // Someone has stopped it already.
-      if (state === "going") {
+      if (state === "going" || state === "paused") {
         return;
       }
       row = document.createElement("li");
       row.dataset.key = String(key);
       row.innerHTML =
-        '<strong></strong><small></small><progress></progress><button type="button" class="close"></button>';
-      row.querySelector("button")!.addEventListener("click", () => {
+        `<strong></strong><small></small><progress></progress><button type="button" class="pause">${icon("pause")}${icon("play")}</button><button type="button" class="close"></button>`;
+      row.querySelector("button.pause")!.addEventListener("click", () => {
+        const isPaused = row!.dataset.state === "paused";
+        this.#tell({ does: isPaused ? "resume copying" : "pause copying", key });
+      });
+      row.querySelector(".close")!.addEventListener("click", () => {
         this.#tell({ does: "stop copying", key });
         row!.remove();
       });
@@ -351,8 +359,11 @@ export class Files {
     bar.max = Math.max(1, transfer.size);
     bar.value = transfer.bytes;
     bar.ariaLabel = transfer.name;
-    const button = row.querySelector("button")!;
-    button.title = button.ariaLabel = state === "waiting" || state === "going" ? "Cancel" : "Dismiss";
+    const pause = row.querySelector<HTMLButtonElement>("button.pause")!;
+    pause.hidden = state !== "paused" && !(state === "going" && this.#canPause && !transfer.isPrint);
+    pause.title = pause.ariaLabel = state === "paused" ? "Resume" : "Pause";
+    const close = row.querySelector<HTMLButtonElement>(".close")!;
+    close.title = close.ariaLabel = state === "done" || state === "failed" ? "Dismiss" : "Cancel";
     if (state === "done") {
       setTimeout(() => row.remove(), transfer.isUpload ? DONE.upload : DONE.download);
       if (transfer.isUpload && this.#shown?.path === transfer.text) {
@@ -367,6 +378,8 @@ export class Files {
         return "Waiting";
       case "going":
         return `${isUpload ? "Uploading" : "Downloading"}, ${size(bytes)} of ${size(all)}`;
+      case "paused":
+        return `Paused, ${size(bytes)} of ${size(all)}`;
       case "done":
         if (isPrint) {
           return "Ready to print";

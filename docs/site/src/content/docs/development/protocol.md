@@ -890,11 +890,13 @@ Exactly one of these at a time.
 | 0 | `list` | `Text` | A folder on the desktop's computer. Empty for the home folder. |
 | 1 | `send` | [`File`](#file) | To the desktop. The path is that of a folder, or empty for the one for downloads. The parts follow without waiting for an answer. |
 | 2 | `part` | [`FilePart`](#filepart) |  |
-| 3 | `get` | [`File`](#file) | From the desktop. Name and size don't count. |
+| 3 | `get` | [`File`](#file) | From the desktop. To go on after a pause or on a new connection, `from` is how much has arrived, and `size` and `changed` are what `opened` said. Else none of them count. |
 | 4 | `received` | [`FileProgress`](#fileprogress) |  |
 | 5 | `stop` | `UInt64` | Either direction. |
 | 6 | `getPrinted` | [`File`](#file) | The same as `get`, for what `printed` said. Its path is only to find it again. |
 | 7 | `makeFolder` | [`File`](#file) | In the folder with this path, or in the one for downloads if that is empty. The answer is `done`, with the name that it has there, or `stopped`. The size doesn't count. |
+| 8 | `pause` | `UInt64` | The desktop keeps what has arrived of this file, as it also does if the connection is lost. To go on, send it again with the same key. To pause a file from the desktop, stop it. |
+| 9 | `forget` | `Data` | The key of a file that nobody wants to go on with. |
 
 ### FilesTold
 
@@ -904,7 +906,7 @@ Exactly one of these at a time.
 | --- | --- | --- | --- |
 | 0 | `mayUse` | [`MayUseFiles`](#mayusefiles) | At the start if this person may, and whenever it changes. |
 | 1 | `folder` | [`Folder`](#folder) |  |
-| 2 | `opened` | [`File`](#file) | The answer to `get`. The parts follow. |
+| 2 | `opened` | [`File`](#file) | The answer to `get`, and the parts follow. Also to `send` if that has a key and is again, and then the client sends its parts after this. They start at `from`, which is zero if the file has changed or nothing of it is there. |
 | 3 | `part` | [`FilePart`](#filepart) |  |
 | 4 | `received` | [`FileProgress`](#fileprogress) |  |
 | 5 | `done` | [`File`](#file) | A whole file has arrived in the desktop, or a folder is there. The path is that of the folder that it is in, and the name is the one it has there. |
@@ -919,7 +921,10 @@ Exactly one of these at a time.
 | 1 | `path` | `Text` |  |
 | 2 | `name` | `Text` |  |
 | 3 | `size` | `UInt64` |  |
-| 4 | `isAgain` | `Bool` | The connection was lost before the answer. So this may be there already, and there is no second one if that is the same file, or an empty folder. |
+| 4 | `isAgain` | `Bool` | The connection was lost before the answer. So this may be there already, and there is no second one if that is the same file, or an empty folder. Also after a pause. |
+| 5 | `changed` | `UInt64` | Another number whenever the file has changed, for whoever has it. Zero if that isn't known, and then it always starts over. |
+| 6 | `from` | `UInt64` | How much of it is there already. |
+| 7 | `key` | `Data` | For files to the desktop: 16 random bytes that nobody else knows, or empty. Only the same person can go on with a file. |
 
 ### FilePart
 
@@ -951,6 +956,7 @@ How much has arrived. Whoever sends doesn't have more on the way than the connec
 | 0 | `send` | `Bool` |  |
 | 1 | `get` | `Bool` |  |
 | 2 | `makeFolders` | `Bool` | Older desktops don't know `makeFolder`, and never answer it. |
+| 3 | `pause` | `Bool` | Older desktops always start over, and don't know `pause`. |
 
 ### Folder
 

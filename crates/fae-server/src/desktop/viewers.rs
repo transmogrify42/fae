@@ -42,6 +42,7 @@ use fitting::Window;
 use identifying::Cards;
 pub use identifying::{Answer, Reader};
 use people::Member;
+pub use people::Whose;
 use printing::Printed;
 use security_keys::Keys;
 pub use security_keys::Reply;
