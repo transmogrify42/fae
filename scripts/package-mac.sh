@@ -15,7 +15,7 @@ identity=${2:--}
 profile=${3:-}
 cd "$(dirname "$0")/.."
 
-export MACOSX_DEPLOYMENT_TARGET=12.0
+export MACOSX_DEPLOYMENT_TARGET=14.2
 target=${CARGO_TARGET_DIR:-target}
 programs=()
 for computer in aarch64 x86_64; do
