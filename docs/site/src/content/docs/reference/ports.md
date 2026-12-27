@@ -12,7 +12,7 @@ connection is encrypted.
 | Port | Used for |
 | --- | --- |
 | 443 | A [shared server](/fae/administration/server/setup/), and between a [gateway](/fae/administration/clusters/gateway/) and its servers |
-| 8443, or the one that you choose | [All your own virtual desktops](/fae/desktops/managing/#listing-your-virtual-desktops) at one address |
+| 8443, or the one that you choose | [All your own virtual desktops](/fae/desktops/managing/#listing-virtual-desktops) at one address |
 | 8000 plus the desktop's number, such as 8032 for desktop 32 | A single virtual desktop that someone has started themselves |
 | 22, only TCP | SSH, only for addresses that begin with `ssh://` |
 

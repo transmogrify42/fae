@@ -31,7 +31,7 @@ Give the certificate to your [Fae service](/fae/desktops/managing/#the-fae-servi
 fae service start --certificate server.crt --key server.key
 ```
 
-That covers the address with [all your virtual desktops](/fae/desktops/managing/#listing-your-virtual-desktops). For virtual desktops that you open by their number, set
+That covers the address with [all your virtual desktops](/fae/desktops/managing/#listing-virtual-desktops). For virtual desktops that you open by their number, set
 these variables before you start them, for example in `~/.profile`:
 
 ```sh

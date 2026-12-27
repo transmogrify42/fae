@@ -38,7 +38,7 @@ The virtual desktop still gets the next free number. To choose that too, run `fa
 
 On the computer that has the virtual desktop, `fae connect work` is enough.
 
-## Listing your virtual desktops
+## Listing virtual desktops
 
 On the computer that has them, this prints the number, name and size of each of your virtual desktops:
 
