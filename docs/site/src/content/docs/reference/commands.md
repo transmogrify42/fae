@@ -241,7 +241,7 @@ fae policy test [OPTIONS] <PERSON> <ACTION>
 | Argument | Meaning |
 | --- | --- |
 | `<PERSON>` | Their name: an account on this computer, or anything for a guest. |
-| `<ACTION>` | What they want to do. One of `join`, `control`, `clipboardCopyOut`, `clipboardPasteIn`, `fileUpload`, `fileDownload`, `draw`, `chat`, `whiteboard`, `listen`, `speak`, `joinCall`, `showCamera`, `print`, `film`, `identify`, `connectDevice`, `useChannel`, `askAgent`, `captureScreen`, `record`, `watchRecordings`, `skipWatermark`, `skipHiddenWatermark`, `observe`, `manage`, `start`. |
+| `<ACTION>` | What they want to do. One of `join`, `control`, `clipboardCopyOut`, `clipboardPasteIn`, `fileUpload`, `fileDownload`, `draw`, `chat`, `whiteboard`, `listen`, `speak`, `joinCall`, `showCamera`, `print`, `film`, `identify`, `connectDevice`, `useChannel`, `askAgent`, `captureScreen`, `record`, `watchRecordings`, `skipWatermark`, `skipHiddenWatermark`, `keepClipboardHistory`, `observe`, `manage`, `start`. |
 | `--role <ROLE>` | Their part in the desktop. Only the owner has an account. Default: `owner`. One of `owner`, `control`, `watching`, `agent`. |
 | `--group <GROUP>` | A group that the account is in. Can be given several times. Default: your own groups, if you test your own account. |
 | `--address <ADDRESS>` | Where they connect from. Default: the same computer. |

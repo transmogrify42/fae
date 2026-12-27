@@ -44,6 +44,7 @@ pub enum Wish {
     Call,
     Draw,
     Board,
+    Clipboard,
     Files,
     /// The drawings over the desktop.
     Clear,
@@ -55,6 +56,7 @@ pub struct Offer {
     pub chat: bool,
     pub unread: usize,
     pub board: bool,
+    pub clipboard: bool,
     pub files: bool,
     /// What the button for the call says. None if there is no call to have.
     pub call: Option<&'static str>,
@@ -369,6 +371,12 @@ impl People {
                     Icon::Phone,
                     offer.call.unwrap_or_default(),
                     Wish::Call,
+                ),
+                (
+                    offer.clipboard,
+                    Icon::Clipboard,
+                    "Clipboard",
+                    Wish::Clipboard,
                 ),
                 (offer.files, Icon::Folder, "Files", Wish::Files),
             ];

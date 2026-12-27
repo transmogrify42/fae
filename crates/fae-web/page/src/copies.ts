@@ -25,7 +25,7 @@ type Coming = {
 };
 
 export class Copies {
-  #tell: (things: Blob[]) => void;
+  #tell: (things: Blob[], number: number) => void;
   #send: (write: (message: Clipboard) => void) => void;
   #number = 0n;
   /** What the person has copied, by kind. It only goes to the desktop once something pastes it. */
@@ -35,16 +35,20 @@ export class Copies {
   #answers = Promise.resolve();
 
   constructor(
-    tell: (things: Blob[]) => void,
+    tell: (things: Blob[], number: number) => void,
     send: (write: (message: Clipboard) => void) => void,
   ) {
     this.#tell = tell;
     this.#send = send;
   }
 
-  offer(things: Blob[]): void {
-    const number = ++this.#number;
+  /** `pastes` is for what comes from someone's history. The page tells the desktop about that itself. */
+  offer(things: Blob[], count: number, pastes: boolean): void {
+    const number = (this.#number = BigInt(count));
     this.#offered = new Map(things.map((thing) => [TYPES.indexOf(thing.type), thing.arrayBuffer()]));
+    if (pastes) {
+      return;
+    }
     this.#send((message) => {
       const offer = message._initOffer();
       offer.number = number;
@@ -120,7 +124,7 @@ export class Copies {
     if (this.#coming.every((one) => one.bytes === one.size)) {
       const things = this.#coming.map((one) => new Blob(one.parts, { type: TYPES[one.kind]! }));
       this.#coming = [];
-      this.#tell(things);
+      this.#tell(things, Number(number));
     }
   }
 }

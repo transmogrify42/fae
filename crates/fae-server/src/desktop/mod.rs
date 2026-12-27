@@ -13,6 +13,7 @@ mod attached;
 pub(crate) mod audit;
 pub(crate) mod certificates;
 mod client;
+mod clippings;
 mod code;
 mod connections;
 mod converting;

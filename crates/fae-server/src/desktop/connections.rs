@@ -3,6 +3,7 @@
 use super::admitting::{self, Admitted, Entrance, greet, order, receive_whole};
 use super::agents::{self, Watched};
 use super::certificates::Certificates;
+use super::clippings;
 use super::files::Files;
 use super::input::{Input, Touch};
 use super::keys::Keys;
@@ -12,7 +13,7 @@ use super::records::Record;
 use super::remote::{FAREWELL, Host, PATIENCE, Remote, Stranger};
 use super::strangers::Place;
 use super::system::{
-    self, Clipboard as OwnClipboard, Door, Gamepads, Inputs, Local, LocalTask, Mice,
+    self, Clipboard as OwnClipboard, Copying, Door, Gamepads, Inputs, Local, LocalTask, Mice,
 };
 use super::uploads::Uploads;
 use super::viewers::showing::Surface;
@@ -24,7 +25,7 @@ use crate::identity::signing_in::Ways;
 use fae_protocol::channels::{MOST_WAITING, Until, carry};
 use fae_protocol::{
     Channel, ChannelEvent, Character, Clipboard, Code, Gamepad, Mouse3d, Person, Point, Received,
-    STILL_DOWN, ToClient, ToServer, receive, receive_from_client, send,
+    STILL_DOWN, ToClient, ToServer, Wanted, receive, receive_from_client, send,
 };
 use fae_web::Pages;
 use std::cell::Cell;
@@ -356,9 +357,23 @@ async fn talk(
     let (to_files, mut from_files) = mpsc::channel(2);
     let (to_copies, mut from_copies) = mpsc::channel::<Vec<u8>>(PARTS);
     let (to_channels, mut from_channels) = mpsc::channel::<Vec<u8>>(2);
-    let mut watching = Watching::new(joined.id, shared.viewers.clone(), to_files.clone());
-    let uploads = Arc::clone(&shared.uploads);
-    let mut files = Files::new(joined.id, shared.viewers.clone(), uploads, to_files);
+    let (id, viewers) = (joined.id, &shared.viewers);
+    let mut readers = Readers {
+        watching: Watching::new(id, viewers.clone(), to_files.clone()),
+        files: Files::new(
+            id,
+            viewers.clone(),
+            Arc::clone(&shared.uploads),
+            to_files.clone(),
+        ),
+        clippings: clippings::Reading::new(
+            id,
+            viewers.clone(),
+            shared.clipboard.clone(),
+            shared.input.clone(),
+            to_files,
+        ),
+    };
     let sending = async {
         loop {
             let sent = tokio::select! {
@@ -381,7 +396,7 @@ async fn talk(
     let mut held = Held::new(joined.id, shared);
     tokio::select! {
         () = sending => {}
-        result = listen(from, shared, &mut held, &mut files, &mut watching, &to_copies, &to_channels) => {
+        result = listen(from, shared, &mut held, &mut readers, &to_copies, &to_channels) => {
             if let Err(reason) = result {
                 log!("A connection ended: {reason}");
             }
@@ -443,17 +458,25 @@ async fn connect_program(
     }
 }
 
+/// What reads and writes files for one connection.
+struct Readers {
+    files: Files,
+    watching: Watching,
+    clippings: clippings::Reading,
+}
+
 async fn listen(
     from: &mut (impl AsyncRead + Unpin + Send),
     shared: &Shared,
     held: &mut Held,
-    files: &mut Files,
-    watching: &mut Watching,
+    readers: &mut Readers,
     copies: &mpsc::Sender<Vec<u8>>,
     channels: &mpsc::Sender<Vec<u8>>,
 ) -> io::Result<()> {
     let (viewers, id) = (&shared.viewers, held.id);
     let mut confirmed = Instant::now();
+    // The number of something on this person's clipboard that isn't for a history.
+    let mut secret = None;
     loop {
         let message = {
             let mut next = pin!(receive_from_client(from));
@@ -554,10 +577,10 @@ async fn listen(
             ToServer::ClearDrawings => viewers.clear_drawings(id, Surface::Desktop),
             ToServer::UndoDrawing => viewers.undo_drawing(id, Surface::Desktop),
             ToServer::OnBoard(what) => viewers.on_board(id, what),
-            ToServer::Files(what) => files.wanted(what),
+            ToServer::Files(what) => readers.files.wanted(what),
             ToServer::Record(starts) => viewers.record(id, starts),
             ToServer::Remember(minutes) => viewers.remember(id, minutes),
-            ToServer::Recordings(what) => watching.wanted(what),
+            ToServer::Recordings(what) => readers.watching.wanted(what),
             ToServer::Listen(wants) => viewers.listen(id, wants),
             ToServer::Film {
                 number,
@@ -617,7 +640,9 @@ async fn listen(
             ToServer::Copied(Clipboard::Offer { number, kinds }) => {
                 let kinds = viewers.may_offer(id, kinds);
                 if !kinds.is_empty() {
-                    shared.clipboard.offer(id, number, kinds).await;
+                    let is_secret = secret == Some(number);
+                    let offer = Copying::Offer(number, kinds);
+                    shared.clipboard.offer(id, offer, is_secret).await;
                 }
             }
             ToServer::Copied(Clipboard::Want {
@@ -629,6 +654,15 @@ async fn listen(
                 let _ = copies.try_send(viewers.copied_part(id, number, kind, start));
             }
             ToServer::Copied(Clipboard::Part(part)) => shared.clipboard.arrived(id, part),
+            ToServer::Clippings(what) => match what.read() {
+                Some(Wanted::Start { collects }) => viewers.starts_clippings(id, collects),
+                Some(Wanted::Secret { number }) => secret = Some(number),
+                Some(wanted) if !wanted.pastes() || held.is_ready_to_paste() => {
+                    readers.clippings.wanted(wanted, what.data);
+                }
+                // They may only watch, or it is from a newer client.
+                _ => {}
+            },
             ToServer::AreYouThere => viewers.answer(id),
             ToServer::AskForQuality => viewers.tell_quality(id),
             // These have no meaning now, or were looked at before.
@@ -841,6 +875,26 @@ impl Held {
         }
     }
 
+    /// Whether the keys that paste can be pressed for them now. What they hold down would change
+    /// what those mean.
+    fn is_ready_to_paste(&mut self) -> bool {
+        let is_allowed = self.is_allowed();
+        if is_allowed {
+            self.let_go();
+            self.types();
+        }
+        is_allowed
+    }
+
+    /// Now the layout of their keyboard counts.
+    fn types(&self) {
+        if self.viewers.types(self.id) {
+            for layout in &self.layout {
+                let _ = self.input.send(layout.clone());
+            }
+        }
+    }
+
     /// Gives it to the desktop, unless they may only watch.
     fn pass_on(&mut self, input: Input) {
         if !self.is_allowed() {
@@ -852,10 +906,8 @@ impl Held {
         );
         // Just moving the mouse isn't enough. It may have been touched by accident.
         let uses = types || matches!(input, Input::Touch(_));
-        if types && self.viewers.types(self.id) {
-            for layout in &self.layout {
-                let _ = self.input.send(layout.clone());
-            }
+        if types {
+            self.types();
         }
         // This only fails while the desktop is ending.
         let _ = self.input.send(input);

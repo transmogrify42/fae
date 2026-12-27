@@ -29,6 +29,20 @@ pub struct Keys {
     pub(super) typing: Typing,
 }
 
+/// The two keys that paste, the one to hold down first.
+pub fn paste_keys(in_terminal: bool, key_of_v: impl FnOnce() -> Option<u16>) -> (u16, u16) {
+    const CONTROL: u16 = 29;
+    const SHIFT: u16 = 42;
+    const V: u16 = 47;
+    const INSERT: u16 = 110;
+    if in_terminal {
+        (SHIFT, INSERT)
+    } else {
+        // Control and V is where the letter is, and other layouts have it elsewhere.
+        (CONTROL, key_of_v().unwrap_or(V))
+    }
+}
+
 impl Compositor {
     /// Changes the keyboard layout to what a viewer has, given in one of four ways. Does
     /// nothing if they come back with the same one, because they may have chosen another in
@@ -199,6 +213,13 @@ impl Compositor {
             Input::Text(text) => {
                 self.keys.typing.write(&text);
                 self.type_text();
+            }
+            Input::Paste { in_terminal } => {
+                let key_of_v = || keymap::key_of(self.current_keymap(), 'v');
+                let (holds, key) = paste_keys(in_terminal, key_of_v);
+                for (code, down) in [(holds, true), (key, true), (key, false), (holds, false)] {
+                    self.press_key(code, down);
+                }
             }
             Input::Layout(_)
             | Input::Keymap(_)

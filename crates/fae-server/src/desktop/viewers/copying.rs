@@ -1,7 +1,8 @@
 //! What people copy out of the desktop, and paste into it.
 
 use super::people::with;
-use super::{Viewer, Viewers};
+use super::{List, Viewer, Viewers};
+use crate::desktop::clippings::CopiedFrom;
 use crate::desktop::policies::{Action, Subject, What, name};
 use fae_protocol::{Clipboard, CopiedPart, Kind, ToClient};
 use serde_json::json;
@@ -11,18 +12,26 @@ use std::sync::Arc;
 #[derive(Default)]
 pub(super) struct Copied {
     number: u64,
-    things: Vec<(Kind, Vec<u8>)>,
+    pub things: Vec<(Kind, Vec<u8>)>,
 }
 
 impl Viewers {
     /// Offers what was copied in the desktop to those who may have it. `too_large` is something
     /// that was left out. Someone who gets nothing hears why only if it can have been them who
-    /// copied it.
-    pub fn copy_out(&self, things: Vec<(Kind, Vec<u8>)>, too_large: Option<Kind>) {
+    /// copied it. It also goes into their history, unless `from` is none because it is a secret.
+    pub fn copy_out(
+        &self,
+        things: Vec<(Kind, Vec<u8>)>,
+        too_large: Option<Kind>,
+        from: Option<&CopiedFrom>,
+    ) {
         let mut list = self.list();
         let typist = list.typist;
         let number = list.copied.number + 1;
-        for viewer in &mut list.viewers {
+        let List {
+            viewers, history, ..
+        } = &mut *list;
+        for viewer in viewers {
             viewer.member.gets.clear();
             // Others haven't tried anything.
             let is_typist = viewer.id == typist;
@@ -37,6 +46,9 @@ impl Viewers {
             if !kinds.is_empty() {
                 for (kind, data) in things.iter().filter(|(kind, _)| kinds.contains(kind)) {
                     self.note_copied(viewer, Action::CopyOut, *kind, data.len());
+                }
+                if let Some((from, history)) = from.zip(history.as_ref()).filter(|_| is_typist) {
+                    self.remember_copied(viewer, history, number, &things, from);
                 }
                 viewer.tell(&ToClient::Copied(Clipboard::Offer { number, kinds }));
             } else if let Some(why) = forbidden.filter(|_| is_typist) {
@@ -123,7 +135,7 @@ impl Viewers {
     }
 
     /// Whether the policies let someone copy or paste this. If not, these are the reasons.
-    fn may_use_clipboard(
+    pub(super) fn may_use_clipboard(
         &self,
         viewer: &Viewer,
         action: Action,
@@ -177,7 +189,7 @@ mod tests {
             (Kind::Text, b"hello".to_vec()),
             (Kind::RichText, b"<b>hello</b>".to_vec()),
         ];
-        viewers.copy_out(things, None);
+        viewers.copy_out(things, None, None);
         let offer = ToClient::Copied(Clipboard::Offer {
             number: 1,
             kinds: vec![Kind::Text],
@@ -197,7 +209,7 @@ mod tests {
         }
 
         viewers.types(one.id);
-        viewers.copy_out(vec![(Kind::Image, vec![1])], None);
+        viewers.copy_out(vec![(Kind::Image, vec![1])], None, None);
         let blocked = messages.try_recv().unwrap();
         let blocked = receive(&mut &blocked[..]).await.unwrap().unwrap();
         assert!(matches!(

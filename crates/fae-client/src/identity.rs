@@ -4,8 +4,11 @@
 
 #[cfg(target_os = "macos")]
 mod macos;
+mod opener;
 #[cfg(windows)]
 mod windows;
+
+pub use opener::Opener;
 
 use crate::service::Terminal;
 use aws_lc_rs::digest::{SHA256, SHA384, digest};
@@ -60,7 +63,11 @@ pub enum Whose {
 
 /// The certificates that someone could use. The server says which authorities it trusts.
 #[derive(Debug)]
-pub struct Identity(Vec<Arc<CertifiedKey>>);
+pub struct Identity {
+    all: Vec<Arc<CertifiedKey>>,
+    /// Those whose keys can do more than sign.
+    pub openers: Vec<Opener>,
+}
 
 impl Identity {
     /// From PEM files. The key can be in the same one.
@@ -75,10 +82,14 @@ impl Identity {
         let secret = PrivateKeyDer::from_pem_file(key)
             .map_err(|reason| format!("Can't read the key in {}: {reason}", key.display()))?;
         let provider = rustls::crypto::aws_lc_rs::default_provider();
+        let opener = Opener::from_file(&chain[0], &secret);
         let whole = CertifiedKey::from_der(chain, secret, &provider);
         let whole =
             whole.map_err(|reason| format!("Can't use the key in {}: {reason}", key.display()))?;
-        Ok(Self(vec![Arc::new(whole)]))
+        Ok(Self {
+            all: vec![Arc::new(whole)],
+            openers: opener.into_iter().collect(),
+        })
     }
 
     /// From the certificates that macOS or Windows keeps.
@@ -96,7 +107,10 @@ impl Identity {
             }
             .into());
         }
-        Ok(Self(found.into_iter().map(Arc::new).collect()))
+        Ok(Self {
+            all: found.into_iter().map(Arc::new).collect(),
+            openers: Vec::new(),
+        })
     }
 
     /// From a smart card. `module` is the PKCS #11 library that knows it, if the usual ones
@@ -153,8 +167,10 @@ impl Identity {
                     other => problem(other),
                 })?;
             let session = Arc::new(Mutex::new(session));
+            let mut openers = Vec::new();
             let found = certificates.into_iter().filter_map(|(id, certificate)| {
                 let key = CardKey::new(&session, &id, &certificate)?;
+                openers.extend(Opener::from_card(&certificate, &key));
                 Some(Arc::new(CertifiedKey::new(
                     vec![certificate],
                     Arc::new(key),
@@ -162,7 +178,10 @@ impl Identity {
             });
             let found: Vec<_> = found.collect();
             if !found.is_empty() {
-                return Ok(Self(found));
+                return Ok(Self {
+                    all: found,
+                    openers,
+                });
             }
         }
         Err("There is no smart card with a certificate for signing in".into())
@@ -182,7 +201,7 @@ impl ResolvesClientCert for Identity {
                     .is_ok_and(|(_, about)| authorities.contains(&about.issuer().as_raw()))
             })
         };
-        let mut all = self.0.iter().filter(works);
+        let mut all = self.all.iter().filter(works);
         // Another authority can stand between those that the server names and this one.
         let first = all.clone().next();
         all.find(fits).or(first).cloned()
