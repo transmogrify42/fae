@@ -3,18 +3,21 @@ title: API
 description: Watch and manage your servers from a script or another program.
 ---
 
-Do what you can do in the [admin console](/fae/administration/server/admin-console/) from a script or another program. Your monitoring could read how busy the servers are,
-or a script could keep new virtual desktops away from a server before you update it. The API uses plain HTTPS requests with JSON.
+With the API, a program can do what you do in the [admin console](/fae/administration/server/admin-console/). For example, your monitoring can check how busy the servers are, or a script can warn people and update one server after another every night.
+
+You send normal HTTPS requests, and get answers in JSON.
 
 ## Access tokens
 
-1. Create a token on the server. The name is up to you:
+A program signs in with a token instead of a password:
+
+1. Create a token on the server. Give it a name that tells you what it is for:
 
    ```sh
    sudo fae service token monitoring
    ```
 
-2. Allow what the program needs. In policies, a token is a person with the token's name:
+2. Allow what the program needs with a [policy](/fae/administration/security/policies/). The token is a person with the name that you chose:
 
    ```cedar title="/etc/fae/policy.cedar"
    permit (
@@ -24,7 +27,7 @@ or a script could keep new virtual desktops away from a server before you update
    );
    ```
 
-   `observe` is for reading, `manage` for orders, and `administer` for people.
+   `observe` is enough to read the status and history. For changes to servers and virtual desktops, also allow `manage`, and for users and groups `administer`.
 
 3. Send the token with each request:
 
@@ -32,47 +35,49 @@ or a script could keep new virtual desktops away from a server before you update
    curl -H "Authorization: Bearer $TOKEN" https://server/api/status
    ```
 
-When you no longer need it, `sudo fae service token monitoring --remove` ends it.
+Anyone who has the token can do the same as the program, so keep it secret. To make it invalid, run `sudo fae service token monitoring --remove`.
 
 ## Status and history
 
+Get one of these addresses:
+
 | Address | Response |
 | --- | --- |
-| `/api/status` | All servers and virtual desktops now, with their load and who is connected |
-| `/api/history?days=30` | How much virtual desktops and servers were used |
-| `/api/people` | Everyone, the groups and the ways to sign in. This needs `administer` |
+| `/api/status` | All servers and virtual desktops at this moment, how busy they are, and who is connected |
+| `/api/history?days=30` | How much virtual desktops and servers were used in the past 30 days |
+| `/api/people` | All users, groups and sign-in methods. The token needs `administer` |
 
 ## Servers and virtual desktops
 
-Send one of these to `/api/orders`:
+To change something, send one of these to `/api/orders`:
 
-| Order | Effect |
+| Request | Effect |
 | --- | --- |
-| `{"does": "end", "server": "render-1", "display": 3}` | Ends a virtual desktop and its programs |
-| `{"does": "announce", "text": "…"}` | Shows a message on all virtual desktops. `server` and `display` limit it |
-| `{"does": "rest", "server": "render-1", "rests": true}` | Keeps new virtual desktops away from a server, until `false` |
-| `{"does": "turn", "server": "render-1", "on": false}` | Turns a server off or on |
+| `{"does": "end", "server": "render-1", "display": 3}` | Ends a virtual desktop with all its programs |
+| `{"does": "announce", "text": "…"}` | Shows a message on all virtual desktops, or only on one with `server` and `display` |
+| `{"does": "rest", "server": "render-1", "rests": true}` | Stops new virtual desktops on a server. Use `false` to allow them again |
+| `{"does": "turn", "server": "render-1", "on": false}` | Turns a server off, or on with `true` |
 | `{"does": "sign-out", "person": "zoe"}` | Makes someone sign in again everywhere |
 
-For example:
+For example, this shows a message to everyone:
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" https://server/api/orders \
   -d '{"does": "announce", "text": "The servers restart at 18:00."}'
 ```
 
-`server` is only needed with a gateway. If an order fails, the status isn't 200, and `problem` in the response says why.
+You need `server` only if you have a gateway. If a request fails, its status isn't 200, and `problem` in the answer contains the reason.
 
 ## Users and groups
 
-Send one of these to `/api/people`:
+To change users and groups, send one of these to `/api/people`:
 
-| Change | Effect |
+| Request | Effect |
 | --- | --- |
-| `{"does": "block", "who": "andy"}` | Ends someone's connections and keeps them out, until `unblock` |
-| `{"does": "add-to-group", "group": "team", "members": ["andy"]}` | Puts people into a group |
-| `{"does": "remove-from-group", "group": "team", "members": ["andy"]}` | Takes them out. With an empty list, the group goes |
-| `{"does": "add-alias", "name": "andy", "identities": ["andy@example.com"]}` | Says who is the same person |
-| `{"does": "remove-alias", "name": "andy", "identities": []}` | Takes that back |
+| `{"does": "block", "who": "andy"}` | Disconnects someone, and doesn't let them in again until you send `unblock` |
+| `{"does": "add-to-group", "group": "team", "members": ["andy"]}` | Adds people to a group. If it doesn't exist, it is created |
+| `{"does": "remove-from-group", "group": "team", "members": ["andy"]}` | Removes people from a group. With an empty list, the group is deleted |
+| `{"does": "add-alias", "name": "andy", "identities": ["andy@example.com"]}` | Links several accounts to one person |
+| `{"does": "remove-alias", "name": "andy", "identities": []}` | Removes these links |
 
-Where a person or a group could be meant, write a group as `group:team`.
+To block a whole group, write `group:team` instead of a person's name.

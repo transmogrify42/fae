@@ -3,17 +3,15 @@ title: Shared server setup
 description: Give everyone with an account on a Linux server their own virtual desktops.
 ---
 
-Give many people their own virtual desktops on one Linux computer, such as the workstation of a lab or a server of your company. You set Fae up once. Everyone then signs in at
-one address, and gets virtual desktops under their own account.
+With a shared server, a whole team can work on one powerful computer. You install Fae once, and everyone who has an account on the server can open virtual desktops in a browser or in the Fae app. Each person has their own virtual desktops, with their own files.
 
-You need to be
-an administrator of the server. If only you use the computer, you don't need any of this, and the [quick start](/fae/start/first-desktop/) is enough.
+You need administrator rights on the server. If you are the only one who uses it, you don't need a shared server. Follow the [quick start](/fae/start/first-desktop/) instead.
 
 ## Setup
 
 1. [Install Fae](/fae/start/install/) and a desktop environment on the server.
 
-2. Turn Fae on. It then also starts with the computer:
+2. Start Fae for everyone. From then on, it also starts together with the server:
 
    ```sh
    sudo fae service setup
@@ -21,45 +19,46 @@ an administrator of the server. If only you use the computer, you don't need any
 
 3. Allow port 443 in the firewall, for TCP and UDP.
 
-That's all it takes. Everyone with an account on the server can now open `https://server` and sign in with its password:
+To check that it works, open `https://server` in a browser, with the name of your server. Sign in with the username and password of your account on the server, and start a virtual desktop:
 
-![The sign-in page, with fields for the username and the password.](../../../../assets/sign-in.webp)
+![The sign-in page, with fields for the username and the password, and the button Sign in.](../../../../assets/sign-in-form.webp)
 
-In the app, they enter the name of the server, or use a terminal:
+## Connecting
+
+Give everyone the address of the server. In a browser, it is `https://server`. In the Fae app, people enter `server`, or use a terminal:
 
 ```sh
-fae connect zoe@server        # Zoe's desktop. Starts one if there is none
-fae connect zoe@server:work   # one of several
+fae connect server        # opens your virtual desktop, or starts one
+fae connect server:work   # opens the one with the name work
 ```
 
-People can still run `fae start` in a terminal on the server. Those virtual desktops appear in the same list.
+If someone's username on the server is different from the one on their own computer, they write `zoe@server`. People who prefer a terminal on the server can also [use `fae start`](/fae/desktops/managing/).
 
 ## Sign-in methods
 
-Without changes, people use the password of their account on the server. You can add other ways, and use several at the same time:
+At first, people sign in with the password of their account on the server. If they already have another account in your organization, let them use that instead. You can also offer several methods at the same time:
 
-| Way | Choose it if |
+| Method | When to use it |
 | --- | --- |
-| [OAuth](/fae/administration/users/authentication/oauth/) | Your people have accounts at a provider such as Keycloak, Okta, Entra ID or Google |
-| [PKI](/fae/administration/users/authentication/pki/) | They have certificates or smart cards |
-| [Username and password](/fae/administration/users/authentication/password/) | They have accounts on the server, or in a directory that it uses |
+| [OAuth](/fae/administration/users/authentication/oauth/) | People have accounts at a provider such as Keycloak, Okta, Entra ID or Google |
+| [PKI](/fae/administration/users/authentication/pki/) | People have personal certificates or smart cards |
+| [Username and password](/fae/administration/users/authentication/password/) | People have accounts on the server, or in a directory such as LDAP that the server uses |
 | [SAML](/fae/administration/users/authentication/saml/) | Your provider doesn't support OpenID Connect |
-| [Kerberos](/fae/administration/users/authentication/kerberos/) | You have Active Directory or FreeIPA, and nobody should have to type anything |
+| [Kerberos](/fae/administration/users/authentication/kerberos/) | You have Active Directory or FreeIPA, and people shouldn't have to type a password |
 
-Everyone also needs a Linux account on the server. [Managing users](/fae/administration/users/managing-users/#linux-accounts) shows how Fae can
-create those.
+With each method, everyone also needs a Linux account on the server, because their programs and files belong to it. Fae can [create these accounts](/fae/administration/users/managing-users/#linux-accounts).
 
 ## Next steps
 
-- [Give the server a certificate](/fae/administration/server/certificates/), so that browsers show no warning.
+- [Give the server a certificate](/fae/administration/server/certificates/), so that browsers don't show a warning.
 - [Make yourself an administrator](/fae/administration/server/admin-console/) in the admin console.
-- [Write policies](/fae/administration/security/policies/), if some things shouldn't be allowed, such as copying files out.
+- [Write policies](/fae/administration/security/policies/), to decide what people can do, for example whether they can download files.
 
 ## Sign-in page
 
-Show people something before they sign in, such as a legal notice, by writing it into `/etc/fae/banner.md`. It can use Markdown.
+To show a text to everyone before they sign in, such as a legal notice, write it into the file `/etc/fae/banner.md`. You can use Markdown.
 
-You can also choose the picture behind the page. There are `foxglove`, `sunrise`, `coast`, `mist`, `lake`, `sunset`, `shore` and
+You can also change the picture on the page. Choose one of `foxglove`, `sunrise`, `coast`, `mist`, `lake`, `sunset`, `shore` or
 `mountain`:
 
 ```toml title="/etc/fae/page.toml"
@@ -68,10 +67,10 @@ theme = "lake"
 
 ## Removal
 
-Turn the shared server off before you uninstall Fae:
+To stop offering virtual desktops to everyone, for example before you uninstall Fae, run:
 
 ```sh
 sudo fae service remove
 ```
 
-Open virtual desktops keep running. The settings in `/etc/fae` and the logs stay.
+Virtual desktops that are open keep running until people end them. Your settings in `/etc/fae` and the logs aren't deleted.
