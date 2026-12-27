@@ -60,7 +60,7 @@ struct Inner {
 /// How GNOME gets keys.
 enum Typist {
     /// With the keyboard layout of whoever types.
-    Keys(Keys),
+    Keys(Box<Keys>),
     /// Before version 50, it keeps its own.
     Meanings(Meanings),
 }
@@ -105,7 +105,7 @@ impl GnomeScreen {
         })?;
         let shared = gnome.open_empty(wake)?;
         let typist = if shared.takes_keymaps() {
-            Typist::Keys(Keys::default())
+            Typist::Keys(Box::new(Keys::default()))
         } else {
             Typist::Meanings(Meanings::default())
         };

@@ -95,6 +95,8 @@ impl GnomeDesktop {
             .env("RUNNING_UNDER_GDM", "yes");
         let mut pipewire = own.command("pipewire");
         let mut wireplumber = own.command("wireplumber");
+        // What it remembers about this desktop isn't for the person's own sound.
+        wireplumber.env("XDG_STATE_HOME", &record.folder);
         // It has nothing to do with the computer's own sound.
         wireplumber.args(["--profile", "video-only"]);
 

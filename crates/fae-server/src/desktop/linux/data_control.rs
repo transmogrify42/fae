@@ -306,7 +306,7 @@ impl App {
         connection.flush()?;
         let (send, number) = (self.read.clone(), self.copies);
         let may_be_kept = names_there.len() == 1 || names_there.iter().any(|name| name == PUT_BACK);
-        let from = CopiedFrom::look(&mut *self.in_front());
+        let from = CopiedFrom::look(&mut self.in_front());
         std::thread::spawn(move || {
             let (have, too_large) = read_all(pipes);
             let _ = send.send(Copied {
