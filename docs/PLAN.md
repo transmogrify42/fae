@@ -2242,6 +2242,8 @@ Phase 7 brings the microphone and camera that this needs.
 - Build: idle timeouts, and GPU limits per user where drivers allow. "Running it safely" promises
   them, but no phase had them, so they were missed. Policies already limit how many desktops there
   are, and systemd can limit CPU and memory per account. Test those two under real load.
+- Build: a standby gateway that takes over when the first one fails, so that people can still
+  connect. Test: the first one is killed while people are connected and while someone signs in.
 - Build: documentation, as a site made with Starlight that gets users and administrators
   going. It is concise, in correct English, and never writes about software as if it were a
   person. It has examples that work when copied, and screenshots where they help.
