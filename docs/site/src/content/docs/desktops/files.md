@@ -3,8 +3,7 @@ title: Files and clipboard
 description: Copy and paste, upload and download between your own computer and a virtual desktop.
 ---
 
-A virtual desktop has its own files, stored on the server. When you save a document there, or download something in its web browser, it isn't on your own computer. Copy and paste is
-the quickest way to move text and images between the two. For files, upload and download them.
+You can copy text or an image on your own computer and paste it in a virtual desktop, or the other way round. Files go in both directions too: upload one to work on it in the virtual desktop, and download the result.
 
 ## Copy and paste
 

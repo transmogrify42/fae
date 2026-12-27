@@ -3,8 +3,7 @@ title: Local devices
 description: Use your own microphone, camera, printer, smart card and USB devices in a virtual desktop.
 ---
 
-The virtual desktop runs on a server, but your headset, camera and printer are connected to your own computer. You can use them in the virtual desktop all the same, for example to join a video meeting,
-print a drawing, or sign in with a smart card.
+You can use your own headset, camera, printer and other devices in a virtual desktop, for example to join a video meeting, print a drawing, or sign in with a smart card.
 
 Which ones work depends on whether you use the Fae app or a browser:
 
