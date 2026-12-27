@@ -46,6 +46,11 @@ same Mac. Its window, shortcuts, full screen and settings work. No Linux desktop
 into one from a Mac, or copied, or listened. Chromium was version 159, and Firefox was
 153 ESR.
 
+## Screen readers
+
+Your own screen reader, such as NVDA or VoiceOver, can read Fae's toolbar and settings, but not the programs in a virtual desktop. To hear those, run a Linux screen reader, such
+as Orca, in the virtual desktop. Its voice comes out of your own speakers. Nobody who relies on a screen reader has tried this yet.
+
 ## Operating systems
 
 The first column is for virtual desktops, which run on Linux only. The others are for
