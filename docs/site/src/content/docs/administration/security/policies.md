@@ -1,46 +1,62 @@
 ---
 title: Policies
-description: Decide who may connect, control, copy, record and more, and from where.
+description: Decide what people can do in virtual desktops, and from where.
 ---
 
-Decide what people may do in virtual desktops: that nobody copies files out, for example, that people outside the office can only watch, or that only one group may start virtual
-desktops. You don't need policies to use Fae. For letting someone watch or use a virtual desktop, [sharing](/fae/collaboration/sharing/) is enough.
+With policies, an administrator sets rules that everyone on a shared server has to follow. For example, you can stop people from downloading confidential files, let them connect only from the office, or limit how many virtual desktops there are.
 
-Policies are mostly for administrators of a shared server, because they count for everyone there, also for people in their own virtual desktops. Whatever someone allows with
-`fae allow` or a link, a policy can still forbid.
+If you only want to choose who can open your virtual desktop, you don't need a policy. [Sharing](/fae/collaboration/sharing/) is enough for that. Policies are stronger: if a policy forbids something, nobody can allow it by sharing, not even in their own virtual desktop.
 
-You write policies in [Cedar](https://www.cedarpolicy.com), a small language that reads almost like a sentence:
+## Writing a policy
+
+Policies are written in [Cedar](https://www.cedarpolicy.com), a small language for such rules. Each policy permits or forbids something. This one stops guests from using the mouse and keyboard:
 
 ```cedar
-// Guests can't use the mouse and keyboard, whatever the owner says.
 forbid (principal is Fae::Guest, action == Fae::Action::"control", resource);
 ```
 
-[The policy reference](/fae/reference/policies/) lists every action and every condition.
+A policy has three parts: who (`principal`), what (`action`) and where (`resource`). A part without a value stands for everyone or everything. Conditions can follow, with `when` or `unless`. If one policy permits something and another one forbids it, it is forbidden.
+
+You find all actions and conditions in the [policy reference](/fae/reference/policies/).
 
 ## Policy files
 
-Write your policies into one of these files:
-
-| File | Who writes it | What it does |
-| --- | --- | --- |
-| `/etc/fae/policy.cedar` | An administrator | Replaces the default policies |
-| `~/.config/fae/policy.cedar` | Anyone, for their own virtual desktops | Can only forbid more |
-
-Changes apply within seconds, also to people who are connected.
-
-Because the administrator's file replaces the default policies, begin with a copy of those. Otherwise nothing is allowed:
+On a shared server, your policies are in `/etc/fae/policy.cedar`. This file replaces the default policies, and nothing is allowed without them. So start with a copy:
 
 ```sh
 fae policy default | sudo tee /etc/fae/policy.cedar
 ```
 
-With them, owners can do everything in their virtual desktops. Others can watch, listen, draw, chat, use the whiteboard and join calls. With control, they can
-also use the mouse and keyboard, but not copy, transfer files or print.
+The default policies allow this:
+
+- **Owners** can do everything in their own virtual desktops.
+- **People who watch** can see and hear the virtual desktop, draw, chat and join calls.
+- **People with control** can also use the mouse and keyboard, but not copy text, transfer files or print.
+
+Add your own policies at the end of the file. They apply within seconds, also to people who are connected.
+
+Anyone can also forbid things in their own virtual desktops, with a file `~/.config/fae/policy.cedar`. It can't allow anything that the administrator forbids.
+
+## Checking a policy
+
+A mistake can lock everyone out, so check a file before you use it:
+
+```sh
+fae policy check my.cedar
+```
+
+You can also try out what someone could do. The answer contains the policy that decides it:
+
+```sh
+fae policy test Zoe control --role control --address 10.1.2.3
+fae policy test Zoe fileDownload --role owner --path /home/zoe/plan.pdf --bytes 5000
+```
 
 ## Examples
 
-Nobody copies files or text out of a virtual desktop, not even its owner:
+### Keeping data on the server
+
+Nobody can copy text, download files or print, not even the owner of a virtual desktop:
 
 ```cedar
 forbid (
@@ -50,22 +66,7 @@ forbid (
 );
 ```
 
-People from outside the office network can only watch:
-
-```cedar
-forbid (principal, action == Fae::Action::"control", resource)
-unless { context has address && context.address.isInRange(ip("10.0.0.0/8")) };
-```
-
-There are at most ten virtual desktops on a server. People read the message:
-
-```cedar
-@message("All desktops are taken. Try again later.")
-forbid (principal, action == Fae::Action::"start", resource)
-when { context.desktopsOnComputer >= 10 };
-```
-
-Large files and one folder stay on the server:
+If this is too strict, forbid only large files and one folder:
 
 ```cedar
 forbid (principal, action == Fae::Action::"fileDownload", resource)
@@ -75,27 +76,54 @@ when {
 };
 ```
 
-Everyone with control can record the virtual desktop. By default, only its owner can:
+### Allowing control only from the office
+
+People can use the mouse and keyboard only from your own network. From everywhere else, they can only watch:
+
+```cedar
+forbid (principal, action == Fae::Action::"control", resource)
+unless { context has address && context.address.isInRange(ip("10.0.0.0/8")) };
+```
+
+### Limiting the number of virtual desktops
+
+There can be at most ten on the server. Whoever tries to start another one sees the message:
+
+```cedar
+@message("All desktops are taken. Try again later.")
+forbid (principal, action == Fae::Action::"start", resource)
+when { context.desktopsOnComputer >= 10 };
+```
+
+### Letting others record
+
+By default, only the owner of a virtual desktop can record it. With this policy, everyone with control can too:
 
 ```cedar
 permit (principal, action == Fae::Action::"record", resource)
 when { context.role == "control" };
 ```
 
-AI agents can look, but not use the mouse and keyboard. For a single agent, write `principal == Fae::Agent::"Claude"`:
+### Limiting AI agents
+
+Agents can see the screen, but not click or type. To limit only one agent, write `principal == Fae::Agent::"Claude"`:
 
 ```cedar
 forbid (principal is Fae::Agent, action == Fae::Action::"control", resource);
 ```
 
-[One-time links](/fae/desktops/managing/#one-time-links) don't work:
+### Turning off one-time links
+
+Everyone has to sign in, because nobody can connect with a [one-time link](/fae/desktops/managing/#one-time-links):
 
 ```cedar
 forbid (principal, action == Fae::Action::"join", resource)
 when { context.oneTimeLink };
 ```
 
-People can only connect from computers that your organization manages:
+### Allowing only managed computers
+
+People can connect only from computers that belong to your organization:
 
 ```cedar
 @message("Use a computer that Example Corp manages.")
@@ -103,7 +131,7 @@ forbid (principal, action in [Fae::Action::"start", Fae::Action::"join"], resour
 unless { context.managedDevice };
 ```
 
-For this last one, mark the computers that you manage. Either your device manager gives each of them a certificate, or your sign-in provider adds a claim. Set up either or both on the server:
+For this, Fae needs a way to recognize these computers. Your device management can install a certificate on each of them, or your sign-in provider can send a claim. Write one or both into this file:
 
 ```toml title="/etc/fae/devices.toml"
 # Issues certificates only to managed computers
@@ -117,17 +145,6 @@ claim = "managed"
 values = ["true"]
 ```
 
-The account `fae` has to be able to read the authorities. Restart the service after you change them. In a browser, people don't have to do anything else. In the app, they add `--device-certificate laptop.pem`, or `--managed-computer` on macOS and Windows. Links from `fae share` and connections over
-SSH never count as managed.
+The account `fae` needs permission to read the file with the authorities. Restart the service after you change it.
 
-## Testing
-
-A mistake in a policy can lock everyone out. So check a file before you use it, and test what a person could do with it:
-
-```sh
-fae policy check my.cedar
-fae policy test Zoe control --role control --address 10.1.2.3
-fae policy test Zoe fileDownload --role owner --path /home/zoe/plan.pdf --bytes 5000
-```
-
-`fae policy test` says whether that is allowed, and which policy decided it.
+In a browser, the certificate is used by itself. In the app, people add `--device-certificate laptop.pem`, or `--managed-computer` on macOS and Windows. With a link from `fae share` or over SSH, a computer never counts as managed.

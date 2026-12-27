@@ -1,52 +1,56 @@
 ---
 title: Watermarks
-description: Put people's names over the picture, or hide a pattern in it that shows where a leaked picture came from.
+description: Show people's names on the screen, or hide a pattern that tells you where a leaked picture came from.
 ---
 
-Mark the picture of a virtual desktop with the person who is looking at it, if the work in it is confidential. You can't keep people from taking a photo of their screen, but a
-watermark makes them think twice, or lets you find out later whose screen a leaked picture shows.
+You can stop people from copying files, but not from taking a photo of their screen. With a watermark, such a photo shows who took it. If people know this, they are more careful with confidential work.
 
-There are two kinds, a name that everyone sees and a hidden pattern, and you can use both. They are off until a
-[policy](/fae/administration/security/policies/) turns them on. In many places, you have to tell people about them.
+There are two kinds. You turn on one or both with a [policy](/fae/administration/security/policies/):
+
+- **Visible watermarks** show the person's name on the screen.
+- **Hidden watermarks** can't be seen, but you can find them in a leaked picture later.
+
+Depending on the country, you may have to tell people that you use hidden watermarks.
 
 ## Visible watermarks
 
-Show everyone but the owner their own name, the name of the computer and the date all over the virtual desktop:
+This shows a watermark to everyone except the owner of the virtual desktop:
 
-```cedar
+```cedar title="/etc/fae/policy.cedar"
 forbid (principal, action == Fae::Action::"skipWatermark", resource)
 when { context.role != "owner" };
 ```
 
-Nobody can turn it off on their side.
+People see their own name, the name of the server and the date. They can't turn it off:
 
-![A spreadsheet in a virtual desktop, with Ana's name and the date all over it.](../../../../assets/watermark.webp)
+![Ana's name, the name of the server and the date all over a spreadsheet.](../../../../assets/watermark-close.webp)
 
 ## Hidden watermarks
 
-Hide a pattern in the picture that is different for each connection. Nobody notices it:
+This hides a pattern in the picture that is different for each connection:
 
-```cedar
+```cedar title="/etc/fae/policy.cedar"
 forbid (principal, action == Fae::Action::"skipHiddenWatermark", resource)
 when { context.role != "owner" };
 ```
 
-If a screenshot turns up somewhere, find out whose it was:
+If you find a screenshot somewhere, this command compares its pattern with the audit log, and shows you who was connected:
 
 ```sh
 sudo fae watermark screenshot.png --log /var/log/fae/audit.jsonl
 ```
 
-For a photo of a screen, also give the size of the virtual desktop, and where its four corners are in the photo:
+For a photo of a screen, also enter the size of the virtual desktop, and the positions of its four corners in the photo:
 
 ```sh
 sudo fae watermark photo.jpg --screen 1920x1080 --corners 81,34 1667,2 1633,1044 32,1008 \
   --log /var/log/fae/audit.jsonl
 ```
 
-## Limitations
+If you find nothing, the picture can still come from your server, because strong compression can destroy the pattern.
 
-- People with a watermark can't watch recordings, because recordings have none.
-- Each person with a watermark takes about one CPU core on the server while much of the picture moves.
-- Strong compression can destroy the hidden pattern. So if none is found, that proves nothing.
-- The name comes from the audit log. On a shared server, only root can change that. For their own virtual desktops, owners can change it.
+## Before you turn them on
+
+- Each person with a watermark needs about one processor core on the server while much of the picture moves.
+- People with a watermark can't watch recordings, because recordings don't have any.
+- A hidden watermark is only as reliable as the audit log. On a shared server, only administrators can change the log. In their own virtual desktops, owners can change it too.
