@@ -1,60 +1,61 @@
 ---
 title: Compatibility
-description: Features by client and by host, and what has been tested.
+description: What works on which system and in which browser, and what has been tested.
 ---
 
-Check whether a feature works on your system or in your browser before you rely on it. Not everything has been tried everywhere yet.
+Fae is new, and not everything has been tested on every system yet. The best tested are the app on Linux and the browser Chromium. If you need a certain feature on another system, look it up in these tables first.
 
-The results come from one Linux computer and one Mac. The Windows app has run only in Wine. Cameras, microphones and
-other devices were simulated. [The plan](https://github.com/transmogrify42/fae/blob/main/docs/PLAN.md) says how each was tested, and its limits.
+- **Yes** means that it was tested and works.
+- **Untested** means that it should work, but nobody has tried it yet.
+- **No** means that it isn't available.
 
-- **Yes**: it was run and works.
-- **Untested**: it is built, but nobody has run it there.
-- **No**: it can't work there, or isn't built.
+The tests ran on one Linux computer and one Mac, and with simulated cameras, microphones and other devices. The Windows app was tested only with Wine, which runs Windows programs on Linux. [The project's plan](https://github.com/transmogrify42/fae/blob/main/docs/PLAN.md) describes each test.
 
 ## Apps and browsers
 
+The columns Linux, macOS and Windows are for the Fae app on your own computer:
+
 | Feature | Linux | macOS | Windows | Chromium | Firefox | Safari |
 | --- | --- | --- | --- | --- | --- | --- |
-| Picture, keyboard and mouse | Yes | Picture only, the rest untested | Yes, in Wine | Yes | Yes | Untested |
+| Picture, keyboard and mouse | Yes | Picture only | Yes, in Wine | Yes | Yes | Untested |
 | Sound | Yes | Untested | Untested | Yes | Yes | Untested |
 | Microphone | Yes | Untested | Untested | Yes | Yes | Untested |
 | Camera | Yes | Untested | Untested | Yes | Yes | Untested |
 | Calls | Yes | Untested | Untested | Yes | Untested | Untested |
 | Copy and paste text | Yes | Untested | Untested | Yes | Yes | Untested |
-| Copy and paste rich text and images | Yes | Untested | Untested | Yes | Untested | Untested |
+| Copy and paste images and rich text | Yes | Untested | Untested | Yes | Untested | Untested |
 | Upload and download files | Yes | Untested | Untested | Yes | Yes | Untested |
 | Drop files on the virtual desktop | Untested | Untested | Untested | Yes | Untested | Untested |
 | Printing | Yes | Untested | Untested | Yes | Untested | Untested |
 | Touch | Yes | No | Untested | Yes | Untested | Untested |
 | Single apps with their title, size and closing | Yes | Untested | Untested | Title and icon | Untested | Untested |
-| A code for another device | Yes | Untested | Untested | Yes | Untested | Untested |
+| QR code for another device | Yes | Untested | Untested | Yes | Untested | Untested |
 | All monitors in full screen | Yes | Untested | Untested | No | No | No |
-| Keyboard and zoom for phones and tablets | No | No | No | Yes, emulated | Untested | Untested |
+| Keyboard and zoom for phones and tablets | No | No | No | Yes | Untested | Untested |
 | Pens, with pressure | No | No | No | Yes | Untested | Untested |
 | Gamepads | Yes | Untested | Untested | Yes | Untested | Untested |
 | 3D mice | Yes | Untested | Untested | No | No | No |
 | Smart cards | Yes | Untested | Untested | No | No | No |
-| Security keys | Yes | Untested | Administrators only, untested | No | No | No |
+| Security keys | Yes | Untested | Untested | No | No | No |
 | Serial ports | Yes | Untested | Untested | No | No | No |
 | USB devices | Yes | Untested | Untested | No | No | No |
 | [Channels between programs](/fae/reference/commands/#fae-channel) | Yes | Untested | Untested | No | No | No |
 
-The first three columns are Fae's own client. On Linux it ran on X11. On Wayland, only the picture, keyboard, mouse
-and several monitors were tried, and dropping files can't work there yet. On macOS, it only watched the desktop of the
-same Mac. Its window, shortcuts, full screen and settings work. No Linux desktop was at hand, so nobody has typed
-into one from a Mac, or copied, or listened. Chromium was version 159, and Firefox was
-153 ESR.
+Some details:
+
+- **Linux:** most tests ran with X11. With Wayland, only the picture, keyboard, mouse and several monitors were tested. You can't drop files on the window with Wayland yet.
+- **macOS:** the window, shortcuts, full screen and settings of the app work. It hasn't been tested with a virtual desktop on a Linux server.
+- **Windows:** security keys only work for administrators.
+- **Phones and tablets:** the keyboard and zoom were tested only in a simulated phone.
+- **Browsers:** the versions were Chromium 159 and Firefox 153 ESR.
 
 ## Screen readers
 
-Your own screen reader, such as NVDA or VoiceOver, can read Fae's toolbar and settings, but not the programs in a virtual desktop. To hear those, run a Linux screen reader, such
-as Orca, in the virtual desktop. Its voice comes out of your own speakers. Nobody who relies on a screen reader has tried this yet.
+The screen reader on your own computer, such as NVDA or VoiceOver, can read the toolbar and the settings, but not the programs in a virtual desktop. For these, run a Linux screen reader such as Orca in the virtual desktop. You hear it from your own speakers. Nobody who relies on a screen reader has tested this yet.
 
-## Operating systems
+## Servers
 
-The first column is for virtual desktops, which run on Linux only. The others are for
-[sharing the computer's primary screen](/fae/desktops/managing/#primary-screen).
+Virtual desktops need Linux. On the other systems, you can only [share the primary screen](/fae/desktops/managing/#primary-screen) of the computer. X11 and Wayland are the two kinds of screens on Linux:
 
 | Feature | Virtual desktop | X11 | Wayland | Windows | macOS |
 | --- | --- | --- | --- | --- | --- |
@@ -71,6 +72,4 @@ The first column is for virtual desktops, which run on Linux only. The others ar
 | Single apps | Yes | No | No | No | No |
 | Many people on one computer | Yes | No | No | No | No |
 
-On Windows and macOS, Fae runs as a normal program of whoever is signed in, so you can't see or unlock the lock screen.
-The Mac was only used from Chrome on the same Mac, not from another computer.
-Windows doesn't let it use the windows of administrators, or their questions.
+On Windows and macOS, you can't see or unlock the lock screen. On Windows, you also can't use windows of programs that run as administrator. The Mac was tested only with Chrome on the same Mac.

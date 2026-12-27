@@ -1,9 +1,9 @@
 ---
 title: Keyboard shortcuts
-description: The keys that belong to Fae and not to the virtual desktop.
+description: Use full screen, the toolbar and the settings with the keyboard.
 ---
 
-Control Fae itself with these keys while you are in a virtual desktop, in the app and in browsers. All other keys go to the virtual desktop.
+Almost everything that you type goes to the programs in the virtual desktop. Only these shortcuts are for Fae itself, in the app and in browsers:
 
 | To | Linux and Windows | macOS |
 | --- | --- | --- |
@@ -11,17 +11,15 @@ Control Fae itself with these keys while you are in a virtual desktop, in the ap
 | Switch full screen on one monitor on or off | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Command</kbd> <kbd>F</kbd> |
 | Open the settings | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Comma</kbd> | <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Comma</kbd> |
 | Open the toolbar | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Period</kbd> | <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Period</kbd> |
+| Undo your last line while you draw | <kbd>Ctrl</kbd> <kbd>Z</kbd> | <kbd>Command</kbd> <kbd>Z</kbd> |
+| Search while you watch a recording | <kbd>Ctrl</kbd> <kbd>F</kbd> | <kbd>Command</kbd> <kbd>F</kbd> |
 
-While you draw, <kbd>Ctrl</kbd> <kbd>Z</kbd> takes back your last line. While you watch a recording, <kbd>Ctrl</kbd> <kbd>F</kbd> searches in it.
-On a Mac, use <kbd>Command</kbd> for both.
-
-Shortcuts of your own system, such as <kbd>Alt</kbd> <kbd>Tab</kbd>, don't reach the virtual desktop. In full screen on Linux, they do.
+Shortcuts of your own system, such as <kbd>Alt</kbd> <kbd>Tab</kbd>, usually switch between the windows on your own computer. In full screen on Linux, they work in the virtual desktop instead.
 
 ## Toolbar
 
-The toolbar is the row of buttons at the top of the window, where you change settings, send files and open the whiteboard. It stays hidden while you work. To use it without a
-mouse, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Period</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>Period</kbd> on a Mac. A blue outline shows which button you are on:
+The toolbar is the row of buttons that appears when you move the pointer to the top edge of the window. You can also use it without a mouse. Open it with the shortcut above. Then press <kbd>Tab</kbd> to go to the next button, and <kbd>Space</kbd> to press it. A blue outline shows the current button:
 
 ![Tab moves the blue outline from Settings to Whiteboard, and Space opens the whiteboard.](../../../assets/keyboard.webp)
 
-When you are done, press <kbd>Escape</kbd>, and you are back in the program that you were using.
+Press <kbd>Escape</kbd> to close the toolbar and return to your program.

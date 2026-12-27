@@ -150,3 +150,8 @@ kbd {
   --sl-color-asides-border: var(--sl-color-accent);
   background: var(--sl-color-bg-inline-code);
 }
+
+/* Tables with many columns fit next to the list of headings. */
+.sl-markdown-content table:has(th:nth-child(6)) :is(th, td):not(:first-child) {
+  padding-inline: 0.5rem;
+}

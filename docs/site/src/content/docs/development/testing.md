@@ -3,10 +3,13 @@ title: Testing
 description: Scripts that test packages, old systems, clusters and GPUs, and measure speed.
 ---
 
-`cargo test --workspace` runs most of Fae's tests. This page is about the others, which need more than that: an old Linux system, several servers, a GPU or a bad
-network. It also covers measuring speed.
+Most tests run with one command, and you should run it after every change:
 
-Run these scripts from the repository. Each one explains its options in its first lines.
+```sh
+cargo test --workspace
+```
+
+Some things can't be tested this way, because they need an old Linux system, several servers, a GPU or a slow network. For these, there are scripts. You only need them if your change affects one of these areas. Run them from the main folder of the repository. The first lines of each script explain its options.
 
 | Script | Purpose |
 | --- | --- |
@@ -18,5 +21,6 @@ Run these scripts from the repository. Each one explains its options in its firs
 | `scripts/benchmark.sh` | Measures frame rate, delay and CPU use |
 | `scripts/slow-link.py` | Simulates a network with delay, loss and little bandwidth |
 
-`fae probe` is tested on one real GPU, an NVIDIA Tesla T4 on Rocky Linux 8. Every format that it claimed passed
-([results](https://github.com/transmogrify42/fae/blob/main/docs/results/nvidia-t4-rocky8.json)).
+## Tested GPUs
+
+So far, `fae probe` was tested on one real GPU, an NVIDIA Tesla T4 with Rocky Linux 8. All video formats that it found also worked ([results](https://github.com/transmogrify42/fae/blob/main/docs/results/nvidia-t4-rocky8.json)). If you have another GPU, your results from `scripts/check-encoders.py` would help.

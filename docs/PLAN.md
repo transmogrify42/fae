@@ -2325,6 +2325,10 @@ Results so far:
   - Not built: OAuth and PKI for desktops that a Mac or Windows computer shares. Visitors who ask to be let in. SSH keys in browsers,
     which can't use them.
 
+- The documentation, rewritten page by page for the people who use Fae, with cropped and labelled pictures.
+  - Next: full screen as the documentation already describes it. Ctrl Alt Enter covers all monitors, and Ctrl Alt Shift Enter only one. On a
+    Mac, these are Ctrl Command F and Ctrl Shift Command F. This replaces the setting "Use all monitors" of Phase 8.
+
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?
 2. Should RHEL 8 be a compatibility check rather than the first target?

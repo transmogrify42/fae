@@ -3,10 +3,11 @@ title: Building
 description: Build, test and package Fae.
 ---
 
-This page is for people who want to change Fae, or to use it before there is a release. It shows how to build the `fae` program from its source code, run the tests and
-make packages.
+If you want to change Fae, or try a version that isn't released yet, you can build it from its source code. The result is a single program, `fae`, which contains the app, the server and the page for browsers.
 
-You need a current stable [Rust toolchain](https://rustup.rs) and a C and C++ compiler.
+## Building the program
+
+You need the current stable version of [Rust](https://rustup.rs), a compiler for C and C++, and some tools:
 
 | System | Also install |
 | --- | --- |
@@ -15,6 +16,8 @@ You need a current stable [Rust toolchain](https://rustup.rs) and a C and C++ co
 | macOS | `xcode-select --install`, and `cmake` from [Homebrew](https://brew.sh) |
 | Windows | [MSYS2](https://www.msys2.org) with a C compiler, `make`, `cmake`, `nasm` and `perl`, and the Rust toolchain `x86_64-pc-windows-gnu` |
 
+Then get the source code and build it:
+
 ```sh
 git clone https://github.com/transmogrify42/fae
 cd fae
@@ -22,16 +25,19 @@ cargo build --release
 target/release/fae --help
 ```
 
-## Tests
+## Running the tests
+
+Run the tests before and after you change something:
 
 ```sh
 cargo test --workspace
 ```
 
+Some tests need more, such as a GPU or several servers. They are described in [Testing](/fae/development/testing/).
+
 ## Browser client
 
-The client in `crates/fae-web/page` is written in TypeScript. Its compiled files are in the repository, so building Fae doesn't
-need Node.js. After you change the client, run:
+The page for browsers is written in TypeScript, in the folder `crates/fae-web/page`. You need Node.js only if you change it, because the compiled files are already in the repository. After a change, test and compile it, and commit the compiled files too:
 
 ```sh
 cd crates/fae-web/page
@@ -41,6 +47,8 @@ npm run build
 ```
 
 ## Packages
+
+To install Fae on several computers, make a package:
 
 | Script | Makes | Also needs |
 | --- | --- | --- |
@@ -52,7 +60,7 @@ Each script explains its options in its first lines.
 
 ## Older Linux systems
 
-This builds one file that runs on Red Hat Enterprise Linux 8 and later, and on other distributions from 2018 or later:
+A program that you build on a new system usually doesn't run on older ones. This command builds one in a container, which runs on Red Hat Enterprise Linux 8 and on all distributions from 2018 or later:
 
 ```sh
 docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/out" rockylinux/rockylinux:8 \

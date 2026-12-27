@@ -1,49 +1,52 @@
 ---
 title: Troubleshooting
-description: Solve problems with starting a virtual desktop, connecting to it, slow pictures and sound.
+description: What to do if you can't connect, the picture is slow, or something doesn't start.
 ---
 
-Run `fae probe` on the computer with the virtual desktop. It shows what is missing there, such as a driver for the GPU.
+Find your problem in the headings below. If the problem is on the server, this command can help too. It checks whether anything is missing, such as a driver for the GPU:
 
-If nothing on this page helps, [report the problem](https://github.com/transmogrify42/fae/issues).
+```sh
+fae probe
+```
+
+If you can't solve the problem, [report it on GitHub](https://github.com/transmogrify42/fae/issues), and include what `fae probe` shows.
 
 ## You can't connect
 
 ### The server doesn't respond
 
-Open these ports in the server's firewall, for both UDP and TCP:
+The firewall of the server probably blocks the connection. Which port you have to open depends on how you connect:
 
-| Port | What for |
+| You connect with | Port |
 | --- | --- |
-| 8000 plus the virtual desktop's number, such as 8032 for desktop 32 | To open a virtual desktop by its number |
-| 8443 | To [list all your virtual desktops](/fae/desktops/managing/#listing-virtual-desktops), to open one by its name, and to sign in with OAuth |
-| 443 | For a [shared server](/fae/administration/server/setup/), which needs no other |
+| A number, such as `fae server:32` | 8000 plus the number, here 8032 |
+| A name, such as `fae server:work`, or the [list of your virtual desktops](/fae/desktops/managing/#listing-virtual-desktops) | 8443 |
+| The address of a [shared server](/fae/administration/server/setup/) | 443 |
 
-On Red Hat, Rocky and Fedora, this opens one of them:
+Open the port for both UDP and TCP. On Red Hat, Rocky and Fedora:
 
 ```sh
-sudo firewall-cmd --permanent --add-port=8032/udp --add-port=8032/tcp
+sudo firewall-cmd --permanent --add-port=8443/udp --add-port=8443/tcp
 sudo firewall-cmd --reload
 ```
 
 On Ubuntu:
 
 ```sh
-sudo ufw allow 8032
+sudo ufw allow 8443
 ```
 
-Servers in the cloud often have a second firewall in the provider's console, such as a security group. The same ports have to be open there.
+Servers in the cloud often have a second firewall, for example a security group on Amazon EC2. Open the port in the settings of your cloud provider too.
 
-### Only SSH gets through
+### You can't open a port
 
-If you can't change the firewall but can reach the server with `ssh`, put `ssh://` in front of the address. Everything then goes through SSH, and you
-sign in as you do there. Names from your `~/.ssh/config` work too:
+If you can reach the server with SSH, you can connect through SSH instead, and don't need another port. Put `ssh://` in front of the address:
 
 ```sh
 fae ssh://zoe@server:32
 ```
 
-To use a browser this way, run this on your own computer and open the address that it prints:
+To do the same with a browser, run this command on your own computer, and open the address that it shows:
 
 ```sh
 fae tunnel ssh://zoe@server:32
@@ -51,20 +54,31 @@ fae tunnel ssh://zoe@server:32
 
 ### The server's name isn't found
 
-In the link, replace the server's name with a name or an address that your computer can reach.
+A link contains the name of the server, but your computer may not know this name. Replace it in the link with the server's IP address, or with another name that works for you.
+
+### The server is asleep
+
+The app can wake a computer that you have connected to before. For this, turn on Wake-on-LAN in the settings of that computer, usually in its firmware. It works only if both computers are in the same local network, and not from a browser.
 
 ### A link doesn't work any more
 
-Make a new one with `fae url` for yourself, or with `fae share` for someone else. A link has to be opened within a day, and then works only on the computer that opened
-it first.
+You have to open a link within a day, and then you can use it only on the same computer. Create a new one with `fae url` for yourself, or with `fae share` for someone else.
 
 ### The browser shows a warning
 
-If it is your own server, you can continue. To get rid of the warning, [install a certificate that browsers trust](/fae/administration/server/certificates/).
+Browsers don't know the certificate that Fae creates for your server. If it is your own server, you can continue. To get rid of the warning, [install a certificate that browsers trust](/fae/administration/server/certificates/).
+
+### Your virtual desktops aren't listed after a restart
+
+A restart of the server ends all virtual desktops. The list is back as soon as you start a new one with `fae start`. If you want to be able to connect right after a restart, run `crontab -e` on the server and add this line, with the full path to `fae`:
+
+```text
+@reboot $HOME/.local/bin/fae service start
+```
 
 ### Another program uses port 8443
 
-This happens if someone else on the same computer uses Fae too. Choose another port, and add it to the address when you connect:
+If several people use Fae on the same server without a [shared server](/fae/administration/server/setup/), only one of them can have port 8443. Choose another port, and add it to the address when you connect:
 
 ```sh
 fae service start --port 9443
@@ -73,37 +87,41 @@ fae connect fae://server:9443/work
 
 ## The picture is slow or blurry
 
-Open the settings and choose **Connection**. There you see the delay, the speed, and what makes the picture slow:
+First find out whether the network or the server is too slow. Open the settings. In the app, choose **Connection** there:
 
-![The settings, with the delay, frame rate and speed of the connection.](../../assets/network.webp)
+![In the settings, Speed limit uses only part of the line, Use less data sends much less, and a box shows what makes the picture slow, with the delay, frame rate and speed.](../../assets/network-settings.webp)
 
-If it is the **network**, two settings there help. They change only your own picture. **Use less data** makes colored text and fine lines a little
-softer, and needs much less. **Speed limit** leaves something for others on the same line. You can also set them when you connect:
+**If your connection is too slow,** turn on **Use less data**. Colored text and thin lines look a little softer, but the picture needs much less data. If other people in your home or office need the same line, set a **Speed limit**. Both change only your own picture.
+
+You can also turn these on when you connect:
 
 ```sh
-fae connect server:32 --less-data
-fae connect server:32 --limit 5     # megabits per second
+fae connect server:work --less-data
+# At most 5 megabits per second
+fae connect server:work --limit 5
 ```
 
-If the network loses data and only TCP gets through, this can make the picture faster. Run it on the server:
+**If the server is too slow,** close programs that you don't need, or [use its GPU](/fae/administration/server/gpu-drivers/). The box shows **CPU** if the GPU isn't used.
+
+**If your network loses data and blocks UDP,** a different setting for TCP can help. Run this on the server:
 
 ```sh
 sudo modprobe tcp_bbr
 sudo sysctl net.ipv4.tcp_allowed_congestion_control="reno cubic bbr"
 ```
 
-If it is the **server**, close programs there, or [use its GPU](/fae/administration/server/gpu-drivers/).
-
 ## A virtual desktop doesn't start
 
-- **There is no desktop environment.** [Install one](/fae/start/install/#desktop-environments), or name a program, such as
-  `fae start -- xterm`.
-- **GNOME doesn't start.** It needs a proper login. Sign in with SSH as the user who starts the virtual desktop, and don't use `sudo` or `su`.
-- **It uses the CPU although there is a GPU.** `fae probe` shows why. It is usually the [driver](/fae/administration/server/gpu-drivers/).
+- **No desktop environment is installed.** [Install one](/fae/start/install/#desktop-environments), or start only a program, such as `fae start -- xterm`.
+- **GNOME doesn't start.** GNOME works only if you have really signed in to the server, for example with SSH. It doesn't start if you changed to the user with `sudo` or `su`.
+
+## The GPU isn't used
+
+Run `fae probe` on the server to see the reason. Usually the [driver](/fae/administration/server/gpu-drivers/) is missing.
 
 ## Virtual desktops end when you sign out
 
-Some computers end all your programs when you sign out. Ask an administrator to run this with your username:
+Some servers end all your programs when you sign out of SSH. An administrator can turn this off for you. Replace `zoe` with your username:
 
 ```sh
 sudo loginctl enable-linger zoe
@@ -111,21 +129,20 @@ sudo loginctl enable-linger zoe
 
 ## There is no sound
 
-In a browser, click into the virtual desktop first. There is no sound before that.
+In a browser, click into the virtual desktop. Browsers don't play sound before the first click.
 
-If only one program is silent, it probably supports only PipeWire or only ALSA, while Fae's virtual desktops have PulseAudio. For ALSA, install its PulseAudio
-plugin on the server.
+If only one program is silent, it may not support PulseAudio, which virtual desktops use for sound. For programs that use ALSA, install the PulseAudio plugin for ALSA on the server.
 
-## A program doesn't open
+## A program doesn't open in the virtual desktop
 
-To start a program from another terminal, such as over SSH, give it the number of the virtual desktop:
+If you start a program from a terminal outside the virtual desktop, for example over SSH, it doesn't know where to open. Add the number of your virtual desktop:
 
 ```sh
 DISPLAY=:32 xterm
 ```
 
-This works only for your own virtual desktops, and needs `xauth` on the server.
+For this, `xauth` has to be installed on the server.
 
 ## Your profile picture is missing
 
-Save a picture as `~/.face` on the server, or add one to your account at your sign-in provider. People who come with a link always have initials.
+Save a picture with the name `.face` in your home folder on the server, or add one to your account at your sign-in provider. People who connect with a link always have initials instead.

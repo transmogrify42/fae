@@ -1,11 +1,11 @@
 ---
 title: Protocol
-description: How clients reach a desktop, exchange messages with it, and cope with lost data.
+description: How an app or a browser talks to a virtual desktop.
 ---
 
-Read this if you want to build a client for Fae, debug a connection or change the protocol. It covers how a client reaches a desktop, which messages the two exchange, and how
-fast that is.
-The [list of all messages](#messages) is at the end.
+If you want to write your own client for Fae, or find out why a connection fails, you need to know what the two sides send to each other. This page describes a connection from the first message to the last. The [list of all messages](#messages) is at the end.
+
+In this page, a client is the Fae app or a browser, and "desktop" is short for a virtual desktop.
 
 ## Overview
 

@@ -3,15 +3,15 @@ title: Ports
 description: Which ports to open in the firewall.
 ---
 
-If you can't connect to a virtual desktop, a closed port is the usual reason. Open the ports for what you use in the server's firewall.
-
-Open each port for both UDP and TCP. UDP is faster on poor networks, and TCP is there for networks that block UDP. Every connection is encrypted.
+To connect to a server, its firewall has to allow the port that you use:
 
 | Port | Used for |
 | --- | --- |
-| 443 | A [shared server](/fae/administration/server/setup/), and between a [gateway](/fae/administration/clusters/gateway/) and its servers |
-| 8443, or the one that you choose | [All your own virtual desktops](/fae/desktops/managing/#listing-virtual-desktops) at one address |
-| 8000 plus the desktop's number, such as 8032 for desktop 32 | A single virtual desktop that someone has started themselves |
-| 22, only TCP | SSH, only for addresses that begin with `ssh://` |
+| 443 | A [shared server](/fae/administration/server/setup/), and the connections from a [gateway](/fae/administration/clusters/gateway/) to its servers |
+| 8443 | Your own virtual desktops [by name](/fae/desktops/managing/), such as `fae server:work`. You can choose another port |
+| 8000 plus the number of a virtual desktop | One virtual desktop by its number. For `fae server:32`, this is 8032 |
+| 22 | Addresses that begin with `ssh://` |
 
-[Troubleshooting](/fae/troubleshooting/#the-server-doesnt-respond) shows how to open them.
+Open the port for both UDP and TCP, except port 22, which needs only TCP. UDP makes the picture smoother on poor networks. TCP is used where a network blocks UDP. All connections are encrypted.
+
+The commands for the firewall are in [Troubleshooting](/fae/troubleshooting/#the-server-doesnt-respond).

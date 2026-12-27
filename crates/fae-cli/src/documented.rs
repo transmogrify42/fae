@@ -76,12 +76,12 @@ fn page() -> String {
         "---\ntitle: Commands\ndescription: Every command of fae, and its options.\n\
         tableOfContents:\n  maxHeadingLevel: 2\n---\n\n\
         <!-- Made by `UPDATE=1 cargo test -p fae-cli documented`. Don't change it here. -->\n\n\
-        This is everything that you can do with `fae` in a terminal, with every option. \
-        `fae --help` shows the same there.\n\n\
-        `fae` without a command opens a window with your recent desktops. `fae server:32` is short for \
-        `fae connect server:32`.\n\n\
-        Wherever a command takes a desktop, use its name or its display number, such as `work`, `32` or \
-        `:32`.\n",
+        In a terminal, you do everything with the command `fae`. This page lists all its commands and \
+        options. You get the same text for one command with `--help`, such as `fae start --help`.\n\n\
+        `fae` without a command opens the app with the computers that you have connected to before. \
+        `fae server:work` is short for `fae connect server:work`.\n\n\
+        Many commands need to know which virtual desktop you mean. Use its name or its number, such as \
+        `work` or `32`.\n",
     );
     let mut all = Cli::command();
     all.build();

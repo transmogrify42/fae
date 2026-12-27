@@ -36,10 +36,9 @@ fae connect server:work --certificate zoe.pem
 
 # On a smart card
 fae connect server:work --smart-card
-
-# In the keychain of macOS, or in the store of Windows
-fae connect server:work --my-certificate
 ```
+
+On macOS and Windows, the certificate can also be in the keychain or in the Windows certificate store. Use `--my-certificate` then.
 
 For a smart card, install [OpenSC](https://github.com/OpenSC/OpenSC) on the computer with the card reader. If the card comes with its own software, name its library, such as `--smart-card=/usr/lib/library.so`.
 
