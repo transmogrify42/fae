@@ -57,6 +57,7 @@ fn examples_of_settings_are_right() {
                 "certificates.toml" => read::<certificates::Settings>(&code),
                 "devices.toml" => read::<devices::Settings>(&code),
                 "history.toml" => read::<history::Settings>(&code),
+                "idle.toml" => read::<crate::desktop::idle::Settings>(&code),
                 "kerberos.toml" => read::<kerberos::Settings>(&code),
                 "openid.toml" => read::<openid::Settings>(&code),
                 "page.toml" => read::<front::Page>(&code),

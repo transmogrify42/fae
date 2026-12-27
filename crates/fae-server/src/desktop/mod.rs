@@ -24,7 +24,7 @@ mod exact;
 mod files;
 mod hidden;
 mod history;
-mod idle;
+pub(crate) mod idle;
 mod input;
 pub(crate) mod keys;
 #[cfg(target_os = "linux")]
