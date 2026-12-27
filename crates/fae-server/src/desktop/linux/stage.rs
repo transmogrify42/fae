@@ -10,7 +10,7 @@ use super::{Drawing, Events, Options};
 use calloop::channel::Event;
 use calloop::generic::Generic;
 use calloop::{EventLoop, Interest, Mode, PostAction};
-use smithay::reexports::wayland_server::{Display, DisplayHandle};
+use smithay::reexports::wayland_server::Display;
 use std::error::Error;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
@@ -21,7 +21,6 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub struct Stage {
     pub events: EventLoop<'static, Compositor>,
-    clients: DisplayHandle,
     pub compositor: Compositor,
 }
 
@@ -56,18 +55,14 @@ impl Stage {
                 }
             })
             .map_err(|reason| reason.to_string())?;
-        Ok(Self {
-            events,
-            clients,
-            compositor,
-        })
+        Ok(Self { events, compositor })
     }
 
     /// Lets another compositor connect that finds this socket. It is in a folder that only this person can open.
     pub fn listen(&mut self, path: &Path) -> Result<()> {
         let listener = UnixListener::bind(path)?;
         listener.set_nonblocking(true)?;
-        let mut clients = self.clients.clone();
+        let mut clients = self.compositor.clients.clone();
         self.compositor.hosting = Some(Hosting::new(&clients));
         self.events.handle().insert_source(
             Generic::new(listener, Interest::READ, Mode::Level),
@@ -82,7 +77,8 @@ impl Stage {
     }
 
     pub fn add_client(&mut self, socket: UnixStream) -> Result<()> {
-        self.clients
+        self.compositor
+            .clients
             .insert_client(socket, Arc::new(ClientState::default()))?;
         Ok(())
     }
@@ -94,7 +90,7 @@ impl Stage {
             Duration::from_millis(100)
         });
         // Apps have to see what was just done before this waits.
-        self.clients.flush_clients()?;
+        self.compositor.clients.flush_clients()?;
         self.events.dispatch(wait, &mut self.compositor)?;
         Ok(())
     }

@@ -61,18 +61,9 @@ impl Session {
         if let Some(id) = of_this("DESKTOP_SESSION") {
             return Some((id, of_this("XDG_CURRENT_DESKTOP").unwrap_or_default()));
         }
-        let programs = std::fs::read_dir("/proc").ok()?.flatten();
-        programs.into_iter().find_map(|program| {
-            // Only this person's own can be read.
-            let variables = std::fs::read(program.path().join("environ")).ok()?;
-            let find = |wanted: &str| {
-                let mut all = variables.split(|&byte| byte == 0);
-                let value = all.find_map(|one| one.strip_prefix(wanted.as_bytes()))?;
-                let value = String::from_utf8(value.to_vec()).ok()?;
-                Some(value).filter(|value| !value.is_empty())
-            };
-            let names = find("XDG_CURRENT_DESKTOP=").unwrap_or_default();
-            Some((find("DESKTOP_SESSION=")?, names))
+        all_variables().find_map(|variables| {
+            let names = variables.get("XDG_CURRENT_DESKTOP").unwrap_or_default();
+            Some((variables.get("DESKTOP_SESSION")?, names))
         })
     }
 
@@ -102,6 +93,10 @@ impl Session {
         self.family() == "GNOME" && self.run.contains("gnome-session")
     }
 
+    pub fn is_plasma(&self) -> bool {
+        self.family() == "KDE"
+    }
+
     /// Which variant of GNOME it is, such as `classic`. Systems have their own.
     pub fn shell_mode(&self) -> String {
         let words = || self.run.split_whitespace();
@@ -110,6 +105,28 @@ impl Session {
         let mode = mode.or_else(|| words().skip_while(|word| *word != "--session").nth(1));
         mode.unwrap_or("user").to_owned()
     }
+}
+
+/// What a program was started with.
+pub struct Variables(Vec<u8>);
+
+impl Variables {
+    /// None if it is empty or not there.
+    pub fn get(&self, name: &str) -> Option<String> {
+        let mut all = self.0.split(|&byte| byte == 0);
+        let value = all.find_map(|one| one.strip_prefix(name.as_bytes())?.strip_prefix(b"="))?;
+        let value = String::from_utf8(value.to_vec()).ok()?;
+        Some(value).filter(|value| !value.is_empty())
+    }
+}
+
+/// Those of all programs that this person runs. Nobody else's can be read.
+pub fn all_variables() -> impl Iterator<Item = Variables> {
+    let programs = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    programs.filter_map(|program| {
+        let variables = std::fs::read(program.path().join("environ")).ok()?;
+        Some(Variables(variables))
+    })
 }
 
 /// The file with the answer of someone who had to choose.

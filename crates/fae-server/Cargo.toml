@@ -65,6 +65,8 @@ pulseaudio = "0.3"
 rusty_h264.workspace = true
 smithay.workspace = true
 ua-cryptography-xml-c14n = "0.1.6"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-scanner.workspace = true
 x11rb = { workspace = true, features = ["cursor", "damage", "randr", "shm", "xfixes", "xinput", "xtest"] }
 x509-parser = { version = "0.18", default-features = false }

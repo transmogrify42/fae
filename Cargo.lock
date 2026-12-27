@@ -2467,6 +2467,8 @@ dependencies = [
  "toml",
  "ua-cryptography-xml-c14n",
  "ureq",
+ "wayland-client",
+ "wayland-protocols",
  "wayland-scanner",
  "web-transport-proto",
  "windows 0.62.2",

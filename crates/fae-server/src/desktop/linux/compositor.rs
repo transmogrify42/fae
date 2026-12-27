@@ -3,7 +3,7 @@
 use super::drm;
 use super::gpu::{Image, Source};
 use super::hosting::Hosting;
-use super::keyboard::Keys;
+use super::keyboard::{Keys, Layouts};
 use super::monitors::{Monitors, Wish};
 use super::outputs::Outputs;
 use super::streams::Streams;
@@ -74,6 +74,9 @@ pub struct Compositor {
     pub(super) monitors: Option<Monitors>,
     /// Those of the app, if there is no desktop around it.
     pub(super) windows: Option<Windows>,
+    pub(super) clients: DisplayHandle,
+    /// None for programs that use the keymap of their window, as they should.
+    pub(super) layouts: Option<Box<dyn Layouts>>,
     /// What only other compositors need. Xwayland would do things differently with it.
     pub(super) hosting: Option<Hosting>,
     // Dropping these would take them away from apps.
@@ -122,6 +125,8 @@ impl Compositor {
             outputs: Outputs::new(display, size)?,
             _output_manager: OutputManagerState::new_with_xdg_output::<Self>(display),
             hosting: None,
+            layouts: None,
+            clients: display.clone(),
             _viewporter: ViewporterState::new::<Self>(display),
         };
         compositor.add_pen(display);

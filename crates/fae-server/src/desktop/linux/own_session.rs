@@ -79,8 +79,12 @@ impl OwnSession {
     /// A program that finds everything.
     pub fn command(&self, program: &str) -> Command {
         let mut command = Command::new(program);
-        copy_variables(&self.like, &mut command);
+        self.prepare(&mut command);
         command
+    }
+
+    pub fn prepare(&self, command: &mut Command) {
+        copy_variables(&self.like, command);
     }
 }
 

@@ -39,6 +39,14 @@ pub trait Keyboard {
     fn press(&mut self, code: u16, down: bool);
 }
 
+/// How a compositor learns about them that doesn't look at those of its window.
+pub trait Layouts {
+    /// Returns whether it can use the keymap.
+    fn load(&mut self, keymap: &str) -> bool;
+
+    fn choose(&mut self, layout: u8);
+}
+
 impl Keys {
     pub fn is_done(&self) -> bool {
         self.typing.is_done()
@@ -197,13 +205,24 @@ impl Keys {
 impl Keyboard for Compositor {
     fn load(&mut self, keymap: &str) -> bool {
         let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
-        (keyboard.set_keymap_from_string(self, keymap.to_owned())).is_ok()
+        let is_right = (keyboard.set_keymap_from_string(self, keymap.to_owned())).is_ok();
+        match &mut self.layouts {
+            Some(layouts) if is_right => {
+                // Keys from before are for the old one.
+                let _ = self.clients.flush_clients();
+                layouts.load(keymap)
+            }
+            _ => is_right,
+        }
     }
 
     fn choose(&mut self, layout: u8) {
         let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
-        let layout = Layout(layout.into());
-        keyboard.with_xkb_state(self, |mut state| state.set_layout(layout));
+        keyboard.with_xkb_state(self, |mut state| state.set_layout(Layout(layout.into())));
+        if let Some(layouts) = &mut self.layouts {
+            let _ = self.clients.flush_clients();
+            layouts.choose(layout);
+        }
     }
 
     fn press(&mut self, code: u16, down: bool) {
