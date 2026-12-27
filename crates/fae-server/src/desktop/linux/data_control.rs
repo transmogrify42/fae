@@ -12,7 +12,7 @@ use std::error::Error;
 use std::io::{PipeReader, PipeWriter, Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::io::unix::AsyncFd;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
@@ -82,7 +82,7 @@ struct App {
     source: Option<Source>,
     /// The same for what was selected last, which some terminals paste.
     selected: Option<Source>,
-    in_front: InFront,
+    in_front: Arc<Mutex<InFront>>,
     /// None while an app here has the clipboard.
     offered: Option<Pasting<OwnedFd>>,
     /// How often an app here has copied something.
@@ -90,19 +90,39 @@ struct App {
     read: UnboundedSender<Copied>,
 }
 
+/// It connects again when the compositor does.
 pub async fn run(
     find: impl Fn() -> Option<UnixStream>,
     viewers: Viewers,
     in_front: InFront,
     mut changes: UnboundedReceiver<Change>,
 ) -> Result<()> {
-    let socket = loop {
-        match find() {
-            Some(socket) => break socket,
-            None if changes.is_closed() => return Ok(()),
-            None => sleep(LOOK).await,
+    let in_front = Arc::new(Mutex::new(in_front));
+    while !changes.is_closed() {
+        let Some(socket) = find() else {
+            sleep(LOOK).await;
+            continue;
+        };
+        let ended = share(socket, &viewers, &in_front, &mut changes).await;
+        if let Err(reason) = ended {
+            // KDE starts its compositor again when it has crashed.
+            let is_gone =
+                (reason.downcast_ref()).is_some_and(|reason| matches!(reason, WaylandError::Io(_)));
+            if !is_gone {
+                return Err(reason);
+            }
         }
-    };
+    }
+    Ok(())
+}
+
+/// Shares the clipboard until the compositor ends, or Fae doesn't want it any more.
+async fn share(
+    socket: UnixStream,
+    viewers: &Viewers,
+    in_front: &Arc<Mutex<InFront>>,
+    changes: &mut UnboundedReceiver<Change>,
+) -> Result<()> {
     let connection = Connection::from_socket(socket)?;
     let (globals, mut queue) = registry_queue_init::<App>(&connection)?;
     let handle = queue.handle();
@@ -114,10 +134,10 @@ pub async fn run(
     let mut app = App {
         device: manager.get_data_device(&seat, &handle, ()),
         manager,
-        viewers,
+        viewers: viewers.clone(),
         source: None,
         selected: None,
-        in_front,
+        in_front: Arc::clone(in_front),
         offered: None,
         copies: 0,
         read,
@@ -168,6 +188,12 @@ fn has_more(socket: &impl AsFd) -> rustix::io::Result<bool> {
 }
 
 impl App {
+    fn in_front(&self) -> MutexGuard<'_, InFront> {
+        self.in_front
+            .lock()
+            .expect("nothing panics while holding it")
+    }
+
     fn change(&mut self, change: Change, queue: &mut EventQueue<Self>) -> Result<()> {
         match change {
             Change::Offer {
@@ -180,7 +206,7 @@ impl App {
                 let _ = done.send(());
             }
             Change::Paste { by, what, done } => {
-                let in_terminal = self.in_front.now().kind == TERMINAL;
+                let in_terminal = self.in_front().now().kind == TERMINAL;
                 self.own(Pasting::new(by, what, true), in_terminal, queue)?;
                 let _ = done.send(in_terminal);
             }
@@ -280,7 +306,7 @@ impl App {
         connection.flush()?;
         let (send, number) = (self.read.clone(), self.copies);
         let may_be_kept = names_there.len() == 1 || names_there.iter().any(|name| name == PUT_BACK);
-        let from = CopiedFrom::look(&mut self.in_front);
+        let from = CopiedFrom::look(&mut *self.in_front());
         std::thread::spawn(move || {
             let (have, too_large) = read_all(pipes);
             let _ = send.send(Copied {

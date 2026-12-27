@@ -8,8 +8,10 @@ use super::sessions::Session;
 use super::sockets::RunFolder;
 use super::surroundings::Surroundings;
 use super::viewers::Viewers;
+use rustix::process::{Signal, set_parent_process_death_signal};
 use std::error::Error;
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -62,6 +64,7 @@ impl OwnSession {
             // GNOME ends without one. This one has none of its services, which desktops can take.
             like.env("DBUS_SYSTEM_BUS_ADDRESS", &address);
         }
+        end_with_fae(&mut like);
         let mut bus = Program::start(&mut like)?;
         wait_for("The message bus", &mut bus, || {
             UnixStream::connect(folder.path().join("bus")).is_ok()
@@ -85,7 +88,16 @@ impl OwnSession {
 
     pub fn prepare(&self, command: &mut Command) {
         copy_variables(&self.like, command);
+        end_with_fae(command);
     }
+}
+
+/// Stops it even if Fae has no time to do that. It has to be started by Fae's main thread, which
+/// lives as long as Fae.
+fn end_with_fae(command: &mut Command) {
+    let end = || Ok(set_parent_process_death_signal(Some(Signal::TERM))?);
+    // SAFETY: it is one system call, which may be made there.
+    unsafe { command.pre_exec(end) };
 }
 
 /// `package` is the one that usually has it.

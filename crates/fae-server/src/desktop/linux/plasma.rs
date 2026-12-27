@@ -15,13 +15,14 @@ use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use zbus::Message;
-use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
+use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::DynamicType;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const COMPOSITOR: &str = "org.kde.KWin";
+const SCRIPTING: &str = "org.kde.kwin.Scripting";
 const SCRIPT: &str = include_str!("plasma.js");
 
 /// The name of the keymap in XKB's files.
@@ -145,10 +146,15 @@ pub fn in_front(folder: &Path, own: &OwnSession) -> Result<impl Look + Clone + u
     let script = folder.join("in-front.js");
     std::fs::write(&script, SCRIPT)?;
     let (bus, script) = (connection.clone(), script.to_string_lossy().into_owned());
+    // The compositor starts again when it has crashed.
+    let compositor = Proxy::new(&connection, COMPOSITOR, "/Scripting", SCRIPTING)?;
+    let owners = compositor.receive_owner_changed()?;
     std::thread::spawn(move || {
-        // It fails until the compositor is there, or once the desktop has ended.
-        while run(&bus, &script).is_err() && is_open(&bus) {
-            std::thread::sleep(LOOK);
+        for _ in std::iter::once(None).chain(owners) {
+            // It fails until the compositor is there, or once the desktop has ended.
+            while run(&bus, &script).is_err() && is_open(&bus) {
+                std::thread::sleep(LOOK);
+            }
         }
     });
     Ok(Active {
@@ -173,9 +179,13 @@ fn is_open(bus: &Connection) -> bool {
 
 fn run(bus: &Connection, script: &str) -> zbus::Result<()> {
     let to = Some(COMPOSITOR);
-    let scripting = Some("org.kde.kwin.Scripting");
-    let number = bus.call_method(to, "/Scripting", scripting, "loadScript", &script)?;
-    let place = format!("/Scripting/Script{}", number.body().deserialize::<i32>()?);
+    let number = bus.call_method(to, "/Scripting", Some(SCRIPTING), "loadScript", &script)?;
+    let number: i32 = number.body().deserialize()?;
+    if number < 0 {
+        // It has it already.
+        return Ok(());
+    }
+    let place = format!("/Scripting/Script{number}");
     bus.call_method(to, place, Some("org.kde.kwin.Script"), "run", &())?;
     Ok(())
 }
