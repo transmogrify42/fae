@@ -3,8 +3,9 @@ title: Accessibility
 description: Use a desktop without a mouse, with a screen reader or with larger text.
 ---
 
-A desktop reaches you as a video, with Fae's own controls around it. Those controls work with a keyboard and a screen reader like the ones of any
-other program. For what is inside the desktop, you use the tools of the desktop itself.
+This page is for people who use a computer without a mouse, with a screen reader or with larger text. There are two parts to that. Fae's own controls,
+such as the panel and the settings, work with a keyboard and a screen reader like those of any other program. What is inside the desktop reaches you as a
+video, which your own screen reader can't read. For that, you turn on the accessibility tools of the desktop itself.
 
 ## Without a mouse
 

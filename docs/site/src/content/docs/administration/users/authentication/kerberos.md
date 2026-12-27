@@ -3,8 +3,10 @@ title: Kerberos
 description: Let people sign in to a shared server with their ticket from Active Directory or FreeIPA.
 ---
 
-In a network with Active Directory, FreeIPA or another Kerberos realm, people get a ticket when they sign in to their own computer. Fae can accept that
-ticket, so they don't have to type anything. It is for shared servers only.
+With Kerberos, people who have signed in to their own computer can open their Fae desktops without signing in again. This is for organizations with Active
+Directory, FreeIPA or another Kerberos realm, where it already works like that for other programs.
+
+This page shows how to turn that on for a shared server. It isn't available for your own desktops.
 
 ## Set it up
 

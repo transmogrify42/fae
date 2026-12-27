@@ -3,7 +3,10 @@ title: Time travel and recording
 description: Go back to what was on your screen earlier, search it, ask about it, and record a desktop.
 ---
 
-Fae can remember what happened in a desktop. There are two ways, and both are off until you turn them on in the settings:
+Fae can record what happens on a desktop, so that you can go back later and see it again. You can find an error message that you closed too quickly, or a
+website that you had open last week. You can also search the recordings by the text that was on the screen, or ask an AI agent about them.
+
+There are two ways to record, and both are off until you turn them on in the settings:
 
 - **Time travel** runs all the time, so that you can go back to something that you didn't know you would need.
 - **Record this desktop** is for one occasion, such as a demonstration. You start it and stop it.

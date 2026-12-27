@@ -3,8 +3,9 @@ title: API
 description: Watch and manage your servers from a script or another program.
 ---
 
-Everything that the [admin console](/fae/administration/server/admin-console/) does also works from a program. That is useful for your monitoring, or
-for a script that empties a server before an update.
+The API lets your own programs do what you can do in the [admin console](/fae/administration/server/admin-console/). Your monitoring could read how busy the servers are, or
+a script could keep new desktops away from a server before you update it. It uses plain HTTPS requests with JSON. This page shows how to
+get access, and lists everything that you can ask for.
 
 ## Get access
 

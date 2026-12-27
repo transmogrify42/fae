@@ -3,10 +3,11 @@ title: Autoscaling
 description: Start servers when people need them, and stop them when nobody does.
 ---
 
-A server with a GPU costs money for every hour that it runs, also when nobody uses it. The [gateway](/fae/administration/clusters/gateway/) knows when a
-server is empty and when all are full. So it can stop those that nobody needs, and start one when someone is waiting.
+Autoscaling turns servers on when people need them, and off when nobody does. It saves money in the cloud, where a server with a GPU costs something for every hour
+that it runs. It is part of the [gateway](/fae/administration/clusters/gateway/), so you need one first.
 
-Fae doesn't know how your servers are started. You give it a command that does that, so this works with any cloud, with virtual machines and with real ones.
+The gateway knows which servers are empty or full, but not how to turn yours on. You give it a command for that. So it works with any cloud, with virtual
+machines and with real ones.
 
 ## Set it up
 

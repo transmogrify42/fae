@@ -3,12 +3,13 @@ title: Installation
 description: Install Fae on Linux, macOS and Windows.
 ---
 
+Install Fae on the computer that runs your desktops, and on every computer that you want to open them from. It is the same package for both, because it has the
+server and the app. To open a desktop in a browser, you don't have to install anything on that side.
+
 :::caution[There is no release yet]
 The downloads on this page don't work until the first release. Until then,
 [build Fae from source](/fae/development/building/).
 :::
-
-The same package has the server and the app. To connect from a browser, you need no installation.
 
 ## Debian and Ubuntu
 

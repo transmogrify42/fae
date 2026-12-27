@@ -3,10 +3,12 @@ title: Certificates
 description: Give a server a certificate, so that browsers show no warning.
 ---
 
-Fae encrypts every connection, and makes a certificate for that by itself. The app remembers it and notices if it changes. Browsers don't know it,
-so they warn people. If people connect with a browser, give Fae a certificate that browsers trust.
+A certificate proves to a browser that it has reached the right server. Fae makes one by itself, so every connection is encrypted from the start. But browsers don't
+know who made it, and warn people before they continue. To get rid of the warning, give Fae a certificate that browsers trust. The Fae app
+doesn't need this. It remembers the server's certificate, and notices if it changes.
 
-You can get one from your organization, from Let's Encrypt or with `tailscale cert`. It has to be for the name that people type.
+You can get a certificate from your organization, from Let's Encrypt or with `tailscale cert`. It has to be for the name that people type to reach the
+server.
 
 ## On a shared server
 

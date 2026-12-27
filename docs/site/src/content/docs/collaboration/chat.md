@@ -3,8 +3,10 @@ title: Chat
 description: Write to the people in a desktop, and to AI agents.
 ---
 
-The chat is for the people who are in the desktop with you, so that you can talk about what you all see without another program. Open it with
-**Chat** in the panel, once someone else is there or you have added an [AI agent](/fae/desktops/agents/).
+Every desktop has a chat, for talking with the people who are in it with you. You can agree on who does what, send a link, or ask an
+[AI agent](/fae/desktops/agents/) something, without leaving the desktop or using another program.
+
+To open it, choose **Chat** in the panel at the top. It is there once someone else has joined, or you have added an agent.
 
 ![The chat at the right of a desktop, with messages from three people and an agent.](../../../assets/chat.webp)
 

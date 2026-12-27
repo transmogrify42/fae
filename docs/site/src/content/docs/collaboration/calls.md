@@ -3,8 +3,11 @@ title: Calls
 description: Talk to the people in a desktop, with or without cameras.
 ---
 
-While several people are in a desktop, they can talk to each other there, and don't need a separate meeting. Choose **Call** in the panel. Fae
-rings everyone else in the desktop, and they can join with their microphone, only listen, or decline.
+A call lets the people in a desktop talk to each other while they work in it together, with or without cameras. You don't have to set up a meeting in another
+program next to it.
+
+To start a call, choose **Call** in the panel at the top. Fae rings everyone else who is in the desktop, and they can join with their microphone,
+only listen, or decline.
 
 ![Three people on a video call, drawing a wing on the whiteboard.](../../../assets/call.webp)
 

@@ -3,10 +3,12 @@ title: Kubernetes
 description: Run each desktop in a pod of its own.
 ---
 
-If your organization runs everything in Kubernetes, desktops can run there too. A [gateway](/fae/administration/clusters/gateway/) creates a pod for each desktop
-and deletes it when nobody uses it any more, with [autoscaling](/fae/administration/clusters/autoscaling/). The pods aren't privileged.
+If your organization runs its software in Kubernetes, Fae's desktops can run there too, each in a pod of its own. A
+[gateway](/fae/administration/clusters/gateway/) in the cluster creates a pod when someone starts a desktop, and deletes it when nobody uses it any more. The pods
+don't need to be privileged.
 
-The folder [`deploy/kubernetes`](https://github.com/transmogrify42/fae/tree/main/deploy/kubernetes) has the files for this. Copy it, and work in your copy.
+This page is for people who already know Kubernetes. It goes through building the images, making the keys and starting the gateway. The files for that are
+in [`deploy/kubernetes`](https://github.com/transmogrify42/fae/tree/main/deploy/kubernetes). Copy that folder, and work in your copy.
 
 ## Build the images
 

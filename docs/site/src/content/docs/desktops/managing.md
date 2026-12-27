@@ -3,8 +3,12 @@ title: Managing desktops
 description: Start, name, list and stop desktops, and reach all of them at one address.
 ---
 
-You can have as many desktops as you like on one computer, for example one for each project. They run on their own, whether you are connected
-or not, until you stop them or the computer restarts. This page shows how to keep track of them.
+A virtual desktop is a complete desktop, with its own windows and programs, that runs on a computer without needing a monitor there. You start it
+with `fae start`, and then open it from wherever you are. It keeps running when you disconnect, until you stop it or the computer restarts.
+
+You can have several on one computer, for example one for each project. This page covers looking after them: starting and stopping, giving them names,
+finding them again, and protecting them with a password. It also shows how to open the desktop that is already on a computer's monitor. If you haven't
+started a desktop yet, begin with the [quick start](/fae/start/first-desktop/).
 
 ## Start and stop
 

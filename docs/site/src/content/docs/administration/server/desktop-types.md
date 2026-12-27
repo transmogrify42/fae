@@ -3,10 +3,11 @@ title: Desktop types
 description: Offer people a choice of desktops, and run them in containers.
 ---
 
-On a shared server, a new desktop is the desktop environment that is installed there. You may want to offer more than one kind, for example a simple one
-for the office and one with CAD programs on servers with a strong GPU. People then choose when they start a desktop.
+Desktop types let you offer people on a shared server a choice of desktops. Without them, everyone gets the same kind, the one that is installed there. For
+example, you could have a simple desktop for office work, and one with CAD programs that runs only on servers with a strong GPU. People pick one
+when they start a desktop. A type can also be a container image, so that everyone gets exactly the same programs.
 
-List the types on the server, or on the [gateway](/fae/administration/clusters/gateway/) if you have one:
+You list the types in a file on the server, or on the [gateway](/fae/administration/clusters/gateway/) if you have one:
 
 ```toml title="/etc/fae/pools.toml"
 [[pools]]

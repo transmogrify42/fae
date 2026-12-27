@@ -3,8 +3,9 @@ title: Devices
 description: Use the sound, camera, smart card and other devices of your own computer in a desktop.
 ---
 
-Your headset, camera and card reader are plugged into the computer in front of you, while your programs run on another one. Fae connects
-them, so that you can join a video meeting or sign in with your smart card inside the desktop.
+You can use the devices of your own computer inside a desktop: your headset, camera, smart card reader and others. Programs there then see them as if they were
+plugged into the computer that the desktop runs on, so you can join a video meeting or sign in with your smart card. This page shows how to turn on
+each kind, and which ones work in the app and in browsers.
 
 Sound needs no setup. You hear the desktop on your own computer, and **Sound** in the settings turns that off. In a browser, it starts after
 your first click or key press.

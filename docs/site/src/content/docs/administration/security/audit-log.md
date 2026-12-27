@@ -3,9 +3,10 @@ title: Audit log
 description: Find out who connected to a desktop, who controlled it, and what was copied.
 ---
 
-Fae writes down who did what, so that you can answer questions afterwards. The log is always on.
+The audit log is a file in which Fae writes down who did what. You need it when you have to find out afterwards who was in a desktop, or whether someone
+has copied a file. It is always on, and there is nothing to set up.
 
-It says:
+The log says:
 
 - who signed in and connected, and from where
 - who had control

@@ -3,8 +3,9 @@ title: Sharing
 description: Let other people watch your desktop or use it with you.
 ---
 
-Your desktops are private until you let someone in. You can show a colleague a problem, work on something together, or let a whole class
-watch. For each person, you decide whether they only watch, or can also use the mouse and keyboard.
+Sharing lets other people into one of your desktops, to look at a problem together, to work on something, or to show it to a whole class. Everyone sees the same
+screen at the same time. For each person, you decide whether they can only watch, or also use the mouse and keyboard. Until you share a desktop, nobody else can
+open it.
 
 :::caution
 Someone with control can do everything that you can. They can open your files, and use every website and program where you are signed

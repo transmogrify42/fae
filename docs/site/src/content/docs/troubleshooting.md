@@ -3,7 +3,10 @@ title: Troubleshooting
 description: Solve problems with starting a desktop, connecting to it, slow pictures and sound.
 ---
 
-Find what you see in the list at the side. If your problem isn't here, `fae probe` shows what Fae finds on a computer, and you can
+This page helps when something doesn't work: you can't connect, the picture is slow, a desktop doesn't start, or there is no sound. Each section begins with what
+you see, and then says what the cause may be and how to fix it.
+
+If your problem isn't here, run `fae probe` on the computer with the desktop. It shows what Fae finds there, such as GPUs. You can also
 [report the problem](https://github.com/transmogrify42/fae/issues).
 
 ## You can't connect

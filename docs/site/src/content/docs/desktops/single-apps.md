@@ -3,8 +3,10 @@ title: Single apps
 description: Run one app on another computer and use it in a window of its own.
 ---
 
-If you need only one program from another computer, you don't have to open a whole desktop around it. This opens GIMP from `server` in a
-window of its own:
+If you need only one program from another computer, you don't have to open a whole desktop for it. Fae can show just that program, in a window among
+your own. This is useful for something that you can't install on your own computer, or that needs the files or the power of the other one.
+
+For example, this opens a picture on `server` with GIMP:
 
 ```sh
 fae run ssh://server gimp picture.png

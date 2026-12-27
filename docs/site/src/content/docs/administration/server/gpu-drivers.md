@@ -3,10 +3,11 @@ title: GPU drivers
 description: Check whether Fae can use a server's GPU, and prepare its driver.
 ---
 
-With a GPU, programs in a desktop draw faster, and Fae turns the picture into video without keeping the processor busy. Without one, everything
-still works on the CPU, and `fae start` tells you so.
+Fae can use the GPU of the computer that runs the desktops. Programs then draw faster, and the picture is turned into video without keeping the processor busy. For that,
+the GPU needs a driver that is set up the right way. This page shows how to check that, and what to do for each kind of GPU. Without a GPU,
+everything still works, only slower with 3D or video.
 
-See which GPUs Fae finds, and which kinds of video each one can make:
+First see which GPUs Fae finds, and which kinds of video each one can make:
 
 ```sh
 fae probe

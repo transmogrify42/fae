@@ -3,8 +3,8 @@ title: Groups
 description: Allow and block several people together, with your own groups or those of your provider.
 ---
 
-If the same people need the same things, put them into a group. You can then allow, block and write policies for all of them at once, and only change
-the group when someone joins or leaves.
+A group is a name for several people, such as `team` or `students`. Instead of allowing or blocking each of them, you do it once for the group. When someone joins or
+leaves, you only change the group. If your sign-in provider has groups already, Fae can use those.
 
 You can make groups for your own desktops. On a shared server, an administrator can also make them for everyone, with `sudo` in front of the command or
 under **Users** in the [admin console](/fae/administration/server/admin-console/).

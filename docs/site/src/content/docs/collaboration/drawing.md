@@ -3,8 +3,9 @@ title: Drawing and whiteboard
 description: Point at things in a desktop, draw over it, and sketch on a shared page.
 ---
 
-Often it is quicker to show something than to describe it. Everyone in a desktop sees where the others point, and can draw. People who can only
-watch can do this too, because it never touches the programs or files in the desktop.
+Fae has tools for showing others in a desktop what you mean. You can point at something, draw over the screen, or sketch an idea together on an empty page,
+the whiteboard. Drawings are only on top of the picture and never change the programs or files underneath. So people
+who can only watch can draw too.
 
 ## Point
 

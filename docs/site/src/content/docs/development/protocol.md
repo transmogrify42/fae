@@ -3,7 +3,7 @@ title: Protocol
 description: How clients reach a desktop, exchange messages with it, and cope with lost data.
 ---
 
-This chapter is for developers who want to build a client, debug a connection or change the protocol. It explains
+The protocol is the language that Fae and its clients speak with each other. This page is for developers who want to build a client, debug a connection or change the protocol. It explains
 how a client reaches a desktop, how the two exchange messages, and how fast that is.
 The [list of all messages](#messages) is at the end.
 

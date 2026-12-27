@@ -3,10 +3,11 @@ title: Shared server setup
 description: Give everyone with an account on a Linux server their own desktops.
 ---
 
-When someone runs `fae start`, Fae works for them alone. If many people use the same Linux server, you can run Fae once for all of them. They
-sign in at one address, and each of them gets desktops under their own account. You decide how they sign in and what they may do.
+A shared server is a Linux computer where many people have their own desktops, for example the workstation of a lab or a server of your company. Instead of
+each person setting up Fae for themselves, you set it up once. Everyone then signs in at one address, and gets desktops under their own account.
 
-You need to be an administrator of the server for this.
+This page takes you from an installed Fae to a server that people can sign in to, and shows what to decide after that. You need to be
+an administrator of the server. If only you use the computer, you don't need any of this, and the [quick start](/fae/start/first-desktop/) is enough.
 
 ## Set it up
 

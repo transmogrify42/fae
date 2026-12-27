@@ -3,7 +3,8 @@ title: Keyboard shortcuts
 description: The keys that belong to Fae and not to the desktop.
 ---
 
-Fae keeps only a few shortcuts for itself, so that almost all keys reach the desktop. They work in the app and in browsers.
+These are the keys that control Fae itself while you are in a desktop. There are only a few, because all other keys go to the desktop, as if you sat in front
+of it. They work in the app and in browsers.
 
 | To | Linux and Windows | macOS |
 | --- | --- | --- |
