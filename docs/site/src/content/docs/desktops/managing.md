@@ -7,60 +7,50 @@ description: Start virtual desktops, come back to them, protect them and end the
 
 You can manage virtual desktops from the command line or from a graphical interface, on the computer in front of you or on a remote one. The `fae` command does everything described here. The Fae app and the browser cover the two most common tasks, opening a virtual desktop and starting a new one.
 
-The first sections explain how to start, stop, name and find your virtual desktops. The later ones explain how to open one where you can't sign in, protect it with a password, and connect to a computer's primary screen.
+The first sections explain how to start, open, find and stop your virtual desktops. The later ones explain how to open one where you can't sign in, protect it with a password, and connect to a computer's primary screen.
 
-## Starting and stopping
+## Starting
 
-To start a virtual desktop, run:
-
-```sh
-fae start
-```
-
-Each one gets a number, such as 32, which you use to open it. From another computer, add the name of the computer it runs on, here `server`:
-
-```sh
-fae :32          # on the same computer
-fae server:32    # from another computer
-```
-
-To leave the virtual desktop running, just close the window. To end the virtual desktop with all its programs, save your work and log out from its menu, or run:
-
-```sh
-fae stop 32
-```
-
-Restarting the computer also ends all of its virtual desktops, so save your work first.
-
-## Names
-
-With more than one virtual desktop, give each a name, so that you don't have to remember numbers:
+Start a virtual desktop and give it a name, such as `work`:
 
 ```sh
 fae start :work
 ```
 
-Then use the name in place of the number:
+The name is optional. Without one, use the number that `fae start` shows, such as 32, in place of the name in the commands on this page.
+
+## Opening
+
+Open a virtual desktop by its name. From another computer, put the name of the computer it runs on in front:
 
 ```sh
 fae :work          # on the same computer
 fae server:work    # from another computer
-fae stop work
 ```
+
+In the Fae app, type the same address and choose **Connect**:
+
+![The address field in the Fae app. Type server:work to open a virtual desktop, or server to see all of yours.](../../../assets/address.webp)
 
 ## Listing virtual desktops
 
-To see what you have running, use `fae list`.
+`fae list` shows the virtual desktops on the computer where you run it.
 
-From another computer, connect without a number or name:
-
-```sh
-fae connect server
-```
-
-If you have more than one virtual desktop, you can choose from a list, or start a new one. In a browser, you get the same list at `https://server:8443`.
+To see them from another computer, type only `server` in the Fae app, or open `https://server:8443` in a browser. You can then open one or start another:
 
 ![The list of virtual desktops. Choose work or simulation to open it, or New desktop to start another one.](../../../assets/list.webp)
+
+The list appears if you have at least two. A single virtual desktop opens right away, and if you have none, a new one starts.
+
+## Stopping
+
+Closing the window leaves the virtual desktop running. To stop it, save your work and log out from its menu, or run:
+
+```sh
+fae stop work
+```
+
+Restarting the computer stops all of its virtual desktops.
 
 ## One-time links
 
