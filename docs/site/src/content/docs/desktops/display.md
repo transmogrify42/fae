@@ -1,49 +1,46 @@
 ---
 title: Display
-description: Use a virtual desktop in full screen, make its text larger, and continue on your phone.
+description: Use a virtual desktop in full screen, change its resolution, and open it on a phone.
 ---
 
-A virtual desktop is as large as the window that you open it in. Make the window larger, and you get more room to work, just as with a larger monitor.
+Think of the window as the virtual desktop's monitor. Make it larger, and your programs get more room, while the text stays the same size. In full screen, your own
+monitors become the virtual desktop's monitors. If you'd rather have larger text than more room, set the resolution yourself.
 
 ## Full screen
 
-Full screen covers all your monitors with the virtual desktop. To keep the others free for programs on your own computer, use full screen on one monitor:
-
 | | Linux and Windows | macOS |
 | --- | --- | --- |
-| Full screen | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd> | <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>F</kbd> |
-| Full screen on one monitor | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Command</kbd> <kbd>F</kbd> |
+| On all monitors | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd> | <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>F</kbd> |
+| On one monitor | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Command</kbd> <kbd>F</kbd> |
 
-Press the same keys again to go back to a window. In a browser, full screen always covers one monitor.
+Press the same keys again to go back to the smaller window.
 
-:::tip
-On Linux, <kbd>Alt</kbd> <kbd>Tab</kbd> switches between the programs in the virtual desktop while you are in full screen. In a window, it switches between those of your own computer.
-:::
+In full screen on Linux, press <kbd>Alt</kbd> <kbd>Tab</kbd> to switch between programs in the virtual desktop. In a browser, you can fill only one monitor, and <kbd>Alt</kbd> <kbd>Tab</kbd> switches
+between programs on your own computer.
 
 ## Resolution
 
-On a large monitor, a virtual desktop has a lot of room, but its menus and text can get tiny. Choose a lower resolution, and everything in it gets larger:
+Normally, the resolution is the same as the size of the window. On a large monitor, that gives you a lot of room but small text. With a lower resolution, everything is larger
+and less fits:
 
 ![The same spreadsheet in the same window. Its text is larger with 1280 × 720 than with Automatic.](../../../assets/larger.webp)
 
-Move the pointer to the top edge of the window, and choose **Settings** in the toolbar that appears. **Resolution** is the first setting:
+To change it, move the pointer to the top edge of the window, choose **Settings** in the toolbar, and pick a **Resolution**:
 
 ![The top of the settings, with the list for the resolution marked.](../../../assets/resolution.webp)
 
-Try a few until the text is comfortable to read. The lower the resolution, the larger the text, but the less fits on the screen. Choose **Automatic** to go back.
+It is then the same whatever the size of your window, until you choose **Automatic** again.
 
-A fixed resolution is also useful when you record or present, because the picture keeps its size when you resize the window. When several people are connected, everyone
-sees the same resolution.
+On a high-resolution screen, such as a Mac's Retina display, text can look a little soft. Turn on **Sharper text** in the settings to use every pixel of your screen.
+Everything gets smaller, so also raise the scaling in the virtual desktop's own display settings to the percentage shown under the switch.
 
 ## Phones and tablets
 
-You can open the same virtual desktop on your phone or tablet, with nothing to install. In the settings, choose
-**Show code** next to **Another device**, and scan the code with your phone's camera:
+On a phone, you see the whole virtual desktop at once and zoom in on the part that you need. To open it there, choose **Show code** in the settings on your computer, and
+scan the code with the phone:
 
 ![The settings, with the button Show code marked.](../../../assets/another-device.webp)
 
-The virtual desktop opens in your phone's browser, with everything as you left it. Your phone has to be able to reach the computer that runs it, such as over your company's VPN.
-
-- **Zoom:** spread two fingers, and move them together to look around.
+- **Zoom and move:** use two fingers.
 - **Type:** tap the keyboard button at the top.
 - **Open the toolbar:** pull down from the middle of the top edge.
