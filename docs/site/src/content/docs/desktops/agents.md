@@ -1,56 +1,57 @@
 ---
 title: AI agents
-description: Ask an AI agent in the chat of a virtual desktop, and decide whether it can see the screen or use it.
+description: Ask an AI agent in the chat of a virtual desktop, and let it see the screen or use it for you.
 ---
 
-Ask an AI agent, such as Claude, for help in the chat of a virtual desktop. If you allow it, it can also look at the screen to answer questions about it, or use the mouse
-and keyboard to do something for you while you watch.
+An AI agent, such as Claude, can help you inside a virtual desktop. You ask your question in the chat, next to what you are working on. If you allow it, the agent can also look at the screen, or do
+something for you with the mouse and keyboard while you watch.
 
-You bring your own agent. Any that supports the [Agent Client Protocol](https://agentclientprotocol.com) works.
+![A question to an agent called Assistant in the chat, and its answer.](../../../assets/ask-agent.webp)
+
+Fae doesn't come with an agent. You add one that you have already, with your own account or key for its AI model. Every agent that supports the [Agent Client Protocol](https://agentclientprotocol.com) works.
 
 ## Setup
 
-Add the agent once, on the computer that has the virtual desktop. After `--` comes the command that starts it:
+Install [Node.js](https://nodejs.org) on the server and set up Claude's sign-in or key there. Then add Claude:
 
 ```sh
 fae agent add Claude --mode default -- npx -y @agentclientprotocol/claude-agent-acp
 ```
 
-Then write `@Claude` and your question in the chat. It can also read what was written in the chat before.
+`Claude` is the name in the chat, and you can choose another one. After `--` is the command that starts the agent. For other agents, it is in their documentation. With `--mode default`, Claude asks you before it changes a file or runs a command.
 
-![The chat of a virtual desktop with a spreadsheet. An agent answers a question about it.](../../../assets/agent.webp)
+You need to do this only once. The agent is then in the chat of all your virtual desktops on this server.
 
-Set up the agent's own sign-in or key for its AI model first, as its documentation describes. An agent can reach the same files as you. With `--mode default`, you confirm each
-change that Claude wants to make.
+## Questions
 
-People whom you invite can ask it too, but only while they have control of the virtual desktop.
+Move the pointer to the top edge of the window and choose **Chat** in the toolbar. Write `@Claude` and then your question. The agent also gets the messages that were in the chat before, and it can read your files on the server.
 
-## Permissions
+When the agent needs your permission for something, you see what it wants to do and can agree or refuse. **Stop** ends its work at any time.
 
-If you want help with what is on the screen, let the agent see the virtual desktop, or also use it. Without either, it can read only the chat:
+## Seeing and using the screen
+
+At first, an agent doesn't see your screen. Add it again with `--desktop` to change that:
+
+- `--desktop see` lets it look at the screen, so that you can ask about an error message, a chart or a program that you don't know.
+- `--desktop use` also lets it click and type, so that you can leave a task to it, such as filling in a long form.
 
 ```sh
-# Only see it
-fae agent add Claude --desktop see --mode default -- npx -y @agentclientprotocol/claude-agent-acp
-
-# Also click and type
 fae agent add Claude --desktop use --mode default -- npx -y @agentclientprotocol/claude-agent-acp
 ```
 
-It can do this only while it answers someone, and you have to confirm its first click each time. Everyone sees its pointer, and **Stop** ends
-its work at once.
+An agent can do this only while it answers a question. You are asked before its first click in each answer, and you see its pointer with its name.
 
 :::caution
-Think about this before you allow it:
-
-- Pictures of the virtual desktop go to the company that runs the agent's AI model.
-- A website or an email can contain text that misleads an agent. Watch what it does.
-- An agent runs with your account. If its own settings let it run commands without asking, it can reach everything that you can.
+While an agent can see the screen, pictures of it go to the company that runs the AI model. A website or an email on the screen can also contain text that is meant to mislead an agent, so watch what it does.
 :::
 
-## Removal
+## Shared virtual desktops
 
-List your agents, and remove one by its name:
+People in your virtual desktop can ask your agent too, but only while they have control. The agent works with your account and your files, no matter who asks.
+
+An administrator can decide with [policies](/fae/administration/security/policies/) who can ask agents, and what agents can do.
+
+## Removal
 
 ```sh
 fae agent list
