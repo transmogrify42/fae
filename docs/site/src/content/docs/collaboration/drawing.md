@@ -1,22 +1,30 @@
 ---
 title: Drawing and whiteboard
-description: Point at things in a virtual desktop, draw over it, and sketch on a shared page.
+description: Point at things in a virtual desktop, draw on the screen, and sketch on a shared page.
 ---
 
-Show others in a virtual desktop what you mean: point at something, draw over the screen, or sketch an idea together on a whiteboard. Drawings never change the programs or
-files underneath, so people who can only watch can draw too.
+It is often easier to show something than to describe it. In a shared virtual desktop, everyone can point at the screen, draw on it, or sketch an idea on an empty page. People who only watch can do this too, because it never changes your programs or files.
 
-To point at something, just move your mouse there. The others see your pointer with your name.
+## Pointing
 
-## Drawing
+Everyone sees the pointers of the others, with their names. To show where something is, just move your pointer to it.
 
-Choose **Draw** in the panel to mark something on the screen with pens, shapes and text. The spotlight there darkens everything else, so that everyone
-looks at the same place.
+If the name covers too much, choose an arrow or a dot instead. Choose the circles at the top of the window, and then one of the pictures under **Your pointer, as others see it**.
 
-![Three people in one virtual desktop. Ana can control it and has circled the peak of a curve, and Ben can only watch.](../../../assets/people.webp)
+## Drawing on the screen
+
+Choose the circles at the top of the window, and then **Draw**. You can circle something, connect things with arrows, or write a note next to them. Each person draws in their own color.
+
+![The drawing tools at the top of the window, and a circle around the peak of a curve.](../../../assets/draw.webp)
+
+With the spotlight, everything goes dark except for a circle around your pointer. This is useful in a presentation, when everyone should look at the same place. Click to leave the spotlight where it is, and scroll to change its size.
+
+When you choose **Done**, you can use the virtual desktop again, and the drawings stay. To remove your own drawings, choose **Clear**. If you are the owner of the virtual desktop, this removes everyone's.
 
 ## Whiteboard
 
-Choose **Whiteboard** in the panel to sketch or plan something together. It opens an empty page over the virtual desktop, and everyone draws on the same one.
+The whiteboard is an empty page over the virtual desktop, for example for a sketch or a plan. Choose **Whiteboard** instead of **Draw**, and everyone can draw on the same page with the same tools.
 
-You can save it as a picture. Do that before the virtual desktop ends, because the whiteboard ends with it.
+![A sketch of a wing on the whiteboard, with arrows and notes in the colors of two people.](../../../assets/whiteboard.webp)
+
+The whiteboard is deleted when the virtual desktop ends. To keep it, choose **Save as picture** next to the tools.
