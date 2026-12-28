@@ -2602,7 +2602,7 @@ Results so far:
       itself), x264 about 25%, reading and comparing the picture about 10%.
 - [x] Less memory for the server. Without a GPU, Mesa and LLVM are opened only when something has to be drawn, which a desktop on
   X11 never needs. x264 no longer asks for huge pages. 306 MB became 239 MB, and the CPU's load for the video 60% became 55%.
-  Not tested with a GPU, nor with Wayland desktops, which may still have to open Mesa.
+  Not tested with a GPU, but Weston and Sway as Wayland desktops draw correctly without one.
 - [x] All three again at the same picture quality, the video twice with five starts, scrolling six times 5 s:
 
   | | App | Fae in Chrome | Selkies |
@@ -2647,9 +2647,30 @@ Results so far:
 - [ ] The whole delay from input to screen, for the same products: keys, clicks and moving the
   mouse. The goal is less than 20 ms on a local network. What the keyboard and the monitor add needs
   a camera or a light sensor, so say that it is missing from numbers measured in software.
-- [x] Sunshine 2026.914.233613 starts on the benchmark's desktop without a GPU (`capture=x11`, `encoder=software`), from its
-  official container image. Not measured, because Moonlight is missing. It can't pass on keys there, without `/dev/uinput`.
-- [ ] After that, the same tests with Sunshine or its fork Apollo (with Moonlight as the viewer),
+- [x] Sunshine 2026.914.233613 (official container image, `capture=x11`, `encoder=software`) with Moonlight 6.2.0, built from
+  source, without a GPU, on four cores for server and viewer. At 80 Mbit/s its picture is about as good as Fae's (video
+  42.6 dB, scrolling 40.1 dB). Selkies has the same quality as above. Two rounds, averages, CPU in % of a core:
+
+  | | App | Fae in Chrome | Selkies | Sunshine, Moonlight |
+  |---|---|---|---|---|
+  | Video: frames per second | 60.3 | 60.2 | 60.2 | 46.7 |
+  | Video: stutters per second | 0.0 | 0.0 | 0.1 | 12.1 |
+  | Video: server CPU | 67 | 82 | 80 | 150 |
+  | Video: viewer CPU | 24 | 61 | 43 | 132 |
+  | Video: server memory, MB | 246 | 244 | 351 | 376 |
+  | Video: viewer memory, MB | 256 | 516 | 571 | 238 |
+  | Scrolling: frames per second | 36.1 | 38.4 | 31.7 | 18.3 |
+  | Scrolling: server CPU | 57 | 58 | 102 | 157 |
+  | Scrolling: viewer CPU | 20 | 37 | 26 | 121 |
+  | Scrolling: server memory, MB | 245 | 243 | 427 | 447 |
+  | Scrolling: viewer memory, MB | 255 | 504 | 564 | 239 |
+
+  Not tested: key delay, because Sunshine can't pass on keys here without `/dev/uinput`. Both are made for computers with a GPU.
+  - The player caused the lost frames and stutters of the earlier video numbers above. Its usual output (SDL) draws with Mesa and takes
+    two cores. `--vo=x11 --video-sync=audio` draws 60 frames per second with every product. It uses shared memory only if the display's
+    number is below 10, so the test gives each display a low number as well. Without that, Fae's and Sunshine's desktops got each
+    picture in 32 strips, and GNOME drew it again.
+- [ ] After that, the same tests with Sunshine on a GPU, with its key delay, its fork Apollo,
   RustDesk and Parsec. Check first which of them can share a Linux desktop without an account.
 - [ ] Later: H.265, which needs less data than H.264, on GPUs that have it and in viewers that can
   decode it. Look at what its patents mean for Fae first.
