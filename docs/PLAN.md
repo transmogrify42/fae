@@ -2538,7 +2538,7 @@ Results so far:
       |---|---|---|---|
       | Frames per second | 37.7 | 34.2 | 29.5 |
       | Server's CPU | 71% | 68% | 103% |
-      | Server's memory | 438 MB | 384 MB | 433 MB |
+      | Server's memory | 324 MB | 384 MB, before the change below | 433 MB |
       | Viewer's CPU | 31% | 53% | 24% |
       | Viewer's memory | 264 MB | 536 MB | 591 MB |
     - [ ] Why GNOME on X11 started again there isn't known.
@@ -2554,6 +2554,8 @@ Results so far:
       colors itself now, in WebAssembly, and only where something looks different from before. Chrome needs 511 MB for a video
       instead of 1000, and 57% of a core instead of 74%. It shows every frame that the desktop draws.
       Scrolling takes 53% instead of 72%, and a key 26.5 ms instead of 29.3, on average of 120. Not tested in Firefox and Safari.
+    - [x] The server kept a texture as large as GNOME's first screen, and memory that x264 asks for but doesn't use. With the app it needs
+      317 MB for a video instead of 427, and 324 for scrolling instead of 434 (Selkies: 331 and 433), as fast as before.
     - [ ] Chrome, the app and Selkies all show about 50 frames per second at 20 Mbit/s and 80 ms, through a program that delays data
       like such a line. Whether that program is the limit isn't known.
     - [x] `fae start` chose Openbox although GNOME was there too. What the person has chosen always comes first now, and then whole

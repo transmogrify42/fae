@@ -208,6 +208,8 @@ impl Gpu {
         self.screen = self.renderer.create_buffer(Fourcc::Argb8888, area)?;
         self.size = size;
         self.together = None;
+        // Otherwise the renderer frees the old ones when it draws, which can be never.
+        self.renderer.cleanup_texture_cache()?;
         Ok(())
     }
 

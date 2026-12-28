@@ -2498,6 +2498,7 @@ dependencies = [
  "futures-util",
  "gvdb",
  "image",
+ "libc",
  "libloading 0.9.1",
  "miette",
  "nvml-wrapper",

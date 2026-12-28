@@ -71,7 +71,7 @@ pub use gpu::{Gpu, OnGpu, Source};
 pub use in_front::InFront;
 pub use mouse3d::Mice;
 pub use nvidia_apps::{CHECK, check_windows};
-pub use programs::check;
+pub use programs::{check, give_memory_back};
 pub use sound::record_speakers;
 
 // The modules here use these as if they were next to them.

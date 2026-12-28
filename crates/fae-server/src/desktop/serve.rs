@@ -32,6 +32,8 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 /// Runs the desktop that [`super::start`] describes on standard input. Answers once on
 /// standard output, when the desktop is ready or has failed, and returns when it ends.
 pub fn serve() {
+    #[cfg(target_os = "linux")]
+    system::give_memory_back();
     let result = prepare().and_then(|(mut running, record, mut desktop, screenshot)| {
         answer(Ok(&desktop));
         // The answer was the last thing `start` was waiting for.
