@@ -2587,12 +2587,17 @@ Results so far:
     - [x] Scrolling in the desktop, six times 5 seconds each, with Selkies at the same quality: Fae in Chrome shows 32.0 frames per second,
       Selkies 27.0. The app showed 33.0 in five runs and stood still for a moment in the sixth (15.2). The server takes 56% of a core and
       108% with Selkies. The viewer takes 38% (50% before) in Chrome, 18% (30% before) with the app and 29% with Selkies.
-    - [ ] The same for NVENC, AV1 and scrolling to the side.
+    - [x] AV1 finds text that was scrolled by itself: 12 KB for each picture with all of the color, and 82 KB for a whole one.
+    - [ ] The same for NVENC, and for scrolling to the side.
+    - [x] The video again with Selkies at the same quality (`--video-crf=20`: 42.3 dB of light, 42.6 with Fae; all colors 30.5 and 33.7).
+      Selkies then sends 45 Mbit/s, and Fae 18. Ten starts each: the app shows 49.9 frames per second, Fae in Chrome 48.7, Selkies 47.4.
+      The server takes 67.5, 65 and 86% of a core, the viewer 26, 51 and 40.5%. By default, Selkies has 38.2 dB with 5 Mbit/s.
     - [ ] The app's second session showed nothing new for 5 seconds, and then 16 and 23 frames per second with a gap of 1.7 seconds. The
       viewer had twice the usual memory, so Chrome may still have run beside it. Three more sessions of the app were fine (32 to 39). One
       session in Chrome stood still for 0.6 seconds, with 19 frames per second. The app also had a gap
       of 0.3 seconds once later. In 24 pairs of runs that counted the desktop's own frames too, the viewer always showed all of them, and
       nothing stood still. So it may be LibreOffice itself. The cause isn't known.
+      200 seconds of scrolling in the app, with the desktop's frames counted too, had no gap longer than 65 ms.
     - [ ] In Chrome without a GPU, the page's thread takes 22% for a video, and about 9% with Selkies. It gives whole pictures to a video
       element, which can't show a video and original pixels in one picture. Fae's pictures always have some of both: while the video
       plays, none of 400 came from the video alone. Chrome copies each finished picture again to show it, which takes 4.6%.
