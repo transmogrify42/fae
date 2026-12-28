@@ -26,9 +26,10 @@ export interface Exports {
   forget_details(canvas: number): void;
   /** Says what so many blocks show, with a byte for each where `room` said. */
   set_blocks(canvas: number, blocks: number): void;
-  /** Works out what has changed. Returns where a byte for each block says whether it is new, with 1. */
-  draw(canvas: number): number;
-  /** Returns where the pixels of the whole picture are. */
+  /** Works out what has changed in so many rows of blocks. Returns where a byte for each block of them says
+   * whether it is new, with 1. */
+  draw(canvas: number, first: number, rows: number): number;
+  /** Returns where the pixels of those rows are. */
   pixels(canvas: number): number;
 }
 

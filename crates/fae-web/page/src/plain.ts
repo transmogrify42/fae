@@ -25,6 +25,9 @@ export function areas(chosen: Uint8Array, across: number): [number, number, numb
   return result;
 }
 
+/** So many rows of blocks are drawn at a time. More don't fit into the CPU's cache. */
+const ROWS = 4;
+
 /** Gives memory back once nothing draws with it any more. */
 const UNUSED = new FinalizationRegistry<{ exports: Exports; colors: number }>(({ exports, colors }) =>
   exports.end(colors),
@@ -98,16 +101,20 @@ export class PlainPainter implements Painter {
   draw(width: number, height: number): void {
     this.#resize(width, height);
     const across = Math.ceil(width / SIDE);
-    const isNew = this.#exports.draw(this.#colors);
-    const wanted = areas(this.#bytes(isNew, across * Math.ceil(height / SIDE)), across);
-    if (wanted.length === 0) {
-      return;
-    }
-    const all = this.#bytes(this.#exports.pixels(this.#colors), width * height * 4);
-    const pixels = new ImageData(new Uint8ClampedArray(all.buffer, all.byteOffset, all.length), width);
-    for (const [left, top, right, bottom] of wanted) {
-      const [x, y] = [left * SIDE, top * SIDE];
-      this.#context.putImageData(pixels, 0, 0, x, y, right * SIDE - x, bottom * SIDE - y);
+    for (let first = 0; first * SIDE < height; first += ROWS) {
+      const rows = Math.min(ROWS, Math.ceil(height / SIDE) - first);
+      const isNew = this.#exports.draw(this.#colors, first, rows);
+      const wanted = areas(this.#bytes(isNew, across * rows), across);
+      if (wanted.length === 0) {
+        continue;
+      }
+      const all = this.#bytes(this.#exports.pixels(this.#colors), width * rows * SIDE * 4);
+      const pixels = new ImageData(new Uint8ClampedArray(all.buffer, all.byteOffset, all.length), width);
+      for (const [left, top, right, bottom] of wanted) {
+        const [x, y] = [left * SIDE, top * SIDE];
+        const size = [right * SIDE - x, bottom * SIDE - y] as const;
+        this.#context.putImageData(pixels, 0, first * SIDE, x, y, ...size);
+      }
     }
   }
 

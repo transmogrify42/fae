@@ -6,6 +6,7 @@ mod page;
 
 use bytemuck::cast;
 use fae_strips::SIDE;
+use std::ops::Range;
 use wide::{i16x8, u8x16, u64x2};
 
 /// Where a plane begins, and how many bytes there are from one row to the next.
@@ -109,9 +110,9 @@ pub struct Canvas {
     state: Vec<u8>,
     /// Which blocks have to be drawn.
     old: Vec<bool>,
-    /// Red, green, blue and 255.
+    /// Red, green, blue and 255, of the rows that were drawn last.
     pixels: Vec<u8>,
-    /// Which blocks the last drawing has changed, with 1 for each.
+    /// Which of their blocks have changed, with 1 for each.
     drawn: Vec<u8>,
 }
 
@@ -135,7 +136,6 @@ impl Canvas {
         let Shape { width, height, .. } = shape;
         let across = width.div_ceil(SIDE);
         let blocks = across * height.div_ceil(SIDE);
-        self.pixels.resize(width * height * 4, 255);
         if !self.video.is_comparable() || self.old.len() != blocks {
             self.old.clear();
             self.old.resize(blocks, true);
@@ -226,11 +226,14 @@ impl Canvas {
         }
     }
 
-    /// Works out what has to be drawn again, and returns which blocks that are, with 1 for each.
-    pub fn draw(&mut self) -> &[u8] {
-        self.drawn.clear();
-        self.drawn.resize(self.old.len(), 0);
+    /// Works out what has to be drawn again in some rows of blocks, and returns which blocks of them that
+    /// are, with 1 for each. A few rows at a time stay in the CPU's cache until they are shown.
+    pub fn draw(&mut self, rows: Range<usize>) -> &[u8] {
         let shape = self.video.shape;
+        let across = shape.width.div_ceil(SIDE);
+        self.drawn.clear();
+        self.drawn.resize(across * rows.len(), 0);
+        self.pixels.resize(shape.width * SIDE * rows.len() * 4, 255);
         let details = &self.details.shape;
         let is_right = !self.has_details
             || shape.is_full
@@ -238,25 +241,32 @@ impl Canvas {
         if shape.width == 0 || self.state.len() != self.old.len() || !is_right {
             return &self.drawn;
         }
-        let across = shape.width.div_ceil(SIDE);
-        for (block, old) in self.old.iter_mut().enumerate() {
-            let state = self.state[block];
-            if !std::mem::take(old) || state & EXACT != 0 {
-                continue;
-            }
-            self.drawn[block] = 1;
-            let place = (block % across * SIDE, block / across * SIDE);
-            if shape.is_full {
-                draw_full(&self.video, place, &mut self.pixels);
-            } else {
-                let details = (self.has_details && state & COARSE == 0).then_some(&self.details);
-                draw_block(&self.video, details, place, &mut self.pixels);
+        let mut lines = self.pixels.chunks_mut(shape.width * SIDE * 4);
+        for (row, pixels) in rows.clone().zip(&mut lines) {
+            for column in 0..across {
+                let block = row * across + column;
+                let Some(old) = self.old.get_mut(block) else {
+                    break;
+                };
+                let state = self.state[block];
+                if !std::mem::take(old) || state & EXACT != 0 {
+                    continue;
+                }
+                self.drawn[block - rows.start * across] = 1;
+                let place = (column * SIDE, row * SIDE);
+                if shape.is_full {
+                    draw_full(&self.video, place, pixels);
+                } else {
+                    let details =
+                        (self.has_details && state & COARSE == 0).then_some(&self.details);
+                    draw_block(&self.video, details, place, pixels);
+                }
             }
         }
         &self.drawn
     }
 
-    /// All that were worked out so far.
+    /// Those of the rows that were drawn last. Where nothing has changed, they are wrong.
     pub fn pixels(&self) -> &[u8] {
         &self.pixels
     }
@@ -362,6 +372,7 @@ fn take<const COUNT: usize>(data: &[u8], from: usize, count: usize, step: usize)
     values
 }
 
+/// `pixels` has the row of blocks where this one is.
 fn draw_full(Video { data, shape, .. }: &Video, (left, top): (usize, usize), pixels: &mut [u8]) {
     let count = SIDE.min(shape.width - left);
     for y in top..(top + SIDE).min(shape.height) {
@@ -372,7 +383,7 @@ fn draw_full(Video { data, shape, .. }: &Video, (left, top): (usize, usize), pix
             let (halves, _) = values.as_chunks::<8>();
             [centered(halves[0]), centered(halves[1])]
         });
-        let to = (y * shape.width + left) * 4;
+        let to = ((y - top) * shape.width + left) * 4;
         let tints = [tint([u[0], v[0]]), tint([u[1], v[1]])];
         show(light, &tints, &mut pixels[to..][..count * 4]);
     }
@@ -417,7 +428,7 @@ fn draw_block(
         };
         for (y, tint) in (y..).zip(&tints) {
             let light = take(data, light.offset + y * light.stride + left, count, 1);
-            let to = (y * width + left) * 4;
+            let to = ((y - top) * width + left) * 4;
             show(light, tint, &mut pixels[to..][..count * 4]);
         }
     }
@@ -495,16 +506,19 @@ mod tests {
             }
             // The second block has only average colors, and the last one its original pixels.
             canvas.set_blocks(&[0, COARSE, 0, 0, 0, EXACT]);
-            assert_eq!(canvas.draw(), [1, 1, 1, 1, 1, 0]);
+            let mut pixels = Vec::new();
+            for (row, drawn) in [[1, 1, 1], [1, 1, 0]].into_iter().enumerate() {
+                assert_eq!(canvas.draw(row..row + 1), drawn);
+                pixels.extend_from_slice(canvas.pixels());
+            }
             let value = |data: &[u8], plane: usize, x: usize, y: usize| {
                 let step = if plane == 0 { 1 } else { step };
                 let Plane { offset, stride } = shape.planes[plane];
                 f64::from(data[offset + y * stride + x * step])
             };
-            for (i, pixel) in canvas.pixels().as_chunks::<4>().0.iter().enumerate() {
+            for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
                 let (x, y) = (i % WIDTH, i / WIDTH);
-                if x >= 32 && y >= 16 {
-                    assert_eq!(*pixel, [255; 4]);
+                if x >= 32 && y >= 16 || y >= HEIGHT {
                     continue;
                 }
                 let half = if is_full { 1 } else { 2 };
@@ -548,7 +562,7 @@ mod tests {
                 put(&mut canvas, false, &both[0], shape);
                 put(&mut canvas, true, &both[1], shape);
                 canvas.set_blocks(&state);
-                canvas.draw().to_vec()
+                canvas.draw(0..2).to_vec()
             };
             assert_eq!(drawn(&|_| {}, [0; 6]), [1; 6]);
             assert_eq!(drawn(&|_| {}, [0; 6]), [0; 6]);
@@ -590,7 +604,7 @@ mod tests {
             width: WIDTH - 1,
             ..good
         }));
-        assert!(canvas.draw().is_empty());
+        assert!(canvas.draw(0..2).is_empty());
         assert!(canvas.set_video(good));
         assert!(!canvas.set_details(Some(good)));
     }

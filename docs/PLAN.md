@@ -2565,6 +2565,9 @@ Results so far:
     - [x] Without a GPU, the encoder's thread reads the desktop's picture straight from Xwayland's memory, a strip at a time, instead of
       another thread copying all of it first. Chrome shows 44.8 frames per second in the video instead of 40.3 (twice ten starts each, in
       turns, on a slower moment of this computer than above), with the same load and 7 MB less.
+    - [x] Pages without a GPU work out colors for four rows of blocks at a time and put them on the canvas at once, so that they stay in
+      the CPU's cache. While scrolling, Chrome takes 63% of a core instead of 68.5%. In a video it is 50% instead of 50.5%, which is within
+      the noise (each twice, in turns).
     - [ ] In Chrome without a GPU, the page's thread takes 24% for a video, and about 9% with Selkies. It gives whole pictures to a video
       element, which can't show a video and original pixels in one picture. Fae's pictures always have some of both: while the video
       plays, none of 400 came from the video alone. Chrome copies each finished picture again to show it, which takes 4.6%.

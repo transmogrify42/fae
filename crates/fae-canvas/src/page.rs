@@ -111,14 +111,14 @@ unsafe extern "C" fn set_blocks(canvas: *mut Canvas, blocks: usize) {
     });
 }
 
-/// Returns where a byte for each block says whether it is new, with 1.
+/// For so many rows of blocks. Returns where a byte for each of them says whether it is new, with 1.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn draw(canvas: *mut Canvas) -> *const u8 {
+unsafe extern "C" fn draw(canvas: *mut Canvas, first: usize, rows: usize) -> *const u8 {
     // SAFETY: as above.
-    unsafe { &mut *canvas }.draw().as_ptr()
+    unsafe { &mut *canvas }.draw(first..first + rows).as_ptr()
 }
 
-/// Returns where the pixels are.
+/// Returns where the pixels of those rows are.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn pixels(canvas: *const Canvas) -> *const u8 {
     // SAFETY: as above.
