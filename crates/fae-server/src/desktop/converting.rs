@@ -24,6 +24,15 @@ pub struct InMemory {
     /// For each row of blocks. Where two pictures of a desktop have the same number, they have the
     /// same pixels, unless it is `UNKNOWN`.
     pub versions: Vec<u64>,
+    /// Where the picture really is, if it isn't in `pixels`. The program gets that memory back when this
+    /// is dropped.
+    shared: Option<Box<dyn Shared>>,
+}
+
+/// A picture in the memory of a program, with as many pixels per row as the desktop.
+pub trait Shared: Send + Sync {
+    /// Copies as many rows as fit there, from `first` on. Returns false if they are gone.
+    fn read(&self, first: usize, rows: &mut [u8]) -> bool;
 }
 
 /// Nobody has said whether it has changed.
@@ -34,6 +43,7 @@ impl From<Vec<u8>> for InMemory {
         Self {
             pixels,
             versions: Vec::new(),
+            shared: None,
         }
     }
 }
@@ -42,7 +52,22 @@ impl InMemory {
     /// For another picture of which nothing is known.
     pub fn replace(&mut self) -> &mut [u8] {
         self.versions.clear();
+        self.shared = None;
         &mut self.pixels
+    }
+
+    /// Takes a picture where a program has it.
+    pub fn share(&mut self, picture: Box<dyn Shared>, versions: &[u64]) {
+        self.shared = Some(picture);
+        self.versions = versions.into();
+    }
+
+    /// The pixels themselves, wherever they are.
+    pub fn into_pixels(mut self) -> Vec<u8> {
+        if let Some(shared) = self.shared {
+            shared.read(0, &mut self.pixels);
+        }
+        self.pixels
     }
 }
 
@@ -133,8 +158,9 @@ impl Later {
 
 /// A row of blocks in a new picture.
 struct Row<'a> {
+    index: usize,
     new: &'a [u8],
-    old: &'a [u8],
+    old: &'a mut [u8],
     planes: [&'a mut [u8]; 3],
     changed: &'a mut [bool],
     are_older: &'a mut bool,
@@ -184,13 +210,13 @@ impl Converted {
         }
     }
 
-    /// Takes the next picture, which has pixels like `pixels`, and leaves the last ones there.
+    /// Takes the next picture, which has pixels like `pixels`.
     pub fn load(&mut self, new: &mut InMemory) -> Result<(), String> {
         let width = self.width;
         self.changed.fill(false);
         let [y, u, v] = self.planes.each_mut();
         let color = width * SIDE * u.len() / y.len().max(1);
-        let mut old = self.pixels.chunks(width * SIDE * 4);
+        let mut old = self.pixels.chunks_mut(width * SIDE * 4);
         let mut planes = [(y, width * SIDE), (u, color), (v, color)]
             .map(|(plane, row)| plane.chunks_mut(row.max(1)));
         let mut changed = self.changed.chunks_mut(width.div_ceil(SIDE));
@@ -201,6 +227,7 @@ impl Converted {
             let next = "both pictures have the same size";
             let [now, before] = [&new.versions, &self.versions].map(|all| version(all, index));
             let row = Row {
+                index,
                 new: pixels,
                 old: old.next().expect(next),
                 planes: planes
@@ -213,8 +240,11 @@ impl Converted {
                 rows.push(row);
             }
         }
-        in_threads(&mut rows, |rows| convert(rows, width))?;
-        std::mem::swap(&mut self.pixels, &mut new.pixels);
+        let shared = new.shared.take();
+        in_threads(&mut rows, |rows| convert(rows, width, shared.as_deref()))?;
+        if shared.is_none() {
+            std::mem::swap(&mut self.pixels, &mut new.pixels);
+        }
         std::mem::swap(&mut self.versions, &mut new.versions);
         Ok(())
     }
@@ -265,16 +295,29 @@ fn in_threads<T: Send>(
     })
 }
 
-fn convert(rows: &mut [Row], width: usize) -> Result<(), String> {
+/// What is `shared` becomes the old picture for the next time.
+fn convert(rows: &mut [Row], width: usize, shared: Option<&dyn Shared>) -> Result<(), String> {
+    // The program may write to its memory at any time, so everything is done with one copy. It is so
+    // small that it stays in the CPU's cache.
+    let mut copy = Vec::new();
     for row in rows {
-        if differ(row.old, row.new, width * 4, row.changed) {
+        let new = match shared {
+            None => row.new,
+            Some(shared) => {
+                copy.resize(row.new.len(), 0);
+                if !shared.read(row.index * SIDE, &mut copy) {
+                    return Err("The desktop's picture is gone".into());
+                }
+                &copy
+            }
+        };
+        if differ(row.old, new, width * 4, row.changed) {
             *row.are_older = true;
             if !row.planes[0].is_empty() {
-                to_yuv(
-                    row.new,
-                    width,
-                    row.planes.each_mut().map(|plane| &mut **plane),
-                )?;
+                to_yuv(new, width, row.planes.each_mut().map(|plane| &mut **plane))?;
+            }
+            if shared.is_some() {
+                row.old.copy_from_slice(new);
             }
         }
     }
@@ -410,6 +453,35 @@ mod tests {
         for (row, changed) in converted.changed.chunks(21).enumerate() {
             assert!(changed.iter().all(|changed| *changed == (row == 2)));
         }
+    }
+
+    struct Window(Vec<u8>);
+
+    impl Shared for Window {
+        fn read(&self, first: usize, rows: &mut [u8]) -> bool {
+            rows.copy_from_slice(&self.0[first * 330 * 4..][..rows.len()]);
+            true
+        }
+    }
+
+    #[test]
+    fn a_picture_of_a_program_gives_the_same_as_a_copy() {
+        let [mut converted, mut expected] = [(); 2].map(|()| Converted::new(SIZE));
+        let rows = usize::from(SIZE.height).div_ceil(SIDE);
+        let mut next = InMemory::from(vec![0; 330 * 214 * 4]);
+        let mut picture = noise();
+        for version in 1..4 {
+            next.share(Box::new(Window(picture.clone())), &vec![version; rows]);
+            converted.load(&mut next).unwrap();
+            assert!(next.shared.is_none());
+            expected.load(&mut picture.clone().into()).unwrap();
+            assert!(converted.pixels == expected.pixels);
+            assert!(converted.planes == expected.planes);
+            assert_eq!(converted.changed, expected.changed);
+            picture[(330 * 214 - 1) * 4] ^= 255;
+        }
+        next.share(Box::new(Window(picture.clone())), &[]);
+        assert!(next.into_pixels() == picture);
     }
 
     #[test]

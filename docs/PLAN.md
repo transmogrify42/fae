@@ -2562,8 +2562,12 @@ Results so far:
       screen, and starts ten times for each product. Frames per second without a GPU, with everything on four cores: the app 56.5,
       Selkies 52.2, Chrome 47.3. The viewer shows all that the desktop draws. The frames follow the load of server and viewer together:
       98%, 117% and 122%.
+    - [x] Without a GPU, the encoder's thread reads the desktop's picture straight from Xwayland's memory, a strip at a time, instead of
+      another thread copying all of it first. Chrome shows 44.8 frames per second in the video instead of 40.3 (twice ten starts each, in
+      turns, on a slower moment of this computer than above), with the same load and 7 MB less.
     - [ ] In Chrome without a GPU, the page's thread takes 24% for a video, and about 9% with Selkies. It gives whole pictures to a video
-      element, which can't show a video and original pixels in one picture.
+      element, which can't show a video and original pixels in one picture. Fae's pictures always have some of both: while the video
+      plays, none of 400 came from the video alone. Chrome copies each finished picture again to show it, which takes 4.6%.
     - [x] The server kept a texture as large as GNOME's first screen, and memory that x264 asks for but doesn't use. With the app it needs
       317 MB for a video instead of 427, and 324 for scrolling instead of 434 (Selkies: 331 and 433), as fast as before.
     - [ ] Chrome, the app and Selkies all show about 50 frames per second at 20 Mbit/s and 80 ms, through a program that delays data

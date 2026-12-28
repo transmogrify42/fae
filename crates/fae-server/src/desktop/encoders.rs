@@ -19,10 +19,10 @@ pub enum Pixels {
 
 impl Pixels {
     /// Nothing if they are on the GPU.
-    pub fn in_memory(&self) -> &[u8] {
+    pub fn into_memory(self) -> Vec<u8> {
         match self {
-            Self::InMemory(picture) => &picture.pixels,
-            Self::OnGpu(_) => &[],
+            Self::InMemory(picture) => picture.into_pixels(),
+            Self::OnGpu(_) => Vec::new(),
         }
     }
 
