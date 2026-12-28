@@ -1,7 +1,7 @@
 //! Turns the desktop's frames into video, on a thread of its own.
 
 use super::Size;
-use super::encoders::{Encoder, Pixels, Video};
+use super::encoders::{Connection, Encoder, Pixels, Video};
 use super::mark::{Mark, Watermark};
 use super::noting::{APART, Still};
 use super::rate::Budget;
@@ -46,8 +46,11 @@ impl Frame {
             }
             // A GPU can encode only a few videos at once, so those are left to the others.
             Group::Slow(Format::H264) | Group::Own(_, Format::H264) => {
-                let is_slow = matches!(group, Group::Slow(_));
-                gpu.encoder_on_cpu(frames_per_second, is_slow)?
+                let connection = match group {
+                    Group::Slow(_) => Connection::Slow,
+                    _ => Connection::Usual,
+                };
+                gpu.encoder_on_cpu(frames_per_second, connection)?
             }
         };
         Ok(Self {
@@ -291,7 +294,7 @@ impl Work {
                     if let Some(encoder) = &mut self.encoder {
                         let loaded = self
                             .loading
-                            .measure(|| encoder.load(&frame.pixels, Instant::now()));
+                            .measure(|| encoder.load(&mut frame.pixels, Instant::now()));
                         match loaded {
                             Ok(()) => {
                                 self.is_read = false;
@@ -356,6 +359,11 @@ impl Work {
         };
         let now = Instant::now();
         let largest = self.budget.next(next.kilobits_per_second, now);
+        match (self.encoder.as_mut()).map(|encoder| encoder.suit(next.kilobits_per_second)) {
+            Some(Ok(is_new)) => self.is_new |= is_new,
+            Some(Err(reason)) => return self.give_up(&reason),
+            None => {}
+        }
         let whole = next.whole || self.is_new;
         self.send(whole, |encoder| {
             encoder.show(whole, largest, next.only_data, now).map(Some)

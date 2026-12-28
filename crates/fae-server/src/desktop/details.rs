@@ -212,8 +212,8 @@ mod tests {
         /// Returns whether details were due.
         fn show(&mut self, number: u32, at: u64) -> bool {
             let now = self.start + Duration::from_millis(at);
-            self.converted.load(&picture(number)).unwrap();
-            self.details.load(&self.converted.changed_details, now);
+            self.converted.load(&mut picture(number)).unwrap();
+            self.details.load(&self.converted.changed, now);
             self.details.is_due(now) && self.details.show(&self.converted.details)
         }
 

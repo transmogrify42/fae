@@ -76,6 +76,7 @@ pub mod tunnel;
 mod typefaces;
 mod ui;
 mod unlocking;
+mod upload;
 mod usb;
 mod wake;
 mod watching;

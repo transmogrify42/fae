@@ -4,23 +4,23 @@ use crate::av1::Av1;
 use crate::capture;
 use crate::channels::{Channels, ForChannel};
 use crate::decoder::{self, Decoded, Gpu};
-use crate::exact::{Exact, Row};
+use crate::exact::{Exact, Row, SIDE};
 use crate::kept;
 use crate::sound::Lane;
 use crate::wake::Sleeper;
 use egui::ColorImage;
-use fae_protocol::color::{Channel, Plane, merge, soften};
+use fae_protocol::color::{Channel, Plane, chosen, merge, soften};
 use fae_protocol::link::Place;
 use fae_protocol::{
     App, Caller, Code, Cursor, Direct, Fit, Format, MayCall, Monitor, Person, Picture, Quality,
     Received, Recording, Said, Shake, Shown, ToClient, ToServer, VERSION, receive, send,
 };
-use rusty_h264::Decoder;
-use std::borrow::Cow;
+use rusty_h264::{Decoder, YuvFrame};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::future::pending;
 use std::io;
+use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -200,8 +200,48 @@ impl Planes {
     }
 }
 
-/// Y, U and V, and how much is from one row to the next in each.
-type Joined<'a> = ([Cow<'a, [u8]>; 3], [usize; 3]);
+/// Y, U and V of some rows, and how much is from one row to the next in each.
+type Joined<'a> = ([&'a [u8]; 3], [usize; 3]);
+
+/// Puts both videos of a frame together without a GPU.
+pub struct Joiner<'a> {
+    average: &'a Planes,
+    details: Option<[Plane<'a>; 3]>,
+    /// Which blocks have only the color of the first video.
+    coarse: Vec<bool>,
+    /// U and V of the last rows.
+    colors: [Vec<u8>; 2],
+}
+
+impl Joiner<'_> {
+    /// `top` must be where a row of blocks starts, and the number of rows even.
+    pub fn rows(&mut self, rows: Range<usize>) -> Joined<'_> {
+        let average = self.average;
+        let shown = |index: usize, rows: Range<usize>| {
+            let stride = average.strides[index];
+            &average.data[index][rows.start * stride..rows.end * stride]
+        };
+        let Some(details) = self.details else {
+            let shift = usize::from(!average.full_color);
+            let colors = rows.start >> shift..rows.end >> shift;
+            let planes = [shown(0, rows), shown(1, colors.clone()), shown(2, colors)];
+            return (planes, average.strides);
+        };
+        let size = average.size;
+        let channels = [(Channel::Blue, 1), (Channel::Red, 2)];
+        for (full, (channel, index)) in self.colors.iter_mut().zip(channels) {
+            let average = average.plane(index);
+            full.resize(rows.len() * size.0, 0);
+            merge(full, channel, average, details, rows.start, size);
+            soften(full, average, &self.coarse, rows.start, size.0);
+        }
+        let [blue, red] = &self.colors;
+        (
+            [shown(0, rows), blue, red],
+            [average.strides[0], size.0, size.0],
+        )
+    }
+}
 
 impl Frame {
     /// Every pixel has its own color.
@@ -209,24 +249,23 @@ impl Frame {
         self.details.is_some() || self.average.has_full_color()
     }
 
-    /// Puts both videos together without a GPU. None if they are on the GPU.
-    pub fn join(&self) -> Option<Joined<'_>> {
+    /// None if the videos are on the GPU.
+    pub fn join(&self) -> Option<Joiner<'_>> {
         let average = self.average.here()?;
-        let mut planes = average.data.each_ref().map(|data| Cow::from(&data[..]));
-        let mut strides = average.strides;
-        if let Some(details) = &self.details {
-            let details = details.here()?;
-            let size = average.size;
-            let details = [0, 1, 2].map(|index| details.plane(index));
-            for (channel, index) in [(Channel::Blue, 1), (Channel::Red, 2)] {
-                let average = average.plane(index);
-                let mut full = merge(channel, average, details, size);
-                soften(&mut full, average, &self.coarse, size);
-                planes[index] = full.into();
-                strides[index] = size.0;
+        let details = match &self.details {
+            Some(details) => {
+                let details = details.here()?;
+                Some([0, 1, 2].map(|index| details.plane(index)))
             }
-        }
-        Some((planes, strides))
+            None => None,
+        };
+        let blocks = average.size.0.div_ceil(SIDE) * average.size.1.div_ceil(SIDE);
+        Some(Joiner {
+            average,
+            details,
+            coarse: chosen(&self.coarse, blocks).collect(),
+            colors: Default::default(),
+        })
     }
 }
 
@@ -809,10 +848,10 @@ impl Decoders {
             return Err(());
         };
         if let Some(data) = data {
-            self.average = Some(data.into());
+            self.average = Some(data);
         }
         if let Some(color) = color {
-            self.details = Some(color.into());
+            self.details = Some(color);
         }
         if *self.coarse != *picture.coarse {
             self.coarse = picture.coarse.into();
@@ -846,8 +885,49 @@ fn timed<T>(work: impl FnOnce() -> T) -> (T, Duration) {
 
 /// Decodes one of the videos.
 enum H264 {
-    Cpu(Box<Decoder>),
+    Cpu(Box<OnCpu>),
     Gpu(decoder::Decoder),
+}
+
+#[derive(Default)]
+struct OnCpu {
+    decoder: Decoder,
+    /// The last pictures. Once nobody shows one, the next can have its memory.
+    pictures: VecDeque<Arc<Video>>,
+}
+
+/// A window shows one, another one may wait for that, and the next is decoded.
+const PICTURES: usize = 4;
+
+impl OnCpu {
+    fn decode(&mut self, data: &[u8]) -> Result<Option<Arc<Video>>, ()> {
+        let is_free = |picture: &Arc<Video>| Arc::strong_count(picture) == 1;
+        let free = self.pictures.iter().position(is_free);
+        let free = free.and_then(|index| self.pictures.remove(index));
+        if let Some(Video::Here(planes)) = free.and_then(Arc::into_inner) {
+            let (width, height) = planes.size;
+            let [y, u, v] = planes.data;
+            self.decoder.recycle_frame(YuvFrame {
+                width,
+                height,
+                y,
+                u,
+                v,
+            });
+        }
+        let Some(decoded) = self.decoder.decode(data).map_err(drop)? else {
+            return Ok(None);
+        };
+        let picture = Arc::new(Video::Here(Planes {
+            size: (decoded.width, decoded.height),
+            strides: [decoded.width, decoded.width / 2, decoded.width / 2],
+            data: [decoded.y, decoded.u, decoded.v],
+            full_color: false,
+        }));
+        self.pictures.truncate(PICTURES - 1);
+        self.pictures.push_front(Arc::clone(&picture));
+        Ok(Some(picture))
+    }
 }
 
 impl Default for H264 {
@@ -862,27 +942,21 @@ impl H264 {
     }
 
     /// Returns None if there is nothing to decode.
-    fn decode(&mut self, data: &[u8]) -> Result<Option<Video>, ()> {
+    fn decode(&mut self, data: &[u8]) -> Result<Option<Arc<Video>>, ()> {
         if data.is_empty() {
             return Ok(None);
         }
-        let decoded = match self {
-            Self::Cpu(decoder) => decoder.decode(data).map_err(drop)?,
-            Self::Gpu(decoder) => return decoder.decode(data).map(Video::OnGpu).map(Some),
-        };
-        Ok(decoded.map(|decoded| {
-            Video::Here(Planes {
-                size: (decoded.width, decoded.height),
-                strides: [decoded.width, decoded.width / 2, decoded.width / 2],
-                data: [decoded.y, decoded.u, decoded.v],
-                full_color: false,
-            })
-        }))
+        match self {
+            Self::Cpu(decoder) => decoder.decode(data),
+            Self::Gpu(decoder) => decoder
+                .decode(data)
+                .map(|decoded| Some(Arc::new(Video::OnGpu(decoded)))),
+        }
     }
 }
 
 /// The same for AV1.
-fn decode_small(decoder: &mut Option<Av1>, data: &[u8]) -> Result<Option<Video>, ()> {
+fn decode_small(decoder: &mut Option<Av1>, data: &[u8]) -> Result<Option<Arc<Video>>, ()> {
     if data.is_empty() {
         return Ok(None);
     }
@@ -891,12 +965,12 @@ fn decode_small(decoder: &mut Option<Av1>, data: &[u8]) -> Result<Option<Video>,
     }
     let decoded = decoder.as_mut().and_then(|decoder| decoder.decode(data));
     let decoded = decoded.ok_or(())?;
-    Ok(Some(Video::Here(Planes {
+    Ok(Some(Arc::new(Video::Here(Planes {
         size: decoded.size,
         data: decoded.planes,
         strides: decoded.strides,
         full_color: true,
-    })))
+    }))))
 }
 
 fn read_cursor(cursor: &Cursor) -> CursorImage {
@@ -929,7 +1003,7 @@ mod tests {
             frames_per_second: 60,
             threads: 1,
             quality: 23,
-            saves_data: false,
+            is_fast: false,
             more_effort: false,
         };
         fae_x264::Encoder::new(settings).unwrap()

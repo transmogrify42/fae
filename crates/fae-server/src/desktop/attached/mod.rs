@@ -13,7 +13,7 @@ pub use clipboard::{Clipboard, Copying};
 pub use speakers::record_speakers;
 
 use super::connections::Controllers;
-use super::encoders::{Encoder, Pixels, X264};
+use super::encoders::{Connection, Encoder, Pixels, X264};
 use super::input::{Input, OneFinger};
 use super::listening::Listening;
 use super::mark::Mark;
@@ -178,16 +178,19 @@ impl Gpu {
         &mut self,
         frames_per_second: u16,
     ) -> std::result::Result<(Pixels, Encoder), String> {
-        self.encoder_on_cpu(frames_per_second, false)
+        self.encoder_on_cpu(frames_per_second, Connection::Usual)
     }
 
     pub fn encoder_on_cpu(
         &self,
         frames_per_second: u16,
-        is_slow: bool,
+        connection: Connection,
     ) -> std::result::Result<(Pixels, Encoder), String> {
-        let (pixels, data) = X264::new(self.size, frames_per_second, is_slow)?;
-        Ok((pixels, Encoder::new(self.size, frames_per_second, data)?))
+        let (pixels, data) = X264::new(self.size, frames_per_second, connection)?;
+        Ok((
+            pixels,
+            Encoder::new(self.size, frames_per_second, data, connection)?,
+        ))
     }
 
     pub fn give_up_encoding(&mut self, _: String) {}

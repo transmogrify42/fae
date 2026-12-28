@@ -174,7 +174,7 @@ impl Nvenc {
 }
 
 impl DataEncoder for Nvenc {
-    fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
+    fn load(&mut self, pixels: &mut Pixels) -> Result<(), String> {
         let Pixels::OnGpu(OnGpu::Nvidia(pixels)) = pixels else {
             return Err("The picture isn't on the GPU".into());
         };
@@ -190,9 +190,8 @@ impl DataEncoder for Nvenc {
         encoder.load(&pixels.planes)
     }
 
-    fn changed(&self) -> (&[bool], &[bool]) {
-        // Which colors have changed isn't known yet, so assume all.
-        (&self.picture.changed, &self.picture.changed)
+    fn changed(&self) -> &[bool] {
+        &self.picture.changed
     }
 
     fn converted(&mut self) -> Result<&Converted, String> {

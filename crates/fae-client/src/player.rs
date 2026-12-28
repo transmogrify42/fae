@@ -152,7 +152,8 @@ fn shrink(frame: &Frame) -> Option<ColorImage> {
     let across = SMALL.min(size[0]).max(1);
     let down = (across * size[1] / size[0].max(1)).max(1);
     let shift = usize::from(!frame.has_full_color());
-    let (planes, strides) = frame.join()?;
+    let mut joiner = frame.join()?;
+    let (planes, strides) = joiner.rows(0..size[1]);
     let pixel = |x: usize, y: usize| -> [f32; 3] {
         if let Some(Some(row)) = frame.exact.get(y / SIDE) {
             let from = ((y % SIDE) * size[0] + x) * 4;

@@ -229,7 +229,7 @@ pub struct VaEncoder {
 }
 
 impl DataEncoder for VaEncoder {
-    fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
+    fn load(&mut self, pixels: &mut Pixels) -> Result<(), String> {
         let Pixels::OnGpu(OnGpu::Va(pixels)) = pixels else {
             return Err("The picture isn't on this GPU".into());
         };
@@ -239,9 +239,8 @@ impl DataEncoder for VaEncoder {
         Ok(())
     }
 
-    fn changed(&self) -> (&[bool], &[bool]) {
-        // Which colors have changed isn't known yet, so assume all.
-        (&self.picture.changed, &self.picture.changed)
+    fn changed(&self) -> &[bool] {
+        &self.picture.changed
     }
 
     fn converted(&mut self) -> Result<&Converted, String> {

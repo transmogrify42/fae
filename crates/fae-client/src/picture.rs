@@ -8,6 +8,7 @@ use crate::pen::Pen;
 use crate::plain;
 use crate::session::{Frame, Video};
 use crate::ui::{Layer, plain_context};
+use crate::upload::Upload;
 use fae_protocol::color::chosen;
 use fae_protocol::{BOARD, Monitor};
 use image::RgbaImage;
@@ -61,6 +62,8 @@ struct Picture {
     size: (u32, u32),
     /// Other windows show the same one.
     whole: wgpu::Texture,
+    /// The newest frame is only in the joiner's `made`.
+    is_behind: bool,
     bindings: wgpu::BindGroup,
 }
 
@@ -69,7 +72,7 @@ struct Joiner {
     pipeline: wgpu::RenderPipeline,
     parts: Option<Parts>,
     /// The picture, if the CPU makes it.
-    pixels: Vec<u8>,
+    made: Upload,
 }
 
 /// The parts of the last frame, on the GPU.
@@ -241,7 +244,7 @@ impl Painter {
         let joiner = Joiner {
             pipeline: new_pipeline(device, wgpu::include_wgsl!("join.wgsl"), WHOLE),
             parts: None,
-            pixels: Vec::new(),
+            made: Upload::default(),
         };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
@@ -322,7 +325,7 @@ impl Painter {
 
     /// Shows the picture of another window's painter.
     pub fn share(&mut self, other: &mut Self) {
-        other.join();
+        other.join_whole();
         let theirs = other.picture.as_ref().map(|picture| &picture.whole);
         let ours = self.picture.as_ref().map(|picture| &picture.whole);
         if ours != theirs {
@@ -355,15 +358,31 @@ impl Painter {
 
     fn join(&mut self) {
         if let Some(frame) = self.waiting.take()
-            && let Some(picture) = &self.picture
+            && let Some(picture) = &mut self.picture
         {
-            self.joiner.join(&self.gpu, &frame, &picture.whole);
+            if !self.gpu.is_imitated {
+                self.joiner.join(&self.gpu, &frame, &picture.whole);
+            } else if self.joiner.make(&self.gpu, &frame, &picture.whole) {
+                picture.is_behind = true;
+            }
+        }
+    }
+
+    /// The same, so that `whole` has it.
+    fn join_whole(&mut self) {
+        self.join();
+        if let Some(picture) = &mut self.picture
+            && std::mem::take(&mut picture.is_behind)
+        {
+            let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+            self.joiner.made.copy(&mut encoder, &picture.whole);
+            self.gpu.queue.submit([encoder.finish()]);
         }
     }
 
     /// What the desktop shows now, without anything over it.
     pub fn shown(&mut self) -> Option<RgbaImage> {
-        self.join();
+        self.join_whole();
         let whole = &self.picture.as_ref()?.whole;
         let mut pixels = read(&self.gpu, whole)?;
         if whole.format() != WHOLE {
@@ -384,6 +403,7 @@ impl Painter {
             size: (whole.width(), whole.height()),
             bindings: bind(&self.gpu.device, &self.pipeline, bindings),
             whole,
+            is_behind: false,
         }
     }
 
@@ -452,6 +472,22 @@ impl Painter {
             CurrentSurfaceTexture::Occluded | CurrentSurfaceTexture::Validation => return false,
         };
         self.join();
+        let size = (self.config.width, self.config.height);
+        let panes = layer.map_or(&[][..], |layer| &layer.panes);
+        // Only if it covers the window as it is.
+        let is_copied = self.copies
+            && has_picture
+            && panes.is_empty()
+            && self.part().is_none()
+            && (self.picture.as_ref().zip(self.shown_area())).is_some_and(|(picture, area)| {
+                picture.size == size
+                    && picture.whole.format() == self.config.format
+                    && [area.x, area.y, area.width, area.height]
+                        == [0.0, 0.0, size.0 as f32, size.1 as f32]
+            });
+        if !is_copied {
+            self.join_whole();
+        }
         let view = target.texture.create_view(&Default::default());
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         let screen = egui_wgpu::ScreenDescriptor {
@@ -496,30 +532,22 @@ impl Painter {
                 pass.draw(0..3, 0..1);
             }
         };
-        let size = (self.config.width, self.config.height);
-        let panes = layer.map_or(&[][..], |layer| &layer.panes);
         let scale = screen.pixels_per_point;
         if !panes.is_empty() {
             let device = &self.gpu.device;
             (self.glass).blur(device, &mut encoder, size, scale, draw_picture);
         }
-        // Only if it covers the window as it is.
-        let copied = shown
-            .filter(|(picture, area)| {
-                let whole = [0.0, 0.0, size.0 as f32, size.1 as f32];
-                self.copies
-                    && picture.size == size
-                    && picture.whole.format() == self.config.format
-                    && [area.x, area.y, area.width, area.height] == whole
-                    && self.part().is_none()
-            })
-            .map(|(picture, _)| picture);
+        let copied = shown.map(|(picture, _)| picture).filter(|_| is_copied);
         if let Some(picture) = copied {
-            encoder.copy_texture_to_texture(
-                picture.whole.as_image_copy(),
-                target.texture.as_image_copy(),
-                picture.whole.size(),
-            );
+            if picture.is_behind {
+                self.joiner.made.copy(&mut encoder, &target.texture);
+            } else {
+                encoder.copy_texture_to_texture(
+                    picture.whole.as_image_copy(),
+                    target.texture.as_image_copy(),
+                    picture.whole.size(),
+                );
+            }
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -569,15 +597,17 @@ impl Painter {
 const WHOLE: TextureFormat = TextureFormat::Rgba8Unorm;
 
 impl Joiner {
+    /// The CPU does it, for a copy into `whole`. Returns whether that worked.
+    fn make(&mut self, gpu: &Gpu, frame: &Frame, whole: &wgpu::Texture) -> bool {
+        let is_blue_first = whole.format() != WHOLE;
+        let size = (frame.width, frame.height);
+        self.made.write(&gpu.device, size, |stride, show| {
+            plain::draw(frame, is_blue_first, stride, show)
+        })
+    }
+
     fn join(&mut self, gpu: &Gpu, frame: &Frame, whole: &wgpu::Texture) {
         let size = (frame.width, frame.height);
-        if gpu.is_imitated {
-            let is_blue_first = whole.format() != WHOLE;
-            if plain::draw(frame, is_blue_first, &mut self.pixels).is_some() {
-                write(&gpu.queue, whole, 0, size, &self.pixels, size.0 * 4);
-            }
-            return;
-        }
         let fits = |parts: &Parts| {
             parts.average.can_have(size, &frame.average)
                 && match &frame.details {
@@ -1075,7 +1105,7 @@ mod tests {
         let mut joiner = Joiner {
             pipeline: new_pipeline(&gpu.device, wgpu::include_wgsl!("join.wgsl"), WHOLE),
             parts: None,
-            pixels: Vec::new(),
+            made: Upload::default(),
         };
         for frame in frames {
             joiner.join(gpu, frame, &whole);
@@ -1146,16 +1176,20 @@ mod tests {
         };
         let shown = joined(&gpu, &[&frame]);
         assert_eq!(shown[..4], [1, 2, 3, 255]);
-        let mut plain = Vec::new();
         for is_blue_first in [false, true] {
-            plain::draw(&frame, is_blue_first, &mut plain).unwrap();
+            let mut plain = vec![0; shown.len()];
+            plain::draw(&frame, is_blue_first, 64 * 4, &mut |from, rows| {
+                plain[from..][..rows.len()].copy_from_slice(rows);
+            })
+            .unwrap();
             if is_blue_first {
                 let pixels = plain.as_chunks_mut::<4>().0.iter_mut();
                 pixels.for_each(|pixel| pixel.swap(0, 2));
             }
             assert!(shown.iter().zip(&plain).all(|(a, b)| a.abs_diff(*b) <= 1));
         }
-        let (planes, strides) = frame.join().unwrap();
+        let mut joiner = frame.join().unwrap();
+        let (planes, strides) = joiner.rows(0..48);
         for (index, shown) in shown.as_chunks::<4>().0.iter().enumerate().skip(1) {
             let (x, y) = (index % 64, index / 64);
             let value = |plane: usize| f32::from(planes[plane][y * strides[plane] + x]);
@@ -1176,7 +1210,6 @@ mod tests {
         let average = Arc::new(on_gpu(&gpu, &frame.average));
         let details = frame.details.as_deref();
         let details = details.map(|details| Arc::new(on_gpu(&gpu, details)));
-        drop((planes, strides));
         (frame.average, frame.details) = (average, details);
         assert!(frame.join().is_none());
         let other = Frame {
@@ -1211,7 +1244,7 @@ mod tests {
             frames_per_second: 60,
             threads: 1,
             quality: 23,
-            saves_data: false,
+            is_fast: false,
             more_effort: false,
         };
         let mut encoders =

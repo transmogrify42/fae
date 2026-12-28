@@ -2486,10 +2486,14 @@ Results so far:
   - [x] The numbers with a graph for each, and a choice of which ones show. Only the frames at first. Not tested: glass on a GPU.
   - [ ] Exact pixels all the time on fast networks: rows are filtered as in ZPNG and compressed with Zstandard. Fae finds out by
     itself when the connection and both computers are fast enough.
-  - [x] Fast connections get H.264 with simpler packing (CAVLC): 13% to 24% more data for the same picture, but 4.7 ms instead of
-    7.1 to encode one of a video on one core, and 2.2 ms instead of 4.5 to decode it.
-  - [ ] Fewer copies. Without a GPU, the server copies a picture three times before it is encoded, and the app five times after
-    decoding it.
+  - [x] Connections with 50 Mbit/s and more get H.264 that is quick to make and to decode: simpler packing (CAVLC), no smoothing of
+    edges, and a fixed quality. On one core, a picture of a video takes 3.6 ms to encode instead of 7.1, and 2.1 ms instead of 4.5 to
+    decode. Noisy photos need twice as much data.
+  - [x] Fewer copies. The server swaps pictures instead of copying them, the app writes them straight into the memory of the window,
+    and the page lets the browser draw whatever moves. A 1080p video with 60 frames per second, with the desktop, the video player and
+    the viewer on the same 4 cores without a GPU: 59 frames per second reach the app instead of 41, and it stutters 5 times per second.
+    Selkies has 59 and 1.4.
+  - [ ] The same for the page, which only shows 50.
   - [ ] 120 frames per second and more without a GPU.
 - [ ] A comparison with Selkies, KasmVNC and TigerVNC in the documentation: frames, dropped frames, delay, data, and the CPU, GPU
   and memory of both computers. One test is on a fast local network, where KasmVNC uses QOI, with 60 and with 120 frames per second.

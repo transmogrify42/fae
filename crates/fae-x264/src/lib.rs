@@ -17,7 +17,7 @@ unsafe extern "C" {
         frames_per_second: c_int,
         threads: c_int,
         quality: c_int,
-        saves_data: c_int,
+        is_fast: c_int,
         more_effort: c_int,
     ) -> *mut Raw;
     fn fae_x264_encode(
@@ -45,8 +45,9 @@ pub struct Settings {
     pub threads: u16,
     /// How good `show` makes a picture if there is room, from 0 (best) to 51.
     pub quality: u8,
-    /// Packs the same pictures into less data, which takes half as long again.
-    pub saves_data: bool,
+    /// Takes half as long, and so does decoding, but makes more data. Only the frames after one that
+    /// was too large get smaller, and `improve` works on all rows.
+    pub is_fast: bool,
     /// Takes about twice as long, and makes better pictures of the same size.
     pub more_effort: bool,
 }
@@ -68,9 +69,14 @@ pub struct Frame<'a> {
 /// More than any frame needs, in kilobits.
 const NO_LIMIT: c_int = 20_000;
 
+/// How much higher the quantizer of a fast encoder can be.
+const MOST_WORSE: f32 = 19.0;
+
 pub struct Encoder {
     raw: NonNull<Raw>,
     settings: Settings,
+    /// How many bytes the last changes would have needed at the best quality, if this `is_fast`.
+    at_best: f32,
 }
 
 // SAFETY: x264 has no ties to the thread that opened it.
@@ -92,18 +98,29 @@ impl Encoder {
                 settings.frames_per_second.into(),
                 settings.threads.into(),
                 settings.quality.into(),
-                settings.saves_data.into(),
+                settings.is_fast.into(),
                 settings.more_effort.into(),
             )
         };
-        NonNull::new(raw).map(|raw| Self { raw, settings })
+        NonNull::new(raw).map(|raw| Self {
+            raw,
+            settings,
+            at_best: 0.0,
+        })
     }
 
     /// Encodes the picture as well as that is possible with about this many bytes. A
     /// `whole` frame can be decoded without those before it. Returns None if x264 fails.
     pub fn show(&mut self, picture: Picture, whole: bool, largest: usize) -> Option<Frame<'_>> {
-        let kilobits = (largest / 125).clamp(8, NO_LIMIT as usize) as c_int;
-        self.encode(picture, whole, -1, &(0..0), kilobits)
+        if !self.settings.is_fast {
+            let kilobits = (largest / 125).clamp(8, NO_LIMIT as usize) as c_int;
+            return self.encode(picture, whole, -1, &(0..0), kilobits);
+        }
+        // With 6 more, a frame has about half as many bytes.
+        let too_large = (self.at_best / largest.max(1) as f32).max(1.0);
+        let worse_by = (too_large.log2() * 6.0).ceil().min(MOST_WORSE);
+        let quantizer = c_int::from(self.settings.quality) + worse_by as c_int;
+        self.encode(picture, whole, quantizer, &(0..0), NO_LIMIT)
     }
 
     /// Improves only these rows of the last picture. Blocks of 16 rows belong together. The
@@ -154,6 +171,13 @@ impl Encoder {
             )
         };
         let size = usize::try_from(size).ok().filter(|&size| size > 0)?;
+        if self.settings.is_fast {
+            worse_by = (quantizer - c_int::from(self.settings.quality)) as f32;
+            // Whole pictures say nothing about the next changes.
+            if !whole && worse_by >= 0.0 {
+                self.at_best = size as f32 * (worse_by / 6.0).exp2();
+            }
+        }
         // SAFETY: x264 keeps these bytes until the next call, which needs `self` again.
         let data = unsafe { std::slice::from_raw_parts(data, size) };
         Some(Frame { data, worse_by })
@@ -179,7 +203,7 @@ mod tests {
             frames_per_second: 60,
             threads: 2,
             quality: 23,
-            saves_data: false,
+            is_fast: false,
             more_effort: false,
         }
     }
@@ -233,6 +257,37 @@ mod tests {
             assert!(size > limit / 2, "{frame}: {size} of {limit}");
             assert!(encoded.worse_by > 8.0, "{frame}: {}", encoded.worse_by);
         }
+    }
+
+    #[test]
+    fn a_fast_encoder_soon_finds_its_limit() {
+        let mut encoder = Encoder::new(Settings {
+            is_fast: true,
+            ..settings(false)
+        })
+        .unwrap();
+        let mut seed = 1_u32;
+        let mut show = |limit| {
+            let noise = (0..320 * 180).map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 24) as u8
+            });
+            let luma: Vec<u8> = noise.collect();
+            let picture = Picture {
+                planes: [&luma, &luma, &luma],
+                strides: [320; 3],
+            };
+            let shown = encoder.show(picture, false, limit).unwrap();
+            (shown.data.len(), shown.worse_by)
+        };
+        // The first one is whole.
+        show(1_000_000);
+        assert_eq!(show(1_000_000).1, 0.0);
+        let sizes = [0; 6].map(|_| show(32_000).0);
+        assert!(sizes[2..].iter().all(|&size| size < 40_000), "{sizes:?}");
+        assert!(sizes[2..].iter().all(|&size| size > 16_000), "{sizes:?}");
+        show(1_000_000);
+        assert_eq!(show(1_000_000).1, 0.0);
     }
 
     #[test]

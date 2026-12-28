@@ -22,7 +22,7 @@ const IN_VAIN: u32 = 2;
 const START: u32 = 5_000;
 const LOWEST: u32 = 1_000;
 /// More than this makes hardly any difference to the eye.
-const HIGHEST: u32 = 50_000;
+pub const HIGHEST: u32 = 50_000;
 /// With this much, most work looks as good as it can.
 pub const PLENTY: u32 = 15_000;
 

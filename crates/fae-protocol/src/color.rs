@@ -63,21 +63,23 @@ pub fn split(
     }
 }
 
-/// The opposite of `split`. No color is off by more than 2 because of it.
+/// The opposite of `split`, for the rows from `top` that fit into `full`. No color is off by more
+/// than 2 because of it. `top` and the number of rows must be even.
 pub fn merge(
+    full: &mut [u8],
     channel: Channel,
     average: Plane,
     details: [Plane; 3],
+    top: usize,
     (width, height): (usize, usize),
-) -> Vec<u8> {
+) {
     let half = width / 2;
     let [places, blue, red] = details;
     let (from, diagonal) = match channel {
         Channel::Blue => (0, blue),
         Channel::Red => (half, red),
     };
-    let mut full = vec![0; width * height];
-    for (y, rows) in full.chunks_exact_mut(2 * width).enumerate() {
+    for (y, rows) in (top / 2..).zip(full.chunks_exact_mut(2 * width)) {
         let (upper, lower) = rows.split_at_mut(width);
         let average = average.row(y, 0, half);
         let across = places.row(y, from, half);
@@ -96,7 +98,6 @@ pub fn merge(
             |[across, down, diagonal]| [across - down - diagonal, diagonal - across - down],
         );
     }
-    full
 }
 
 /// Counts blocks in the order that they have in the picture: first how many are not chosen,
@@ -126,21 +127,20 @@ pub fn chosen(counts: &[u8], blocks: usize) -> impl Iterator<Item = bool> {
     chosen.chain(std::iter::repeat(false)).take(blocks)
 }
 
-/// Replaces the color of the blocks that are `coarse` with one for every four pixels.
-pub fn soften(full: &mut [u8], average: Plane, coarse: &[u8], (width, height): (usize, usize)) {
+/// Replaces the color of the blocks that are `coarse` with one for every four pixels, in the rows
+/// from `top` that fit into `full`. `top` must be where a row of blocks starts.
+pub fn soften(full: &mut [u8], average: Plane, coarse: &[bool], top: usize, width: usize) {
     let across = width.div_ceil(16);
-    let blocks = across * height.div_ceil(16);
-    for (block, is_coarse) in chosen(coarse, blocks).enumerate() {
-        if !is_coarse {
-            continue;
-        }
-        let (left, top) = (block % across * 16, block / across * 16);
-        let columns = left..(left + 16).min(width);
-        for y in top..(top + 16).min(height) {
-            let colors = average.row(y / 2, left / 2, columns.len() / 2);
-            let row = &mut full[y * width..][columns.clone()];
-            for (pair, color) in row.as_chunks_mut::<2>().0.iter_mut().zip(colors) {
-                *pair = [*color; 2];
+    let rows = full.chunks_mut(width * 16);
+    for (row, (full, coarse)) in rows.zip(coarse.chunks(across).skip(top / 16)).enumerate() {
+        for (left, _) in (0..).step_by(16).zip(coarse).filter(|(_, coarse)| **coarse) {
+            let columns = left..(left + 16).min(width);
+            for (y, line) in full.chunks_exact_mut(width).enumerate() {
+                let colors = average.row((top + row * 16 + y) / 2, left / 2, columns.len() / 2);
+                let pairs = line[columns.clone()].as_chunks_mut::<2>().0.iter_mut();
+                for (pair, color) in pairs.zip(colors) {
+                    *pair = [*color; 2];
+                }
             }
         }
     }
@@ -211,7 +211,12 @@ mod tests {
             plane(&details[2], half),
         ];
         for ((channel, full), average) in full.iter().zip(&averages) {
-            let merged = merge(*channel, plane(average, half), details, SIZE);
+            let mut merged = vec![0; full.len()];
+            let average = plane(average, half);
+            // In two parts, which must make no difference.
+            let (upper, lower) = merged.split_at_mut(2 * SIZE.0);
+            merge(upper, *channel, average, details, 0, SIZE);
+            merge(lower, *channel, average, details, 2, SIZE);
             let off = merged.iter().zip(full).map(|(a, b)| a.abs_diff(*b));
             assert!(off.max().unwrap() <= 2, "{channel:?}");
         }
@@ -229,13 +234,16 @@ mod tests {
             data: &vec![9; SIZE.0 * SIZE.1 / 4],
             stride: SIZE.0 / 2,
         };
-        soften(&mut full, average, &coarse, SIZE);
+        let coarse: Vec<_> = chosen(&coarse, 640).collect();
+        let (upper, lower) = full.split_at_mut(32 * SIZE.0);
+        soften(upper, average, &coarse, 0, SIZE.0);
+        soften(lower, average, &coarse, 32, SIZE.0);
         for (i, color) in full.iter().enumerate() {
             let block = i / SIZE.0 / 16 * 40 + i % SIZE.0 / 16;
             assert_eq!(*color == 9, is_coarse(block), "{i}");
         }
         assert_eq!(count([false; 300]), [255, 0]);
-        soften(&mut full, average, &[255; 9], SIZE);
+        assert_eq!(chosen(&[255; 9], 640).count(), 640);
     }
 
     #[test]

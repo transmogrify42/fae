@@ -4,6 +4,7 @@ use super::Size;
 use super::converting::Converted;
 use super::details::Details;
 use super::exact::Exact;
+use super::rate::HIGHEST;
 use super::system::OnGpu;
 use fae_protocol::{Format, Strip};
 use fae_x264::{Picture, Settings};
@@ -23,6 +24,13 @@ impl Pixels {
         match self {
             Self::InMemory(pixels) => pixels,
             Self::OnGpu(_) => &[],
+        }
+    }
+
+    fn in_memory_mut(&mut self) -> Result<&mut Vec<u8>, String> {
+        match self {
+            Self::InMemory(pixels) => Ok(pixels),
+            Self::OnGpu(_) => Err("The picture is on the GPU".into()),
         }
     }
 }
@@ -48,11 +56,10 @@ impl Video<'_> {
 /// Encodes `Video::data`, and has the original picture.
 pub trait DataEncoder: Send {
     /// Takes a new picture, of the kind and size that it was made for.
-    fn load(&mut self, pixels: &Pixels) -> Result<(), String>;
+    fn load(&mut self, pixels: &mut Pixels) -> Result<(), String>;
 
-    /// Which blocks of the picture differ from the one before, and in which the details of
-    /// the color may.
-    fn changed(&self) -> (&[bool], &[bool]);
+    /// Which blocks of the picture differ from the one before.
+    fn changed(&self) -> &[bool];
 
     /// The picture, which may only now be brought here from the GPU.
     fn converted(&mut self) -> Result<&Converted, String>;
@@ -64,6 +71,11 @@ pub trait DataEncoder: Send {
     /// Improves only these rows of the last picture. Blocks of 16 rows belong together. The
     /// quantizer sets the quality, from 0 (best) to 51.
     fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String>;
+
+    /// The next picture is whole, and for this kind of connection from then on.
+    fn suit(&mut self, _connection: Connection) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// x264, which works on every computer.
@@ -71,6 +83,39 @@ pub struct X264 {
     size: Size,
     picture: Converted,
     encoder: fae_x264::Encoder,
+    frames_per_second: u16,
+}
+
+/// How good it makes a picture if there is room, from 0 (best) to 51.
+const QUALITY: u8 = 23;
+/// The same for details of the color. While something moves, nobody sees finer ones than this.
+const COLOR_QUALITY: u8 = 30;
+
+/// What the CPU encodes for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Connection {
+    /// More effort makes far better pictures here.
+    Slow,
+    Usual,
+    /// More data is cheaper than more of the CPU, on both sides.
+    Fast,
+}
+
+impl Connection {
+    /// How it is now, with so many kilobits per second. A bit less is no reason to change back,
+    /// because each change needs a whole picture.
+    fn now(self, before: Self, kilobits_per_second: u32) -> Self {
+        let enough = if before == Self::Fast {
+            HIGHEST / 2
+        } else {
+            HIGHEST
+        };
+        if kilobits_per_second >= enough {
+            Self::Fast
+        } else {
+            self
+        }
+    }
 }
 
 /// More pixels than this take too long with more effort.
@@ -80,7 +125,7 @@ fn open(
     size: Size,
     frames_per_second: u16,
     quality: u8,
-    is_slow: bool,
+    connection: Connection,
 ) -> Result<fae_x264::Encoder, String> {
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let pixels = usize::from(size.width) * usize::from(size.height);
@@ -91,8 +136,8 @@ fn open(
         frames_per_second,
         threads: threads.min(8) as u16,
         quality,
-        saves_data: is_slow,
-        more_effort: is_slow && threads >= 4 && pixels <= MOST_PIXELS,
+        is_fast: connection == Connection::Fast,
+        more_effort: connection == Connection::Slow && threads >= 4 && pixels <= MOST_PIXELS,
     });
     encoder.ok_or_else(|| "The video encoder refused the desktop's size".into())
 }
@@ -112,32 +157,29 @@ fn failed() -> String {
 }
 
 impl X264 {
-    /// `is_slow` is for a slow connection, where more effort makes far better pictures.
     pub fn new(
         size: Size,
         frames_per_second: u16,
-        is_slow: bool,
+        connection: Connection,
     ) -> Result<(Pixels, Self), String> {
         let pixels = usize::from(size.width) * usize::from(size.height);
         let encoder = Self {
             size,
             picture: Converted::new(size),
-            encoder: open(size, frames_per_second, 23, is_slow)?,
+            encoder: open(size, frames_per_second, QUALITY, connection)?,
+            frames_per_second,
         };
         Ok((Pixels::InMemory(vec![0; pixels * 4]), encoder))
     }
 }
 
 impl DataEncoder for X264 {
-    fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
-        match pixels {
-            Pixels::InMemory(pixels) => self.picture.load(pixels),
-            Pixels::OnGpu(_) => Err("The picture is on the GPU".into()),
-        }
+    fn load(&mut self, pixels: &mut Pixels) -> Result<(), String> {
+        self.picture.load(pixels.in_memory_mut()?)
     }
 
-    fn changed(&self) -> (&[bool], &[bool]) {
-        (&self.picture.changed, &self.picture.changed_details)
+    fn changed(&self) -> &[bool] {
+        &self.picture.changed
     }
 
     fn converted(&mut self) -> Result<&Converted, String> {
@@ -154,6 +196,11 @@ impl DataEncoder for X264 {
         let picture = picture(self.size, &self.picture.planes);
         let data = self.encoder.improve(picture, rows, quantizer);
         data.ok_or_else(failed)
+    }
+
+    fn suit(&mut self, connection: Connection) -> Result<(), String> {
+        self.encoder = open(self.size, self.frames_per_second, QUALITY, connection)?;
+        Ok(())
     }
 }
 
@@ -184,12 +231,12 @@ impl Av1 {
 }
 
 impl DataEncoder for Av1 {
-    fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
-        self.picture.load(pixels.in_memory())
+    fn load(&mut self, pixels: &mut Pixels) -> Result<(), String> {
+        self.picture.load(pixels.in_memory_mut()?)
     }
 
-    fn changed(&self) -> (&[bool], &[bool]) {
-        (&self.picture.changed, &self.picture.changed_details)
+    fn changed(&self) -> &[bool] {
+        &self.picture.changed
     }
 
     fn converted(&mut self) -> Result<&Converted, String> {
@@ -227,6 +274,10 @@ pub struct Encoder {
     settled: bool,
     /// The last details have been improved, so that only the picture's own rows need it.
     details_are_sharp: bool,
+    frames_per_second: u16,
+    /// What it was made for, and what it works for now.
+    connection: Connection,
+    connection_now: Connection,
 }
 
 impl Encoder {
@@ -234,16 +285,20 @@ impl Encoder {
         size: Size,
         frames_per_second: u16,
         data: impl DataEncoder + 'static,
+        connection: Connection,
     ) -> Result<Self, String> {
-        // While something moves, nobody sees finer details of its color than this.
-        let color = open(size, frames_per_second, 30, false)?;
-        Ok(Self::with(size, Box::new(data), Format::H264, Some(color)))
+        let color = open(size, frames_per_second, COLOR_QUALITY, Connection::Usual)?;
+        let (data, color) = (Box::new(data), Some(color));
+        let mut encoder = Self::with(size, data, Format::H264, color, frames_per_second);
+        (encoder.connection, encoder.connection_now) = (connection, connection);
+        Ok(encoder)
     }
 
     /// With AV1, on the CPU.
     pub fn small(size: Size, frames_per_second: u16) -> Result<(Pixels, Self), String> {
         let (pixels, data) = Av1::new(size, frames_per_second)?;
-        Ok((pixels, Self::with(size, Box::new(data), Format::Av1, None)))
+        let encoder = Self::with(size, Box::new(data), Format::Av1, None, frames_per_second);
+        Ok((pixels, encoder))
     }
 
     fn with(
@@ -251,6 +306,7 @@ impl Encoder {
         data: Box<dyn DataEncoder>,
         format: Format,
         color: Option<fae_x264::Encoder>,
+        frames_per_second: u16,
     ) -> Self {
         Self {
             size,
@@ -262,6 +318,9 @@ impl Encoder {
             only_data: false,
             settled: false,
             details_are_sharp: false,
+            frames_per_second,
+            connection: Connection::Slow,
+            connection_now: Connection::Slow,
         }
     }
 
@@ -269,12 +328,30 @@ impl Encoder {
         self.format
     }
 
+    /// Works for a connection with so many kilobits per second from now on. Returns whether the next
+    /// picture has to be whole because of that.
+    pub fn suit(&mut self, kilobits_per_second: u32) -> Result<bool, String> {
+        let now = (self.connection).now(self.connection_now, kilobits_per_second);
+        // AV1 is only for slow ones.
+        let Some(color) = self.color.as_mut().filter(|_| now != self.connection_now) else {
+            return Ok(false);
+        };
+        let for_color = match now {
+            Connection::Fast => now,
+            _ => Connection::Usual,
+        };
+        *color = open(self.size, self.frames_per_second, COLOR_QUALITY, for_color)?;
+        self.data.suit(now)?;
+        self.connection_now = now;
+        Ok(true)
+    }
+
     /// Takes a new picture, of the kind that `data` needs.
-    pub fn load(&mut self, pixels: &Pixels, now: Instant) -> Result<(), String> {
+    pub fn load(&mut self, pixels: &mut Pixels, now: Instant) -> Result<(), String> {
         self.data.load(pixels)?;
-        let (changed, changed_details) = self.data.changed();
+        let changed = self.data.changed();
         if self.color.is_some() {
-            self.details.load(changed_details, now);
+            self.details.load(changed, now);
         }
         self.exact.load(changed);
         Ok(())
@@ -347,8 +424,12 @@ impl Encoder {
     }
 
     /// How many rows `improve` knows: those of the picture, and then those of the second
-    /// video if that is needed and isn't sharp yet.
+    /// video if that is needed and isn't sharp yet. None for a fast connection, which gets the
+    /// original pixels at once.
     pub fn rows(&self) -> u32 {
+        if self.connection_now == Connection::Fast && !self.only_data {
+            return 0;
+        }
         // Each video starts at a block of its own.
         let one = u32::from(self.size.height).next_multiple_of(16);
         if self.details_are_sharp || self.only_data || self.color.is_none() {
@@ -421,7 +502,7 @@ mod tests {
     }
 
     impl DataEncoder for StandIn {
-        fn load(&mut self, pixels: &Pixels) -> Result<(), String> {
+        fn load(&mut self, pixels: &mut Pixels) -> Result<(), String> {
             self.x264.load(pixels)?;
             let changed = self.x264.picture.changed.iter();
             let changed: Vec<u8> = changed.map(|&changed| changed.into()).collect();
@@ -430,8 +511,8 @@ mod tests {
             Ok(())
         }
 
-        fn changed(&self) -> (&[bool], &[bool]) {
-            (&self.later.changed, &self.later.changed)
+        fn changed(&self) -> &[bool] {
+            &self.later.changed
         }
 
         fn converted(&mut self) -> Result<&Converted, String> {
@@ -465,7 +546,7 @@ mod tests {
     #[test]
     fn pictures_leave_the_gpu_only_where_and_when_they_are_needed() {
         let copied = Arc::new(AtomicUsize::new(0));
-        let (_, x264) = X264::new(SIZE, 60, false).unwrap();
+        let (_, x264) = X264::new(SIZE, 60, Connection::Usual).unwrap();
         let data = StandIn {
             x264,
             pixels: Vec::new(),
@@ -474,16 +555,16 @@ mod tests {
         };
         // As if everything here took no time.
         let now = Instant::now();
-        let mut encoder = Encoder::new(SIZE, 60, data).unwrap();
+        let mut encoder = Encoder::new(SIZE, 60, data, Connection::Usual).unwrap();
         let copied = || copied.swap(0, Relaxed);
         // Of the 14 rows of blocks, the last 2 move, which have 22 lines.
         let moving = 330 * 200 * 4;
-        encoder.load(&noise(0, moving), now).unwrap();
+        encoder.load(&mut noise(0, moving), now).unwrap();
         encoder.show(true, usize::MAX, false, now).unwrap();
         assert_eq!(copied(), 214);
 
         for number in 1..30 {
-            encoder.load(&noise(number, moving), now).unwrap();
+            encoder.load(&mut noise(number, moving), now).unwrap();
             let video = encoder.show(false, usize::MAX, false, now).unwrap();
             let has_color = !video.color.is_empty();
             // The first whole frame was one of these too.
@@ -513,16 +594,16 @@ mod tests {
     #[test]
     fn whoever_wants_only_data_costs_nothing_more() {
         let copied = Arc::new(AtomicUsize::new(0));
-        let (_, x264) = X264::new(SIZE, 60, false).unwrap();
+        let (_, x264) = X264::new(SIZE, 60, Connection::Usual).unwrap();
         let data = StandIn {
             x264,
             pixels: Vec::new(),
             later: Later::new(SIZE),
             copied: Arc::clone(&copied),
         };
-        let mut encoder = Encoder::new(SIZE, 60, data).unwrap();
+        let mut encoder = Encoder::new(SIZE, 60, data, Connection::Usual).unwrap();
         let now = Instant::now();
-        encoder.load(&noise(0, 0), now).unwrap();
+        encoder.load(&mut noise(0, 0), now).unwrap();
         let video = encoder.show(true, usize::MAX, true, now).unwrap();
         assert!(!video.data.is_empty() && video.color.is_empty());
         assert!(!encoder.settle());

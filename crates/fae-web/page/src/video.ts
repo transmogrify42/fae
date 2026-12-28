@@ -9,8 +9,14 @@ export interface Planes {
   /** Where each plane starts, and how many bytes from one row to the next. With only two, the
    * second one has U and V in turns. */
   layout: PlaneLayout[];
-  /** The same as the browser has it. It is only there until the next one has been decoded. */
-  frame?: VideoFrame;
+}
+
+/** A picture that is only there until the next one has been decoded. */
+export interface Decoded {
+  frame: VideoFrame;
+  isFull: boolean;
+  /** Reading what is in it takes a while. */
+  read: () => Promise<Planes>;
 }
 
 const SLICE = 1;
@@ -131,7 +137,7 @@ export class Video {
   #planes = new Uint8Array();
 
   /** Must not be called again before it is done. Fails if something is damaged. */
-  async decode(data: Uint8Array, isAv1 = false): Promise<Planes> {
+  async decode(data: Uint8Array, isAv1 = false): Promise<Decoded> {
     const start = isAv1 ? codecOfAv1(data) : codec(data);
     if (start !== undefined && (start !== this.#codec || this.#decoder?.state !== "configured")) {
       this.close();
@@ -148,7 +154,7 @@ export class Video {
     });
     this.#frame?.close();
     this.#frame = frame;
-    return { ...(await this.#read(frame, isAv1)), frame };
+    return { frame, isFull: isAv1, read: () => this.#read(frame, isAv1) };
   }
 
   close(): void {

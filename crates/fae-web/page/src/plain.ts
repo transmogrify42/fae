@@ -2,7 +2,7 @@
 
 import { SIDE, runs } from "./blocks.ts";
 import type { Painter } from "./painter.ts";
-import type { Planes } from "./video.ts";
+import type { Decoded, Planes } from "./video.ts";
 
 /** Colors can come out this far below 0, and above 255. */
 const BEYOND = 512;
@@ -182,13 +182,14 @@ export function compare(now: Planes, before: Planes, changed: Uint8Array): boole
   return true;
 }
 
-/** The browser draws videos much faster than `convert`, but always all of it. So that is only worth
- * it for more than one in this many blocks. */
-const FEW = 4;
-
 export class PlainPainter implements Painter {
   #canvas: OffscreenCanvas;
   #context: OffscreenCanvasRenderingContext2D;
+  #frame: VideoFrame | undefined;
+  #isFull = false;
+  /** Nothing of it has been drawn. */
+  #isNew = false;
+  /** What was in the last one that had to be read. */
   #video: Planes | undefined;
   #details: Planes | undefined;
   /** What the shader's `blocks` has. */
@@ -209,14 +210,28 @@ export class PlainPainter implements Painter {
   }
 
   get hasDetails(): boolean {
-    return this.#details !== undefined || this.#video?.isFull === true;
+    return this.#details !== undefined || this.#isFull;
   }
 
-  setVideo(planes: Planes): void {
-    if (!this.#video || !compare(planes, this.#video, this.#isOld)) {
-      this.#isOld.fill(1);
+  /** Whatever moves has no color for each pixel, so it looks the same if the browser draws it, which
+   * is much faster. The rest only gets sharper, and that can wait. */
+  needsPlanes(state: Uint8Array): boolean {
+    return (
+      this.#details !== undefined
+      && state.some((now, i) => now === 0 && (this.#isOld[i] !== 0 || this.#state[i] !== 0))
+    );
+  }
+
+  setVideo({ frame, isFull }: Decoded, planes: Planes | undefined): void {
+    this.#frame = frame;
+    this.#isFull = isFull;
+    this.#isNew = true;
+    if (planes) {
+      if (!this.#video || !compare(planes, this.#video, this.#isOld)) {
+        this.#isOld.fill(1);
+      }
+      this.#video = planes;
     }
-    this.#video = planes;
   }
 
   setDetails(planes: Planes | undefined): void {
@@ -271,15 +286,18 @@ export class PlainPainter implements Painter {
     this.#isOld.fill(0);
   }
 
-  /** Whatever moves has no color for each pixel, so it looks the same if the browser draws it. */
   #drawMoving(width: number, across: number): void {
-    const { frame } = this.#video!;
     const isWhole = this.#details === undefined;
     const wanted = this.#state.map((state, i) =>
-      Number((state & 2) === 0 && (isWhole || (state & 1) !== 0) && this.#isOld[i] === 1),
+      Number(
+        (state & 2) === 0
+        && (isWhole || (state & 1) !== 0)
+        && (this.#isNew || this.#isOld[i] === 1),
+      ),
     );
+    this.#isNew = false;
     const count = wanted.reduce((sum, one) => sum + one, 0);
-    if (!frame || count * FEW < wanted.length) {
+    if (count === 0) {
       return;
     }
     this.#context.save();
@@ -292,7 +310,7 @@ export class PlainPainter implements Painter {
       }
       this.#context.clip();
     }
-    this.#context.drawImage(frame, 0, 0);
+    this.#context.drawImage(this.#frame!, 0, 0);
     this.#context.restore();
     wanted.forEach((one, i) => (this.#isOld[i]! &= 1 - one));
   }

@@ -3,12 +3,20 @@
 import { SIDE, chosen, runs } from "./blocks.ts";
 import { Format, type Picture } from "./messages.ts";
 import type { Painter } from "./painter.ts";
-import { Video } from "./video.ts";
+import { type Decoded, Video } from "./video.ts";
+
+/** Nothing moves if no picture comes for so many milliseconds. */
+const STILL = 50;
 
 export class Pictures {
   #painter: Painter;
   #data = new Video();
   #color = new Video();
+  #last: Decoded | undefined;
+  /** Whether the painter knows what is in it. */
+  #isRead = false;
+  #settling: Promise<void> | undefined;
+  #timer: ReturnType<typeof setTimeout> | undefined;
   #size = "";
   /** Which blocks show their original pixels, with 1 for each. */
   #exact = new Uint8Array();
@@ -20,6 +28,8 @@ export class Pictures {
   }
 
   close(): void {
+    clearTimeout(this.#timer);
+    this.#last = undefined;
     this.#data.close();
     this.#color.close();
   }
@@ -27,6 +37,8 @@ export class Pictures {
   /** Returns whether it shows something new. Fails if something is damaged. Must not be
    * called again before it is done. */
   async show(picture: Picture): Promise<boolean> {
+    clearTimeout(this.#timer);
+    await this.#settling;
     if (this.#isLost && !picture.whole) {
       return false;
     }
@@ -57,11 +69,8 @@ export class Pictures {
       this.#size = `${width} ${height}`;
       this.#exact = new Uint8Array(blocks);
     }
-    if (video) {
-      this.#painter.setVideo(video);
-    }
     if (details || whole) {
-      this.#painter.setDetails(details);
+      this.#painter.setDetails(await details?.read());
     }
     for (const strip of strips) {
       this.#painter.setOriginal(strip.pixels, strip.row, runs(strip.blocks), [width, height]);
@@ -76,9 +85,32 @@ export class Pictures {
       this.#exact[i]! &= wanted[i]!;
       state[i]! += this.#exact[i]! * 2;
     }
+    if (video) {
+      this.#last = video;
+      this.#isRead = false;
+    }
+    const isNeeded = !this.#isRead && this.#painter.needsPlanes(state);
+    if (this.#last && (video || isNeeded)) {
+      this.#painter.setVideo(this.#last, isNeeded ? await this.#last.read() : undefined);
+      this.#isRead = isNeeded;
+    }
     this.#painter.setBlocks(state, across);
     this.#painter.draw(width, height);
     this.#isLost = false;
+    if (!this.#isRead) {
+      this.#timer = setTimeout(() => {
+        this.#settling = this.#settle(width, height).catch(() => {});
+      }, STILL);
+    }
     return true;
+  }
+
+  /** Shows what has only become sharper. */
+  async #settle(width: number, height: number): Promise<void> {
+    if (this.#last) {
+      this.#painter.setVideo(this.#last, await this.#last.read());
+      this.#painter.draw(width, height);
+      this.#isRead = true;
+    }
   }
 }

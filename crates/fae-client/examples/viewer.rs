@@ -501,7 +501,8 @@ fn main() {
 fn save(frame: &Frame, file: &str) {
     let mut pixels = Vec::new();
     let shared = if frame.has_full_color() { 0 } else { 1 };
-    let (planes, strides) = frame.join().expect("nothing decodes on the GPU here");
+    let mut joiner = frame.join().expect("nothing decodes on the GPU here");
+    let (planes, strides) = joiner.rows(0..frame.height as usize);
     for y in 0..frame.height {
         let row = frame.exact[y as usize / 16].as_deref();
         for x in 0..frame.width {

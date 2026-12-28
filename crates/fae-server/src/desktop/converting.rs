@@ -26,9 +26,8 @@ pub struct Converted {
     /// The same for the second one, which `fae_protocol::Picture::color` describes. Empty if
     /// `planes` has everything.
     pub details: [Vec<u8>; 3],
-    /// Which blocks differ from the picture before in `pixels`, and which in `details`.
+    /// Which blocks differ from the picture before.
     pub changed: Vec<bool>,
-    pub changed_details: Vec<bool>,
 }
 
 /// The same for pictures from the GPU, but brought up to date only when that is needed.
@@ -84,8 +83,10 @@ impl Later {
         if !self.behind.is_empty() {
             let line = self.width * 4;
             let lines = self.behind.start * line..self.behind.end * line;
-            copy(self.behind.clone(), &mut self.pixels[lines])?;
-            self.converted.load(&self.pixels)?;
+            copy(self.behind.clone(), &mut self.pixels[lines.clone()])?;
+            self.converted.load(&mut self.pixels)?;
+            // Those are the ones before, and only the next changes come from the GPU.
+            self.pixels[lines.clone()].copy_from_slice(&self.converted.pixels[lines]);
             self.behind = 0..0;
         }
         Ok(&self.converted)
@@ -95,23 +96,13 @@ impl Later {
 /// A row of blocks in all of that.
 struct Row<'a> {
     new: &'a [u8],
-    pixels: &'a mut [u8],
+    old: &'a [u8],
     y: &'a mut [u8],
     colors: [&'a mut [u8]; 2],
     /// Across and down, each with the details of U on the left and V on the right.
     places: [&'a mut [u8]; 2],
     diagonals: [&'a mut [u8]; 2],
     changed: &'a mut [bool],
-    changed_details: &'a mut [bool],
-}
-
-/// Where a thread puts what isn't needed later.
-struct Scratch {
-    /// U and V with a color for each pixel.
-    full: [Vec<u8>; 2],
-    /// As in `Row`.
-    places: [Vec<u8>; 2],
-    diagonals: [Vec<u8>; 2],
 }
 
 impl Converted {
@@ -144,34 +135,31 @@ impl Converted {
             planes,
             details,
             changed: vec![false; blocks],
-            changed_details: vec![false; blocks],
         }
     }
 
-    /// Takes the next picture, which has pixels like `pixels`.
-    pub fn load(&mut self, new: &[u8]) -> Result<(), String> {
+    /// Takes the next picture, which has pixels like `pixels`, and leaves the last ones there.
+    pub fn load(&mut self, new: &mut Vec<u8>) -> Result<(), String> {
         let width = self.width;
         self.changed.fill(false);
-        self.changed_details.fill(false);
         let [y, u, v] = self.planes.each_mut();
         let [places, blue, red] = self.details.each_mut();
         let half = places.len() / 2;
         let (across, down) = places.split_at_mut(half);
         let color = width * SIDE * u.len() / y.len();
-        let mut pixels = self.pixels.chunks_mut(width * SIDE * 4);
+        let mut old = self.pixels.chunks(width * SIDE * 4);
         let mut y = y.chunks_mut(width * SIDE);
         let mut colors = [u, v].map(|plane| plane.chunks_mut(color));
         let mut places = [across, down].map(|plane| plane.chunks_mut(width * SIDE / 2));
         let mut diagonals = [blue, red].map(|plane| plane.chunks_mut(width * SIDE / 4));
         let blocks = width.div_ceil(SIDE);
         let mut changed = self.changed.chunks_mut(blocks);
-        let mut changed_details = self.changed_details.chunks_mut(blocks);
         let mut rows = Vec::new();
         for new in new.chunks(width * SIDE * 4) {
             let next = "both pictures have the same size";
             rows.push(Row {
                 new,
-                pixels: pixels.next().expect(next),
+                old: old.next().expect(next),
                 y: y.next().expect(next),
                 colors: colors.each_mut().map(|plane| plane.next().expect(next)),
                 places: places
@@ -181,7 +169,6 @@ impl Converted {
                     .each_mut()
                     .map(|part| part.next().unwrap_or_default()),
                 changed: changed.next().expect(next),
-                changed_details: changed_details.next().expect(next),
             });
         }
         let for_each = rows.len().div_ceil(THREADS);
@@ -192,19 +179,17 @@ impl Converted {
                 .collect();
             let mut results = threads.into_iter().map(ScopedJoinHandle::join);
             results.try_for_each(|result| result.expect("converting doesn't panic"))
-        })
+        })?;
+        std::mem::swap(&mut self.pixels, new);
+        Ok(())
     }
 }
 
 fn convert(rows: &mut [Row], width: usize) -> Result<(), String> {
-    let half = width / 2;
-    let mut scratch = Scratch {
-        full: [0; 2].map(|zero| vec![zero; width * SIDE]),
-        places: [0; 2].map(|zero| vec![zero; width * SIDE / 2]),
-        diagonals: [0; 2].map(|zero| vec![zero; width * SIDE / 4]),
-    };
+    // U and V with a color for each pixel, which isn't needed later.
+    let mut full = [0; 2].map(|zero| vec![zero; width * SIDE]);
     for row in rows {
-        if !replace::<{ SIDE * 4 }>(row.pixels, row.new, width * 4, row.changed) {
+        if !differ(row.old, row.new, width * 4, row.changed) {
             continue;
         }
         let pixels = row.y.len();
@@ -213,45 +198,24 @@ fn convert(rows: &mut [Row], width: usize) -> Result<(), String> {
             to_yuv(row.new, width, [row.y, blue, red])?;
             continue;
         }
-        let [blue, red] = scratch.full.each_mut().map(|plane| &mut plane[..pixels]);
+        let [blue, red] = full.each_mut().map(|plane| &mut plane[..pixels]);
         to_yuv(row.new, width, [row.y, blue, red])?;
-        let [across, down] = scratch
-            .places
-            .each_mut()
-            .map(|part| &mut part[..pixels / 2]);
-        let channels = [Channel::Blue, Channel::Red].into_iter();
-        let full = channels.zip(&scratch.full).zip(row.colors.iter_mut());
-        for (((channel, full), average), diagonal) in full.zip(&mut scratch.diagonals) {
-            let diagonal = &mut diagonal[..pixels / 4];
-            split(
-                channel,
-                &full[..pixels],
-                width,
-                average,
-                [across, down, diagonal],
-            );
-        }
-        let old = row.places.iter_mut().chain(&mut row.diagonals);
-        let new = scratch.places.iter().chain(&scratch.diagonals);
-        for (old, new) in old.zip(new) {
-            // Half as many details as pixels in each direction.
-            let new = &new[..old.len()];
-            replace::<{ SIDE / 2 }>(old, new, half, row.changed_details);
+        let [across, down] = row.places.each_mut().map(|part| &mut **part);
+        let channels = [Channel::Blue, Channel::Red].into_iter().zip(&full);
+        let parts = row.colors.iter_mut().zip(&mut row.diagonals);
+        for ((channel, full), (average, diagonal)) in channels.zip(parts) {
+            let details = [&mut *across, &mut *down, diagonal];
+            split(channel, &full[..pixels], width, average, details);
         }
     }
     Ok(())
 }
 
-/// Replaces `old` and notes which blocks differed. Each line of them has the blocks from left
-/// to right, with this many bytes. Returns whether anything differed.
-fn replace<const BYTES: usize>(
-    old: &mut [u8],
-    new: &[u8],
-    line: usize,
-    changed: &mut [bool],
-) -> bool {
+/// Notes which blocks of pixels differ. Returns whether anything does.
+fn differ(old: &[u8], new: &[u8], line: usize, changed: &mut [bool]) -> bool {
+    const BYTES: usize = SIDE * 4;
     let mut any = false;
-    for (old, new) in old.chunks_exact_mut(line).zip(new.chunks_exact(line)) {
+    for (old, new) in old.chunks_exact(line).zip(new.chunks_exact(line)) {
         if old == new {
             continue;
         }
@@ -264,7 +228,6 @@ fn replace<const BYTES: usize>(
         if old_end != new_end {
             changed[old_blocks.len()] = true;
         }
-        old.copy_from_slice(new);
     }
     any
 }
@@ -315,26 +278,24 @@ mod tests {
     fn a_change_gives_the_same_as_a_new_picture() {
         let mut picture = noise();
         let mut changing = Converted::new(SIZE);
-        changing.load(&picture).unwrap();
+        changing.load(&mut picture.clone()).unwrap();
         assert!(changing.changed.iter().all(|&changed| changed));
-        changing.load(&picture).unwrap();
+        changing.load(&mut picture.clone()).unwrap();
         assert!(!changing.changed.contains(&true));
 
         // The last pixel, and one in the second row of blocks.
         for pixel in [330 * 214 - 1, 330 * 20 + 40] {
             picture[pixel * 4] ^= 255;
         }
-        changing.load(&picture).unwrap();
+        changing.load(&mut picture.clone()).unwrap();
         let mut new = Converted::new(SIZE);
-        new.load(&picture).unwrap();
+        new.load(&mut picture.clone()).unwrap();
         assert!(changing.pixels == new.pixels);
         assert!(changing.planes == new.planes);
         assert!(changing.details == new.details);
-        for changed in [&changing.changed, &changing.changed_details] {
-            let changed = (0..).zip(changed).filter(|(_, changed)| **changed);
-            let changed: Vec<usize> = changed.map(|(block, _)| block).collect();
-            assert_eq!(changed, [21 + 2, 21 * 14 - 1]);
-        }
+        let changed = (0..).zip(&changing.changed);
+        let changed: Vec<usize> = changed.filter(|(_, it)| **it).map(|(i, _)| i).collect();
+        assert_eq!(changed, [21 + 2, 21 * 14 - 1]);
     }
 
     #[test]
@@ -343,8 +304,8 @@ mod tests {
             let black = new(SIZE);
             let mut converted = new(SIZE);
             // So that everything is converted.
-            converted.load(&noise()).unwrap();
-            converted.load(&black.pixels).unwrap();
+            converted.load(&mut noise()).unwrap();
+            converted.load(&mut black.pixels.clone()).unwrap();
             assert!(converted.planes == black.planes && converted.details == black.details);
         }
     }
@@ -356,7 +317,7 @@ mod tests {
         let mut picture = vec![0; 330 * 214 * 4];
         picture[pixel * 4] = 255;
         let mut converted = Converted::in_one(SIZE);
-        converted.load(&picture).unwrap();
+        converted.load(&mut picture.clone()).unwrap();
         let [_, blue, _] = &converted.planes;
         assert!(blue[pixel] > 230 && blue[pixel - 1] == 128 && blue[pixel + 1] == 128);
         assert_eq!(

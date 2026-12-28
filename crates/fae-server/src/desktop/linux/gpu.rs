@@ -1,6 +1,6 @@
 //! Picks a GPU and draws on it with no monitor attached.
 
-use super::encoders::{Encoder, Pixels, X264};
+use super::encoders::{Connection, Encoder, Pixels, X264};
 use super::mark::Mark;
 use super::nvidia::{Nvidia, OnNvidia};
 use super::va::{OnVa, Va};
@@ -94,12 +94,12 @@ impl Hardware {
         Ok(match self {
             Self::Nvidia(nvidia) => {
                 let (pixels, data) = nvidia.start(renderer, size, frames_per_second)?;
-                let encoder = Encoder::new(size, frames_per_second, data)?;
+                let encoder = Encoder::new(size, frames_per_second, data, Connection::Usual)?;
                 (OnGpu::Nvidia(pixels), encoder)
             }
             Self::Va(va) => {
                 let (pixels, data) = va.start(renderer, size, frames_per_second)?;
-                let encoder = Encoder::new(size, frames_per_second, data)?;
+                let encoder = Encoder::new(size, frames_per_second, data, Connection::Usual)?;
                 (OnGpu::Va(pixels), encoder)
             }
         })
@@ -286,18 +286,21 @@ impl Gpu {
         if let Some(reason) = &self.on_cpu_because {
             log!("The CPU encodes the video: {reason}");
         }
-        self.encoder_on_cpu(frames_per_second, false)
+        self.encoder_on_cpu(frames_per_second, Connection::Usual)
     }
 
     /// The same, but never on the GPU.
     pub fn encoder_on_cpu(
         &self,
         frames_per_second: u16,
-        is_slow: bool,
+        connection: Connection,
     ) -> Result<(Pixels, Encoder), String> {
         let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
-        let (pixels, data) = X264::new(size, frames_per_second, is_slow)?;
-        Ok((pixels, Encoder::new(size, frames_per_second, data)?))
+        let (pixels, data) = X264::new(size, frames_per_second, connection)?;
+        Ok((
+            pixels,
+            Encoder::new(size, frames_per_second, data, connection)?,
+        ))
     }
 
     /// Uses the CPU from the next `encoder` on, until the desktop's size changes.

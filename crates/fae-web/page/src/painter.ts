@@ -2,7 +2,7 @@
 
 import { SIDE } from "./blocks.ts";
 import { PlainPainter } from "./plain.ts";
-import type { Planes } from "./video.ts";
+import type { Decoded, Planes } from "./video.ts";
 
 const CORNER = `#version 300 es
 // One triangle that is large enough to cover everything.
@@ -77,7 +77,11 @@ export interface Painter {
   /** Whether there is a color for each pixel. */
   readonly hasDetails: boolean;
 
-  setVideo(planes: Planes): void;
+  /** Whether the next `setVideo` needs to know what is in the picture, which `state` is about. If not,
+   * it still wants to know once nothing moves. */
+  needsPlanes(state: Uint8Array): boolean;
+
+  setVideo(video: Decoded, planes: Planes | undefined): void;
 
   /** None if there is only one video. */
   setDetails(planes: Planes | undefined): void;
@@ -145,7 +149,11 @@ class GpuPainter implements Painter {
     return this.#hasDetails || this.#isFull;
   }
 
-  setVideo(planes: Planes): void {
+  needsPlanes(): boolean {
+    return true;
+  }
+
+  setVideo(_video: Decoded, planes: Planes): void {
     this.#isShared[0] = this.#setPlanes(["luma", "blue", "red"], planes);
     this.#isFull = planes.isFull;
   }
