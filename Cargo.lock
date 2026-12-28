@@ -2334,6 +2334,7 @@ dependencies = [
  "x11-dl",
  "x11rb",
  "x509-parser",
+ "yuv",
  "zune-jpeg",
 ]
 

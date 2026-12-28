@@ -210,7 +210,7 @@ impl Beside {
     }
 
     /// Shows the same as the main window, but the part that belongs here.
-    pub fn paint(&mut self, main: &Painter, pen: &Pen, people: &People) {
+    pub fn paint(&mut self, main: &mut Painter, pen: &Pen, people: &People) {
         self.painter.share(main);
         let scale = self.window.scale_factor() as f32;
         let area = self.painter.area();

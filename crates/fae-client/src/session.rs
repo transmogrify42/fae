@@ -133,7 +133,7 @@ pub enum Event {
 
 /// A picture of the desktop in BT.709 color with limited range. `color.rs` in the protocol says
 /// how its parts belong together.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Frame {
     pub width: u32,
     pub height: u32,

@@ -49,6 +49,7 @@ mod pcsc;
 mod pen;
 mod people;
 mod picture;
+mod plain;
 mod player;
 mod prose;
 mod reaching;

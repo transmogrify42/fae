@@ -5,6 +5,7 @@ use crate::exact::{Row, SIDE};
 use crate::glass::Glass;
 use crate::overlay::{Brush, Overlay, Stroke, View, page};
 use crate::pen::Pen;
+use crate::plain;
 use crate::session::{Frame, Video};
 use crate::ui::{Layer, plain_context};
 use fae_protocol::color::chosen;
@@ -26,6 +27,8 @@ struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     can_decode: bool,
+    /// The CPU does the work of a GPU, which there isn't.
+    is_imitated: bool,
 }
 
 pub struct Painter {
@@ -40,6 +43,8 @@ pub struct Painter {
     panels: Rc<RefCell<egui_wgpu::Renderer>>,
     sampler: wgpu::Sampler,
     picture: Option<Picture>,
+    /// The newest frame, which isn't in `picture` yet.
+    waiting: Option<Frame>,
     /// The only part of the picture that this window shows, if there is one, and where the shader
     /// finds it.
     part: Option<Monitor>,
@@ -61,6 +66,8 @@ struct Picture {
 struct Joiner {
     pipeline: wgpu::RenderPipeline,
     parts: Option<Parts>,
+    /// The picture, if the CPU makes it.
+    pixels: Vec<u8>,
 }
 
 /// The parts of the last frame, on the GPU.
@@ -157,6 +164,7 @@ impl Painter {
                 .map_err(|reason| format!("Can't use the graphics driver: {reason}"))?
         };
         let gpu = Gpu {
+            is_imitated: adapter.get_info().device_type == wgpu::DeviceType::Cpu,
             instance,
             adapter,
             device,
@@ -221,6 +229,7 @@ impl Painter {
         let joiner = Joiner {
             pipeline: new_pipeline(device, wgpu::include_wgsl!("join.wgsl"), WHOLE),
             parts: None,
+            pixels: Vec::new(),
         };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
@@ -250,6 +259,7 @@ impl Painter {
             pipeline,
             sampler,
             picture: None,
+            waiting: None,
             free: None,
         })
     }
@@ -298,7 +308,8 @@ impl Painter {
     }
 
     /// Shows the picture of another window's painter.
-    pub fn share(&mut self, other: &Self) {
+    pub fn share(&mut self, other: &mut Self) {
+        other.join();
         let theirs = other.picture.as_ref().map(|picture| &picture.whole);
         let ours = self.picture.as_ref().map(|picture| &picture.whole);
         if ours != theirs {
@@ -306,6 +317,7 @@ impl Painter {
         }
     }
 
+    /// The next time that something is drawn, it will be this. Frames can come faster than that.
     pub fn set(&mut self, frame: &Frame) {
         let size = (frame.width, frame.height);
         let largest = self.gpu.device.limits().max_texture_dimension_2d;
@@ -313,17 +325,26 @@ impl Painter {
             return;
         }
         if self.picture.as_ref().is_none_or(|old| old.size != size) {
-            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST;
             let whole = new_texture(&self.gpu.device, size, WHOLE, usage);
             self.picture = Some(self.picture_of(whole));
         }
-        if let Some(picture) = &self.picture {
-            self.joiner.join(&self.gpu, frame, &picture.whole);
+        self.waiting = Some(frame.clone());
+    }
+
+    fn join(&mut self) {
+        if let Some(frame) = self.waiting.take()
+            && let Some(picture) = &self.picture
+        {
+            self.joiner.join(&self.gpu, &frame, &picture.whole);
         }
     }
 
     /// What the desktop shows now, without anything over it.
-    pub fn shown(&self) -> Option<RgbaImage> {
+    pub fn shown(&mut self) -> Option<RgbaImage> {
+        self.join();
         let whole = &self.picture.as_ref()?.whole;
         let pixels = read(&self.gpu, whole)?;
         RgbaImage::from_raw(whole.width(), whole.height(), pixels)
@@ -407,6 +428,7 @@ impl Painter {
             CurrentSurfaceTexture::Timeout => return true,
             CurrentSurfaceTexture::Occluded | CurrentSurfaceTexture::Validation => return false,
         };
+        self.join();
         let view = target.texture.create_view(&Default::default());
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         let screen = egui_wgpu::ScreenDescriptor {
@@ -502,6 +524,9 @@ const WHOLE: TextureFormat = TextureFormat::Rgba8Unorm;
 impl Joiner {
     fn join(&mut self, gpu: &Gpu, frame: &Frame, whole: &wgpu::Texture) {
         let size = (frame.width, frame.height);
+        if gpu.is_imitated && plain::draw(frame, &mut self.pixels).is_some() {
+            return write(&gpu.queue, whole, 0, size, &self.pixels, size.0 * 4);
+        }
         let fits = |parts: &Parts| {
             parts.average.can_have(size, &frame.average)
                 && match &frame.details {
@@ -987,6 +1012,8 @@ mod tests {
             device,
             queue,
             can_decode,
+            // So that the tests are about the shader.
+            is_imitated: false,
         })
     }
 
@@ -997,6 +1024,7 @@ mod tests {
         let mut joiner = Joiner {
             pipeline: new_pipeline(&gpu.device, wgpu::include_wgsl!("join.wgsl"), WHOLE),
             parts: None,
+            pixels: Vec::new(),
         };
         for frame in frames {
             joiner.join(gpu, frame, &whole);
@@ -1066,6 +1094,9 @@ mod tests {
         };
         let shown = joined(&gpu, &[&frame]);
         assert_eq!(shown[..4], [1, 2, 3, 255]);
+        let mut plain = Vec::new();
+        plain::draw(&frame, &mut plain).unwrap();
+        assert!(shown.iter().zip(&plain).all(|(a, b)| a.abs_diff(*b) <= 1));
         let (planes, strides) = frame.join().unwrap();
         for (index, shown) in shown.as_chunks::<4>().0.iter().enumerate().skip(1) {
             let (x, y) = (index % 64, index / 64);

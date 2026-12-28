@@ -335,7 +335,7 @@ impl Program {
     /// Ends the session, if there is one.
     fn leave(&mut self) {
         self.number += 1;
-        if let Some(desktop) = self.desktop.take() {
+        if let Some(mut desktop) = self.desktop.take() {
             if self.is_remembered {
                 desktop.app.keep_preview(&self.address);
             }
@@ -990,7 +990,7 @@ impl App {
         let main = shown.painter.area();
         match &mut event {
             WindowEvent::RedrawRequested => {
-                beside.paint(&shown.painter, &shown.panel.pen, &shown.panel.people);
+                beside.paint(&mut shown.painter, &shown.panel.pen, &shown.panel.people);
                 return;
             }
             WindowEvent::Resized(_) => {
@@ -1018,11 +1018,11 @@ impl App {
 
     /// Keeps a small picture of the desktop for the list of recent ones, unless nobody may have
     /// pictures of it.
-    fn keep_preview(&self, address: &str) {
+    fn keep_preview(&mut self, address: &str) {
         if self.blocks_capture {
             return kept::forget_preview(address);
         }
-        let shown = self.shown.as_ref().filter(|shown| !shown.is_watching);
+        let shown = self.shown.as_mut().filter(|shown| !shown.is_watching);
         let picture = shown.and_then(|shown| shown.painter.shown());
         if let Some(file) = picture.and_then(images::preview) {
             kept::keep_preview(address, &file);
