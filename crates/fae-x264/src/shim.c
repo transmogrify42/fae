@@ -99,11 +99,12 @@ struct encoder *fae_x264_open(int width, int height, int full_color, int frames_
 // `is_fast`, it needs a quantizer, and that counts for all rows.
 // `same` has X264_MBINFO_CONSTANT for each block that hasn't changed since the last frame, and 0 for all
 // others. It can be NULL.
+// `moved` says how many pixels further down the content was in the last frame, or 0.
 // `worse_by` says by how much the limit made the quantizer higher than it should be.
 // Returns the size of the frame, which x264 owns until the next call, or a negative number.
 int fae_x264_encode(struct encoder *e, const uint8_t *const planes[3], const int strides[3],
                     int whole, int quantizer, int top, int bottom, int kilobits,
-                    const uint8_t *same, const uint8_t **data, float *worse_by) {
+                    const uint8_t *same, int moved, const uint8_t **data, float *worse_by) {
     x264_param_t p;
     x264_encoder_parameters(e->x264, &p);
     if (!e->is_fast && p.rc.i_vbv_buffer_size != kilobits) {
@@ -122,6 +123,7 @@ int fae_x264_encode(struct encoder *e, const uint8_t *const planes[3], const int
     }
     // x264 only reads this too.
     in.prop.mb_info = (uint8_t *)same;
+    in.prop.i_moved = moved;
     in.i_pts = e->frame++;
     in.i_type = whole ? X264_TYPE_IDR : X264_TYPE_AUTO;
     in.i_qpplus1 = quantizer < 0 ? X264_QP_AUTO : quantizer + 1;

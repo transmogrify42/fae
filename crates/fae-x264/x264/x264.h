@@ -837,6 +837,8 @@ typedef struct x264_image_properties_t
     uint8_t *mb_info;
     /* In: optional callback to free mb_info when used. */
     void (*mb_info_free)( void* );
+    /* Added for Fae. In: how many pixels further down the content was in the last picture, or 0. */
+    int i_moved;
 
     /* The macroblock is constant and remains unchanged from the previous frame. */
     #define X264_MBINFO_CONSTANT   (1U<<0)

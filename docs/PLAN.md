@@ -2577,14 +2577,22 @@ Results so far:
     - [x] Scrolling again for all three without a GPU, two sessions with three times 5 seconds each: Fae in Chrome shows
       36.5 frames per second, Selkies 35.2, and the app 37.0 in its first session. Its second one failed, see below. The server takes 65%
       of a core with Fae and 100% with Selkies, the viewer 30% with the app, 50% with Fae in Chrome and 25% with Selkies.
-    - [x] Why Chrome's decoder needs 17% with Fae while scrolling, and 8% with Selkies: Selkies sends 4 Mbit/s, and its text is visibly
-      smeared until it stops. Fae sent 25 Mbit/s even in a run with only 19 frames per second, and its text stays clean. In a video it is
-      18 and 8 Mbit/s. So these numbers don't compare the same quality. How far apart the pictures are while scrolling isn't measured,
-      only looked at. With recorded frames, a quantizer of 26 instead of 23 saves about a tenth of the decoding in a video and hardly
-      anything while scrolling, so Fae keeps 23.
+    - [x] Why Chrome's decoder needs 17% with Fae while scrolling, and 8% with Selkies. By default, Selkies sends 4 Mbit/s and no more,
+      and its text is smeared while it moves: 22 to 24 dB, and 42 dB with Fae. But with `--rate-control-mode=crf --video-crf=14`, Selkies
+      has the same 42 dB, sends 12 to 13 Mbit/s, and its viewer needs hardly more. Fae sent about three times as much per picture. x264
+      only looked 16 pixels around each block, and text moves 48 to 152 pixels from one picture to the next.
+    - [x] Fae now finds out how far the picture has moved up or down, and x264 looks there too. With 90 recorded pictures of scrolling:
+      22 KB instead of 158 for each on a fast connection, and 15 instead of 106 on others, with slightly better quality. Encoding takes
+      1.9 ms instead of 2.5, and 3.8 instead of 6.0. Decoding takes a third as long.
+    - [x] Scrolling in the desktop, six times 5 seconds each, with Selkies at the same quality: Fae in Chrome shows 32.0 frames per second,
+      Selkies 27.0. The app showed 33.0 in five runs and stood still for a moment in the sixth (15.2). The server takes 56% of a core and
+      108% with Selkies. The viewer takes 38% (50% before) in Chrome, 18% (30% before) with the app and 29% with Selkies.
+    - [ ] The same for NVENC, AV1 and scrolling to the side.
     - [ ] The app's second session showed nothing new for 5 seconds, and then 16 and 23 frames per second with a gap of 1.7 seconds. The
       viewer had twice the usual memory, so Chrome may still have run beside it. Three more sessions of the app were fine (32 to 39). One
-      session in Chrome stood still for 0.6 seconds, with 19 frames per second. The cause of either is unknown.
+      session in Chrome stood still for 0.6 seconds, with 19 frames per second. The app also had a gap
+      of 0.3 seconds once later. In 24 pairs of runs that counted the desktop's own frames too, the viewer always showed all of them, and
+      nothing stood still. So it may be LibreOffice itself. The cause isn't known.
     - [ ] In Chrome without a GPU, the page's thread takes 22% for a video, and about 9% with Selkies. It gives whole pictures to a video
       element, which can't show a video and original pixels in one picture. Fae's pictures always have some of both: while the video
       plays, none of 400 came from the video alone. Chrome copies each finished picture again to show it, which takes 4.6%.

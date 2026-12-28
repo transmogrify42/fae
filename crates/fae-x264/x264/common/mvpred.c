@@ -603,5 +603,13 @@ void x264_mb_predict_mv_ref16x16( x264_t *h, int i_list, int i_ref, int16_t (*mv
 #undef SET_TMVP
     }
 
+    /* Added for Fae: where scrolled content comes from. Usually too far away to be found. */
+    if( i_list == 0 && i_ref == 0 && h->fenc->i_moved )
+    {
+        mvc[i][0] = 0;
+        mvc[i][1] = x264_clip3( h->fenc->i_moved, INT16_MIN/4, INT16_MAX/4 )*4;
+        i++;
+    }
+
     *i_mvc = i;
 }

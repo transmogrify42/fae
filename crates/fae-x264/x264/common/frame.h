@@ -175,6 +175,7 @@ typedef struct x264_frame
 
     /* user frame properties */
     uint8_t *mb_info;
+    int     i_moved; /* Added for Fae. */
     void (*mb_info_free)( void* );
 
 #if HAVE_OPENCL

@@ -1,5 +1,8 @@
 //! Encodes H.264 on the CPU with the bundled x264, tuned for the least delay.
 
+mod moved;
+
+use moved::Moved;
 use std::ffi::c_int;
 use std::ops::Range;
 use std::ptr::NonNull;
@@ -30,6 +33,7 @@ unsafe extern "C" {
         bottom: c_int,
         kilobits: c_int,
         same: *const u8,
+        moved: c_int,
         data: *mut *const u8,
         worse_by: *mut f32,
     ) -> c_int;
@@ -80,6 +84,7 @@ pub struct Encoder {
     at_best: f32,
     /// For the next frame. Empty if nobody has said.
     same: Vec<u8>,
+    moved: Moved,
 }
 
 // SAFETY: x264 has no ties to the thread that opened it.
@@ -110,6 +115,7 @@ impl Encoder {
             settings,
             at_best: 0.0,
             same: Vec::new(),
+            moved: Moved::default(),
         })
     }
 
@@ -167,6 +173,8 @@ impl Encoder {
             let needed = stride * (height - 1) + width;
             assert!(stride >= width && plane.len() >= needed, "a plane is short");
         }
+        let ([luma, ..], [stride, ..]) = (picture.planes, picture.strides);
+        let moved = self.moved.look(luma, stride, [width, height], &self.same);
         let planes = picture.planes.map(<[u8]>::as_ptr);
         let strides = picture.strides.map(|stride| stride as c_int);
         let (mut data, mut worse_by) = (std::ptr::null(), 0.0);
@@ -188,6 +196,7 @@ impl Encoder {
                 rows.end.into(),
                 kilobits,
                 same,
+                moved,
                 &mut data,
                 &mut worse_by,
             )
@@ -330,6 +339,37 @@ mod tests {
                 "{frame}: {}",
                 encoded.worse_by
             );
+        }
+    }
+
+    #[test]
+    fn scrolling_needs_little_data() {
+        for is_fast in [true, false] {
+            let mut encoder = Encoder::new(Settings {
+                is_fast,
+                ..settings(false)
+            })
+            .unwrap();
+            let mut show = |top: u32| {
+                let noise = (0..320 * 180_u32).map(|i| {
+                    let mixed = (i + top * 320).wrapping_mul(2_654_435_761);
+                    ((mixed ^ (mixed >> 15)).wrapping_mul(2_246_822_519) >> 24) as u8
+                });
+                let luma: Vec<u8> = noise.collect();
+                let picture = Picture {
+                    planes: [&luma, &[128; 160 * 90], &[128; 160 * 90]],
+                    strides: [320, 160, 160],
+                };
+                encoder
+                    .show(picture, top == 0, 1_000_000)
+                    .unwrap()
+                    .data
+                    .len()
+            };
+            let whole = show(0);
+            let down = show(48);
+            let up = show(8);
+            assert!(down < whole / 2 && up < whole / 2, "{whole} {down} {up}");
         }
     }
 

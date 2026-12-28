@@ -5,7 +5,8 @@ Encodes H.264 on the CPU. `x264/` is the source of
 (commit 31e19f9), as Ubuntu 24.04 ships it, without its command-line tool. It is licensed
 under GPL-2.0-or-later; see `x264/COPYING`.
 
-One thing is changed, in `x264/encoder/ratecontrol.c`: new limits for the size of frames
-apply at once. Look for "Changed for Fae" when updating x264.
+Two things are changed. In `x264/encoder/ratecontrol.c`, new limits for the size of frames apply at
+once. And a picture can say how far its content has moved, so that x264 looks there too. Look for
+"for Fae" when updating x264.
 
 Building it needs a C compiler, make and, on x86, nasm 2.13 or later.
