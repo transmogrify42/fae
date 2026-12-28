@@ -2574,14 +2574,17 @@ Results so far:
     - [x] All three again after these changes, without a GPU, ten starts of the video each: the app shows 55.6 frames per second, Fae in
       Chrome 49.4 and Selkies 48.7. The server takes 65.5, 63.5 and 82.5% of a core, the viewer 26, 51 and 36.5%. The two runs of Fae in
       Chrome were 51.3 and 47.5, so it is not ahead of Selkies for certain.
-    - [x] Scrolling again for all three without a GPU, six times 5 seconds each: all show 34 to 38 frames per second. The server takes 65%
+    - [x] Scrolling again for all three without a GPU, two sessions with three times 5 seconds each: Fae in Chrome shows
+      36.5 frames per second, Selkies 35.2, and the app 37.0 in its first session. Its second one failed, see below. The server takes 65%
       of a core with Fae and 100% with Selkies, the viewer 30% with the app, 50% with Fae in Chrome and 25% with Selkies.
     - [x] Why Chrome's decoder needs 17% with Fae while scrolling, and 8% with Selkies: Selkies sends 4 Mbit/s, and its text is visibly
       smeared until it stops. Fae sent 25 Mbit/s even in a run with only 19 frames per second, and its text stays clean. In a video it is
       18 and 8 Mbit/s. So these numbers don't compare the same quality. How far apart the pictures are while scrolling isn't measured,
       only looked at. With recorded frames, a quantizer of 26 instead of 23 saves about a tenth of the decoding in a video and hardly
       anything while scrolling, so Fae keeps 23.
-    - [ ] In one of eight runs in Chrome, scrolling stood still for 0.6 seconds and had only 19 frames per second. The cause is unknown.
+    - [ ] The app's second session showed nothing new for 5 seconds, and then 16 and 23 frames per second with a gap of 1.7 seconds. The
+      viewer had twice the usual memory, so Chrome may still have run beside it. Three more sessions of the app were fine (32 to 39). One
+      session in Chrome stood still for 0.6 seconds, with 19 frames per second. The cause of either is unknown.
     - [ ] In Chrome without a GPU, the page's thread takes 22% for a video, and about 9% with Selkies. It gives whole pictures to a video
       element, which can't show a video and original pixels in one picture. Fae's pictures always have some of both: while the video
       plays, none of 400 came from the video alone. Chrome copies each finished picture again to show it, which takes 4.6%.
