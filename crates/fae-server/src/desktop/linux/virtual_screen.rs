@@ -65,7 +65,7 @@ impl VirtualScreen {
         stage.add_client(ours)?;
 
         let key = Key::create(display, record)?;
-        let mut xwayland = start_xwayland(display, &key.file, theirs)?;
+        let mut xwayland = start_xwayland(display, &key.file, theirs, options.size)?;
         let ready = when_ready(&mut xwayland);
         let (program, mut command) = match &options.container {
             Some(container) => container.choose_program(&options.command),
@@ -202,7 +202,12 @@ impl Screen for VirtualScreen {
     }
 }
 
-fn start_xwayland(display: u32, key: &Path, connection: UnixStream) -> Result<Program> {
+fn start_xwayland(
+    display: u32,
+    key: &Path,
+    connection: UnixStream,
+    size: super::Size,
+) -> Result<Program> {
     let mut command = Command::new("Xwayland");
     command
         .arg(format!(":{display}"))
@@ -217,7 +222,17 @@ fn start_xwayland(display: u32, key: &Path, connection: UnixStream) -> Result<Pr
         .env_remove("WAYLAND_DISPLAY")
         .stdin(OwnedFd::from(connection))
         .stdout(Stdio::piped());
+    if takes_size() {
+        command.args(["-geometry", &format!("{}x{}", size.width, size.height)]);
+    }
     Ok(Program::start(&mut command)?)
+}
+
+/// Newer versions of Xwayland say that the monitor is as large as their first window. Without a size
+/// that is 640x480, and GNOME shows everything twice as large on such a small monitor.
+fn takes_size() -> bool {
+    let help = Command::new("Xwayland").arg("-help").output();
+    help.is_ok_and(|help| String::from_utf8_lossy(&help.stderr).contains("-geometry"))
 }
 
 /// Gets a message once Xwayland is ready for apps.
