@@ -194,7 +194,7 @@ impl DataEncoder for Nvenc {
         &self.picture.changed
     }
 
-    fn converted(&mut self) -> Result<&Converted, String> {
+    fn converted(&mut self) -> Result<&mut Converted, String> {
         let stored = &self.stored;
         self.picture
             .converted(|rows, pixels| stored.download(rows, pixels))

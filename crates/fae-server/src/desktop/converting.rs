@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::thread::ScopedJoinHandle;
 use yuv::{
     BufferStoreMut, YuvConversionMode, YuvPlanarImageMut, YuvRange, YuvStandardMatrix,
-    bgra_to_yuv444,
+    bgra_to_yuv420, bgra_to_yuv444,
 };
 
 /// Blocks have this many pixels on each side.
@@ -54,10 +54,13 @@ pub struct Converted {
     pub pixels: Vec<u8>,
     versions: Vec<u64>,
     /// Y, U and V of the first video. U and V have a quarter of the pixels, or all of them.
+    /// Empty if the GPU makes them.
     pub planes: [Vec<u8>; 3],
     /// The same for the second one, which `fae_protocol::Picture::color` describes. Empty if
     /// `planes` has everything.
-    pub details: [Vec<u8>; 3],
+    details: [Vec<u8>; 3],
+    /// In which rows of blocks `details` are older. They are rarely needed while something moves.
+    are_older: Vec<bool>,
     /// Which blocks differ from the picture before.
     pub changed: Vec<bool>,
 }
@@ -77,7 +80,10 @@ pub struct Later {
 impl Later {
     /// Starts with a black picture.
     pub fn new(size: Size) -> Self {
-        let converted = Converted::new(size);
+        let converted = Converted {
+            planes: Default::default(),
+            ..Converted::new(size)
+        };
         Self {
             width: size.width.into(),
             changed: converted.changed.clone(),
@@ -111,7 +117,7 @@ impl Later {
     pub fn converted(
         &mut self,
         copy: impl FnOnce(Range<usize>, &mut [u8]) -> Result<(), String>,
-    ) -> Result<&Converted, String> {
+    ) -> Result<&mut Converted, String> {
         if !self.behind.is_empty() {
             let line = self.width * 4;
             let lines = self.behind.start * line..self.behind.end * line;
@@ -121,20 +127,25 @@ impl Later {
             self.pixels.pixels[lines.clone()].copy_from_slice(&self.converted.pixels[lines]);
             self.behind = 0..0;
         }
-        Ok(&self.converted)
+        Ok(&mut self.converted)
     }
 }
 
-/// A row of blocks in all of that.
+/// A row of blocks in a new picture.
 struct Row<'a> {
     new: &'a [u8],
     old: &'a [u8],
-    y: &'a mut [u8],
-    colors: [&'a mut [u8]; 2],
+    planes: [&'a mut [u8]; 3],
+    changed: &'a mut [bool],
+    are_older: &'a mut bool,
+}
+
+/// A row of blocks whose details are needed.
+struct RowOfDetails<'a> {
+    pixels: &'a [u8],
     /// Across and down, each with the details of U on the left and V on the right.
     places: [&'a mut [u8]; 2],
     diagonals: [&'a mut [u8]; 2],
-    changed: &'a mut [bool],
 }
 
 impl Converted {
@@ -160,13 +171,15 @@ impl Converted {
             let half = |first| planes(first, pixels, pixels / 4);
             (half(16), half(128))
         };
-        let blocks = width.div_ceil(SIDE) * usize::from(size.height).div_ceil(SIDE);
+        let rows = usize::from(size.height).div_ceil(SIDE);
+        let blocks = width.div_ceil(SIDE) * rows;
         Self {
             width,
             pixels: vec![0; pixels * 4],
             versions: Vec::new(),
             planes,
             details,
+            are_older: vec![false; rows],
             changed: vec![false; blocks],
         }
     }
@@ -176,17 +189,12 @@ impl Converted {
         let width = self.width;
         self.changed.fill(false);
         let [y, u, v] = self.planes.each_mut();
-        let [places, blue, red] = self.details.each_mut();
-        let half = places.len() / 2;
-        let (across, down) = places.split_at_mut(half);
-        let color = width * SIDE * u.len() / y.len();
+        let color = width * SIDE * u.len() / y.len().max(1);
         let mut old = self.pixels.chunks(width * SIDE * 4);
-        let mut y = y.chunks_mut(width * SIDE);
-        let mut colors = [u, v].map(|plane| plane.chunks_mut(color));
-        let mut places = [across, down].map(|plane| plane.chunks_mut(width * SIDE / 2));
-        let mut diagonals = [blue, red].map(|plane| plane.chunks_mut(width * SIDE / 4));
-        let blocks = width.div_ceil(SIDE);
-        let mut changed = self.changed.chunks_mut(blocks);
+        let mut planes = [(y, width * SIDE), (u, color), (v, color)]
+            .map(|(plane, row)| plane.chunks_mut(row.max(1)));
+        let mut changed = self.changed.chunks_mut(width.div_ceil(SIDE));
+        let mut are_older = self.are_older.iter_mut();
         let mut rows = Vec::new();
         let version = |versions: &[u64], row| versions.get(row).copied().unwrap_or(UNKNOWN);
         for (index, pixels) in new.pixels.chunks(width * SIDE * 4).enumerate() {
@@ -195,37 +203,62 @@ impl Converted {
             let row = Row {
                 new: pixels,
                 old: old.next().expect(next),
-                y: y.next().expect(next),
-                colors: colors.each_mut().map(|plane| plane.next().expect(next)),
-                places: places
+                planes: planes
                     .each_mut()
-                    .map(|part| part.next().unwrap_or_default()),
-                diagonals: diagonals
-                    .each_mut()
-                    .map(|part| part.next().unwrap_or_default()),
+                    .map(|plane| plane.next().unwrap_or_default()),
                 changed: changed.next().expect(next),
+                are_older: are_older.next().expect(next),
             };
             if now == UNKNOWN || now != before {
                 rows.push(row);
             }
         }
-        if rows.len() <= FEW {
-            convert(&mut rows, width)?;
-        } else {
-            in_threads(&mut rows, width)?;
-        }
+        in_threads(&mut rows, |rows| convert(rows, width))?;
         std::mem::swap(&mut self.pixels, &mut new.pixels);
         std::mem::swap(&mut self.versions, &mut new.versions);
         Ok(())
     }
+
+    /// Y, U and V of the second video, for the newest picture.
+    pub fn details(&mut self) -> Result<&[Vec<u8>; 3], String> {
+        let width = self.width;
+        let [places, blue, red] = self.details.each_mut();
+        if !places.is_empty() {
+            let half = places.len() / 2;
+            let (across, down) = places.split_at_mut(half);
+            let places = across.chunks_mut(width * SIDE / 2);
+            let places = places.zip(down.chunks_mut(width * SIDE / 2));
+            let diagonals = blue.chunks_mut(width * SIDE / 4);
+            let diagonals = diagonals.zip(red.chunks_mut(width * SIDE / 4));
+            let rows = self.pixels.chunks(width * SIDE * 4);
+            let rows = rows.zip(places.zip(diagonals)).zip(&self.are_older);
+            let mut rows: Vec<_> = rows
+                .filter(|(_, is_older)| **is_older)
+                .map(|((pixels, (places, diagonals)), _)| RowOfDetails {
+                    pixels,
+                    places: places.into(),
+                    diagonals: diagonals.into(),
+                })
+                .collect();
+            in_threads(&mut rows, |rows| detail(rows, width))?;
+        }
+        self.are_older.fill(false);
+        Ok(&self.details)
+    }
 }
 
-fn in_threads(rows: &mut [Row], width: usize) -> Result<(), String> {
+fn in_threads<T: Send>(
+    rows: &mut [T],
+    work: impl Fn(&mut [T]) -> Result<(), String> + Sync,
+) -> Result<(), String> {
+    if rows.len() <= FEW {
+        return work(rows);
+    }
     let for_each = rows.len().div_ceil(THREADS);
     std::thread::scope(|scope| {
         let threads: Vec<_> = rows
             .chunks_mut(for_each)
-            .map(|rows| scope.spawn(move || convert(rows, width)))
+            .map(|rows| scope.spawn(|| work(rows)))
             .collect();
         let mut results = threads.into_iter().map(ScopedJoinHandle::join);
         results.try_for_each(|result| result.expect("converting doesn't panic"))
@@ -233,24 +266,34 @@ fn in_threads(rows: &mut [Row], width: usize) -> Result<(), String> {
 }
 
 fn convert(rows: &mut [Row], width: usize) -> Result<(), String> {
-    // U and V with a color for each pixel, which isn't needed later.
-    let mut full = [0; 2].map(|zero| vec![zero; width * SIDE]);
     for row in rows {
-        if !differ(row.old, row.new, width * 4, row.changed) {
-            continue;
+        if differ(row.old, row.new, width * 4, row.changed) {
+            *row.are_older = true;
+            if !row.planes[0].is_empty() {
+                to_yuv(
+                    row.new,
+                    width,
+                    row.planes.each_mut().map(|plane| &mut **plane),
+                )?;
+            }
         }
-        let pixels = row.y.len();
-        if row.places[0].is_empty() {
-            let [blue, red] = row.colors.each_mut().map(|plane| &mut **plane);
-            to_yuv(row.new, width, [row.y, blue, red])?;
-            continue;
-        }
-        let [blue, red] = full.each_mut().map(|plane| &mut plane[..pixels]);
-        to_yuv(row.new, width, [row.y, blue, red])?;
+    }
+    Ok(())
+}
+
+fn detail(rows: &mut [RowOfDetails], width: usize) -> Result<(), String> {
+    // With a color for each pixel. Only what differs from the average is needed.
+    let mut full = [0; 3].map(|zero| vec![zero; width * SIDE]);
+    let mut average = vec![0; width * SIDE / 4];
+    for row in rows {
+        let pixels = row.pixels.len() / 4;
+        let planes = full.each_mut().map(|plane| &mut plane[..pixels]);
+        to_yuv(row.pixels, width, planes)?;
         let [across, down] = row.places.each_mut().map(|part| &mut **part);
-        let channels = [Channel::Blue, Channel::Red].into_iter().zip(&full);
-        let parts = row.colors.iter_mut().zip(&mut row.diagonals);
-        for ((channel, full), (average, diagonal)) in channels.zip(parts) {
+        let [_, blue, red] = &full;
+        let channels = [(Channel::Blue, blue), (Channel::Red, red)].into_iter();
+        for ((channel, full), diagonal) in channels.zip(&mut row.diagonals) {
+            let average = &mut average[..pixels / 4];
             let details = [&mut *across, &mut *down, diagonal];
             split(channel, &full[..pixels], width, average, details);
         }
@@ -279,21 +322,26 @@ fn differ(old: &[u8], new: &[u8], line: usize, changed: &mut [bool]) -> bool {
     any
 }
 
-/// Converts pixels to Y, U and V with a color for each pixel.
+/// Converts pixels to Y, U and V, with a color for each pixel or for four of them.
 fn to_yuv(pixels: &[u8], width: usize, [y, u, v]: [&mut [u8]; 3]) -> Result<(), String> {
     let height = (y.len() / width) as u32;
-    let width = width as u32;
+    let (convert, across): (fn(_, _, _, _, _, _) -> _, _) = if u.len() < y.len() {
+        (bgra_to_yuv420, width / 2)
+    } else {
+        (bgra_to_yuv444, width)
+    };
+    let (width, across) = (width as u32, across as u32);
     let mut converted = YuvPlanarImageMut {
         width,
         height,
         y_plane: BufferStoreMut::Borrowed(y),
         y_stride: width,
         u_plane: BufferStoreMut::Borrowed(u),
-        u_stride: width,
+        u_stride: across,
         v_plane: BufferStoreMut::Borrowed(v),
-        v_stride: width,
+        v_stride: across,
     };
-    bgra_to_yuv444(
+    convert(
         &mut converted,
         pixels,
         width * 4,
@@ -339,7 +387,7 @@ mod tests {
         new.load(&mut picture.clone().into()).unwrap();
         assert!(changing.pixels == new.pixels);
         assert!(changing.planes == new.planes);
-        assert!(changing.details == new.details);
+        assert!(changing.details().unwrap() == new.details().unwrap());
         let changed = (0..).zip(&changing.changed);
         let changed: Vec<usize> = changed.filter(|(_, it)| **it).map(|(i, _)| i).collect();
         assert_eq!(changed, [21 + 2, 21 * 14 - 1]);
@@ -367,12 +415,14 @@ mod tests {
     #[test]
     fn the_first_picture_is_black() {
         for new in [Converted::new, Converted::in_one] {
-            let black = new(SIZE);
+            let mut black = new(SIZE);
             let mut converted = new(SIZE);
             // So that everything is converted.
             converted.load(&mut noise().into()).unwrap();
             converted.load(&mut black.pixels.clone().into()).unwrap();
-            assert!(converted.planes == black.planes && converted.details == black.details);
+            assert!(converted.planes == black.planes);
+            black.are_older.fill(true);
+            assert!(converted.details().unwrap() == black.details().unwrap());
         }
     }
 

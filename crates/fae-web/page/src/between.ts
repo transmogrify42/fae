@@ -432,6 +432,8 @@ export type ToPage =
   | { tells: "connected"; title: string; token: Uint8Array; sizeStays: boolean }
   | { tells: "size"; width: number; height: number }
   | { tells: "color"; isFull: boolean }
+  /** The video below the canvas shows everything. */
+  | { tells: "canvas"; isEmpty: boolean }
   | { tells: "people"; people: Person[] }
   | { tells: "shown"; on: Surface; shown: Shown }
   | { tells: "may use the board"; isAllowed: boolean }

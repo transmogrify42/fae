@@ -102,6 +102,9 @@ export interface Painter {
 
   /** The video below the canvas has begun. */
   belowIsShown?(): void;
+
+  /** Whether the canvas has had nothing for a while, because that video shows everything. */
+  readonly isEmpty?: boolean;
 }
 
 /** Names of what does the GPU's work on the CPU. With it, drawing takes longer than without

@@ -61,7 +61,7 @@ pub trait DataEncoder: Send {
     fn changed(&self) -> &[bool];
 
     /// The picture, which may only now be brought here from the GPU.
-    fn converted(&mut self) -> Result<&Converted, String>;
+    fn converted(&mut self) -> Result<&mut Converted, String>;
 
     /// Encodes the picture as well as that is possible with about this many bytes. A
     /// `whole` frame can be decoded without those before it.
@@ -199,8 +199,8 @@ impl DataEncoder for X264 {
         &self.picture.changed
     }
 
-    fn converted(&mut self) -> Result<&Converted, String> {
-        Ok(&self.picture)
+    fn converted(&mut self) -> Result<&mut Converted, String> {
+        Ok(&mut self.picture)
     }
 
     fn show(&mut self, whole: bool, largest: usize) -> Result<&[u8], String> {
@@ -259,8 +259,8 @@ impl DataEncoder for Av1 {
         &self.picture.changed
     }
 
-    fn converted(&mut self) -> Result<&Converted, String> {
-        Ok(&self.picture)
+    fn converted(&mut self) -> Result<&mut Converted, String> {
+        Ok(&mut self.picture)
     }
 
     fn show(&mut self, whole: bool, largest: usize) -> Result<&[u8], String> {
@@ -446,7 +446,7 @@ impl Encoder {
         };
         let is_due =
             std::mem::take(&mut self.settled) || !is_fast && self.details.is_due(now) || whole;
-        let has_color = is_due && self.details.show(&self.data.converted()?.details);
+        let has_color = is_due && self.details.show(self.data.converted()?.details()?);
         // Usually far less than this is needed for either.
         let for_color = largest / 8;
         let mut strips = Vec::new();
@@ -567,7 +567,7 @@ mod tests {
             &self.later.changed
         }
 
-        fn converted(&mut self) -> Result<&Converted, String> {
+        fn converted(&mut self) -> Result<&mut Converted, String> {
             let line = usize::from(SIZE.width) * 4;
             self.later.converted(|lines, pixels| {
                 self.copied.fetch_add(lines.len(), Relaxed);
@@ -639,7 +639,7 @@ mod tests {
             noise(29, moving),
             Pixels::InMemory(expected) if expected.pixels == picture.pixels
         ));
-        assert!(picture.details == encoder.details.shown);
+        assert!(*picture.details().unwrap() == encoder.details.shown);
         assert!(!encoder.settle());
     }
 

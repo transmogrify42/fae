@@ -10,8 +10,16 @@ use std::time::{Duration, Instant};
 /// A new picture has to wait while strips are made, so make no more after this.
 const LONG: Duration = Duration::from_millis(8);
 
-/// A block has stopped if it stays the same for so many pictures.
-const RESTED: u8 = 30;
+/// A block has stopped if it stays the same for so many pictures. If it moves again after that, it has
+/// to wait four times as long the next time, and up to `LONGEST_REST`: much of a film rests until its next key frame.
+const RESTED: u16 = 30;
+const LONGEST_REST: u16 = 600;
+/// After so many it counts as new.
+const FORGOTTEN: u16 = 1800;
+
+/// Those that have stopped are sent together, once in so many pictures. Browsers draw everything again
+/// for the smallest change.
+const TOGETHER: u8 = 15;
 
 /// How many threads pack what doesn't fit into a few rows.
 const THREADS: usize = 4;
@@ -25,7 +33,11 @@ pub struct Exact {
     /// Which ones have changed since the viewers got a picture.
     is_unsent: Vec<bool>,
     /// For how many pictures each has stayed the same.
-    still: Vec<u8>,
+    still: Vec<u16>,
+    /// How long each has to stay the same until it has stopped.
+    patience: Vec<u16>,
+    /// Counts pictures, up to `TOGETHER`.
+    turn: u8,
     /// One for each thread.
     packers: [Packer; THREADS],
     /// How long `strips` may take.
@@ -45,6 +57,8 @@ impl Exact {
             is_exact: vec![false; blocks],
             is_unsent: vec![false; blocks],
             still: vec![0; blocks],
+            patience: vec![RESTED; blocks],
+            turn: 0,
             packers: Default::default(),
             longest: LONG,
             counts: Vec::new(),
@@ -53,10 +67,17 @@ impl Exact {
 
     /// The viewers don't have those blocks anymore that differ in a new picture.
     pub fn load(&mut self, changed: &[bool]) {
-        let states = self.is_unsent.iter_mut().zip(&mut self.still);
-        for ((is_exact, (is_unsent, still)), changed) in
-            self.is_exact.iter_mut().zip(states).zip(changed)
-        {
+        self.turn = (self.turn + 1) % TOGETHER;
+        let sent = self.is_exact.iter_mut().zip(&mut self.is_unsent);
+        let rests = self.still.iter_mut().zip(&mut self.patience);
+        for (((is_exact, is_unsent), (still, patience)), changed) in sent.zip(rests).zip(changed) {
+            if *changed {
+                *patience = match *still {
+                    FORGOTTEN.. => RESTED,
+                    RESTED.. if *is_exact => (*patience * 4).min(LONGEST_REST),
+                    _ => *patience,
+                };
+            }
             *is_exact &= !changed;
             *is_unsent |= changed;
             *still = if *changed { 0 } else { still.saturating_add(1) };
@@ -125,12 +146,13 @@ impl Exact {
     /// Whether there are blocks that have stopped while others still move, and that the viewers don't
     /// have exactly.
     pub fn has_rested(&self) -> bool {
-        self.rested().any(|has_rested| has_rested)
+        self.turn == 0 && self.rested().any(|has_rested| has_rested)
     }
 
     fn rested(&self) -> impl Iterator<Item = bool> {
-        let blocks = self.is_exact.iter().zip(&self.still);
-        blocks.map(|(is_exact, still)| !is_exact && *still >= RESTED)
+        let rests = self.still.iter().zip(&self.patience);
+        let blocks = self.is_exact.iter().zip(rests);
+        blocks.map(|(is_exact, (still, patience))| !is_exact && still >= patience)
     }
 
     /// Makes strips of the next ones of those, with about this many bytes.
@@ -257,12 +279,20 @@ mod tests {
         exact.load(&(0..294).map(|i| i < 2).collect::<Vec<_>>());
         exact.sent();
         exact.is_exact[2..].fill(true);
-        for _ in 0..RESTED {
-            assert!(!exact.has_rested());
-            exact.load(&changed(0));
-        }
+        let waits = |exact: &mut Exact| {
+            let still = |_: &u32| {
+                exact.load(&changed(0));
+                exact.has_rested()
+            };
+            (1..=1000).find(still).unwrap()
+        };
+        let first = waits(&mut exact);
+        assert!(first >= u32::from(RESTED) && first < u32::from(RESTED + u16::from(TOGETHER)));
         let strips = exact.rest(&picture, usize::MAX).unwrap();
         assert_eq!(blocks(&strips), [(0, vec![1, 1])]);
         assert!(!exact.has_rested());
+        // It didn't rest for long, so it has to wait longer now.
+        exact.load(&changed(1));
+        assert!(waits(&mut exact) >= u32::from(RESTED) * 4);
     }
 }

@@ -271,7 +271,7 @@ impl Keyboard for Compositor {
 
 impl Compositor {
     /// Programs in the desktop hear of a keymap with the first key after it, and GNOME takes 0.1 seconds
-    /// for that. Nobody should wait for their first letter.
+    /// for that. The same happens after a program like xdotool has pressed keys. Nobody should wait for their first letter.
     pub(super) fn warm_up(&mut self) {
         self.press(UNKNOWN, true);
         self.press(UNKNOWN, false);
@@ -294,7 +294,15 @@ impl Compositor {
             return;
         }
         if input.is_typing() {
+            // Whoever says this is about to type, and a program may have used the keyboard since.
+            let is_layout = matches!(
+                input,
+                Input::Layout(_) | Input::Keymap(_) | Input::Characters(_)
+            );
             self.with_keys(|keys, all| keys.handle(input, all));
+            if is_layout {
+                self.warm_up();
+            }
             return;
         }
         let (serial, time) = (SERIAL_COUNTER.next_serial(), self.time());

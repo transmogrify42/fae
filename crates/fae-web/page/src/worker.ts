@@ -577,6 +577,7 @@ async function connect(
   let queued = 0;
   let size = "";
   let hasColor: boolean | undefined;
+  let isEmpty = false;
   /** Since the page last asked. */
   let since = { at: performance.now(), frames: 0, bytes: 0 };
 
@@ -666,6 +667,10 @@ async function connect(
         if (isShown && hasColor !== painter.hasDetails) {
           hasColor = painter.hasDetails;
           tell({ tells: "color", isFull: hasColor });
+        }
+        if (isShown && isEmpty !== (painter.isEmpty ?? false)) {
+          isEmpty = !isEmpty;
+          tell({ tells: "canvas", isEmpty });
         }
         break;
       }

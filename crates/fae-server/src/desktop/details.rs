@@ -214,13 +214,13 @@ mod tests {
             let now = self.start + Duration::from_millis(at);
             self.converted.load(&mut picture(number).into()).unwrap();
             self.details.load(&self.converted.changed, now);
-            self.details.is_due(now) && self.details.show(&self.converted.details)
+            self.details.is_due(now) && self.details.show(self.converted.details().unwrap())
         }
 
         /// How many blocks are out of date. All others have to be right.
-        fn coarse(&self) -> usize {
+        fn coarse(&mut self) -> usize {
             let Details { shown, blocks, .. } = &self.details;
-            let all = &self.converted.details;
+            let all = self.converted.details().unwrap();
             for (plane, line, range) in self.details.lines() {
                 let all = all[plane][line.clone()].chunks(SIDE);
                 let shown = shown[plane][line].chunks(SIDE);
@@ -258,7 +258,7 @@ mod tests {
         }
         assert_eq!(test.coarse(), MOVING);
         assert!(test.details.settle());
-        assert!(test.details.show(&test.converted.details));
+        assert!(test.details.show(test.converted.details().unwrap()));
         assert_eq!(test.coarse(), 0);
         assert!(!test.details.settle());
     }

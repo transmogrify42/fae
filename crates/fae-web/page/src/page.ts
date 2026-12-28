@@ -712,6 +712,7 @@ function hear({ data }: MessageEvent<ToPage>): void {
       }
       title = `${data.title} - Fae`;
       isLost = false;
+      canvas.style.opacity = "";
       people.sizeStays = data.sizeStays;
       settings.canResize = people.canResize;
       // It comes again.
@@ -727,6 +728,11 @@ function hear({ data }: MessageEvent<ToPage>): void {
       call.sayAll();
       gamepads.startOver();
       island.showNews(shape);
+      break;
+    case "canvas":
+      // Browsers without a GPU would mix it with the video each time, though it has nothing. It still
+      // takes the pointer.
+      canvas.style.opacity = data.isEmpty ? "0" : "";
       break;
     case "size":
       desktop = data;
@@ -1215,15 +1221,13 @@ addEventListener("focus", () => {
 
 const layout = new Layout(IS_MAC);
 
-/** Says what is known about the keyboard, which can be nothing before it is used. */
+/** Says what is known about the keyboard, which can be nothing before it is used. The desktop gets
+ * ready for keys even then. */
 async function sayLayout(): Promise<void> {
   layout.startOver();
   const { keyboard } = navigator as Extras;
   const plain = await keyboard?.getLayoutMap?.().catch(() => undefined);
-  const characters = plain ? layout.setPlain(plain) : [];
-  if (characters.length > 0) {
-    tell({ does: "learn", characters });
-  }
+  tell({ does: "learn", characters: plain ? layout.setPlain(plain) : [] });
 }
 
 /** Control, Command and F on a Mac, as in its own apps. Elsewhere Control, Alt and Enter,

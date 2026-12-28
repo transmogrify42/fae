@@ -243,7 +243,7 @@ impl DataEncoder for VaEncoder {
         &self.picture.changed
     }
 
-    fn converted(&mut self) -> Result<&Converted, String> {
+    fn converted(&mut self) -> Result<&mut Converted, String> {
         let encoder = &self.encoder;
         self.picture
             .converted(|rows, pixels| encoder.read(rows, pixels))

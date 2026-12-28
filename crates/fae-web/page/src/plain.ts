@@ -189,6 +189,9 @@ const FEW = 8;
  * drew that block, or something older would come back. */
 const STEADY = 3;
 
+/** The canvas counts as empty after so many pictures in which it had nothing. */
+const EMPTY = 20;
+
 export class PlainPainter implements Painter {
   #canvas: OffscreenCanvas;
   #context: OffscreenCanvasRenderingContext2D;
@@ -218,15 +221,22 @@ export class PlainPainter implements Painter {
   /** How many it has got altogether, and how many it had when the canvas last drew each block. */
   #all = 0;
   #drawnAt = new Uint32Array();
+  /** For how many pictures the canvas has had nothing. */
+  #empty = 0;
 
   constructor(canvas: OffscreenCanvas, below?: WritableStream<VideoFrame>) {
     this.#below = below?.getWriter();
-    const context = canvas.getContext("2d", { alpha: below !== undefined });
+    // Its pictures needn't wait for the rest of the page.
+    const context = canvas.getContext("2d", { alpha: below !== undefined, desynchronized: true });
     if (!context) {
       throw new Error("This browser can't draw");
     }
     this.#canvas = canvas;
     this.#context = context;
+  }
+
+  get isEmpty(): boolean {
+    return this.#empty >= EMPTY;
   }
 
   get hasDetails(): boolean {
@@ -311,6 +321,7 @@ export class PlainPainter implements Painter {
       }
     }
     this.#isOld.set(waiting);
+    this.#empty = this.#isOpen.includes(0) ? 0 : this.#empty + 1;
   }
 
   belowIsShown(): void {
