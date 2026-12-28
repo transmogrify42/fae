@@ -2556,6 +2556,14 @@ Results so far:
       Scrolling takes 53% instead of 72%, and a key 26.5 ms instead of 29.3, on average of 120. Not tested in Firefox and Safari.
     - [x] Working out the colors of a whole picture takes 1.8 ms in WebAssembly instead of 4.0, with 16 instead of 32 bits for
       each number. No color is off by more than 1 of 255 from before. In a video, the page's own thread takes 25% instead of 27%.
+    - [x] Browsers put decoded pictures straight where WebAssembly needs them, without a copy in between. For scrolling, Chrome needs 62%
+      instead of 65%, and 18 MB less. Not tested in Firefox and Safari.
+    - [x] The video test was unfair by chance: the player threw frames away itself, depending on when it started. It now follows the
+      screen, and starts ten times for each product. Frames per second without a GPU, with everything on four cores: the app 56.5,
+      Selkies 52.2, Chrome 47.3. The viewer shows all that the desktop draws. The frames follow the load of server and viewer together:
+      98%, 117% and 122%.
+    - [ ] In Chrome without a GPU, the page's thread takes 24% for a video, and about 9% with Selkies. It gives whole pictures to a video
+      element, which can't show a video and original pixels in one picture.
     - [x] The server kept a texture as large as GNOME's first screen, and memory that x264 asks for but doesn't use. With the app it needs
       317 MB for a video instead of 427, and 324 for scrolling instead of 434 (Selkies: 331 and 433), as fast as before.
     - [ ] Chrome, the app and Selkies all show about 50 frames per second at 20 Mbit/s and 80 ms, through a program that delays data

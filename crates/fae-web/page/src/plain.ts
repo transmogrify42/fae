@@ -56,6 +56,10 @@ export class PlainPainter implements Painter {
     return this.#hasDetails || this.#isFull;
   }
 
+  room(isDetails: boolean, bytes: number): Uint8Array {
+    return this.#bytes(this.#exports.room_for(this.#colors, isDetails, bytes), bytes);
+  }
+
   setVideo(planes: Planes): void {
     this.#isFull = planes.isFull;
     this.#set(planes, false);
@@ -107,9 +111,7 @@ export class PlainPainter implements Painter {
     }
   }
 
-  #set({ data, width, height, isFull, layout }: Planes, isDetails: boolean): void {
-    const to = this.#exports.room_for(this.#colors, isDetails, data.length);
-    this.#bytes(to, data.length).set(data);
+  #set({ width, height, isFull, layout }: Planes, isDetails: boolean): void {
     const [first, second, third] = layout as [PlaneLayout, PlaneLayout, PlaneLayout | undefined];
     const planes = [first, second, third ?? { ...second, offset: second.offset + 1 }];
     const places = planes.flatMap(({ offset, stride }) => [offset, stride]);

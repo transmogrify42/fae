@@ -116,6 +116,9 @@ export function planes(
   ];
 }
 
+/** Returns where the next picture with so many bytes goes. */
+export type Room = (bytes: number) => Uint8Array;
+
 export class Video {
   #decoder: VideoDecoder | undefined;
   #codec = "";
@@ -123,12 +126,15 @@ export class Video {
   #time = 0;
   /** Where the next picture goes. */
   #waiting: { resolve: (frame: VideoFrame) => void; reject: (reason: unknown) => void } | undefined;
-  #data = new Uint8Array();
+  #room: Room;
   /** For browsers that only give colors. */
-  #planes = new Uint8Array();
+  #colors = new Uint8Array();
 
-  /** Returns what is there until this is called again, which must not be before it is done. Fails if
-   * something is damaged. */
+  constructor(room: Room) {
+    this.#room = room;
+  }
+
+  /** Must not be called again before it is done. Fails if something is damaged. */
   async decode(data: Uint8Array, isAv1 = false): Promise<Planes> {
     const start = isAv1 ? codecOfAv1(data) : codec(data);
     if (start !== undefined && (start !== this.#codec || this.#decoder?.state !== "configured")) {
@@ -186,20 +192,31 @@ export class Video {
       throw new Error(`This browser decodes video as ${frame.format}, which Fae can't use`);
     }
     const size = frame.allocationSize();
-    if (this.#data.length !== size) {
-      this.#data = new Uint8Array(size);
-    }
-    const layout = await frame.copyTo(this.#data);
     const { width, height } = frame.visibleRect!;
     if (red === undefined) {
-      return { width, height, isFull, data: this.#data, layout };
+      for (;;) {
+        const data = this.#room(size);
+        try {
+          const layout = await frame.copyTo(data);
+          if (data.length > 0) {
+            return { width, height, isFull, data, layout };
+          }
+        } catch (reason) {
+          if (data.length > 0) {
+            throw reason;
+          }
+        }
+        // WebAssembly got more memory meanwhile, and what was there before is gone for the browser.
+      }
     }
+    if (this.#colors.length !== size) {
+      this.#colors = new Uint8Array(size);
+    }
+    const layout = await frame.copyTo(this.#colors);
     const step = isFull ? 1 : 2;
     const length = width * height + 2 * Math.ceil(width / step) * Math.ceil(height / step);
-    if (this.#planes.length !== length) {
-      this.#planes = new Uint8Array(length);
-    }
-    const made = planes(this.#data, layout[0]!, red, width, height, this.#planes, isFull);
-    return { width, height, isFull, data: this.#planes, layout: made };
+    const data = this.#room(length);
+    const made = planes(this.#colors, layout[0]!, red, width, height, data, isFull);
+    return { width, height, isFull, data, layout: made };
   }
 }

@@ -9,8 +9,8 @@ import { Video } from "./video.ts";
 export class Pictures {
   #painter: Painter;
   #strips: Strips;
-  #data = new Video();
-  #color = new Video();
+  #data: Video;
+  #color: Video;
   #size = "";
   /** Which blocks show their original pixels, with 1 for each. */
   #exact = new Uint8Array();
@@ -20,6 +20,8 @@ export class Pictures {
   constructor(painter: Painter, strips: Strips) {
     this.#strips = strips;
     this.#painter = painter;
+    this.#data = new Video((bytes) => painter.room(false, bytes));
+    this.#color = new Video((bytes) => painter.room(true, bytes));
   }
 
   close(): void {

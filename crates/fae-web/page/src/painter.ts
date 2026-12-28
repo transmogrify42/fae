@@ -78,6 +78,9 @@ export interface Painter {
   /** Whether there is a color for each pixel. */
   readonly hasDetails: boolean;
 
+  /** Where the next picture of one of the videos goes, before `setVideo` or `setDetails`. */
+  room(isDetails: boolean, bytes: number): Uint8Array;
+
   setVideo(planes: Planes): void;
 
   /** None if there is only one video. */
@@ -130,6 +133,7 @@ class GpuPainter implements Painter {
   #places = new Map<string, WebGLUniformLocation | null>();
   /** The size and kind that each texture has. */
   #shapes = new Map<Name, string>();
+  #data: [Uint8Array, Uint8Array] = [new Uint8Array(), new Uint8Array()];
   #hasDetails = false;
   #isFull = false;
   #isShared: [boolean, boolean] = [false, false];
@@ -144,6 +148,14 @@ class GpuPainter implements Painter {
 
   get hasDetails(): boolean {
     return this.#hasDetails || this.#isFull;
+  }
+
+  room(isDetails: boolean, bytes: number): Uint8Array {
+    const which = Number(isDetails) as 0 | 1;
+    if (this.#data[which].length !== bytes) {
+      this.#data[which] = new Uint8Array(bytes);
+    }
+    return this.#data[which];
   }
 
   setVideo(planes: Planes): void {
