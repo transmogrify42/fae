@@ -2417,8 +2417,8 @@ Results so far:
     - A picture that was copied in KDE and is read by an X11 program has other bytes than the original. Why isn't known.
     - GNOME can't be told which GPU to use for one desktop. It takes the one that a udev tag names, or picks one itself. Fae asks it over
       Wayland (`drawing_gpu.rs`), uses the same one, and refuses to start if `--gpu` names another.
-      GNOME skips a GPU that it may not open, so on a shared server Fae's service, which is root, could let a desktop open only the
-      chosen one. Not built.
+      Decided against: hiding the other GPUs from GNOME. That needs root, or breaks `sudo` in the desktop. The right place for a
+      choice is GNOME itself.
   - On a GPU, GNOME's pictures stay in the GPU's memory until they are encoded, and so do those of a Wayland desktop that someone
     shares with `fae start :0`. Fae offers PipeWire what its GPU can read, and copies each picture once on the GPU, because several
     monitors and watermarks need that. NVIDIA's driver doesn't make programs wait for each other, so they take turns with timelines
