@@ -2554,6 +2554,8 @@ Results so far:
       colors itself now, in WebAssembly, and only where something looks different from before. Chrome needs 511 MB for a video
       instead of 1000, and 57% of a core instead of 74%. It shows every frame that the desktop draws.
       Scrolling takes 53% instead of 72%, and a key 26.5 ms instead of 29.3, on average of 120. Not tested in Firefox and Safari.
+    - [x] Working out the colors of a whole picture takes 1.8 ms in WebAssembly instead of 4.0, with 16 instead of 32 bits for
+      each number. No color is off by more than 1 of 255 from before. In a video, the page's own thread takes 25% instead of 27%.
     - [x] The server kept a texture as large as GNOME's first screen, and memory that x264 asks for but doesn't use. With the app it needs
       317 MB for a video instead of 427, and 324 for scrolling instead of 434 (Selkies: 331 and 433), as fast as before.
     - [ ] Chrome, the app and Selkies all show about 50 frames per second at 20 Mbit/s and 80 ms, through a program that delays data

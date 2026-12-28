@@ -2276,7 +2276,9 @@ dependencies = [
 name = "fae-canvas"
 version = "0.9.0"
 dependencies = [
+ "bytemuck",
  "fae-strips",
+ "wide 1.8.0",
 ]
 
 [[package]]
@@ -6703,7 +6705,7 @@ dependencies = [
  "once_cell",
  "portable-atomic",
  "rusty_h264-accel",
- "wide",
+ "wide 0.7.33",
 ]
 
 [[package]]
@@ -8842,6 +8844,15 @@ checksum = "0ce5da8ecb62bcd8ec8b7ea19f69a51275e91299be594ea5cc6ef7819e16cd03"
 dependencies = [
  "bytemuck",
  "safe_arch",
+]
+
+[[package]]
+name = "wide"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbd369bff78f02972ae98b7c4f78e737b626266f55d779fb1e40e91babb72a09"
+dependencies = [
+ "bytemuck",
 ]
 
 [[package]]

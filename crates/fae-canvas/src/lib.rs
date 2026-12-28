@@ -4,7 +4,9 @@
 #[cfg(target_arch = "wasm32")]
 mod page;
 
+use bytemuck::cast;
 use fae_strips::SIDE;
+use wide::{i16x8, u8x16, u64x2};
 
 /// Where a plane begins, and how many bytes there are from one row to the next.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -260,66 +262,90 @@ impl Canvas {
     }
 }
 
-/// Numbers in fixed point have this many bits after the point.
-const BITS: u32 = 14;
+/// Colors have this many bits after the point while they are worked out.
+const BITS: u32 = 6;
+
+/// What `mul_scale_round`, which divides by 2^15, needs for this factor if the other number is
+/// `shift` bits to the left. That keeps as much as 16 bits can.
+const fn fixed(factor: f64, shift: u32) -> i16x8 {
+    let value = factor * 255.0 * (1_u32 << (BITS + 15 - shift)) as f64;
+    i16x8::from_array(
+        [(if value < 0.0 {
+            value - 0.5
+        } else {
+            value + 0.5
+        }) as i16; 8],
+    )
+}
 
 /// From BT.709 with limited range to what a byte can have.
-const fn fixed(factor: f64) -> i32 {
-    let value = factor * 255.0 * (1 << BITS) as f64;
-    (if value < 0.0 {
-        value - 0.5
-    } else {
-        value + 0.5
-    }) as i32
+const LIGHT: i16x8 = fixed(1.0 / 219.0, 7);
+const RED_FROM_V: i16x8 = fixed(1.5748 / 224.0, 8);
+const GREEN_FROM_U: i16x8 = fixed(-0.1873 / 224.0, 8);
+const GREEN_FROM_V: i16x8 = fixed(-0.4681 / 224.0, 8);
+const BLUE_FROM_U: i16x8 = fixed(1.8556 / 224.0, 8);
+
+/// What the color adds to red, green and blue.
+type Tint = [i16x8; 3];
+
+/// U and V are 0 where there is no color.
+fn tint([u, v]: [i16x8; 2]) -> Tint {
+    let [u, v]: [i16x8; 2] = [u << 8, v << 8];
+    [
+        v.mul_scale_round(RED_FROM_V),
+        u.mul_scale_round(GREEN_FROM_U) + v.mul_scale_round(GREEN_FROM_V),
+        u.mul_scale_round(BLUE_FROM_U),
+    ]
 }
 
-const LIGHT: i32 = fixed(1.0 / 219.0);
-const RED_FROM_V: i32 = fixed(1.5748 / 224.0);
-const GREEN_FROM_U: i32 = fixed(-0.1873 / 224.0);
-const GREEN_FROM_V: i32 = fixed(-0.4681 / 224.0);
-const BLUE_FROM_U: i32 = fixed(1.8556 / 224.0);
-
-/// What the color adds to red, green and blue. Slices of a known length, so that the compiler can work on
-/// many pixels at once.
-type Tint<const COUNT: usize> = [[i32; COUNT]; 3];
-
-fn tint<const COUNT: usize>(u: [i32; COUNT], v: [i32; COUNT]) -> Tint<COUNT> {
-    let mut tint = [[0; COUNT]; 3];
-    for i in 0..COUNT {
-        let (u, v) = (u[i] - 128, v[i] - 128);
-        tint[0][i] = RED_FROM_V * v;
-        tint[1][i] = GREEN_FROM_U * u + GREEN_FROM_V * v;
-        tint[2][i] = BLUE_FROM_U * u;
-    }
-    tint
+fn centered(values: [u8; 8]) -> i16x8 {
+    // As one number, because the compiler moves them one by one otherwise.
+    let values = u64x2::splat(u64::from_ne_bytes(values));
+    i16x8::from_u8x16_low(cast(values)) - i16x8::splat(128)
 }
 
-fn double(tint: Tint<8>) -> Tint<SIDE> {
-    tint.map(|tint| std::array::from_fn(|i| tint[i / 2]))
+/// The left and the right half of a row in a block, where each color counts for two pixels.
+fn double(tint: Tint) -> [Tint; 2] {
+    [
+        tint.map(|tint| tint.interleave_low(tint)),
+        tint.map(|tint| tint.interleave_high(tint)),
+    ]
 }
 
-fn show(light: [u8; SIDE], tint: &Tint<SIDE>, pixels: &mut [u8]) {
-    let light = light.map(|light| (i32::from(light) - 16) * LIGHT + (1 << (BITS - 1)));
-    let [red, green, blue] = tint.each_ref().map(|tint| {
-        let mut color = [0; SIDE];
-        for i in 0..SIDE {
-            color[i] = ((light[i] + tint[i]) >> BITS).clamp(0, 255) as u32;
-        }
-        color
+fn show(light: [u8; SIDE], [left, right]: &[Tint; 2], pixels: &mut [u8]) {
+    let light = u8x16::from_array(light);
+    let [first, second] =
+        [i16x8::from_u8x16_low(light), i16x8::from_u8x16_high(light)].map(|light| {
+            let light: i16x8 = (light - i16x8::splat(16)) << 7;
+            // The rest makes it round to the nearest number.
+            light.mul_scale_round(LIGHT) + i16x8::splat(1 << (BITS - 1))
+        });
+    let [red, green, blue] = std::array::from_fn(|i| {
+        let first: i16x8 = first.saturating_add(left[i]) >> BITS;
+        let second: i16x8 = second.saturating_add(right[i]) >> BITS;
+        u8x16::narrow_i16x8(first, second)
     });
-    let mut all = [0_u32; SIDE];
-    for i in 0..SIDE {
-        all[i] = red[i] | green[i] << 8 | blue[i] << 16 | 255 << 24;
-    }
-    // At the right edge there can be less room.
-    if let Some(pixels) = pixels.first_chunk_mut::<{ SIDE * 4 }>() {
-        for (pixel, color) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(all) {
-            *pixel = color.to_le_bytes();
-        }
+    let full = u8x16::splat(255);
+    let halves = |low, high| [cast::<u8x16, i16x8>(low), cast(high)];
+    let red_green = halves(red.interleave_low(green), red.interleave_high(green));
+    let blue_full = halves(blue.interleave_low(full), blue.interleave_high(full));
+    let all = [
+        red_green[0].interleave_low(blue_full[0]),
+        red_green[0].interleave_high(blue_full[0]),
+        red_green[1].interleave_low(blue_full[1]),
+        red_green[1].interleave_high(blue_full[1]),
+    ];
+    let (parts, _) = pixels.as_chunks_mut::<16>();
+    if let [first, second, third, fourth] = parts {
+        // One by one, because WebAssembly calls a function to copy them together.
+        *first = cast(all[0]);
+        *second = cast(all[1]);
+        *third = cast(all[2]);
+        *fourth = cast(all[3]);
     } else {
-        for (pixel, color) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(all) {
-            *pixel = color.to_le_bytes();
-        }
+        // At the right edge.
+        let all: [u8; SIDE * 4] = cast(all);
+        pixels.copy_from_slice(&all[..pixels.len()]);
     }
 }
 
@@ -339,12 +365,16 @@ fn take<const COUNT: usize>(data: &[u8], from: usize, count: usize, step: usize)
 fn draw_full(Video { data, shape, .. }: &Video, (left, top): (usize, usize), pixels: &mut [u8]) {
     let count = SIDE.min(shape.width - left);
     for y in top..(top + SIDE).min(shape.height) {
-        let [light, u, v] = shape
+        let [light, colors @ ..] = shape
             .planes
-            .map(|plane| take(data, plane.offset + y * plane.stride + left, count, 1));
+            .map(|plane| take::<SIDE>(data, plane.offset + y * plane.stride + left, count, 1));
+        let [u, v] = colors.map(|values| {
+            let (halves, _) = values.as_chunks::<8>();
+            [centered(halves[0]), centered(halves[1])]
+        });
         let to = (y * shape.width + left) * 4;
-        let tint = tint(u.map(i32::from), v.map(i32::from));
-        show(light, &tint, &mut pixels[to..][..count * 4]);
+        let tints = [tint([u[0], v[0]]), tint([u[1], v[1]])];
+        show(light, &tints, &mut pixels[to..][..count * 4]);
     }
 }
 
@@ -360,18 +390,16 @@ fn draw_block(
     for y in (top..(top + SIDE).min(height)).step_by(2) {
         let averages = colors.map(|plane| {
             let from = plane.offset + y / 2 * plane.stride + left / 2 * shape.step;
-            take::<8>(data, from, count / 2, shape.step).map(i32::from)
+            centered(take(data, from, count / 2, shape.step))
         });
         let tints = match details {
-            None => [double(tint(averages[0], averages[1])); 2],
+            None => [double(tint(averages)); 2],
             Some(Video { data, shape, .. }) => {
                 let [places, diagonals @ ..] = shape.planes;
-                let part = |from, step| {
-                    take::<8>(data, from, count / 2, step).map(|value| i32::from(value) - 128)
-                };
+                let part = |from, step| centered(take(data, from, count / 2, step));
                 let across = places.offset + y / 2 * places.stride + left / 2;
                 let down = across + height / 2 * places.stride;
-                // For U and V, the two rows.
+                // For U and V, the two rows, and in each the left and the right half.
                 let [u, v]: [_; 2] = std::array::from_fn(|i| {
                     let place = diagonals[i];
                     let diagonal = place.offset + y / 2 * place.stride + left / 2 * shape.step;
@@ -382,7 +410,9 @@ fn draw_block(
                         part(diagonal, shape.step),
                     )
                 });
-                [tint(u[0], v[0]), tint(u[1], v[1])]
+                std::array::from_fn(|row| {
+                    std::array::from_fn(|half| tint([u[row][half], v[row][half]]))
+                })
             }
         };
         for (y, tint) in (y..).zip(&tints) {
@@ -394,21 +424,16 @@ fn draw_block(
 }
 
 /// The opposite of how the server splits colors, in the two rows that share these.
-fn merge(
-    average: [i32; 8],
-    across: [i32; 8],
-    down: [i32; 8],
-    diagonal: [i32; 8],
-) -> [[i32; SIDE]; 2] {
-    let mut rows = [[0; SIDE]; 2];
-    for i in 0..8 {
-        let (upper, lower) = (average[i] + down[i], average[i] - down[i]);
-        rows[0][2 * i] = (upper + across[i] + diagonal[i]).clamp(0, 255);
-        rows[0][2 * i + 1] = (upper - across[i] - diagonal[i]).clamp(0, 255);
-        rows[1][2 * i] = (lower + across[i] - diagonal[i]).clamp(0, 255);
-        rows[1][2 * i + 1] = (lower - across[i] + diagonal[i]).clamp(0, 255);
-    }
-    rows
+fn merge(average: i16x8, across: i16x8, down: i16x8, diagonal: i16x8) -> [[i16x8; 2]; 2] {
+    let row = |average: i16x8, across: i16x8| {
+        let limited = |color: i16x8| color.max(i16x8::splat(-128)).min(i16x8::splat(127));
+        let (even, odd) = (limited(average + across), limited(average - across));
+        [even.interleave_low(odd), even.interleave_high(odd)]
+    };
+    [
+        row(average + down, across + diagonal),
+        row(average - down, across - diagonal),
+    ]
 }
 
 #[cfg(test)]
@@ -505,7 +530,7 @@ mod tests {
                 ];
                 for (shown, wanted) in pixel.iter().zip(wanted) {
                     let off = f64::from(*shown) - (wanted * 255.0).clamp(0.0, 255.0);
-                    assert!(off.abs() <= 0.53, "{x} {y}: {off}");
+                    assert!(off.abs() <= 0.54, "{x} {y}: {off}");
                 }
                 assert_eq!(pixel[3], 255);
             }
