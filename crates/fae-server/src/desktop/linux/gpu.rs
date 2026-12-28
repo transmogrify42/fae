@@ -67,7 +67,8 @@ pub struct Gpu {
     /// None if the GPU's encoder can't be used. It reads from the renderer, so it is dropped
     /// first.
     hardware: Option<Hardware>,
-    pub renderer: GlesRenderer,
+    /// None as long as nothing had to be drawn in software. That takes a lot of memory.
+    drawing: Option<Drawing>,
     /// The GPU's name, as apps see it.
     pub name: String,
     /// Whether NVIDIA's own driver draws. The name often doesn't say.
@@ -80,6 +81,12 @@ pub struct Gpu {
     failed_at: Option<Size<i32, Physical>>,
     /// What is known of the window whose pictures are copied.
     known: Known,
+    size: Size<i32, Physical>,
+}
+
+/// Puts pictures together.
+pub(super) struct Drawing {
+    pub(super) renderer: GlesRenderer,
     screen: GlesTexture,
     /// The pictures of all monitors, if another program draws them on the GPU.
     together: Option<GlesTexture>,
@@ -136,6 +143,241 @@ impl Gpu {
     /// Uses the GPU behind `wanted`, and fails without it. When none is asked for, uses
     /// the first one, or the CPU if there is none.
     pub fn open(wanted: Option<&Path>, size: Size<i32, Physical>) -> Result<Self, Box<dyn Error>> {
+        let mut gpu = Self {
+            drawing: None,
+            name: "CPU".into(),
+            is_nvidia: false,
+            render_node: None,
+            hardware: None,
+            on_cpu_because: None,
+            failed_at: None,
+            known: Known::default(),
+            size,
+        };
+        if wanted.is_none() && !has_render_nodes() {
+            return Ok(gpu);
+        }
+        let (mut drawing, render_node) = Drawing::open(wanted, size)?;
+        gpu.name = drawing.text(ffi::RENDERER)?;
+        gpu.is_nvidia = drawing.text(ffi::VENDOR)?.contains("NVIDIA");
+        let hardware = render_node.as_ref().map(|node| {
+            if gpu.is_nvidia {
+                Nvidia::open(node).map(Hardware::Nvidia)
+            } else {
+                Va::open(node).map(Hardware::Va)
+            }
+        });
+        (gpu.hardware, gpu.on_cpu_because) = match hardware {
+            Some(Ok(hardware)) => (Some(hardware), None),
+            Some(Err(reason)) => (None, Some(reason)),
+            None => (None, None),
+        };
+        gpu.render_node = render_node;
+        gpu.drawing = Some(drawing);
+        Ok(gpu)
+    }
+
+    fn drawing(&mut self) -> Result<&mut Drawing, Box<dyn Error>> {
+        if self.drawing.is_none() {
+            self.drawing = Some(Drawing::open(None, self.size)?.0);
+        }
+        Ok(self.drawing.as_mut().expect("it was just opened"))
+    }
+
+    /// None without a GPU.
+    pub fn renderer(&mut self) -> Option<&mut GlesRenderer> {
+        self.render_node.as_ref()?;
+        Some(&mut self.drawing.as_mut()?.renderer)
+    }
+
+    pub fn resize(&mut self, size: super::Size) -> Result<(), Box<dyn Error>> {
+        let size: Size<i32, Physical> = (size.width.into(), size.height.into()).into();
+        self.size = size;
+        self.drawing
+            .as_mut()
+            .map_or(Ok(()), |drawing| drawing.resize(size))
+    }
+
+    /// None without a GPU.
+    pub fn takes(&self) -> Option<Takes> {
+        let render_node = self.render_node.clone()?;
+        let formats = self.drawing.as_ref()?.renderer.dmabuf_formats();
+        Some(Takes {
+            render_node,
+            formats: formats.iter().copied().collect(),
+        })
+    }
+
+    /// Puts another program's picture at this place, next to those that are there. That program can
+    /// draw over it afterwards.
+    pub fn put(&mut self, picture: &Dmabuf, place: (i32, i32)) -> Result<(), Box<dyn Error>> {
+        self.drawing()?.put(picture, place)
+    }
+
+    /// Forgets what `put` has put there.
+    pub fn clear(&mut self) {
+        if let Some(drawing) = &mut self.drawing {
+            drawing.together = None;
+        }
+    }
+
+    /// Starts the best encoder for the desktop's size, with room for a picture.
+    pub fn encoder(&mut self, frames_per_second: u16) -> Result<(Pixels, Encoder), String> {
+        let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
+        if let Some(hardware) = &mut self.hardware
+            && let Some(drawing) = &mut self.drawing
+            && self.failed_at != Some(self.size)
+        {
+            match hardware.start(&mut drawing.renderer, size, frames_per_second) {
+                Ok((pixels, encoder)) => {
+                    log!("The GPU encodes the video");
+                    self.on_cpu_because = None;
+                    self.failed_at = None;
+                    return Ok((Pixels::OnGpu(pixels), encoder));
+                }
+                Err(reason) => self.on_cpu_because = Some(reason),
+            }
+        }
+        if let Some(reason) = &self.on_cpu_because {
+            log!("The CPU encodes the video: {reason}");
+        }
+        self.encoder_on_cpu(frames_per_second, Connection::Usual)
+    }
+
+    /// The same, but never on the GPU.
+    pub fn encoder_on_cpu(
+        &self,
+        frames_per_second: u16,
+        connection: Connection,
+    ) -> Result<(Pixels, Encoder), String> {
+        let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
+        let (pixels, data) = X264::new(size, frames_per_second, connection)?;
+        Ok((
+            pixels,
+            Encoder::new(size, frames_per_second, data, connection)?,
+        ))
+    }
+
+    /// Uses the CPU from the next `encoder` on, until the desktop's size changes.
+    pub fn give_up_encoding(&mut self, reason: String) {
+        if let Some(hardware) = &mut self.hardware
+            && let Some(drawing) = &mut self.drawing
+        {
+            hardware.stop(&mut drawing.renderer);
+            self.failed_at = Some(self.size);
+            self.on_cpu_because = Some(reason);
+        }
+    }
+
+    /// Puts the picture where its encoder needs it, with this watermark.
+    pub fn picture(
+        &mut self,
+        source: &Source,
+        mark: Option<&Arc<Mark>>,
+        pixels: &mut Pixels,
+    ) -> Result<(), Box<dyn Error>> {
+        match pixels {
+            Pixels::InMemory(picture) => {
+                if mark.is_none()
+                    && let Some(window) = self.window(source)
+                {
+                    picture.share(Box::new(window), &self.known.versions);
+                    return Ok(());
+                }
+                let pixels = picture.replace();
+                self.copy(source, pixels)?;
+                if let Some(mark) = mark {
+                    let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
+                    mark.draw(pixels, size);
+                }
+                Ok(())
+            }
+            Pixels::OnGpu(pixels) => {
+                let drawing = self.drawing.as_mut();
+                let drawing = drawing.expect("the GPU's encoder needs it");
+                let picture = drawing.picture(source, mark)?;
+                let hardware = self.hardware.as_mut();
+                let hardware = hardware.expect("only it hands out this kind of memory");
+                Ok(hardware.capture(&mut drawing.renderer, picture, pixels)?)
+            }
+        }
+    }
+
+    /// Copies the picture, as rows from the top. Each pixel is blue, green, red and an unused
+    /// byte.
+    fn copy(&mut self, source: &Source, to: &mut [u8]) -> Result<(), Box<dyn Error>> {
+        if self.window(source).is_some_and(|window| window.read(0, to)) {
+            return Ok(());
+        }
+        let windows = match source {
+            Source::Windows(windows) => *windows,
+            Source::Memory(memory) => {
+                to.copy_from_slice(memory);
+                return Ok(());
+            }
+            Source::Together => {
+                let drawing = self.drawing()?;
+                let together = drawing.together()?;
+                return drawing.read(together, to);
+            }
+        };
+        let drawing = self.drawing()?;
+        drawing.draw(windows)?;
+        drawing.read(drawing.screen.clone(), to)
+    }
+
+    /// Without a GPU, the window that fills the desktop already is the picture, so its memory is used as it
+    /// is. None if what is on top isn't one picture in shared memory that covers the desktop. Some compositors
+    /// have others behind it.
+    fn window(&mut self, source: &Source) -> Option<Window> {
+        let Source::Windows([window]) = source else {
+            return None;
+        };
+        let top = top(window).filter(|_| self.render_node.is_none())?;
+        let (width, height) = (self.size.w, self.size.h);
+        let known = &mut self.known;
+        let window = with_renderer_surface_state(&top, |state| {
+            state.view().filter(|view| is_as_it_is(*view))?;
+            let buffer = state.buffer()?.clone();
+            let covers = |image: &Image| image.width >= width && image.height >= height;
+            Image::in_shared_memory(&buffer, covers).filter(|covers| *covers)?;
+            known.update(&top, state, height as usize);
+            Some(Window { buffer, width })
+        });
+        window.flatten()
+    }
+
+    /// Saves the picture.
+    pub fn screenshot(&mut self, source: &Source, path: &Path) -> Result<(), Box<dyn Error>> {
+        let mut pixels = vec![0; self.size.w as usize * self.size.h as usize * 4];
+        self.copy(source, &mut pixels)?;
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+            pixel[3] = 255;
+        }
+        let mut image =
+            png::Encoder::new(File::create(path)?, self.size.w as u32, self.size.h as u32);
+        image.set_color(png::ColorType::Rgba);
+        image.write_header()?.write_image_data(&pixels)?;
+        Ok(())
+    }
+}
+
+/// Whether there is a GPU that could draw or encode.
+fn has_render_nodes() -> bool {
+    let nodes = std::fs::read_dir("/dev/dri")
+        .into_iter()
+        .flatten()
+        .flatten();
+    (nodes.into_iter()).any(|node| node.file_name().as_encoded_bytes().starts_with(b"renderD"))
+}
+
+impl Drawing {
+    /// Also returns which GPU draws, or None if the CPU does.
+    pub(super) fn open(
+        wanted: Option<&Path>,
+        size: Size<i32, Physical>,
+    ) -> Result<(Self, Option<PathBuf>), Box<dyn Error>> {
         let mut devices: Vec<_> = EGLDevice::enumerate()?.collect();
         devices.sort_by_key(EGLDevice::is_software);
         let device = devices
@@ -162,48 +404,30 @@ impl Gpu {
         let context = EGLContext::new(&display)?;
         // SAFETY: the context is new, so no other renderer uses it.
         let mut renderer = unsafe { GlesRenderer::new(context)? };
-        let mut text = |name| {
-            // SAFETY: the two names used here are always static strings that end with a
-            // zero byte.
-            renderer.with_context(|gl| unsafe {
-                CStr::from_ptr(gl.GetString(name).cast())
-                    .to_string_lossy()
-                    .into_owned()
-            })
-        };
-        let name = text(ffi::RENDERER)?;
-        let is_nvidia = text(ffi::VENDOR)?.contains("NVIDIA");
-        let hardware = render_node.as_ref().map(|node| {
-            if is_nvidia {
-                Nvidia::open(node).map(Hardware::Nvidia)
-            } else {
-                Va::open(node).map(Hardware::Va)
-            }
-        });
-        let (hardware, on_cpu_because) = match hardware {
-            Some(Ok(hardware)) => (Some(hardware), None),
-            Some(Err(reason)) => (None, Some(reason)),
-            None => (None, None),
-        };
         let screen = renderer.create_buffer(Fourcc::Argb8888, (size.w, size.h).into())?;
-        Ok(Self {
+        let drawing = Self {
             renderer,
-            name,
-            is_nvidia,
-            render_node,
-            hardware,
-            on_cpu_because,
-            failed_at: None,
-            known: Known::default(),
             screen,
             together: None,
             size,
             mark: None,
-        })
+        };
+        Ok((drawing, render_node))
     }
 
-    pub fn resize(&mut self, size: super::Size) -> Result<(), Box<dyn Error>> {
-        let size: Size<i32, Physical> = (size.width.into(), size.height.into()).into();
+    /// `name` is one of OpenGL's.
+    fn text(&mut self, name: ffi::types::GLenum) -> Result<String, Box<dyn Error>> {
+        // SAFETY: the two names used here are always static strings that end with a
+        // zero byte.
+        let text = self.renderer.with_context(|gl| unsafe {
+            CStr::from_ptr(gl.GetString(name).cast())
+                .to_string_lossy()
+                .into_owned()
+        });
+        Ok(text?)
+    }
+
+    fn resize(&mut self, size: Size<i32, Physical>) -> Result<(), Box<dyn Error>> {
         let area = (size.w, size.h).into();
         self.screen = self.renderer.create_buffer(Fourcc::Argb8888, area)?;
         self.size = size;
@@ -213,27 +437,43 @@ impl Gpu {
         Ok(())
     }
 
-    /// None without a GPU.
-    pub fn takes(&self) -> Option<Takes> {
-        let formats = self.renderer.dmabuf_formats();
-        let render_node = self.render_node.clone()?;
-        Some(Takes {
-            render_node,
-            formats: formats.iter().copied().collect(),
-        })
+    /// Draws the picture, with this watermark, for the GPU's encoder.
+    fn picture(
+        &mut self,
+        source: &Source,
+        mark: Option<&Arc<Mark>>,
+    ) -> Result<u32, Box<dyn Error>> {
+        let picture = match source {
+            Source::Memory(memory) => {
+                self.upload(memory)?;
+                self.screen.tex_id()
+            }
+            Source::Windows(windows) => {
+                self.draw(windows)?;
+                self.screen.tex_id()
+            }
+            Source::Together => {
+                let together = self.together()?;
+                if mark.is_some() {
+                    // Others get the same picture without it.
+                    let mut screen = self.screen.clone();
+                    self.show(&together, &mut screen, (0, 0))?;
+                    screen.tex_id()
+                } else {
+                    together.tex_id()
+                }
+            }
+        };
+        if let Some(mark) = mark {
+            self.draw_mark(mark)?;
+        }
+        Ok(picture)
     }
 
-    /// Puts another program's picture at this place, next to those that are there. That program can
-    /// draw over it afterwards.
-    pub fn put(&mut self, picture: &Dmabuf, place: (i32, i32)) -> Result<(), Box<dyn Error>> {
+    fn put(&mut self, picture: &Dmabuf, place: (i32, i32)) -> Result<(), Box<dyn Error>> {
         let picture = self.renderer.import_dmabuf(picture, None)?;
         let mut together = self.together()?;
         self.show(&picture, &mut together, place)
-    }
-
-    /// Forgets what `put` has put there.
-    pub fn clear(&mut self) {
-        self.together = None;
     }
 
     /// Black where nothing is yet.
@@ -274,132 +514,12 @@ impl Gpu {
         Ok(())
     }
 
-    /// Starts the best encoder for the desktop's size, with room for a picture.
-    pub fn encoder(&mut self, frames_per_second: u16) -> Result<(Pixels, Encoder), String> {
-        let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
-        if let Some(hardware) = &mut self.hardware
-            && self.failed_at != Some(self.size)
-        {
-            match hardware.start(&mut self.renderer, size, frames_per_second) {
-                Ok((pixels, encoder)) => {
-                    log!("The GPU encodes the video");
-                    self.on_cpu_because = None;
-                    self.failed_at = None;
-                    return Ok((Pixels::OnGpu(pixels), encoder));
-                }
-                Err(reason) => self.on_cpu_because = Some(reason),
-            }
-        }
-        if let Some(reason) = &self.on_cpu_because {
-            log!("The CPU encodes the video: {reason}");
-        }
-        self.encoder_on_cpu(frames_per_second, Connection::Usual)
-    }
-
-    /// The same, but never on the GPU.
-    pub fn encoder_on_cpu(
-        &self,
-        frames_per_second: u16,
-        connection: Connection,
-    ) -> Result<(Pixels, Encoder), String> {
-        let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
-        let (pixels, data) = X264::new(size, frames_per_second, connection)?;
-        Ok((
-            pixels,
-            Encoder::new(size, frames_per_second, data, connection)?,
-        ))
-    }
-
-    /// Uses the CPU from the next `encoder` on, until the desktop's size changes.
-    pub fn give_up_encoding(&mut self, reason: String) {
-        if let Some(hardware) = &mut self.hardware {
-            hardware.stop(&mut self.renderer);
-            self.failed_at = Some(self.size);
-            self.on_cpu_because = Some(reason);
-        }
-    }
-
-    /// Puts the picture where its encoder needs it, with this watermark.
-    pub fn picture(
-        &mut self,
-        source: &Source,
-        mark: Option<&Arc<Mark>>,
-        pixels: &mut Pixels,
-    ) -> Result<(), Box<dyn Error>> {
-        match pixels {
-            Pixels::InMemory(picture) => {
-                if mark.is_none()
-                    && let Some(window) = self.window(source)
-                {
-                    picture.share(Box::new(window), &self.known.versions);
-                    return Ok(());
-                }
-                let pixels = picture.replace();
-                self.copy(source, pixels)?;
-                if let Some(mark) = mark {
-                    let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
-                    mark.draw(pixels, size);
-                }
-                Ok(())
-            }
-            Pixels::OnGpu(pixels) => {
-                if let Source::Memory(memory) = source {
-                    self.upload(memory)?;
-                }
-                if let Source::Windows(windows) = source {
-                    self.draw(windows)?;
-                }
-                let picture = match source {
-                    Source::Together => {
-                        let together = self.together()?;
-                        if mark.is_some() {
-                            // Others get the same picture without it.
-                            let mut screen = self.screen.clone();
-                            self.show(&together, &mut screen, (0, 0))?;
-                            screen.tex_id()
-                        } else {
-                            together.tex_id()
-                        }
-                    }
-                    _ => self.screen.tex_id(),
-                };
-                if let Some(mark) = mark {
-                    self.draw_mark(mark)?;
-                }
-                let hardware = self.hardware.as_mut();
-                let hardware = hardware.expect("only it hands out this kind of memory");
-                Ok(hardware.capture(&mut self.renderer, picture, pixels)?)
-            }
-        }
-    }
-
     /// Always uses the same memory of the GPU. The renderer frees what isn't needed any more only when
     /// it draws, and nothing is drawn here.
     fn upload(&mut self, picture: &[u8]) -> Result<(), Box<dyn Error>> {
         let everything = Rectangle::from_size((self.size.w, self.size.h).into());
         let renderer = &mut self.renderer;
         Ok(renderer.update_memory(&self.screen, picture, everything)?)
-    }
-
-    /// Copies the picture, as rows from the top. Each pixel is blue, green, red and an unused
-    /// byte.
-    fn copy(&mut self, source: &Source, to: &mut [u8]) -> Result<(), Box<dyn Error>> {
-        if self.window(source).is_some_and(|window| window.read(0, to)) {
-            return Ok(());
-        }
-        let windows = match source {
-            Source::Windows(windows) => *windows,
-            Source::Memory(memory) => {
-                to.copy_from_slice(memory);
-                return Ok(());
-            }
-            Source::Together => {
-                let together = self.together()?;
-                return self.read(together, to);
-            }
-        };
-        self.draw(windows)?;
-        self.read(self.screen.clone(), to)
     }
 
     fn read(&mut self, mut picture: GlesTexture, pixels: &mut [u8]) -> Result<(), Box<dyn Error>> {
@@ -410,27 +530,6 @@ impl Gpu {
             .copy_framebuffer(&target, area, Fourcc::Argb8888)?;
         pixels.copy_from_slice(self.renderer.map_texture(&mapping)?);
         Ok(())
-    }
-
-    /// Without a GPU, the window that fills the desktop already is the picture, so its memory is used as it
-    /// is. None if what is on top isn't one picture in shared memory that covers the desktop. Some compositors
-    /// have others behind it.
-    fn window(&mut self, source: &Source) -> Option<Window> {
-        let Source::Windows([window]) = source else {
-            return None;
-        };
-        let top = top(window).filter(|_| self.render_node.is_none())?;
-        let (width, height) = (self.size.w, self.size.h);
-        let known = &mut self.known;
-        let window = with_renderer_surface_state(&top, |state| {
-            state.view().filter(|view| is_as_it_is(*view))?;
-            let buffer = state.buffer()?.clone();
-            let covers = |image: &Image| image.width >= width && image.height >= height;
-            Image::in_shared_memory(&buffer, covers).filter(|covers| *covers)?;
-            known.update(&top, state, height as usize);
-            Some(Window { buffer, width })
-        });
-        window.flatten()
     }
 
     fn draw(&mut self, windows: &[WlSurface]) -> Result<(), Box<dyn Error>> {
@@ -488,21 +587,6 @@ impl Gpu {
             }
         }
         let _ = frame.finish()?;
-        Ok(())
-    }
-
-    /// Saves the picture.
-    pub fn screenshot(&mut self, source: &Source, path: &Path) -> Result<(), Box<dyn Error>> {
-        let mut pixels = vec![0; self.size.w as usize * self.size.h as usize * 4];
-        self.copy(source, &mut pixels)?;
-        for pixel in pixels.chunks_exact_mut(4) {
-            pixel.swap(0, 2);
-            pixel[3] = 255;
-        }
-        let mut image =
-            png::Encoder::new(File::create(path)?, self.size.w as u32, self.size.h as u32);
-        image.set_color(png::ColorType::Rgba);
-        image.write_header()?.write_image_data(&pixels)?;
         Ok(())
     }
 }
@@ -657,8 +741,8 @@ mod tests {
     /// Gives the shaders these pictures one after another. None if OpenGL is missing here.
     fn draw(pictures: &[&[u8]]) -> Option<Vec<Made>> {
         let size = (WIDTH as i32, HEIGHT as i32);
-        let mut gpu = match Gpu::open(None, size.into()) {
-            Ok(gpu) => gpu,
+        let mut gpu = match Drawing::open(None, size.into()) {
+            Ok((gpu, _)) => gpu,
             Err(reason) => {
                 log!("Not checked: {reason}");
                 return None;
@@ -772,7 +856,7 @@ mod tests {
     #[test]
     fn a_watermark_is_the_same_from_the_gpu_and_the_cpu() {
         let size = super::super::Size::nearest(WIDTH as u32, HEIGHT as u32);
-        let Ok(mut gpu) = Gpu::open(None, (WIDTH as i32, HEIGHT as i32).into()) else {
+        let Ok((mut gpu, _)) = Drawing::open(None, (WIDTH as i32, HEIGHT as i32).into()) else {
             log!("Not checked, because nothing can draw here");
             return;
         };
@@ -798,7 +882,7 @@ mod tests {
 
     #[test]
     fn a_picture_from_the_main_memory_gets_no_new_memory() {
-        let Ok(mut gpu) = Gpu::open(None, (WIDTH as i32, HEIGHT as i32).into()) else {
+        let Ok((mut gpu, _)) = Drawing::open(None, (WIDTH as i32, HEIGHT as i32).into()) else {
             log!("Not checked, because nothing can draw here");
             return;
         };
@@ -817,13 +901,14 @@ mod tests {
     fn a_picture_that_is_put_together_stays_without_watermarks() {
         use crate::desktop::mark::Watermark;
         let size = super::super::Size::nearest(WIDTH as u32, HEIGHT as u32);
-        let Ok(mut gpu) = Gpu::open(None, (WIDTH as i32, HEIGHT as i32).into()) else {
+        let Ok((mut gpu, _)) = Drawing::open(None, (WIDTH as i32, HEIGHT as i32).into()) else {
             log!("Not checked, because nothing can draw here");
             return;
         };
-        let read = |gpu: &mut Gpu| {
+        let read = |gpu: &mut Drawing| {
             let mut made = vec![0; WIDTH * HEIGHT * 4];
-            gpu.copy(&Source::Together, &mut made).unwrap();
+            let together = gpu.together().unwrap();
+            gpu.read(together, &mut made).unwrap();
             made
         };
         assert!(read(&mut gpu).chunks(4).all(|pixel| pixel[..3] == [0; 3]));

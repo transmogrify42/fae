@@ -29,6 +29,11 @@ fn main() {
         configure.arg(format!("--cross-prefix={host}-"));
     }
     run(configure.current_dir(&out), "configure x264");
+    // Huge pages are filled as a whole, but x264 leaves much of its memory unused. They took
+    // 10 MB more for each video with 1920 x 1080 pixels, and were no faster.
+    let settings = out.join("config.h");
+    let text = fs::read_to_string(&settings).unwrap();
+    fs::write(&settings, text.replace("HAVE_THP 1", "HAVE_THP 0")).unwrap();
 
     let mut make = Command::new("make");
     make.arg("libx264.a").current_dir(&out);

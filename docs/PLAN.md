@@ -2593,14 +2593,31 @@ Results so far:
       Selkies then sends 45 Mbit/s, and Fae 18. Ten starts each: the app shows 49.9 frames per second, Fae in Chrome 48.7, Selkies 47.4.
       The server takes 67.5, 65 and 86% of a core, the viewer 26, 51 and 40.5%. By default, Selkies has 38.2 dB with 5 Mbit/s.
     - [x] Why the frame rate of the video differs so much from start to start (42 to 60) with the same load: GNOME loses the
-      frames. The player hands over 60 each second, and GNOME draws by a clock of its own with 59.96 Hz and needs about 12 ms of
-      a CPU for each picture. Xwayland tells it 59.96 Hz whatever Fae says. Fae shows what GNOME has drawn, so without a GPU
-      this number compares the desktop more than the products.
+      frames. The player hands over 60 each second, and GNOME needs about 12 ms of a CPU for each picture. When this
+      computer is slower for a while, GNOME is late, whichever product is used. Two hours later there were 58 to 60 with all.
     - [x] Tried: converting only the blocks that changed (12% of the film's picture, not 64 to 84%). The conversion went from
       2.4% of a core to less than 0.8%, but reading and comparing the picture took 1% more, and the encoder's threads took
       as much as before (38 to 39%). Not kept.
     - [x] What is left of the server's CPU with the video: Xwayland's copying 22 to 24% (three copies for the programs, one for
       itself), x264 about 25%, reading and comparing the picture about 10%.
+- [x] Less memory for the server. Without a GPU, Mesa and LLVM are opened only when something has to be drawn, which a desktop on
+  X11 never needs. x264 no longer asks for huge pages. 306 MB became 239 MB, and the CPU's load for the video 60% became 55%.
+  Not tested with a GPU, nor with Wayland desktops, which may still have to open Mesa.
+- [x] All three again at the same picture quality, the video twice with five starts, scrolling six times 5 s:
+
+  | | App | Fae in Chrome | Selkies |
+  |---|---|---|---|
+  | Video, frames per second | 59.7 | 54.9 | 58.6 |
+  | Video, stutters per second | 1.0 | 5.5 | 2.6 |
+  | Video, server's CPU | 64.5% | 64% | 73.5% |
+  | Video, viewer's CPU | 24.5% | 50% | 38% |
+  | Video, server's memory | 239 MB | 237 MB | 361 MB |
+  | Video, viewer's memory | 267 MB | 538 MB | 582 MB |
+  | Scrolling, frames per second | 37.3 | 38.1 | 32.7 |
+  | Scrolling, server's CPU | 57% | 58% | 99% |
+  | Scrolling, viewer's CPU | 19% | 36.5% | 26% |
+  | Scrolling, server's memory | 245 MB | 243 MB | 425 MB |
+  | Scrolling, viewer's memory | 263 MB | 518 MB | 585 MB |
     - [ ] The app's second session showed nothing new for 5 seconds, and then 16 and 23 frames per second with a gap of 1.7 seconds. The
       viewer had twice the usual memory, so Chrome may still have run beside it. Three more sessions of the app were fine (32 to 39). One
       session in Chrome stood still for 0.6 seconds, with 19 frames per second. The app also had a gap

@@ -89,9 +89,8 @@ impl Dispatch<WlDrm, ()> for Compositor {
                         if compositor
                             .streams
                             .gpu
-                            .renderer
-                            .import_dmabuf(&buffer, None)
-                            .is_ok() =>
+                            .renderer()
+                            .is_some_and(|gpu| gpu.import_dmabuf(&buffer, None).is_ok()) =>
                     {
                         compositor.gpu_buffers += 1;
                         init.init(id, buffer);

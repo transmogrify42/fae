@@ -260,7 +260,7 @@ impl DataEncoder for VaEncoder {
 
 #[cfg(test)]
 mod tests {
-    use super::super::gpu::Gpu;
+    use super::super::gpu::Drawing;
     use super::*;
     use smithay::backend::renderer::ImportMem;
     use smithay::backend::renderer::Texture;
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn the_encoder_gets_every_pixel_and_the_last_ones_again() {
-        let Ok(mut gpu) = Gpu::open(None, SIZE.into()) else {
+        let Ok((mut gpu, _)) = Drawing::open(None, SIZE.into()) else {
             log!("Not checked, because nothing can draw here");
             return;
         };

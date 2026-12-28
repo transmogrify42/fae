@@ -91,13 +91,12 @@ impl Compositor {
         size: Size<i32, Physical>,
     ) -> Result<Self, Box<dyn Error>> {
         let mut dmabuf = DmabufState::new();
-        if let Some(node) = &streams.gpu.render_node {
+        if let Some(gpu) = streams.gpu.takes() {
             // Apps draw into GPU buffers and hand them over without a copy.
-            let device = std::fs::metadata(node)?.rdev();
-            let feedback =
-                DmabufFeedbackBuilder::new(device, streams.gpu.renderer.dmabuf_formats());
+            let device = std::fs::metadata(&gpu.render_node)?.rdev();
+            let feedback = DmabufFeedbackBuilder::new(device, gpu.formats);
             dmabuf.create_global_with_default_feedback::<Self>(display, &feedback.build()?);
-            drm::offer(display, node.clone());
+            drm::offer(display, gpu.render_node);
         }
 
         let mut seats = SeatState::new();
@@ -374,7 +373,9 @@ impl DmabufHandler for Compositor {
     }
 
     fn dmabuf_imported(&mut self, _: &DmabufGlobal, dmabuf: Dmabuf, notifier: ImportNotifier) {
-        match self.streams.gpu.renderer.import_dmabuf(&dmabuf, None) {
+        let gpu = self.streams.gpu.renderer();
+        let gpu = gpu.expect("only those with a GPU offer this");
+        match gpu.import_dmabuf(&dmabuf, None) {
             Ok(_) => {
                 self.gpu_buffers += 1;
                 // An error only means that the app has gone.
