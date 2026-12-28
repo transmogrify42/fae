@@ -114,7 +114,7 @@ export default defineConfig({
           ),
           group(
             "Security",
-            ...pages("administration/security", "policies", "watermarks", "recording-settings", "audit-log"),
+            ...pages("administration/security", "policies", "watermarks", "clipboard-history", "recording-settings", "audit-log"),
           ),
           group("Clusters", ...pages("administration/clusters", "gateway", "autoscaling", "kubernetes")),
         ),
