@@ -77,9 +77,7 @@ impl VirtualScreen {
             nvidia_apps::prepare(&mut command, &record.folder, &node)?;
         }
         let gpu = &stage.compositor.streams.gpu;
-        if gpu.render_node.is_some() {
-            draw_on_the_cpu(&mut command);
-        }
+        draw_on_the_cpu(&mut command);
         let container = options.container.as_ref().map(|container| {
             let (outer, running) = container.wrap(&command, display, &record.folder, gpu);
             command = outer;
@@ -298,6 +296,7 @@ fn prepare_program(command: &mut Command, display: u32, key: &Path) {
 
 /// Lets GTK 3 draw its windows itself. Otherwise it has Xwayland make a small picture for almost each
 /// piece of text. Each is a texture on a GPU, which leaves a few frames per second in LibreOffice.
+/// Without a GPU, Xwayland has half as much to do.
 fn draw_on_the_cpu(command: &mut Command) {
     if std::env::var_os(GTK_DRAWS).is_none() {
         command.env(GTK_DRAWS, "image");

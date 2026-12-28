@@ -2530,6 +2530,8 @@ Results so far:
     - [x] Scrolling in LibreOffice with a GPU had 8.6 frames per second, and 18.8 with Selkies. The desktop itself drew no more: GTK 3 had
       Xwayland make about a small texture for each piece of text. GTK 3 draws its windows itself now if there is a GPU. An X server that
       draws like that, but in software, went from 2.7 to 57.3. Not tested on a GPU.
+    - [x] The same helps without a GPU, so it's set on every X11 desktop: 34.8 frames per second instead of 31.4 in LibreOffice, on average
+      in five runs each, and Xwayland needs 27% of a core instead of 59%. Every picture that the desktop draws reaches the app.
     - [ ] Why GNOME on X11 started again there isn't known.
     - [ ] A key took 51 ms with a GPU and 40 ms without one, and 33 ms with Selkies. Not measured again since the changes above.
     - [ ] A video on a GPU used 51 Mbit/s for a slightly better picture than Selkies made with 5.
