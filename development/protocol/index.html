@@ -2385,7 +2385,7 @@ everything and shows nothing.</p>
 <td>2</td>
 <td><code dir="auto">pixels</code></td>
 <td><code dir="auto">Data</code></td>
-<td>A PNG picture of the whole row, with 8 bits each for red, green and blue. Only the pixels of these blocks matter.</td>
+<td>The pixels of these blocks side by side, with a byte each for red, green and blue. What each pixel adds to the one on its left (all colors are 0 before the first one of a line) makes three planes, one after the other: blue, green minus blue, and green minus red. Numbers that don’t fit into a byte start over. Together they are one Zstandard frame.</td>
 </tr>
 </tbody>
 </table>
@@ -2543,6 +2543,24 @@ everything and shows nothing.</p>
 <td><code dir="auto">onGpu</code></td>
 <td><code dir="auto">Bool</code></td>
 <td>Whether a GPU encodes it.</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code dir="auto">missed</code></td>
+<td><code dir="auto">UInt32</code></td>
+<td>Pictures of the desktop that this person didn’t get, since the last answer.</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code dir="auto">processor</code></td>
+<td><code dir="auto">Float32 = -1</code></td>
+<td>How busy the desktop’s computer is. One is all of it, and less than zero unknown.</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code dir="auto">graphics</code></td>
+<td><code dir="auto">Float32 = -1</code></td>
+<td>The same for its GPUs.</td>
 </tr>
 </tbody>
 </table>
