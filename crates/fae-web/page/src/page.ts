@@ -1637,7 +1637,14 @@ function showBelow(): WritableStream<VideoFrame> | undefined {
   moving.muted = true;
   moving.ariaHidden = "true";
   moving.srcObject = new MediaStream([track]);
-  moving.requestVideoFrameCallback(() => tell({ does: "show below" }));
+  const shown = moving;
+  const follow = () => {
+    shown.requestVideoFrameCallback((_, { mediaTime }) => {
+      tell({ does: "show below", time: Math.round(mediaTime * 1e6) });
+      follow();
+    });
+  };
+  follow();
   canvas.before(moving);
   moving.play().catch(() => {});
   return track.writable;

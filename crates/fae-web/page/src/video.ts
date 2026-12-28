@@ -126,7 +126,8 @@ export function planes(
 export class Video {
   #decoder: VideoDecoder | undefined;
   #codec = "";
-  #count = 0;
+  /** When the last one was decoded, in microseconds. Each has another time. */
+  #time = 0;
   /** Where the next picture goes. */
   #waiting: { resolve: (frame: VideoFrame) => void; reject: (reason: unknown) => void } | undefined;
   #data = new Uint8Array();
@@ -147,10 +148,12 @@ export class Video {
     if (decoder?.state !== "configured") {
       throw new Error("The video doesn't start here");
     }
+    const timestamp = Math.max(this.#time + 1, Math.round(performance.now() * 1000));
+    this.#time = timestamp;
     const frame = await new Promise<VideoFrame>((resolve, reject) => {
       this.#waiting = { resolve, reject };
       const type = start === undefined ? "delta" : "key";
-      decoder.decode(new EncodedVideoChunk({ type, timestamp: this.#count++, data }));
+      decoder.decode(new EncodedVideoChunk({ type, timestamp, data }));
     });
     this.#frame?.close();
     this.#frame = frame;

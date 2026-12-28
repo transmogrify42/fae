@@ -103,7 +103,7 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       (reason: Error) => tell({ tells: "ended", reason: reason.message, isRefused: false }),
     );
   } else if (data.does === "show below") {
-    painter?.belowIsShown?.();
+    painter?.belowIsShown?.(data.time);
   } else if (data.does === "play to") {
     Object.values(hearings).forEach((hearing) => hearing.playTo(data.speaker));
   } else if (data.does === "speak") {

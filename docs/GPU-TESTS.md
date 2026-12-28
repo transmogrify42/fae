@@ -44,6 +44,8 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
 22. Scrolling in LibreOffice in a desktop on X11 with a GPU, with and without `GDK_RENDERING=similar`.
     It had 8.6 frames per second before Fae let GTK 3 draw its windows itself.
 23. Why GNOME on Ubuntu 24.04 started again when LibreOffice opened on the GPU.
+24. Why NVENC used all 50 Mbit/s for a 1080p video, when x264 needs about 12 for the same quality setting. Compare the data and
+    the picture's quality with a constant quantizer, with `targetQuality` 23, 26 and 29, and without the second pass.
 
 ## On AMD and on Intel
 

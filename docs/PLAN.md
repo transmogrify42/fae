@@ -2533,7 +2533,10 @@ Results so far:
     - [ ] A key took 51 ms with a GPU and 40 ms without one, and 33 ms with Selkies. Not measured again since the changes above.
     - [ ] A video on a GPU used 51 Mbit/s for a slightly better picture than Selkies made with 5.
     - [ ] The server's CPU load for a video on a GPU is 15%, and 5% with Selkies.
-    - [ ] In Chrome, a video on a slow connection had 47 frames per second, and some came in the wrong order.
+    - [x] In Chrome, some blocks were up to two pictures ahead of what was around them on a slow connection. The page now follows which
+      picture the video below its canvas shows. In 40 seconds of video this happened 4 times, and 12 times before.
+    - [ ] Chrome, the app and Selkies all show about 50 frames per second at 20 Mbit/s and 80 ms, through a program that delays data
+      like such a line. Whether that program is the limit isn't known.
     - [x] `fae start` chose Openbox although GNOME was there too. What the person has chosen always comes first now, and then whole
       desktops before window managers.
   - [ ] 120 frames per second and more without a GPU.

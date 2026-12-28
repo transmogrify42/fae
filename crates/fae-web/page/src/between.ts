@@ -414,7 +414,7 @@ export type ToWorker =
       comesBack: boolean;
     }
   /** The video element has begun. */
-  | { does: "show below" }
+  | { does: "show below"; time: number }
   /** Where the desktop's sound goes. */
   | { does: "play to"; speaker: MessagePort }
   /** Where the microphone's comes from. */

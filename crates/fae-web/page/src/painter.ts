@@ -100,8 +100,8 @@ export interface Painter {
   /** `isStill` if nothing new has come for a while. */
   draw(width: number, height: number, isStill?: boolean): void;
 
-  /** The video below the canvas has begun. */
-  belowIsShown?(): void;
+  /** The video below the canvas shows the picture with this time now. */
+  belowIsShown?(time: number): void;
 
   /** Whether the canvas has had nothing for a while, because that video shows everything. */
   readonly isEmpty?: boolean;
