@@ -2532,7 +2532,8 @@ Results so far:
     - [ ] A video on a GPU used 51 Mbit/s for a slightly better picture than Selkies made with 5.
     - [ ] The server's CPU load for a video on a GPU is 15%, and 5% with Selkies.
     - [ ] In Chrome, a video on a slow connection had 47 frames per second, and some came in the wrong order.
-    - [ ] `fae start` chose Openbox although GNOME was there too.
+    - [x] `fae start` chose Openbox although GNOME was there too. What the person has chosen always comes first now, and then whole
+      desktops before window managers.
   - [ ] 120 frames per second and more without a GPU.
 - [ ] A comparison with Selkies, KasmVNC and TigerVNC in the documentation: frames, dropped frames, delay, data, and the CPU, GPU
   and memory of both computers. One test is on a fast local network, where KasmVNC uses QOI, with 60 and with 120 frames per second.

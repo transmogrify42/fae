@@ -19,11 +19,12 @@ pub struct Session {
 }
 
 impl Session {
-    /// The kind that the person already runs or has chosen, or else the one with the shortest name:
-    /// `gnome` comes before `gnome-classic`.
+    /// The kind that the person has chosen, or else the one they already run, or else the one with the
+    /// shortest name: `gnome` comes before `gnome-classic`.
     pub fn preferred() -> Result<Self, String> {
-        let current = Self::current().or_else(|| chosen().map(|id| (id, String::new())));
-        sorted(current.as_ref()).into_iter().next().ok_or_else(|| {
+        let first = first_of(sorted(None), chosen().as_deref());
+        let first = first.or_else(|| sorted(Self::current().as_ref()).into_iter().next());
+        first.ok_or_else(|| {
             "No desktop is installed here. Install one, such as GNOME or Xfce, or say what to \
              run, as in `fae start -- xterm`"
                 .into()
@@ -137,6 +138,12 @@ fn chosen() -> Option<String> {
     Some(chosen.trim().to_owned()).filter(|id| !id.is_empty())
 }
 
+/// The one they have chosen. None if they haven't, or if it isn't installed anymore.
+fn first_of(sessions: Vec<Session>, chosen: Option<&str>) -> Option<Session> {
+    let mut sessions = sessions.into_iter();
+    sessions.find(|session| Some(session.id.as_str()) == chosen)
+}
+
 /// All that are installed. Those like `current` come first.
 fn sorted(current: Option<&(String, String)>) -> Vec<Session> {
     in_order(
@@ -165,7 +172,16 @@ fn in_order(
             let is_like_it = session.desktop_names.as_ref() == Some(names);
             (id == *current, is_like_it)
         });
-        (!is_it, !is_like_it, session.is_wayland, id.len(), id)
+        // Desktops say what they are called. Window managers that come alone usually don't.
+        let is_bare = session.desktop_names.is_none();
+        (
+            !is_it,
+            !is_like_it,
+            is_bare,
+            session.is_wayland,
+            id.len(),
+            id,
+        )
     });
     sessions
 }
@@ -294,6 +310,20 @@ mod tests {
         };
         assert_eq!(ids(None), ["xfce", "gnome-xorg", "ubuntu"]);
         assert_eq!(ids(Some("ubuntu"))[0], "ubuntu");
+    }
+
+    #[test]
+    fn a_window_manager_alone_comes_after_a_desktop() {
+        let alone = parse("openbox", "[Desktop Entry]\nExec=openbox\n", false);
+        let desktop = "[Desktop Entry]\nExec=gnome-session\nDesktopNames=ubuntu:GNOME\n";
+        let desktop = parse("ubuntu", desktop, true);
+        let all = in_order(vec![alone.unwrap()], vec![desktop.unwrap()], None);
+        assert_eq!(all[0].id, "ubuntu");
+
+        // Unless the person has asked for it.
+        let first = first_of(all, Some("openbox"));
+        assert_eq!(first.unwrap().id, "openbox");
+        assert_eq!(first_of(Vec::new(), Some("gone")), None);
     }
 
     #[test]
