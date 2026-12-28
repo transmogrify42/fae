@@ -186,7 +186,7 @@ impl Numbers {
         self.added += 1;
     }
 
-    fn now(&self, metric: Metric) -> Option<f32> {
+    pub fn now(&self, metric: Metric) -> Option<f32> {
         self.history.back()?[metric as usize]
     }
 

@@ -3,7 +3,7 @@
 use crate::another_device::AnotherDevice;
 use crate::clipboard_settings::ClipboardSettings;
 use crate::connecting::Connecting;
-use crate::numbers::{Metrics, Numbers};
+use crate::numbers::{Metric, Metrics, Numbers};
 use crate::recordings::Recordings;
 use crate::strip::Strip;
 use crate::ui::{self, Colors, Icon, bold, button, card, cross, ring, row, toggle};
@@ -272,7 +272,11 @@ impl Settings {
             quality.graphics.map(percent),
             own.processor.map(percent),
             own.graphics.map(percent),
-            decoding.map(|share| percent(share as f32)),
+            match decoding {
+                // Its line stays in the menu while nothing moves.
+                None if count.frames == 0 => self.numbers.now(Metric::Decoding).map(|_| 0.0),
+                share => share.map(|share| percent(share as f32)),
+            },
         ]);
         let state = describe(quality.limit, self.less_data, self.full_color);
         self.state_now = [
