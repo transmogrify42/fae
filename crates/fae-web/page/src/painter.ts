@@ -89,32 +89,22 @@ export interface Painter {
   /** `state` says for each block what the shader's `blocks` does. */
   setBlocks(state: Uint8Array, across: number): void;
 
-  /** `strip` has some of a row of blocks, side by side. `places` says where they start and end. If not
-   * `isNew`, they have looked almost the same for a while. */
+  /** `strip` has some of a row of blocks, side by side. `places` says where they start and end. */
   setOriginal(
     strip: ImageData,
     row: number,
     places: (readonly [number, number])[],
     size: [number, number],
-    isNew: boolean,
   ): void;
 
-  /** `isStill` if nothing new has come for a while. */
-  draw(width: number, height: number, isStill?: boolean): void;
-
-  /** The video below the canvas shows the picture with this time now. */
-  belowIsShown?(time: number): void;
-
-  /** Whether the canvas has had nothing for a while, because that video shows everything. */
-  readonly isEmpty?: boolean;
+  draw(width: number, height: number): void;
 }
 
 /** Names of what does the GPU's work on the CPU. With it, drawing takes longer than without
  * WebGL, and not every browser says so by itself. */
 const EMULATED = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 
-/** `below` leads to a video element with the same size and place, if the browser can do that. */
-export function createPainter(canvas: OffscreenCanvas, below?: WritableStream<VideoFrame>): Painter {
+export function createPainter(canvas: OffscreenCanvas): Painter {
   // A canvas that has been asked for one kind of drawing can't do the other.
   if (hasGpu(new OffscreenCanvas(1, 1))) {
     const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
@@ -122,7 +112,7 @@ export function createPainter(canvas: OffscreenCanvas, below?: WritableStream<Vi
       return new GpuPainter(gl);
     }
   }
-  return new PlainPainter(canvas, below);
+  return new PlainPainter(canvas);
 }
 
 function hasGpu(canvas: OffscreenCanvas): boolean {

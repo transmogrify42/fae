@@ -102,8 +102,6 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       ({ reason, why }) => tell({ tells: "ended", reason, isRefused: why === "refused" }),
       (reason: Error) => tell({ tells: "ended", reason: reason.message, isRefused: false }),
     );
-  } else if (data.does === "show below") {
-    painter?.belowIsShown?.(data.time);
   } else if (data.does === "play to") {
     Object.values(hearings).forEach((hearing) => hearing.playTo(data.speaker));
   } else if (data.does === "speak") {
@@ -511,9 +509,6 @@ function readAnswer(answer: AnswerMessage): Answer {
   };
 }
 
-/** Of the desktop itself. */
-let painter: Painter | undefined;
-
 /** Not before the first connection. */
 let strips: Strips | undefined;
 
@@ -523,15 +518,14 @@ async function run(start: Start): Promise<Final> {
     screenRate = rate;
     tellScreenRate?.(rate);
   });
-  const { canvas, below, address, signIn, showsCertificate, comesBack } = start;
+  const { canvas, address, signIn, showsCertificate, comesBack } = start;
   let { proofs } = start;
   strips = await Strips.load(fetch("/strips.wasm"));
-  const drawing = createPainter(canvas, below);
-  painter = drawing;
+  const painter = createPainter(canvas);
   service = signIn && new Service(signIn, tell);
   let wasConnected = false;
   while (true) {
-    const end = await connect(address, showsCertificate, proofs[0], drawing, (token) => {
+    const end = await connect(address, showsCertificate, proofs[0], painter, (token) => {
       proofs = [token];
       wasConnected = true;
     });
@@ -577,7 +571,6 @@ async function connect(
   let queued = 0;
   let size = "";
   let hasColor: boolean | undefined;
-  let isEmpty = false;
   /** Since the page last asked. */
   let since = { at: performance.now(), frames: 0, bytes: 0 };
 
@@ -667,10 +660,6 @@ async function connect(
         if (isShown && hasColor !== painter.hasDetails) {
           hasColor = painter.hasDetails;
           tell({ tells: "color", isFull: hasColor });
-        }
-        if (isShown && isEmpty !== (painter.isEmpty ?? false)) {
-          isEmpty = !isEmpty;
-          tell({ tells: "canvas", isEmpty });
         }
         break;
       }

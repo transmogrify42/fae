@@ -72,7 +72,7 @@ export class Pictures {
       const places = runs(covered).map(([from, to]) => [from * SIDE, Math.min(to * SIDE, width)] as const);
       const packed = places.reduce((sum, [left, right]) => sum + right - left, 0);
       const original = new ImageData(this.#strips.unpack(pixels.toUint8Array(), packed, rows), packed);
-      this.#painter.setOriginal(original, row, places, [width, height], video === undefined);
+      this.#painter.setOriginal(original, row, places, [width, height]);
       covered.forEach((isNew, i) => {
         this.#exact[row * across + i]! |= isNew;
       });
@@ -107,7 +107,7 @@ export class Pictures {
   async #settle(width: number, height: number): Promise<void> {
     if (this.#last) {
       this.#painter.setVideo(this.#last, await this.#last.read());
-      this.#painter.draw(width, height, true);
+      this.#painter.draw(width, height);
       this.#isRead = true;
     }
   }

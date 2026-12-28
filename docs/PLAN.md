@@ -2503,7 +2503,8 @@ Results so far:
     and the page lets the browser draw whatever moves. A 1080p video with 60 frames per second, with the desktop, the video player and
     the viewer on the same 4 cores without a GPU: 59 frames per second reach the app instead of 41, and it stutters 5 times per second.
     Selkies has 59 and 1.4.
-  - [x] What moves in the page is a video element under the canvas, which takes less of the CPU.
+  - [x] What moves in the page is a video element under the canvas, which takes less of the CPU. Removed again, because
+    the two weren't always in step.
   - [x] Exact pixels are packed as in ZPNG with Zstandard instead of PNG, by a crate of our own. Small changes on fast connections
     are sent only like that, without a video. Recordings from before show no exact pixels.
   - [x] The server copies, compares and converts only rows that a program has changed, and the app makes only those. The delay from
@@ -2533,10 +2534,13 @@ Results so far:
     - [ ] A key took 51 ms with a GPU and 40 ms without one, and 33 ms with Selkies. Not measured again since the changes above.
     - [ ] A video on a GPU used 51 Mbit/s for a slightly better picture than Selkies made with 5.
     - [ ] The server's CPU load for a video on a GPU is 15%, and 5% with Selkies.
-    - [x] In Chrome, some blocks changed one or two pictures before or after what was around them. The server says now when something has
-      changed that has the same color details, and the page follows which picture the video below its canvas shows. On a slow line this
-      happened 12 times in 40 seconds, and not once in 160 seconds now. It didn't happen in 80 seconds on a fast line either.
-    - [ ] That may cost a frame per second or two in Chrome: 52.0 on average in six runs, and 53.6 before, where single runs differ by 10.
+    - [x] In Chrome without a GPU, some blocks changed one or two pictures before or after what was around them: 12 times in 40 seconds
+      on a slow line. They were in a canvas, above a video element with what moves, and nothing says exactly when a browser shows
+      which. One canvas shows everything now, as with a GPU. The server also says now when something has changed that has the same
+      color details, because the page showed that too late.
+      Not once in 160 seconds on a slow line and 80 on a fast one.
+    - [ ] Without the video element, Chrome needs 82% of a core for a video instead of 66%. On a fast line it shows as many frames per
+      second as before, and on a slow one 41.7 instead of 43.3, on average in three runs each.
     - [ ] Chrome, the app and Selkies all show about 50 frames per second at 20 Mbit/s and 80 ms, through a program that delays data
       like such a line. Whether that program is the limit isn't known.
     - [x] `fae start` chose Openbox although GNOME was there too. What the person has chosen always comes first now, and then whole

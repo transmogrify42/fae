@@ -182,18 +182,6 @@ export function compare(now: Planes, before: Planes, changed: Uint8Array): boole
   return true;
 }
 
-/** With fewer blocks than one in this many, the canvas alone is faster than with a video below it. */
-const FEW = 8;
-
-/** What moves waits for its hole once the video below has got so many pictures in a row. */
-const STEADY = 3;
-
-/** Pages that nobody sees draw nothing, so nothing waits longer for that, in milliseconds. */
-const LONGEST = 50;
-
-/** The canvas counts as empty after so many pictures in which it had nothing. */
-const EMPTY = 20;
-
 export class PlainPainter implements Painter {
   #canvas: OffscreenCanvas;
   #context: OffscreenCanvasRenderingContext2D;
@@ -212,48 +200,14 @@ export class PlainPainter implements Painter {
   /** The same, with a number for each pixel. */
   #pixels = new Uint32Array();
 
-  /** To the video element below the canvas, which takes much less work to draw. */
-  #below: WritableStreamDefaultWriter<VideoFrame> | undefined;
-  /** The time of the picture that it shows, in microseconds. It can be several behind. */
-  #shown = -1;
-  /** Where the canvas has a hole, with 1 for each block. */
-  #isOpen = new Uint8Array();
-  /** How many pictures in a row the video has got. */
-  #given = 0;
-  /** The time of the last one it has got, and the same or later for what the desktop shows now. */
-  #last = 0;
-  #newest = 0;
-  /** From which time on the video is as new as what the canvas last drew, now and for each block. Before
-   * that, a hole would bring back something older. */
-  #now = 0;
-  #since = new Float64Array();
-  /** Some of the next picture is here, but not all. */
-  #isChanging = false;
-  /** Until the screen has the newest holes. Pictures for the video wait for that. */
-  #cleared: Promise<void> | undefined;
-  /** Which blocks need a hole as soon as the video is new enough, with 1 for each. */
-  #waits = new Uint8Array();
-  /** The time of the picture with a sharp block that still has to be drawn, or 0. Drawn before the video
-   * shows that picture, it would be ahead of what is around it. */
-  #sharpAt = new Float64Array();
-  /** Which blocks look different from when they were drawn. The others only get a better color. */
-  #differs = new Uint8Array();
-  /** For how many pictures the canvas has had nothing. */
-  #empty = 0;
-
-  constructor(canvas: OffscreenCanvas, below?: WritableStream<VideoFrame>) {
-    this.#below = below?.getWriter();
+  constructor(canvas: OffscreenCanvas) {
     // Its pictures needn't wait for the rest of the page.
-    const context = canvas.getContext("2d", { alpha: below !== undefined, desynchronized: true });
+    const context = canvas.getContext("2d", { alpha: false, desynchronized: true });
     if (!context) {
       throw new Error("This browser can't draw");
     }
     this.#canvas = canvas;
     this.#context = context;
-  }
-
-  get isEmpty(): boolean {
-    return this.#empty >= EMPTY;
   }
 
   get hasDetails(): boolean {
@@ -274,23 +228,14 @@ export class PlainPainter implements Painter {
     this.#isFull = isFull;
     this.#isNew = true;
     if (planes) {
-      const changed = new Uint8Array(this.#isOld.length);
-      if (!this.#video || !compare(planes, this.#video, changed)) {
-        changed.fill(1);
+      if (!this.#video || !compare(planes, this.#video, this.#isOld)) {
+        this.#isOld.fill(1);
       }
-      changed.forEach((has, i) => {
-        if (has) {
-          this.#isOld[i] = 1;
-          this.#differs[i] = 1;
-          this.#sharpAt[i] = 0;
-        }
-      });
       this.#video = planes;
     }
   }
 
   setDetails(planes: Planes | undefined): void {
-    this.#isChanging = true;
     this.#details = planes;
     this.#isOld.fill(1);
   }
@@ -299,11 +244,6 @@ export class PlainPainter implements Painter {
     if (this.#state.length !== state.length) {
       this.#state = new Uint8Array(state.length);
       this.#isOld = new Uint8Array(state.length).fill(1);
-      this.#isOpen = new Uint8Array(state.length);
-      this.#since = new Float64Array(state.length);
-      this.#sharpAt = new Float64Array(state.length);
-      this.#differs = new Uint8Array(state.length).fill(1);
-      this.#waits = new Uint8Array(state.length);
     }
     state.forEach((now, i) => {
       if (now !== this.#state[i]) {
@@ -318,100 +258,37 @@ export class PlainPainter implements Painter {
     row: number,
     places: (readonly [number, number])[],
     [width, height]: [number, number],
-    isNew: boolean,
   ): void {
     this.#resize(width, height);
-    if (isNew) {
-      this.#newest = this.#last + 1;
-    }
-    const top = row * SIDE;
-    const first = row * Math.ceil(width / SIDE);
     let skipped = 0;
     for (const [left, right] of places) {
-      this.#context.putImageData(strip, left - skipped, top, skipped, 0, right - left, strip.height);
-      const [from, to] = [first + left / SIDE, first + Math.ceil(right / SIDE)];
-      if (isNew) {
-        this.#close(from, to);
-      } else {
-        this.#isOpen.fill(0, from, to);
-      }
-      skipped += right - left;
+      const wide = right - left;
+      this.#context.putImageData(strip, left - skipped, row * SIDE, skipped, 0, wide, strip.height);
+      skipped += wide;
     }
   }
 
-  draw(width: number, height: number, isStill = false): void {
+  draw(width: number, height: number): void {
     this.#resize(width, height);
     const across = Math.ceil(width / SIDE);
-    if (isStill) {
-      this.#now = this.#newest;
-    }
-    const waiting = this.#drawMoving(width, across, isStill);
-    this.#drawSharp(width, height, waiting, isStill);
-    this.#isOld.set(waiting);
-    this.#isChanging = false;
-    // What comes until the video gets the next one is newer than all it has.
-    this.#now = this.#last + 1;
-    this.#empty = this.#isOpen.includes(0) ? 0 : this.#empty + 1;
-  }
-
-  /** Draws those that have a color for each pixel. Adds to `waiting` which ones have to wait. */
-  #drawSharp(width: number, height: number, waiting: Uint8Array, isStill = false): void {
-    const across = Math.ceil(width / SIDE);
-    const isBelow = !isStill && this.#isOpen.includes(1);
+    this.#drawMoving(width, across);
     for (let top = 0, first = 0; top < height; top += SIDE, first += across) {
       const state = this.#state.subarray(first, first + across);
       const bottom = Math.min(top + SIDE, height);
       // The original pixels are there already.
-      const wanted = state.map((state, i) => {
-        const block = first + i;
-        if ((state & 2) !== 0 || this.#isOld[block]! <= waiting[block]!) {
-          this.#sharpAt[block] = 0;
-          return 0;
-        }
-        this.#sharpAt[block] ||= this.#now;
-        const isLikeBefore = this.#isOpen[block] === 0 && this.#differs[block] === 0;
-        if (isBelow && !isLikeBefore && this.#shown < this.#sharpAt[block]!) {
-          waiting[block] = 1;
-          return 0;
-        }
-        return 1;
-      });
+      const wanted = state.map((state, i) => Number((state & 2) === 0 && this.#isOld[first + i] === 1));
       for (const [from, to] of runs(wanted)) {
         const left = from * SIDE;
         const right = Math.min(to * SIDE, width);
         convert(this.#pixels, this.#video!, this.#details, state, [top, bottom], [left, right]);
         this.#context.putImageData(this.#row, 0, top, left, 0, right - left, bottom - top);
-        this.#isOpen.fill(0, first + from, first + to);
-        for (let block = first + from; block < first + to; block++) {
-          if (this.#differs[block] === 1) {
-            this.#since[block] = this.#sharpAt[block]!;
-            this.#differs[block] = 0;
-          }
-          this.#sharpAt[block] = 0;
-          this.#isOld[block] = 0;
-        }
       }
     }
+    this.#isOld.fill(0);
   }
 
-  belowIsShown(time: number): void {
-    this.#shown = time;
-    // With the next picture, these would be behind what is around them.
-    this.#openThose(this.#waits);
-    if (!this.#isChanging && this.#sharpAt.some((at) => at > 0 && at <= time)) {
-      this.#drawSharp(this.#canvas.width, this.#canvas.height, this.#waits.slice());
-    }
-  }
-
-  /** The canvas has drawn these blocks. */
-  #close(from: number, to: number): void {
-    this.#isOpen.fill(0, from, to);
-    this.#since.fill(this.#now, from, to);
-  }
-
-  /** Returns which blocks have to wait. */
-  #drawMoving(width: number, across: number, isStill: boolean): Uint8Array {
-    this.#waits.fill(0);
+  /** Lets the browser draw whatever has no color for each pixel. */
+  #drawMoving(width: number, across: number): void {
     const isWhole = this.#details === undefined;
     const wanted = this.#state.map((state, i) =>
       Number(
@@ -420,32 +297,17 @@ export class PlainPainter implements Painter {
         && (this.#isNew || this.#isOld[i] === 1),
       ),
     );
-    if (this.#isNew && !isStill) {
-      this.#open(wanted);
-    } else {
-      // The video below doesn't have what came without it.
-      this.#given = 0;
-    }
     this.#isNew = false;
-    // Whatever only begins to move gets its hole soon, and waits for that.
-    const closed = wanted.map((one, i) => one & (1 - this.#isOpen[i]!));
-    const none = new Uint8Array(wanted.length);
-    // Drawn now, they would be ahead of what the video shows elsewhere.
-    const waits = !isStill && (this.#given >= STEADY || (this.#given > 0 && this.#isOpen.includes(1)));
-    const [drawn, waiting] = waits ? [none, closed] : [closed, none];
-    this.#waits.set(waiting);
-    wanted.forEach((one, i) => (this.#isOld[i]! &= 1 - one));
-    waiting.forEach((one, i) => (this.#isOld[i]! |= one));
-    drawn.forEach((one, i) => one && (this.#since[i] = this.#now));
-    const count = drawn.reduce((sum, one) => sum + one, 0);
+    const count = wanted.reduce((sum, one) => sum + one, 0);
     if (count === 0) {
-      return waiting;
+      return;
     }
+    wanted.forEach((one, i) => (this.#isOld[i]! &= 1 - one));
     this.#context.save();
-    if (count < drawn.length) {
+    if (count < wanted.length) {
       this.#context.beginPath();
-      for (let first = 0, top = 0; first < drawn.length; first += across, top += SIDE) {
-        for (const [from, to] of runs(drawn.subarray(first, first + across))) {
+      for (let first = 0, top = 0; first < wanted.length; first += across, top += SIDE) {
+        for (const [from, to] of runs(wanted.subarray(first, first + across))) {
           this.#context.rect(from * SIDE, top, Math.min(to * SIDE, width) - from * SIDE, SIDE);
         }
       }
@@ -453,60 +315,6 @@ export class PlainPainter implements Painter {
     }
     this.#context.drawImage(this.#frame!, 0, 0);
     this.#context.restore();
-    return waiting;
-  }
-
-  /** Gives a new picture to the video below, and makes holes where that is enough. */
-  #open(moving: Uint8Array): void {
-    const count = moving.reduce((sum, one) => sum + one, 0);
-    if (!this.#below || (count * FEW < moving.length && !this.#isOpen.includes(1))) {
-      this.#given = 0;
-      this.#newest = this.#last + 1;
-      return;
-    }
-    const frame = this.#frame!.clone();
-    this.#now = this.#last = this.#newest = frame.timestamp;
-    this.#given += Number(this.#shown >= 0);
-    const hasNew = (this.#given >= STEADY || this.#isOpen.includes(1)) && this.#openThose(moving);
-    if (hasNew) {
-      // The browser could show the video first, and then what is still in the canvas would be behind.
-      this.#cleared = new Promise((go) => {
-        requestAnimationFrame(() => go());
-        setTimeout(go, LONGEST);
-      });
-    }
-    const below = this.#below;
-    const give = () => {
-      below.write(frame).catch(() => frame.close());
-    };
-    if (this.#cleared) {
-      const cleared = this.#cleared.then(give);
-      this.#cleared = cleared;
-      cleared.then(() => {
-        if (this.#cleared === cleared) {
-          this.#cleared = undefined;
-        }
-      });
-    } else {
-      give();
-    }
-  }
-
-  /** Makes holes at these blocks where the video isn't behind the canvas. Returns whether there are any. */
-  #openThose(wanted: Uint8Array): boolean {
-    const opens = wanted.map((one, i) =>
-      Number(one === 1 && this.#isOpen[i] === 0 && this.#shown >= this.#since[i]!),
-    );
-    const width = this.#canvas.width;
-    const across = Math.ceil(width / SIDE);
-    for (let first = 0, top = 0; first < opens.length; first += across, top += SIDE) {
-      for (const [from, to] of runs(opens.subarray(first, first + across))) {
-        this.#context.clearRect(from * SIDE, top, Math.min(to * SIDE, width) - from * SIDE, SIDE);
-        this.#isOpen.fill(1, first + from, first + to);
-        this.#isOld.fill(0, first + from, first + to);
-      }
-    }
-    return opens.includes(1);
   }
 
   #resize(width: number, height: number): void {
@@ -514,8 +322,6 @@ export class PlainPainter implements Painter {
       this.#canvas.width = width;
       this.#canvas.height = height;
       this.#isOld.fill(1);
-      this.#isOpen.fill(0);
-      this.#given = 0;
     }
     if (this.#row.width !== width) {
       this.#row = new ImageData(width, SIDE);

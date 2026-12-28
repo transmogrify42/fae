@@ -80,8 +80,6 @@ interface Extras {
 }
 
 let canvas = document.querySelector("canvas")!;
-/** Shows through where the canvas has holes. */
-let moving: HTMLVideoElement | undefined;
 /** Has the keyboard, because input methods only write into something like this. */
 const writing = document.querySelector("textarea")!;
 /** Covers the desktop while there is something to say. */
@@ -652,12 +650,11 @@ function place(): void {
   // The keyboard of a phone can cover some of it.
   const uncovered = Math.min(room.height, softKeys.edge - room.top);
   const area = view.place(desktop, scale, { ...room, height: uncovered });
-  for (const { style } of moving ? [canvas, moving] : [canvas]) {
-    style.width = `${area.width}px`;
-    style.height = `${area.height}px`;
-    style.left = `${area.left}px`;
-    style.top = `${area.top}px`;
-  }
+  const { style } = canvas;
+  style.width = `${area.width}px`;
+  style.height = `${area.height}px`;
+  style.left = `${area.left}px`;
+  style.top = `${area.top}px`;
   overlay.place(canvas.style, desktop);
 }
 
@@ -728,11 +725,6 @@ function hear({ data }: MessageEvent<ToPage>): void {
       call.sayAll();
       gamepads.startOver();
       island.showNews(shape);
-      break;
-    case "canvas":
-      // Browsers without a GPU would mix it with the video each time, though it has nothing. It still
-      // takes the pointer.
-      canvas.style.opacity = data.isEmpty ? "0" : "";
       break;
     case "size":
       desktop = data;
@@ -1605,7 +1597,6 @@ function start(proofs: Uint8Array[], signIn?: SignIn): void {
   canvas.replaceWith(fresh);
   canvas = fresh;
   const surface = canvas.transferControlToOffscreen();
-  const below = showBelow();
   // When the tunnel has ended, someone else on this computer could take its port and pretend
   // to be the desktop.
   const comesBack = !isTunnel;
@@ -1614,40 +1605,9 @@ function start(proofs: Uint8Array[], signIn?: SignIn): void {
   const showsCertificate =
     signIn?.usesCertificate === true || document.documentElement.dataset.device !== undefined;
   tell(
-    { does: "start", canvas: surface, below, address, proofs, signIn, showsCertificate, comesBack },
-    below ? [surface, below] : [surface],
+    { does: "start", canvas: surface, address, proofs, signIn, showsCertificate, comesBack },
+    [surface],
   );
-}
-
-/** Not in the usual types, because only some browsers have it. */
-declare const MediaStreamTrackGenerator: new (options: { kind: "video" }) => MediaStreamTrack & {
-  writable: WritableStream<VideoFrame>;
-};
-
-/** Puts a video element below the canvas, where the browser can show moving pictures with much less
- * work. Returns where they go in, or nothing if this browser can't do that. */
-function showBelow(): WritableStream<VideoFrame> | undefined {
-  moving?.remove();
-  moving = undefined;
-  if (!("MediaStreamTrackGenerator" in window)) {
-    return undefined;
-  }
-  const track = new MediaStreamTrackGenerator({ kind: "video" });
-  moving = document.createElement("video");
-  moving.muted = true;
-  moving.ariaHidden = "true";
-  moving.srcObject = new MediaStream([track]);
-  const shown = moving;
-  const follow = () => {
-    shown.requestVideoFrameCallback((_, { mediaTime }) => {
-      tell({ does: "show below", time: Math.round(mediaTime * 1e6) });
-      follow();
-    });
-  };
-  follow();
-  canvas.before(moving);
-  moving.play().catch(() => {});
-  return track.writable;
 }
 
 // Through SSH, the address is only this computer. A long name goes on in the next line at a dot.

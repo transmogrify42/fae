@@ -41,12 +41,6 @@ canvas {
   touch-action: none;
 }
 
-/* What moves shows through the canvas. */
-#screen > video {
-  position: absolute;
-  object-fit: fill;
-}
-
 #screen > textarea {
   position: absolute;
   box-sizing: border-box;

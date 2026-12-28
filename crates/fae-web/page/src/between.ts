@@ -401,8 +401,6 @@ export type ToWorker =
   | {
       does: "start";
       canvas: OffscreenCanvas;
-      /** Leads to the video element below it, if the browser can do that. */
-      below?: WritableStream<VideoFrame>;
       address: string;
       /** What may let this page in, in the order to try. */
       proofs: Uint8Array[];
@@ -414,7 +412,6 @@ export type ToWorker =
       comesBack: boolean;
     }
   /** The video element has begun. */
-  | { does: "show below"; time: number }
   /** Where the desktop's sound goes. */
   | { does: "play to"; speaker: MessagePort }
   /** Where the microphone's comes from. */
@@ -432,8 +429,6 @@ export type ToPage =
   | { tells: "connected"; title: string; token: Uint8Array; sizeStays: boolean }
   | { tells: "size"; width: number; height: number }
   | { tells: "color"; isFull: boolean }
-  /** The video below the canvas shows everything. */
-  | { tells: "canvas"; isEmpty: boolean }
   | { tells: "people"; people: Person[] }
   | { tells: "shown"; on: Surface; shown: Shown }
   | { tells: "may use the board"; isAllowed: boolean }
