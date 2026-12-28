@@ -239,6 +239,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_key_for_warming_up_types_nothing() {
+        for layout in ["us", "de", "fr"] {
+            let keymap = with_layout(layout).unwrap();
+            assert!(is_unused(&keymap, super::super::keyboard::UNKNOWN));
+        }
+    }
+
+    #[test]
     fn a_layout_can_only_name_files_of_xkb() {
         let keymap = with_layout("de(nodeadkeys)+ctrl(nocaps)").unwrap();
         assert!(keymap.contains("\"pc+de(nodeadkeys)+ctrl(nocaps)+inet(evdev)\""));

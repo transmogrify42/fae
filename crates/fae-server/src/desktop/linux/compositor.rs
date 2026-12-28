@@ -355,6 +355,7 @@ impl XdgShellHandler for Compositor {
         if let Some(keyboard) = self.seat.get_keyboard() {
             let surface = window.wl_surface().clone();
             keyboard.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
+            self.warm_up();
         }
     }
 

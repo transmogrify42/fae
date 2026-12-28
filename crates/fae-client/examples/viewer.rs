@@ -504,11 +504,9 @@ fn save(frame: &Frame, file: &str) {
     let mut joiner = frame.join().expect("nothing decodes on the GPU here");
     let (planes, strides) = joiner.rows(0..frame.height as usize);
     for y in 0..frame.height {
-        let row = frame.exact[y as usize / 16].as_deref();
         for x in 0..frame.width {
-            let at = ((y % 16 * frame.width + x) * 4) as usize;
-            if let Some(&[red, green, blue, 255]) = row.map(|row| &row[at..at + 4]) {
-                pixels.extend([red, green, blue]);
+            if let Some(original) = frame.original(x as usize, y as usize) {
+                pixels.extend(original);
                 continue;
             }
             let [luma, blue, red] =

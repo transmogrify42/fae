@@ -1,6 +1,7 @@
 //! Draws the desktop's picture in a window, on this computer's GPU.
 
 use crate::decoder;
+use crate::direct::Direct;
 use crate::exact::{Row, SIDE};
 use crate::glass::Glass;
 use crate::overlay::{Brush, Overlay, Stroke, View, page};
@@ -37,6 +38,8 @@ pub struct Painter {
     config: wgpu::SurfaceConfiguration,
     /// The picture is copied into the window, which is faster than drawing it if there is no GPU.
     copies: bool,
+    /// Shows it without the driver, which is faster still. Only if there is no GPU either.
+    direct: Option<Direct>,
     gpu: Gpu,
     joiner: Joiner,
     pipeline: wgpu::RenderPipeline,
@@ -48,6 +51,8 @@ pub struct Painter {
     picture: Option<Picture>,
     /// The newest frame, which isn't in `picture` yet.
     waiting: Option<Frame>,
+    /// `direct` has shown that one.
+    is_seen: bool,
     /// The only part of the picture that this window shows, if there is one, and where the shader
     /// finds it.
     part: Option<Monitor>,
@@ -209,7 +214,11 @@ impl Painter {
         Ok(painter)
     }
 
-    fn with(gpu: Gpu, surface: wgpu::Surface<'static>, window: &Window) -> Result<Self, String> {
+    fn with(
+        gpu: Gpu,
+        surface: wgpu::Surface<'static>,
+        window: &Arc<Window>,
+    ) -> Result<Self, String> {
         let size = window.inner_size();
         let (adapter, device) = (&gpu.adapter, &gpu.device);
         let mut config = surface
@@ -268,6 +277,7 @@ impl Painter {
             surface,
             config,
             copies,
+            direct: copies.then(|| Direct::new(window)).flatten(),
             gpu,
             part: None,
             part_there,
@@ -276,6 +286,7 @@ impl Painter {
             sampler,
             picture: None,
             waiting: None,
+            is_seen: false,
             free: None,
         })
     }
@@ -353,7 +364,8 @@ impl Painter {
             let whole = new_texture(&self.gpu.device, size, format, usage);
             self.picture = Some(self.picture_of(whole));
         }
-        self.waiting.replace(frame.clone()).is_some()
+        let is_seen = std::mem::take(&mut self.is_seen);
+        self.waiting.replace(frame.clone()).is_some() && !is_seen
     }
 
     fn join(&mut self) {
@@ -461,6 +473,29 @@ impl Painter {
         has_picture: bool,
         layer: Option<&Layer>,
     ) -> bool {
+        let size = (self.config.width, self.config.height);
+        let panes = layer.map_or(&[][..], |layer| &layer.panes);
+        let shapes = layer.map_or(&[][..], |layer| &layer.shapes);
+        // Only if it covers the window as it is.
+        let fits = self.copies
+            && has_picture
+            && panes.is_empty()
+            && self.part().is_none()
+            && (self.picture.as_ref().zip(self.shown_area())).is_some_and(|(picture, area)| {
+                picture.size == size
+                    && [area.x, area.y, area.width, area.height]
+                        == [0.0, 0.0, size.0 as f32, size.1 as f32]
+            });
+        if let Some(direct) = &mut self.direct {
+            let is_alone = fits && strokes.is_empty() && shapes.is_empty();
+            if let Some(frame) = self.waiting.as_ref().filter(|_| is_alone)
+                && direct.show(window, frame).is_some()
+            {
+                self.is_seen = true;
+                return false;
+            }
+            direct.is_covered = true;
+        }
         let (target, retry) = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(target) => (target, false),
             CurrentSurfaceTexture::Suboptimal(target) => (target, true),
@@ -472,19 +507,8 @@ impl Painter {
             CurrentSurfaceTexture::Occluded | CurrentSurfaceTexture::Validation => return false,
         };
         self.join();
-        let size = (self.config.width, self.config.height);
-        let panes = layer.map_or(&[][..], |layer| &layer.panes);
-        // Only if it covers the window as it is.
-        let is_copied = self.copies
-            && has_picture
-            && panes.is_empty()
-            && self.part().is_none()
-            && (self.picture.as_ref().zip(self.shown_area())).is_some_and(|(picture, area)| {
-                picture.size == size
-                    && picture.whole.format() == self.config.format
-                    && [area.x, area.y, area.width, area.height]
-                        == [0.0, 0.0, size.0 as f32, size.1 as f32]
-            });
+        let has_format = |picture: &Picture| picture.whole.format() == self.config.format;
+        let is_copied = fits && self.picture.as_ref().is_some_and(has_format);
         if !is_copied {
             self.join_whole();
         }
@@ -494,7 +518,6 @@ impl Painter {
             size_in_pixels: [self.config.width, self.config.height],
             pixels_per_point: layer.map_or(1.0, |layer| layer.pixels_per_point),
         };
-        let shapes = layer.map_or(&[][..], |layer| &layer.shapes);
         let mut panels = self.panels.borrow_mut();
         panels.update_buffers(
             &self.gpu.device,
@@ -660,7 +683,7 @@ impl Joiner {
         let details = Textures::new(device, small, frame.details.as_ref());
         let blocks = (blocks(size.0), blocks(size.1));
         let usage = wgpu::TextureUsages::COPY_DST;
-        let exact = new_texture(device, size, TextureFormat::Rgba8Unorm, usage);
+        let exact = new_texture(device, size, TextureFormat::Bgra8Unorm, usage);
         let coarse = new_texture(device, blocks, TextureFormat::R8Uint, usage);
         let pairs = [&average, &details].map(|video| u32::from(video.planes.is_none()));
         let pairs = pairs.map(u32::to_ne_bytes).concat();
@@ -738,14 +761,16 @@ impl Parts {
             old.clone_from(new);
             let top = row * SIDE as u32;
             let size = (frame.width, (frame.height - top).min(SIDE as u32));
-            let nothing;
-            let pixels = if let Some(new) = new {
-                &new[..]
-            } else {
-                nothing = vec![0; (size.0 * size.1 * 4) as usize];
-                &nothing
-            };
-            write(queue, &self.exact, top, size, pixels, size.0 * 4);
+            // All four are 0 where the video shows.
+            let stride = size.0 as usize * 4;
+            let mut pixels = vec![0; stride * size.1 as usize];
+            let blocks = new.iter().flat_map(|row| row.iter()).enumerate();
+            for (column, block) in blocks {
+                if let Some(block) = block {
+                    plain::cover(&mut pixels, stride, column, block, true);
+                }
+            }
+            write(queue, &self.exact, top, size, &pixels, size.0 * 4);
         }
     }
 
@@ -1043,6 +1068,7 @@ impl Painter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::exact::Block;
     use crate::session::{Decoders, Planes};
     use std::sync::OnceLock;
 
@@ -1161,11 +1187,7 @@ mod tests {
                 full_color: false,
             }))
         };
-        let mut exact = vec![0; 64 * SIDE * 4];
-        for line in exact.chunks_mut(64 * 4) {
-            let pixels = line[..SIDE * 4].as_chunks_mut::<4>().0.iter_mut();
-            pixels.for_each(|pixel| *pixel = [1, 2, 3, 255]);
-        }
+        let block: Block = [3, 2, 1, 255].repeat(SIDE * SIDE).into();
         let mut frame = Frame {
             width: SIZE.0,
             height: SIZE.1,
@@ -1173,7 +1195,7 @@ mod tests {
             details: Some(video()),
             // Every third block.
             coarse: fae_protocol::color::count((0..12).map(|block| block % 3 == 1)).into(),
-            exact: vec![Some(exact.into()), None, None],
+            exact: vec![Some([Some(block), None, None, None].into()), None, None],
             versions: [1, 1, 1].into(),
             decoding: None,
             bytes: 0,
@@ -1183,12 +1205,15 @@ mod tests {
         for is_blue_first in [false, true] {
             let mut plain = vec![0; shown.len()];
             let mut there = vec![];
-            let mut show = |from: usize, rows: &[u8]| {
-                plain[from..][..rows.len()].copy_from_slice(rows);
-            };
+            let mut show =
+                |from: usize, bytes: usize, fill: &mut dyn FnMut(&mut [u8]) -> Option<()>| {
+                    fill(&mut plain[from..][..bytes])
+                };
             plain::draw(&frame, is_blue_first, 64 * 4, &mut there, &mut show).unwrap();
             assert_eq!(there, [1; 3]);
-            let mut show = |_: usize, _: &[u8]| panic!("it is there already");
+            let mut show = |_: usize, _: usize, _: &mut dyn FnMut(&mut [u8]) -> Option<()>| {
+                panic!("it is there already")
+            };
             plain::draw(&frame, is_blue_first, 64 * 4, &mut there, &mut show).unwrap();
             if is_blue_first {
                 let pixels = plain.as_chunks_mut::<4>().0.iter_mut();

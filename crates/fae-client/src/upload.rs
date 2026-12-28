@@ -1,6 +1,7 @@
 //! Memory in which the CPU makes a picture, and from which it is copied to where it is shown,
 //! without another copy in between.
 
+use crate::plain::Show;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -26,13 +27,12 @@ fn stride(width: u32) -> u32 {
 
 impl Upload {
     /// Lets `make` put a picture there. It gets the bytes from one row to the next, what it has noted
-    /// about the picture that is still there, and a function that takes some rows and where their
-    /// first byte belongs. Returns whether there is one.
+    /// about the picture that is still there, and a function that takes some rows. Returns whether there is one.
     pub fn write(
         &mut self,
         device: &wgpu::Device,
         size: (u32, u32),
-        make: impl FnOnce(usize, &mut Vec<u64>, &mut dyn FnMut(usize, &[u8])) -> Option<()>,
+        make: impl FnOnce(usize, &mut Vec<u64>, &mut Show) -> Option<()>,
     ) -> bool {
         if self.size != size {
             (self.buffers, self.size) = (Vec::new(), size);
@@ -64,9 +64,17 @@ impl Upload {
             .get_mapped_range_mut(..)
             .ok()
             .and_then(|mut to| {
-                make(stride(size.0) as usize, versions, &mut |from, rows| {
-                    to.slice(from..from + rows.len()).copy_from_slice(rows);
-                })
+                let mut rows = Vec::new();
+                make(
+                    stride(size.0) as usize,
+                    versions,
+                    &mut |from, bytes, fill| {
+                        rows.resize(bytes, 0);
+                        fill(&mut rows)?;
+                        to.slice(from..from + bytes).copy_from_slice(&rows);
+                        Some(())
+                    },
+                )
             });
         buffer.memory.unmap();
         buffer.is_free.store(false, Relaxed);

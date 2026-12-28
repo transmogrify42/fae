@@ -259,6 +259,16 @@ impl Joiner<'_> {
 }
 
 impl Frame {
+    /// Red, green and blue of a pixel. None if the video shows it.
+    pub fn original(&self, x: usize, y: usize) -> Option<[u8; 3]> {
+        let row = self.exact.get(y / SIDE)?.as_ref()?;
+        let block = row.get(x / SIDE)?.as_ref()?;
+        let across = (self.width as usize - x / SIDE * SIDE).min(SIDE);
+        let from = (y % SIDE * across + x % SIDE) * 4;
+        let &[blue, green, red, _] = block.get(from..from + 4)?.as_array()?;
+        Some([red, green, blue])
+    }
+
     /// Every pixel has its own color.
     pub fn has_full_color(&self) -> bool {
         self.details.is_some() || self.average.has_full_color()

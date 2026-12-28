@@ -16,6 +16,9 @@ use std::time::Instant;
 /// The keys for Control, Shift, Alt and Super, as Linux numbers them.
 const MODIFIERS: [u16; 8] = [29, 42, 54, 56, 97, 100, 125, 126];
 
+/// A key that types nothing in any layout.
+pub const UNKNOWN: u16 = 240;
+
 /// The state of the desktop's keyboard.
 #[derive(Default)]
 pub struct Keys {
@@ -227,6 +230,9 @@ impl Keyboard for Compositor {
     fn load(&mut self, keymap: &str) -> bool {
         let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
         let is_right = (keyboard.set_keymap_from_string(self, keymap.to_owned())).is_ok();
+        if is_right {
+            self.warm_up();
+        }
         match &mut self.layouts {
             Some(layouts) if is_right => {
                 // Keys from before are for the old one.
@@ -264,6 +270,13 @@ impl Keyboard for Compositor {
 }
 
 impl Compositor {
+    /// Programs in the desktop hear of a keymap with the first key after it, and GNOME takes 0.1 seconds
+    /// for that. Nobody should wait for their first letter.
+    pub(super) fn warm_up(&mut self) {
+        self.press(UNKNOWN, true);
+        self.press(UNKNOWN, false);
+    }
+
     /// The keyboard needs all of this while it is used.
     fn with_keys(&mut self, use_them: impl FnOnce(&mut Keys, &mut Self)) {
         let mut keys = std::mem::take(&mut self.keys);

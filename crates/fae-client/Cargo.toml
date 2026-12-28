@@ -52,6 +52,8 @@ tokio = { workspace = true, features = ["net", "process", "macros", "rt-multi-th
 tokio-rustls.workspace = true
 url = "2.5"
 wgpu = "30"
+bytemuck = "1.16"
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen"] }
 winit = "0.30"
 x509-parser = { version = "0.18", default-features = false }
 yuv.workspace = true

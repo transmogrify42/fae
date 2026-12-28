@@ -18,6 +18,7 @@ mod connecting;
 mod courier;
 mod decoder;
 mod device;
+mod direct;
 mod drops;
 mod exact;
 mod faces;

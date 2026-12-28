@@ -116,9 +116,14 @@ impl Default for Unpacker {
 }
 
 impl Unpacker {
-    /// Fills `pixels` with red, green, blue and 255 for each. Returns whether that worked. It
-    /// doesn't if this is damaged or has another size.
-    pub fn unpack(&mut self, packed: &[u8], width: usize, pixels: &mut [u8]) -> bool {
+    /// Fills `pixels` with red, green, blue and 255 for each, or blue first. Returns whether that
+    /// worked. It doesn't if this is damaged or has another size.
+    pub fn unpack<const BLUE_FIRST: bool>(
+        &mut self,
+        packed: &[u8],
+        width: usize,
+        pixels: &mut [u8],
+    ) -> bool {
         let count = pixels.len() / 4;
         self.planes.resize(count * 3, 0);
         let length = self.zstandard.decompress(&mut self.planes[..], packed);
@@ -138,7 +143,11 @@ impl Unpacker {
                 let green = green.wrapping_add(blue);
                 let more = [green.wrapping_sub(red), green, blue];
                 last = [0, 1, 2].map(|color| last[color].wrapping_add(more[color]));
-                *pixel = [last[0], last[1], last[2], 255];
+                *pixel = if BLUE_FIRST {
+                    [last[2], last[1], last[0], 255]
+                } else {
+                    [last[0], last[1], last[2], 255]
+                };
             }
         }
         true
@@ -163,7 +172,7 @@ mod tests {
             assert_eq!(width_of(wanted.into_iter(), 40), across);
             let packed = packer.pack(&pixels, 40, &wanted).unwrap();
             let back = &mut back[..across * height as usize * 4];
-            assert!(unpacker.unpack(&packed, across, back));
+            assert!(unpacker.unpack::<false>(&packed, across, back));
             let all = pixels.as_chunks::<4>().0.iter().enumerate();
             let expected = all.filter(|(index, _)| wanted[index % 40 / SIDE]);
             let expected = expected.map(|(_, &[blue, green, red, _])| [red, green, blue, 255]);
@@ -176,8 +185,9 @@ mod tests {
         let packed = Packer::default().pack(&[7; 40 * 16 * 4], 40, &[true; 3]);
         let packed = packed.unwrap();
         let mut unpacker = Unpacker::default();
-        let mut unpack =
-            |packed: &[u8], count: usize| unpacker.unpack(packed, 40, &mut vec![0; count * 4]);
+        let mut unpack = |packed: &[u8], count: usize| {
+            unpacker.unpack::<false>(packed, 40, &mut vec![0; count * 4])
+        };
         assert!(!unpack(&packed[..packed.len() - 1], 40 * 16));
         assert!(!unpack(&packed, 40 * 15) && !unpack(&packed, 40 * 17));
         assert!(unpack(&packed, 40 * 16));

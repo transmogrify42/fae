@@ -8,9 +8,11 @@ use std::sync::Arc;
 /// Blocks have this many pixels on each side.
 pub const SIDE: usize = 16;
 
-/// The pixels of a row of blocks as red, green, blue and alpha. All four are 0 in blocks that
-/// show the video.
-pub type Row = Arc<Vec<u8>>;
+/// The original pixels of a block as blue, green, red and 255, line by line.
+pub type Block = Arc<[u8]>;
+
+/// A row of blocks. None where one shows the video.
+pub type Row = Arc<[Option<Block>]>;
 
 /// How many threads unpack strips.
 const THREADS: usize = 4;
@@ -52,8 +54,8 @@ impl Exact {
                 .map(|thread| thread.join().expect("unpacking doesn't panic"));
             parts.collect::<Option<Vec<_>>>()
         })?;
-        for (strip, (blocks, colors)) in picture.strips.iter().zip(unpacked.into_iter().flatten()) {
-            self.cover(strip.row.into(), &blocks, &colors);
+        for (strip, blocks) in picture.strips.iter().zip(unpacked.into_iter().flatten()) {
+            self.cover(strip.row.into(), blocks);
         }
         let wanted: Vec<_> = chosen(picture.exact, self.is_exact.len()).collect();
         for (index, row) in self.rows.iter_mut().enumerate() {
@@ -72,12 +74,9 @@ impl Exact {
                     .zip(wanted)
                     .any(|(has, wanted)| *has && !wanted)
             {
-                for line in Arc::make_mut(row).chunks_mut(size.0 * 4) {
-                    for (pixels, wanted) in line.chunks_mut(SIDE * 4).zip(wanted) {
-                        if !wanted {
-                            pixels.fill(0);
-                        }
-                    }
+                let blocks = Arc::make_mut(row).iter_mut().zip(wanted);
+                for (block, _) in blocks.filter(|(_, wanted)| !**wanted) {
+                    *block = None;
                 }
             }
             for (has, wanted) in is_exact.iter_mut().zip(wanted) {
@@ -94,39 +93,50 @@ impl Exact {
         rows.map(move |(changed, is_exact)| *changed || video_changed && is_exact.contains(&false))
     }
 
-    /// Puts new pixels where they belong. `unpack` has made them for a row that exists.
-    fn cover(&mut self, index: usize, blocks: &[bool], colors: &[u8]) {
-        let (width, height) = (self.size.0, (self.size.1 - index * SIDE).min(SIDE));
-        let row = self.rows[index].get_or_insert_with(|| Arc::new(vec![0; width * height * 4]));
-        let lines = Arc::make_mut(row).chunks_mut(width * 4);
-        for (line, mut colors) in lines.zip(colors.chunks(colors.len() / height)) {
-            let parts = line.chunks_mut(SIDE * 4).zip(blocks);
-            for (pixels, _) in parts.filter(|(_, wanted)| **wanted) {
-                let (new, rest) = colors.split_at(pixels.len());
-                pixels.copy_from_slice(new);
-                colors = rest;
-            }
+    /// Puts new blocks where they belong. `unpack` has made them for a row that exists.
+    fn cover(&mut self, index: usize, blocks: Vec<Option<Block>>) {
+        let is_exact = &mut self.is_exact[index * blocks.len()..];
+        for (has, new) in is_exact.iter_mut().zip(&blocks) {
+            *has |= new.is_some();
         }
         self.changed[index] = true;
-        let is_exact = &mut self.is_exact[index * blocks.len()..];
-        for (has, new) in is_exact.iter_mut().zip(blocks) {
-            *has |= new;
+        if let Some(row) = &mut self.rows[index] {
+            let row = Arc::make_mut(row).iter_mut();
+            for (old, new) in row.zip(blocks).filter(|(_, new)| new.is_some()) {
+                *old = new;
+            }
+        } else {
+            self.rows[index] = Some(blocks.into());
         }
     }
 }
 
-/// Returns which blocks of its row a strip has, and their pixels side by side. None if it is damaged.
+/// Returns the blocks of a strip, and None for others in its row. None altogether if it is damaged.
 fn unpack(
     unpacker: &mut Unpacker,
     strip: &Strip,
     (width, height): (usize, usize),
-) -> Option<(Vec<bool>, Vec<u8>)> {
+) -> Option<Vec<Option<Block>>> {
     let left = height.checked_sub(usize::from(strip.row) * SIDE)?;
     let blocks: Vec<_> = chosen(&strip.blocks, width.div_ceil(SIDE)).collect();
     let packed = width_of(blocks.iter().copied(), width);
     let mut colors = vec![0; packed * left.min(SIDE) * 4];
-    let is_right = !colors.is_empty() && unpacker.unpack(&strip.pixels, packed, &mut colors);
-    is_right.then_some((blocks, colors))
+    if colors.is_empty() || !unpacker.unpack::<true>(&strip.pixels, packed, &mut colors) {
+        return None;
+    }
+    let mut from = 0;
+    let blocks = blocks.into_iter().enumerate().map(|(column, wanted)| {
+        wanted.then(|| {
+            let bytes = (width - column * SIDE).min(SIDE) * 4;
+            let mut block = Vec::with_capacity(bytes * SIDE);
+            for line in colors.chunks(packed * 4) {
+                block.extend_from_slice(&line[from..from + bytes]);
+            }
+            from += bytes;
+            block.into()
+        })
+    });
+    Some(blocks.collect())
 }
 
 #[cfg(test)]
@@ -162,10 +172,14 @@ mod tests {
         }
     }
 
-    /// The red and alpha of these pixels, which are in blocks 0, 1 and 2.
+    /// The blue and alpha at the start of the three blocks, and 0 for the video.
     fn first_line(row: &Option<Row>) -> [(u8, u8); 3] {
         let row = row.as_ref().unwrap();
-        [0, 16, 39].map(|x| (row[x * 4], row[x * 4 + 3]))
+        [0, 1, 2].map(|column| {
+            row[column]
+                .as_ref()
+                .map_or((0, 0), |block| (block[0], block[3]))
+        })
     }
 
     #[test]

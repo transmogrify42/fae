@@ -1,7 +1,6 @@
 //! Plays a recording on its own thread: gets its pieces from the desktop, and tells what is in them
 //! at its time. The browser has the same in `player.ts`.
 
-use crate::exact::SIDE;
 use crate::session::{Decoders, Frame, Remote};
 use crate::sound::{Lane, Speakers};
 use egui::{Color32, ColorImage};
@@ -155,11 +154,8 @@ fn shrink(frame: &Frame) -> Option<ColorImage> {
     let mut joiner = frame.join()?;
     let (planes, strides) = joiner.rows(0..size[1]);
     let pixel = |x: usize, y: usize| -> [f32; 3] {
-        if let Some(Some(row)) = frame.exact.get(y / SIDE) {
-            let from = ((y % SIDE) * size[0] + x) * 4;
-            if let Some(&[red, green, blue, 255]) = row.get(from..from + 4) {
-                return [red, green, blue].map(f32::from);
-            }
+        if let Some(original) = frame.original(x, y) {
+            return original.map(f32::from);
         }
         let value = |plane: usize, shift: usize| {
             let place = (y >> shift) * strides[plane] + (x >> shift);

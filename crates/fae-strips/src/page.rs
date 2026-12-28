@@ -33,7 +33,7 @@ extern "C" fn unpack(width: usize, height: usize) -> *const u8 {
             pixels,
             unpacker,
         } = strip;
-        if unpacker.unpack(packed, width, pixels) {
+        if unpacker.unpack::<false>(packed, width, pixels) {
             pixels.as_ptr()
         } else {
             std::ptr::null()
