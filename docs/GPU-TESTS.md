@@ -35,6 +35,10 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     pictures, two monitors, a new size and a watermark. The frame rate and the CPU's load at 1080p and 4K, next to the main memory.
     With `--gpu` for GNOME's GPU and for a file that isn't one, and the udev rule from the docs. The same for numbers 12 and 13.
 19. `fae start` with KDE on Wayland: whether its picture stays on the GPU until it is encoded, and the frame rate at 1080p and 4K.
+20. Suspending an unused desktop (`suspend-after-minutes = 1` in `~/.config/fae/idle.toml`) for ten minutes and longer, with Chrome
+    playing a video and WebGL, a program with Vulkan, one with CUDA and a real CAD program. After waking, all go on without an error
+    from the driver. Also how much of the GPU's memory they keep, whether the GPU rests, and whether another desktop on the same GPU
+    goes on while the first one sleeps, also when it was frozen in the middle of drawing.
 
 ## On AMD and on Intel
 
@@ -62,3 +66,4 @@ versions test VA-API. Intel always tests VA-API. In this order:
 9. Rocky Linux 8 with the driver packages that have H.264. Red Hat leaves it out of Mesa.
 10. A computer with GPUs from two vendors, with `--gpu` for each of them.
 11. GNOME and KDE on Wayland, as numbers 18 and 19 above.
+12. Suspending an unused desktop, as number 20 above.

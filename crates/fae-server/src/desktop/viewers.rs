@@ -53,7 +53,7 @@ use showing::Drawings;
 use std::cell::LazyCell;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use taping::Tapes;
 use tokio::sync::{Notify, mpsc};
@@ -99,7 +99,11 @@ pub struct Viewers {
     /// Someone shows the others something new.
     shows: Arc<Notify>,
     hands: Arc<Hands>,
+    /// What to do before someone who comes sees anything.
+    before: Arc<OnceLock<Before>>,
 }
+
+type Before = Box<dyn Fn() + Send + Sync>;
 
 /// Counts the seconds in which people did something, and nothing else about it.
 pub struct Hands {
@@ -486,7 +490,28 @@ impl Viewers {
             wake,
             shows: Arc::default(),
             hands: Arc::default(),
+            before: Arc::default(),
         }
+    }
+
+    /// Does this each time that someone comes, once they count as connected.
+    pub fn when_someone_comes(&self, before: impl Fn() + Send + Sync + 'static) {
+        // Nobody asks for it twice.
+        let _ = self.before.set(Box::new(before));
+    }
+
+    /// Whether anyone uses the desktop: someone who is connected, an agent that still works for them, or a
+    /// recording that they have started. What the desktop remembers of its past goes on for ever and doesn't
+    /// count.
+    pub fn are_using(&self) -> bool {
+        let list = self.list();
+        !list.viewers.is_empty() || list.agents_work() || list.is_recorded()
+    }
+
+    /// Writes down what happens to the desktop because nobody has used it for this long.
+    pub fn note_unused(&self, event: &str, unused: Duration) {
+        let minutes = unused.as_secs() / 60;
+        self.audit.write(event, json!({ "unusedMinutes": minutes }));
     }
 
     pub fn size(&self) -> Size {
@@ -628,6 +653,9 @@ impl Viewers {
             viewer.tell(&shown);
         }
         drop(list);
+        if let Some(before) = self.before.get() {
+            before();
+        }
         if !self.apply_policies() {
             self.list().announce();
         }

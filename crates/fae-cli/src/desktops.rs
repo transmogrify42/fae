@@ -719,9 +719,14 @@ fn table(desktops: &[Desktop]) -> String {
             "CPU"
         };
         let name = name(desktop);
+        let suspended = if desktop.is_suspended {
+            " (suspended)"
+        } else {
+            ""
+        };
         writeln!(
             text,
-            "{display:<5} {name:<width_of_names$}{size:<11} {drawing}  {}",
+            "{display:<5} {name:<width_of_names$}{size:<11} {drawing}  {}{suspended}",
             desktop.program
         )
         .expect("writing to a string can't fail");

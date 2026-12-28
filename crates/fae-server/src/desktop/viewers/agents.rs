@@ -207,6 +207,17 @@ impl List {
         }
     }
 
+    /// Whether an agent is at work. One that waits for a permission isn't.
+    pub(super) fn agents_work(&self) -> bool {
+        let answers = self
+            .written
+            .messages()
+            .filter_map(|one| one.answer.as_ref());
+        answers
+            .filter(|given| given.is_working())
+            .any(|given| given.answered.question.is_none())
+    }
+
     /// Returns whether there was such an agent.
     pub(super) fn remove_agent(&mut self, id: u64) -> bool {
         let Some(place) = self.agents.iter().position(|agent| agent.id == id) else {
@@ -657,6 +668,7 @@ mod tests {
                 .unwrap()
                 .is_working()
         );
+        assert!(!viewers.list().agents_work());
         viewers.decide(ana.id, number, "1 yes");
         let is_done = |_: &str, answer: &Answer| answer.state == AnswerState::Done;
         let (_, text) = wait(&mut to_owner, is_done).await;

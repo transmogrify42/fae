@@ -5,6 +5,7 @@ use super::audit::Audit;
 use super::certificates::{Certificates, Files};
 use super::clippings::Collector;
 use super::connections::Connections;
+use super::idle::Idle;
 use super::network::{self, Port};
 use super::noting;
 use super::policies::Policies;
@@ -137,6 +138,9 @@ fn describe((socket, certificates): &(Port, Arc<Certificates>)) -> Result<Networ
 
 /// A desktop and everything that belongs to it. The fields stop in this order.
 struct Running {
+    /// First, because frozen programs can't end. None if the desktop was open already: whoever sits there
+    /// may need it.
+    idle: Option<Idle>,
     /// None once it has ended.
     connections: Option<Connections>,
     screen: Box<dyn Screen>,
@@ -191,6 +195,7 @@ impl Running {
             on_cpu_because: None,
             is_open,
             is_app: options.is_app,
+            is_suspended: false,
             hides_monitor: started.hides_monitor,
             network: network.as_ref().map(describe).transpose()?,
             owner: options.owner.as_ref().map(|owner| owner.name.clone()),
@@ -210,6 +215,7 @@ impl Running {
             Ok(history) => viewers.keep_clippings(history),
             Err(reason) => log!("There is no clipboard history: {reason}"),
         }
+        let idle = (!is_open).then(|| Idle::start(display, viewers.clone(), Arc::clone(&stopping)));
         let connections = Connections::start(
             record,
             &description,
@@ -220,6 +226,7 @@ impl Running {
             started.controllers,
         )?;
         let running = Self {
+            idle,
             connections: Some(connections),
             screen: started.screen,
             stopping,
@@ -246,8 +253,13 @@ impl Running {
             let streams = self.screen.streams();
             let size = streams.viewers.size();
             let on_cpu_because = &streams.gpu.on_cpu_because;
-            if size != desktop.size || *on_cpu_because != desktop.on_cpu_because {
+            let is_suspended = self.idle.as_ref().is_some_and(Idle::is_suspended);
+            if size != desktop.size
+                || *on_cpu_because != desktop.on_cpu_because
+                || is_suspended != desktop.is_suspended
+            {
                 desktop.size = size;
+                desktop.is_suspended = is_suspended;
                 desktop.on_cpu_because.clone_from(on_cpu_because);
                 // On a full disk, `fae list` shows the old state. The apps matter more.
                 if let Err(reason) = record.save(desktop) {

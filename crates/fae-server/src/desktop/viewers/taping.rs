@@ -139,6 +139,11 @@ fn whole_minutes(time: Duration) -> u32 {
 }
 
 impl List {
+    /// Whether a recording goes on that someone has started.
+    pub(super) fn is_recorded(&self) -> bool {
+        self.tapes.position(false).is_some()
+    }
+
     /// The most that the video for the recordings alone may take. None while they get what
     /// people get.
     pub(super) fn rate_for_tapes(&self) -> Option<u32> {
@@ -642,6 +647,7 @@ mod tests {
         viewers.remember_as_before(owner.id);
         assert!(!viewers.is_taped());
         viewers.remember(owner.id, 60);
+        assert!(!viewers.list().is_recorded());
         let first = viewers.list().tapes.running[0].recorder.id.clone();
         viewers.start_new_day(true);
         assert!(viewers.is_taping(&first));

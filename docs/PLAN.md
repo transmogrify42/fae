@@ -2429,6 +2429,54 @@ Results so far:
     and policies and watermarks on these desktops.
   - Rocky Linux 8 passes the server's tests and starts a program on X11 with this change.
 
+- Unused desktops: they are suspended, and later ended, after times that an administrator sets in `/etc/fae/idle.toml`. People can set
+  them for their own desktops in `~/.config/fae/idle.toml`. Both are off by default, and where both files have a time, the shorter
+  one counts.
+
+  ```toml
+  suspend-after-minutes = 60
+  end-after-hours = 72
+  ```
+
+  - **Suspended programs stop computing.** A computation overnight stands still until someone connects, and what a program downloads
+    may break off, because the other side gives up. Fae can't tell whether a program does something useful. So an administrator
+    who turns this on has to tell people.
+  - Unused means that nobody is connected, no agent is working and no recording is running that someone started. Being busy doesn't
+    count as being used. A browser tab that stays open does. What the desktop remembers for going back in time doesn't.
+    An agent that waits for a permission doesn't count as working.
+  - The time counts from when the last one left, or from the desktop's start if nobody ever came. Each desktop counts by
+    itself, so a restart or an update of the service changes nothing. A change of the clock doesn't either.
+  - Suspending stops all programs of the desktop with `SIGSTOP`, and `SIGCONT` wakes them as soon as someone has signed in. Parents
+    stop before their children and wake after them, so that shells don't notice. The control groups of Linux can freeze too, and
+    that worked as well, but an ordinary user can't make one without systemd's help, and Rocky Linux 8 doesn't have the kind that can.
+  - Programs that detach are found because Fae adopts them (`PR_SET_CHILD_SUBREAPER`). Fae itself, its X server and its helpers go
+    on, so nothing of Fae waits for a frozen program there. A small helper process wakes the programs if Fae crashes or is killed.
+  - Not suspended: what someone has stopped already, what a debugger controls, and what belongs to another user, as after `sudo`.
+    Shared screens (`fae start :0`, Windows and macOS) are neither suspended nor ended.
+  - `fae list` says "(suspended)". The audit log has `suspended` and `ended unused` with `unusedMinutes`. Settings are read again every
+    few seconds. If a file is wrong, what it said before still applies, and the desktop's log says so.
+  - Tested without a GPU, as an ordinary user, on Ubuntu 24.04:
+    - Xfce with Chrome, LibreOffice and a terminal, suspended for more than five minutes: the video, the sound and the same WebSocket went
+      on, and so did the terminal's command. A job stopped with Ctrl+Z stayed stopped. Copying into the browser works after waking.
+    - GNOME 46 and sway on Wayland, and a container with `fae start --image`: all stop and go on. Typing in GNOME works after it.
+    - Killing Fae while a desktop is suspended leaves no program behind that is frozen. `fae stop` takes 0.1 s.
+    - People who came 300 times while the desktop was being suspended over and over never got a frozen one.
+    - A gateway with two servers and three people, whose service was killed and started again in between: all three desktops were
+      suspended on time, were still found, and woke with their programs.
+    - The same three with `end-after-hours = 1`: they ended after an hour, no program was left, and the audit log has it.
+  - Measured with a debug build on 4 cores: Xfce with 55 programs stops in 24 ms and wakes in 4 ms. A browser shows the picture 0.2 to
+    0.4 s after opening the link, as with one that isn't suspended. The programs go from 27% of one core, for a video, to nothing,
+    and Fae and its X server take 0.25%. Memory isn't freed: 688 MB for the programs and 236 MB for Fae and its X server.
+  - Known:
+    - Memory stays used, also the GPU's. Without memory pressure, nothing is swapped out.
+    - tmux that was started in the desktop is suspended too, also for someone who uses it over SSH.
+    - Whoever owns the desktop can wake their programs with `kill -CONT`. This saves resources, it isn't a lock.
+    - Nobody is warned before a desktop ends, and unsaved work is lost. The console doesn't show that one is suspended.
+    - With Ubuntu 24.04's WirePlumber 0.4, GNOME on Wayland stays black, because it doesn't know `--profile`. That was so before
+      this change. The test used another configuration for it.
+  - Not tested: any GPU (see `docs/GPU-TESTS.md`), KDE, GNOME 50, Rocky Linux 8 and 9, waking after more than six minutes, a real computer
+    that sleeps, a recording or an agent in a running desktop (only in unit tests), and macOS. It compiles for Windows.
+
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?
 2. Should RHEL 8 be a compatibility check rather than the first target?
