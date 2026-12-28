@@ -31,7 +31,7 @@ Fae manages copy and paste between your computer and the virtual desktop. If you
 
 Text keeps its formatting and links, and images can be up to 32 MB. Files aren't copied this way, so upload or download them instead.
 
-In a browser, paste with <kbd>Ctrl</kbd> <kbd>V</kbd>, or <kbd>Command</kbd> <kbd>V</kbd> on a Mac. The browser hands over what was copied on the local computer only when these keys are pressed. Right-clicking in the virtual desktop and choosing **Paste** doesn't include it.
+In a browser, use <kbd>Ctrl</kbd> <kbd>V</kbd> to paste something from the local computer, or <kbd>Command</kbd> <kbd>V</kbd> on a Mac. Browsers only share the clipboard when these keys are pressed.
 
 Copying something new normally replaces whatever was copied before. Fae keeps the earlier copies as well, in a clipboard history that opens with <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>V</kbd> on a Mac. **Clipboard** in the toolbar opens it too:
 
