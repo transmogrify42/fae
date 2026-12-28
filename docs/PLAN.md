@@ -2532,6 +2532,15 @@ Results so far:
       draws like that, but in software, went from 2.7 to 57.3. Not tested on a GPU.
     - [x] The same helps without a GPU, so it's set on every X11 desktop: 34.8 frames per second instead of 31.4 in LibreOffice, on average
       in five runs each, and Xwayland needs 27% of a core instead of 59%. Every picture that the desktop draws reaches the app.
+      After that, in two runs each in turns, on a day when this computer was slower than for the table above:
+
+      | Scrolling | App | Chrome | Selkies |
+      |---|---|---|---|
+      | Frames per second | 37.7 | 34.2 | 29.5 |
+      | Server's CPU | 71% | 68% | 103% |
+      | Server's memory | 438 MB | 384 MB | 433 MB |
+      | Viewer's CPU | 31% | 71% | 24% |
+      | Viewer's memory | 264 MB | 1036 MB | 591 MB |
     - [ ] Why GNOME on X11 started again there isn't known.
     - [ ] A key took 51 ms with a GPU and 40 ms without one, and 33 ms with Selkies. Not measured again since the changes above.
     - [ ] A video on a GPU used 51 Mbit/s for a slightly better picture than Selkies made with 5.
