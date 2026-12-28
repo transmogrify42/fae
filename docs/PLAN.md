@@ -2674,6 +2674,8 @@ Results so far:
     Putting it on the screen takes 11% more, and decoding 15 to 20%. Selkies has those two as well.
   - Tried: letting Chrome draw the decoded picture (`drawImage`, `createImageBitmap`). The thread then takes 23 to 64%, and
     27.5% with Fae's own drawing. Not used.
+  - Tried: one video element that gets finished pictures. Handing over a mostly unchanged 1080p picture 60 times a second takes
+    17 to 18% of a core in all of Chrome with a canvas, 35% with a video element in RGB, and 27 to 29% in YUV. So the canvas stays.
   - Fae's own part, comparing and converting in WebAssembly, takes 0.65 ms for each picture of the film, about 4% of a core.
 
   Not tested: key delay, because Sunshine can't pass on keys here without `/dev/uinput`. Both are made for computers with a GPU.
