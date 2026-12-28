@@ -29,6 +29,8 @@ struct Block {
     is_coarse: bool,
     /// The last `show` changed this.
     is_new: bool,
+    /// The viewers know that it has changed.
+    is_told: bool,
 }
 
 impl Block {
@@ -63,6 +65,7 @@ impl Details {
             changes: 0,
             is_coarse: false,
             is_new: false,
+            is_told: false,
         };
         Self {
             size,
@@ -85,6 +88,7 @@ impl Details {
                 block.changed_at = now;
                 block.changes = block.changes.saturating_add(1);
                 block.is_coarse = true;
+                block.is_told = false;
             }
         }
         self.count();
@@ -117,7 +121,11 @@ impl Details {
             }
         }
         for block in &mut self.blocks {
-            block.is_new = block.is_due();
+            // Without a new color, being coarse for a picture is how viewers know that this has changed.
+            // They would show it later than what is around it otherwise.
+            let is_quiet = block.is_due() && !differs && !block.is_told;
+            block.is_told |= is_quiet;
+            block.is_new = block.is_due() && !is_quiet;
             block.is_coarse &= !block.is_new;
         }
         self.count();
@@ -138,6 +146,7 @@ impl Details {
     pub fn settle(&mut self) -> bool {
         for block in &mut self.blocks {
             block.changes = 0;
+            block.is_told = true;
         }
         self.blocks.iter().any(Block::is_due)
     }
@@ -274,6 +283,22 @@ mod tests {
         assert!(test.show(2, 1250));
         assert_eq!(test.coarse(), 0);
         assert!(!test.show(2, 1300));
+    }
+
+    #[test]
+    fn viewers_hear_of_what_changes_without_its_color() {
+        let mut test = Test::new();
+        assert!(test.show(1, 600));
+        // As if some blocks had only got brighter.
+        let changed: Vec<bool> = (0..21 * 14).map(|block| block < 3).collect();
+        let now = test.start + Duration::from_millis(1200);
+        test.details.load(&changed, now);
+        for left in [3, 0] {
+            assert!(test.details.is_due(now));
+            assert!(!test.details.show(test.converted.details().unwrap()));
+            assert_eq!(test.coarse(), left);
+        }
+        assert!(!test.details.is_due(now));
     }
 
     #[test]

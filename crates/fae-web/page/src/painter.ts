@@ -89,12 +89,14 @@ export interface Painter {
   /** `state` says for each block what the shader's `blocks` does. */
   setBlocks(state: Uint8Array, across: number): void;
 
-  /** `strip` has some of a row of blocks, side by side. `places` says where they start and end. */
+  /** `strip` has some of a row of blocks, side by side. `places` says where they start and end. If not
+   * `isNew`, they have looked almost the same for a while. */
   setOriginal(
     strip: ImageData,
     row: number,
     places: (readonly [number, number])[],
     size: [number, number],
+    isNew: boolean,
   ): void;
 
   /** `isStill` if nothing new has come for a while. */
