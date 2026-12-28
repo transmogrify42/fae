@@ -10,6 +10,7 @@ use egui::{
     Align, Align2, Color32, ComboBox, CornerRadius, FontId, Frame, Id, Layout, Margin, Modal, Rect,
     RichText, Role, ScrollArea, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
+use fae_load::Load;
 use fae_protocol::{Limit, Look, Quality};
 use std::time::{Duration, Instant};
 
@@ -122,7 +123,11 @@ pub enum Place {
 struct Count {
     since: Option<Instant>,
     frames: u32,
+    /// Those of them that came too fast to be shown.
+    dropped: u32,
     bytes: usize,
+    /// How long the CPU decoded them. None if a GPU did.
+    decoding: Option<Duration>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -188,7 +193,7 @@ pub struct Settings {
     /// Someone wants to watch a recording.
     watches: bool,
     /// What it says about the picture.
-    state_now: [String; 6],
+    state_now: [String; 10],
 }
 
 impl Settings {
@@ -223,12 +228,17 @@ impl Settings {
         self.asked.map(|asked| asked + LOOK)
     }
 
-    pub fn count(&mut self, bytes: usize) {
+    pub fn count(&mut self, bytes: usize, decoding: Option<Duration>) {
         self.count.frames += 1;
         self.count.bytes += bytes;
+        self.count.decoding = decoding.map(|time| time + self.count.decoding.unwrap_or_default());
     }
 
-    pub fn set_quality(&mut self, quality: Quality, round_trip: Option<Duration>) {
+    pub fn count_dropped(&mut self) {
+        self.count.dropped += 1;
+    }
+
+    pub fn set_quality(&mut self, quality: Quality, round_trip: Option<Duration>, own: Load) {
         let now = Instant::now();
         let count = std::mem::replace(
             &mut self.count,
@@ -243,18 +253,20 @@ impl Settings {
             .map_or(LOOK, |since| now - since)
             .as_secs_f64()
             .max(0.001);
+        let shown = count.frames.saturating_sub(count.dropped);
         let state = describe(quality.limit, self.less_data, self.full_color);
         self.state_now = [
             state.into(),
             format!("{} ms", delay.as_millis()),
             // Not every way to a desktop says it.
             round_trip.map_or(String::new(), |time| format!("{} ms", time.as_millis())),
-            format!(
-                "{} per second",
-                (f64::from(count.frames) / seconds).round() as u32
-            ),
+            format!("{} per second", (f64::from(shown) / seconds).round() as u32),
+            dropped(shown, count.dropped + quality.missed),
             format!("{:.1} Mbit/s", count.bytes as f64 * 8e-6 / seconds),
             if quality.on_gpu { "GPU" } else { "CPU" }.into(),
+            decoder(count.frames, count.decoding, seconds),
+            shares(quality.processor, quality.graphics),
+            shares(own.processor, own.graphics),
         ];
     }
 
@@ -488,7 +500,7 @@ impl Settings {
 
     /// The numbers in the lower right corner. The mouse goes through them.
     pub fn draw_numbers(&self, context: &egui::Context, free: Rect) {
-        let [_, delay, _, frames, data, _] = &self.state_now;
+        let [_, delay, _, frames, dropped, data, _, _, server, own] = &self.state_now;
         if delay.is_empty() {
             return;
         }
@@ -496,20 +508,32 @@ impl Settings {
         let layer = egui::LayerId::new(egui::Order::Background, Id::unique("numbers"));
         let painter = context.layer_painter(layer);
         let corner = free.right_bottom() - vec2(12.0, 12.0);
+        // Nothing beside them says what they are.
+        let picture = [
+            format!("{delay} delay"),
+            frames.replace("per", "frames per"),
+            format!("{dropped} dropped"),
+            data.clone(),
+        ];
+        let load = [("Server", server), ("This computer", own)];
+        let load = load.map(|(name, load)| match load.is_empty() {
+            true => String::new(),
+            false => format!("{name}: {load}"),
+        });
         // Each has its place, so that nothing moves when a number changes.
-        let widths = [88.0, 154.0, 88.0];
-        let size = vec2(widths.iter().sum::<f32>() + 12.0, 30.0);
+        let rows = [
+            (&picture[..], &[12.0, 104.0, 244.0, 336.0][..]),
+            (&load[..], &[12.0, 244.0][..]),
+        ];
+        let size = vec2(470.0, 50.0);
         let area = Rect::from_min_size(corner - size, size);
         painter.rect_filled(area, 10.0, colors.panel.gamma_multiply(0.92));
-        let mut right = area.left();
-        // Nothing beside them says what they are.
-        let delay = format!("{delay} delay");
-        let frames = frames.replace("per", "frames per");
-        for (text, width) in [&delay, &frames, data].into_iter().zip(widths) {
-            right += width;
-            let place = pos2(right, area.center().y);
-            let font = FontId::proportional(13.0);
-            painter.text(place, egui::Align2::RIGHT_CENTER, text, font, colors.text);
+        for (row, (texts, places)) in rows.into_iter().enumerate() {
+            for (text, left) in texts.iter().zip(places) {
+                let place = area.left_top() + vec2(*left, 15.0 + 20.0 * row as f32);
+                let font = FontId::proportional(13.0);
+                painter.text(place, egui::Align2::LEFT_CENTER, text, font, colors.text);
+            }
         }
     }
 
@@ -524,17 +548,26 @@ impl Settings {
             ui.add_space(6.0);
             let left = ui.max_rect().left();
             let top = ui.cursor().top();
-            // Without the second one, there is more room.
-            let places = if values[1].is_empty() {
-                [0.0, 0.0, 80.0, 192.0, 304.0]
-            } else {
-                [0.0, 56.0, 120.0, 222.0, 304.0]
-            };
-            let names = ["Delay", "Network", "Frames", "Data", "Encoder"];
+            let names = [
+                "Delay",
+                "Network",
+                "Frames",
+                "Dropped",
+                "Data",
+                "Encoder",
+                "Decoder",
+                "Server",
+                "This computer",
+            ];
+            let all = names.into_iter().zip(values);
+            // Not every way to a desktop says all of them.
+            let all: Vec<_> = all.filter(|(_, value)| !value.is_empty()).collect();
+            let size = vec2(ui.available_width() / 3.0, 38.0);
             // They stay where they are, however long the numbers get.
-            let all = places.into_iter().zip(names).zip(values);
-            for ((x, name), value) in all.filter(|(_, value)| !value.is_empty()) {
-                let area = Rect::from_min_size(pos2(left + x, top), vec2(124.0, 38.0));
+            for (index, (name, value)) in all.into_iter().enumerate() {
+                let (row, column) = (index / 3, index % 3);
+                let place = vec2(column as f32 * size.x, row as f32 * (size.y + 8.0));
+                let area = Rect::from_min_size(pos2(left, top) + place, size);
                 ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     ui.label(RichText::new(name).size(13.0).color(colors.dim));
@@ -544,6 +577,34 @@ impl Settings {
             ui.allocate_space(vec2(ui.available_width(), 0.0));
         });
     }
+}
+
+/// How busy a computer is.
+fn shares(processor: Option<f32>, graphics: Option<f32>) -> String {
+    let percent = |share: f32, name| format!("{name} {:.0}%", share * 100.0);
+    let shares = [
+        processor.map(|share| percent(share, "CPU")),
+        graphics.map(|share| percent(share, "GPU")),
+    ];
+    let shares: Vec<_> = shares.into_iter().flatten().collect();
+    shares.join(", ")
+}
+
+/// What decodes the video, and how much of one of the CPU's cores that takes.
+fn decoder(frames: u32, decoding: Option<Duration>, seconds: f64) -> String {
+    match decoding {
+        None if frames > 0 => "GPU".into(),
+        time => {
+            let share = time.unwrap_or_default().as_secs_f64() / seconds;
+            format!("CPU {:.0}%", share * 100.0)
+        }
+    }
+}
+
+/// How many of the desktop's pictures this person hasn't seen.
+fn dropped(shown: u32, dropped: u32) -> String {
+    let all = (shown + dropped).max(1);
+    format!("{}%", (dropped * 100).div_ceil(all))
 }
 
 /// Returns whether to close the settings.
@@ -658,6 +719,14 @@ pub fn setting<T>(ui: &mut Ui, label: &str, about: &str, what: impl FnOnce(&mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn even_one_dropped_frame_shows() {
+        assert_eq!(dropped(60, 0), "0%");
+        assert_eq!(dropped(119, 1), "1%");
+        assert_eq!(dropped(45, 15), "25%");
+        assert_eq!(dropped(0, 0), "0%");
+    }
 
     #[test]
     fn it_says_what_lowers_the_quality() {

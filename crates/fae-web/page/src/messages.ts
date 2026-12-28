@@ -5771,7 +5771,9 @@ export class Quality extends $.Struct {
   static readonly _capnp = {
     displayName: "Quality",
     id: "9de1e3a7408eab3d",
-    size: new $.ObjectSize(8, 0),
+    size: new $.ObjectSize(24, 0),
+    defaultProcessor: $.getFloat32Mask(-1),
+    defaultGraphics: $.getFloat32Mask(-1)
   };
   /**
 * The most that the video takes now.
@@ -5798,6 +5800,36 @@ export class Quality extends $.Struct {
   }
   set onGpu(value: boolean) {
     $.utils.setBit(48, value, this);
+  }
+  /**
+* Pictures of the desktop that this person didn't get, since the last answer.
+*
+*/
+  get missed(): number {
+    return $.utils.getUint32(8, this);
+  }
+  set missed(value: number) {
+    $.utils.setUint32(8, value, this);
+  }
+  /**
+* How busy the desktop's computer is. One is all of it, and less than zero unknown.
+*
+*/
+  get processor(): number {
+    return $.utils.getFloat32(12, this, Quality._capnp.defaultProcessor);
+  }
+  set processor(value: number) {
+    $.utils.setFloat32(12, value, this, Quality._capnp.defaultProcessor);
+  }
+  /**
+* The same for its GPUs.
+*
+*/
+  get graphics(): number {
+    return $.utils.getFloat32(16, this, Quality._capnp.defaultGraphics);
+  }
+  set graphics(value: number) {
+    $.utils.setFloat32(16, value, this, Quality._capnp.defaultGraphics);
   }
   toString(): string { return "Quality_" + super.toString(); }
 }

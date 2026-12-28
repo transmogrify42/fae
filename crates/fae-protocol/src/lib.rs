@@ -513,13 +513,19 @@ pub struct Fit {
 }
 
 /// How someone gets the picture at the moment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Quality {
     /// The most that the video takes now.
     pub kilobits_per_second: u32,
     pub limit: Limit,
     /// Whether a GPU encodes it.
     pub on_gpu: bool,
+    /// Pictures of the desktop that this person didn't get, since the last answer.
+    pub missed: u32,
+    /// How busy the desktop's computer is. One is all of it. None if it doesn't say.
+    pub processor: Option<f32>,
+    /// The same for its GPUs.
+    pub graphics: Option<f32>,
 }
 
 /// What someone writes in the chat. Zero is for no other message.
@@ -1937,6 +1943,9 @@ impl Received {
                     kilobits_per_second: quality.get_kilobits_per_second(),
                     limit: quality.get_limit().into(),
                     on_gpu: quality.get_on_gpu(),
+                    missed: quality.get_missed(),
+                    processor: Some(quality.get_processor()).filter(|share| *share >= 0.0),
+                    graphics: Some(quality.get_graphics()).filter(|share| *share >= 0.0),
                 })
             }
             Which::MayChat(may) => ToClient::MayChat(may),
@@ -2646,6 +2655,9 @@ impl ToClient<'_> {
                 to.set_kilobits_per_second(quality.kilobits_per_second);
                 to.set_limit(quality.limit.into());
                 to.set_on_gpu(quality.on_gpu);
+                to.set_missed(quality.missed);
+                to.set_processor(quality.processor.unwrap_or(-1.0));
+                to.set_graphics(quality.graphics.unwrap_or(-1.0));
             }
             Self::MayChat(may) => message.set_may_chat(may),
             Self::MayUseBoard(may) => message.set_may_use_board(may),
@@ -3476,6 +3488,9 @@ mod tests {
                 kilobits_per_second: 5000,
                 limit: Limit::Person,
                 on_gpu: true,
+                missed: 3,
+                processor: Some(0.25),
+                graphics: None,
             }),
             ToClient::Fit(Fit {
                 width: 1280,

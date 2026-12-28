@@ -147,6 +147,8 @@ pub struct Frame {
     pub exact: Vec<Option<Row>>,
     /// How much of the connection it took.
     pub bytes: usize,
+    /// How long the CPU worked on the videos. None if a GPU decoded them.
+    pub decoding: Option<Duration>,
 }
 
 /// What a video shows.
@@ -791,16 +793,17 @@ impl Decoders {
             self.use_gpu();
         }
         // Decoding one of them doesn't have to wait for the other.
-        let (data, color) = std::thread::scope(|scope| {
+        let ((data, data_took), (color, color_took)) = std::thread::scope(|scope| {
             let color = (!picture.color.is_empty())
-                .then(|| scope.spawn(|| self.color.decode(picture.color)));
-            let data = match picture.format {
+                .then(|| scope.spawn(|| timed(|| self.color.decode(picture.color))));
+            let data = timed(|| match picture.format {
                 Format::H264 => self.data.decode(picture.data),
                 Format::Av1 => decode_small(&mut self.small, picture.data),
-            };
+            });
             let color = color.map(|thread| thread.join().expect("decoding doesn't panic"));
-            (data, color.unwrap_or(Ok(None)))
+            (data, color.unwrap_or((Ok(None), Duration::ZERO)))
         });
+        let is_on_gpu = self.data.is_on_gpu() && picture.format == Format::H264;
         let exact = self.exact.update(picture).ok_or(())?;
         let (Ok(data), Ok(color)) = (data, color) else {
             return Err(());
@@ -830,9 +833,15 @@ impl Decoders {
                 coarse: Arc::clone(&self.coarse),
                 exact,
                 bytes: picture.data.len() + picture.color.len(),
+                decoding: (!is_on_gpu).then_some(data_took + color_took),
             }
         }))
     }
+}
+
+fn timed<T>(work: impl FnOnce() -> T) -> (T, Duration) {
+    let start = Instant::now();
+    (work(), start.elapsed())
 }
 
 /// Decodes one of the videos.

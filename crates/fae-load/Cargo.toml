@@ -1,0 +1,14 @@
+[package]
+name = "fae-load"
+description = "How busy a computer and its GPUs are, for the Fae virtual desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+nvml-wrapper = "0.13"
+

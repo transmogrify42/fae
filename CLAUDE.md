@@ -26,6 +26,7 @@ is done, tested and left. Read the current phase there first.
 - `crates/fae-clippings`: the clipboard history: what is in it, how it is encrypted, and how it is kept.
 - `crates/fae-reading`: reading the text on the screen, so that recordings can be searched.
 - `crates/fae-sound`: encoding, resampling and playing sound.
+- `crates/fae-load`: how busy a computer and its GPUs are, for the server and the client.
 - `crates/fae-kerberos`: Kerberos tickets.
 - `crates/fae-x264` and `crates/fae-nvenc`: encoders on the CPU and on NVIDIA GPUs.
 - `crates/fae-aom`: AV1 on the CPU, for slow connections.

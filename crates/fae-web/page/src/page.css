@@ -3313,7 +3313,8 @@ dialog {
 
   dl {
     display: grid;
-    grid-template-columns: 1fr 1.6fr 1.3fr auto;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.5rem;
     margin: 0;
     font-size: 0.8125rem;
     line-height: 1.125rem;

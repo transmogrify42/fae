@@ -101,6 +101,7 @@ pub struct Viewers {
     hands: Arc<Hands>,
     /// What to do before someone who comes sees anything.
     before: Arc<OnceLock<Before>>,
+    meter: Arc<fae_load::Meter>,
 }
 
 type Before = Box<dyn Fn() + Send + Sync>;
@@ -227,6 +228,8 @@ struct Viewer {
     lately: Lately,
     /// Gets the picture that is being encoded.
     is_next: bool,
+    /// How many pictures of the desktop weren't encoded for them since they last asked.
+    missed: u32,
     /// Has missed a picture, so the next one must be whole.
     needs_whole: bool,
     /// When they last asked for one, and whether they have again since.
@@ -491,6 +494,7 @@ impl Viewers {
             shows: Arc::default(),
             hands: Arc::default(),
             before: Arc::default(),
+            meter: Arc::default(),
         }
     }
 
@@ -648,6 +652,7 @@ impl Viewers {
             look: Look::default(),
             room: None,
             knows_fit: Fit::default(),
+            missed: 0,
         });
         if let (Some(shown), Some(viewer)) = (list.shown(), list.find(id)) {
             viewer.tell(&shown);
@@ -903,8 +908,10 @@ impl Viewers {
 
     /// Tells someone how they get the picture.
     pub fn tell_quality(&self, id: u64) {
-        let list = self.list();
-        if let Some(viewer) = list.find(id) {
+        let load = self.meter.read();
+        let mut list = self.list();
+        let is_on_gpu = list.is_on_gpu;
+        if let Some(viewer) = list.find_mut(id) {
             let rate = viewer.kilobits_per_second();
             let limit = if viewer.limit > 0 && rate == viewer.limit {
                 Limit::Person
@@ -917,12 +924,22 @@ impl Viewers {
                 kilobits_per_second: rate,
                 limit,
                 // The video for slow connections never does.
-                on_gpu: list.is_on_gpu && viewer.group == Group::Main,
+                on_gpu: is_on_gpu && viewer.group == Group::Main,
+                missed: std::mem::take(&mut viewer.missed),
+                processor: load.processor,
+                graphics: load.graphics,
             };
             let _ = viewer
                 .messages
                 .try_send(ToClient::Quality(quality).to_bytes().into());
         }
+    }
+
+    /// The desktop has a new picture before the last one was encoded for this group.
+    pub fn have_missed_one(&self, group: Group) {
+        let mut list = self.list();
+        let theirs = list.viewers.iter_mut().filter(|v| v.group == group);
+        theirs.for_each(|viewer| viewer.missed += 1);
     }
 
     pub fn encodes_on_gpu(&self, is_on_gpu: bool) {
@@ -1220,19 +1237,23 @@ pub(super) mod tests {
         let viewers = nobody();
         let (someone, mut messages) = join(&viewers);
         viewers.encodes_on_gpu(true);
-        let mut hears = |kilobits_per_second, limit| {
+        viewers.have_missed_one(Group::Main);
+        let mut hears = |kilobits_per_second, limit, missed| {
             viewers.tell_quality(someone.id);
             let quality = Quality {
                 kilobits_per_second,
                 limit,
                 on_gpu: true,
+                missed,
+                processor: None,
+                graphics: None,
             };
             let expected = ToClient::Quality(quality).to_bytes();
             assert_eq!(*messages.try_recv().unwrap(), *expected);
         };
-        hears(5_000, Limit::Nothing);
+        hears(5_000, Limit::Nothing, 1);
         viewers.limit(someone.id, 2_000);
-        hears(2_000, Limit::Person);
+        hears(2_000, Limit::Person, 0);
     }
 
     #[test]

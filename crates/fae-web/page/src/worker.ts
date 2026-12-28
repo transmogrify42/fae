@@ -715,7 +715,7 @@ async function connect(
         break;
       case ToClient.QUALITY: {
         const now = performance.now();
-        const { limit, onGpu } = message.quality;
+        const { limit, onGpu, missed, processor, graphics } = message.quality;
         const { received } = connection;
         const seconds = (now - since.at) / 1000;
         tell({
@@ -723,9 +723,12 @@ async function connect(
           quality: {
             delay: now - asked,
             framesPerSecond: since.frames / seconds,
+            dropped: missed / Math.max(since.frames + missed, 1),
             kilobitsPerSecond: ((received - since.bytes) * 8) / 1000 / seconds,
             limit: LIMITS[limit] ?? "nothing",
             isOnGpu: onGpu,
+            processor,
+            graphics,
           },
         });
         since = { at: now, frames: 0, bytes: received };

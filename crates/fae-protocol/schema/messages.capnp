@@ -496,6 +496,9 @@ struct Quality {
   kilobitsPerSecond @0 :UInt32; # The most that the video takes now.
   limit @1 :Limit;
   onGpu @2 :Bool;              # Whether a GPU encodes it.
+  missed @3 :UInt32;           # Pictures of the desktop that this person didn't get, since the last answer.
+  processor @4 :Float32 = -1;  # How busy the desktop's computer is. One is all of it, and less than zero unknown.
+  graphics @5 :Float32 = -1;   # The same for its GPUs.
 }
 
 enum Limit {

@@ -742,6 +742,8 @@ struct App {
     /// This computer's monitors, if the desktop should be on all of them, and when to look again.
     monitors: Monitors,
     look_at: Option<Instant>,
+    /// How busy this computer is.
+    meter: fae_load::Meter,
     /// Where the desktop's own ones are. Empty if there is only one.
     parts: Vec<Monitor>,
     /// What the desktop calls itself.
@@ -884,6 +886,7 @@ impl App {
             rate_at: Instant::now(),
             shown: None,
             monitors: Monitors::default(),
+            meter: fae_load::Meter::default(),
             look_at: None,
             parts: Vec::new(),
             name: String::new(),
@@ -2063,9 +2066,9 @@ impl App {
                     self.show_title();
                 }
                 if let Some(shown) = &mut self.shown {
-                    shown.panel.count(frame.bytes, frame.has_full_color());
-                    if !shown.is_watching {
-                        shown.painter.set(&frame);
+                    shown.panel.count(&frame);
+                    if !shown.is_watching && shown.painter.set(&frame) {
+                        shown.panel.count_dropped();
                     }
                     shown.live = Some(frame);
                     shown.window.request_redraw();
@@ -2131,7 +2134,9 @@ impl App {
             Event::Clipboard(message) => self.tell_clipboard(Change::Heard(message)),
             Event::Quality(quality, round_trip) => {
                 if let Some(shown) = &mut self.shown {
-                    shown.panel.set_quality(quality, round_trip);
+                    shown
+                        .panel
+                        .set_quality(quality, round_trip, self.meter.read());
                     shown.window.request_redraw();
                 }
             }

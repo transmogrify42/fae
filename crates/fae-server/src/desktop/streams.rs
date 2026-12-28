@@ -64,7 +64,10 @@ impl Streams {
 
     pub fn picture_changed(&mut self) {
         for stream in &mut self.streams {
-            stream.changed = true;
+            // Nobody has got the one before, and now it is too late.
+            if std::mem::replace(&mut stream.changed, true) {
+                self.viewers.have_missed_one(stream.group);
+            }
         }
     }
 

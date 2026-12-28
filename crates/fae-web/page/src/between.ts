@@ -356,10 +356,15 @@ export type Quality = {
   /** How long the desktop took to answer, in milliseconds. */
   delay: number;
   framesPerSecond: number;
+  /** How many of the desktop's pictures this person hasn't seen, from 0 to 1. */
+  dropped: number;
   kilobitsPerSecond: number;
   /** What keeps it from being better. */
   limit: (typeof LIMITS)[number];
   isOnGpu: boolean;
+  /** How busy the desktop's computer and its GPUs are. One is all, and less than zero unknown. */
+  processor: number;
+  graphics: number;
 };
 
 /** One that someone can open. */

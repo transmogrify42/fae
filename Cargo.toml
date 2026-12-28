@@ -24,6 +24,7 @@ fae-devices = { path = "crates/fae-devices" }
 fae-x264 = { path = "crates/fae-x264" }
 fae-aom = { path = "crates/fae-aom" }
 fae-vaapi = { path = "crates/fae-vaapi" }
+fae-load = { path = "crates/fae-load" }
 fae-sound = { path = "crates/fae-sound" }
 fae-server = { path = "crates/fae-server" }
 async-hid = { version = "0.5", default-features = false, features = ["tokio", "win32"] }

@@ -2478,6 +2478,17 @@ Results so far:
       this change. The test used another configuration for it.
   - Not tested: any GPU (see `docs/GPU-TESTS.md`), KDE, Rocky Linux 8 and 9, waking after more than six minutes, a real computer
     that sleeps, a recording or an agent in a running desktop (only in unit tests), and macOS. It compiles for Windows.
+- [ ] Faster than other remote desktops by at least 20% where that can show: frames, delay, and the load of both computers.
+  - [x] The app and the page on computers without a GPU. With the desktop and the app on the same 4 cores, the app shows 47.8
+    frames per second of a 1080p video instead of 3.5, and the page 44.8 instead of 41.
+  - [x] The numbers about the picture count dropped frames, and show the load of the server and of this computer, and what decoding
+    takes. Not tested: any GPU. Macs, and AMD's and Intel's GPUs on Windows, don't say theirs, and browsers say nothing.
+  - [ ] The numbers with a graph for each, and a choice of which ones show. Only the frames at first.
+  - [ ] Exact pixels all the time on fast networks: rows are filtered as in ZPNG and compressed with Zstandard. Fae finds out by
+    itself when the connection and both computers are fast enough.
+  - [ ] 120 frames per second and more without a GPU.
+- [ ] A comparison with Selkies, KasmVNC and TigerVNC in the documentation: frames, dropped frames, delay, data, and the CPU, GPU
+  and memory of both computers. One test is on a fast local network, where KasmVNC uses QOI, with 60 and with 120 frames per second.
 
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?

@@ -701,6 +701,9 @@ How this person gets the picture at the moment.
 | 0 | `kilobitsPerSecond` | `UInt32` | The most that the video takes now. |
 | 1 | `limit` | [`Limit`](#limit) |  |
 | 2 | `onGpu` | `Bool` | Whether a GPU encodes it. |
+| 3 | `missed` | `UInt32` | Pictures of the desktop that this person didn't get, since the last answer. |
+| 4 | `processor` | `Float32 = -1` | How busy the desktop's computer is. One is all of it, and less than zero unknown. |
+| 5 | `graphics` | `Float32 = -1` | The same for its GPUs. |
 
 ### Limit
 

@@ -33,6 +33,7 @@ use egui::{
     Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use egui_winit::accesskit_winit;
+use fae_load::Load;
 use fae_protocol::{Caller, Code, Fit, MayCall, Person, Quality, Received, Recording, Said, Shown};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -506,15 +507,20 @@ impl Panel {
         self.is_stale = true;
     }
 
-    pub fn set_quality(&mut self, quality: Quality, round_trip: Option<Duration>) {
-        self.settings.set_quality(quality, round_trip);
+    pub fn set_quality(&mut self, quality: Quality, round_trip: Option<Duration>, own: Load) {
+        self.settings.set_quality(quality, round_trip, own);
         self.is_stale = true;
     }
 
     /// Another frame has come.
-    pub fn count(&mut self, bytes: usize, full_color: bool) {
-        self.settings.full_color = full_color;
-        self.settings.count(bytes);
+    pub fn count(&mut self, frame: &Picture) {
+        self.settings.full_color = frame.has_full_color();
+        self.settings.count(frame.bytes, frame.decoding);
+    }
+
+    /// One of the frames hasn't been shown.
+    pub fn count_dropped(&mut self) {
+        self.settings.count_dropped();
     }
 
     /// Says something for a moment.

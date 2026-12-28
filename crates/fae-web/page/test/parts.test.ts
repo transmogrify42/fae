@@ -263,16 +263,21 @@ test("the settings say what lowers the quality", () => {
   const quality = {
     delay: 12.4,
     framesPerSecond: 59.7,
+    dropped: 0.001,
     kilobitsPerSecond: 12_345,
     limit: "nothing",
     isOnGpu: true,
+    processor: 0.254,
+    graphics: -1,
   } as const;
   assert.deepEqual(describe(quality, false, true), [
     "Full quality",
     "12 ms",
     "60 per second",
+    "1%",
     "12.3 Mbit/s",
     "GPU",
+    "CPU 25%",
   ]);
   const state = (limit: "nothing" | "connection" | "person", isLess: boolean, isFull: boolean) =>
     describe({ ...quality, limit }, isLess, isFull)[0];

@@ -17,6 +17,7 @@ fae-clippings.workspace = true
 fae-network.workspace = true
 fae-protocol.workspace = true
 fae-reading.workspace = true
+fae-load.workspace = true
 fae-sound.workspace = true
 fae-web.workspace = true
 fae-aom.workspace = true
