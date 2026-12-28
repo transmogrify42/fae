@@ -80,6 +80,8 @@ interface Extras {
 }
 
 let canvas = document.querySelector("canvas")!;
+/** Shows through where the canvas has holes. */
+let moving: HTMLVideoElement | undefined;
 /** Has the keyboard, because input methods only write into something like this. */
 const writing = document.querySelector("textarea")!;
 /** Covers the desktop while there is something to say. */
@@ -650,10 +652,12 @@ function place(): void {
   // The keyboard of a phone can cover some of it.
   const uncovered = Math.min(room.height, softKeys.edge - room.top);
   const area = view.place(desktop, scale, { ...room, height: uncovered });
-  canvas.style.width = `${area.width}px`;
-  canvas.style.height = `${area.height}px`;
-  canvas.style.left = `${area.left}px`;
-  canvas.style.top = `${area.top}px`;
+  for (const { style } of moving ? [canvas, moving] : [canvas]) {
+    style.width = `${area.width}px`;
+    style.height = `${area.height}px`;
+    style.left = `${area.left}px`;
+    style.top = `${area.top}px`;
+  }
   overlay.place(canvas.style, desktop);
 }
 
@@ -1597,6 +1601,7 @@ function start(proofs: Uint8Array[], signIn?: SignIn): void {
   canvas.replaceWith(fresh);
   canvas = fresh;
   const surface = canvas.transferControlToOffscreen();
+  const below = showBelow();
   // When the tunnel has ended, someone else on this computer could take its port and pretend
   // to be the desktop.
   const comesBack = !isTunnel;
@@ -1604,9 +1609,34 @@ function start(proofs: Uint8Array[], signIn?: SignIn): void {
   // It can say who they are, or that their computer is managed.
   const showsCertificate =
     signIn?.usesCertificate === true || document.documentElement.dataset.device !== undefined;
-  tell({ does: "start", canvas: surface, address, proofs, signIn, showsCertificate, comesBack }, [
-    surface,
-  ]);
+  tell(
+    { does: "start", canvas: surface, below, address, proofs, signIn, showsCertificate, comesBack },
+    below ? [surface, below] : [surface],
+  );
+}
+
+/** Not in the usual types, because only some browsers have it. */
+declare const MediaStreamTrackGenerator: new (options: { kind: "video" }) => MediaStreamTrack & {
+  writable: WritableStream<VideoFrame>;
+};
+
+/** Puts a video element below the canvas, where the browser can show moving pictures with much less
+ * work. Returns where they go in, or nothing if this browser can't do that. */
+function showBelow(): WritableStream<VideoFrame> | undefined {
+  moving?.remove();
+  moving = undefined;
+  if (!("MediaStreamTrackGenerator" in window)) {
+    return undefined;
+  }
+  const track = new MediaStreamTrackGenerator({ kind: "video" });
+  moving = document.createElement("video");
+  moving.muted = true;
+  moving.ariaHidden = "true";
+  moving.srcObject = new MediaStream([track]);
+  moving.requestVideoFrameCallback(() => tell({ does: "show below" }));
+  canvas.before(moving);
+  moving.play().catch(() => {});
+  return track.writable;
 }
 
 // Through SSH, the address is only this computer. A long name goes on in the next line at a dot.

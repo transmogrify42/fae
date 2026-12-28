@@ -203,7 +203,8 @@ impl Gpu {
         pixels: &mut Pixels,
     ) -> Result<()> {
         match pixels {
-            Pixels::InMemory(pixels) => {
+            Pixels::InMemory(picture) => {
+                let pixels = picture.replace();
                 pixels.copy_from_slice(memory);
                 if let Some(mark) = mark {
                     mark.draw(pixels, self.size);

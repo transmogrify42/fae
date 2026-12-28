@@ -21,6 +21,7 @@ use std::collections::VecDeque;
 use std::future::pending;
 use std::io;
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -145,6 +146,8 @@ pub struct Frame {
     pub coarse: Arc<[u8]>,
     /// Original pixels for rows of blocks, which cover the others.
     pub exact: Vec<Option<Row>>,
+    /// For each row of blocks. It looks the same in all pictures where it has the same number.
+    pub versions: Arc<[u64]>,
     /// How much of the connection it took.
     pub bytes: usize,
     /// How long the CPU worked on the videos. None if a GPU decoded them.
@@ -214,18 +217,30 @@ pub struct Joiner<'a> {
 }
 
 impl Joiner<'_> {
-    /// `top` must be where a row of blocks starts, and the number of rows even.
-    pub fn rows(&mut self, rows: Range<usize>) -> Joined<'_> {
+    /// Whether `average_rows` has all that is known of the block of pixels here.
+    pub fn is_coarse(&self, row: usize, column: usize) -> bool {
+        let across = self.average.size.0.div_ceil(SIDE);
+        self.details.is_none() || self.coarse[row * across + column]
+    }
+
+    /// Like `rows`, but only from the first video.
+    pub fn average_rows(&self, rows: Range<usize>) -> Joined<'_> {
         let average = self.average;
+        let shift = usize::from(!average.full_color);
+        let colors = rows.start >> shift..rows.end >> shift;
         let shown = |index: usize, rows: Range<usize>| {
             let stride = average.strides[index];
             &average.data[index][rows.start * stride..rows.end * stride]
         };
+        let planes = [shown(0, rows), shown(1, colors.clone()), shown(2, colors)];
+        (planes, average.strides)
+    }
+
+    /// `top` must be where a row of blocks starts, and the number of rows even.
+    pub fn rows(&mut self, rows: Range<usize>) -> Joined<'_> {
+        let average = self.average;
         let Some(details) = self.details else {
-            let shift = usize::from(!average.full_color);
-            let colors = rows.start >> shift..rows.end >> shift;
-            let planes = [shown(0, rows), shown(1, colors.clone()), shown(2, colors)];
-            return (planes, average.strides);
+            return self.average_rows(rows);
         };
         let size = average.size;
         let channels = [(Channel::Blue, 1), (Channel::Red, 2)];
@@ -237,7 +252,7 @@ impl Joiner<'_> {
         }
         let [blue, red] = &self.colors;
         (
-            [shown(0, rows), blue, red],
+            [self.average_rows(rows).0[0], blue, red],
             [average.strides[0], size.0, size.0],
         )
     }
@@ -761,6 +776,9 @@ async fn say_hello<R: Route>(
     sent.map_err(|reason| End::Lost(format!("The connection was lost: {reason}")))
 }
 
+/// The next one for `Frame::versions`.
+static NEWEST: AtomicU64 = AtomicU64::new(1);
+
 /// Puts the two videos of the desktop back together.
 pub(crate) struct Decoders {
     gpu: Arc<OnceLock<Gpu>>,
@@ -776,6 +794,7 @@ pub(crate) struct Decoders {
     /// Where they are out of date.
     coarse: Arc<[u8]>,
     exact: Exact,
+    versions: Vec<u64>,
     /// Something was damaged, so that only a whole picture can be right again.
     is_lost: bool,
 }
@@ -793,6 +812,7 @@ impl Decoders {
             details: None,
             coarse: Arc::default(),
             exact: Exact::default(),
+            versions: Vec::new(),
             is_lost: false,
         }
     }
@@ -847,6 +867,15 @@ impl Decoders {
         let (Ok(data), Ok(color)) = (data, color) else {
             return Err(());
         };
+        let has_changed = data.is_some() || color.is_some() || *self.coarse != *picture.coarse;
+        // No other session counts the same.
+        let newest = NEWEST.fetch_add(1, Relaxed);
+        let changed = self.exact.changed(has_changed);
+        self.versions.resize(exact.len(), newest);
+        for (version, _) in (self.versions.iter_mut().zip(changed)).filter(|(_, changed)| *changed)
+        {
+            *version = newest;
+        }
         if let Some(data) = data {
             self.average = Some(data);
         }
@@ -871,6 +900,7 @@ impl Decoders {
                 details: details.map(Arc::clone),
                 coarse: Arc::clone(&self.coarse),
                 exact,
+                versions: self.versions.as_slice().into(),
                 bytes: picture.data.len() + picture.color.len(),
                 decoding: (!is_on_gpu).then_some(data_took + color_took),
             }

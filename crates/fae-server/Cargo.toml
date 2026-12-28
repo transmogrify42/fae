@@ -19,6 +19,7 @@ fae-protocol.workspace = true
 fae-reading.workspace = true
 fae-load.workspace = true
 fae-sound.workspace = true
+fae-strips.workspace = true
 fae-web.workspace = true
 fae-aom.workspace = true
 fae-x264.workspace = true

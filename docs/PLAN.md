@@ -2493,10 +2493,37 @@ Results so far:
     and the page lets the browser draw whatever moves. A 1080p video with 60 frames per second, with the desktop, the video player and
     the viewer on the same 4 cores without a GPU: 59 frames per second reach the app instead of 41, and it stutters 5 times per second.
     Selkies has 59 and 1.4.
-  - [ ] The same for the page, which only shows 50.
+  - [x] What moves in the page is a video element under the canvas, which takes less of the CPU.
+  - [x] Exact pixels are packed as in ZPNG with Zstandard instead of PNG, by a crate of our own. Small changes on fast connections
+    are sent only like that, without a video. Recordings from before show no exact pixels.
+  - [x] The server copies, compares and converts only rows that a program has changed, and the app makes only those. The delay from
+    a key to its letter in the app went from 32.6 to 27.2 ms (Selkies: 29.5).
+  - [ ] At least 20% better than Selkies in everything. On the same 4 cores without a GPU, in the middle of three rounds, a video has
+    52.6 frames per second in the app, 54.2 in Chrome and 58.4 with Selkies, and stutters 6.6, 6.0 and 2.5 times per second.
+    Scrolling has 33, 35 and 36. The viewer takes 57%, 64% and 37% of a core, and the server 70%, 71% and 75%. Programs often get
+    their picture done too late, because drawing it takes longer next to Fae. Selkies limits its video to 8 Mbit/s, and with Fae's
+    quality it sends 41 instead of Fae's 21.
   - [ ] 120 frames per second and more without a GPU.
 - [ ] A comparison with Selkies, KasmVNC and TigerVNC in the documentation: frames, dropped frames, delay, data, and the CPU, GPU
   and memory of both computers. One test is on a fast local network, where KasmVNC uses QOI, with 60 and with 120 frames per second.
+- [ ] 4K at 60 frames a second, for the same products, with a GPU.
+- [ ] Poor networks, for Fae and every product it is compared with. The picture has to adapt without
+  freezing. Count freezes and measure the delay of a key, the frame rate and how readable text is:
+  - Packet loss (1% and 5%), jitter (30 ms), and round trips of 150 ms and 250 ms, one at a time and
+    together.
+  - 500 kbit/s: typing and scrolling in LibreOffice Writer and Calc, and menus. Office work has to
+    stay smooth.
+  - Bandwidth that suddenly drops and comes back.
+- [ ] The whole delay from input to screen, for the same products: keys, clicks and moving the
+  mouse. The goal is less than 20 ms on a local network. What the keyboard and the monitor add needs
+  a camera or a light sensor, so say that it is missing from numbers measured in software.
+- [ ] After that, the same tests with Sunshine or its fork Apollo (with Moonlight as the viewer),
+  RustDesk and Parsec. Check first which of them can share a Linux desktop without an account.
+- [ ] Later: H.265, which needs less data than H.264, on GPUs that have it and in viewers that can
+  decode it. Look at what its patents mean for Fae first.
+- [ ] Errors on the page of browsers have a better place and plainer words than the line for
+  "Connecting…". Needs a picture first.
+- [ ] Audits of the features and the ease of use of these, compared with Fae.
 
 ## Open questions
 1. Which AMD and Intel machines are available for Phase 11?

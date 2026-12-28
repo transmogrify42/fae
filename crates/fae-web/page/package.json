@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "scripts": {
     "schema": "cd src && capnp compile -o- --src-prefix=../../../fae-protocol/schema ../../../fae-protocol/schema/messages.capnp | capnpc-ts",
+    "strips": "CC_wasm32_unknown_unknown=clang RUSTFLAGS='-C target-feature=+simd128,+bulk-memory -C link-arg=-s' cargo rustc -p fae-strips --release --lib --crate-type cdylib --target wasm32-unknown-unknown --config profile.release.lto=true --config 'profile.release.panic=\"abort\"' && cp ${CARGO_TARGET_DIR:-../../../target}/wasm32-unknown-unknown/release/fae_strips.wasm ../built/strips.wasm",
     "test": "node --test test/*.test.ts",
     "build": "tsc && node build.mjs"
   },

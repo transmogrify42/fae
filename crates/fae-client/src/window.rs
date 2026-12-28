@@ -30,6 +30,7 @@ use crate::session::{CursorImage, Event, Frame, Remote, Running};
 use crate::settings::{ChatPlace, Choices};
 use crate::shortcuts::Shortcuts;
 use crate::start::{self, Begun, FindLocal, Found, Helpers, StartWindow, Step, Wish};
+use crate::turns::Turns;
 use crate::ui::Layer;
 use egui::ColorImage;
 use egui_winit::accesskit_winit;
@@ -719,6 +720,9 @@ const LOOK: Duration = Duration::from_secs(2);
 /// How often to look whether the window is on another screen now. Not all systems tell.
 const SCREEN: Duration = Duration::from_secs(2);
 
+/// How many pictures per second a screen shows if it doesn't say.
+const USUAL_RATE: u16 = 60;
+
 struct App {
     remote: Remote,
     helpers: Helpers,
@@ -735,6 +739,8 @@ struct App {
     sent_layout: Option<Known>,
     /// How many pictures per second the screen shows, as the desktop knows it.
     sent_rate: u16,
+    /// Pictures that come too early wait here.
+    turns: Turns<Frame>,
     /// When to look whether that is still true.
     rate_at: Instant,
     /// The window opens once there is a desktop to show.
@@ -883,6 +889,7 @@ impl App {
             layout: Layout::watch(display),
             sent_layout: None,
             sent_rate: 0,
+            turns: Turns::new(USUAL_RATE),
             rate_at: Instant::now(),
             shown: None,
             monitors: Monitors::default(),
@@ -1168,6 +1175,21 @@ impl App {
         }
     }
 
+    fn show_frame(&mut self, frame: Frame) {
+        self.set_desktop((frame.width, frame.height));
+        if self.full_color != frame.has_full_color() {
+            self.full_color = frame.has_full_color();
+            self.show_title();
+        }
+        if let Some(shown) = &mut self.shown {
+            if !shown.is_watching && shown.painter.set(&frame) {
+                shown.panel.count_dropped();
+            }
+            shown.live = Some(frame);
+            shown.window.request_redraw();
+        }
+    }
+
     /// Tells the desktop how many pictures per second the fastest screen here can show.
     fn send_rate(&mut self) {
         self.rate_at = Instant::now() + SCREEN;
@@ -1178,10 +1200,14 @@ impl App {
         let windows = beside.chain([&shown.window]);
         let rates = windows.filter_map(|window| {
             let rate = window.current_monitor()?.refresh_rate_millihertz()?;
-            u16::try_from((rate + 500) / 1000).ok()
+            // Some screens don't know, and say 0.
+            u16::try_from((rate + 500) / 1000)
+                .ok()
+                .filter(|rate| *rate > 0)
         });
         if let Some(rate) = rates.max().filter(|rate| *rate != self.sent_rate) {
             self.sent_rate = rate;
+            self.turns.set_rate(rate);
             self.remote.send(ToServer::ScreenRate(rate));
         }
     }
@@ -1959,6 +1985,9 @@ impl App {
         if self.rate_at <= Instant::now() {
             self.send_rate();
         }
+        if let Some(frame) = self.turns.due(Instant::now()) {
+            self.show_frame(frame);
+        }
         let is_held = !self.held.is_empty() || !self.fingers.is_empty();
         if is_held && self.confirm_at <= Instant::now() {
             self.confirm_at = Instant::now() + STILL_DOWN;
@@ -1989,7 +2018,13 @@ impl App {
         if asks {
             self.remote.send(ToServer::AskForQuality);
         }
-        let next = [panel_next, self.fit_at, confirm_at, self.look_at];
+        let next = [
+            panel_next,
+            self.fit_at,
+            confirm_at,
+            self.look_at,
+            self.turns.next(),
+        ];
         next.into_iter().flatten().min()
     }
 
@@ -2061,18 +2096,11 @@ impl App {
                 }
             }
             Event::Frame(frame) => {
-                self.set_desktop((frame.width, frame.height));
-                if self.full_color != frame.has_full_color() {
-                    self.full_color = frame.has_full_color();
-                    self.show_title();
-                }
                 if let Some(shown) = &mut self.shown {
                     shown.panel.count(&frame);
-                    if !shown.is_watching && shown.painter.set(&frame) {
-                        shown.panel.count_dropped();
-                    }
-                    shown.live = Some(frame);
-                    shown.window.request_redraw();
+                }
+                if let Some(frame) = self.turns.take(frame, Instant::now()) {
+                    self.show_frame(frame);
                 }
             }
             Event::Cursor(cursor) => self.set_cursor(events, cursor),

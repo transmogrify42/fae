@@ -13,6 +13,8 @@ pub struct Upload {
 
 struct Buffer {
     memory: wgpu::Buffer,
+    /// What `make` last put there.
+    versions: Vec<u64>,
     /// Nothing reads it any more, so that it can be written.
     is_free: Arc<AtomicBool>,
 }
@@ -23,13 +25,14 @@ fn stride(width: u32) -> u32 {
 }
 
 impl Upload {
-    /// Lets `make` put a picture there. It gets the bytes from one row to the next, and a function
-    /// that takes some rows and where their first byte belongs. Returns whether there is one.
+    /// Lets `make` put a picture there. It gets the bytes from one row to the next, what it has noted
+    /// about the picture that is still there, and a function that takes some rows and where their
+    /// first byte belongs. Returns whether there is one.
     pub fn write(
         &mut self,
         device: &wgpu::Device,
         size: (u32, u32),
-        make: impl FnOnce(usize, &mut dyn FnMut(usize, &[u8])) -> Option<()>,
+        make: impl FnOnce(usize, &mut Vec<u64>, &mut dyn FnMut(usize, &[u8])) -> Option<()>,
     ) -> bool {
         if self.size != size {
             (self.buffers, self.size) = (Vec::new(), size);
@@ -42,7 +45,7 @@ impl Upload {
         // This only looks, and doesn't wait.
         let _ = device.poll(wgpu::PollType::Poll);
         let free = |buffer: &Buffer| buffer.is_free.load(Relaxed);
-        let buffer = match self.buffers.iter().position(free) {
+        let mut buffer = match self.buffers.iter().position(free) {
             Some(index) => self.buffers.remove(index),
             None => Buffer {
                 memory: device.create_buffer(&wgpu::BufferDescriptor {
@@ -51,15 +54,17 @@ impl Upload {
                     usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
                     mapped_at_creation: true,
                 }),
+                versions: Vec::new(),
                 is_free: Arc::default(),
             },
         };
+        let versions = &mut buffer.versions;
         let made = buffer
             .memory
             .get_mapped_range_mut(..)
             .ok()
             .and_then(|mut to| {
-                make(stride(size.0) as usize, &mut |from, rows| {
+                make(stride(size.0) as usize, versions, &mut |from, rows| {
                     to.slice(from..from + rows.len()).copy_from_slice(rows);
                 })
             });

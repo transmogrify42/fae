@@ -50,9 +50,10 @@ import { Speaking } from "./speaking.ts";
 import { type Painter, createPainter } from "./painter.ts";
 import { Pictures } from "./pictures.ts";
 import { Player } from "./player.ts";
-import { watchScreen } from "./screen.ts";
+import { Turns, watchScreen } from "./screen.ts";
 import { Service } from "./service.ts";
 import type { Lane } from "./speaker.ts";
+import { Strips } from "./strips.ts";
 import { VERSION } from "./version.ts";
 import { decodesAv1 } from "./video.ts";
 
@@ -101,6 +102,8 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       ({ reason, why }) => tell({ tells: "ended", reason, isRefused: why === "refused" }),
       (reason: Error) => tell({ tells: "ended", reason: reason.message, isRefused: false }),
     );
+  } else if (data.does === "show below") {
+    painter?.belowIsShown?.();
   } else if (data.does === "play to") {
     Object.values(hearings).forEach((hearing) => hearing.playTo(data.speaker));
   } else if (data.does === "speak") {
@@ -195,6 +198,8 @@ function watch(data: Watching): void {
       player = new Player(
         data.recording,
         createPainter(data.canvas),
+        // Only those who are connected can watch.
+        strips!,
         (write) => current?.send((message) => write(message._initRecordings())),
         tell,
         (lane, number, packet) => listens && hearings[lane].hear(number, packet),
@@ -506,19 +511,27 @@ function readAnswer(answer: AnswerMessage): Answer {
   };
 }
 
+/** Of the desktop itself. */
+let painter: Painter | undefined;
+
+/** Not before the first connection. */
+let strips: Strips | undefined;
+
 /** Returns why it ended. */
 async function run(start: Start): Promise<Final> {
   void watchScreen((rate) => {
     screenRate = rate;
     tellScreenRate?.(rate);
   });
-  const { canvas, address, signIn, showsCertificate, comesBack } = start;
+  const { canvas, below, address, signIn, showsCertificate, comesBack } = start;
   let { proofs } = start;
-  const painter = createPainter(canvas);
+  strips = await Strips.load(fetch("/strips.wasm"));
+  const drawing = createPainter(canvas, below);
+  painter = drawing;
   service = signIn && new Service(signIn, tell);
   let wasConnected = false;
   while (true) {
-    const end = await connect(address, showsCertificate, proofs[0], painter, (token) => {
+    const end = await connect(address, showsCertificate, proofs[0], drawing, (token) => {
       proofs = [token];
       wasConnected = true;
     });
@@ -545,6 +558,9 @@ let screenRate: number | undefined;
 /** Only once there is a desktop. */
 let tellScreenRate: ((rate: number) => void) | undefined;
 
+/** With more pictures than this, each has to be drawn at once. */
+const MOST_QUEUED = 2;
+
 /** Uses one connection until it ends. */
 async function connect(
   address: string,
@@ -554,8 +570,11 @@ async function connect(
   painter: Painter,
   onToken: (token: Uint8Array) => void,
 ): Promise<End> {
-  const pictures = new Pictures(painter);
+  const pictures = new Pictures(painter, strips!);
   const canAv1 = await decodesAv1();
+  const turns = new Turns();
+  /** How many pictures aren't shown yet. */
+  let queued = 0;
   let size = "";
   let hasColor: boolean | undefined;
   /** Since the page last asked. */
@@ -580,7 +599,7 @@ async function connect(
     });
   }
 
-  /** `arrivedAt` is when all of it was there. */
+  /** `arrivedAt` is when all of it was there, less what others had waited for the screen until then. */
   async function handle(message: ToClient, arrivedAt: number): Promise<End | undefined> {
     if (service?.handle(message)) {
       const which = message.which();
@@ -613,16 +632,32 @@ async function connect(
         const { picture } = message;
         if (player) {
           // Nobody sees it now, and the recording needs the time.
+          queued--;
           confirm(picture.number, 0);
           break;
         }
-        const isShown = await pictures.show(picture).catch((reason: unknown) => {
+        // Not how long it waits for the screen, so that the desktop doesn't send more than this can
+        // decode.
+        let isDecoded = false;
+        const decoded = (): void => {
+          isDecoded = true;
+          confirm(picture.number, Math.max(performance.now() - turns.waited - arrivedAt, 0));
+        };
+        const takeTurn = async (): Promise<void> => {
+          decoded();
+          if (queued <= MOST_QUEUED) {
+            await turns.take();
+          }
+        };
+        const isShown = await pictures.show(picture, takeTurn).catch((reason: unknown) => {
           console.warn("Fae needs a whole picture:", reason);
           connection.send((message) => (message.startOver = true));
           return false;
         });
-        // Only now, so that the desktop doesn't send more than this can decode.
-        confirm(picture.number, performance.now() - arrivedAt);
+        if (!isDecoded) {
+          decoded();
+        }
+        queued--;
         since.frames += Number(isShown);
         if (isShown && size !== `${picture.width} ${picture.height}`) {
           size = `${picture.width} ${picture.height}`;
@@ -806,7 +841,10 @@ async function connect(
         hearRecordings(message.recordings);
         return;
       }
-      const arrivedAt = performance.now();
+      if (message.which() === ToClient.PICTURE && ++queued > MOST_QUEUED) {
+        turns.hurry();
+      }
+      const arrivedAt = performance.now() - turns.waited;
       last = last
         .then(() => handle(message, arrivedAt))
         .then(

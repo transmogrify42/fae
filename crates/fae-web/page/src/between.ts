@@ -401,6 +401,8 @@ export type ToWorker =
   | {
       does: "start";
       canvas: OffscreenCanvas;
+      /** Leads to the video element below it, if the browser can do that. */
+      below?: WritableStream<VideoFrame>;
       address: string;
       /** What may let this page in, in the order to try. */
       proofs: Uint8Array[];
@@ -411,6 +413,8 @@ export type ToWorker =
       /** Whether to connect again by itself. */
       comesBack: boolean;
     }
+  /** The video element has begun. */
+  | { does: "show below" }
   /** Where the desktop's sound goes. */
   | { does: "play to"; speaker: MessagePort }
   /** Where the microphone's comes from. */

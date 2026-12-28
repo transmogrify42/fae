@@ -182,6 +182,13 @@ export function compare(now: Planes, before: Planes, changed: Uint8Array): boole
   return true;
 }
 
+/** With fewer blocks than one in this many, the canvas alone is faster than with a video below it. */
+const FEW = 8;
+
+/** The video below is up to two pictures behind. It shows a block only so many after the canvas last
+ * drew that block, or something older would come back. */
+const STEADY = 3;
+
 export class PlainPainter implements Painter {
   #canvas: OffscreenCanvas;
   #context: OffscreenCanvasRenderingContext2D;
@@ -200,8 +207,21 @@ export class PlainPainter implements Painter {
   /** The same, with a number for each pixel. */
   #pixels = new Uint32Array();
 
-  constructor(canvas: OffscreenCanvas) {
-    const context = canvas.getContext("2d", { alpha: false });
+  /** To the video element below the canvas, which takes much less work to draw. */
+  #below: WritableStreamDefaultWriter<VideoFrame> | undefined;
+  /** That has begun to show something. */
+  #isBelowShown = false;
+  /** Where the canvas has a hole, with 1 for each block. */
+  #isOpen = new Uint8Array();
+  /** How many pictures in a row the video has got. */
+  #given = 0;
+  /** How many it has got altogether, and how many it had when the canvas last drew each block. */
+  #all = 0;
+  #drawnAt = new Uint32Array();
+
+  constructor(canvas: OffscreenCanvas, below?: WritableStream<VideoFrame>) {
+    this.#below = below?.getWriter();
+    const context = canvas.getContext("2d", { alpha: below !== undefined });
     if (!context) {
       throw new Error("This browser can't draw");
     }
@@ -243,6 +263,8 @@ export class PlainPainter implements Painter {
     if (this.#state.length !== state.length) {
       this.#state = new Uint8Array(state.length);
       this.#isOld = new Uint8Array(state.length).fill(1);
+      this.#isOpen = new Uint8Array(state.length);
+      this.#drawnAt = new Uint32Array(state.length);
     }
     state.forEach((now, i) => {
       if (now !== this.#state[i]) {
@@ -253,40 +275,56 @@ export class PlainPainter implements Painter {
   }
 
   setOriginal(
-    strip: ImageBitmap,
+    strip: ImageData,
     row: number,
-    runs: [number, number][],
+    places: (readonly [number, number])[],
     [width, height]: [number, number],
   ): void {
     this.#resize(width, height);
     const top = row * SIDE;
-    for (const [from, to] of runs) {
-      const left = from * SIDE;
-      const across = Math.min(to * SIDE, width) - left;
-      this.#context.drawImage(strip, left, 0, across, strip.height, left, top, across, strip.height);
+    const first = row * Math.ceil(width / SIDE);
+    let skipped = 0;
+    for (const [left, right] of places) {
+      this.#context.putImageData(strip, left - skipped, top, skipped, 0, right - left, strip.height);
+      this.#close(first + left / SIDE, first + Math.ceil(right / SIDE));
+      skipped += right - left;
     }
   }
 
-  draw(width: number, height: number): void {
+  draw(width: number, height: number, isStill = false): void {
     this.#resize(width, height);
     const across = Math.ceil(width / SIDE);
-    this.#drawMoving(width, across);
+    const waiting = this.#drawMoving(width, across, isStill);
     for (let top = 0, first = 0; top < height; top += SIDE, first += across) {
       const state = this.#state.subarray(first, first + across);
       const bottom = Math.min(top + SIDE, height);
       // The original pixels are there already.
-      const wanted = state.map((state, i) => Number((state & 2) === 0 && this.#isOld[first + i]));
+      const wanted = state.map((state, i) =>
+        Number((state & 2) === 0 && this.#isOld[first + i]! > waiting[first + i]!),
+      );
       for (const [from, to] of runs(wanted)) {
         const left = from * SIDE;
         const right = Math.min(to * SIDE, width);
         convert(this.#pixels, this.#video!, this.#details, state, [top, bottom], [left, right]);
         this.#context.putImageData(this.#row, 0, top, left, 0, right - left, bottom - top);
+        this.#close(first + from, first + to);
       }
     }
-    this.#isOld.fill(0);
+    this.#isOld.set(waiting);
   }
 
-  #drawMoving(width: number, across: number): void {
+  belowIsShown(): void {
+    this.#isBelowShown = true;
+  }
+
+  /** The canvas has drawn these blocks. */
+  #close(from: number, to: number): void {
+    this.#isOpen.fill(0, from, to);
+    this.#drawnAt.fill(this.#all, from, to);
+  }
+
+  /** Returns which blocks have to wait. */
+  #drawMoving(width: number, across: number, isStill: boolean): Uint8Array {
     const isWhole = this.#details === undefined;
     const wanted = this.#state.map((state, i) =>
       Number(
@@ -295,16 +333,29 @@ export class PlainPainter implements Painter {
         && (this.#isNew || this.#isOld[i] === 1),
       ),
     );
+    if (this.#isNew && !isStill) {
+      this.#open(wanted, width, across);
+    } else {
+      // The video below doesn't have what came without it.
+      this.#given = 0;
+    }
     this.#isNew = false;
-    const count = wanted.reduce((sum, one) => sum + one, 0);
+    // Whatever only begins to move gets its hole soon, and waits for that.
+    const closed = wanted.map((one, i) => one & (1 - this.#isOpen[i]!));
+    const none = new Uint8Array(wanted.length);
+    const [drawn, waiting] = this.#given >= STEADY ? [none, closed] : [closed, none];
+    wanted.forEach((one, i) => (this.#isOld[i]! &= 1 - one));
+    waiting.forEach((one, i) => (this.#isOld[i]! |= one));
+    drawn.forEach((one, i) => one && (this.#drawnAt[i] = this.#all));
+    const count = drawn.reduce((sum, one) => sum + one, 0);
     if (count === 0) {
-      return;
+      return waiting;
     }
     this.#context.save();
-    if (count < wanted.length) {
+    if (count < drawn.length) {
       this.#context.beginPath();
-      for (let first = 0, top = 0; first < wanted.length; first += across, top += SIDE) {
-        for (const [from, to] of runs(wanted.subarray(first, first + across))) {
+      for (let first = 0, top = 0; first < drawn.length; first += across, top += SIDE) {
+        for (const [from, to] of runs(drawn.subarray(first, first + across))) {
           this.#context.rect(from * SIDE, top, Math.min(to * SIDE, width) - from * SIDE, SIDE);
         }
       }
@@ -312,7 +363,32 @@ export class PlainPainter implements Painter {
     }
     this.#context.drawImage(this.#frame!, 0, 0);
     this.#context.restore();
-    wanted.forEach((one, i) => (this.#isOld[i]! &= 1 - one));
+    return waiting;
+  }
+
+  /** Gives a new picture to the video below, and makes holes where that is enough. */
+  #open(moving: Uint8Array, width: number, across: number): void {
+    const count = moving.reduce((sum, one) => sum + one, 0);
+    if (!this.#below || (count * FEW < moving.length && !this.#isOpen.includes(1))) {
+      this.#given = 0;
+      return;
+    }
+    const frame = new VideoFrame(this.#frame!, { timestamp: Math.round(performance.now() * 1000) });
+    this.#below.write(frame).catch(() => frame.close());
+    if (!this.#isBelowShown) {
+      return;
+    }
+    this.#given++;
+    this.#all++;
+    const opens = moving.map((one, i) =>
+      Number(one === 1 && this.#isOpen[i] === 0 && this.#all - this.#drawnAt[i]! >= STEADY),
+    );
+    for (let first = 0, top = 0; first < opens.length; first += across, top += SIDE) {
+      for (const [from, to] of runs(opens.subarray(first, first + across))) {
+        this.#context.clearRect(from * SIDE, top, Math.min(to * SIDE, width) - from * SIDE, SIDE);
+        this.#isOpen.fill(1, first + from, first + to);
+      }
+    }
   }
 
   #resize(width: number, height: number): void {
@@ -320,6 +396,8 @@ export class PlainPainter implements Painter {
       this.#canvas.width = width;
       this.#canvas.height = height;
       this.#isOld.fill(1);
+      this.#isOpen.fill(0);
+      this.#given = 0;
     }
     if (this.#row.width !== width) {
       this.#row = new ImageData(width, SIDE);

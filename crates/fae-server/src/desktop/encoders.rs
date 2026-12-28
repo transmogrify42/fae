@@ -1,7 +1,7 @@
 //! The encoders that Fae can use, behind one interface.
 
 use super::Size;
-use super::converting::Converted;
+use super::converting::{Converted, InMemory};
 use super::details::Details;
 use super::exact::Exact;
 use super::rate::HIGHEST;
@@ -9,12 +9,11 @@ use super::system::OnGpu;
 use fae_protocol::{Format, Strip};
 use fae_x264::{Picture, Settings};
 use std::ops::Range;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// A picture of the desktop, where its encoder needs it.
 pub enum Pixels {
-    /// Rows from the top. Each pixel is blue, green, red and an unused byte.
-    InMemory(Vec<u8>),
+    InMemory(InMemory),
     OnGpu(OnGpu),
 }
 
@@ -22,14 +21,14 @@ impl Pixels {
     /// Nothing if they are on the GPU.
     pub fn in_memory(&self) -> &[u8] {
         match self {
-            Self::InMemory(pixels) => pixels,
+            Self::InMemory(picture) => &picture.pixels,
             Self::OnGpu(_) => &[],
         }
     }
 
-    fn in_memory_mut(&mut self) -> Result<&mut Vec<u8>, String> {
+    fn in_memory_mut(&mut self) -> Result<&mut InMemory, String> {
         match self {
-            Self::InMemory(pixels) => Ok(pixels),
+            Self::InMemory(picture) => Ok(picture),
             Self::OnGpu(_) => Err("The picture is on the GPU".into()),
         }
     }
@@ -83,6 +82,8 @@ pub struct X264 {
     size: Size,
     picture: Converted,
     encoder: fae_x264::Encoder,
+    /// Which blocks have changed since it got a picture.
+    changed: Vec<bool>,
     frames_per_second: u16,
 }
 
@@ -167,15 +168,31 @@ impl X264 {
             size,
             picture: Converted::new(size),
             encoder: open(size, frames_per_second, QUALITY, connection)?,
+            changed: Vec::new(),
             frames_per_second,
         };
-        Ok((Pixels::InMemory(vec![0; pixels * 4]), encoder))
+        Ok((Pixels::InMemory(vec![0; pixels * 4].into()), encoder))
+    }
+
+    /// Tells the encoder what is the same as in its last picture, if it has one.
+    fn expect(&mut self) {
+        if self.changed.is_empty() {
+            self.changed = self.picture.changed.clone();
+        } else {
+            self.encoder.expect(&self.changed);
+        }
+        self.changed.fill(false);
     }
 }
 
 impl DataEncoder for X264 {
     fn load(&mut self, pixels: &mut Pixels) -> Result<(), String> {
-        self.picture.load(pixels.in_memory_mut()?)
+        self.picture.load(pixels.in_memory_mut()?)?;
+        // Not every picture that is loaded gets encoded.
+        for (changed, now) in self.changed.iter_mut().zip(&self.picture.changed) {
+            *changed |= now;
+        }
+        Ok(())
     }
 
     fn changed(&self) -> &[bool] {
@@ -187,12 +204,14 @@ impl DataEncoder for X264 {
     }
 
     fn show(&mut self, whole: bool, largest: usize) -> Result<&[u8], String> {
+        self.expect();
         let picture = picture(self.size, &self.picture.planes);
         let frame = self.encoder.show(picture, whole, largest);
         Ok(frame.ok_or_else(failed)?.data)
     }
 
     fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String> {
+        self.expect();
         let picture = picture(self.size, &self.picture.planes);
         let data = self.encoder.improve(picture, rows, quantizer);
         data.ok_or_else(failed)
@@ -200,6 +219,7 @@ impl DataEncoder for X264 {
 
     fn suit(&mut self, connection: Connection) -> Result<(), String> {
         self.encoder = open(self.size, self.frames_per_second, QUALITY, connection)?;
+        self.changed.clear();
         Ok(())
     }
 }
@@ -214,7 +234,7 @@ impl Av1 {
     pub fn new(size: Size, frames_per_second: u16) -> Result<(Pixels, Self), String> {
         let threads = std::thread::available_parallelism().map_or(1, usize::from);
         let picture = Converted::in_one(size);
-        let pixels = Pixels::InMemory(picture.pixels.clone());
+        let pixels = Pixels::InMemory(picture.pixels.clone().into());
         let encoder = fae_aom::Encoder::new(fae_aom::Settings {
             width: size.width,
             height: size.height,
@@ -276,9 +296,17 @@ pub struct Encoder {
     details_are_sharp: bool,
     frames_per_second: u16,
     /// What it was made for, and what it works for now.
+    /// When more than `FEW` blocks changed.
+    last_video: Option<Instant>,
     connection: Connection,
     connection_now: Connection,
 }
+
+/// On a fast connection, the original pixels of up to so many blocks are sent instead of a video. They
+/// take less time than encoding all of it, and usually no more than 100 kB.
+const FEW: usize = 512;
+/// A video goes on as one for so long, even if some of its pictures have few changes.
+const STILL_A_VIDEO: Duration = Duration::from_millis(250);
 
 impl Encoder {
     pub fn new(
@@ -318,6 +346,7 @@ impl Encoder {
             only_data: false,
             settled: false,
             details_are_sharp: false,
+            last_video: None,
             frames_per_second,
             connection: Connection::Slow,
             connection_now: Connection::Slow,
@@ -363,9 +392,11 @@ impl Encoder {
     }
 
     /// Nothing has moved for a while. Returns whether the picture should be shown again,
-    /// because something was left out until now.
+    /// because something was left out until now. On a fast connection, the original pixels follow
+    /// instead.
     pub fn settle(&mut self) -> bool {
-        self.settled = self.color.is_some() && self.details.settle() && !self.only_data;
+        let is_fast = self.connection_now == Connection::Fast;
+        self.settled = self.color.is_some() && self.details.settle() && !self.only_data && !is_fast;
         self.settled
     }
 
@@ -380,6 +411,22 @@ impl Encoder {
         now: Instant,
     ) -> Result<Video<'_>, String> {
         self.only_data = only_data;
+        let is_fast = self.connection_now == Connection::Fast;
+        if self.exact.unsent() > FEW {
+            self.last_video = Some(now);
+        }
+        let was_video = (self.last_video).is_some_and(|last| now < last + STILL_A_VIDEO);
+        let is_small = !was_video && self.exact.unsent() > 0;
+        if is_fast && !whole && !only_data && is_small {
+            let strips = self.exact.changes(&self.data.converted()?.pixels)?;
+            return Ok(Video {
+                coarse: &self.details.coarse,
+                strips,
+                exact: &self.exact.counts,
+                ..Default::default()
+            });
+        }
+        self.exact.sent();
         if only_data {
             return Ok(Video {
                 data: self.data.show(whole, largest)?,
@@ -397,10 +444,15 @@ impl Encoder {
                 ..Default::default()
             });
         };
-        let is_due = std::mem::take(&mut self.settled) || self.details.is_due(now);
+        let is_due =
+            std::mem::take(&mut self.settled) || !is_fast && self.details.is_due(now) || whole;
         let has_color = is_due && self.details.show(&self.data.converted()?.details);
         // Usually far less than this is needed for either.
         let for_color = largest / 8;
+        let mut strips = Vec::new();
+        if is_fast && self.exact.has_rested() {
+            strips = (self.exact).rest(&self.data.converted()?.pixels, largest / 2)?;
+        }
         let data = self.data.show(whole, largest - for_color)?;
         let mut color: &[u8] = &[];
         if whole || has_color {
@@ -418,8 +470,8 @@ impl Encoder {
             data,
             color,
             coarse: &self.details.coarse,
+            strips,
             exact: &self.exact.counts,
-            ..Default::default()
         })
     }
 
@@ -540,7 +592,7 @@ mod tests {
             let mixed = seed.wrapping_mul(2_654_435_761);
             ((mixed ^ (mixed >> 15)).wrapping_mul(2_246_822_519) >> 24) as u8
         });
-        Pixels::InMemory(bytes.collect())
+        Pixels::InMemory(bytes.collect::<Vec<u8>>().into())
     }
 
     #[test]
@@ -585,7 +637,7 @@ mod tests {
         let picture = encoder.data.converted().unwrap();
         assert!(matches!(
             noise(29, moving),
-            Pixels::InMemory(expected) if expected == picture.pixels
+            Pixels::InMemory(expected) if expected.pixels == picture.pixels
         ));
         assert!(picture.details == encoder.details.shown);
         assert!(!encoder.settle());

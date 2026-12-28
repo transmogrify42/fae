@@ -10,6 +10,7 @@ import {
   ToClient,
 } from "./messages.ts";
 import { type Painter, createPainter } from "./painter.ts";
+import type { Strips } from "./strips.ts";
 import { Pictures } from "./pictures.ts";
 import type { Lane } from "./speaker.ts";
 
@@ -109,6 +110,7 @@ export class Player {
   #busy: Busy[] = [];
   /** The last piece that these are about. */
   #known = 0;
+  #strips: Strips;
   /** For small pictures, while the large one goes on. */
   #small: { canvas: OffscreenCanvas; pictures: Pictures } | undefined;
   #peeked = 0;
@@ -117,13 +119,15 @@ export class Player {
   constructor(
     recording: string,
     painter: Painter,
+    strips: Strips,
     ask: (write: (message: RecordingsWanted) => void) => void,
     tell: (message: ToPage) => void,
     hear: Hear,
     readShown: (message: ToClient) => Shown,
   ) {
     this.#recording = recording;
-    this.#pictures = new Pictures(painter);
+    this.#pictures = new Pictures(painter, strips);
+    this.#strips = strips;
     this.#ask = ask;
     this.#tell = tell;
     this.#hear = hear;
@@ -245,7 +249,7 @@ export class Player {
     const messages = await this.#load(pieceAt(this.#pieces, at));
     if (!this.#small) {
       const canvas = new OffscreenCanvas(1, 1);
-      this.#small = { canvas, pictures: new Pictures(createPainter(canvas)) };
+      this.#small = { canvas, pictures: new Pictures(createPainter(canvas), this.#strips) };
     }
     const { canvas, pictures } = this.#small;
     const start = performance.now();

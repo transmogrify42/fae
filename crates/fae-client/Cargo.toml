@@ -15,6 +15,7 @@ fae-network.workspace = true
 fae-protocol.workspace = true
 fae-load.workspace = true
 fae-sound.workspace = true
+fae-strips.workspace = true
 fae-web.workspace = true
 async-hid.workspace = true
 base64 = "0.22"
@@ -32,7 +33,6 @@ keyring = "4.2"
 pollster = "0.4"
 quinn.workspace = true
 aws-lc-rs.workspace = true
-png.workspace = true
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 gilrs.workspace = true
 gpu-video = "0.5"
@@ -92,4 +92,5 @@ windows-sys = { version = "0.61", features = [
 [dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 fae-x264.workspace = true
+png.workspace = true
 tokio = { workspace = true, features = ["net"] }

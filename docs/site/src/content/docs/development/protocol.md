@@ -657,7 +657,7 @@ Exactly one of these at a time.
 | --- | --- | --- | --- |
 | 0 | `row` | `UInt16` | Of blocks, from the top. |
 | 1 | `blocks` | `Data` | Which ones in this row, counted in the same way. |
-| 2 | `pixels` | `Data` | A PNG picture of the whole row, with 8 bits each for red, green and blue. Only the pixels of these blocks matter. |
+| 2 | `pixels` | `Data` | The pixels of these blocks side by side, with a byte each for red, green and blue. What each pixel adds to the one on its left (all colors are 0 before the first one of a line) makes three planes, one after the other: blue, green minus blue, and green minus red. Numbers that don't fit into a byte start over. Together they are one Zstandard frame. |
 
 ### Cursor
 

@@ -14,6 +14,37 @@ pub const SIDE: usize = 16;
 
 /// How many threads to use. More hardly helped.
 const THREADS: usize = 4;
+/// So many rows of blocks take less time than starting threads.
+const FEW: usize = 4;
+
+/// A picture as programs draw it.
+pub struct InMemory {
+    /// Rows from the top. Each pixel is blue, green, red and an unused byte.
+    pub pixels: Vec<u8>,
+    /// For each row of blocks. Where two pictures of a desktop have the same number, they have the
+    /// same pixels, unless it is `UNKNOWN`.
+    pub versions: Vec<u64>,
+}
+
+/// Nobody has said whether it has changed.
+pub const UNKNOWN: u64 = 0;
+
+impl From<Vec<u8>> for InMemory {
+    fn from(pixels: Vec<u8>) -> Self {
+        Self {
+            pixels,
+            versions: Vec::new(),
+        }
+    }
+}
+
+impl InMemory {
+    /// For another picture of which nothing is known.
+    pub fn replace(&mut self) -> &mut [u8] {
+        self.versions.clear();
+        &mut self.pixels
+    }
+}
 
 /// The newest picture. No plane has gaps between its rows. Blocks are counted from the top
 /// left to the bottom right.
@@ -21,6 +52,7 @@ pub struct Converted {
     width: usize,
     /// Each pixel is blue, green, red and an unused byte.
     pub pixels: Vec<u8>,
+    versions: Vec<u64>,
     /// Y, U and V of the first video. U and V have a quarter of the pixels, or all of them.
     pub planes: [Vec<u8>; 3],
     /// The same for the second one, which `fae_protocol::Picture::color` describes. Empty if
@@ -38,7 +70,7 @@ pub struct Later {
     /// The lines that may be out of date in `converted`.
     behind: Range<usize>,
     /// Only what has been copied from the GPU, which is right in `behind` while converting.
-    pixels: Vec<u8>,
+    pixels: InMemory,
     converted: Converted,
 }
 
@@ -50,7 +82,7 @@ impl Later {
             width: size.width.into(),
             changed: converted.changed.clone(),
             behind: 0..0,
-            pixels: converted.pixels.clone(),
+            pixels: converted.pixels.clone().into(),
             converted,
         }
     }
@@ -58,7 +90,7 @@ impl Later {
     /// Notes which blocks have changed in a new picture. For those, it isn't zero.
     pub fn load(&mut self, changed: &[u8]) {
         let blocks = self.changed.chunks_mut(self.width.div_ceil(SIDE));
-        let lines = self.pixels.len() / 4 / self.width;
+        let lines = self.pixels.pixels.len() / 4 / self.width;
         for (row, blocks) in blocks.enumerate() {
             let first = row * blocks.len();
             for (block, changed) in blocks.iter_mut().zip(&changed[first..]) {
@@ -83,10 +115,10 @@ impl Later {
         if !self.behind.is_empty() {
             let line = self.width * 4;
             let lines = self.behind.start * line..self.behind.end * line;
-            copy(self.behind.clone(), &mut self.pixels[lines.clone()])?;
+            copy(self.behind.clone(), &mut self.pixels.pixels[lines.clone()])?;
             self.converted.load(&mut self.pixels)?;
             // Those are the ones before, and only the next changes come from the GPU.
-            self.pixels[lines.clone()].copy_from_slice(&self.converted.pixels[lines]);
+            self.pixels.pixels[lines.clone()].copy_from_slice(&self.converted.pixels[lines]);
             self.behind = 0..0;
         }
         Ok(&self.converted)
@@ -132,6 +164,7 @@ impl Converted {
         Self {
             width,
             pixels: vec![0; pixels * 4],
+            versions: Vec::new(),
             planes,
             details,
             changed: vec![false; blocks],
@@ -139,7 +172,7 @@ impl Converted {
     }
 
     /// Takes the next picture, which has pixels like `pixels`, and leaves the last ones there.
-    pub fn load(&mut self, new: &mut Vec<u8>) -> Result<(), String> {
+    pub fn load(&mut self, new: &mut InMemory) -> Result<(), String> {
         let width = self.width;
         self.changed.fill(false);
         let [y, u, v] = self.planes.each_mut();
@@ -155,10 +188,12 @@ impl Converted {
         let blocks = width.div_ceil(SIDE);
         let mut changed = self.changed.chunks_mut(blocks);
         let mut rows = Vec::new();
-        for new in new.chunks(width * SIDE * 4) {
+        let version = |versions: &[u64], row| versions.get(row).copied().unwrap_or(UNKNOWN);
+        for (index, pixels) in new.pixels.chunks(width * SIDE * 4).enumerate() {
             let next = "both pictures have the same size";
-            rows.push(Row {
-                new,
+            let [now, before] = [&new.versions, &self.versions].map(|all| version(all, index));
+            let row = Row {
+                new: pixels,
                 old: old.next().expect(next),
                 y: y.next().expect(next),
                 colors: colors.each_mut().map(|plane| plane.next().expect(next)),
@@ -169,20 +204,32 @@ impl Converted {
                     .each_mut()
                     .map(|part| part.next().unwrap_or_default()),
                 changed: changed.next().expect(next),
-            });
+            };
+            if now == UNKNOWN || now != before {
+                rows.push(row);
+            }
         }
-        let for_each = rows.len().div_ceil(THREADS);
-        std::thread::scope(|scope| {
-            let threads: Vec<_> = rows
-                .chunks_mut(for_each)
-                .map(|rows| scope.spawn(move || convert(rows, width)))
-                .collect();
-            let mut results = threads.into_iter().map(ScopedJoinHandle::join);
-            results.try_for_each(|result| result.expect("converting doesn't panic"))
-        })?;
-        std::mem::swap(&mut self.pixels, new);
+        if rows.len() <= FEW {
+            convert(&mut rows, width)?;
+        } else {
+            in_threads(&mut rows, width)?;
+        }
+        std::mem::swap(&mut self.pixels, &mut new.pixels);
+        std::mem::swap(&mut self.versions, &mut new.versions);
         Ok(())
     }
+}
+
+fn in_threads(rows: &mut [Row], width: usize) -> Result<(), String> {
+    let for_each = rows.len().div_ceil(THREADS);
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = rows
+            .chunks_mut(for_each)
+            .map(|rows| scope.spawn(move || convert(rows, width)))
+            .collect();
+        let mut results = threads.into_iter().map(ScopedJoinHandle::join);
+        results.try_for_each(|result| result.expect("converting doesn't panic"))
+    })
 }
 
 fn convert(rows: &mut [Row], width: usize) -> Result<(), String> {
@@ -278,18 +325,18 @@ mod tests {
     fn a_change_gives_the_same_as_a_new_picture() {
         let mut picture = noise();
         let mut changing = Converted::new(SIZE);
-        changing.load(&mut picture.clone()).unwrap();
+        changing.load(&mut picture.clone().into()).unwrap();
         assert!(changing.changed.iter().all(|&changed| changed));
-        changing.load(&mut picture.clone()).unwrap();
+        changing.load(&mut picture.clone().into()).unwrap();
         assert!(!changing.changed.contains(&true));
 
         // The last pixel, and one in the second row of blocks.
         for pixel in [330 * 214 - 1, 330 * 20 + 40] {
             picture[pixel * 4] ^= 255;
         }
-        changing.load(&mut picture.clone()).unwrap();
+        changing.load(&mut picture.clone().into()).unwrap();
         let mut new = Converted::new(SIZE);
-        new.load(&mut picture.clone()).unwrap();
+        new.load(&mut picture.clone().into()).unwrap();
         assert!(changing.pixels == new.pixels);
         assert!(changing.planes == new.planes);
         assert!(changing.details == new.details);
@@ -299,13 +346,32 @@ mod tests {
     }
 
     #[test]
+    fn rows_with_the_same_version_are_left_as_they_are() {
+        let rows = usize::from(SIZE.height).div_ceil(SIDE);
+        let mut converted = Converted::new(SIZE);
+        let mut next = InMemory::from(noise());
+        next.versions = vec![1; rows];
+        converted.load(&mut next).unwrap();
+        // It has the picture from before.
+        assert!(next.versions.is_empty() && !next.pixels.contains(&1));
+        let mut next = InMemory::from(noise());
+        next.pixels.iter_mut().for_each(|value| *value ^= 255);
+        next.versions = vec![1; rows];
+        next.versions[2] = 2;
+        converted.load(&mut next).unwrap();
+        for (row, changed) in converted.changed.chunks(21).enumerate() {
+            assert!(changed.iter().all(|changed| *changed == (row == 2)));
+        }
+    }
+
+    #[test]
     fn the_first_picture_is_black() {
         for new in [Converted::new, Converted::in_one] {
             let black = new(SIZE);
             let mut converted = new(SIZE);
             // So that everything is converted.
-            converted.load(&mut noise()).unwrap();
-            converted.load(&mut black.pixels.clone()).unwrap();
+            converted.load(&mut noise().into()).unwrap();
+            converted.load(&mut black.pixels.clone().into()).unwrap();
             assert!(converted.planes == black.planes && converted.details == black.details);
         }
     }
@@ -317,7 +383,7 @@ mod tests {
         let mut picture = vec![0; 330 * 214 * 4];
         picture[pixel * 4] = 255;
         let mut converted = Converted::in_one(SIZE);
-        converted.load(&mut picture.clone()).unwrap();
+        converted.load(&mut picture.clone().into()).unwrap();
         let [_, blue, _] = &converted.planes;
         assert!(blue[pixel] > 230 && blue[pixel - 1] == 128 && blue[pixel + 1] == 128);
         assert_eq!(

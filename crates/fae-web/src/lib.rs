@@ -22,9 +22,9 @@ const LARGEST_FORM: usize = 60 << 10;
 
 const MOST_HEADERS: usize = 64;
 
-/// The page can only load and reach what comes from the same desktop, and no other page can
+/// The page can only load and reach what comes from the same desktop, WebAssembly too, and no other page can
 /// show it as a part of its own.
-const RULES: &str = "default-src 'none'; script-src 'self'; worker-src 'self'; \
+const RULES: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; \
     style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; frame-src blob:; font-src 'self'; base-uri 'none'; \
     form-action 'none'; frame-ancestors 'none'";
 
@@ -165,6 +165,7 @@ fn file<'a>(
         "/page.css" => ("text/css", include_bytes!("../built/page.css")),
         "/page.js" => ("text/javascript", include_bytes!("../built/page.js")),
         "/speaker.js" => ("text/javascript", include_bytes!("../built/speaker.js")),
+        "/strips.wasm" => ("application/wasm", include_bytes!("../built/strips.wasm")),
         "/worker.js" => ("text/javascript", include_bytes!("../built/worker.js")),
         "/atkinson.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson.woff2")),
         "/atkinson-ext.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson-ext.woff2")),
@@ -413,9 +414,15 @@ fn size_of_form(headers: &[httparse::Header]) -> Option<usize> {
 
 async fn send(stream: &mut (impl AsyncWrite + Unpin), answer: Answer<'_>) -> io::Result<()> {
     let Answer { status, kind, body } = answer;
+    // Browsers refuse WebAssembly with one.
+    let charset = if kind.starts_with("text/") {
+        "; charset=utf-8"
+    } else {
+        ""
+    };
     let head = format!(
         "HTTP/1.1 {status}\r\n\
-         Content-Type: {kind}; charset=utf-8\r\n\
+         Content-Type: {kind}{charset}\r\n\
          Content-Length: {}\r\n\
          Content-Security-Policy: {RULES}\r\n\
          X-Content-Type-Options: nosniff\r\n\

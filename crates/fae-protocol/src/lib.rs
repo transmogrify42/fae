@@ -1416,7 +1416,7 @@ pub struct Picture<'a> {
     pub exact: &'a [u8],
 }
 
-/// The original pixels of some blocks in a row of them, as a PNG picture of the whole row.
+/// The original pixels of some blocks in a row of them, as `fae-strips` packs them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Strip<'a> {
     pub row: u16,

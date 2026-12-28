@@ -4,10 +4,17 @@ use super::Size;
 use super::converting::SIDE;
 use fae_protocol::Strip;
 use fae_protocol::color::count;
+use fae_strips::Packer;
 use std::time::{Duration, Instant};
 
 /// A new picture has to wait while strips are made, so make no more after this.
 const LONG: Duration = Duration::from_millis(8);
+
+/// A block has stopped if it stays the same for so many pictures.
+const RESTED: u8 = 30;
+
+/// How many threads pack what doesn't fit into a few rows.
+const THREADS: usize = 4;
 
 /// Knows which blocks of the picture the viewers have exactly.
 pub struct Exact {
@@ -15,6 +22,12 @@ pub struct Exact {
     /// How many blocks are in a row.
     across: usize,
     is_exact: Vec<bool>,
+    /// Which ones have changed since the viewers got a picture.
+    is_unsent: Vec<bool>,
+    /// For how many pictures each has stayed the same.
+    still: Vec<u8>,
+    /// One for each thread.
+    packers: [Packer; THREADS],
     /// How long `strips` may take.
     longest: Duration,
     /// The same, as the message has it.
@@ -25,10 +38,14 @@ impl Exact {
     pub fn new(size: Size) -> Self {
         let (width, height) = (usize::from(size.width), usize::from(size.height));
         let across = width.div_ceil(SIDE);
+        let blocks = across * height.div_ceil(SIDE);
         Self {
             width,
             across,
-            is_exact: vec![false; across * height.div_ceil(SIDE)],
+            is_exact: vec![false; blocks],
+            is_unsent: vec![false; blocks],
+            still: vec![0; blocks],
+            packers: Default::default(),
             longest: LONG,
             counts: Vec::new(),
         }
@@ -36,8 +53,13 @@ impl Exact {
 
     /// The viewers don't have those blocks anymore that differ in a new picture.
     pub fn load(&mut self, changed: &[bool]) {
-        for (is_exact, changed) in self.is_exact.iter_mut().zip(changed) {
+        let states = self.is_unsent.iter_mut().zip(&mut self.still);
+        for ((is_exact, (is_unsent, still)), changed) in
+            self.is_exact.iter_mut().zip(states).zip(changed)
+        {
             *is_exact &= !changed;
+            *is_unsent |= changed;
+            *still = if *changed { 0 } else { still.saturating_add(1) };
         }
         self.count();
     }
@@ -52,58 +74,125 @@ impl Exact {
         self.counts = count(self.is_exact.iter().copied());
     }
 
+    /// How many blocks have changed since the viewers got a picture.
+    pub fn unsent(&self) -> usize {
+        self.is_unsent
+            .iter()
+            .filter(|is_unsent| **is_unsent)
+            .count()
+    }
+
+    /// The viewers get a picture now that has everything.
+    pub fn sent(&mut self) {
+        self.is_unsent.fill(false);
+    }
+
+    /// Makes strips of all blocks that have changed since the viewers got a picture.
+    pub fn changes(&mut self, pixels: &[u8]) -> Result<Vec<Strip<'static>>, String> {
+        let width = self.width;
+        let rows = pixels.chunks(width * 4 * SIDE);
+        let rows = (0..).zip(rows.zip(self.is_unsent.chunks_exact(self.across)));
+        let rows: Vec<_> = rows
+            .filter(|(_, (_, wanted))| wanted.contains(&true))
+            .collect();
+        // Someone waits for these, such as after a key.
+        let for_each = rows.len().div_ceil(THREADS).max(1);
+        let strips = std::thread::scope(|scope| {
+            let parts = rows.chunks(for_each).zip(&mut self.packers);
+            let threads: Vec<_> = parts
+                .map(|(rows, packer)| {
+                    scope.spawn(move || {
+                        let strips = rows.iter().map(|(row, (pixels, wanted))| {
+                            pack(packer, *row, pixels, width, wanted)
+                        });
+                        strips.collect::<Result<Vec<_>, _>>()
+                    })
+                })
+                .collect();
+            let parts = threads
+                .into_iter()
+                .map(|thread| thread.join().expect("packing doesn't panic"));
+            parts.collect::<Result<Vec<_>, _>>()
+        })?;
+        for (is_exact, is_unsent) in self.is_exact.iter_mut().zip(&self.is_unsent) {
+            *is_exact |= is_unsent;
+        }
+        self.count();
+        self.sent();
+        Ok(strips.concat())
+    }
+
+    /// Whether there are blocks that have stopped while others still move, and that the viewers don't
+    /// have exactly.
+    pub fn has_rested(&self) -> bool {
+        self.rested().any(|has_rested| has_rested)
+    }
+
+    fn rested(&self) -> impl Iterator<Item = bool> {
+        let blocks = self.is_exact.iter().zip(&self.still);
+        blocks.map(|(is_exact, still)| !is_exact && *still >= RESTED)
+    }
+
+    /// Makes strips of the next ones of those, with about this many bytes.
+    pub fn rest(&mut self, pixels: &[u8], largest: usize) -> Result<Vec<Strip<'static>>, String> {
+        let wanted: Vec<_> = self.rested().collect();
+        self.make(pixels, &wanted, largest, self.longest)
+    }
+
     /// Makes strips of the next blocks that the viewers don't have, with about this many
-    /// bytes. Empty if they have all. Each pixel is blue, green, red and an unused byte.
+    /// bytes. Empty if they have all.
     pub fn strips(&mut self, pixels: &[u8], largest: usize) -> Result<Vec<Strip<'static>>, String> {
+        let wanted: Vec<_> = self.is_exact.iter().map(|is_exact| !is_exact).collect();
+        self.make(pixels, &wanted, largest, self.longest)
+    }
+
+    /// Each pixel is blue, green, red and an unused byte.
+    fn make(
+        &mut self,
+        pixels: &[u8],
+        wanted: &[bool],
+        largest: usize,
+        longest: Duration,
+    ) -> Result<Vec<Strip<'static>>, String> {
         let start = Instant::now();
         let mut strips = Vec::new();
         let mut bytes = 0;
         let rows = pixels.chunks(self.width * 4 * SIDE);
-        let rows = rows.zip(self.is_exact.chunks_exact_mut(self.across));
-        for (row, (pixels, is_exact)) in (0..).zip(rows) {
-            if is_exact.iter().all(|&is_exact| is_exact) {
+        let blocks = self.is_exact.chunks_exact_mut(self.across);
+        let blocks = blocks.zip(wanted.chunks_exact(self.across));
+        for (row, (pixels, (is_exact, wanted))) in (0..).zip(rows.zip(blocks)) {
+            if !wanted.contains(&true) {
                 continue;
             }
             // Nothing at all would mean that there are no more.
             let has_some = !strips.is_empty();
-            if has_some && (bytes >= largest || start.elapsed() > self.longest) {
+            if has_some && (bytes >= largest || start.elapsed() > longest) {
                 break;
             }
-            let picture = png(pixels, self.width, is_exact).map_err(|reason| reason.to_string())?;
-            bytes += picture.len();
-            strips.push(Strip {
-                row,
-                blocks: count(is_exact.iter().map(|is_exact| !is_exact)).into(),
-                pixels: picture.into(),
-            });
-            is_exact.fill(true);
+            let strip = pack(&mut self.packers[0], row, pixels, self.width, wanted)?;
+            bytes += strip.pixels.len();
+            strips.push(strip);
+            for (is_exact, wanted) in is_exact.iter_mut().zip(wanted) {
+                *is_exact |= wanted;
+            }
         }
         self.count();
         Ok(strips)
     }
 }
 
-/// A picture of a row of blocks. Those to `leave_out` are black, which takes hardly any space.
-fn png(pixels: &[u8], width: usize, leave_out: &[bool]) -> Result<Vec<u8>, png::EncodingError> {
-    let height = pixels.len() / 4 / width;
-    let mut colors = Vec::with_capacity(width * height * 3);
-    for line in pixels.chunks_exact(width * 4) {
-        for (block, leave_out) in line.chunks(SIDE * 4).zip(leave_out) {
-            let pixels = block.as_chunks::<4>().0.iter();
-            if *leave_out {
-                colors.extend(pixels.flat_map(|_| [0; 3]));
-            } else {
-                colors.extend(pixels.flat_map(|&[blue, green, red, _]| [red, green, blue]));
-            }
-        }
-    }
-    let mut picture = Vec::new();
-    let mut encoder = png::Encoder::new(&mut picture, width as u32, height as u32);
-    encoder.set_color(png::ColorType::Rgb);
-    let mut writer = encoder.write_header()?;
-    writer.write_image_data(&colors)?;
-    writer.finish()?;
-    Ok(picture)
+fn pack(
+    packer: &mut Packer,
+    row: u16,
+    pixels: &[u8],
+    width: usize,
+    wanted: &[bool],
+) -> Result<Strip<'static>, String> {
+    Ok(Strip {
+        row,
+        blocks: count(wanted.iter().copied()).into(),
+        pixels: packer.pack(pixels, width, wanted)?.into(),
+    })
 }
 
 #[cfg(test)]
@@ -150,5 +239,30 @@ mod tests {
 
         exact.forget();
         assert!(!exact.strips(&picture, 1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn what_has_changed_and_what_has_stopped_comes_alone() {
+        let mut exact = Exact::new(SIZE);
+        let picture = vec![7; 330 * 214 * 4];
+        let changed = |block: usize| (0..294).map(|i| i == block).collect::<Vec<_>>();
+        exact.load(&changed(23));
+        exact.load(&changed(293));
+        assert_eq!(exact.unsent(), 2);
+        let strips = exact.changes(&picture).unwrap();
+        assert_eq!(blocks(&strips), [(1, vec![2, 1]), (13, vec![20, 1])]);
+        assert_eq!((exact.unsent(), exact.has_rested()), (0, false));
+
+        // Two blocks move, and then only one of them.
+        exact.load(&(0..294).map(|i| i < 2).collect::<Vec<_>>());
+        exact.sent();
+        exact.is_exact[2..].fill(true);
+        for _ in 0..RESTED {
+            assert!(!exact.has_rested());
+            exact.load(&changed(0));
+        }
+        let strips = exact.rest(&picture, usize::MAX).unwrap();
+        assert_eq!(blocks(&strips), [(0, vec![1, 1])]);
+        assert!(!exact.has_rested());
     }
 }

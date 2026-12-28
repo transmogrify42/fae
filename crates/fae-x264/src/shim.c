@@ -75,6 +75,8 @@ struct encoder *fae_x264_open(int width, int height, int full_color, int frames_
     p.vui.b_fullrange = 0;
     p.vui.i_colorprim = p.vui.i_transfer = p.vui.i_colmatrix = 1;
     p.i_log_level = X264_LOG_ERROR;
+    // Allows `same`.
+    p.analyse.b_mb_info = 1;
     if (x264_param_apply_profile(&p, full_color ? "high444" : "high") < 0)
         return NULL;
 
@@ -95,11 +97,13 @@ struct encoder *fae_x264_open(int width, int height, int full_color, int frames_
 // A negative quantizer lets x264 choose the quality. Otherwise only the rows from `top` to
 // `bottom` are encoded with it, and the rest stays as it was in the last frame. If the encoder
 // `is_fast`, it needs a quantizer, and that counts for all rows.
+// `same` has X264_MBINFO_CONSTANT for each block that hasn't changed since the last frame, and 0 for all
+// others. It can be NULL.
 // `worse_by` says by how much the limit made the quantizer higher than it should be.
 // Returns the size of the frame, which x264 owns until the next call, or a negative number.
 int fae_x264_encode(struct encoder *e, const uint8_t *const planes[3], const int strides[3],
                     int whole, int quantizer, int top, int bottom, int kilobits,
-                    const uint8_t **data, float *worse_by) {
+                    const uint8_t *same, const uint8_t **data, float *worse_by) {
     x264_param_t p;
     x264_encoder_parameters(e->x264, &p);
     if (!e->is_fast && p.rc.i_vbv_buffer_size != kilobits) {
@@ -116,6 +120,8 @@ int fae_x264_encode(struct encoder *e, const uint8_t *const planes[3], const int
         in.img.plane[i] = (uint8_t *)planes[i];
         in.img.i_stride[i] = strides[i];
     }
+    // x264 only reads this too.
+    in.prop.mb_info = (uint8_t *)same;
     in.i_pts = e->frame++;
     in.i_type = whole ? X264_TYPE_IDR : X264_TYPE_AUTO;
     in.i_qpplus1 = quantizer < 0 ? X264_QP_AUTO : quantizer + 1;

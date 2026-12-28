@@ -1,5 +1,6 @@
 //! Picks a GPU and draws on it with no monitor attached.
 
+use super::converting::{InMemory, SIDE, UNKNOWN};
 use super::encoders::{Connection, Encoder, Pixels, X264};
 use super::mark::Mark;
 use super::nvidia::{Nvidia, OnNvidia};
@@ -13,7 +14,8 @@ use smithay::backend::renderer::element::surface::{
 };
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture, ffi};
 use smithay::backend::renderer::utils::{
-    SurfaceView, draw_render_elements, with_renderer_surface_state,
+    CommitCounter, RendererSurfaceState, SurfaceView, draw_render_elements,
+    with_renderer_surface_state,
 };
 use smithay::backend::renderer::{
     Bind, Color32F, ExportMem, Frame, ImportDma, ImportMem, Offscreen, Renderer, Texture,
@@ -76,6 +78,8 @@ pub struct Gpu {
     pub on_cpu_because: Option<String>,
     /// The size for which the GPU's encoder has failed. It may work again for another one.
     failed_at: Option<Size<i32, Physical>>,
+    /// What is known of the window whose pictures are copied.
+    window: Known,
     screen: GlesTexture,
     /// The pictures of all monitors, if another program draws them on the GPU.
     together: Option<GlesTexture>,
@@ -190,6 +194,7 @@ impl Gpu {
             hardware,
             on_cpu_because,
             failed_at: None,
+            window: Known::default(),
             screen,
             together: None,
             size,
@@ -320,11 +325,15 @@ impl Gpu {
         pixels: &mut Pixels,
     ) -> Result<(), Box<dyn Error>> {
         match pixels {
-            Pixels::InMemory(pixels) => {
-                self.copy(source, pixels)?;
+            Pixels::InMemory(picture) => {
+                if mark.is_some() {
+                    // It has the watermark already, which covers only a new picture.
+                    picture.replace();
+                }
+                self.copy(source, picture)?;
                 if let Some(mark) = mark {
                     let size = super::Size::nearest(self.size.w as u32, self.size.h as u32);
-                    mark.draw(pixels, size);
+                    mark.draw(picture.replace(), size);
                 }
                 Ok(())
             }
@@ -363,27 +372,27 @@ impl Gpu {
 
     /// Copies the picture, as rows from the top. Each pixel is blue, green, red and an unused
     /// byte.
-    fn copy(&mut self, source: &Source, pixels: &mut [u8]) -> Result<(), Box<dyn Error>> {
+    fn copy(&mut self, source: &Source, to: &mut InMemory) -> Result<(), Box<dyn Error>> {
         let windows = match source {
             Source::Windows(windows) => *windows,
             Source::Memory(memory) => {
-                pixels.copy_from_slice(memory);
+                to.replace().copy_from_slice(memory);
                 return Ok(());
             }
             Source::Together => {
                 let together = self.together()?;
-                return self.read(together, pixels);
+                return self.read(together, to.replace());
             }
         };
         // Without a GPU, the window that fills the desktop already is the picture.
         if let [window] = windows
             && self.render_node.is_none()
-            && self.copy_window(window, pixels)
+            && self.copy_window(window, to)
         {
             return Ok(());
         }
         self.draw(windows)?;
-        self.read(self.screen.clone(), pixels)
+        self.read(self.screen.clone(), to.replace())
     }
 
     fn read(&mut self, mut picture: GlesTexture, pixels: &mut [u8]) -> Result<(), Box<dyn Error>> {
@@ -396,20 +405,25 @@ impl Gpu {
         Ok(())
     }
 
-    /// Copies a window from shared memory. Returns false if what is on top isn't one picture
+    /// Copies what is new of a window in shared memory. Returns false if what is on top isn't one picture
     /// there that covers the desktop. Some compositors have others behind it.
-    fn copy_window(&self, window: &WlSurface, pixels: &mut [u8]) -> bool {
+    fn copy_window(&mut self, window: &WlSurface, to: &mut InMemory) -> bool {
         let Some(top) = top(window) else {
             return false;
         };
+        let (width, height) = (self.size.w, self.size.h);
+        let window = &mut self.window;
         let copied = with_renderer_surface_state(&top, |state| {
             if !state.view().is_some_and(is_as_it_is) {
                 return None;
             }
             state.buffer().and_then(|buffer| {
                 let image = Image::in_shared_memory(buffer, |image| {
-                    let covers = image.width >= self.size.w && image.height >= self.size.h;
-                    covers.then(|| image.copy(self.size.w, self.size.h, pixels))
+                    let covers = image.width >= width && image.height >= height;
+                    covers.then(|| {
+                        window.update(&top, state, height as usize);
+                        window.copy(image, width, to);
+                    })
                 });
                 image.flatten()
             })
@@ -477,8 +491,10 @@ impl Gpu {
 
     /// Saves the picture.
     pub fn screenshot(&mut self, source: &Source, path: &Path) -> Result<(), Box<dyn Error>> {
-        let mut pixels = vec![0; self.size.w as usize * self.size.h as usize * 4];
-        self.copy(source, &mut pixels)?;
+        let pixels = vec![0; self.size.w as usize * self.size.h as usize * 4];
+        let mut picture = InMemory::from(pixels);
+        self.copy(source, &mut picture)?;
+        let mut pixels = picture.pixels;
         for pixel in pixels.chunks_exact_mut(4) {
             pixel.swap(0, 2);
             pixel[3] = 255;
@@ -510,6 +526,49 @@ fn top(window: &WlSurface) -> Option<WlSurface> {
 fn is_as_it_is(view: SurfaceView) -> bool {
     let whole = Rectangle::from_size(view.dst.to_f64());
     view.offset == (0, 0).into() && view.src == whole
+}
+
+/// Programs say which parts of their window have changed, so that the rest needn't be looked at.
+#[derive(Default)]
+struct Known {
+    window: Option<WlSurface>,
+    commit: Option<CommitCounter>,
+    /// For each row of blocks. Each new picture has a higher number than all others.
+    versions: Vec<u64>,
+    newest: u64,
+}
+
+impl Known {
+    /// Notes what has changed since the last time.
+    fn update(&mut self, window: &WlSurface, state: &RendererSurfaceState, height: usize) {
+        let rows = height.div_ceil(SIDE);
+        self.newest += 1;
+        if self.window.as_ref() != Some(window) || self.versions.len() != rows {
+            self.window = Some(window.clone());
+            self.versions = vec![self.newest; rows];
+        } else {
+            for part in state.damage_since(self.commit) {
+                let first = part.loc.y.max(0) as usize / SIDE;
+                let end = (part.loc.y + part.size.h).max(0) as usize;
+                let end = end.div_ceil(SIDE).min(rows);
+                self.versions[first.min(end)..end].fill(self.newest);
+            }
+        }
+        self.commit = Some(state.current_commit());
+    }
+
+    /// Copies those rows that aren't there yet.
+    fn copy(&self, image: &Image, width: i32, to: &mut InMemory) {
+        to.versions.resize(self.versions.len(), UNKNOWN);
+        let rows = to.pixels.chunks_mut(width as usize * 4 * SIDE);
+        let versions = self.versions.iter().zip(&mut to.versions);
+        for (index, (pixels, (now, there))) in rows.zip(versions).enumerate() {
+            if now != there {
+                image.copy_rows(width, index * SIDE, pixels);
+                *there = *now;
+            }
+        }
+    }
 }
 
 /// A picture that an app has put in memory it shares with the desktop. Each pixel is blue,
@@ -547,10 +606,16 @@ impl Image {
 
     /// Copies this much of it from the top left, without gaps between the rows.
     pub fn copy(&self, width: i32, height: i32, pixels: &mut [u8]) {
-        assert!((1..=self.width).contains(&width) && (1..=self.height).contains(&height));
+        assert_eq!(pixels.len(), width as usize * 4 * height as usize);
+        self.copy_rows(width, 0, pixels);
+    }
+
+    /// The same for as many rows as fit there, from `first` on.
+    fn copy_rows(&self, width: i32, first: usize, pixels: &mut [u8]) {
         let row = width as usize * 4;
-        assert_eq!(pixels.len(), row * height as usize);
-        for (y, line) in pixels.chunks_exact_mut(row).enumerate() {
+        let end = first + pixels.len() / row;
+        assert!((1..=self.width).contains(&width) && end <= self.height as usize);
+        for (y, line) in (first..).zip(pixels.chunks_exact_mut(row)) {
             // SAFETY: the picture was checked to end inside the shared memory. The app may
             // write to it at the same time, so this never makes a reference to it.
             unsafe {
@@ -741,9 +806,9 @@ mod tests {
             return;
         };
         let read = |gpu: &mut Gpu| {
-            let mut made = vec![0; WIDTH * HEIGHT * 4];
+            let mut made = InMemory::from(vec![0; WIDTH * HEIGHT * 4]);
             gpu.copy(&Source::Together, &mut made).unwrap();
-            made
+            made.pixels
         };
         assert!(read(&mut gpu).chunks(4).all(|pixel| pixel[..3] == [0; 3]));
         // The second of two monitors.

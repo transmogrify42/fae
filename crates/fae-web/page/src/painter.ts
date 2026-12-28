@@ -89,22 +89,27 @@ export interface Painter {
   /** `state` says for each block what the shader's `blocks` does. */
   setBlocks(state: Uint8Array, across: number): void;
 
-  /** `strip` has a whole row of blocks. Only those in `runs` count. */
+  /** `strip` has some of a row of blocks, side by side. `places` says where they start and end. */
   setOriginal(
-    strip: ImageBitmap,
+    strip: ImageData,
     row: number,
-    runs: [number, number][],
+    places: (readonly [number, number])[],
     size: [number, number],
   ): void;
 
-  draw(width: number, height: number): void;
+  /** `isStill` if nothing new has come for a while. */
+  draw(width: number, height: number, isStill?: boolean): void;
+
+  /** The video below the canvas has begun. */
+  belowIsShown?(): void;
 }
 
 /** Names of what does the GPU's work on the CPU. With it, drawing takes longer than without
  * WebGL, and not every browser says so by itself. */
 const EMULATED = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 
-export function createPainter(canvas: OffscreenCanvas): Painter {
+/** `below` leads to a video element with the same size and place, if the browser can do that. */
+export function createPainter(canvas: OffscreenCanvas, below?: WritableStream<VideoFrame>): Painter {
   // A canvas that has been asked for one kind of drawing can't do the other.
   if (hasGpu(new OffscreenCanvas(1, 1))) {
     const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
@@ -112,7 +117,7 @@ export function createPainter(canvas: OffscreenCanvas): Painter {
       return new GpuPainter(gl);
     }
   }
-  return new PlainPainter(canvas);
+  return new PlainPainter(canvas, below);
 }
 
 function hasGpu(canvas: OffscreenCanvas): boolean {
@@ -175,23 +180,26 @@ class GpuPainter implements Painter {
   }
 
   setOriginal(
-    strip: ImageBitmap,
+    strip: ImageData,
     row: number,
-    runs: [number, number][],
+    places: (readonly [number, number])[],
     [width, height]: [number, number],
   ): void {
     const gl = this.#gl;
     this.#use("original", gl.RGBA8, width, height);
-    for (const [from, to] of runs) {
-      const left = from * SIDE;
-      const right = Math.min(to * SIDE, width);
-      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, left);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, strip.width);
+    const pixels = new Uint8Array(strip.data.buffer, strip.data.byteOffset, strip.data.length);
+    let skipped = 0;
+    for (const [left, right] of places) {
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, skipped);
       gl.texSubImage2D(
         gl.TEXTURE_2D, 0, left, row * SIDE, right - left, strip.height,
-        gl.RGBA, gl.UNSIGNED_BYTE, strip,
+        gl.RGBA, gl.UNSIGNED_BYTE, pixels,
       );
+      skipped += right - left;
     }
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
   }
 
   draw(width: number, height: number): void {

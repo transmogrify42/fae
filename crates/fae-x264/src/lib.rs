@@ -29,6 +29,7 @@ unsafe extern "C" {
         top: c_int,
         bottom: c_int,
         kilobits: c_int,
+        same: *const u8,
         data: *mut *const u8,
         worse_by: *mut f32,
     ) -> c_int;
@@ -77,6 +78,8 @@ pub struct Encoder {
     settings: Settings,
     /// How many bytes the last changes would have needed at the best quality, if this `is_fast`.
     at_best: f32,
+    /// For the next frame. Empty if nobody has said.
+    same: Vec<u8>,
 }
 
 // SAFETY: x264 has no ties to the thread that opened it.
@@ -106,7 +109,19 @@ impl Encoder {
             raw,
             settings,
             at_best: 0.0,
+            same: Vec::new(),
         })
+    }
+
+    /// Says for each block of 16 by 16 pixels, in rows from the top, whether the next picture differs
+    /// there from the last one that was encoded. x264 is quicker if it knows.
+    pub fn expect(&mut self, changed: &[bool]) {
+        let across = usize::from(self.settings.width).div_ceil(16);
+        let blocks = across * usize::from(self.settings.height).div_ceil(16);
+        assert_eq!(changed.len(), blocks, "each block needs an answer");
+        self.same.clear();
+        // X264_MBINFO_CONSTANT is 1.
+        (self.same).extend(changed.iter().map(|changed| u8::from(!changed)));
     }
 
     /// Encodes the picture as well as that is possible with about this many bytes. A
@@ -155,7 +170,13 @@ impl Encoder {
         let planes = picture.planes.map(<[u8]>::as_ptr);
         let strides = picture.strides.map(|stride| stride as c_int);
         let (mut data, mut worse_by) = (std::ptr::null(), 0.0);
-        // SAFETY: the planes were checked to hold the whole picture.
+        let same = if self.same.is_empty() {
+            std::ptr::null()
+        } else {
+            self.same.as_ptr()
+        };
+        // SAFETY: the planes were checked to hold the whole picture, and `same` has all blocks. x264
+        // doesn't look at them after this, and they stay there until the next call.
         let size = unsafe {
             fae_x264_encode(
                 self.raw.as_ptr(),
@@ -166,10 +187,12 @@ impl Encoder {
                 rows.start.into(),
                 rows.end.into(),
                 kilobits,
+                same,
                 &mut data,
                 &mut worse_by,
             )
         };
+        self.same.clear();
         let size = usize::try_from(size).ok().filter(|&size| size > 0)?;
         if self.settings.is_fast {
             worse_by = (quantizer - c_int::from(self.settings.quality)) as f32;

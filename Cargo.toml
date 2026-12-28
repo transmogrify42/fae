@@ -26,6 +26,7 @@ fae-aom = { path = "crates/fae-aom" }
 fae-vaapi = { path = "crates/fae-vaapi" }
 fae-load = { path = "crates/fae-load" }
 fae-sound = { path = "crates/fae-sound" }
+fae-strips = { path = "crates/fae-strips" }
 fae-server = { path = "crates/fae-server" }
 async-hid = { version = "0.5", default-features = false, features = ["tokio", "win32"] }
 calloop = "0.14"

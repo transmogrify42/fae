@@ -601,8 +601,8 @@ impl Joiner {
     fn make(&mut self, gpu: &Gpu, frame: &Frame, whole: &wgpu::Texture) -> bool {
         let is_blue_first = whole.format() != WHOLE;
         let size = (frame.width, frame.height);
-        self.made.write(&gpu.device, size, |stride, show| {
-            plain::draw(frame, is_blue_first, stride, show)
+        self.made.write(&gpu.device, size, |stride, there, show| {
+            plain::draw(frame, is_blue_first, stride, there, show)
         })
     }
 
@@ -1162,7 +1162,10 @@ mod tests {
             }))
         };
         let mut exact = vec![0; 64 * SIDE * 4];
-        exact[..4].copy_from_slice(&[1, 2, 3, 255]);
+        for line in exact.chunks_mut(64 * 4) {
+            let pixels = line[..SIDE * 4].as_chunks_mut::<4>().0.iter_mut();
+            pixels.for_each(|pixel| *pixel = [1, 2, 3, 255]);
+        }
         let mut frame = Frame {
             width: SIZE.0,
             height: SIZE.1,
@@ -1171,6 +1174,7 @@ mod tests {
             // Every third block.
             coarse: fae_protocol::color::count((0..12).map(|block| block % 3 == 1)).into(),
             exact: vec![Some(exact.into()), None, None],
+            versions: [1, 1, 1].into(),
             decoding: None,
             bytes: 0,
         };
@@ -1178,10 +1182,14 @@ mod tests {
         assert_eq!(shown[..4], [1, 2, 3, 255]);
         for is_blue_first in [false, true] {
             let mut plain = vec![0; shown.len()];
-            plain::draw(&frame, is_blue_first, 64 * 4, &mut |from, rows| {
+            let mut there = vec![];
+            let mut show = |from: usize, rows: &[u8]| {
                 plain[from..][..rows.len()].copy_from_slice(rows);
-            })
-            .unwrap();
+            };
+            plain::draw(&frame, is_blue_first, 64 * 4, &mut there, &mut show).unwrap();
+            assert_eq!(there, [1; 3]);
+            let mut show = |_: usize, _: &[u8]| panic!("it is there already");
+            plain::draw(&frame, is_blue_first, 64 * 4, &mut there, &mut show).unwrap();
             if is_blue_first {
                 let pixels = plain.as_chunks_mut::<4>().0.iter_mut();
                 pixels.for_each(|pixel| pixel.swap(0, 2));
@@ -1190,8 +1198,12 @@ mod tests {
         }
         let mut joiner = frame.join().unwrap();
         let (planes, strides) = joiner.rows(0..48);
-        for (index, shown) in shown.as_chunks::<4>().0.iter().enumerate().skip(1) {
+        for (index, shown) in shown.as_chunks::<4>().0.iter().enumerate() {
             let (x, y) = (index % 64, index / 64);
+            if x < SIDE && y < SIDE {
+                assert_eq!(shown[..], [1, 2, 3, 255]);
+                continue;
+            }
             let value = |plane: usize| f32::from(planes[plane][y * strides[plane] + x]);
             let light = (value(0) - 16.0) / 219.0;
             let [blue, red] = [1, 2].map(|plane| (value(plane) - 128.0) / 224.0);
@@ -1215,9 +1227,7 @@ mod tests {
         let other = Frame {
             average: Arc::new(on_gpu(&gpu, &video())),
             details: Some(Arc::new(on_gpu(&gpu, &video()))),
-            coarse: Arc::clone(&frame.coarse),
-            exact: frame.exact.clone(),
-            ..frame
+            ..frame.clone()
         };
         assert!(joined(&gpu, &[&other]) != shown);
         assert!(joined(&gpu, &[&other, &frame]) == shown);

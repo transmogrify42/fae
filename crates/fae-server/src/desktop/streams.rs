@@ -130,7 +130,7 @@ impl Streams {
         }
         let size = self.viewers.size();
         let bytes = usize::from(size.width) * usize::from(size.height) * 4;
-        let mut pixels = Pixels::InMemory(vec![0; bytes]);
+        let mut pixels = Pixels::InMemory(vec![0; bytes].into());
         self.gpu.picture(picture, None, &mut pixels)?;
         for look in looks {
             // It may have stopped waiting.

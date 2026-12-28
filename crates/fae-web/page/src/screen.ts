@@ -35,3 +35,36 @@ export async function watchScreen(tell: (rate: number) => void): Promise<never> 
     await new Promise((done) => setTimeout(done, PAUSE));
   }
 }
+
+/** Screens that nobody sees show nothing. */
+const LONGEST = 50;
+
+/** Lets the screen show one picture before the next. Those that come at the same speed as the screen
+ * shows them come a little early or late, and two at once would look like a stutter. */
+export class Turns {
+  #isTaken = false;
+  #go: (() => void) | undefined;
+  /** For how many milliseconds pictures have waited here. */
+  waited = 0;
+
+  async take(): Promise<void> {
+    if (this.#isTaken) {
+      const start = performance.now();
+      await new Promise<void>((go) => {
+        this.#go = go;
+        setTimeout(go, LONGEST);
+      });
+      this.waited += performance.now() - start;
+    }
+    this.#isTaken = true;
+    requestAnimationFrame(() => {
+      this.#isTaken = false;
+      this.#go?.();
+    });
+  }
+
+  /** The one that waits is late. */
+  hurry(): void {
+    this.#go?.();
+  }
+}

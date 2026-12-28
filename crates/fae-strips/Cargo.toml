@@ -1,0 +1,10 @@
+[package]
+name = "fae-strips"
+description = "The original pixels of the desktop, for the Fae virtual desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+zstd-safe = { version = "7.2", default-features = false, features = ["std"] }
