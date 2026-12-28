@@ -2668,6 +2668,12 @@ Results so far:
   Counted on both sides while scrolling, three times 5 seconds: the desktop draws 33.3 frames per second and the app shows 33.1. With
   Selkies it draws 27.5 and shows 27.7. So neither loses frames, and the rest is up to LibreOffice, GNOME and the X server.
 
+  Where the server's CPU goes with the video, in % of a core: Xwayland 30, x264 about 36, reading and comparing the picture about 12.
+  The viewer makes no difference: the encoder takes 49 with the app and 47 with Chrome.
+  - Xwayland copies every picture four times. All of it is inside the X server.
+  - Tried for reading and comparing: other loops, one pass for both, and a checksum for each block instead of the old picture. All need
+    about 1.4 ms, because the memory is the limit. The page's comparison saves 0.05 ms at best. Not used.
+
   In Chrome, the goal of being 20% better than Selkies counts only what comes on top of Chrome itself, for CPU and memory.
   What Chrome itself takes without a GPU, which limits how far Fae can get there:
   - With an empty page, 422 MB. Fae adds about 95 MB to that, and Selkies about 150. A fifth less than Selkies in total would leave 35 MB
