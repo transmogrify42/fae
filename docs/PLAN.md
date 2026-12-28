@@ -2665,6 +2665,16 @@ Results so far:
   | Scrolling: server memory, MB | 245 | 243 | 427 | 447 |
   | Scrolling: viewer memory, MB | 255 | 504 | 564 | 239 |
 
+  What Chrome itself takes without a GPU, which limits how far Fae can get there:
+  - With an empty page, 422 MB. Fae adds about 95 MB to that, and Selkies about 150. A fifth less than Selkies in total would leave 35 MB
+    for Fae.
+  - Showing a canvas of 1920x1080 sixty times a second takes 10% of a core for the thread that draws, even if only 64 rows change,
+    because Chrome copies all of it. It is the same in a worker, on the page and with or without `desynchronized`.
+    Putting it on the screen takes 11% more, and decoding 15 to 20%. Selkies has those two as well.
+  - Tried: letting Chrome draw the decoded picture (`drawImage`, `createImageBitmap`). The thread then takes 23 to 64%, and
+    27.5% with Fae's own drawing. Not used.
+  - Fae's own part, comparing and converting in WebAssembly, takes 0.65 ms for each picture of the film, about 4% of a core.
+
   Not tested: key delay, because Sunshine can't pass on keys here without `/dev/uinput`. Both are made for computers with a GPU.
   - The player caused the lost frames and stutters of the earlier video numbers above. Its usual output (SDL) draws with Mesa and takes
     two cores. `--vo=x11 --video-sync=audio` draws 60 frames per second with every product. It uses shared memory only if the display's
