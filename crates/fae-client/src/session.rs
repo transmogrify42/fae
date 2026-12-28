@@ -929,6 +929,7 @@ mod tests {
             frames_per_second: 60,
             threads: 1,
             quality: 23,
+            saves_data: false,
             more_effort: false,
         };
         fae_x264::Encoder::new(settings).unwrap()

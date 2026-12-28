@@ -91,6 +91,7 @@ fn open(
         frames_per_second,
         threads: threads.min(8) as u16,
         quality,
+        saves_data: is_slow,
         more_effort: is_slow && threads >= 4 && pixels <= MOST_PIXELS,
     });
     encoder.ok_or_else(|| "The video encoder refused the desktop's size".into())

@@ -14,6 +14,8 @@ struct Stream {
     encoding: Encoding,
     /// Whether the picture has changed since the encoder last got it.
     changed: bool,
+    /// The encoder was busy when there was a picture for it.
+    waits: bool,
     /// When the encoder got the last one.
     offered: Option<Instant>,
 }
@@ -62,6 +64,12 @@ impl Streams {
         self.streams.iter().any(|s| s.changed && s.is_early())
     }
 
+    /// Whether a picture is only waiting for its encoder. It would be lost if it had to wait for the
+    /// next one.
+    pub fn are_waiting(&self) -> bool {
+        self.streams.iter().any(|stream| stream.waits)
+    }
+
     pub fn picture_changed(&mut self) {
         for stream in &mut self.streams {
             // Nobody has got the one before, and now it is too late.
@@ -103,6 +111,7 @@ impl Streams {
                 let (gpu, timing) = (&mut self.gpu, &mut self.drawing);
                 let taken = stream.encoding.offer(size, gpu, picture, mark, timing)?;
                 stream.changed &= !taken;
+                stream.waits = !taken;
                 if taken {
                     stream.offered = Some(Instant::now());
                 }
@@ -143,6 +152,7 @@ fn start(gpu: &mut Gpu, viewers: &Viewers, group: Group) -> Result<Stream, Strin
         group,
         encoding,
         changed: true,
+        waits: false,
         offered: None,
     })
 }

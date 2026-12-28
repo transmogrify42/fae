@@ -150,6 +150,10 @@ impl Compositor {
         let since_last = self.last_frame.elapsed();
         let frame = self.streams.frame();
         if since_last < frame {
+            if self.streams.are_waiting() {
+                let windows = self.windows();
+                self.streams.send(&Source::Windows(&windows))?;
+            }
             return Ok(frame - since_last);
         }
         self.outputs.set_rate(self.streams.viewers.screen_rate());

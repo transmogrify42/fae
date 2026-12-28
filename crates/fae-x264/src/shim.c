@@ -23,7 +23,7 @@ static size_t blocks(int pixels) {
 }
 
 struct encoder *fae_x264_open(int width, int height, int full_color, int frames_per_second,
-                              int threads, int quality, int more_effort) {
+                              int threads, int quality, int saves_data, int more_effort) {
     x264_param_t p;
     if (x264_param_default_preset(&p, "ultrafast", "zerolatency") < 0)
         return NULL;
@@ -39,8 +39,10 @@ struct encoder *fae_x264_open(int width, int height, int full_color, int frames_
     p.i_scenecut_threshold = 0;
     p.b_repeat_headers = 1;
     p.b_annexb = 1;
-    // These make up for much of what "ultrafast" loses, and take little longer.
-    p.b_cabac = 1;
+    // The picture is the same without this. It needs 13% to 24% less data with it, but encoding
+    // takes half as long again, and decoding twice as long.
+    p.b_cabac = saves_data;
+    // This makes up for much of what "ultrafast" loses, and takes little longer.
     p.b_deblocking_filter = 1;
     if (more_effort) {
         p.analyse.intra = X264_ANALYSE_I4x4 | X264_ANALYSE_I8x8;
