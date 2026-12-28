@@ -339,9 +339,7 @@ impl Gpu {
             }
             Pixels::OnGpu(pixels) => {
                 if let Source::Memory(memory) = source {
-                    let area = (self.size.w, self.size.h).into();
-                    let renderer = &mut self.renderer;
-                    self.screen = renderer.import_memory(memory, Fourcc::Argb8888, area, false)?;
+                    self.upload(memory)?;
                 }
                 if let Source::Windows(windows) = source {
                     self.draw(windows)?;
@@ -368,6 +366,14 @@ impl Gpu {
                 Ok(hardware.capture(&mut self.renderer, picture, pixels)?)
             }
         }
+    }
+
+    /// Always uses the same memory of the GPU. The renderer frees what isn't needed any more only when
+    /// it draws, and nothing is drawn here.
+    fn upload(&mut self, picture: &[u8]) -> Result<(), Box<dyn Error>> {
+        let everything = Rectangle::from_size((self.size.w, self.size.h).into());
+        let renderer = &mut self.renderer;
+        Ok(renderer.update_memory(&self.screen, picture, everything)?)
     }
 
     /// Copies the picture, as rows from the top. Each pixel is blue, green, red and an unused
@@ -794,6 +800,22 @@ mod tests {
             let differs = both.find(|(i, (gpu, cpu))| i % 4 < 3 && gpu.abs_diff(**cpu) > 2);
             assert_eq!(differs, None);
         }
+    }
+
+    #[test]
+    fn a_picture_from_the_main_memory_gets_no_new_memory() {
+        let Ok(mut gpu) = Gpu::open(None, (WIDTH as i32, HEIGHT as i32).into()) else {
+            log!("Not checked, because nothing can draw here");
+            return;
+        };
+        let texture = gpu.screen.tex_id();
+        for picture in [vec![7; WIDTH * HEIGHT * 4], colors()] {
+            gpu.upload(&picture).unwrap();
+            let mut made = vec![0; WIDTH * HEIGHT * 4];
+            gpu.read(gpu.screen.clone(), &mut made).unwrap();
+            assert!(made == picture);
+        }
+        assert_eq!(gpu.screen.tex_id(), texture);
     }
 
     /// Two people can see the same picture with their own watermarks.

@@ -2425,7 +2425,17 @@ Results so far:
     (`turns.rs`). If the GPU can't read a picture, the next ones come through the main memory.
     - Tested without a GPU, with a program that offers pictures as GNOME does: agreeing on the format, with PipeWire 1.0 and 1.6, timelines
       that arrive, and going back to the main memory. GNOME 50 on the CPU works as before.
-    - Not tested: a real picture in a GPU's memory, taking turns, asking GNOME for its GPU, `--gpu` with GNOME and the udev rule.
+    - Tested on a Tesla T4 with Ubuntu 26.04 and GNOME 50, with a 1080p video at 60 frames per second and the app on the same computer:
+
+      | | In the GPU's memory | Through the main memory |
+      |---|---|---|
+      | Frames per second | 60.0 | 59.8 |
+      | CPU, Fae and GNOME | 14% and 6% | 79% and 26% |
+      | Fae's memory | 343 MB | 10 GB (fixed since, not yet tested on a GPU) |
+
+      The pictures were whole. Suspending the desktop after a minute and waking it work. At 4K, 34 frames per second arrived, but the
+      app had to decode on the same four processors, so that says little about the server.
+    - Not tested: `--gpu` with GNOME, the udev rule, two monitors, watermarks, a new size, and KDE.
   - Not tested: any GPU (see `docs/GPU-TESTS.md`), a computer where someone is signed in at the monitor, desktops of the managed
     service, sway and other compositors, input methods for Chinese and Japanese, scaling in KDE, GNOME 47 to 49, `fae channel`,
     and policies and watermarks on these desktops.
@@ -2498,11 +2508,31 @@ Results so far:
     are sent only like that, without a video. Recordings from before show no exact pixels.
   - [x] The server copies, compares and converts only rows that a program has changed, and the app makes only those. The delay from
     a key to its letter in the app went from 32.6 to 27.2 ms (Selkies: 29.5).
-  - [ ] At least 20% better than Selkies in everything. On the same 4 cores without a GPU, in the middle of three rounds, a video has
-    52.6 frames per second in the app, 54.2 in Chrome and 58.4 with Selkies, and stutters 6.6, 6.0 and 2.5 times per second.
-    Scrolling has 33, 35 and 36. The viewer takes 57%, 64% and 37% of a core, and the server 70%, 71% and 75%. Programs often get
-    their picture done too late, because drawing it takes longer next to Fae. Selkies limits its video to 8 Mbit/s, and with Fae's
-    quality it sends 41 instead of Fae's 21.
+  - [ ] At least 20% better than Selkies in everything. Not reached. On 4 cores without a GPU, over a connection without limits, with
+    1080p at 60 frames per second:
+
+    | | App | Chrome | Selkies |
+    |---|---|---|---|
+    | Video, frames per second | 60.1 | 59 | 58.8 |
+    | Stutters per second | 0.4 | 1.4 | 2.0 |
+    | Scrolling, frames per second | 37 | 34 | 38 |
+    | Key to screen, mean | 20.5 ms | 27 ms | 25.5 ms |
+    | Server's CPU, video and typing | 55% and 5% | 58% and 6% | 70% and 20% |
+    | Viewer's CPU, video and scrolling | 20% and 28% | 52% and 61% | 35% and 24% |
+    | Server's memory, video | 390 MB | 355 MB | 331 MB |
+
+  - What a test on EC2 with a Tesla T4 has shown, where Selkies is faster at most things:
+    - [x] The estimate of the connection's speed never rose again after a slow time, because of a rounding error. It does now.
+    - [x] When GNOME started again after a crash, the desktop became 5120x2880. It keeps its size now.
+    - [x] With an NVIDIA GPU, pictures from the main memory filled all memory, also with `fae start :0`.
+    - [x] Small changes, such as letters, started the whole picture's sharpening again on slower connections. They are sent alone now.
+    - [ ] Scrolling in LibreOffice with a GPU had 8.6 frames per second, and 18.8 with Selkies. The cause isn't known.
+    - [ ] Why GNOME on X11 started again there isn't known.
+    - [ ] A key took 51 ms with a GPU and 40 ms without one, and 33 ms with Selkies. Not measured again since the changes above.
+    - [ ] A video on a GPU used 51 Mbit/s for a slightly better picture than Selkies made with 5.
+    - [ ] The server's CPU load for a video on a GPU is 15%, and 5% with Selkies.
+    - [ ] In Chrome, a video on a slow connection had 47 frames per second, and some came in the wrong order.
+    - [ ] `fae start` chose Openbox although GNOME was there too.
   - [ ] 120 frames per second and more without a GPU.
 - [ ] A comparison with Selkies, KasmVNC and TigerVNC in the documentation: frames, dropped frames, delay, data, and the CPU, GPU
   and memory of both computers. One test is on a fast local network, where KasmVNC uses QOI, with 60 and with 120 frames per second.

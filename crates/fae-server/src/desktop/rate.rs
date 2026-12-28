@@ -26,16 +26,23 @@ pub const HIGHEST: u32 = 50_000;
 /// With this much, most work looks as good as it can.
 pub const PLENTY: u32 = 15_000;
 
-/// How much longer a picture with at least this many bytes takes than a small one shows how fast the
-/// connection is. Some lose a packet, so the better of two counts.
-const LARGE: usize = 20_000;
+/// How much longer a large picture takes than a small one shows how fast the connection is. It is large
+/// if it should take this much longer, because everything varies by a few milliseconds.
+const LARGE: Duration = Duration::from_millis(10);
+/// Some lose a packet, so the best of so many counts, and for a faster connection all of them do.
 const SEVERAL: usize = 2;
+const FASTER: usize = 5;
+
+/// The connection has become faster if it carries so many times its last limit without waiting.
+const OUTGROWN: f64 = 1.3;
 
 pub struct Rate {
     pub kilobits_per_second: u32,
     /// The shortest time that a picture took to arrive and be confirmed. It grows slowly,
     /// to forget a path that is no longer used.
     fastest: Duration,
+    /// How many bytes that one had. Only a larger picture says something about the speed.
+    fastest_bytes: usize,
     /// When this step started, and what has happened since.
     started: Instant,
     bytes: usize,
@@ -43,7 +50,7 @@ pub struct Rate {
     fastest_now: Duration,
     /// The rate to which the last queue led. None if there was none yet.
     limit: Option<f64>,
-    /// What the last large pictures have shown, in kilobits per second. Only until there is a limit.
+    /// What the last large pictures have shown, in kilobits per second.
     speeds: VecDeque<f64>,
     /// How much later than usual pictures were in the last step.
     late: Duration,
@@ -57,6 +64,7 @@ impl Rate {
         Self {
             kilobits_per_second: START,
             fastest: Duration::ZERO,
+            fastest_bytes: 0,
             started: now,
             bytes: 0,
             pictures: 0,
@@ -93,12 +101,23 @@ impl Rate {
     /// Notes that a picture was confirmed. `took` is only the time for the connection. If it was
     /// `alone`, it didn't have to wait for others.
     pub fn arrived(&mut self, bytes: usize, took: Duration, alone: bool, now: Instant) {
-        if alone && bytes >= LARGE && !self.fastest.is_zero() && self.limit.is_none() {
+        let kilobits = bytes as f64 * 8.0 / 1000.0;
+        let is_large = kilobits >= f64::from(self.kilobits_per_second) * LARGE.as_secs_f64()
+            && bytes >= self.fastest_bytes * 4;
+        if alone && is_large && !self.fastest.is_zero() {
             let longer = took.saturating_sub(self.fastest).as_secs_f64();
-            if self.speeds.len() == SEVERAL {
+            if self.speeds.len() == FASTER {
                 self.speeds.pop_front();
             }
-            self.speeds.push_back(bytes as f64 * 8.0 / 1000.0 / longer);
+            self.speeds.push_back(kilobits / longer);
+            let slowest = self.speeds.iter().copied().fold(f64::MAX, f64::min);
+            let is_faster = self.limit.is_some_and(|limit| slowest > limit * 2.0);
+            if self.speeds.len() == FASTER && is_faster {
+                self.limit = None;
+            }
+        }
+        if self.fastest.is_zero() || took < self.fastest {
+            self.fastest_bytes = bytes;
         }
         self.fastest = if self.fastest.is_zero() {
             took
@@ -132,17 +151,21 @@ impl Rate {
             let lower = (carried * 0.85).clamp(rate / 2.0, rate);
             self.limit = Some(lower);
             lower
-        } else if let Some(limit) = self.limit.filter(|limit| rate < *limit) {
+        } else if let Some(limit) = self.limit.filter(|limit| rate < limit.floor()) {
             (rate * 1.15).min(limit)
         } else if self.limit.is_none() {
-            let speeds = self.speeds.iter().copied();
+            let speeds = self.speeds.iter().rev().take(SEVERAL).copied();
             let speed = speeds.reduce(f64::max).unwrap_or(f64::MAX);
-            if self.speeds.len() == SEVERAL && speed < rate * 1.5 {
+            if self.speeds.len() >= SEVERAL && speed < rate * 1.5 {
                 self.limit = Some(speed);
                 speed.min(rate)
             } else {
                 rate * 1.5
             }
+        } else if self.limit.is_some_and(|limit| rate > limit * OUTGROWN) {
+            self.limit = None;
+            self.speeds.clear();
+            rate
         } else if carried > rate / 4.0 {
             // It worked up to here. More may work too, but probably not much more.
             rate * 1.03
@@ -316,6 +339,35 @@ mod tests {
         }
         let (rate, _) = simulate(1_000_000, Duration::from_millis(1), 20);
         assert_eq!(rate, HIGHEST);
+    }
+
+    #[test]
+    fn it_notices_that_a_connection_gets_faster() {
+        // With only a video, and with something small in between, such as letters.
+        for (has_small, seconds) in [(false, 9), (true, 3)] {
+            let start = Instant::now();
+            let mut rate = Rate::new(start);
+            let mut found = None;
+            for picture in 0..60 * 30 {
+                let link = if picture < 600 { 20_000 } else { 1_000_000 };
+                let now = start + Duration::from_secs(1) * picture / 60;
+                let is_small = has_small && picture % 2 == 0;
+                // The first connection can't carry more, and says so.
+                let most = u64::from(rate.kilobits_per_second) * 1000 / 8 / 60;
+                let bytes = if is_small { 500 } else { most };
+                let waits = u64::from(!is_small && bytes * 8 * 60 / 1000 > link) * 30;
+                let took =
+                    Duration::from_millis(5 + waits) + Duration::from_micros(bytes * 8_000 / link);
+                rate.arrived(bytes as usize, took, true, now);
+                if picture == 599 {
+                    assert!(rate.kilobits_per_second < 30_000);
+                }
+                if picture > 600 && rate.kilobits_per_second == HIGHEST {
+                    found = found.or(Some((picture - 600) / 60));
+                }
+            }
+            assert!(found.is_some_and(|found| found < seconds), "{found:?}");
+        }
     }
 
     #[test]

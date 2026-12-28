@@ -350,6 +350,7 @@ impl Work {
 
     /// Sends a new picture, unless nobody can take it.
     fn show(&mut self) {
+        let before = (self.is_finished, self.sharp_rows, self.bytes_per_row);
         // Even if nobody gets it now, someone may soon.
         self.is_finished = false;
         self.sharp_rows = 0;
@@ -368,7 +369,13 @@ impl Work {
         self.send(whole, |encoder| {
             encoder.show(whole, largest, next.only_data, now).map(Some)
         });
-        self.rows = self.encoder.as_ref().map_or(0, Encoder::rows);
+        let Some(encoder) = &self.encoder else {
+            return;
+        };
+        self.rows = encoder.rows();
+        if encoder.was_small() {
+            (self.is_finished, self.sharp_rows, self.bytes_per_row) = before;
+        }
     }
 
     /// Improves the next strip of the last picture, first in the video, and then with the

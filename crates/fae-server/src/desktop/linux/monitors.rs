@@ -17,6 +17,7 @@ use x11rb::connection::Connection;
 use x11rb::protocol::randr::{ConnectionExt as _, MonitorInfo, Output};
 use x11rb::protocol::xproto::{Atom, AtomEnum, ConnectionExt as _, PropMode, Window};
 use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{CURRENT_TIME, NONE};
 
 /// These only see the monitors that Xwayland shows itself. More would make them choose another size.
@@ -24,6 +25,8 @@ const TRUST_XWAYLAND: [&str; 4] = ["GNOME Shell", "Mutter", "Muffin", "KWin"];
 
 /// Settings that Xfce has for new monitors unless people choose others. It would ask about each.
 const FOR_XFCE: &str = include_str!("displays.xml");
+
+const KNOWN: &[u8] = b"_FAE_KNOWN";
 
 const NO_MONITOR: &str = "Xwayland has no monitor";
 
@@ -91,7 +94,13 @@ pub enum Need {
 }
 
 /// Does it on a thread of its own, because the desktop has to answer Xwayland meanwhile.
-pub struct Monitors(Sender<Wish>);
+pub struct Monitors(Sender<News>);
+
+enum News {
+    Wanted(Wish),
+    /// The desktop has another size.
+    Resized,
+}
 
 impl Monitors {
     pub fn start(
@@ -100,7 +109,7 @@ impl Monitors {
         size: Size,
         ask: channel::Sender<Need>,
     ) -> Result<Self> {
-        let (wanted, wishes) = mpsc::channel();
+        let (sender, news) = mpsc::channel();
         let connection = display.connect()?;
         connection.randr_query_version(1, 5)?.reply()?;
         let root = connection.setup().roots[0].root;
@@ -118,13 +127,17 @@ impl Monitors {
         };
         std::thread::Builder::new()
             .name("monitors".into())
-            .spawn(move || thread.run(&wishes))?;
-        Ok(Self(wanted))
+            .spawn(move || thread.run(&news))?;
+        Ok(Self(sender))
     }
 
     pub fn set(&self, wish: Wish) {
         // This only fails if the thread has ended.
-        let _ = self.0.send(wish);
+        let _ = self.0.send(News::Wanted(wish));
+    }
+
+    pub fn has_resized(&self) {
+        let _ = self.0.send(News::Resized);
     }
 }
 
@@ -134,28 +147,37 @@ struct Thread {
     viewers: Viewers,
     ask: channel::Sender<Need>,
     last: Wish,
-    /// What the window manager calls itself, once the desktop has started.
-    manager: Option<String>,
+    /// The window manager, once the desktop has started.
+    manager: Option<Manager>,
     started: Instant,
 }
 
 impl Thread {
-    fn run(&mut self, wishes: &Receiver<Wish>) {
+    fn run(&mut self, news: &Receiver<News>) {
         loop {
-            let wish = if self.manager.is_some() {
-                wishes.recv().map_err(RecvTimeoutError::from)
+            let first = if self.manager.is_some() {
+                news.recv().map_err(RecvTimeoutError::from)
             } else {
-                wishes.recv_timeout(PAUSE)
+                news.recv_timeout(PAUSE)
             };
-            let is_new = match wish {
-                Ok(wish) => {
-                    // Only the newest counts.
-                    self.last = wishes.try_iter().last().unwrap_or(wish);
-                    true
+            if let Err(RecvTimeoutError::Disconnected) = first {
+                return;
+            }
+            // Only the newest wish counts.
+            let mut wish = None;
+            let mut has_resized = false;
+            for one in first.into_iter().chain(news.try_iter()) {
+                match one {
+                    News::Wanted(new) => wish = Some(new),
+                    News::Resized => has_resized = true,
                 }
-                Err(RecvTimeoutError::Timeout) => false,
-                Err(RecvTimeoutError::Disconnected) => return,
-            };
+            }
+            let is_new = wish.is_some();
+            if let Some(wish) = wish {
+                self.last = wish;
+            } else if has_resized && let Err(reason) = self.look_at_size() {
+                log!("Can't find out the desktop's size: {reason}");
+            }
             let has_started = self.manager.is_none() && self.look_for_manager();
             // Some desktops choose a size of their own when they start.
             if (is_new || has_started)
@@ -166,13 +188,42 @@ impl Thread {
         }
     }
 
+    /// The desktop may have changed its size itself. If someone chose that in its settings, it stays.
+    /// But a desktop that has crashed and starts again takes the largest size there is.
+    fn look_at_size(&mut self) -> Result<()> {
+        let Some(manager) = &self.manager else {
+            return Ok(());
+        };
+        let picture = self.connection.get_geometry(self.root)?.reply()?;
+        if (picture.width, picture.height) == (self.last.size.width, self.last.size.height) {
+            return Ok(());
+        }
+        let now = window_manager(&self.connection, self.root).ok();
+        if now.is_some_and(|now| now.is_known) {
+            self.last = Wish {
+                size: Size::nearest(picture.width.into(), picture.height.into()),
+                monitors: Vec::new(),
+            };
+        } else if manager.is_known {
+            self.manager = None;
+            self.started = Instant::now();
+        }
+        Ok(())
+    }
+
     /// Returns whether the desktop has just started.
     fn look_for_manager(&mut self) -> bool {
         // An error only means that the window manager is not quite there.
-        self.manager = window_manager(&self.connection, self.root).ok();
+        self.manager = window_manager(&self.connection, self.root)
+            .and_then(|manager| manager.remember(&self.connection))
+            .ok();
         if self.manager.is_none() && self.started.elapsed() > START {
             // Some desktops have none.
-            self.manager = Some(String::new());
+            self.manager = Some(Manager {
+                window: NONE,
+                name: String::new(),
+                is_known: false,
+            });
         }
         self.manager.is_some()
     }
@@ -196,7 +247,10 @@ impl Thread {
         let Some(manager) = &self.manager else {
             return Ok(());
         };
-        if TRUST_XWAYLAND.iter().any(|name| manager.contains(name)) {
+        if TRUST_XWAYLAND
+            .iter()
+            .any(|name| manager.name.contains(name))
+        {
             return Ok(());
         }
         let monitors = &self.last.monitors;
@@ -268,8 +322,29 @@ impl Thread {
     }
 }
 
-/// What the window manager calls itself, if there is one.
-fn window_manager(connection: &RustConnection, root: Window) -> Result<String> {
+struct Manager {
+    window: Window,
+    /// What it calls itself.
+    name: String,
+    /// Whether it is the one from before, and not one that has started since.
+    is_known: bool,
+}
+
+impl Manager {
+    /// Marks its window. The number of the window doesn't help, because the next one can get it too.
+    fn remember(self, connection: &RustConnection) -> Result<Self> {
+        let name = connection.intern_atom(false, KNOWN)?.reply()?.atom;
+        connection
+            .change_property8(PropMode::REPLACE, self.window, name, AtomEnum::STRING, b"1")?
+            .check()?;
+        Ok(Self {
+            is_known: true,
+            ..self
+        })
+    }
+}
+
+fn window_manager(connection: &RustConnection, root: Window) -> Result<Manager> {
     let read = |window, name: &[u8]| -> Result<Vec<u8>> {
         let name = connection.intern_atom(false, name)?.reply()?.atom;
         let value = connection.get_property(false, window, name, AtomEnum::ANY, 0, 64)?;
@@ -277,8 +352,13 @@ fn window_manager(connection: &RustConnection, root: Window) -> Result<String> {
     };
     let window = read(root, b"_NET_SUPPORTING_WM_CHECK")?;
     let window = window.try_into().map_err(|_| "there is none")?;
-    let name = read(u32::from_ne_bytes(window), b"_NET_WM_NAME")?;
-    Ok(String::from_utf8_lossy(&name).into_owned())
+    let window = u32::from_ne_bytes(window);
+    let name = read(window, b"_NET_WM_NAME")?;
+    Ok(Manager {
+        window,
+        name: String::from_utf8_lossy(&name).into_owned(),
+        is_known: !read(window, KNOWN)?.is_empty(),
+    })
 }
 
 struct Changes<'a> {

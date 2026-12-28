@@ -292,6 +292,8 @@ pub struct Encoder {
     only_data: bool,
     /// `settle` has asked for the next frame.
     settled: bool,
+    /// The last frame had only the original pixels of what has changed.
+    was_small: bool,
     /// The last details have been improved, so that only the picture's own rows need it.
     details_are_sharp: bool,
     frames_per_second: u16,
@@ -302,9 +304,13 @@ pub struct Encoder {
     connection_now: Connection,
 }
 
-/// On a fast connection, the original pixels of up to so many blocks are sent instead of a video. They
-/// take less time than encoding all of it, and usually no more than 100 kB.
+/// The original pixels of up to so many blocks are sent instead of a video. They take less time than
+/// encoding all of it, and usually no more than 100 kB.
 const FEW: usize = 512;
+/// Slower connections get fewer: no more than fit into this part of what may be sent now, with about so
+/// many bytes for each. A letter fits everywhere.
+const PART: usize = 4;
+const BYTES_PER_BLOCK: usize = 512;
 /// A video goes on as one for so long, even if some of its pictures have few changes.
 const STILL_A_VIDEO: Duration = Duration::from_millis(250);
 
@@ -345,6 +351,7 @@ impl Encoder {
             exact: Exact::new(size),
             only_data: false,
             settled: false,
+            was_small: false,
             details_are_sharp: false,
             last_video: None,
             frames_per_second,
@@ -400,6 +407,12 @@ impl Encoder {
         self.settled
     }
 
+    /// Whether the last frame had only the original pixels of what has changed. Then everything else is
+    /// as sharp as before.
+    pub fn was_small(&self) -> bool {
+        self.was_small
+    }
+
     /// Encodes the picture as well as that is possible with about this many bytes. A
     /// `whole` frame can be decoded without those before it. If `only_data`, the rest of the
     /// video isn't needed until the next whole frame.
@@ -412,12 +425,18 @@ impl Encoder {
     ) -> Result<Video<'_>, String> {
         self.only_data = only_data;
         let is_fast = self.connection_now == Connection::Fast;
-        if self.exact.unsent() > FEW {
+        let few = if is_fast {
+            FEW
+        } else {
+            FEW.min(largest / PART / BYTES_PER_BLOCK)
+        };
+        let unsent = self.exact.unsent();
+        if unsent > few {
             self.last_video = Some(now);
         }
         let was_video = (self.last_video).is_some_and(|last| now < last + STILL_A_VIDEO);
-        let is_small = !was_video && self.exact.unsent() > 0;
-        if is_fast && !whole && !only_data && is_small {
+        self.was_small = !whole && !only_data && !was_video && unsent > 0;
+        if self.was_small {
             let strips = self.exact.changes(&self.data.converted()?.pixels)?;
             return Ok(Video {
                 coarse: &self.details.coarse,
@@ -617,7 +636,8 @@ mod tests {
 
         for number in 1..30 {
             encoder.load(&mut noise(number, moving), now).unwrap();
-            let video = encoder.show(false, usize::MAX, false, now).unwrap();
+            // The 42 blocks that move are too many for this.
+            let video = encoder.show(false, 80_000, false, now).unwrap();
             let has_color = !video.color.is_empty();
             // The first whole frame was one of these too.
             assert_eq!(has_color, number < 6, "{number}");
@@ -641,6 +661,31 @@ mod tests {
         ));
         assert!(*picture.details().unwrap() == encoder.details.shown);
         assert!(!encoder.settle());
+    }
+
+    #[test]
+    fn small_changes_come_with_their_original_pixels_on_any_connection() {
+        let (_, data) = X264::new(SIZE, 60, Connection::Slow).unwrap();
+        let mut encoder = Encoder::new(SIZE, 60, data, Connection::Slow).unwrap();
+        let now = Instant::now();
+        let mut picture = vec![0; usize::from(SIZE.width) * usize::from(SIZE.height) * 4];
+        let mut show = |blocks: usize, largest, now| {
+            for byte in &mut picture[..blocks * 16 * 4] {
+                *byte += 50;
+            }
+            let mut pixels = Pixels::InMemory(picture.clone().into());
+            encoder.load(&mut pixels, now).unwrap();
+            let video = encoder.show(false, largest, false, now).unwrap();
+            let has_strips = !video.strips.is_empty();
+            assert_ne!(has_strips, !video.data.is_empty());
+            assert_eq!(encoder.was_small(), has_strips);
+            has_strips
+        };
+        assert!(show(2, 10_000, now));
+        // Too much for this connection, and then still a video for a moment.
+        assert!(!show(10, 10_000, now));
+        assert!(!show(2, 10_000, now));
+        assert!(show(2, 10_000, now + STILL_A_VIDEO));
     }
 
     #[test]

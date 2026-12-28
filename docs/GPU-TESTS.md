@@ -31,14 +31,18 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     and the delay and the CPU's load with and without it.
 17. A client on a screen with 120 or 144 Hz: what `xrandr` in the desktop says, how many frames per second arrive at 1080p and 4K,
     and the load of the GPU next to 60.
-18. `fae start` with GNOME 50 on Ubuntu 26.04: whether its picture stays on the GPU, or the log says why not. Torn or half-drawn
-    pictures, two monitors, a new size and a watermark. The frame rate and the CPU's load at 1080p and 4K, next to the main memory.
+18. `fae start` with GNOME 50 on Ubuntu 26.04: two monitors, a new size and a watermark. 4K with the viewer on another computer. The
+    first part, at 1080p, passed on December 28 (see `PLAN.md`).
     With `--gpu` for GNOME's GPU and for a file that isn't one, and the udev rule from the docs. The same for numbers 12 and 13.
 19. `fae start` with KDE on Wayland: whether its picture stays on the GPU until it is encoded, and the frame rate at 1080p and 4K.
 20. Suspending an unused desktop (`suspend-after-minutes = 1` in `~/.config/fae/idle.toml`) for ten minutes and longer, with Chrome
     playing a video and WebGL, a program with Vulkan, one with CUDA and a real CAD program. After waking, all go on without an error
     from the driver. Also how much of the GPU's memory they keep, whether the GPU rests, and whether another desktop on the same GPU
     goes on while the first one sleeps, also when it was frozen in the middle of drawing.
+
+21. The memory of Fae and of the GPU when pictures come through the main memory, which was 10 GB on December 28.
+22. Scrolling in LibreOffice in a desktop on X11 with a GPU, with a profile of Xwayland and Fae. It had 8.6 frames per second.
+23. Why GNOME on Ubuntu 24.04 started again when LibreOffice opened on the GPU.
 
 ## On AMD and on Intel
 

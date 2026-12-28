@@ -239,6 +239,9 @@ impl Compositor {
         if size != self.size && (picture.w, picture.h) != (self.size.w, self.size.h) {
             self.streams.resize(new)?;
             self.size = size;
+            if let Some(monitors) = &self.monitors {
+                monitors.has_resized();
+            }
         }
         Ok(())
     }
