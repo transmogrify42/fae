@@ -2568,7 +2568,10 @@ Results so far:
     - [x] Pages without a GPU work out colors for four rows of blocks at a time and put them on the canvas at once, so that they stay in
       the CPU's cache. While scrolling, Chrome takes 63% of a core instead of 68.5%. In a video it is 50% instead of 50.5%, which is within
       the noise (each twice, in turns).
-    - [ ] In Chrome without a GPU, the page's thread takes 24% for a video, and about 9% with Selkies. It gives whole pictures to a video
+    - [x] The server uses one thread to compare and convert pictures up to 1920 x 1080, and up to four for larger ones. In a video that
+      Chrome shows, it takes 62% of a core instead of 65.5%, and the frame rate is as good (53.2 and 51.8, ten times each in turns). Not
+      measured with 4K.
+    - [ ] In Chrome without a GPU, the page's thread takes 22% for a video, and about 9% with Selkies. It gives whole pictures to a video
       element, which can't show a video and original pixels in one picture. Fae's pictures always have some of both: while the video
       plays, none of 400 came from the video alone. Chrome copies each finished picture again to show it, which takes 4.6%.
     - [x] The server kept a texture as large as GNOME's first screen, and memory that x264 asks for but doesn't use. With the app it needs

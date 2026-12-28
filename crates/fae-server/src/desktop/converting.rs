@@ -12,10 +12,11 @@ use yuv::{
 /// Blocks have this many pixels on each side.
 pub const SIDE: usize = 16;
 
-/// How many threads to use. More hardly helped.
+/// How many threads to use for a large picture. More hardly helped.
 const THREADS: usize = 4;
-/// So many rows of blocks take less time than starting threads.
-const FEW: usize = 4;
+/// For fewer pixels than this, more threads take more of the CPU, and pictures don't come sooner. That
+/// is a screen with 1920 x 1080 pixels.
+const FOR_EACH_THREAD: usize = 1920 * 1088;
 
 /// A picture as programs draw it.
 pub struct InMemory {
@@ -241,7 +242,9 @@ impl Converted {
             }
         }
         let shared = new.shared.take();
-        in_threads(&mut rows, |rows| convert(rows, width, shared.as_deref()))?;
+        in_threads(&mut rows, width, |rows| {
+            convert(rows, width, shared.as_deref())
+        })?;
         if shared.is_none() {
             std::mem::swap(&mut self.pixels, &mut new.pixels);
         }
@@ -270,7 +273,7 @@ impl Converted {
                     diagonals: diagonals.into(),
                 })
                 .collect();
-            in_threads(&mut rows, |rows| detail(rows, width))?;
+            in_threads(&mut rows, width, |rows| detail(rows, width))?;
         }
         self.are_older.fill(false);
         Ok(&self.details)
@@ -279,12 +282,15 @@ impl Converted {
 
 fn in_threads<T: Send>(
     rows: &mut [T],
+    width: usize,
     work: impl Fn(&mut [T]) -> Result<(), String> + Sync,
 ) -> Result<(), String> {
-    if rows.len() <= FEW {
+    let pixels = rows.len() * SIDE * width;
+    let threads = pixels.div_ceil(FOR_EACH_THREAD).min(THREADS);
+    if threads <= 1 {
         return work(rows);
     }
-    let for_each = rows.len().div_ceil(THREADS);
+    let for_each = rows.len().div_ceil(threads);
     std::thread::scope(|scope| {
         let threads: Vec<_> = rows
             .chunks_mut(for_each)
