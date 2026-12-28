@@ -2665,6 +2665,9 @@ Results so far:
   | Scrolling: server memory, MB | 245 | 243 | 427 | 447 |
   | Scrolling: viewer memory, MB | 255 | 504 | 564 | 239 |
 
+  Counted on both sides while scrolling, three times 5 seconds: the desktop draws 33.3 frames per second and the app shows 33.1. With
+  Selkies it draws 27.5 and shows 27.7. So neither loses frames, and the rest is up to LibreOffice, GNOME and the X server.
+
   In Chrome, the goal of being 20% better than Selkies counts only what comes on top of Chrome itself, for CPU and memory.
   What Chrome itself takes without a GPU, which limits how far Fae can get there:
   - With an empty page, 422 MB. Fae adds about 95 MB to that, and Selkies about 150. A fifth less than Selkies in total would leave 35 MB
