@@ -2592,6 +2592,15 @@ Results so far:
     - [x] The video again with Selkies at the same quality (`--video-crf=20`: 42.3 dB of light, 42.6 with Fae; all colors 30.5 and 33.7).
       Selkies then sends 45 Mbit/s, and Fae 18. Ten starts each: the app shows 49.9 frames per second, Fae in Chrome 48.7, Selkies 47.4.
       The server takes 67.5, 65 and 86% of a core, the viewer 26, 51 and 40.5%. By default, Selkies has 38.2 dB with 5 Mbit/s.
+    - [x] Why the frame rate of the video differs so much from start to start (42 to 60) with the same load: GNOME loses the
+      frames. The player hands over 60 each second, and GNOME draws by a clock of its own with 59.96 Hz and needs about 12 ms of
+      a CPU for each picture. Xwayland tells it 59.96 Hz whatever Fae says. Fae shows what GNOME has drawn, so without a GPU
+      this number compares the desktop more than the products.
+    - [x] Tried: converting only the blocks that changed (12% of the film's picture, not 64 to 84%). The conversion went from
+      2.4% of a core to less than 0.8%, but reading and comparing the picture took 1% more, and the encoder's threads took
+      as much as before (38 to 39%). Not kept.
+    - [x] What is left of the server's CPU with the video: Xwayland's copying 22 to 24% (three copies for the programs, one for
+      itself), x264 about 25%, reading and comparing the picture about 10%.
     - [ ] The app's second session showed nothing new for 5 seconds, and then 16 and 23 frames per second with a gap of 1.7 seconds. The
       viewer had twice the usual memory, so Chrome may still have run beside it. Three more sessions of the app were fine (32 to 39). One
       session in Chrome stood still for 0.6 seconds, with 19 frames per second. The app also had a gap
@@ -2621,6 +2630,8 @@ Results so far:
 - [ ] The whole delay from input to screen, for the same products: keys, clicks and moving the
   mouse. The goal is less than 20 ms on a local network. What the keyboard and the monitor add needs
   a camera or a light sensor, so say that it is missing from numbers measured in software.
+- [x] Sunshine 2026.914.233613 starts on the benchmark's desktop without a GPU (`capture=x11`, `encoder=software`), from its
+  official container image. Not measured, because Moonlight is missing. It can't pass on keys there, without `/dev/uinput`.
 - [ ] After that, the same tests with Sunshine or its fork Apollo (with Moonlight as the viewer),
   RustDesk and Parsec. Check first which of them can share a Linux desktop without an account.
 - [ ] Later: H.265, which needs less data than H.264, on GPUs that have it and in viewers that can
