@@ -41,7 +41,8 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     goes on while the first one sleeps, also when it was frozen in the middle of drawing.
 
 21. The memory of Fae and of the GPU when pictures come through the main memory, which was 10 GB on December 28.
-22. Scrolling in LibreOffice in a desktop on X11 with a GPU, with a profile of Xwayland and Fae. It had 8.6 frames per second.
+22. Scrolling in LibreOffice in a desktop on X11 with a GPU, with and without `GDK_RENDERING=similar`.
+    It had 8.6 frames per second before Fae let GTK 3 draw its windows itself.
 23. Why GNOME on Ubuntu 24.04 started again when LibreOffice opened on the GPU.
 
 ## On AMD and on Intel
