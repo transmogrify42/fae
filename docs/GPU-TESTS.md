@@ -31,8 +31,9 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     and the delay and the CPU's load with and without it.
 17. A client on a screen with 120 or 144 Hz: what `xrandr` in the desktop says, how many frames per second arrive at 1080p and 4K,
     and the load of the GPU next to 60.
-18. `fae start` with GNOME 50 on Ubuntu 26.04: whether it draws on the GPU, also with the one that `--gpu` chooses, the frame rate and
-    the CPU's load at 1080p and 4K. Its picture comes through the main memory. DMA-BUF would save that copy.
+18. `fae start` with GNOME 50 on Ubuntu 26.04: whether its picture stays on the GPU, or the log says why not. Torn or half-drawn
+    pictures, two monitors, a new size and a watermark. The frame rate and the CPU's load at 1080p and 4K, next to the main memory.
+    With `--gpu` for GNOME's GPU and for a file that isn't one, and the udev rule from the docs. The same for numbers 12 and 13.
 19. `fae start` with KDE on Wayland: whether its picture stays on the GPU until it is encoded, and the frame rate at 1080p and 4K.
 
 ## On AMD and on Intel

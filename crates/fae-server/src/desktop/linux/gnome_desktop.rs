@@ -174,6 +174,13 @@ impl GnomeDesktop {
         self.session.has_ended() || self.shell.has_ended() || self.own.bus.has_ended()
     }
 
+    /// The one that GNOME draws on. None if that is the CPU, or if apps can't use it.
+    pub fn gpu(&self) -> Option<PathBuf> {
+        let variables = self.session.variables();
+        let folder = self.own.runtime_folder()?;
+        super::drawing_gpu::find(&folder.join(variables.get("WAYLAND_DISPLAY")?))
+    }
+
     /// The X server for apps that need one.
     pub fn x_display(&self) -> Result<XDisplay> {
         let variables = self.session.variables();

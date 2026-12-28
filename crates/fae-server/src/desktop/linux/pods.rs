@@ -3,6 +3,7 @@
 /// The kinds of values.
 const ID: u32 = 3;
 const INT: u32 = 4;
+const LONG: u32 = 5;
 const RECTANGLE: u32 = 10;
 const FRACTION: u32 = 11;
 const OBJECT: u32 = 15;
@@ -12,6 +13,11 @@ const CHOICE: u32 = 19;
 const RANGE: u32 = 1;
 const ONE_OF: u32 = 3;
 const FLAGS: u32 = 4;
+
+/// The other side has to know this value.
+const MANDATORY: u32 = 1 << 3;
+/// The other side picks one of the choices later.
+const DONT_FIXATE: u32 = 1 << 4;
 
 /// A list of named values. PipeWire reads it at an address that eight divides.
 pub struct Object(Vec<u64>);
@@ -26,8 +32,13 @@ impl Object {
 pub enum Values<'a> {
     Id(u32),
     OneOfIds(&'a [u32]),
+    Int(i32),
     /// After what it prefers come the least and the most.
     Ints([i32; 3]),
+    /// One that only counts if the other side has the same.
+    MandatoryInt(i32),
+    /// In which orders the other side may put pixels into the GPU's memory.
+    Modifiers(&'a [u64]),
     /// All bits that are allowed.
     IntFlags(i32),
     Rectangle((u32, u32)),
@@ -39,7 +50,12 @@ pub enum Values<'a> {
 pub fn object(kind: u32, id: u32, values: &[(u32, Values)]) -> Object {
     let mut body = vec![kind, id];
     for (key, value) in values {
-        body.extend([*key, 0]);
+        let flags = match value {
+            Values::MandatoryInt(_) => MANDATORY,
+            Values::Modifiers(_) => MANDATORY | DONT_FIXATE,
+            _ => 0,
+        };
+        body.extend([*key, flags]);
         let pairs = |all: &[(u32, u32); 3]| all.map(|(one, other)| [one, other]).concat();
         match value {
             Values::Id(id) => body.extend([4, ID, *id, 0]),
@@ -50,6 +66,12 @@ pub fn object(kind: u32, id: u32, values: &[(u32, Values)]) -> Object {
             }
             Values::Ints(all) => {
                 choice(&mut body, RANGE, (4, INT), &all.map(|int| int as u32));
+            }
+            Values::Int(int) | Values::MandatoryInt(int) => body.extend([4, INT, *int as u32, 0]),
+            Values::Modifiers(all) => {
+                let all = all.iter().take(1).chain(*all);
+                let halves = all.flat_map(|one| [*one as u32, (*one >> 32) as u32]);
+                choice(&mut body, ONE_OF, (8, LONG), &halves.collect::<Vec<_>>());
             }
             Values::IntFlags(int) => choice(&mut body, FLAGS, (4, INT), &[*int as u32]),
             Values::Rectangle((one, other)) => body.extend([8, RECTANGLE, *one, *other]),
@@ -111,6 +133,8 @@ mod tests {
                 (2, Values::IntFlags(-1)),
                 (3, Values::Rectangles([(640, 480), (1, 1), (9, 9)])),
                 (5, Values::Fraction((60, 1))),
+                (6, Values::Modifiers(&[1 << 56 | 7, 0])),
+                (7, Values::MandatoryInt(9)),
             ],
         );
         let split = |word: &u64| {
@@ -123,6 +147,9 @@ mod tests {
         assert_eq!(find(&words, 2).map(|both| both[0] as i32), Some(-1));
         assert_eq!(find(&words, 3), Some([640, 480]));
         assert_eq!(find(&words, 5), Some([60, 1]));
+        // The lower half comes first.
+        assert_eq!(find(&words, 6), Some([7, 1 << 24]));
+        assert_eq!(find(&words, 7).map(|both| both[0]), Some(9));
         assert_eq!(find(&words, 4), None);
     }
 }

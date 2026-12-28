@@ -4,7 +4,8 @@ use super::encoders::{Encoder, Pixels, X264};
 use super::mark::Mark;
 use super::nvidia::{Nvidia, OnNvidia};
 use super::va::{OnVa, Va};
-use smithay::backend::allocator::Fourcc;
+use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::backend::allocator::{Format as PixelFormat, Fourcc};
 use smithay::backend::egl::{EGLContext, EGLDevice, EGLDisplay};
 use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::element::surface::{
@@ -15,7 +16,7 @@ use smithay::backend::renderer::utils::{
     SurfaceView, draw_render_elements, with_renderer_surface_state,
 };
 use smithay::backend::renderer::{
-    Bind, Color32F, ExportMem, Frame, ImportMem, Offscreen, Renderer,
+    Bind, Color32F, ExportMem, Frame, ImportDma, ImportMem, Offscreen, Renderer, Texture,
 };
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_shm::Format;
@@ -36,6 +37,15 @@ pub enum Source<'a> {
     /// As large as the desktop, without gaps between the rows. Each pixel is blue, green, red and
     /// an unused byte.
     Memory(&'a [u8]),
+    /// What `Gpu::put` has put together.
+    Together,
+}
+
+/// Which pictures of other programs the GPU can use where they are, without copying them.
+#[derive(Clone)]
+pub struct Takes {
+    pub render_node: PathBuf,
+    pub formats: Vec<PixelFormat>,
 }
 
 /// The encoders of GPUs.
@@ -67,6 +77,8 @@ pub struct Gpu {
     /// The size for which the GPU's encoder has failed. It may work again for another one.
     failed_at: Option<Size<i32, Physical>>,
     screen: GlesTexture,
+    /// The pictures of all monitors, if another program draws them on the GPU.
+    together: Option<GlesTexture>,
     size: Size<i32, Physical>,
     /// The last watermark, on the GPU.
     mark: Option<(Arc<Mark>, GlesTexture)>,
@@ -179,6 +191,7 @@ impl Gpu {
             on_cpu_because,
             failed_at: None,
             screen,
+            together: None,
             size,
             mark: None,
         })
@@ -189,6 +202,68 @@ impl Gpu {
         let area = (size.w, size.h).into();
         self.screen = self.renderer.create_buffer(Fourcc::Argb8888, area)?;
         self.size = size;
+        self.together = None;
+        Ok(())
+    }
+
+    /// None without a GPU.
+    pub fn takes(&self) -> Option<Takes> {
+        let formats = self.renderer.dmabuf_formats();
+        let render_node = self.render_node.clone()?;
+        Some(Takes {
+            render_node,
+            formats: formats.iter().copied().collect(),
+        })
+    }
+
+    /// Puts another program's picture at this place, next to those that are there. That program can
+    /// draw over it afterwards.
+    pub fn put(&mut self, picture: &Dmabuf, place: (i32, i32)) -> Result<(), Box<dyn Error>> {
+        let picture = self.renderer.import_dmabuf(picture, None)?;
+        let mut together = self.together()?;
+        self.show(&picture, &mut together, place)
+    }
+
+    /// Forgets what `put` has put there.
+    pub fn clear(&mut self) {
+        self.together = None;
+    }
+
+    /// Black where nothing is yet.
+    fn together(&mut self) -> Result<GlesTexture, Box<dyn Error>> {
+        if let Some(together) = &self.together {
+            return Ok(together.clone());
+        }
+        let area = (self.size.w, self.size.h).into();
+        let mut new: GlesTexture = self.renderer.create_buffer(Fourcc::Argb8888, area)?;
+        let everything = Rectangle::from_size(self.size);
+        let mut target = self.renderer.bind(&mut new)?;
+        let mut frame = self
+            .renderer
+            .render(&mut target, self.size, Transform::Normal)?;
+        frame.clear(Color32F::BLACK, &[everything])?;
+        let _ = frame.finish()?;
+        drop(target);
+        self.together = Some(new.clone());
+        Ok(new)
+    }
+
+    /// Copies a picture as it is, and waits until the GPU has done that.
+    fn show(
+        &mut self,
+        picture: &GlesTexture,
+        to: &mut GlesTexture,
+        place: (i32, i32),
+    ) -> Result<(), Box<dyn Error>> {
+        let mut target = self.renderer.bind(to)?;
+        let mut frame = self
+            .renderer
+            .render(&mut target, self.size, Transform::Normal)?;
+        let size = picture.size();
+        let all = [Rectangle::from_size((size.w, size.h).into())];
+        let flat = Transform::Normal;
+        frame.render_texture_at(picture, place.into(), 1, 1.0, flat, &all, &all, 1.0)?;
+        frame.finish()?.wait()?;
         Ok(())
     }
 
@@ -259,10 +334,23 @@ impl Gpu {
                 if let Source::Windows(windows) = source {
                     self.draw(windows)?;
                 }
+                let picture = match source {
+                    Source::Together => {
+                        let together = self.together()?;
+                        if mark.is_some() {
+                            // Others get the same picture without it.
+                            let mut screen = self.screen.clone();
+                            self.show(&together, &mut screen, (0, 0))?;
+                            screen.tex_id()
+                        } else {
+                            together.tex_id()
+                        }
+                    }
+                    _ => self.screen.tex_id(),
+                };
                 if let Some(mark) = mark {
                     self.draw_mark(mark)?;
                 }
-                let picture = self.screen.tex_id();
                 let hardware = self.hardware.as_mut();
                 let hardware = hardware.expect("only it hands out this kind of memory");
                 Ok(hardware.capture(&mut self.renderer, picture, pixels)?)
@@ -279,6 +367,10 @@ impl Gpu {
                 pixels.copy_from_slice(memory);
                 return Ok(());
             }
+            Source::Together => {
+                let together = self.together()?;
+                return self.read(together, pixels);
+            }
         };
         // Without a GPU, the window that fills the desktop already is the picture.
         if let [window] = windows
@@ -288,13 +380,12 @@ impl Gpu {
             return Ok(());
         }
         self.draw(windows)?;
-        self.read(pixels)
+        self.read(self.screen.clone(), pixels)
     }
 
-    /// What was drawn last.
-    fn read(&mut self, pixels: &mut [u8]) -> Result<(), Box<dyn Error>> {
+    fn read(&mut self, mut picture: GlesTexture, pixels: &mut [u8]) -> Result<(), Box<dyn Error>> {
         let area = Rectangle::from_size((self.size.w, self.size.h).into());
-        let target = self.renderer.bind(&mut self.screen)?;
+        let target = self.renderer.bind(&mut picture)?;
         let mapping = self
             .renderer
             .copy_framebuffer(&target, area, Fourcc::Argb8888)?;
@@ -630,10 +721,45 @@ mod tests {
             gpu.draw_mark(&mark).unwrap();
             mark.draw(&mut expected, size);
             let mut made = vec![0; WIDTH * HEIGHT * 4];
-            gpu.read(&mut made).unwrap();
+            gpu.read(gpu.screen.clone(), &mut made).unwrap();
             let mut both = made.iter().zip(&expected).enumerate();
             let differs = both.find(|(i, (gpu, cpu))| i % 4 < 3 && gpu.abs_diff(**cpu) > 2);
             assert_eq!(differs, None);
         }
+    }
+
+    /// Two people can see the same picture with their own watermarks.
+    #[test]
+    fn a_picture_that_is_put_together_stays_without_watermarks() {
+        use crate::desktop::mark::Watermark;
+        let size = super::super::Size::nearest(WIDTH as u32, HEIGHT as u32);
+        let Ok(mut gpu) = Gpu::open(None, (WIDTH as i32, HEIGHT as i32).into()) else {
+            log!("Not checked, because nothing can draw here");
+            return;
+        };
+        let read = |gpu: &mut Gpu| {
+            let mut made = vec![0; WIDTH * HEIGHT * 4];
+            gpu.copy(&Source::Together, &mut made).unwrap();
+            made
+        };
+        assert!(read(&mut gpu).chunks(4).all(|pixel| pixel[..3] == [0; 3]));
+        // The second of two monitors.
+        let white = [255; 8 * 8 * 4];
+        let format = Fourcc::Argb8888;
+        let picture = gpu
+            .renderer
+            .import_memory(&white, format, (8, 8).into(), false);
+        let mut together = gpu.together().unwrap();
+        gpu.show(&picture.unwrap(), &mut together, (16, 4)).unwrap();
+        let plain = read(&mut gpu);
+        for (i, pixel) in plain.chunks(4).enumerate() {
+            let is_there = (16..24).contains(&(i % WIDTH)) && (4..12).contains(&(i / WIDTH));
+            assert_eq!(pixel[0], if is_there { 255 } else { 0 }, "{i}");
+        }
+        let mut screen = gpu.screen.clone();
+        gpu.show(&together, &mut screen, (0, 0)).unwrap();
+        gpu.draw_mark(&Mark::renew(None, &Watermark::Shown("Zoë".into()), size))
+            .unwrap();
+        assert!(read(&mut gpu) == plain);
     }
 }

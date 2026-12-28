@@ -33,8 +33,18 @@ AMD and Intel GPUs haven't been tested on real hardware yet.
 
 ## Choosing a GPU
 
-If the server has several GPUs, a virtual desktop uses the first one. To use another, for example to keep the first one free for calculations, name it when you start:
+On a server with several GPUs, virtual desktops use the first one. `--gpu` picks another, for example to keep the first one free for calculations:
 
 ```sh
 fae start --gpu /dev/dri/renderD129
 ```
+
+GNOME on Wayland is the exception, because it picks the GPU itself and uses the same one for every virtual desktop. If `--gpu` names a different one, `fae start` stops with a message. An administrator can choose the GPU for GNOME with a udev rule:
+
+```sh
+echo 'KERNEL=="renderD129", TAG+="mutter-device-preferred-primary"' | sudo tee /etc/udev/rules.d/61-gnome-gpu.rules
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=drm
+```
+
+The rule applies to virtual desktops that are started afterwards.

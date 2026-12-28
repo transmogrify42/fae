@@ -1,8 +1,13 @@
 //! Receives pictures through PipeWire, which is how all Wayland desktops give them to other
 //! programs. Its library is only loaded when it is needed, because many servers don't have it.
 
+use super::gpu::Takes;
 use super::pods::{self, Object, Values};
+use super::turns::{Points, Turns};
 use libloading::Library;
+use smithay::backend::allocator::dmabuf::{Dmabuf, DmabufFlags};
+use smithay::backend::allocator::{Fourcc, Modifier};
+use std::collections::HashMap;
 use std::error::Error;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ops::Range;
@@ -191,6 +196,12 @@ const CORRUPTED: i32 = 1;
 
 const DAMAGE: u32 = 3;
 const CURSOR: u32 = 5;
+const POINTS: u32 = 9;
+
+/// Where a picture can be.
+const ON_GPU: u32 = 3;
+/// Not a picture, but its timeline.
+const TIMELINE: u32 = 5;
 
 const FORMAT: u32 = 0x4_0003;
 const BUFFERS: u32 = 0x4_0004;
@@ -201,6 +212,8 @@ const CHOSEN_FORMAT: u32 = 4;
 const CHOSEN_BUFFERS: u32 = 5;
 const CHOSEN_DETAILS: u32 = 6;
 
+const PIXELS: u32 = 0x2_0001;
+const MODIFIER: u32 = 0x2_0002;
 const FORMAT_SIZE: u32 = 0x2_0003;
 
 /// Blue first, then green, red, and a byte that means nothing or how opaque it is.
@@ -243,6 +256,9 @@ pub struct Stream {
     _hook: Box<Hook>,
     /// PipeWire has its address too.
     state: *mut State,
+    wanted: Option<Wanted>,
+    /// None if the pictures have to come through the main memory.
+    takes: Option<Takes>,
     is_active: bool,
     /// When it was told to go on, if no picture has come since.
     asked: Option<Instant>,
@@ -253,6 +269,11 @@ struct State {
     functions: &'static Functions,
     stream: Any,
     size: (u32, u32),
+    /// How the pictures are in the GPU's memory. None if they are in the main memory.
+    on_gpu: Option<(Fourcc, Modifier)>,
+    /// The GPU's pictures that have come before. They come again and again.
+    known: HashMap<*mut Buffer, Dmabuf>,
+    turns: Option<Turns>,
     has_begun: bool,
     /// The latest picture. Null if it has been read.
     picture: *mut Buffer,
@@ -277,11 +298,12 @@ static LISTENER: Listener = Listener {
 
 impl Stream {
     /// Receives what `node` sends. The socket leads to a PipeWire server. Without `wanted`, it takes
-    /// pictures of any size.
+    /// pictures of any size. `takes` says which ones it can have from the GPU's memory.
     pub fn open(
         socket: UnixStream,
         node: u32,
         wanted: Option<Wanted>,
+        takes: Option<Takes>,
     ) -> Result<Self, Box<dyn Error>> {
         const INPUT: c_int = 0;
         const CONNECT_ITSELF: c_int = 1;
@@ -303,6 +325,9 @@ impl Stream {
                 functions,
                 stream: null_mut(),
                 size: (0, 0),
+                on_gpu: None,
+                known: HashMap::new(),
+                turns: takes.as_ref().and_then(|gpu| Turns::open(&gpu.render_node)),
                 has_begun: false,
                 picture: null_mut(),
                 changed: 0..0,
@@ -318,6 +343,8 @@ impl Stream {
                 stream: null_mut(),
                 _hook: Box::new([null_mut(); 6]),
                 state: Box::into_raw(Box::new(state)),
+                wanted,
+                takes,
                 is_active: true,
                 asked: None,
             };
@@ -338,8 +365,8 @@ impl Stream {
             (*made.state).stream = made.stream;
             let (hook, state) = (&raw mut *made._hook, made.state.cast());
             (functions.pw_stream_add_listener)(made.stream, hook, &raw const LISTENER, state);
-            let format = format(wanted);
-            let mut wanted = [format.as_ptr()];
+            let formats = formats(wanted, made.takes.as_ref());
+            let mut wanted: Vec<_> = formats.iter().map(Object::as_ptr).collect();
             let how = CONNECT_ITSELF | MAP | ONLY_THIS;
             let (list, count) = (wanted.as_mut_ptr(), wanted.len() as u32);
             let result = (functions.pw_stream_connect)(made.stream, INPUT, node, how, list, count);
@@ -352,10 +379,22 @@ impl Stream {
 
     /// Asks a desktop that makes a monitor for this to change it.
     pub fn ask_for(&mut self, wanted: Wanted) {
-        let format = format(Some(wanted));
-        let mut list = [format.as_ptr()];
+        self.wanted = Some(wanted);
+        self.ask();
+    }
+
+    /// Asks for pictures in the main memory from now on.
+    pub fn leave_gpu(&mut self) {
+        self.takes = None;
+        self.ask();
+    }
+
+    fn ask(&self) {
+        let formats = formats(self.wanted, self.takes.as_ref());
+        let mut list: Vec<_> = formats.iter().map(Object::as_ptr).collect();
+        let (list, count) = (list.as_mut_ptr(), list.len() as u32);
         // SAFETY: the stream is there, and PipeWire copies the list.
-        unsafe { (self.functions.pw_stream_update_params)(self.stream, list.as_mut_ptr(), 1) };
+        unsafe { (self.functions.pw_stream_update_params)(self.stream, list, count) };
     }
 
     /// Can be read when there is something to take in.
@@ -405,18 +444,43 @@ impl Stream {
         !self.state_now().picture.is_null()
     }
 
+    /// Whether the pictures come in the GPU's memory.
+    pub fn is_on_gpu(&self) -> bool {
+        self.state_now().on_gpu.is_some()
+    }
+
+    /// The latest picture in the GPU's memory, once the desktop has drawn it. `give_back` has to
+    /// follow. None if there is no new one.
+    pub fn picture_on_gpu(&mut self) -> Result<Option<Dmabuf>, String> {
+        let state = self.state();
+        if state.picture.is_null() {
+            return Ok(None);
+        }
+        // SAFETY: the picture is this program's until it is given back.
+        unsafe { state.picture_on_gpu(state.picture) }.map(Some)
+    }
+
+    /// Lets the desktop draw over the latest picture.
+    pub fn give_back(&mut self) {
+        let state = self.state();
+        let picture = std::mem::replace(&mut state.picture, null_mut());
+        state.changed = 0..0;
+        if !picture.is_null() {
+            // SAFETY: it came from there, and nothing uses it any more.
+            unsafe { state.give_back(picture) };
+        }
+    }
+
     /// Copies what has changed to this place in a picture with rows of this many bytes.
     pub fn read(&mut self, to: &mut [u8], row: usize, (x, y): (u32, u32)) {
         let state = self.state();
-        let picture = std::mem::replace(&mut state.picture, null_mut());
-        let changed = std::mem::replace(&mut state.changed, 0..0);
-        if picture.is_null() {
+        if state.picture.is_null() {
             return;
         }
         // SAFETY: the picture is this program's until it is given back. The desktop has filled it
         // before.
-        let (pixels, stride) = unsafe { pixels(picture) };
-        let changed = changed.start as usize..changed.end as usize;
+        let (pixels, stride) = unsafe { pixels(state.picture) };
+        let changed = state.changed.start as usize..state.changed.end as usize;
         let (x, y) = (x as usize * 4, y as usize);
         let rows = to.chunks_exact_mut(row).skip(y);
         let rows = rows.zip(pixels.chunks(stride.max(1)));
@@ -425,8 +489,7 @@ impl Stream {
             let both = to.len().min(from.len());
             to[..both].copy_from_slice(&from[..both]);
         }
-        // SAFETY: it came from there, and nothing uses it any more.
-        unsafe { (state.functions.pw_stream_queue_buffer)(state.stream, picture) };
+        self.give_back();
     }
 
     fn state(&mut self) -> &mut State {
@@ -460,8 +523,29 @@ impl Drop for Stream {
     }
 }
 
-/// What pictures Fae takes.
-fn format(wanted: Option<Wanted>) -> Object {
+/// What pictures Fae takes. The first ones are better.
+fn formats(wanted: Option<Wanted>, takes: Option<&Takes>) -> Vec<Object> {
+    let on_gpu = [BGRX, BGRA].into_iter().filter_map(|pixels| {
+        let formats = takes?.formats.iter();
+        let same = formats.filter(|format| Some(format.code) == code(pixels));
+        let modifiers: Vec<u64> = same.map(|format| format.modifier.into()).collect();
+        (!modifiers.is_empty()).then(|| format(wanted, &[pixels], &modifiers))
+    });
+    let in_memory = format(wanted, &[BGRX, BGRA], &[]);
+    on_gpu.chain([in_memory]).collect()
+}
+
+/// The GPU's name for how pixels are.
+fn code(pixels: u32) -> Option<Fourcc> {
+    match pixels {
+        BGRX => Some(Fourcc::Xrgb8888),
+        BGRA => Some(Fourcc::Argb8888),
+        _ => None,
+    }
+}
+
+/// Without `modifiers`, the pictures are in the main memory.
+fn format(wanted: Option<Wanted>, pixels: &[u32], modifiers: &[u64]) -> Object {
     const VIDEO: u32 = 2;
     const NOT_COMPRESSED: u32 = 1;
     // Zero means whenever something changes.
@@ -469,8 +553,11 @@ fn format(wanted: Option<Wanted>) -> Object {
     let mut values = vec![
         (1, Values::Id(VIDEO)),
         (2, Values::Id(NOT_COMPRESSED)),
-        (0x2_0001, Values::OneOfIds(&[BGRX, BGRA])),
+        (PIXELS, Values::OneOfIds(pixels)),
     ];
+    if !modifiers.is_empty() {
+        values.push((MODIFIER, Values::Modifiers(modifiers)));
+    }
     if let Some(Wanted { size, rate }) = wanted {
         values.extend([
             (FORMAT_SIZE, Values::Rectangle(size)),
@@ -487,8 +574,8 @@ fn format(wanted: Option<Wanted>) -> Object {
     pods::object(FORMAT, ALL_FORMATS, &values)
 }
 
-/// How the pictures come: in memory, with what has changed and with the cursor.
-fn details() -> [Object; 3] {
+/// How the pictures come: where they are, with what has changed and with the cursor.
+fn details(is_on_gpu: bool, takes_turns: bool) -> Vec<Object> {
     const MEMORY: i32 = 1 << 1 | 1 << 2;
     let cursor = |size: i32| {
         let head = size_of::<CursorDetail>() + size_of::<Bitmap>();
@@ -499,15 +586,27 @@ fn details() -> [Object; 3] {
         let values = [(1, Values::Id(kind)), (2, Values::Ints(sizes))];
         pods::object(DETAILS, CHOSEN_DETAILS, &values)
     };
-    [
-        pods::object(
-            BUFFERS,
-            CHOSEN_BUFFERS,
-            &[(1, Values::Ints([4, 2, 8])), (6, Values::IntFlags(MEMORY))],
-        ),
+    let place = if is_on_gpu { 1 << ON_GPU } else { MEMORY };
+    let count = || (1, Values::Ints([4, 2, 8]));
+    let place = || (6, Values::IntFlags(place));
+    let mut all = vec![
+        pods::object(BUFFERS, CHOSEN_BUFFERS, &[count(), place()]),
         detail(DAMAGE, [region * 16, region, region * 16]),
         detail(CURSOR, [cursor(64), cursor(1), cursor(LARGEST_CURSOR)]),
-    ]
+    ];
+    if is_on_gpu && takes_turns {
+        // Two timelines come with each picture. This counts before the one without.
+        let with_turns = [
+            count(),
+            (2, Values::Int(3)),
+            place(),
+            (7, Values::MandatoryInt(1 << POINTS)),
+        ];
+        all.insert(0, pods::object(BUFFERS, CHOSEN_BUFFERS, &with_turns));
+        let points = size_of::<Points>() as i32;
+        all.push(detail(POINTS, [points; 3]));
+    }
+    all
 }
 
 /// # Safety
@@ -521,7 +620,7 @@ unsafe fn pixels<'a>(picture: *mut Buffer) -> (&'a [u8], usize) {
         }
         let picture = &*parts.picture;
         let chunk = &*picture.chunk;
-        if picture.data.is_null() || chunk.flags & CORRUPTED != 0 {
+        if picture.data.is_null() || picture.kind == ON_GPU || chunk.flags & CORRUPTED != 0 {
             return (&[], 0);
         }
         let start = chunk.offset.min(picture.size);
@@ -555,8 +654,13 @@ unsafe extern "C" fn param_changed(state: *mut State, id: u32, value: *const u32
         if let Some([width, height]) = pods::find(value, FORMAT_SIZE) {
             (*state).size = (width, height);
         }
-        let details = details();
-        let mut list = details.each_ref().map(Object::as_ptr);
+        let pixels = pods::find(value, PIXELS).and_then(|both| code(both[0]));
+        let modifier = pods::find(value, MODIFIER);
+        let modifier = modifier.map(|[low, high]| u64::from(high) << 32 | u64::from(low));
+        (*state).on_gpu = pixels.zip(modifier.map(Modifier::from));
+        let (is_on_gpu, takes_turns) = ((*state).on_gpu.is_some(), (*state).turns.is_some());
+        let details = details(is_on_gpu, takes_turns);
+        let mut list: Vec<_> = details.iter().map(Object::as_ptr).collect();
         let functions = (*state).functions;
         (functions.pw_stream_update_params)((*state).stream, list.as_mut_ptr(), list.len() as u32);
     }
@@ -565,6 +669,7 @@ unsafe extern "C" fn param_changed(state: *mut State, id: u32, value: *const u32
 unsafe extern "C" fn remove_buffer(state: *mut State, buffer: *mut Buffer) {
     // SAFETY: nobody else uses it now.
     let state = unsafe { &mut *state };
+    state.known.remove(&buffer);
     if state.picture == buffer {
         state.picture = null_mut();
     }
@@ -582,7 +687,7 @@ unsafe extern "C" fn process(state: *mut State) {
                 return;
             }
             // Sometimes only the cursor is new.
-            let has_picture = !pixels(new).0.is_empty();
+            let has_picture = !pixels(new).0.is_empty() || is_on_gpu(new);
             state.look_at_details(&*(*new).buffer, has_picture);
             state.has_begun |= has_picture;
             let old = if has_picture {
@@ -591,13 +696,107 @@ unsafe extern "C" fn process(state: *mut State) {
                 new
             };
             if !old.is_null() {
-                (state.functions.pw_stream_queue_buffer)(state.stream, old);
+                state.give_back(old);
             }
         }
     }
 }
 
+/// Whether this is a picture in the GPU's memory.
+///
+/// # Safety
+/// The picture has to be this program's at the moment.
+unsafe fn is_on_gpu(picture: *mut Buffer) -> bool {
+    // SAFETY: the pointers in it are right as long as it is this program's.
+    unsafe {
+        let parts = &*(*picture).buffer;
+        let first = (parts.pictures > 0).then(|| &*parts.picture);
+        first.is_some_and(|first| {
+            first.kind == ON_GPU && first.fd >= 0 && (*first.chunk).flags & CORRUPTED == 0
+        })
+    }
+}
+
+/// The timelines of a picture: when it is drawn, and when it is free again.
+///
+/// # Safety
+/// The picture has to be this program's at the moment, and so long as the result is used.
+unsafe fn timelines<'a>(picture: *mut Buffer) -> Option<([BorrowedFd<'a>; 2], Points)> {
+    // SAFETY: the pointers in it are right as long as it is this program's, and there are as many
+    // details and parts as it says.
+    unsafe {
+        let parts = &*(*picture).buffer;
+        let mut details = std::slice::from_raw_parts(parts.detail, parts.details as usize).iter();
+        let points = details
+            .find(|detail| detail.kind == POINTS && detail.size as usize >= size_of::<Points>())?;
+        let all = std::slice::from_raw_parts(parts.picture, parts.pictures as usize);
+        let [.., drawn, free] = all else {
+            return None;
+        };
+        let timeline = |part: &Picture| {
+            let is_there = part.kind == TIMELINE && part.fd >= 0;
+            is_there.then(|| BorrowedFd::borrow_raw(part.fd as c_int))
+        };
+        let points = points.data.cast::<Points>().read_unaligned();
+        Some(([timeline(drawn)?, timeline(free)?], points))
+    }
+}
+
 impl State {
+    /// Waits until it is drawn.
+    ///
+    /// # Safety
+    /// The picture has to be this program's at the moment.
+    unsafe fn picture_on_gpu(&mut self, picture: *mut Buffer) -> Result<Dmabuf, String> {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            if let Some(([drawn, _], points)) = timelines(picture) {
+                let turns = self
+                    .turns
+                    .as_ref()
+                    .ok_or("nobody has asked for timelines")?;
+                let waited = turns.wait(drawn, points, LONG);
+                waited.map_err(|reason| format!("the picture is never drawn: {reason}"))?;
+            }
+            if let Some(known) = self.known.get(&picture) {
+                return Ok(known.clone());
+            }
+            let (code, modifier) = self.on_gpu.ok_or("it isn't in the GPU's memory")?;
+            let size = (self.size.0 as i32, self.size.1 as i32);
+            let mut made = Dmabuf::builder(size, code, modifier, DmabufFlags::empty());
+            let parts = &*(*picture).buffer;
+            let planes = std::slice::from_raw_parts(parts.picture, parts.pictures as usize);
+            let planes = planes.iter().filter(|plane| plane.kind == ON_GPU);
+            for (index, plane) in (0..).zip(planes) {
+                let file = BorrowedFd::borrow_raw(plane.fd as c_int).try_clone_to_owned();
+                let file = file.map_err(|reason| reason.to_string())?;
+                let chunk = &*plane.chunk;
+                let stride = u32::try_from(chunk.stride).unwrap_or(0);
+                made.add_plane(file, index, chunk.offset, stride);
+            }
+            let made = made.build().ok_or("it is empty")?;
+            self.known.insert(picture, made.clone());
+            Ok(made)
+        }
+    }
+
+    /// # Safety
+    /// The picture has to be this program's at the moment, and nothing may use it any more.
+    unsafe fn give_back(&mut self, picture: *mut Buffer) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            // Without a new picture, its time is over already.
+            if is_on_gpu(picture)
+                && let Some(turns) = &self.turns
+                && let Some(([_, free], points)) = timelines(picture)
+                && let Err(reason) = turns.pass_on(free, points)
+            {
+                self.problem = Some(format!("the GPU can't take turns: {reason}"));
+            }
+            (self.functions.pw_stream_queue_buffer)(self.stream, picture);
+        }
+    }
+
     /// # Safety
     /// They have to be this program's at the moment.
     unsafe fn look_at_details(&mut self, parts: &Parts, has_picture: bool) {

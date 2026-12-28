@@ -86,6 +86,14 @@ impl OwnSession {
         command
     }
 
+    /// Where programs keep their sockets.
+    pub fn runtime_folder(&self) -> Option<PathBuf> {
+        const NAME: &str = "XDG_RUNTIME_DIR";
+        let mut own = self.like.get_envs().filter(|(name, _)| *name == NAME);
+        let own = own.next().and_then(|(_, folder)| folder.map(Into::into));
+        own.or_else(|| std::env::var_os(NAME)).map(PathBuf::from)
+    }
+
     pub fn prepare(&self, command: &mut Command) {
         copy_variables(&self.like, command);
         end_with_fae(command);

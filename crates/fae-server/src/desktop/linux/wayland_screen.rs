@@ -237,8 +237,10 @@ impl WaylandScreen {
     }
 
     fn show(&mut self, session: Box<dyn Session>, pictures: Vec<Picture>) -> Result<()> {
+        let takes = self.canvas.streams.gpu.takes();
         let monitors = pictures.into_iter();
-        let monitors = monitors.map(|picture| Monitor::open(picture, None, &self.handle));
+        let monitors =
+            monitors.map(|picture| Monitor::open(picture, None, takes.clone(), &self.handle));
         self.cast = Some(Cast::new(session, monitors.collect::<Result<_>>()?));
         self.is_lost = false;
         Ok(())

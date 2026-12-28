@@ -41,6 +41,7 @@ pub struct GnomeScreen {
     screen: Inner,
     events: EventLoop<'static, Inner>,
     desktop: GnomeDesktop,
+    draws_on_gpu: bool,
 }
 
 struct Inner {
@@ -91,9 +92,16 @@ impl GnomeScreen {
             })
             .map_err(|reason| reason.to_string())?;
         let size = (options.size.width.into(), options.size.height.into()).into();
-        let gpu = Gpu::open(options.gpu.as_deref(), size)?;
         let (desktop, controllers) =
             GnomeDesktop::start(session, display, record, viewers, wake.clone())?;
+        let node = desktop.gpu();
+        if let (Some(wanted), Some(node)) = (&options.gpu, &node)
+            && wanted != node
+        {
+            return Err(other_gpu(node).into());
+        }
+        // Both have to use the same one, or the picture couldn't stay there.
+        let gpu = Gpu::open(node.as_deref().or(options.gpu.as_deref()), size)?;
         let pipewire = desktop.own.folder.path().join("pipewire-0");
         let gnome = Gnome::new(desktop.connection.clone(), pipewire);
         let have_changed = Arc::new(AtomicBool::new(false));
@@ -126,6 +134,7 @@ impl GnomeScreen {
             screen,
             events,
             desktop,
+            draws_on_gpu: node.is_some(),
         };
         screen.wait_for_picture()?;
         let way_in = screen.desktop.x_display()?;
@@ -176,10 +185,12 @@ impl Screen for GnomeScreen {
     }
 
     fn drawing(&self) -> Drawing {
-        // GNOME uses the same GPU as Fae, if there is one.
-        match self.screen.canvas.streams.gpu.render_node {
-            Some(_) => Drawing::OnGpu,
-            None => Drawing::OnCpu,
+        if self.draws_on_gpu {
+            Drawing::OnGpu
+        } else if self.screen.canvas.streams.gpu.is_nvidia {
+            Drawing::NvidiaNeedsModeset
+        } else {
+            Drawing::OnCpu
         }
     }
 
@@ -219,7 +230,8 @@ impl Inner {
             let Some(monitor) = self.cast.monitors.get_mut(index) else {
                 // GNOME numbers them as they come, so one waits for the other.
                 let picture = self.cast.session.add_monitor()?;
-                let monitor = Monitor::open(picture, Some(*wanted), &self.events)?;
+                let takes = self.canvas.streams.gpu.takes();
+                let monitor = Monitor::open(picture, Some(*wanted), takes, &self.events)?;
                 self.cast.monitors.push(monitor);
                 self.asked.push(*wanted);
                 self.is_arranged = false;
@@ -299,6 +311,15 @@ impl Inner {
             _ => self.cast.handle(input),
         }
     }
+}
+
+/// GNOME chooses its GPU by itself, for all desktops of the computer.
+fn other_gpu(node: &Path) -> String {
+    let node = node.display();
+    format!(
+        "GNOME draws on {node}, and `--gpu` can't change that. An administrator can choose another GPU \
+         for GNOME with the udev tag mutter-device-preferred-primary"
+    )
 }
 
 /// Asks Fae's extension in GNOME, because apps on Wayland don't tell others about their windows.

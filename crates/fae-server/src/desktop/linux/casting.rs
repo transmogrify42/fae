@@ -2,7 +2,7 @@
 //! people do with the mouse and with fingers.
 
 use super::Size;
-use super::gpu::Source;
+use super::gpu::{Source, Takes};
 use super::input::{Input, Touch};
 use super::pipewire::{Stream, Wanted};
 use super::sharing::{Picture, Session, Spot};
@@ -49,13 +49,15 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    /// `handle` belongs to the loop that has to look at the picture when it changes.
+    /// `handle` belongs to the loop that has to look at the picture when it changes. `takes` says which
+    /// ones Fae's GPU can use where they are.
     pub fn open<T>(
         picture: Picture,
         wanted: Option<Wanted>,
+        takes: Option<Takes>,
         handle: &LoopHandle<'static, T>,
     ) -> Result<Self> {
-        let stream = Stream::open(picture.socket, picture.node, wanted)?;
+        let stream = Stream::open(picture.socket, picture.node, wanted, takes)?;
         // `Cast::hear` takes in what it says.
         let socket = stream.socket().try_clone_to_owned()?;
         let source = Generic::new(socket, Interest::READ, Mode::Level);
@@ -235,6 +237,8 @@ impl<S: Session + ?Sized> Cast<S> {
 pub struct Canvas {
     pub streams: Streams,
     picture: Vec<u8>,
+    /// The desktop's pictures stay on the GPU.
+    is_on_gpu: bool,
     last_frame: Instant,
     last_wanted: Instant,
 }
@@ -245,6 +249,7 @@ impl Canvas {
         let mut canvas = Self {
             streams,
             picture: Vec::new(),
+            is_on_gpu: false,
             last_frame: now,
             last_wanted: now,
         };
@@ -258,6 +263,7 @@ impl Canvas {
         self.picture.clear();
         let bytes = usize::from(size.width) * usize::from(size.height) * 4;
         self.picture.resize(bytes, 0);
+        self.streams.gpu.clear();
         self.streams.picture_changed();
     }
 
@@ -278,6 +284,11 @@ impl Canvas {
             self.tell_monitors(&cast.monitors);
         }
         let monitors = &mut cast.monitors;
+        let is_on_gpu = monitors.iter().all(|monitor| monitor.stream.is_on_gpu());
+        if self.is_on_gpu != is_on_gpu {
+            self.is_on_gpu = is_on_gpu;
+            self.go_black();
+        }
         let cursors = monitors.iter_mut();
         for cursor in cursors.filter_map(|monitor| monitor.stream.new_cursor()) {
             let message = ToClient::Cursor(Cursor {
@@ -299,21 +310,50 @@ impl Canvas {
         }
         self.last_frame = Instant::now();
         let row = usize::from(self.streams.viewers.size().width) * 4;
-        for monitor in monitors {
-            monitor.stream.read(&mut self.picture, row, monitor.at);
+        if is_on_gpu {
+            self.take_from_gpu(monitors);
+        } else {
+            for monitor in monitors {
+                monitor.stream.read(&mut self.picture, row, monitor.at);
+            }
         }
         self.streams.picture_changed();
         self.streams.drawing.add(self.last_frame.elapsed());
         Ok(frame)
     }
 
+    /// Takes pictures over where they are. If that fails, the next ones come through the main memory.
+    fn take_from_gpu(&mut self, monitors: &mut [Monitor]) {
+        let gpu = &mut self.streams.gpu;
+        let mut take = |monitor: &mut Monitor| -> Result<()> {
+            if let Some(picture) = monitor.stream.picture_on_gpu()? {
+                gpu.put(&picture, (monitor.at.0 as i32, monitor.at.1 as i32))?;
+            }
+            Ok(())
+        };
+        let mut problem = None;
+        for monitor in &mut *monitors {
+            if let Err(reason) = take(monitor) {
+                problem = Some(reason);
+            }
+            monitor.stream.give_back();
+        }
+        if let Some(reason) = problem {
+            log!("The desktop's picture can't stay on the GPU: {reason}");
+            for monitor in monitors {
+                monitor.stream.leave_gpu();
+            }
+        }
+    }
+
     /// Gives the picture to those who can take it.
     pub fn send(&mut self) -> Result<()> {
-        self.streams.send(&Source::Memory(&self.picture))
+        let picture = source(self.is_on_gpu, &self.picture);
+        self.streams.send(&picture)
     }
 
     pub fn screenshot(&mut self, path: &std::path::Path) -> Result<()> {
-        let picture = Source::Memory(&self.picture);
+        let picture = source(self.is_on_gpu, &self.picture);
         self.streams.gpu.screenshot(&picture, path)
     }
 
@@ -326,5 +366,13 @@ impl Canvas {
             height: side(monitor.pixels.1),
         });
         self.streams.viewers.set_monitors(monitors.collect());
+    }
+}
+
+fn source(is_on_gpu: bool, picture: &[u8]) -> Source<'_> {
+    if is_on_gpu {
+        Source::Together
+    } else {
+        Source::Memory(picture)
     }
 }
