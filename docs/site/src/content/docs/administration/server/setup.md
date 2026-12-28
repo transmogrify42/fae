@@ -68,6 +68,21 @@ You can also change the picture on the page. Choose one of `foxglove`, `sunrise`
 theme = "lake"
 ```
 
+## Unused virtual desktops
+
+A virtual desktop keeps running after its owner disconnects, and its programs keep using the processor. To free the processor for others, Fae can suspend virtual desktops that nobody is connected to, and end them after a longer time. Both are off until an administrator sets the times:
+
+```toml title="/etc/fae/idle.toml"
+suspend-after-minutes = 60
+end-after-hours = 72
+```
+
+Suspending pauses all programs, which then continue where they stopped as soon as someone connects. They stay in memory while they are paused, so suspending doesn't free any memory. It also pauses calculations and downloads that were meant to run overnight. A virtual desktop is neither suspended nor ended while an AI agent works in it or a recording is running.
+
+Ending closes the programs and frees their memory. Unsaved work is lost, and nobody is warned beforehand, so this time should be long enough to cover a weekend.
+
+Both times start when the last person disconnects, and changes to the file apply within seconds. Anyone can also set times for their own virtual desktops, in `~/.config/fae/idle.toml`. If both files set a time, the shorter one counts.
+
 ## Removal
 
 To stop offering virtual desktops to everyone, for example before you uninstall Fae, run:

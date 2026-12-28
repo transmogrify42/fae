@@ -28,6 +28,7 @@ An administrator writes these files. They count for everyone on the server:
 | `/etc/fae/pools.toml` | [Desktop types](/fae/administration/server/desktop-types/) |
 | `/etc/fae/recordings.toml` | [Recordings](/fae/administration/security/recording-settings/) |
 | `/etc/fae/history.toml` | [History in the admin console](/fae/administration/server/admin-console/#usage-history) |
+| `/etc/fae/idle.toml` | When to suspend and end [unused virtual desktops](/fae/administration/server/setup/#unused-virtual-desktops) |
 | `/etc/pam.d/fae` | How passwords are checked, and who can sign in |
 | `/etc/fae/people.toml` | [Groups](/fae/administration/users/groups/), aliases and [blocks](/fae/administration/users/managing-users/) for everyone |
 
@@ -41,6 +42,7 @@ These files are in your home folder, and you don't have to be an administrator t
 | `~/.config/fae/people.toml` | [Whom you let in](/fae/collaboration/sharing/), with groups, aliases and blocks |
 | `~/.config/fae/openid.toml` | [OAuth](/fae/administration/users/authentication/oauth/) for your own virtual desktops |
 | `~/.config/fae/certificates.toml` | [PKI](/fae/administration/users/authentication/pki/) for your own virtual desktops |
+| `~/.config/fae/idle.toml` | When to suspend and end your own [unused virtual desktops](/fae/administration/server/setup/#unused-virtual-desktops) |
 | `~/.config/fae/service.toml` | Port and certificate of the address with [all your virtual desktops](/fae/desktops/managing/#listing-virtual-desktops) |
 
 ## Data

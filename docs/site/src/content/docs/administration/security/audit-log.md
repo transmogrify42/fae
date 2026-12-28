@@ -12,6 +12,7 @@ The log contains:
 - which files were transferred, and how much text was copied
 - who wrote in the chat, and what an AI agent was allowed to do
 - what a policy denied
+- which unused virtual desktops were suspended or ended
 - what administrators changed in the console
 
 It never contains what is in files, texts or messages.

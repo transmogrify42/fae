@@ -39,7 +39,7 @@ On a server with several GPUs, virtual desktops use the first one. `--gpu` picks
 fae start --gpu /dev/dri/renderD129
 ```
 
-GNOME on Wayland is the exception, because it picks the GPU itself and uses the same one for every virtual desktop. If `--gpu` names a different one, `fae start` stops with a message. An administrator can choose the GPU for GNOME with a udev rule:
+`--gpu` can't choose the GPU for GNOME on Wayland. GNOME picks one itself and uses it for every virtual desktop, so `fae start` reports an error if `--gpu` names another. An administrator can change which GPU GNOME picks, for the whole server, with a udev rule:
 
 ```sh
 echo 'KERNEL=="renderD129", TAG+="mutter-device-preferred-primary"' | sudo tee /etc/udev/rules.d/61-gnome-gpu.rules

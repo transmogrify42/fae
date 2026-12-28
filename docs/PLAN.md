@@ -2417,6 +2417,8 @@ Results so far:
     - A picture that was copied in KDE and is read by an X11 program has other bytes than the original. Why isn't known.
     - GNOME can't be told which GPU to use for one desktop. It takes the one that a udev tag names, or picks one itself. Fae asks it over
       Wayland (`drawing_gpu.rs`), uses the same one, and refuses to start if `--gpu` names another.
+      GNOME skips a GPU that it may not open, so on a shared server Fae's service, which is root, could let a desktop open only the
+      chosen one. Not built.
   - On a GPU, GNOME's pictures stay in the GPU's memory until they are encoded, and so do those of a Wayland desktop that someone
     shares with `fae start :0`. Fae offers PipeWire what its GPU can read, and copies each picture once on the GPU, because several
     monitors and watermarks need that. NVIDIA's driver doesn't make programs wait for each other, so they take turns with timelines
@@ -2458,7 +2460,7 @@ Results so far:
   - Tested without a GPU, as an ordinary user, on Ubuntu 24.04:
     - Xfce with Chrome, LibreOffice and a terminal, suspended for more than five minutes: the video, the sound and the same WebSocket went
       on, and so did the terminal's command. A job stopped with Ctrl+Z stayed stopped. Copying into the browser works after waking.
-    - GNOME 46 and sway on Wayland, and a container with `fae start --image`: all stop and go on. Typing in GNOME works after it.
+    - GNOME 46, GNOME 50 and sway on Wayland, and a container with `fae start --image`: all stop and go on. Typing in GNOME works after it.
     - Killing Fae while a desktop is suspended leaves no program behind that is frozen. `fae stop` takes 0.1 s.
     - People who came 300 times while the desktop was being suspended over and over never got a frozen one.
     - A gateway with two servers and three people, whose service was killed and started again in between: all three desktops were
@@ -2474,7 +2476,7 @@ Results so far:
     - Nobody is warned before a desktop ends, and unsaved work is lost. The console doesn't show that one is suspended.
     - With Ubuntu 24.04's WirePlumber 0.4, GNOME on Wayland stays black, because it doesn't know `--profile`. That was so before
       this change. The test used another configuration for it.
-  - Not tested: any GPU (see `docs/GPU-TESTS.md`), KDE, GNOME 50, Rocky Linux 8 and 9, waking after more than six minutes, a real computer
+  - Not tested: any GPU (see `docs/GPU-TESTS.md`), KDE, Rocky Linux 8 and 9, waking after more than six minutes, a real computer
     that sleeps, a recording or an agent in a running desktop (only in unit tests), and macOS. It compiles for Windows.
 
 ## Open questions

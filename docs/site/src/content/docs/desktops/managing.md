@@ -40,7 +40,7 @@ Closing the window disconnects from the virtual desktop and leaves it running. L
 fae stop work
 ```
 
-Stopping a virtual desktop closes its programs, and unsaved work is lost. Restarting the host stops all of its virtual desktops. On a shared server, administrators can also end virtual desktops in the [admin console](/fae/administration/server/admin-console/).
+Stopping a virtual desktop closes its programs, and unsaved work is lost. Restarting the host stops all of its virtual desktops. On a shared server, administrators can also end virtual desktops in the [admin console](/fae/administration/server/admin-console/), or have [unused ones](/fae/administration/server/setup/#unused-virtual-desktops) suspended and ended after some time.
 
 ## Listing virtual desktops
 
