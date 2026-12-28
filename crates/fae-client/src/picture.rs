@@ -176,6 +176,10 @@ impl Painter {
         Self::with(gpu, surface, &window)
     }
 
+    pub fn has_gpu(&self) -> bool {
+        !self.gpu.is_imitated
+    }
+
     /// What can decode the videos where they are drawn. None if the GPU can't.
     pub fn decoder(&self) -> Option<decoder::Gpu> {
         self.gpu.can_decode.then(|| decoder::Gpu {
@@ -1207,6 +1211,7 @@ mod tests {
             frames_per_second: 60,
             threads: 1,
             quality: 23,
+            saves_data: false,
             more_effort: false,
         };
         let mut encoders =

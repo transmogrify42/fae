@@ -1076,6 +1076,7 @@ impl App {
         }
         panel.set_desktop(self.desktop);
         let painter = Painter::new(Arc::clone(&window), display)?;
+        panel.has_gpu(painter.has_gpu());
         if let Some(gpu) = painter.decoder() {
             self.remote.decode_on(gpu);
         }

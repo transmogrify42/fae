@@ -518,6 +518,10 @@ impl Panel {
         self.settings.count(frame.bytes, frame.decoding);
     }
 
+    pub fn has_gpu(&mut self, has_one: bool) {
+        self.settings.numbers.has_glass = has_one;
+    }
+
     /// One of the frames hasn't been shown.
     pub fn count_dropped(&mut self) {
         self.settings.count_dropped();
@@ -1033,7 +1037,8 @@ impl Panel {
                 draw_strip(ui, free);
             }
             if self.choices.shows_numbers {
-                self.settings.draw_numbers(&context, free);
+                let chosen = &mut self.choices.metrics;
+                self.settings.numbers.draw(&context, free, chosen);
             }
             if let Some(shape) = self.shape() {
                 self.float(
@@ -1162,6 +1167,9 @@ impl Panel {
         self.is_stale |= next != self.open;
         let mut layer = self.screen.finish(window, output);
         layer.panes.clone_from(&self.strip.panes);
+        if self.choices.shows_numbers {
+            layer.panes.extend(&self.settings.numbers.panes);
+        }
         layer
     }
 

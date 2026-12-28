@@ -2479,13 +2479,17 @@ Results so far:
   - Not tested: any GPU (see `docs/GPU-TESTS.md`), KDE, Rocky Linux 8 and 9, waking after more than six minutes, a real computer
     that sleeps, a recording or an agent in a running desktop (only in unit tests), and macOS. It compiles for Windows.
 - [ ] Faster than other remote desktops by at least 20% where that can show: frames, delay, and the load of both computers.
-  - [x] The app and the page on computers without a GPU. With the desktop and the app on the same 4 cores, the app shows 47.8
-    frames per second of a 1080p video instead of 3.5, and the page 44.8 instead of 41.
+  - [x] The app and the page on computers without a GPU. With the desktop and the app on the same 4 cores, the app shows 51
+    frames per second of a 1080p video instead of 3.5, and the page 48.8 instead of 41. Selkies shows 60, with less of the CPU.
   - [x] The numbers about the picture count dropped frames, and show the load of the server and of this computer, and what decoding
     takes. Not tested: any GPU. Macs, and AMD's and Intel's GPUs on Windows, don't say theirs, and browsers say nothing.
-  - [ ] The numbers with a graph for each, and a choice of which ones show. Only the frames at first.
+  - [x] The numbers with a graph for each, and a choice of which ones show. Only the frames at first. Not tested: glass on a GPU.
   - [ ] Exact pixels all the time on fast networks: rows are filtered as in ZPNG and compressed with Zstandard. Fae finds out by
     itself when the connection and both computers are fast enough.
+  - [x] Fast connections get H.264 with simpler packing (CAVLC): 13% to 24% more data for the same picture, but 4.7 ms instead of
+    7.1 to encode one of a video on one core, and 2.2 ms instead of 4.5 to decode it.
+  - [ ] Fewer copies. Without a GPU, the server copies a picture three times before it is encoded, and the app five times after
+    decoding it.
   - [ ] 120 frames per second and more without a GPU.
 - [ ] A comparison with Selkies, KasmVNC and TigerVNC in the documentation: frames, dropped frames, delay, data, and the CPU, GPU
   and memory of both computers. One test is on a fast local network, where KasmVNC uses QOI, with 60 and with 120 frames per second.

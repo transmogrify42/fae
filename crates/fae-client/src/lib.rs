@@ -42,6 +42,7 @@ mod menu;
 mod monitors;
 mod mouse3d;
 pub mod network;
+mod numbers;
 mod one_app;
 mod overlay;
 mod panel;

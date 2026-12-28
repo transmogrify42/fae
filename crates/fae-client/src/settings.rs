@@ -3,6 +3,7 @@
 use crate::another_device::AnotherDevice;
 use crate::clipboard_settings::ClipboardSettings;
 use crate::connecting::Connecting;
+use crate::numbers::{Metrics, Numbers};
 use crate::recordings::Recordings;
 use crate::strip::Strip;
 use crate::ui::{self, Colors, Icon, bold, button, card, cross, ring, row, toggle};
@@ -73,6 +74,7 @@ pub struct Choices {
     pub less_data: bool,
     /// Keeps the frame rate and the like in view.
     pub shows_numbers: bool,
+    pub metrics: Metrics,
     /// Doesn't want to hear the desktop.
     pub is_muted: bool,
     pub full_screen: bool,
@@ -194,6 +196,7 @@ pub struct Settings {
     watches: bool,
     /// What it says about the picture.
     state_now: [String; 10],
+    pub numbers: Numbers,
 }
 
 impl Settings {
@@ -254,6 +257,23 @@ impl Settings {
             .as_secs_f64()
             .max(0.001);
         let shown = count.frames.saturating_sub(count.dropped);
+        let percent = |share: f32| share * 100.0;
+        let all = (shown + count.dropped + quality.missed).max(1);
+        let decoding = count.decoding.map(|time| time.as_secs_f64() / seconds);
+        // In the order of `Metric`.
+        self.numbers.add([
+            Some((f64::from(shown) / seconds) as f32),
+            Some(percent(
+                (count.dropped + quality.missed) as f32 / all as f32,
+            )),
+            Some(delay.as_secs_f32() * 1000.0),
+            Some((count.bytes as f64 * 8e-6 / seconds) as f32),
+            quality.processor.map(percent),
+            quality.graphics.map(percent),
+            own.processor.map(percent),
+            own.graphics.map(percent),
+            decoding.map(|share| percent(share as f32)),
+        ]);
         let state = describe(quality.limit, self.less_data, self.full_color);
         self.state_now = [
             state.into(),
@@ -487,54 +507,10 @@ impl Settings {
         choice(ui, "Speed limit", "", limit, all, name);
         let about = "Colored text and fine lines look softer";
         switch(ui, "Use less data", about, &mut choices.less_data);
-        let about = "In a corner while you work";
-        switch(
-            ui,
-            "Show frame rate and delay",
-            about,
-            &mut choices.shows_numbers,
-        );
+        let about = "In a corner. A click on it shows more.";
+        switch(ui, "Show frame rate", about, &mut choices.shows_numbers);
         ui.add_space(8.0);
         self.quality(ui, Colors::of(ui.ctx()));
-    }
-
-    /// The numbers in the lower right corner. The mouse goes through them.
-    pub fn draw_numbers(&self, context: &egui::Context, free: Rect) {
-        let [_, delay, _, frames, dropped, data, _, _, server, own] = &self.state_now;
-        if delay.is_empty() {
-            return;
-        }
-        let colors = Colors::of(context);
-        let layer = egui::LayerId::new(egui::Order::Background, Id::unique("numbers"));
-        let painter = context.layer_painter(layer);
-        let corner = free.right_bottom() - vec2(12.0, 12.0);
-        // Nothing beside them says what they are.
-        let picture = [
-            format!("{delay} delay"),
-            frames.replace("per", "frames per"),
-            format!("{dropped} dropped"),
-            data.clone(),
-        ];
-        let load = [("Server", server), ("This computer", own)];
-        let load = load.map(|(name, load)| match load.is_empty() {
-            true => String::new(),
-            false => format!("{name}: {load}"),
-        });
-        // Each has its place, so that nothing moves when a number changes.
-        let rows = [
-            (&picture[..], &[12.0, 104.0, 244.0, 336.0][..]),
-            (&load[..], &[12.0, 244.0][..]),
-        ];
-        let size = vec2(470.0, 50.0);
-        let area = Rect::from_min_size(corner - size, size);
-        painter.rect_filled(area, 10.0, colors.panel.gamma_multiply(0.92));
-        for (row, (texts, places)) in rows.into_iter().enumerate() {
-            for (text, left) in texts.iter().zip(places) {
-                let place = area.left_top() + vec2(*left, 15.0 + 20.0 * row as f32);
-                let font = FontId::proportional(13.0);
-                painter.text(place, egui::Align2::LEFT_CENTER, text, font, colors.text);
-            }
-        }
     }
 
     fn quality(&self, ui: &mut Ui, colors: &Colors) {
