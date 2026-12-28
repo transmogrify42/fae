@@ -12,7 +12,7 @@ import { parse, plain } from "../src/markdown.ts";
 import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
 import { initials, isTooLarge, summary } from "../src/people.ts";
-import { convert } from "../src/plain.ts";
+import { compare, convert } from "../src/plain.ts";
 import { FRAME, Playing, RATE } from "../src/playing.ts";
 import { describe } from "../src/quality.ts";
 import { ON_THE_WAY, Rate } from "../src/rate.ts";
@@ -181,6 +181,31 @@ test("colors are what the shader makes of them", () => {
         });
       }
     }
+  }
+});
+
+test("only blocks that have changed are drawn again", () => {
+  const [width, height] = [40, 20];
+  const chroma = { offset: 800, stride: 40 };
+  const kinds = [
+    [{ offset: 0, stride: 40 }, { offset: 800, stride: 20 }, { offset: 1000, stride: 20 }],
+    [{ offset: 0, stride: 40 }, chroma],
+  ];
+  for (const layout of kinds) {
+    const before: Planes = { width, height, isFull: false, data: new Uint8Array(1200), layout };
+    const changes = (at: number[]) => {
+      const now = { ...before, data: before.data.slice() };
+      at.forEach((i) => (now.data[i] = 1));
+      const changed = new Uint8Array(6);
+      assert.ok(compare(now, before, changed));
+      return [...changed];
+    };
+    assert.deepEqual(changes([]), [0, 0, 0, 0, 0, 0]);
+    assert.deepEqual(changes([15, 40 * 19 + 39]), [1, 0, 0, 0, 0, 1]);
+    // The last value of U and V, and one of the second block.
+    assert.deepEqual(changes([1199]), [0, 0, 0, 0, 0, 1]);
+    assert.deepEqual(changes([800 + (layout.length === 3 ? 8 : 16)]), [0, 1, 0, 0, 0, 0]);
+    assert.equal(compare({ ...before, width: 32 }, before, new Uint8Array(6)), false);
   }
 });
 

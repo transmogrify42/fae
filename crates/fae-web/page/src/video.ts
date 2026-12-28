@@ -9,6 +9,8 @@ export interface Planes {
   /** Where each plane starts, and how many bytes from one row to the next. With only two, the
    * second one has U and V in turns. */
   layout: PlaneLayout[];
+  /** The same as the browser has it. It is only there until the next one has been decoded. */
+  frame?: VideoFrame;
 }
 
 const SLICE = 1;
@@ -122,6 +124,9 @@ export class Video {
   /** Where the next picture goes. */
   #waiting: { resolve: (frame: VideoFrame) => void; reject: (reason: unknown) => void } | undefined;
   #data = new Uint8Array();
+  /** The one before, so that it can still be compared. */
+  #before = new Uint8Array();
+  #frame: VideoFrame | undefined;
   /** For browsers that only give colors. */
   #planes = new Uint8Array();
 
@@ -141,11 +146,9 @@ export class Video {
       const type = start === undefined ? "delta" : "key";
       decoder.decode(new EncodedVideoChunk({ type, timestamp: this.#count++, data }));
     });
-    try {
-      return await this.#read(frame, isAv1);
-    } finally {
-      frame.close();
-    }
+    this.#frame?.close();
+    this.#frame = frame;
+    return { ...(await this.#read(frame, isAv1)), frame };
   }
 
   close(): void {
@@ -153,6 +156,8 @@ export class Video {
       this.#decoder.close();
     }
     this.#decoder = undefined;
+    this.#frame?.close();
+    this.#frame = undefined;
     this.#waiting?.reject(new Error("The connection has ended"));
     this.#waiting = undefined;
   }
@@ -180,6 +185,7 @@ export class Video {
     if (!kinds.includes(String(frame.format)) && red === undefined) {
       throw new Error(`This browser decodes video as ${frame.format}, which Fae can't use`);
     }
+    [this.#data, this.#before] = [this.#before, this.#data];
     const size = frame.allocationSize();
     if (this.#data.length !== size) {
       this.#data = new Uint8Array(size);

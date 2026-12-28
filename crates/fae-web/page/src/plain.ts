@@ -139,6 +139,53 @@ export function convert(
   }
 }
 
+/** Marks the blocks where two pictures of a video differ. Returns false if they can't be compared. */
+export function compare(now: Planes, before: Planes, changed: Uint8Array): boolean {
+  const { width, height, isFull, layout } = now;
+  // Four values at a time are much faster than one.
+  const isAligned = layout.every(({ offset, stride }, i) => {
+    const old = before.layout[i];
+    return offset % 4 === 0 && stride % 4 === 0 && old?.offset === offset && old.stride === stride;
+  });
+  // After a damaged picture, both can be in the same place.
+  if (now.data === before.data || !isAligned) {
+    return false;
+  }
+  if (before.width !== width || before.height !== height || before.isFull !== isFull) {
+    return false;
+  }
+  const [all, old] = [now, before].map(
+    ({ data }) => new Uint32Array(data.buffer, data.byteOffset, data.length >> 2),
+  ) as [Uint32Array, Uint32Array];
+  const across = Math.ceil(width / SIDE);
+  layout.forEach(({ offset, stride }, plane) => {
+    const isHalf = plane > 0 && !isFull;
+    const side = isHalf ? SIDE / 2 : SIDE;
+    const words = (isHalf && layout.length === 3 ? side : SIDE) / 4;
+    const rows = isHalf ? Math.ceil(height / 2) : height;
+    for (let y = 0; y < rows; y++) {
+      const from = (offset + y * stride) / 4;
+      const end = from + stride / 4;
+      const first = Math.floor(y / side) * across;
+      for (let block = 0, at = from; block < across; block++, at += words) {
+        if (changed[first + block] === 0) {
+          for (let i = at; i < at + words && i < end; i++) {
+            if (all[i] !== old[i]) {
+              changed[first + block] = 1;
+              break;
+            }
+          }
+        }
+      }
+    }
+  });
+  return true;
+}
+
+/** The browser draws videos much faster than `convert`, but always all of it. So that is only worth
+ * it for more than one in this many blocks. */
+const FEW = 4;
+
 export class PlainPainter implements Painter {
   #canvas: OffscreenCanvas;
   #context: OffscreenCanvasRenderingContext2D;
@@ -166,8 +213,10 @@ export class PlainPainter implements Painter {
   }
 
   setVideo(planes: Planes): void {
+    if (!this.#video || !compare(planes, this.#video, this.#isOld)) {
+      this.#isOld.fill(1);
+    }
     this.#video = planes;
-    this.#isOld.fill(1);
   }
 
   setDetails(planes: Planes | undefined): void {
@@ -206,6 +255,7 @@ export class PlainPainter implements Painter {
   draw(width: number, height: number): void {
     this.#resize(width, height);
     const across = Math.ceil(width / SIDE);
+    this.#drawMoving(width, across);
     for (let top = 0, first = 0; top < height; top += SIDE, first += across) {
       const state = this.#state.subarray(first, first + across);
       const bottom = Math.min(top + SIDE, height);
@@ -219,6 +269,32 @@ export class PlainPainter implements Painter {
       }
     }
     this.#isOld.fill(0);
+  }
+
+  /** Whatever moves has no color for each pixel, so it looks the same if the browser draws it. */
+  #drawMoving(width: number, across: number): void {
+    const { frame } = this.#video!;
+    const isWhole = this.#details === undefined;
+    const wanted = this.#state.map((state, i) =>
+      Number((state & 2) === 0 && (isWhole || (state & 1) !== 0) && this.#isOld[i] === 1),
+    );
+    const count = wanted.reduce((sum, one) => sum + one, 0);
+    if (!frame || count * FEW < wanted.length) {
+      return;
+    }
+    this.#context.save();
+    if (count < wanted.length) {
+      this.#context.beginPath();
+      for (let first = 0, top = 0; first < wanted.length; first += across, top += SIDE) {
+        for (const [from, to] of runs(wanted.subarray(first, first + across))) {
+          this.#context.rect(from * SIDE, top, Math.min(to * SIDE, width) - from * SIDE, SIDE);
+        }
+      }
+      this.#context.clip();
+    }
+    this.#context.drawImage(frame, 0, 0);
+    this.#context.restore();
+    wanted.forEach((one, i) => (this.#isOld[i]! &= 1 - one));
   }
 
   #resize(width: number, height: number): void {
