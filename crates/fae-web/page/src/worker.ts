@@ -195,8 +195,8 @@ function watch(data: Watching): void {
       player?.close();
       player = new Player(
         data.recording,
-        createPainter(data.canvas),
         // Only those who are connected can watch.
+        createPainter(data.canvas, strips!.exports),
         strips!,
         (write) => current?.send((message) => write(message._initRecordings())),
         tell,
@@ -520,8 +520,8 @@ async function run(start: Start): Promise<Final> {
   });
   const { canvas, address, signIn, showsCertificate, comesBack } = start;
   let { proofs } = start;
-  strips = await Strips.load(fetch("/strips.wasm"));
-  const painter = createPainter(canvas);
+  strips = await Strips.load(fetch("/canvas.wasm"));
+  const painter = createPainter(canvas, strips.exports);
   service = signIn && new Service(signIn, tell);
   let wasConnected = false;
   while (true) {

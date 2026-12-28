@@ -249,7 +249,7 @@ export class Player {
     const messages = await this.#load(pieceAt(this.#pieces, at));
     if (!this.#small) {
       const canvas = new OffscreenCanvas(1, 1);
-      this.#small = { canvas, pictures: new Pictures(createPainter(canvas), this.#strips) };
+      this.#small = { canvas, pictures: new Pictures(createPainter(canvas, this.#strips.exports), this.#strips) };
     }
     const { canvas, pictures } = this.#small;
     const start = performance.now();

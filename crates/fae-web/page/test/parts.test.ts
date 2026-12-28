@@ -12,7 +12,7 @@ import { parse, plain } from "../src/markdown.ts";
 import { Layout } from "../src/layout.ts";
 import { ToClient } from "../src/messages.ts";
 import { initials, isTooLarge, summary } from "../src/people.ts";
-import { compare, convert } from "../src/plain.ts";
+import { areas } from "../src/plain.ts";
 import { FRAME, Playing, RATE } from "../src/playing.ts";
 import { describe } from "../src/quality.ts";
 import { ON_THE_WAY, Rate } from "../src/rate.ts";
@@ -20,7 +20,7 @@ import { rate } from "../src/screen.ts";
 import { fold, hits, outline } from "../src/shapes.ts";
 import { Fingers, stylus } from "../src/touch.ts";
 import { read } from "../src/gamepads.ts";
-import { type Planes, codec, codecOfAv1, planes } from "../src/video.ts";
+import { codec, codecOfAv1, planes } from "../src/video.ts";
 
 test("a screen's speed shows in when pictures are drawn", () => {
   const drawn = (each: number) => Array.from({ length: 41 }, (_, index) => index * each);
@@ -102,111 +102,6 @@ test("the name of AV1 is found only where a video can start", () => {
   assert.equal(codecOfAv1(new Uint8Array(small)), "av01.0.09M.08");
   assert.equal(codecOfAv1(new Uint8Array(full)), "av01.1.09M.08");
   assert.equal(codecOfAv1(new Uint8Array([0x12, 0, 0x32, 3, 1, 2, 3])), undefined);
-});
-
-test("colors are what the shader makes of them", () => {
-  const [width, height] = [48, 16];
-  const noise = (length: number, seed: number) =>
-    Uint8Array.from({ length }, (_, i) => Math.imul(i + seed, 2654435761) >>> 24);
-  const quarter = (width * height) / 4;
-  const separate: Planes = {
-    width,
-    height,
-    isFull: false,
-    data: noise(quarter * 6, 1),
-    layout: [
-      { offset: 0, stride: width },
-      { offset: quarter * 4, stride: width / 2 },
-      { offset: quarter * 5, stride: width / 2 },
-    ],
-  };
-  const shared: Planes = {
-    width,
-    height,
-    isFull: false,
-    data: noise(quarter * 6, 7),
-    layout: [{ offset: 0, stride: width }, { offset: quarter * 4, stride: width }],
-  };
-  const full: Planes = {
-    width,
-    height,
-    isFull: true,
-    data: noise(quarter * 12, 3),
-    layout: [0, 4, 8].map((start) => ({ offset: quarter * start, stride: width })),
-  };
-  const value = ({ data, layout }: Planes, plane: number, x: number, y: number) => {
-    const isShared = layout.length === 2 && plane > 0;
-    const { offset, stride } = layout[isShared ? 1 : plane]!;
-    return data[offset + y * stride + (isShared ? x * 2 + plane - 1 : x)]!;
-  };
-  const limit = (value: number) => Math.min(Math.max(value, 0), 255);
-
-  for (const [video, details] of [
-    [separate, shared],
-    [shared, separate],
-    [shared, undefined],
-    [full, undefined],
-  ]) {
-    const words = new Uint32Array(width * height);
-    const pixels = new Uint8Array(words.buffer);
-    // The details of the second block are out of date.
-    convert(words, video!, details, new Uint8Array([0, 1, 0]), [0, height], [0, width]);
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const [across, down] = [1 - 2 * (x & 1), 1 - 2 * (y & 1)];
-        const [column, row] = video!.isFull ? [x, y] : [x >> 1, y >> 1];
-        const [u, v] = [0, 1].map((which) => {
-          const plain = value(video!, 1 + which, column, row);
-          if (!details || x >> 4 === 1) {
-            return plain;
-          }
-          const place = column + (which * width) / 2;
-          return limit(
-            plain +
-              across * (value(details, 0, place, row) - 128) +
-              down * (value(details, 0, place, row + height / 2) - 128) +
-              across * down * (value(details, 1 + which, column, row) - 128),
-          );
-        }) as [number, number];
-        const light = (value(video!, 0, x, y) - 16) / 219;
-        const [blue, red] = [(u - 128) / 224, (v - 128) / 224];
-        const expected = [
-          light + 1.5748 * red,
-          light - 0.1873 * blue - 0.4681 * red,
-          light + 1.8556 * blue,
-        ];
-        expected.forEach((color, i) => {
-          const difference = pixels[(y * width + x) * 4 + i]! - limit(color * 255);
-          assert.ok(Math.abs(difference) <= 0.51, `${x} ${y} ${i}: ${difference}`);
-        });
-      }
-    }
-  }
-});
-
-test("only blocks that have changed are drawn again", () => {
-  const [width, height] = [40, 20];
-  const chroma = { offset: 800, stride: 40 };
-  const kinds = [
-    [{ offset: 0, stride: 40 }, { offset: 800, stride: 20 }, { offset: 1000, stride: 20 }],
-    [{ offset: 0, stride: 40 }, chroma],
-  ];
-  for (const layout of kinds) {
-    const before: Planes = { width, height, isFull: false, data: new Uint8Array(1200), layout };
-    const changes = (at: number[]) => {
-      const now = { ...before, data: before.data.slice() };
-      at.forEach((i) => (now.data[i] = 1));
-      const changed = new Uint8Array(6);
-      assert.ok(compare(now, before, changed));
-      return [...changed];
-    };
-    assert.deepEqual(changes([]), [0, 0, 0, 0, 0, 0]);
-    assert.deepEqual(changes([15, 40 * 19 + 39]), [1, 0, 0, 0, 0, 1]);
-    // The last value of U and V, and one of the second block.
-    assert.deepEqual(changes([1199]), [0, 0, 0, 0, 0, 1]);
-    assert.deepEqual(changes([800 + (layout.length === 3 ? 8 : 16)]), [0, 1, 0, 0, 0, 0]);
-    assert.equal(compare({ ...before, width: 32 }, before, new Uint8Array(6)), false);
-  }
 });
 
 test("the list of people says who else is there", () => {
@@ -475,4 +370,10 @@ test("colors become Y, U and V again", () => {
   planes(pixels, { offset: 0, stride: 16 }, 2, 3, 3, all, true);
   assert.deepEqual([...all.subarray(9, 18)], [128, 128, 99, 128, 128, 99, 128, 128, 99]);
   assert.deepEqual([...all.subarray(18)], [128, 128, 205, 128, 128, 205, 128, 128, 205]);
+});
+
+test("areas with moving blocks", () => {
+  const chosen = Uint8Array.from([0, 1, 0, 1, /**/ 0, 1, 0, 1, /**/ 0, 1, 1, 0, /**/ 0, 0, 0, 1]);
+  assert.deepEqual(areas(chosen, 4), [[1, 0, 2, 2], [3, 0, 4, 2], [1, 2, 3, 3], [3, 3, 4, 4]]);
+  assert.deepEqual(areas(new Uint8Array(4), 2), []);
 });

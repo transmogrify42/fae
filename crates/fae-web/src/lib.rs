@@ -165,7 +165,7 @@ fn file<'a>(
         "/page.css" => ("text/css", include_bytes!("../built/page.css")),
         "/page.js" => ("text/javascript", include_bytes!("../built/page.js")),
         "/speaker.js" => ("text/javascript", include_bytes!("../built/speaker.js")),
-        "/strips.wasm" => ("application/wasm", include_bytes!("../built/strips.wasm")),
+        "/canvas.wasm" => ("application/wasm", include_bytes!("../built/canvas.wasm")),
         "/worker.js" => ("text/javascript", include_bytes!("../built/worker.js")),
         "/atkinson.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson.woff2")),
         "/atkinson-ext.woff2" => ("font/woff2", include_bytes!("../fonts/atkinson-ext.woff2")),

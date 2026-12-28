@@ -11,13 +11,6 @@ export interface Planes {
   layout: PlaneLayout[];
 }
 
-/** A picture that is only there until the next one has been decoded. */
-export interface Decoded {
-  frame: VideoFrame;
-  isFull: boolean;
-  /** Reading what is in it takes a while. */
-  read: () => Promise<Planes>;
-}
 
 const SLICE = 1;
 const WHOLE_SLICE = 5;
@@ -131,14 +124,12 @@ export class Video {
   /** Where the next picture goes. */
   #waiting: { resolve: (frame: VideoFrame) => void; reject: (reason: unknown) => void } | undefined;
   #data = new Uint8Array();
-  /** The one before, so that it can still be compared. */
-  #before = new Uint8Array();
-  #frame: VideoFrame | undefined;
   /** For browsers that only give colors. */
   #planes = new Uint8Array();
 
-  /** Must not be called again before it is done. Fails if something is damaged. */
-  async decode(data: Uint8Array, isAv1 = false): Promise<Decoded> {
+  /** Returns what is there until this is called again, which must not be before it is done. Fails if
+   * something is damaged. */
+  async decode(data: Uint8Array, isAv1 = false): Promise<Planes> {
     const start = isAv1 ? codecOfAv1(data) : codec(data);
     if (start !== undefined && (start !== this.#codec || this.#decoder?.state !== "configured")) {
       this.close();
@@ -155,9 +146,11 @@ export class Video {
       const type = start === undefined ? "delta" : "key";
       decoder.decode(new EncodedVideoChunk({ type, timestamp, data }));
     });
-    this.#frame?.close();
-    this.#frame = frame;
-    return { frame, isFull: isAv1, read: () => this.#read(frame, isAv1) };
+    try {
+      return await this.#read(frame, isAv1);
+    } finally {
+      frame.close();
+    }
   }
 
   close(): void {
@@ -165,8 +158,6 @@ export class Video {
       this.#decoder.close();
     }
     this.#decoder = undefined;
-    this.#frame?.close();
-    this.#frame = undefined;
     this.#waiting?.reject(new Error("The connection has ended"));
     this.#waiting = undefined;
   }
@@ -194,7 +185,6 @@ export class Video {
     if (!kinds.includes(String(frame.format)) && red === undefined) {
       throw new Error(`This browser decodes video as ${frame.format}, which Fae can't use`);
     }
-    [this.#data, this.#before] = [this.#before, this.#data];
     const size = frame.allocationSize();
     if (this.#data.length !== size) {
       this.#data = new Uint8Array(size);

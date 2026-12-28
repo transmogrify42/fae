@@ -2,7 +2,8 @@
 
 import { SIDE } from "./blocks.ts";
 import { PlainPainter } from "./plain.ts";
-import type { Decoded, Planes } from "./video.ts";
+import type { Exports } from "./strips.ts";
+import type { Planes } from "./video.ts";
 
 const CORNER = `#version 300 es
 // One triangle that is large enough to cover everything.
@@ -77,11 +78,7 @@ export interface Painter {
   /** Whether there is a color for each pixel. */
   readonly hasDetails: boolean;
 
-  /** Whether the next `setVideo` needs to know what is in the picture, which `state` is about. If not,
-   * it still wants to know once nothing moves. */
-  needsPlanes(state: Uint8Array): boolean;
-
-  setVideo(video: Decoded, planes: Planes | undefined): void;
+  setVideo(planes: Planes): void;
 
   /** None if there is only one video. */
   setDetails(planes: Planes | undefined): void;
@@ -104,7 +101,7 @@ export interface Painter {
  * WebGL, and not every browser says so by itself. */
 const EMULATED = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 
-export function createPainter(canvas: OffscreenCanvas): Painter {
+export function createPainter(canvas: OffscreenCanvas, exports: Exports): Painter {
   // A canvas that has been asked for one kind of drawing can't do the other.
   if (hasGpu(new OffscreenCanvas(1, 1))) {
     const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
@@ -112,7 +109,7 @@ export function createPainter(canvas: OffscreenCanvas): Painter {
       return new GpuPainter(gl);
     }
   }
-  return new PlainPainter(canvas);
+  return new PlainPainter(canvas, exports);
 }
 
 function hasGpu(canvas: OffscreenCanvas): boolean {
@@ -149,11 +146,7 @@ class GpuPainter implements Painter {
     return this.#hasDetails || this.#isFull;
   }
 
-  needsPlanes(): boolean {
-    return true;
-  }
-
-  setVideo(_video: Decoded, planes: Planes): void {
+  setVideo(planes: Planes): void {
     this.#isShared[0] = this.#setPlanes(["luma", "blue", "red"], planes);
     this.#isFull = planes.isFull;
   }

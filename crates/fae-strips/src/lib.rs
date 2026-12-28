@@ -4,9 +4,6 @@
 //! how much more green changed than blue, and one with how much more green changed than red.
 //! Zstandard packs what is left of that.
 
-#[cfg(target_arch = "wasm32")]
-mod page;
-
 use zstd_safe::{CCtx, DCtx};
 
 /// The quickest one that Zstandard has names for. Others take much longer and save little.

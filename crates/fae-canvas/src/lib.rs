@@ -1,0 +1,572 @@
+//! Draws the desktop without a GPU, for the page for browsers. It only works out the blocks that look
+//! different from before.
+
+#[cfg(target_arch = "wasm32")]
+mod page;
+
+use fae_strips::SIDE;
+
+/// Where a plane begins, and how many bytes there are from one row to the next.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Plane {
+    pub offset: usize,
+    pub stride: usize,
+}
+
+/// How a decoded picture is kept: Y, U and V.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Shape {
+    pub width: usize,
+    pub height: usize,
+    /// There is a color for each pixel, and not only for every four.
+    pub is_full: bool,
+    pub planes: [Plane; 3],
+    /// Bytes from one color to the next: 2 if U and V take turns.
+    pub step: usize,
+}
+
+impl Shape {
+    /// Whether all of it is in so many bytes, and drawing never reads beyond them.
+    fn fits(&self, bytes: usize) -> bool {
+        let half = if self.is_full { 1 } else { 2 };
+        self.width > 0
+            && self.height > 0
+            && (self.is_full || (self.width.is_multiple_of(2) && self.height.is_multiple_of(2)))
+            && (self.step == 1 || self.step == 2)
+            && self.planes.iter().enumerate().all(|(i, plane)| {
+                let (columns, rows) = match i {
+                    0 => (self.width, self.height),
+                    _ => (
+                        self.width / half * self.step - (self.step - 1),
+                        self.height / half,
+                    ),
+                };
+                plane.stride >= columns
+                    && plane.offset + plane.stride * (rows - 1) + columns <= bytes
+            })
+    }
+}
+
+/// A video's newest picture, and the one before.
+#[derive(Default)]
+struct Video {
+    data: Vec<u8>,
+    shape: Shape,
+    before: Vec<u8>,
+    shape_before: Shape,
+}
+
+impl Video {
+    fn room(&mut self, bytes: usize) -> &mut [u8] {
+        std::mem::swap(&mut self.data, &mut self.before);
+        self.shape_before = std::mem::take(&mut self.shape);
+        self.data.resize(bytes, 0);
+        &mut self.data
+    }
+
+    fn is_comparable(&self) -> bool {
+        self.shape == self.shape_before && self.data.len() == self.before.len()
+    }
+
+    /// Marks the blocks where this part of a plane differs from before. A block has `WIDE` bytes and `high`
+    /// rows in it.
+    fn mark<const WIDE: usize>(
+        &self,
+        Plane { offset, stride }: Plane,
+        (bytes, rows): (usize, usize),
+        high: usize,
+        old: &mut [bool],
+        across: usize,
+    ) {
+        for y in 0..rows {
+            let from = offset + y * stride;
+            let [now, before] = [&self.data, &self.before].map(|data| &data[from..][..bytes]);
+            let (now, rest) = now.as_chunks::<WIDE>();
+            let (before, rest_before) = before.as_chunks::<WIDE>();
+            let old = &mut old[y / high * across..][..across];
+            for (old, (now, before)) in old.iter_mut().zip(now.iter().zip(before)) {
+                *old |= now != before;
+            }
+            if rest != rest_before {
+                old[now.len()] = true;
+            }
+        }
+    }
+}
+
+/// What the state of a block has if it only has a color for every four pixels.
+const COARSE: u8 = 1;
+/// What it has if its original pixels are shown.
+const EXACT: u8 = 2;
+
+#[derive(Default)]
+pub struct Canvas {
+    video: Video,
+    details: Video,
+    has_details: bool,
+    state: Vec<u8>,
+    /// Which blocks have to be drawn.
+    old: Vec<bool>,
+    /// Red, green, blue and 255.
+    pixels: Vec<u8>,
+    /// Which blocks the last drawing has changed, with 1 for each.
+    drawn: Vec<u8>,
+}
+
+impl Canvas {
+    /// Where the next picture of a video goes. Say with `set_video` or `set_details` what is there then.
+    pub fn room(&mut self, is_details: bool, bytes: usize) -> &mut [u8] {
+        let video = if is_details {
+            &mut self.details
+        } else {
+            &mut self.video
+        };
+        video.room(bytes)
+    }
+
+    /// Returns false if that can't be right.
+    pub fn set_video(&mut self, shape: Shape) -> bool {
+        if !shape.fits(self.video.data.len()) {
+            return false;
+        }
+        self.video.shape = shape;
+        let Shape { width, height, .. } = shape;
+        let across = width.div_ceil(SIDE);
+        let blocks = across * height.div_ceil(SIDE);
+        self.pixels.resize(width * height * 4, 255);
+        if !self.video.is_comparable() || self.old.len() != blocks {
+            self.old.clear();
+            self.old.resize(blocks, true);
+            return true;
+        }
+        let [light, colors @ ..] = shape.planes;
+        let old = &mut self.old;
+        self.video
+            .mark::<SIDE>(light, (width, height), SIDE, old, across);
+        if shape.is_full {
+            for plane in colors {
+                self.video
+                    .mark::<SIDE>(plane, (width, height), SIDE, old, across);
+            }
+        } else if shape.step == 2 {
+            let size = (width, height / 2);
+            self.video
+                .mark::<SIDE>(colors[0], size, SIDE / 2, old, across);
+        } else {
+            for plane in colors {
+                let size = (width / 2, height / 2);
+                self.video
+                    .mark::<{ SIDE / 2 }>(plane, size, SIDE / 2, old, across);
+            }
+        }
+        true
+    }
+
+    /// None if there is only one video. Returns false if that can't be right.
+    pub fn set_details(&mut self, shape: Option<Shape>) -> bool {
+        let had_details = std::mem::replace(&mut self.has_details, shape.is_some());
+        let Some(shape) = shape else {
+            if had_details {
+                self.old.fill(true);
+            }
+            return true;
+        };
+        if shape.is_full || !shape.fits(self.details.data.len()) {
+            self.has_details = false;
+            return false;
+        }
+        self.details.shape = shape;
+        let Shape { width, height, .. } = shape;
+        let across = width.div_ceil(SIDE);
+        let is_known = self.old.len() == across * height.div_ceil(SIDE);
+        if !had_details || !is_known || !self.details.is_comparable() {
+            self.old.fill(true);
+            return true;
+        }
+        let [places, diagonals @ ..] = shape.planes;
+        let quarter = (width / 2, height / 2);
+        let old = &mut self.old;
+        for (right, down) in [
+            (0, 0),
+            (width / 2, 0),
+            (0, height / 2),
+            (width / 2, height / 2),
+        ] {
+            let part = Plane {
+                offset: places.offset + down * places.stride + right,
+                ..places
+            };
+            self.details
+                .mark::<{ SIDE / 2 }>(part, quarter, SIDE / 2, old, across);
+        }
+        if shape.step == 2 {
+            let size = (width, height / 2);
+            self.details
+                .mark::<SIDE>(diagonals[0], size, SIDE / 2, old, across);
+        } else {
+            for plane in diagonals {
+                self.details
+                    .mark::<{ SIDE / 2 }>(plane, quarter, SIDE / 2, old, across);
+            }
+        }
+        true
+    }
+
+    /// Says what each block shows.
+    pub fn set_blocks(&mut self, state: &[u8]) {
+        if self.state.len() != state.len() {
+            self.state = state.to_vec();
+            self.old.fill(true);
+            return;
+        }
+        for ((old, before), now) in self.old.iter_mut().zip(&mut self.state).zip(state) {
+            *old |= std::mem::replace(before, *now) != *now;
+        }
+    }
+
+    /// Works out what has to be drawn again, and returns which blocks that are, with 1 for each.
+    pub fn draw(&mut self) -> &[u8] {
+        self.drawn.clear();
+        self.drawn.resize(self.old.len(), 0);
+        let shape = self.video.shape;
+        let details = &self.details.shape;
+        let is_right = !self.has_details
+            || shape.is_full
+            || (details.width, details.height) == (shape.width, shape.height);
+        if shape.width == 0 || self.state.len() != self.old.len() || !is_right {
+            return &self.drawn;
+        }
+        let across = shape.width.div_ceil(SIDE);
+        for (block, old) in self.old.iter_mut().enumerate() {
+            let state = self.state[block];
+            if !std::mem::take(old) || state & EXACT != 0 {
+                continue;
+            }
+            self.drawn[block] = 1;
+            let place = (block % across * SIDE, block / across * SIDE);
+            if shape.is_full {
+                draw_full(&self.video, place, &mut self.pixels);
+            } else {
+                let details = (self.has_details && state & COARSE == 0).then_some(&self.details);
+                draw_block(&self.video, details, place, &mut self.pixels);
+            }
+        }
+        &self.drawn
+    }
+
+    /// All that were worked out so far.
+    pub fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+}
+
+/// Numbers in fixed point have this many bits after the point.
+const BITS: u32 = 14;
+
+/// From BT.709 with limited range to what a byte can have.
+const fn fixed(factor: f64) -> i32 {
+    let value = factor * 255.0 * (1 << BITS) as f64;
+    (if value < 0.0 {
+        value - 0.5
+    } else {
+        value + 0.5
+    }) as i32
+}
+
+const LIGHT: i32 = fixed(1.0 / 219.0);
+const RED_FROM_V: i32 = fixed(1.5748 / 224.0);
+const GREEN_FROM_U: i32 = fixed(-0.1873 / 224.0);
+const GREEN_FROM_V: i32 = fixed(-0.4681 / 224.0);
+const BLUE_FROM_U: i32 = fixed(1.8556 / 224.0);
+
+/// What the color adds to red, green and blue. Slices of a known length, so that the compiler can work on
+/// many pixels at once.
+type Tint<const COUNT: usize> = [[i32; COUNT]; 3];
+
+fn tint<const COUNT: usize>(u: [i32; COUNT], v: [i32; COUNT]) -> Tint<COUNT> {
+    let mut tint = [[0; COUNT]; 3];
+    for i in 0..COUNT {
+        let (u, v) = (u[i] - 128, v[i] - 128);
+        tint[0][i] = RED_FROM_V * v;
+        tint[1][i] = GREEN_FROM_U * u + GREEN_FROM_V * v;
+        tint[2][i] = BLUE_FROM_U * u;
+    }
+    tint
+}
+
+fn double(tint: Tint<8>) -> Tint<SIDE> {
+    tint.map(|tint| std::array::from_fn(|i| tint[i / 2]))
+}
+
+fn show(light: [u8; SIDE], tint: &Tint<SIDE>, pixels: &mut [u8]) {
+    let light = light.map(|light| (i32::from(light) - 16) * LIGHT + (1 << (BITS - 1)));
+    let [red, green, blue] = tint.each_ref().map(|tint| {
+        let mut color = [0; SIDE];
+        for i in 0..SIDE {
+            color[i] = ((light[i] + tint[i]) >> BITS).clamp(0, 255) as u32;
+        }
+        color
+    });
+    let mut all = [0_u32; SIDE];
+    for i in 0..SIDE {
+        all[i] = red[i] | green[i] << 8 | blue[i] << 16 | 255 << 24;
+    }
+    // At the right edge there can be less room.
+    if let Some(pixels) = pixels.first_chunk_mut::<{ SIDE * 4 }>() {
+        for (pixel, color) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(all) {
+            *pixel = color.to_le_bytes();
+        }
+    } else {
+        for (pixel, color) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(all) {
+            *pixel = color.to_le_bytes();
+        }
+    }
+}
+
+/// Takes `count` values, `step` bytes from each other.
+fn take<const COUNT: usize>(data: &[u8], from: usize, count: usize, step: usize) -> [u8; COUNT] {
+    if step == 1 && count == COUNT {
+        return *data[from..].first_chunk().expect("it was checked");
+    }
+    let mut values = [0; COUNT];
+    let there = data[from..].iter().step_by(step);
+    for (value, there) in values.iter_mut().zip(there).take(count) {
+        *value = *there;
+    }
+    values
+}
+
+fn draw_full(Video { data, shape, .. }: &Video, (left, top): (usize, usize), pixels: &mut [u8]) {
+    let count = SIDE.min(shape.width - left);
+    for y in top..(top + SIDE).min(shape.height) {
+        let [light, u, v] = shape
+            .planes
+            .map(|plane| take(data, plane.offset + y * plane.stride + left, count, 1));
+        let to = (y * shape.width + left) * 4;
+        let tint = tint(u.map(i32::from), v.map(i32::from));
+        show(light, &tint, &mut pixels[to..][..count * 4]);
+    }
+}
+
+fn draw_block(
+    Video { data, shape, .. }: &Video,
+    details: Option<&Video>,
+    (left, top): (usize, usize),
+    pixels: &mut [u8],
+) {
+    let (width, height) = (shape.width, shape.height);
+    let count = SIDE.min(width - left);
+    let [light, colors @ ..] = shape.planes;
+    for y in (top..(top + SIDE).min(height)).step_by(2) {
+        let averages = colors.map(|plane| {
+            let from = plane.offset + y / 2 * plane.stride + left / 2 * shape.step;
+            take::<8>(data, from, count / 2, shape.step).map(i32::from)
+        });
+        let tints = match details {
+            None => [double(tint(averages[0], averages[1])); 2],
+            Some(Video { data, shape, .. }) => {
+                let [places, diagonals @ ..] = shape.planes;
+                let part = |from, step| {
+                    take::<8>(data, from, count / 2, step).map(|value| i32::from(value) - 128)
+                };
+                let across = places.offset + y / 2 * places.stride + left / 2;
+                let down = across + height / 2 * places.stride;
+                // For U and V, the two rows.
+                let [u, v]: [_; 2] = std::array::from_fn(|i| {
+                    let place = diagonals[i];
+                    let diagonal = place.offset + y / 2 * place.stride + left / 2 * shape.step;
+                    merge(
+                        averages[i],
+                        part(across + i * width / 2, 1),
+                        part(down + i * width / 2, 1),
+                        part(diagonal, shape.step),
+                    )
+                });
+                [tint(u[0], v[0]), tint(u[1], v[1])]
+            }
+        };
+        for (y, tint) in (y..).zip(&tints) {
+            let light = take(data, light.offset + y * light.stride + left, count, 1);
+            let to = (y * width + left) * 4;
+            show(light, tint, &mut pixels[to..][..count * 4]);
+        }
+    }
+}
+
+/// The opposite of how the server splits colors, in the two rows that share these.
+fn merge(
+    average: [i32; 8],
+    across: [i32; 8],
+    down: [i32; 8],
+    diagonal: [i32; 8],
+) -> [[i32; SIDE]; 2] {
+    let mut rows = [[0; SIDE]; 2];
+    for i in 0..8 {
+        let (upper, lower) = (average[i] + down[i], average[i] - down[i]);
+        rows[0][2 * i] = (upper + across[i] + diagonal[i]).clamp(0, 255);
+        rows[0][2 * i + 1] = (upper - across[i] - diagonal[i]).clamp(0, 255);
+        rows[1][2 * i] = (lower + across[i] - diagonal[i]).clamp(0, 255);
+        rows[1][2 * i + 1] = (lower - across[i] + diagonal[i]).clamp(0, 255);
+    }
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WIDTH: usize = 38;
+    const HEIGHT: usize = 20;
+
+    /// With gaps between rows, and with U and V apart or in turns.
+    fn shape(is_full: bool, step: usize) -> Shape {
+        let stride = if is_full { 40 } else { 20 * step };
+        let rows = if is_full { HEIGHT } else { HEIGHT / 2 };
+        let u = 40 * HEIGHT;
+        let v = if step == 2 { u + 1 } else { u + stride * rows };
+        Shape {
+            width: WIDTH,
+            height: HEIGHT,
+            is_full,
+            planes: [(0, 40), (u, stride), (v, stride)]
+                .map(|(offset, stride)| Plane { offset, stride }),
+            step,
+        }
+    }
+
+    fn noise(seed: &mut u32, bytes: usize) -> Vec<u8> {
+        let mut next = || {
+            *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (*seed >> 24) as u8
+        };
+        (0..bytes).map(|_| next()).collect()
+    }
+
+    fn put(canvas: &mut Canvas, is_details: bool, data: &[u8], shape: Shape) {
+        canvas.room(is_details, data.len()).copy_from_slice(data);
+        assert!(if is_details {
+            canvas.set_details(Some(shape))
+        } else {
+            canvas.set_video(shape)
+        });
+    }
+
+    #[test]
+    fn colors_are_right() {
+        let mut seed = 1;
+        for (is_full, step, has_details) in [
+            (true, 1, false),
+            (false, 1, false),
+            (false, 2, false),
+            (false, 1, true),
+            (false, 2, true),
+        ] {
+            let shape = shape(is_full, step);
+            let [video, details] = [(); 2].map(|()| noise(&mut seed, 40 * HEIGHT * 3));
+            let mut canvas = Canvas::default();
+            put(&mut canvas, false, &video, shape);
+            if has_details {
+                put(&mut canvas, true, &details, shape);
+            }
+            // The second block has only average colors, and the last one its original pixels.
+            canvas.set_blocks(&[0, COARSE, 0, 0, 0, EXACT]);
+            assert_eq!(canvas.draw(), [1, 1, 1, 1, 1, 0]);
+            let value = |data: &[u8], plane: usize, x: usize, y: usize| {
+                let step = if plane == 0 { 1 } else { step };
+                let Plane { offset, stride } = shape.planes[plane];
+                f64::from(data[offset + y * stride + x * step])
+            };
+            for (i, pixel) in canvas.pixels().as_chunks::<4>().0.iter().enumerate() {
+                let (x, y) = (i % WIDTH, i / WIDTH);
+                if x >= 32 && y >= 16 {
+                    assert_eq!(*pixel, [255; 4]);
+                    continue;
+                }
+                let half = if is_full { 1 } else { 2 };
+                let [u, v] = [0, 1].map(|which| {
+                    let average = value(&video, 1 + which, x / half, y / half);
+                    if !has_details || (x / 16 == 1 && y < 16) {
+                        return average - 128.0;
+                    }
+                    let [across, down] = [x, y].map(|at| if at % 2 == 0 { 1.0 } else { -1.0 });
+                    let place = x / 2 + which * WIDTH / 2;
+                    let detail = |plane, x, y| value(&details, plane, x, y) - 128.0;
+                    let color = average
+                        + across * detail(0, place, y / 2)
+                        + down * detail(0, place, y / 2 + HEIGHT / 2)
+                        + across * down * detail(1 + which, x / 2, y / 2);
+                    color.clamp(0.0, 255.0) - 128.0
+                });
+                let light = (value(&video, 0, x, y) - 16.0) / 219.0;
+                let wanted = [
+                    light + 1.5748 * v / 224.0,
+                    light - 0.1873 * u / 224.0 - 0.4681 * v / 224.0,
+                    light + 1.8556 * u / 224.0,
+                ];
+                for (shown, wanted) in pixel.iter().zip(wanted) {
+                    let off = f64::from(*shown) - (wanted * 255.0).clamp(0.0, 255.0);
+                    assert!(off.abs() <= 0.53, "{x} {y}: {off}");
+                }
+                assert_eq!(pixel[3], 255);
+            }
+        }
+    }
+
+    #[test]
+    fn only_what_changed_is_drawn_again() {
+        for step in [1, 2] {
+            let shape = shape(false, step);
+            let mut canvas = Canvas::default();
+            let mut both = [(); 2].map(|()| vec![9; 40 * HEIGHT * 3 / 2]);
+            let mut drawn = |change: &dyn Fn(&mut [Vec<u8>; 2]), state: [u8; 6]| {
+                change(&mut both);
+                put(&mut canvas, false, &both[0], shape);
+                put(&mut canvas, true, &both[1], shape);
+                canvas.set_blocks(&state);
+                canvas.draw().to_vec()
+            };
+            assert_eq!(drawn(&|_| {}, [0; 6]), [1; 6]);
+            assert_eq!(drawn(&|_| {}, [0; 6]), [0; 6]);
+            // The light of the first and the last block.
+            let light = |both: &mut [Vec<u8>; 2]| {
+                both[0][15] = 1;
+                both[0][40 * 19 + 37] = 1;
+            };
+            assert_eq!(drawn(&light, [0; 6]), [1, 0, 0, 0, 0, 1]);
+            // The last V, and what is beyond the edge.
+            let last = |both: &mut [Vec<u8>; 2]| {
+                let v = shape.planes[2];
+                both[0][v.offset + 9 * v.stride + 18 * step] = 1;
+                both[0][38] = 1;
+            };
+            assert_eq!(drawn(&last, [0; 6]), [0, 0, 0, 0, 0, 1]);
+            // How U differs down in the second block, and V across in the one below.
+            let details = |both: &mut [Vec<u8>; 2]| {
+                both[1][40 * 10 + 8] = 1;
+                both[1][40 * 8 + 19 + 8] = 1;
+            };
+            assert_eq!(drawn(&details, [0; 6]), [0, 1, 0, 0, 1, 0]);
+            assert_eq!(drawn(&|_| {}, [0, 0, 1, 2, 0, 0]), [0, 0, 1, 0, 0, 0]);
+            assert_eq!(drawn(&|_| {}, [0; 6]), [0, 0, 1, 1, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn impossible_shapes_are_refused() {
+        let mut canvas = Canvas::default();
+        let good = shape(false, 1);
+        canvas.room(false, 40 * HEIGHT * 3 / 2);
+        assert!(!canvas.set_video(Shape {
+            height: HEIGHT + 2,
+            ..good
+        }));
+        assert!(!canvas.set_video(Shape { width: 0, ..good }));
+        assert!(!canvas.set_video(Shape {
+            width: WIDTH - 1,
+            ..good
+        }));
+        assert!(canvas.draw().is_empty());
+        assert!(canvas.set_video(good));
+        assert!(!canvas.set_details(Some(good)));
+    }
+}

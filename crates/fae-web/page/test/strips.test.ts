@@ -5,7 +5,7 @@ import { zstdCompressSync } from "node:zlib";
 import { Strips } from "../src/strips.ts";
 
 test("original pixels come back exactly", async () => {
-  const strips = await Strips.load(await readFile("../built/strips.wasm"));
+  const strips = await Strips.load(await readFile("../built/canvas.wasm"));
   // Two lines with two pixels. Planes of what blue, green and red add to the pixel on the left.
   const blue = [10, 5, 0, 255];
   const green = [20 - 10, 0 - 5, 0, 1 - 255];

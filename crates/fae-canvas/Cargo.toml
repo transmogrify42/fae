@@ -1,0 +1,10 @@
+[package]
+name = "fae-canvas"
+description = "Draws the desktop on the CPU in browsers, for the Fae virtual desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+fae-strips.workspace = true

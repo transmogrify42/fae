@@ -2539,8 +2539,8 @@ Results so far:
       | Frames per second | 37.7 | 34.2 | 29.5 |
       | Server's CPU | 71% | 68% | 103% |
       | Server's memory | 438 MB | 384 MB | 433 MB |
-      | Viewer's CPU | 31% | 71% | 24% |
-      | Viewer's memory | 264 MB | 1036 MB | 591 MB |
+      | Viewer's CPU | 31% | 53% | 24% |
+      | Viewer's memory | 264 MB | 536 MB | 591 MB |
     - [ ] Why GNOME on X11 started again there isn't known.
     - [ ] A key took 51 ms with a GPU and 40 ms without one, and 33 ms with Selkies. Not measured again since the changes above.
     - [ ] A video on a GPU used 51 Mbit/s for a slightly better picture than Selkies made with 5.
@@ -2550,8 +2550,10 @@ Results so far:
       which. One canvas shows everything now, as with a GPU. The server also says now when something has changed that has the same
       color details, because the page showed that too late.
       Not once in 160 seconds on a slow line and 80 on a fast one.
-    - [ ] Without the video element, Chrome needs 82% of a core for a video instead of 66%. On a fast line it shows as many frames per
-      second as before, and on a slow one 41.7 instead of 43.3, on average in three runs each.
+    - [x] Without a GPU, Chrome made a whole copy of each picture of the video to draw it, and kept 64 of them. The page works out the
+      colors itself now, in WebAssembly, and only where something looks different from before. Chrome needs 511 MB for a video
+      instead of 1000, and 57% of a core instead of 74%. It shows every frame that the desktop draws.
+      Scrolling takes 53% instead of 72%, and a key 26.5 ms instead of 29.3, on average of 120. Not tested in Firefox and Safari.
     - [ ] Chrome, the app and Selkies all show about 50 frames per second at 20 Mbit/s and 80 ms, through a program that delays data
       like such a line. Whether that program is the limit isn't known.
     - [x] `fae start` chose Openbox although GNOME was there too. What the person has chosen always comes first now, and then whole

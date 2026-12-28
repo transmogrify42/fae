@@ -31,6 +31,7 @@ is done, tested and left. Read the current phase there first.
 - `crates/fae-x264` and `crates/fae-nvenc`: encoders on the CPU and on NVIDIA GPUs.
 - `crates/fae-aom`: AV1 on the CPU, for slow connections.
 - `crates/fae-strips`: the original pixels of what is still, packed with Zstandard.
+- `crates/fae-canvas`: what the page needs to draw without a GPU, as WebAssembly. `npm run canvas` builds it.
 - `crates/fae-va`: encoding on AMD and Intel GPUs, with Vulkan or VA-API.
 - `crates/fae-devices`: cameras and gamepads for programs in the desktop, without root.
 - `crates/fae-udev`: the part of libudev that finding gamepads needs, loaded only if it is there.
