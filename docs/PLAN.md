@@ -2571,6 +2571,9 @@ Results so far:
     - [x] The server uses one thread to compare and convert pictures up to 1920 x 1080, and up to four for larger ones. In a video that
       Chrome shows, it takes 62% of a core instead of 65.5%, and the frame rate is as good (53.2 and 51.8, ten times each in turns). Not
       measured with 4K.
+    - [x] All three again after these changes, without a GPU, ten starts of the video each: the app shows 55.6 frames per second, Fae in
+      Chrome 49.4 and Selkies 48.7. The server takes 65.5, 63.5 and 82.5% of a core, the viewer 26, 51 and 36.5%. The two runs of Fae in
+      Chrome were 51.3 and 47.5, so it is not ahead of Selkies for certain.
     - [ ] In Chrome without a GPU, the page's thread takes 22% for a video, and about 9% with Selkies. It gives whole pictures to a video
       element, which can't show a video and original pixels in one picture. Fae's pictures always have some of both: while the video
       plays, none of 400 came from the video alone. Chrome copies each finished picture again to show it, which takes 4.6%.
