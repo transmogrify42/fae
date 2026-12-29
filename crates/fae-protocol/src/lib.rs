@@ -757,11 +757,22 @@ macro_rules! shared_enum {
 
 shared_enum!(
     /// What someone draws with. The last three go from the first point to the last.
-    Tool { Pen, Marker, Arrow, Rectangle, Oval, Text }
+    Tool {
+        Pen,
+        Marker,
+        Arrow,
+        Rectangle,
+        Oval,
+        Text
+    }
 );
 shared_enum!(
     /// What keeps the picture from being better. The last is what the person allows.
-    Limit { Nothing, Connection, Person }
+    Limit {
+        Nothing,
+        Connection,
+        Person
+    }
 );
 shared_enum!(
     /// How others see someone's pointer.
