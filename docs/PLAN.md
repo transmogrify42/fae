@@ -2436,6 +2436,10 @@ Results so far:
       The pictures were whole. Suspending the desktop after a minute and waking it work. At 4K, 34 frames per second arrived, but the
       app had to decode on the same four processors, so that says little about the server.
     - Not tested: `--gpu` with GNOME, the udev rule, two monitors, watermarks, a new size, and KDE.
+  - `fae start` over SSH hung with GNOME (found and fixed on December 29). SSH leaves `SSH_CONNECTION` in the environment, and with it the
+    sound library inside GNOME asks GNOME's own X server for a sound server before GNOME can answer it. Desktops no longer get SSH's variables.
+    If a desktop doesn't answer within ten seconds, Fae no longer waits for it. Tested over SSH in a container with Ubuntu 26.04 without a
+    GPU: GNOME 50 and Plasma 6.6 started within 8 seconds, and video, scrolling and typing arrived in the app on the other side.
   - Not tested: any GPU (see `docs/GPU-TESTS.md`), a computer where someone is signed in at the monitor, desktops of the managed
     service, sway and other compositors, input methods for Chinese and Japanese, scaling in KDE, GNOME 47 to 49, `fae channel`,
     and policies and watermarks on these desktops.

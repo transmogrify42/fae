@@ -243,6 +243,11 @@ fn forget_place(command: &mut Command) {
         "XDG_SEAT",
         "XDG_VTNR",
         "WINDOWID",
+        // With this one, GNOME asks its own X server for a sound server before it can answer, and
+        // hangs.
+        "SSH_CONNECTION",
+        "SSH_CLIENT",
+        "SSH_TTY",
     ] {
         command.env_remove(variable);
     }

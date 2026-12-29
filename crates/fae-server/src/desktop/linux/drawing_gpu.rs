@@ -3,6 +3,8 @@
 use smithay::backend::drm::{DrmNode, NodeType};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::channel;
+use std::time::Duration;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
@@ -15,8 +17,22 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_dmabuf_v1::ZwpLi
 #[derive(Default)]
 struct Answer(Option<u64>);
 
+/// How long the desktop can take to answer. If it hangs, Fae must not.
+const PATIENCE: Duration = Duration::from_secs(10);
+
 /// Its file in /dev/dri. None if the desktop draws on the CPU, or doesn't say.
 pub fn find(socket: &Path) -> Option<PathBuf> {
+    let socket = socket.to_owned();
+    let (send, answer) = channel();
+    // The library can't stop waiting by itself.
+    std::thread::spawn(move || send.send(ask(&socket)));
+    answer.recv_timeout(PATIENCE).unwrap_or_else(|_| {
+        log!("The desktop doesn't say which GPU it draws on");
+        None
+    })
+}
+
+fn ask(socket: &Path) -> Option<PathBuf> {
     let connection = Connection::from_socket(UnixStream::connect(socket).ok()?).ok()?;
     let (globals, mut queue) = registry_queue_init::<Answer>(&connection).ok()?;
     // Before version 4, nobody can ask.
