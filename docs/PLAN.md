@@ -2668,6 +2668,17 @@ Results so far:
   Counted on both sides while scrolling, three times 5 seconds: the desktop draws 33.3 frames per second and the app shows 33.1. With
   Selkies it draws 27.5 and shows 27.7. So neither loses frames, and the rest is up to LibreOffice, GNOME and the X server.
 
+  One more round, with KasmVNC 1.5.0 and TigerVNC 1.13.1 too, at their normal settings (video 41.6 and 44.6 dB, 47 and 102 Mbit/s).
+  CPU is server and viewer in % of a core, memory is server and viewer in MB, during the video:
+
+  | | App | Fae in Chrome | Selkies | KasmVNC | TigerVNC | Sunshine, Moonlight |
+  |---|---|---|---|---|---|---|
+  | Video: frames per second | 60.3 | 60.2 | 60.3 | 54.4 | 54.6 | 41.3 |
+  | Video: CPU | 69 + 25 | 72 + 52 | 82 + 43 | 143 + 78 | 83 + 53 | 153 + 125 |
+  | Scrolling: frames per second | 37.3 | 36.7 | 31.7 | 21.3 | 33.5 | 18.3 |
+  | Scrolling: CPU | 58 + 20 | 58 + 37 | 99 + 26 | 107 + 57 | 71 + 22 | 159 + 119 |
+  | Memory | 182, 254 | 181, 521 | 296, 586 | 121, 760 | 95, 23 | 316, 237 |
+
   Where the server's CPU goes with the video, in % of a core: Xwayland 30, x264 about 36, reading and comparing the picture about 12.
   The viewer makes no difference: the encoder takes 49 with the app and 47 with Chrome.
   - Xwayland copies every picture four times. All of it is inside the X server.
