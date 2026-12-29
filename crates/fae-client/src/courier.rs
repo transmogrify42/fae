@@ -1153,7 +1153,7 @@ mod tests {
 
     #[test]
     fn a_download_goes_on_with_what_is_here() {
-        let mut test = Test::new("rest", true).can_pause();
+        let mut test = Test::new("download", true).can_pause();
         let here = test.here.clone();
         let names = || {
             let names = fs::read_dir(&here).unwrap();
