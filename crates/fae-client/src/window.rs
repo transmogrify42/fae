@@ -75,6 +75,8 @@ fn run(
     offered: Option<String>,
     options: Options,
 ) -> Result<(), String> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    check_x11_keyboard()?;
     let mut events = EventLoop::with_user_event();
     // Fae has its own.
     #[cfg(target_os = "macos")]
@@ -115,6 +117,29 @@ fn run(
     program.leave();
     ran.map_err(|reason| format!("The window failed: {reason}"))?;
     program.result
+}
+
+/// winit panics if it needs this library for X11 and can't load it, so look first.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn check_x11_keyboard() -> Result<(), String> {
+    // The same order as in winit: Wayland first, and empty variables don't count.
+    let is_set = |name| std::env::var(name).is_ok_and(|value| !value.is_empty());
+    if is_set("WAYLAND_DISPLAY") || is_set("WAYLAND_SOCKET") || !is_set("DISPLAY") {
+        return Ok(());
+    }
+    let names = ["libxkbcommon-x11.so.0", "libxkbcommon-x11.so"];
+    // SAFETY: winit loads the same library right after this.
+    if names
+        .iter()
+        .any(|name| unsafe { libloading::Library::new(*name) }.is_ok())
+    {
+        return Ok(());
+    }
+    Err(
+        "Can't open a window: the library libxkbcommon-x11 is missing. Install the package \
+         libxkbcommon-x11-0 on Debian and Ubuntu, or libxkbcommon-x11 on Red Hat, Rocky and Fedora."
+            .into(),
+    )
 }
 
 /// What can happen apart from the windows' own events.
