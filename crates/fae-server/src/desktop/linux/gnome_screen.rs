@@ -112,10 +112,11 @@ impl GnomeScreen {
             on_change.ping();
         })?;
         let shared = gnome.open_empty(wake)?;
-        // GNOME has no keyboard before the first key, and programs only hear the keys after it.
+        // GNOME has no keyboard and no mouse before they are used, and programs miss what comes first.
         for down in [true, false] {
             shared.press_key(UNKNOWN, down)?;
         }
+        shared.scroll(0.0, 0.0)?;
         let typist = if shared.takes_keymaps() {
             Typist::Keys(Box::default())
         } else {
