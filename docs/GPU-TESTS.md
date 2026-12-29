@@ -48,6 +48,20 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     the picture's quality with a constant quantizer, with `targetQuality` 23, 26 and 29, and without the second pass.
 25. How much data NVENC needs while text is scrolled, and whether it finds where the text came from. x264 didn't until December 28.
 
+## On one computer with an NVIDIA GPU
+
+`scripts/gpu/prepare.sh` builds Fae and what the tests need in `~/fae-tests`, without root. Then `scripts/gpu/one.sh` starts a
+virtual desktop and its viewer on the same computer and measures the frame rate, the key delay, the CPU, the memory and the GPU:
+
+    scripts/gpu/one.sh gnome 1920x1080 "app web decode" "video scroll letter"
+    scripts/gpu/one.sh gnome 3840x2160 "app decode" "video4k scroll"
+    scripts/gpu/one.sh kde 1920x1080 "app" "video scroll letter"
+
+The results are in `~/fae-tests/results.txt`, with a picture of each test beside it. Look at the pictures before trusting a
+number. It takes over nothing on the real screen, and only stops programs that it started. The viewer shows its picture on a test
+screen without a GPU, so its own load is higher than on a real one. This was tried with GNOME and KDE without a GPU. The view `web`,
+4K and `prepare.sh` haven't run yet.
+
 ## On AMD and on Intel
 
 EC2 can't be used for this. In us-west-2 it no longer offers its machines with AMD GPUs (G4ad), and it has none with Intel's.
