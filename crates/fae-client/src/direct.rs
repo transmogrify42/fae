@@ -18,6 +18,35 @@ pub struct Direct {
     pub is_covered: bool,
 }
 
+/// Whether the driver would have to copy each picture back from the GPU, because the screen can't
+/// show the GPU's memory. The CPU alone is several times faster then.
+pub fn is_far_from_gpu(window: &Window) -> bool {
+    let handle = window.window_handle().map(|handle| handle.as_raw());
+    if !matches!(
+        handle,
+        Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_))
+    ) {
+        return false;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return !can_show_gpu_memory().unwrap_or(true);
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    false
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn can_show_gpu_memory() -> Result<bool, Box<dyn std::error::Error>> {
+    use x11rb::protocol::xproto::ConnectionExt as _;
+    let (x11, _) = x11rb::connect(None)?;
+    // NVIDIA's older drivers for X11 have only their own way.
+    for name in ["DRI3", "NV-GLX"] {
+        if x11.query_extension(name.as_bytes())?.reply()?.present {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 impl Direct {
     /// None if the window can't be shared with the driver. Only X11 is known to allow that.
     pub fn new(window: &Arc<Window>) -> Option<Self> {
