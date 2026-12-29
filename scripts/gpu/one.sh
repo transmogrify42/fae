@@ -18,7 +18,7 @@ env ${NV:-} fae start 41 --size $size 2>&1 | tail -3; for i in $(seq 40); do g=$
 for i in $(seq 40); do for q in $(inside 'gsd-|gjs|plasmashell|xdg-desktop-por'); do tr '\0' '\n' </proc/$q/environ | grep -E '^(WAYLAND_DISPLAY|DISPLAY|DBUS_SESSION_BUS_ADDRESS|XDG_RUNTIME_DIR|XAUTHORITY|XDG_CURRENT_DESKTOP)=' > env; grep -q ^WAYLAND_DISPLAY env && grep -q ^DISPLAY env && break 2; done; sleep .5; done
 grep -q ^WAYLAND_DISPLAY env || { echo "the desktop has no programs yet"; exit 1; }
 i(){ env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY $(cat env) "$@"; }
-sleep 4; f=$(pgrep -u $(id -u) -f 'fae serve-desktop.* 41( |$)|fae serve-desktop$' | head -1); [ -n "$f" ] || f=$(pgrep -u $(id -u) -f 'fae serve-desktop' | tail -1); [ $k = gnome ] && i gsettings set org.gnome.desktop.session idle-delay 0
+sleep 4; f=$(pgrep -u $(id -u) -f 'fae serve-desktop.* 41( |$)|fae serve-desktop$' | head -1); [ -n "$f" ] || f=$(pgrep -u $(id -u) -f 'fae serve-desktop' | tail -1)
 echo "$label $size compositor $g fae $f $(tr '\n' ' ' < env | grep -o '[A-Z_]*DISPLAY=[^ ]*' | tr '\n' ' ')"
 show(){ local n=; clean_view; [ $1 = web ] && n=--browser; link=$(fae url 41 $n | tail -1); case $1 in
   app) v setsid fae connect "$link" > app.log 2>&1 & w=$!; sleep 5; v wmctrl -r ":ACTIVE:" -b add,fullscreen ;;

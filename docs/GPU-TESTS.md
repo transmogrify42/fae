@@ -59,8 +59,25 @@ virtual desktop and its viewer on the same computer and measures the frame rate,
 
 The results are in `~/fae-tests/results.txt`, with a picture of each test beside it. Look at the pictures before trusting a
 number. It takes over nothing on the real screen, and only stops programs that it started. The viewer shows its picture on a test
-screen without a GPU, so its own load is higher than on a real one. This was tried with GNOME and KDE without a GPU. The view `web`,
-4K and `prepare.sh` haven't run yet.
+screen without a GPU, so its own load is higher than on a real one. This was tried with GNOME and KDE without a GPU, and
+with GNOME 50 on an RTX 3060. The view `web` and KDE on a GPU haven't run yet.
+
+The test screen can't show the GPU's memory (it has no DRI3), so the driver copied each picture back. The app now draws on the CPU on
+such X11 screens. GNOME, RTX 3060 and 24 cores, one run each. The load is the app's, in percent of a core:
+
+| App on a test screen | Before | Now |
+| --- | --- | --- |
+| Video, 1920x1080 | 19.2 fps, 103% | 59.8 fps, 64% |
+| Scrolling, 1920x1080 | 33.5 fps, 103% | 59.8 fps, 62% |
+| Typing, median delay | 61.2 ms, 24% | 11.9 ms, 2% |
+| Video, 3840x2160 | 4.9 fps, 104% | 29.2 fps, 92% |
+
+The view `decode` got 59.9 pictures per second of the 1080p video. Fae's server took 12% of a core for it.
+
+- At 4K, `probe` looks in the wrong places for `scroll` and `letter`, so those numbers mean nothing.
+- `decode` says nothing about `scroll` and `letter`, because only the app's window passes on the wheel and the keys.
+- One of 40 keys is lost in every run. Whether that is the test or Fae isn't known.
+- Not tested: the app on a real screen with this GPU.
 
 ## On AMD and on Intel
 
