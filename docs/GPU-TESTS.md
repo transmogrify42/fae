@@ -81,7 +81,9 @@ The view `decode` got 59.9 pictures per second of the 1080p video. Fae's server 
   97 ms at 4K. The first swipe with a finger may be lost for the same reason. That isn't fixed.
 - Pictures of the test screen while it scrolls can show parts of two frames: 2 of 4 before and none of 4 now at 1080p, but 2 of 4 now
   at 4K. They are whole when it stops at 1080p.
-- Not tested: the app on a real screen with this GPU.
+- On the real screen (GNOME on Wayland, 60 Hz) the app draws with the GPU: 60 pictures per second of the 1080p video, with desktops of
+  1920x1080 and 3840x2160, for 11 and 12% of a core. Its window had 2592x1377 pixels, so it wasn't full screen. Counted from what the
+  app gave to GNOME, one run each. Not tested there: scrolling, typing, and whether pictures tear.
 
 ## On AMD and on Intel
 
