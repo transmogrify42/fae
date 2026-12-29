@@ -277,7 +277,7 @@ impl Painter {
             surface,
             config,
             copies,
-            direct: copies.then(|| Direct::new(window)).flatten(),
+            direct: gpu.is_imitated.then(|| Direct::new(window)).flatten(),
             gpu,
             part: None,
             part_there,
@@ -477,8 +477,7 @@ impl Painter {
         let panes = layer.map_or(&[][..], |layer| &layer.panes);
         let shapes = layer.map_or(&[][..], |layer| &layer.shapes);
         // Only if it covers the window as it is.
-        let fits = self.copies
-            && has_picture
+        let fits = has_picture
             && panes.is_empty()
             && self.part().is_none()
             && (self.picture.as_ref().zip(self.shown_area())).is_some_and(|(picture, area)| {
@@ -508,7 +507,7 @@ impl Painter {
         };
         self.join();
         let has_format = |picture: &Picture| picture.whole.format() == self.config.format;
-        let is_copied = fits && self.picture.as_ref().is_some_and(has_format);
+        let is_copied = self.copies && fits && self.picture.as_ref().is_some_and(has_format);
         if !is_copied {
             self.join_whole();
         }

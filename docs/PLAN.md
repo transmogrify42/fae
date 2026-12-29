@@ -2440,6 +2440,14 @@ Results so far:
     sound library inside GNOME asks GNOME's own X server for a sound server before GNOME can answer it. Desktops no longer get SSH's variables.
     If a desktop doesn't answer within ten seconds, Fae no longer waits for it. Tested over SSH in a container with Ubuntu 26.04 without a
     GPU: GNOME 50 and Plasma 6.6 started within 8 seconds, and video, scrolling and typing arrived in the app on the other side.
+  - The app draws without the graphics driver wherever that only imitates a GPU. It did so only with Vulkan's imitation; with only the one for
+    OpenGL, as in a small Ubuntu 26.04, it drew everything through the driver. KDE at 1920x1080, app and desktop on the same four cores:
+
+    | App without a GPU, software OpenGL only | Before | Now |
+    | --- | --- | --- |
+    | Video | 57.0 fps, 182% of a core | 60.1 fps, 23% |
+    | Scrolling | 38.4 fps, 146% | 44.0 fps, 22% |
+    | Typing, mean delay | 36.5 ms, 21% | 24.9 ms, 6% |
   - Not tested: any GPU (see `docs/GPU-TESTS.md`), a computer where someone is signed in at the monitor, desktops of the managed
     service, sway and other compositors, input methods for Chinese and Japanese, scaling in KDE, GNOME 47 to 49, `fae channel`,
     and policies and watermarks on these desktops.
