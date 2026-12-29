@@ -71,12 +71,16 @@ such X11 screens. GNOME, RTX 3060 and 24 cores, one run each. The load is the ap
 | Scrolling, 1920x1080 | 33.5 fps, 103% | 59.8 fps, 62% |
 | Typing, median delay | 61.2 ms, 24% | 11.9 ms, 2% |
 | Video, 3840x2160 | 4.9 fps, 104% | 29.2 fps, 92% |
+| Scrolling, 3840x2160 | not measured | 49.8 fps, 131% |
+| Typing, 3840x2160, median delay | not measured | 26.8 ms, 6% |
 
 The view `decode` got 59.9 pictures per second of the 1080p video. Fae's server took 12% of a core for it.
 
-- At 4K, `probe` looks in the wrong places for `scroll` and `letter`, so those numbers mean nothing.
 - `decode` says nothing about `scroll` and `letter`, because only the app's window passes on the wheel and the keys.
-- One of 40 keys is lost in every run. Whether that is the test or Fae isn't known.
+- A new GNOME desktop lost the first key, and the first click and movement of the mouse. Fixed. The first key takes 31 ms at 1080p and
+  97 ms at 4K. The first swipe with a finger may be lost for the same reason. That isn't fixed.
+- Pictures of the test screen while it scrolls can show parts of two frames: 2 of 4 before and none of 4 now at 1080p, but 2 of 4 now
+  at 4K. They are whole when it stops at 1080p.
 - Not tested: the app on a real screen with this GPU.
 
 ## On AMD and on Intel

@@ -23,6 +23,9 @@ static void area(int x,int y,int w,int h){X=x;Y=y;W=w;H=h;int s=DefaultScreen(d)
  im=XShmCreateImage(d,DefaultVisual(d,s),DefaultDepth(d,s),ZPixmap,NULL,&shm,w,h);
  shm.shmid=shmget(IPC_PRIVATE,im->bytes_per_line*h,IPC_CREAT|0600);shm.shmaddr=im->data=shmat(shm.shmid,0,0);
  XShmAttach(d,&shm);XSync(d,0);shmctl(shm.shmid,IPC_RMID,0);}
+// The page and the letters are in the middle of any screen.
+static int wide(void){return DisplayWidth(d,DefaultScreen(d));}
+static int high(void){return DisplayHeight(d,DefaultScreen(d));}
 static void look(void){XShmGetImage(d,DefaultRootWindow(d),im,X,Y,AllPlanes);}
 static int light(int x,int y){unsigned char*p=(unsigned char*)im->data+y*im->bytes_per_line+x*4;return (p[0]+p[1]+p[2])/3;}
 #define CELLS 4096
@@ -39,7 +42,7 @@ int main(int c,char**v){if(getenv("SCALE"))BLOCK*=atoi(getenv("SCALE"));d=XOpenD
  }else if(!strcmp(v[1],"pictures")){area(0,0,1920,1080);
   for(int k=0;k<much;k++){usleep(700000);look();int code=0;for(int i=0;i<BITS;i++)if(light(i*BLOCK+BLOCK/2,BLOCK/2)>128)code|=1<<i;
    int g=code;for(int m=g>>1;m;m>>=1)g^=m;fwrite(&g,4,1,stdout);fwrite(im->data,1920*4,1080,stdout);}
- }else if(!strcmp(v[1],"watch")){area(400,300,1100,480);static unsigned char a[CELLS],b[CELLS];look();int k=cells(a);double s=now();
+ }else if(!strcmp(v[1],"watch")){area(wide()/2-560,high()/2-240,1100,480);static unsigned char a[CELLS],b[CELLS];look();int k=cells(a);double s=now();
   while(now()-s<much){look();cells(b);if(differ(a,b,k)>.3){printf("there %.2f\n",now()*1000);memcpy(a,b,k);}usleep(200);}
  }else if(!strcmp(v[1],"squeeze")){ // SECONDS FROM TO: how late frames are, against the first seconds
   double from=atof(v[3]),to=atof(v[4]);static double off[100000];int last=-1;area(0,0,BITS*BLOCK,BLOCK);double s=now();long turns=0;
@@ -51,11 +54,11 @@ int main(int c,char**v){if(getenv("SCALE"))BLOCK*=atoi(getenv("SCALE"));d=XOpenD
   for(int i=0;i<n;i++){double late=off[i]-usual;if(t[i]<from)before++;if(t[i]>=from&&t[i]<to){in++;sum+=late;}if(t[i]>=from&&late>worst)worst=late;
    if(i&&t[i]>=from&&t[i]-t[i-1]>gap)gap=t[i]-t[i-1];if(t[i]>=to&&late>.1)back=t[i]-to;}
   printf("fps_before %.1f fps_during %.1f late_ms %.0f worst_ms %.0f longest_freeze_ms %.0f back_after_s %.1f\n",before/from,in/(to-from),in?sum/in*1000:-1,worst*1000,gap*1000,back<0?0:back);
- }else if(!strcmp(v[1],"scroll")){area(560,300,768,640);static unsigned char a[CELLS],b[CELLS];look();int k=cells(a),samples=0;double s=now();
+ }else if(!strcmp(v[1],"scroll")){area(wide()/2-400,300,768,640);static unsigned char a[CELLS],b[CELLS];look();int k=cells(a),samples=0;double s=now();
   while(now()-s<much){look();samples++;cells(b);if(differ(a,b,k)>.03){memcpy(a,b,k);t[n++]=now();}usleep(1500);}
   double gap=0;for(int i=1;i<n;i++)if(t[i]-t[i-1]>gap)gap=t[i]-t[i-1];
   printf("fps %.1f gap_ms %.0f looks %.0f\n",n/much,gap*1000,samples/much);
- }else{area(400,300,1100,480);static unsigned char a[CELLS],b[CELLS];KeyCode key=XKeysymToKeycode(d,XK_a);int lost=0;srand(7);
+ }else{area(wide()/2-560,high()/2-240,1100,480);static unsigned char a[CELLS],b[CELLS];KeyCode key=XKeysymToKeycode(d,XK_a);int lost=0;srand(7);
   for(int i=0;i<much;i++){usleep(250000+rand()%150000);look();int k=cells(a);double s=now();XTestFakeKeyEvent(d,key,1,0);XFlush(d);
    int up=0;for(;;){look();cells(b);double e=now()-s;if(!up&&e>.03){XTestFakeKeyEvent(d,key,0,0);XFlush(d);up=1;}
     if(differ(a,b,k)>.3){if(!i)printf("first key %.0f ms, ",e*1000);if(c>3)printf("press %.2f seen %.2f\n",s*1000,now()*1000);t[n++]=e*1000;if(e>.045)printf("slow key %d: %.0f ms, ",i,e*1000);break;}if(e>2){lost++;break;}usleep(300);}
