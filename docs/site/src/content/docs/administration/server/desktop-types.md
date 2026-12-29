@@ -88,4 +88,19 @@ rootless_storage_path = "/var/tmp/containers-$UID"
 
 ## Limits for each person
 
-To stop one person from using the whole server, set `CPUQuota=` and `MemoryMax=` for `user-.slice` in systemd. This limits all virtual desktops of a person together.
+On a shared server, one person's programs can slow down everyone else. systemd can limit how much of the processor and memory each person gets. This file allows everyone up to four processor cores and 16 GB of memory:
+
+```ini title="/etc/systemd/system/user-.slice.d/limits.conf"
+[Slice]
+# 100% is one core
+CPUQuota=400%
+MemoryMax=16G
+```
+
+The limits apply to all virtual desktops of a person together, and to their SSH sessions. To use them, run:
+
+```sh
+sudo systemctl daemon-reload
+```
+
+When a person's programs need more memory than that, Linux ends the program that uses the most. The virtual desktop and its other programs usually keep running.

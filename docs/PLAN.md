@@ -2453,6 +2453,25 @@ Results so far:
     and policies and watermarks on these desktops.
   - Rocky Linux 8 passes the server's tests and starts a program on X11 with this change.
 
+- Limits for each person, with `CPUQuota=150%` and `MemoryMax=700M` for `user-.slice` in systemd 255 on four cores. Two people
+  signed in through the service. Their desktops were in the slices of their own accounts, so Fae needs nothing for this:
+  - One person wanted eight cores and got 155% of one. The other kept the 101% of a core that they used before.
+  - A program that wanted 1500 MB was ended by Linux. The desktop, Fae and the other person's desktop kept running.
+  - Untested: cgroup v2, which newer systems use, containers, and how smooth the other person's picture stays.
+- GPU limits for each person are left out for now. NVIDIA limits graphics memory for each cgroup with MPS, from Linux 6.14 on, and
+  the administrator has to set it up. It has to be set on the innermost cgroup, so a limit for a person's slice may not count. Nothing
+  here could be tried without a GPU.
+- A second gateway: it has a copy of the first one's settings, key and certificate, and `keepalived` moves one address between
+  them. Fae needed no new code. Two addresses under one name are worse: people would reach either gateway, and someone who
+  goes to a provider to sign in could come back to the other one.
+  - `scripts/test-cluster.sh` with 40 people, and 5 more who were signing in when the first gateway was killed: all 45 had a
+    desktop 31 to 41 s later, and the 40 had the same ones as before. This includes 3 s until the address moves, 10 to 12 s until clients notice, and
+    15 s for typing a password.
+  - `keepalived` 2.2.8 with the settings from the documentation moved the address in 3 to 5 s, when the service had ended and
+    when the network was unplugged. It stayed where it was when the first one came back. This was tried with a web server
+    in place of Fae.
+  - People sign in again, because sessions are only on the gateway where they signed in.
+  - Untested: both together on real computers, browsers, sign-in with a provider, and two gateways that both turn servers on and off.
 - Unused desktops: they are suspended, and later ended, after times that an administrator sets in `/etc/fae/idle.toml`. People can set
   them for their own desktops in `~/.config/fae/idle.toml`. Both are off by default, and where both files have a time, the shorter
   one counts.

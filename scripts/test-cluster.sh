@@ -1,12 +1,12 @@
 #!/bin/bash
-# Runs a gateway and ten servers on this computer, lets 200 people sign in, and then breaks things.
+# Runs two gateways and ten servers on this computer, lets 200 people sign in, and then breaks things.
 # Run it as root after `cargo build --release --bins --examples -p fae-cli -p fae-client`:
 #
 #   scripts/test-cluster.sh [FOLDER WITH fae AND examples/crowd] [HOW MANY PEOPLE]
 #
 # It needs Linux with Xwayland, iproute2, Python 3 and about 100 MB of memory for each person. So 200 people need more
 # than 20 GB, and 120 fit into 16 GB. Every server has its own network, files, accounts and load, and nothing on this
-# computer changes. It takes about six minutes.
+# computer changes. It takes about eight minutes.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 built=$(realpath "${1:-$here/../target/release}")
@@ -90,7 +90,7 @@ stop() { # COMPUTER SIGNAL: ends the service, and leaves the desktops
 tidy() {
     trap - EXIT
     local computer
-    for computer in gate $servers; do
+    for computer in gate spare $servers; do
         # Everything in it ends with it.
         is_on "$computer" && kill -KILL "$(leader "$computer")"
         ip netns del "fae-$computer" 2>/dev/null
@@ -156,16 +156,18 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -su
 mkdir -p "$work/gate/lib"
 mount -t tmpfs -o size=4m,mode=755 small "$work/gate/lib"
 make_computer gate 100
+# It takes over the gateway's address when that fails.
+make_computer spare 101
 number=0
 for server in $servers; do
     number=$((number + 1))
     make_computer "$server" $number
-    echo "$net.$number $server" >>"$work/gate/etc/hosts"
+    echo "$net.$number $server" | tee -a "$work/gate/etc/hosts" >>"$work/spare/etc/hosts"
 done
-for computer in gate $servers; do
+for computer in gate spare $servers; do
     install --owner=fae --mode=600 "$work"/tls.{pem,key} "$work/$computer/etc/fae/"
 done
-[ "$(cat "$work"/*/setup.log | grep -c "as fae in another way")" = 11 ] || { echo "Can't set up:"; cat "$work"/*/setup.log; exit 1; }
+[ "$(cat "$work"/*/setup.log | grep -c "as fae in another way")" = 12 ] || { echo "Can't set up:"; cat "$work"/*/setup.log; exit 1; }
 trust=$(on gate "$work/fae" service key | grep -o 'service trust .*')
 settings=$work/gate/etc/fae
 # People who do CAD get other servers. The numbers fit the crowd below.
@@ -197,8 +199,8 @@ END
 # The gateway can't reach into other computers here, so it leaves a note.
 printf '#!/bin/sh\necho "$1 $2" >>/var/log/fae/power\n' >"$settings/power.sh"
 chmod 755 "$settings/power.sh"
-touch "$work/gate/log/power" "$work/seen"
-tail --lines=0 --follow "$work/gate/log/power" 2>/dev/null | while read -r what server; do
+touch "$work"/{gate,spare}/log/power "$work/seen"
+tail --quiet --lines=0 --follow "$work"/{gate,spare}/log/power 2>/dev/null | while read -r what server; do
     if [ "$what" = off ]; then
         crash "$server"
     elif ! is_on "$server"; then
@@ -213,8 +215,9 @@ done &
     echo 'permit (principal == Fae::Person::"test", action, resource);'
 } >"$settings/policy.cedar"
 token=$(on gate "$work/fae" service token test | grep -oE '[A-Za-z0-9_-]{40,}' | head -1)
-seq 1 "$people" | sed "s|.*|person-&:$password:$((20000)):20000::/home/person-&:/bin/bash|" |
-    awk -F: -v OFS=: '{ $3 += NR; $4 = $3; print }' | on gate newusers
+seq 1 $((people + 5)) | sed "s|.*|person-&:$password:$((20000)):20000::/home/person-&:/bin/bash|" |
+    awk -F: -v OFS=: '{ $3 += NR; $4 = $3; print }' >"$work/people"
+for computer in gate spare; do on "$computer" newusers <"$work/people"; done
 
 for computer in gate $servers; do start "$computer"; done
 is_there() { desktops | grep -qE "^$1 [0-9]"; }
@@ -232,10 +235,13 @@ done
 echo "64.00 64.00 64.00 9/100 1" >"$work/c1/loadavg"
 printf "MemTotal: 1000 kB\nMemAvailable: 20 kB\n" >"$work/c9/meminfo"
 begin=$SECONDS
+some() { # FIRST HOW MANY POOL
+    exec ip netns exec fae-lan "$work/crowd" "fae://$net.100:443" "$1" "$2" "$password" "$3" >>"$work/seen"
+}
 crowd() {
-    ip netns exec fae-lan "$work/crowd" "fae://$net.100:443" 1 "$office" "$password" Office >>"$work/seen" &
+    some 1 "$office" Office &
     crowds=$!
-    ip netns exec fae-lan "$work/crowd" "fae://$net.100:443" $((office + 1)) $((people - office)) "$password" CAD >>"$work/seen" &
+    some $((office + 1)) $((people - office)) CAD &
     crowds="$crowds $!"
 }
 crowd
@@ -294,6 +300,34 @@ for server in $servers; do is_on "$server" && start "$server"; done
 sleep 12
 check "Everyone is back" wait_for 60 are_here "$people"
 check "All desktops keep running" [ "$(running)" = "$before" ]
+
+echo "== The gateway fails, and a second one takes over"
+on gate tar -C / -c etc/fae var/lib/fae | on spare tar -C / -x --preserve-permissions
+start spare
+# These are typing their passwords when it happens.
+late=5
+length=$(wc -l <"$work/seen")
+some $((people + 1)) $late Office &
+crowds="$crowds $!"
+sleep 8
+begin=$SECONDS
+crash gate
+# Usually keepalived does this.
+sleep 3
+ip -n fae-spare addr add $net.100/24 dev eth0
+for computer in lan $servers; do ip -n "fae-$computer" neigh flush all; done
+all_back() { [ "$(interrupted)" -ge "$people" ] && are_here $((people + late)); }
+check "Everyone is back, and those who were signing in too" wait_for 120 all_back
+echo "  It took $((SECONDS - begin)) s"
+check "They have the same desktops" [ "$(moves)" = "$moved" ]
+is_missing() { comm -23 <(tr ' ' '\n' <<<"$before" | sort) <(running | tr ' ' '\n' | sort) | grep -q .; }
+check "All desktops keep running" eval '! is_missing'
+before=$(running)
+crash spare
+ip -n fae-lan link set gate up
+boot gate
+start gate
+for computer in lan $servers; do ip -n "fae-$computer" neigh flush all; done
 
 # Fae has no database. What it remembers is in files of the gateway.
 echo "== The gateway's disk is full"
