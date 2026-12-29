@@ -273,6 +273,8 @@ pub struct Next {
     /// Whether it must be possible to decode it without the ones before it.
     pub whole: bool,
     pub kilobits_per_second: u32,
+    /// The same if it is only the original pixels of a still picture.
+    pub for_still: u32,
     /// Everyone who gets it wants only `Picture::data`.
     pub only_data: bool,
 }
@@ -722,9 +724,15 @@ impl Viewers {
         // In the main group nobody has a limit below that.
         let limits = next().map(|viewer| viewer.limit).filter(|&limit| limit > 0);
         let rate = limits.fold(rate, u32::min);
+        // Nobody has to wait for what only someone else can get so fast.
+        let still = next().map(|viewer| match viewer.limit {
+            0 => viewer.rate.for_still(),
+            limit => viewer.rate.for_still().min(limit),
+        });
         let next = Next {
             whole: is_taped && list.tapes.like_whole() || next().any(|viewer| viewer.needs_whole),
             kilobits_per_second: rate,
+            for_still: still.min().map_or(rate, |still| still.max(rate)),
             only_data: !(is_taped && list.tapes.are_on()) && next().all(|viewer| viewer.wants_less),
         };
         Some(next)

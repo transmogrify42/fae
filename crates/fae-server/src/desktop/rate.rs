@@ -21,8 +21,10 @@ const IN_VAIN: u32 = 2;
 /// Low, because the first picture is a large one. Better connections show it in seconds.
 const START: u32 = 5_000;
 const LOWEST: u32 = 1_000;
-/// More than this makes hardly any difference to the eye.
+/// More than this makes hardly any difference to the eye while something moves.
 pub const HIGHEST: u32 = 50_000;
+/// The original pixels of a still picture may take more.
+const HIGHEST_FOR_STILL: u32 = 1_000_000;
 /// With this much, most work looks as good as it can.
 pub const PLENTY: u32 = 15_000;
 
@@ -98,6 +100,19 @@ impl Rate {
         self.limit.is_some() && self.kilobits_per_second < kilobits_per_second
     }
 
+    /// For the original pixels of a still picture, in kilobits per second.
+    pub fn for_still(&self) -> u32 {
+        let shown = self.shown().unwrap_or(0.0) as u32;
+        shown.clamp(self.kilobits_per_second, HIGHEST_FOR_STILL)
+    }
+
+    /// What all of the last large pictures have shown, in kilobits per second. None if there were too
+    /// few, or if it can't carry that.
+    fn shown(&self) -> Option<f64> {
+        let has_shown = self.limit.is_none() && self.speeds.len() == FASTER;
+        has_shown.then(|| self.speeds.iter().copied().fold(f64::MAX, f64::min))
+    }
+
     /// Notes that a picture was confirmed. `took` is only the time for the connection. If it was
     /// `alone`, it didn't have to wait for others.
     pub fn arrived(&mut self, bytes: usize, took: Duration, alone: bool, now: Instant) {
@@ -160,7 +175,8 @@ impl Rate {
                 self.limit = Some(speed);
                 speed.min(rate)
             } else {
-                rate * 1.5
+                // A few large pictures may have been faster than many are, so not all of it.
+                (rate * 1.5).max(self.shown().unwrap_or(0.0) / 2.0)
             }
         } else if self.limit.is_some_and(|limit| rate > limit * OUTGROWN) {
             self.limit = None;
@@ -339,6 +355,23 @@ mod tests {
         }
         let (rate, _) = simulate(1_000_000, Duration::from_millis(1), 20);
         assert_eq!(rate, HIGHEST);
+    }
+
+    #[test]
+    fn a_still_picture_gets_what_a_fast_connection_has_shown() {
+        for (link, expected) in [(100_000, 90_000..110_000), (400_000, 360_000..440_000)] {
+            let start = Instant::now();
+            let mut rate = Rate::new(start);
+            for number in 0..60_u32 {
+                let bytes = if number % 2 == 0 { 500 } else { 200_000 };
+                let took = Duration::from_millis(2) + Duration::from_micros(bytes * 8_000 / link);
+                let now = start + Duration::from_millis(100) * number + took;
+                rate.arrived(bytes as usize, took, true, now);
+            }
+            let found = rate.for_still();
+            assert!(expected.contains(&found), "{link}: {found}");
+        }
+        assert_eq!(Rate::new(Instant::now()).for_still(), START);
     }
 
     #[test]

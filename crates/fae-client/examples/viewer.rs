@@ -1,5 +1,5 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
-//! `wait MS`, `move X Y`, `click`, `right-click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
+//! `wait MS`, `settle MS`, `move X Y`, `click`, `right-click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
 //! `text TEXT`, `call`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`,
 //! `no-av1`, `screen RATE`, `record on`, `record off`, `remember MINUTES`, `ask`, `draw X Y X Y...`, `clear`, `offer TEXT`, `offer-bytes COUNT`, `offer-image FILE`, `silent-offer`. Prints what it measured.
 //!
@@ -334,6 +334,15 @@ fn main() {
                     "{} frames, {rate:.1} per second, 99% at most {slow} ms apart",
                     seen.frames.len()
                 );
+            }
+            // How long each change takes until the picture is still again.
+            ["settle", _] => {
+                seen.frames.clear();
+                seen.wait(Duration::from_millis(number(1) as u64));
+                let is_same = |a: &Instant, b: &Instant| *b - *a < Duration::from_millis(700);
+                let changes = seen.frames.chunk_by(is_same);
+                let took = changes.map(|change| (change[change.len() - 1] - change[0]).as_millis());
+                println!("still after {:?} ms", took.collect::<Vec<_>>());
             }
             ["move", _, _] => remote.send(ToServer::Pointer {
                 x: number(1),

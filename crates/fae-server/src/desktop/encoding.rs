@@ -387,12 +387,14 @@ impl Work {
         if next.whole || self.is_new {
             return self.show();
         }
-        let largest = self.budget.next(next.kilobits_per_second, Instant::now());
+        let now = Instant::now();
         if self.sharp_rows >= self.rows {
+            let largest = self.budget.next(next.for_still, now);
             let finished = self.send(false, |encoder| encoder.finish(largest));
             self.is_finished = finished.is_none();
             return;
         }
+        let largest = self.budget.next(next.kilobits_per_second, now);
         // The next strip may be harder to encode than the last one, which can have been
         // empty or sharp already.
         let bytes_per_row = self.bytes_per_row.max(usize::from(self.size.width) / 16);

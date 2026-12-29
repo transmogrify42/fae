@@ -137,11 +137,10 @@ mod tests {
     fn only_what_is_installed_is_found() {
         let mut fonts = Collection::new(Default::default());
         let mut files = SourceCache::new(Default::default());
-        // Every computer has something else.
-        let name = fonts.family_names().next().map(str::to_owned);
-        if let Some(name) = name {
-            assert_eq!(load(&mut fonts, &mut files, &name).len(), 2, "{name}");
-        }
+        // Every computer has something else, and some of that can be too old to load.
+        let names: Vec<_> = fonts.family_names().map(str::to_owned).collect();
+        let mut loaded = names.iter().map(|name| load(&mut fonts, &mut files, name));
+        assert!(names.is_empty() || loaded.any(|weights| weights.len() == 2));
         for name in ["No Such Typeface", "serif", "", "../../etc/passwd"] {
             assert!(load(&mut fonts, &mut files, name).is_empty(), "{name}");
         }

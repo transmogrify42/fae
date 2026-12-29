@@ -2506,6 +2506,11 @@ Results so far:
   - [x] The numbers about the picture count dropped frames, and show the load of the server and of this computer, and what decoding
     takes. Not tested: any GPU. Macs, and AMD's and Intel's GPUs on Windows, don't say theirs, and browsers say nothing.
   - [x] The numbers with a graph for each, and a choice of which ones show. Only the frames at first. Not tested: glass on a GPU.
+  - [x] What stays still becomes exact sooner on fast networks. Video still gets at most 50 Mbit/s, but the original pixels of a still
+    picture get as much as the last five large pictures have shown that the connection carries. Right after connecting, Fae uses what
+    they have shown too, instead of only trying a bit more every half second. A photo with noise at 1920x1080, through Docker's network,
+    without a GPU: exact 350 ms after it appears instead of 610, and the first one after connecting 370 ms instead of 1260. The first
+    150 ms are the wait for whether it stays still. Not tested: a real network with 1 or 10 Gbit/s.
   - [ ] Exact pixels all the time on fast networks: rows are filtered as in ZPNG and compressed with Zstandard. Fae finds out by
     itself when the connection and both computers are fast enough.
   - [x] Connections with 50 Mbit/s and more get H.264 that is quick to make and to decode: simpler packing (CAVLC), no smoothing of
