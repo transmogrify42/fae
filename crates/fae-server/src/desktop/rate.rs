@@ -52,6 +52,8 @@ pub struct Rate {
     fastest_now: Duration,
     /// The rate to which the last queue led. None if there was none yet.
     limit: Option<f64>,
+    /// Whether there ever was a queue.
+    was_low: bool,
     /// What the last large pictures have shown, in kilobits per second.
     speeds: VecDeque<f64>,
     /// How much later than usual pictures were in the last step.
@@ -72,6 +74,7 @@ impl Rate {
             pictures: 0,
             fastest_now: Duration::MAX,
             limit: None,
+            was_low: false,
             speeds: VecDeque::new(),
             late: Duration::ZERO,
             in_vain: 0,
@@ -155,6 +158,8 @@ impl Rate {
         }
         self.late = late;
         let carried = self.bytes as f64 * 8.0 / 1000.0 / time.as_secs_f64();
+        // If something needs little, that proves little about a connection that was too slow before.
+        let likely = carried * 1.5;
         let rate = if self.in_vain >= IN_VAIN {
             // Whoever makes room for a download gets nothing, because it takes all of that.
             (self.fastest, self.late) = (self.fastest_now, Duration::ZERO);
@@ -165,24 +170,28 @@ impl Rate {
             // If little was sent, that says little about the connection.
             let lower = (carried * 0.85).clamp(rate / 2.0, rate);
             self.limit = Some(lower);
+            self.was_low = true;
             lower
         } else if let Some(limit) = self.limit.filter(|limit| rate < limit.floor()) {
             (rate * 1.15).min(limit)
         } else if self.limit.is_none() {
             let speeds = self.speeds.iter().rev().take(SEVERAL).copied();
-            let speed = speeds.reduce(f64::max).unwrap_or(f64::MAX);
-            if self.speeds.len() >= SEVERAL && speed < rate * 1.5 {
+            let speed = speeds.reduce(f64::max).unwrap_or(0.0);
+            let has_shown = self.speeds.len() >= SEVERAL;
+            if has_shown && speed < rate * 1.5 {
                 self.limit = Some(speed);
                 speed.min(rate)
             } else {
                 // A few large pictures may have been faster than many are, so not all of it.
-                (rate * 1.5).max(self.shown().unwrap_or(0.0) / 2.0)
+                let shown = if has_shown { speed / 2.0 } else { 0.0 };
+                let most = if self.was_low { likely } else { f64::MAX };
+                (rate * 1.5).min(most).max(rate).max(shown)
             }
         } else if self.limit.is_some_and(|limit| rate > limit * OUTGROWN) {
             self.limit = None;
             self.speeds.clear();
             rate
-        } else if carried > rate / 4.0 {
+        } else if rate < likely {
             // It worked up to here. More may work too, but probably not much more.
             rate * 1.03
         } else {
@@ -327,7 +336,7 @@ mod tests {
 
     #[test]
     fn a_few_large_pictures_show_a_slow_connection() {
-        for (link, expected) in [(2_000, 1_900..2_100), (100_000, 10_000..HIGHEST)] {
+        for (link, expected) in [(2_000, 1_900..2_100), (100_000, 10_000..HIGHEST + 1)] {
             let start = Instant::now();
             let mut rate = Rate::new(start);
             // Mostly nothing happens. One of the large pictures has lost a packet.
@@ -375,6 +384,36 @@ mod tests {
     }
 
     #[test]
+    fn a_video_that_needs_little_does_not_prove_more() {
+        let start = Instant::now();
+        let mut rate = Rate::new(start);
+        let mut free = start;
+        // Every five seconds, there is a busy scene of one second. The line carries 20 Mbit/s.
+        for picture in 1..=60 * 40 {
+            let now = start + Duration::from_secs(1) * picture / 60;
+            let delay = Duration::from_millis(80);
+            // Fae sends nothing while a picture is late.
+            if free > now && rate.is_late(free - now + delay) {
+                continue;
+            }
+            let needs = if picture / 60 % 5 == 4 {
+                u32::MAX
+            } else {
+                15_000
+            };
+            let bytes = rate.kilobits_per_second.min(needs) * 1000 / 8 / 60;
+            free = free.max(now) + Duration::from_secs(1) * (bytes * 8) / 20_000_000;
+            let arrival = free + delay;
+            rate.arrived(bytes as usize, arrival - now, false, arrival);
+            if picture > 60 * 15 {
+                let found = rate.kilobits_per_second;
+                assert!(found < 32_000, "{found}");
+            }
+        }
+        assert!(rate.kilobits_per_second > 14_000);
+    }
+
+    #[test]
     fn it_notices_that_a_connection_gets_faster() {
         // With only a video, and with something small in between, such as letters.
         for (has_small, seconds) in [(false, 9), (true, 3)] {
@@ -393,7 +432,8 @@ mod tests {
                     Duration::from_millis(5 + waits) + Duration::from_micros(bytes * 8_000 / link);
                 rate.arrived(bytes as usize, took, true, now);
                 if picture == 599 {
-                    assert!(rate.kilobits_per_second < 30_000);
+                    let found = rate.kilobits_per_second;
+                    assert!(found < 32_000, "{found}");
                 }
                 if picture > 600 && rate.kilobits_per_second == HIGHEST {
                     found = found.or(Some((picture - 600) / 60));

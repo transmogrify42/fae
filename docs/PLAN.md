@@ -2508,9 +2508,14 @@ Results so far:
   - [x] The numbers with a graph for each, and a choice of which ones show. Only the frames at first. Not tested: glass on a GPU.
   - [x] What stays still becomes exact sooner on fast networks. Video still gets at most 50 Mbit/s, but the original pixels of a still
     picture get as much as the last five large pictures have shown that the connection carries. Right after connecting, Fae uses what
-    they have shown too, instead of only trying a bit more every half second. A photo with noise at 1920x1080, through Docker's network,
+    the last two have shown too, instead of only trying a bit more every half second. A photo with noise at 1920x1080, through Docker's network,
     without a GPU: exact 350 ms after it appears instead of 610, and the first one after connecting 370 ms instead of 1260. The first
     150 ms are the wait for whether it stays still. Not tested: a real network with 1 or 10 Gbit/s.
+  - [x] Fae no longer thinks that a slow line carries more than what has arrived. A few seconds after it had found the limit of a line with
+    20 Mbit/s, it went up to 50 in steps, because the video needed less and nothing got stuck. The next busy scene was too much for the
+    line then. Now a line that was too slow once gets at most half more than what arrives. A 1080p video at 20 Mbit/s and 80 ms, two runs
+    of 42 seconds each: 57 frames per second instead of 54, and 95% of the pictures are there and confirmed within 126 and 170 ms instead
+    of 226 and 233. With 1 Gbit/s it still shows 60, at 1 ms and at 80 ms. The first busy scene after connecting can still be too much.
   - [ ] Exact pixels all the time on fast networks: rows are filtered as in ZPNG and compressed with Zstandard. Fae finds out by
     itself when the connection and both computers are fast enough.
   - [x] Connections with 50 Mbit/s and more get H.264 that is quick to make and to decode: simpler packing (CAVLC), no smoothing of
