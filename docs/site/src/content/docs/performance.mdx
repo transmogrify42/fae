@@ -1,0 +1,132 @@
+---
+title: Performance
+description: Fae next to Selkies, KasmVNC, TigerVNC and Sunshine, on the same computer with the same programs.
+---
+
+import Bars from "../../components/Bars.astro";
+
+This page compares how smoothly Fae, Selkies, KasmVNC, TigerVNC and Sunshine show a virtual desktop, and how much of the computers on both ends they need for it.
+Each of them ran the same Ubuntu desktop with the same programs, at 1920 × 1080 and without a graphics card. Results with a graphics card will follow.
+
+Fae appears twice, because its own app and the browser show the virtual desktop in different ways. Selkies and KasmVNC were used in Chrome, TigerVNC with its own
+viewer, and Sunshine with Moonlight.
+
+## Playing a video
+
+A video that fills the screen changes the picture 60 times a second. Every frame that doesn't arrive in time is seen as a stutter.
+
+<Bars
+  title="Frames seen per second"
+  more
+  rows={[
+    { name: "Fae app", values: [60.3] },
+    { name: "Fae in Chrome", values: [60.2] },
+    { name: "Selkies", values: [60.3] },
+    { name: "KasmVNC", values: [54.4] },
+    { name: "TigerVNC", values: [54.6] },
+    { name: "Sunshine, Moonlight", values: [41.3] },
+  ]}
+/>
+
+<Bars
+  title="Processor use"
+  unit="%"
+  parts={["Remote computer", "Local computer"]}
+  rows={[
+    { name: "Fae app", values: [69, 25] },
+    { name: "Fae in Chrome", values: [72, 52] },
+    { name: "Selkies", values: [82, 43] },
+    { name: "KasmVNC", values: [143, 78] },
+    { name: "TigerVNC", values: [83, 53] },
+    { name: "Sunshine, Moonlight", values: [153, 125] },
+  ]}
+/>
+
+Fae and Selkies show every frame of the video. The Fae app needs the least of both processors. In Chrome, Fae takes about as much as Selkies.
+
+## Scrolling a document
+
+Scrolling moves most of the screen at once, and text has to stay readable while it moves. Here, a long LibreOffice document scrolled without a break. LibreOffice itself
+doesn't draw 60 frames per second on this computer, so nobody can reach that.
+
+<Bars
+  title="Frames seen per second"
+  more
+  rows={[
+    { name: "Fae app", values: [37.3] },
+    { name: "Fae in Chrome", values: [36.7] },
+    { name: "Selkies", values: [31.7] },
+    { name: "KasmVNC", values: [21.3] },
+    { name: "TigerVNC", values: [33.5] },
+    { name: "Sunshine, Moonlight", values: [18.3] },
+  ]}
+/>
+
+<Bars
+  title="Processor use"
+  unit="%"
+  parts={["Remote computer", "Local computer"]}
+  rows={[
+    { name: "Fae app", values: [58, 20] },
+    { name: "Fae in Chrome", values: [58, 37] },
+    { name: "Selkies", values: [99, 26] },
+    { name: "KasmVNC", values: [107, 57] },
+    { name: "TigerVNC", values: [71, 22] },
+    { name: "Sunshine, Moonlight", values: [159, 119] },
+  ]}
+/>
+
+Fae is the smoothest here, followed by TigerVNC.
+
+## Memory
+
+The memory for a virtual desktop is needed once for each person on a server, so it decides how many people fit on it. These numbers are from the video, and leave out
+what the desktop and its programs need.
+
+<Bars
+  title="Memory on the remote computer"
+  unit=" MB"
+  rows={[
+    { name: "Fae app", values: [182] },
+    { name: "Fae in Chrome", values: [181] },
+    { name: "Selkies", values: [296] },
+    { name: "KasmVNC", values: [121] },
+    { name: "TigerVNC", values: [95] },
+    { name: "Sunshine, Moonlight", values: [316] },
+  ]}
+/>
+
+<Bars
+  title="Memory on the local computer"
+  unit=" MB"
+  rows={[
+    { name: "Fae app", values: [254] },
+    { name: "Fae in Chrome", values: [521] },
+    { name: "Selkies", values: [586] },
+    { name: "KasmVNC", values: [760] },
+    { name: "TigerVNC", values: [23] },
+    { name: "Sunshine, Moonlight", values: [237] },
+  ]}
+/>
+
+TigerVNC needs the least memory on both computers, and KasmVNC less than Fae on the remote one. In Chrome, about 420 MB belong to the browser itself, even with an empty page.
+
+## How it was measured
+
+All programs ran on one computer with four cores of an Intel Xeon at 2.3 GHz. The remote computer was a container on it with Ubuntu 24.04 and GNOME 46. 100% is one core in
+full use. The video was started five times and the document measured three times for each program. From one time to the next, results can differ by a tenth or more.
+
+The picture quality was about the same for all of them, so none is faster only because its picture is worse. Selkies and Sunshine were set to a higher quality than normal
+for this. KasmVNC, TigerVNC and Fae kept their normal settings.
+
+| Program | Version |
+| --- | --- |
+| Fae | Development version of December 2026 |
+| Selkies | 2.3.1 |
+| KasmVNC | 1.5.0 |
+| TigerVNC | 1.13.1 |
+| Sunshine | 2026.914 |
+| Moonlight | 6.2.0 |
+
+Sunshine and Moonlight are made for computers with a graphics card, and lose the most without one. The delay between pressing a key and seeing the letter is missing here,
+because it couldn't be measured with all of them.

@@ -1,0 +1,140 @@
+---
+// A bar for each product. Fae has the color, and a second part of the bar is lighter.
+interface Row {
+  name: string;
+  values: number[];
+}
+interface Props {
+  title: string;
+  /** Whether more is better. */
+  more?: boolean;
+  unit?: string;
+  /** What the parts of a bar are, if there are several. */
+  parts?: string[];
+  rows: Row[];
+}
+const { title, more = false, unit = "", parts = [], rows } = Astro.props;
+const sum = (values: number[]) => values.reduce((all, value) => all + value, 0);
+const most = Math.max(...rows.map((row) => sum(row.values)));
+---
+
+<figure class="bars not-content">
+  <figcaption>
+    <strong>{title}</strong>
+    <span>{more ? "More is better" : "Less is better"}</span>
+  </figcaption>
+  {parts.length > 1 && (
+    <ul class="parts">
+      {parts.map((part, i) => <li class:list={["part", i > 0 && "second"]}>{part}</li>)}
+    </ul>
+  )}
+  <dl>
+    {rows.map((row) => (
+      <div class:list={{ fae: row.name.startsWith("Fae") }}>
+        <dt>{row.name}</dt>
+        <dd>
+          <span class="bar" title={parts.map((part, i) => `${part}: ${row.values[i]}${unit}`).join(", ") || undefined}>
+            {row.values.map((value, i) => <span class:list={{ second: i > 0 }} style={`flex: 0 0 ${(value / most) * 100}%`} />)}
+          </span>
+          <span class="value">{Math.round(sum(row.values))}{unit}</span>
+        </dd>
+      </div>
+    ))}
+  </dl>
+</figure>
+
+<style>
+  .bars {
+    --own: #0062d6;
+    --other: #8e8e93;
+    margin-block: 1.75rem;
+  }
+  :global([data-theme="dark"]) .bars {
+    --own: #3d8bff;
+    --other: #7c7c82;
+  }
+  figcaption {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    margin-bottom: 0.75rem;
+    color: var(--sl-color-white);
+  }
+  figcaption span,
+  .parts {
+    font-size: 0.875rem;
+    color: var(--sl-color-gray-2);
+  }
+  .parts {
+    display: flex;
+    gap: 1.25rem;
+    padding: 0;
+    margin: 0 0 0.75rem;
+    list-style: none;
+  }
+  .part::before {
+    content: "";
+    display: inline-block;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-inline-end: 0.4rem;
+    border-radius: 3px;
+    background: var(--own);
+    vertical-align: -1px;
+  }
+  dl {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+  }
+  dl > div {
+    display: grid;
+    grid-template-columns: 11.5rem 1fr;
+    align-items: center;
+    color: var(--other);
+  }
+  dt {
+    color: var(--sl-color-gray-2);
+  }
+  dl > .fae {
+    color: var(--own);
+  }
+  dl > .fae dt,
+  .fae .value {
+    color: var(--sl-color-white);
+    font-weight: 600;
+  }
+  dd {
+    display: flex;
+    align-items: center;
+    margin: 0;
+  }
+  .bar {
+    display: flex;
+    gap: 2px;
+    flex: 1;
+    height: 1.125rem;
+  }
+  .bar span {
+    background: currentColor;
+  }
+  .bar span:last-child {
+    border-radius: 0 4px 4px 0;
+  }
+  .second::before,
+  .bar .second {
+    opacity: 0.5;
+  }
+  .value {
+    width: 4.25rem;
+    text-align: end;
+    color: var(--sl-color-gray-2);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 40rem) {
+    dl > div {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

@@ -118,6 +118,7 @@ export default defineConfig({
           ),
           group("Clusters", ...pages("administration/clusters", "gateway", "autoscaling", "kubernetes")),
         ),
+        "performance",
         "troubleshooting",
         group(
           "Reference",
