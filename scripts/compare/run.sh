@@ -36,7 +36,7 @@ fresh() { # A new container, because some products don't start well a second tim
     if [ "$mode" = gpu ]; then
         for library in gbm xcb xlib; do docker cp -q -L /usr/lib/x86_64-linux-gnu/libnvidia-egl-$library.so.1 $name:/usr/lib/x86_64-linux-gnu/; done
         # GNOME on Wayland finds the GPU in this list. The container doesn't get to see the computer's disks and other devices.
-        (cd /run/udev && tar --force-local -c data/c226:*) | docker exec -i $name sh -c 'mkdir -p /run/udev && tar -C /run/udev -x --no-same-owner && touch /run/udev/control'
+        (cd /run/udev && tar --force-local -c data/c226:* tags/*seat/c226:*) | docker exec -i $name sh -c 'mkdir -p /run/udev && tar -C /run/udev -x --no-same-owner && touch /run/udev/control'
         docker cp -q gpu.sh $name:/usr/local/bin/gpu.sh
         root gpu.sh
     fi
@@ -69,10 +69,14 @@ one() { # PRODUCT WHAT LINK...: in one session
                 root link.sh check || return
                 if [ $link = bad ]; then docker exec -d $name bash /usr/local/bin/link.sh bad; else root link.sh $link; sleep 6; fi
             fi
+            # At the viewer, as a person does. GNOME on Wayland also ignores a wheel that a program in the desktop turns.
+            wheel=; [ $what = scroll ] && { v xdotool mousemove 900 700; v bash -c 'while :; do for b in 5 4; do xdotool click --repeat 240 --delay 16 $b; done; done' 9>&- & wheel=$!; sleep 1; }
             sent=$(bytes) since=$(date +%s.%N)
             python3 use.py $seconds $id >$T/use &
             if [ $what = letter ]; then m=$(v timeout 400 $T/probe keys $keys | sed -E 's/slow key [0-9]+: [0-9]+ ms, //g'); else m=$(v $T/probe $what $seconds); fi
             wait $!
+            # The loop and what it runs have the same words in their names.
+            [ -z "$wheel" ] || { pkill -u $(id -u) -f 'xdotool click --repeat 240'; wait $wheel; } 2>/dev/null
             data=$(echo "$sent $(bytes) $since $(date +%s.%N)" | awk '{ printf "%.2f Mbit/s", ($2 - $1) * 8 / 1e6 / ($4 - $3) }')
             [ $link = bad ] && [ $what != letter ] && m=$(python3 recovery.py <<<"$m")
             say "$mode|$link|$p|$what|$m|$data|$(cat $T/use)"

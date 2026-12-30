@@ -26,7 +26,7 @@ start)
      (setsid $soft selkies session --session "${v}bash $HOME/desktop.sh" --host --public --https-port 8444 --enable-basic-auth=false $SELKIES > ~/x.log 2>&1 &) ;;
   esac; wait_shell; into; echo "display $DISPLAY"; gsettings set org.gnome.desktop.screensaver lock-enabled false; gsettings set org.gnome.desktop.session idle-delay 0; glxinfo 2>/dev/null | grep "OpenGL renderer" ;;
 play)
-  into; pkill -u $USER -x mpv; pkill -u $USER -f letter.py; pkill -u $USER soffice.bin; pkill -u $USER -f wheel.sh; sleep .5
+  into; pkill -u $USER -x mpv; pkill -u $USER -f letter.py; pkill -u $USER soffice.bin; sleep .5
   case $2 in
   video) # mpv takes a display above :9 for a remote one, and then sends each picture in strips. So the display gets a low number too.
      N=${DISPLAY#:}; N=${N%%.*}
@@ -37,10 +37,6 @@ play)
   letter) (setsid /usr/bin/python3 $B/letter.py > ~/letter.log 2>&1 &) ;;
   scroll) (setsid soffice --norestore --nologo --writer $B/report.odt > ~/office.log 2>&1 &)
      for i in $(seq 60); do W=$(xdotool search --onlyvisible --name "report.*Writer" 2>/dev/null | tail -1); [ -n "$W" ] && break; sleep .5; done; sleep 3
-     wmctrl -r "report" -b add,maximized_vert,maximized_horz; xdotool mousemove 900 700; sleep 1
-     cat > ~/wheel.sh <<'W'
-while :; do for b in 5 4; do xdotool click --repeat 240 --delay 16 $b; done; done
-W
-     (setsid bash ~/wheel.sh >/dev/null 2>&1 &) ;;
+     wmctrl -r "report" -b add,maximized_vert,maximized_horz; xdotool mousemove 900 700; sleep 1 ;;
   esac; sleep 3; [ "$(xdotool getdisplaygeometry)" = "${size/x/ }" ] || echo "The virtual desktop is $(xdotool getdisplaygeometry) and not $size, so the numbers are wrong" ;;
 esac
