@@ -41,7 +41,7 @@ impl NestedScreen {
     ) -> Result<Started> {
         let mut stage = Stage::new(options, viewers, events)?;
         let (own, controllers) =
-            OwnSession::start(session, display, record, viewers, |_, _| Ok(()))?;
+            OwnSession::start(session, display, record, viewers, None, |_, _| Ok(()))?;
         let socket = own.folder.path().join("fae");
         stage.listen(&socket)?;
         let mut command = session.command();

@@ -1,81 +1,115 @@
-//! Programs in snaps ask systemd for a place of their own, and don't start without one. The desktop's
-//! message bus has no systemd, so this passes that wish on to the person's.
+//! A systemd only for one desktop. Programs in snaps, terminals and GNOME's services ask systemd to
+//! start things for them. The person's own can't do that here, because it doesn't know this desktop.
 
-use futures_util::StreamExt;
-use zbus::object_server::SignalEmitter;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue};
-use zbus::{Connection, Proxy, fdo, interface};
+use super::own_session::end_with_fae;
+use super::programs::Program;
+use std::error::Error;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use zbus::blocking::{Connection, Proxy};
+use zbus::zvariant::OwnedObjectPath;
 
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+const PROGRAMS: [&str; 2] = ["/usr/lib/systemd/systemd", "/lib/systemd/systemd"];
 const NAME: &str = "org.freedesktop.systemd1";
 const PLACE: &str = "/org/freedesktop/systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 
-type Properties = Vec<(String, OwnedValue)>;
+/// What it starts first, and what it starts once there is a picture.
+const BUS: &str = "fae-bus.target";
+const DESKTOP: &str = "fae-desktop.target";
 
-struct Systemd(Connection);
+/// How long its programs get to end, in seconds. Fae waits a little longer than this for systemd, so
+/// that it can still end those that don't want to.
+const PATIENCE: u32 = 2;
 
-/// Answers for as long as this is kept. None if this person has no systemd.
-pub fn pass_on(address: &str) -> zbus::Result<Option<zbus::blocking::Connection>> {
-    let Ok(persons) = zbus::blocking::Connection::session() else {
-        return Ok(None);
-    };
-    let names = zbus::blocking::fdo::DBusProxy::new(&persons)?;
-    if !names.name_has_owner(NAME.try_into()?)? {
-        return Ok(None);
-    }
-    let systemd = Systemd(persons.into_inner());
-    zbus::blocking::connection::Builder::address(address)?
-        .serve_at(PLACE, systemd)?
-        .name(NAME)?
-        .build()
-        .map(Some)
+/// It needs a part of the person's own to run in. None without that.
+pub fn find() -> Option<(&'static str, PathBuf)> {
+    let folder = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+    let is_there = folder.join("systemd/private").exists()
+        // Before that, only root may divide what a person has.
+        && Path::new("/sys/fs/cgroup/cgroup.controllers").exists();
+    let program = PROGRAMS.into_iter().find(|path| Path::new(path).exists())?;
+    is_there.then_some((program, folder))
 }
 
-#[interface(name = "org.freedesktop.systemd1.Manager")]
-impl Systemd {
-    async fn start_transient_unit(
-        &self,
-        name: String,
-        mode: String,
-        properties: Properties,
-        others: Vec<(String, Properties)>,
-        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
-    ) -> fdo::Result<OwnedObjectPath> {
-        // GNOME asks for each app. Those stay with the desktop, and end with it.
-        if !name.starts_with("snap.") {
-            return Err(fdo::Error::NotSupported("Only for snaps".into()));
-        }
-        let manager = Proxy::new(&self.0, NAME, PLACE, MANAGER).await?;
-        let mut done = manager.receive_signal("JobRemoved").await?;
-        let job: OwnedObjectPath = manager
-            .call("StartTransientUnit", &(name, mode, properties, others))
-            .await?;
-        let (emitter, wanted) = (emitter.to_owned(), job.clone());
-        // The program waits for this after the answer.
-        let tell = async move {
-            while let Some(signal) = done.next().await {
-                let about = signal.body();
-                let Ok((id, job, unit, result)) =
-                    about.deserialize::<(u32, OwnedObjectPath, String, String)>()
-                else {
-                    continue;
-                };
-                if job == wanted {
-                    let _ = Self::job_removed(&emitter, id, job, unit, result).await;
-                    return;
-                }
-            }
-        };
-        self.0.executor().spawn(tell, "a snap's place").detach();
-        Ok(job)
+/// Starts it with the message bus, which gets the address `bus` in `run`. It has the variables of
+/// `like`.
+pub fn start((program, persons): (&str, PathBuf), like: &Command, run: &Path) -> Result<Program> {
+    write_units(&run.join("systemd/user"), &persons)?;
+    let mut command = Command::new("systemd-run");
+    command.args(["--user", "--scope", "--quiet", "--collect"]);
+    command.args(["--property=Delegate=yes", "--", "env"]);
+    // These are about whoever started Fae.
+    for name in ["NOTIFY_SOCKET", "MANAGERPID", "INVOCATION_ID", "LISTEN_FDS"] {
+        command.args(["-u", name]);
     }
+    let (set, gone): (Vec<_>, Vec<_>) = like.get_envs().partition(|(_, value)| value.is_some());
+    for (name, _) in gone {
+        command.arg("-u").arg(name);
+    }
+    for (name, value) in set {
+        let mut both = name.to_owned();
+        both.push("=");
+        both.push(value.unwrap_or_default());
+        command.arg(both);
+    }
+    command.arg(format!("XDG_RUNTIME_DIR={}", run.display()));
+    command.args([program, "--user", "--log-target=console"]);
+    command.arg(format!("--unit={BUS}"));
+    command.stdin(Stdio::null()).stdout(super::to_errors());
+    end_with_fae(&mut command);
+    Ok(Program::start(&mut command)?)
+}
 
-    #[zbus(signal)]
-    async fn job_removed(
-        emitter: &SignalEmitter<'_>,
-        id: u32,
-        job: OwnedObjectPath,
-        unit: String,
-        result: String,
-    ) -> zbus::Result<()>;
+fn write_units(folder: &Path, persons: &Path) -> Result<()> {
+    std::fs::create_dir_all(folder)?;
+    // The person's own does what these start, such as backups. Once is enough.
+    for other in ["timers.target", "paths.target", "sockets.target"] {
+        symlink("/dev/null", folder.join(other))?;
+    }
+    let bus = "[Unit]\nRequires=dbus.socket\nAfter=dbus.socket\n";
+    std::fs::write(folder.join(BUS), bus)?;
+    let desktop = "[Unit]\nBindsTo=graphical-session.target\n";
+    std::fs::write(folder.join(DESKTOP), desktop)?;
+    // Only systemd itself needs a folder of its own. Snaps expect everything else in the usual one.
+    let usual = format!("Environment=XDG_RUNTIME_DIR={}\n", persons.display());
+    for (kind, name, more) in [
+        ("service", "Service", usual.as_str()),
+        ("scope", "Scope", ""),
+    ] {
+        let folder = folder.join(format!("{kind}.d"));
+        std::fs::create_dir_all(&folder)?;
+        let text = format!("[{name}]\nTimeoutStopSec={PATIENCE}\n{more}");
+        std::fs::write(folder.join("fae.conf"), text)?;
+    }
+    Ok(())
+}
+
+/// Tells it about the screen, and starts what waits for one.
+pub fn show(bus: &Connection, variables: impl Iterator<Item = String>) -> zbus::Result<()> {
+    let manager = Proxy::new(bus, NAME, PLACE, MANAGER)?;
+    manager.call::<_, _, ()>("SetEnvironment", &variables.collect::<Vec<_>>())?;
+    manager.call::<_, _, OwnedObjectPath>("StartUnit", &(DESKTOP, "replace"))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_only_starts_what_belongs_to_the_desktop() {
+        let folder = std::env::temp_dir().join(format!("fae-units-{}", std::process::id()));
+        write_units(&folder, Path::new("/run/user/7")).unwrap();
+        for other in ["timers.target", "paths.target", "sockets.target"] {
+            let to = std::fs::read_link(folder.join(other)).unwrap();
+            assert_eq!(to, Path::new("/dev/null"));
+        }
+        let service = std::fs::read_to_string(folder.join("service.d/fae.conf")).unwrap();
+        assert!(service.contains("XDG_RUNTIME_DIR=/run/user/7\n"));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

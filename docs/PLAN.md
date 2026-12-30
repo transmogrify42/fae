@@ -2391,6 +2391,17 @@ Results so far:
     systemd. A small extension, only for this desktop, tells which app is in front. The settings that turn the lock screen off are
     only for this desktop too.
   - Both have a message bus of their own, so several run at once for one account. They need no root, no login screen and no systemd.
+  - Where the person has a systemd, GNOME gets one of its own, in a part of the person's (`own_systemd.rs`). Snaps, terminals and
+    GNOME's services ask it to start programs, and the person's own doesn't know this desktop. It doesn't start the person's timers and
+    sockets again, and ends everything in it when the desktop ends. It needs cgroups 2. Without it, the desktop starts as before, and
+    snaps don't.
+  - The store for passwords and GNOME's search for files exist once for each person. Desktops pass on what programs ask to the one that
+    runs already (`persons_services.rs`), and start one if there is none. Two desktops of which neither finds one still start two searches.
+  - Tested on Ubuntu 26.04 with an NVIDIA GPU: Firefox as a snap, Ghostty, Chrome, two desktops at once, a program that doesn't want to
+    end, killing Fae, and starting without systemd. Chrome's first page took 25.9 s when it waited for the store, and takes 0.4 s now.
+    Stopping takes 0.47 s, and took 0.41 s.
+  - Not tested: other distributions with systemd, a store that is locked, which asks for its password in the session where it runs, and
+    logging out there while a desktop goes on. KDE has no systemd of its own yet, so snaps don't start in it on Wayland.
   - Tested in a container with Ubuntu 26.04, as an ordinary user, without a GPU:
     - Both: starting, stopping, logging out, two desktops at once, an account with a very long home folder, and killing Fae, which
       leaves nothing behind. Typing with umlauts, the mouse, scrolling, touch in Chromium, a new size for the window, and sound.

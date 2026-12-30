@@ -2,7 +2,7 @@
 
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 use tokio::net::{UnixListener, UnixStream};
@@ -23,7 +23,7 @@ impl RunFolder {
     pub fn create(folder: &Path) -> io::Result<Self> {
         let mut path = folder.join("run");
         // One could be left from a crash.
-        let _ = std::fs::remove_dir_all(&path);
+        remove(&path);
         if path.as_os_str().len() > LONGEST - ROOM {
             path = std::env::temp_dir().join(format!("fae-run-{}", std::process::id()));
         }
@@ -39,8 +39,17 @@ impl RunFolder {
 
 impl Drop for RunFolder {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        remove(&self.0);
     }
+}
+
+fn remove(folder: &Path) {
+    // Nobody may open these two of systemd's, which also keeps them from being removed.
+    for locked in ["systemd/inaccessible", "systemd/inaccessible/dir"] {
+        let open = std::fs::Permissions::from_mode(0o700);
+        let _ = std::fs::set_permissions(folder.join(locked), open);
+    }
+    let _ = std::fs::remove_dir_all(folder);
 }
 
 /// Answers apps on a socket, in a thread of its own, until this is dropped.

@@ -5,6 +5,7 @@ use super::gnome_session::{self, Presence};
 use super::nvidia_apps::put_fences;
 use super::own_pipewire::{self, OwnPipeWire};
 use super::own_session::{OwnSession, copy_variables, need, wait_for};
+use super::own_systemd;
 use super::programs::{self, Program};
 use super::records::Record;
 use super::sessions::{Session, entry, without_codes};
@@ -122,10 +123,14 @@ impl GnomeDesktop {
         }
         let version = check_version(&programs::version("gnome-shell"))?;
         check_x_sockets()?;
-        let (own, controllers) =
-            OwnSession::start(wanted, display, record, viewers, |command, folder| {
-                prepare(command, wanted, folder, record, version)
-            })?;
+        let (own, controllers) = OwnSession::start(
+            wanted,
+            display,
+            record,
+            viewers,
+            own_systemd::find(),
+            |command, folder| prepare(command, wanted, folder, record, version),
+        )?;
         let mut shell = own.command("gnome-shell");
         shell
             .args(["--headless", "--mode", MODE])
@@ -163,6 +168,15 @@ impl GnomeDesktop {
             version,
         };
         desktop.wait_for_shell()?;
+        if desktop.own.has_systemd {
+            let variables = desktop.session.variables().clone();
+            let variables = variables
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"));
+            if let Err(reason) = own_systemd::show(&desktop.connection, variables) {
+                log!("Programs that need systemd may not start: {reason}");
+            }
+        }
         desktop.start_others(&shell);
         Ok((desktop, controllers))
     }

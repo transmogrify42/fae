@@ -428,6 +428,7 @@ fn main() {
             })),
             ["text", text] => remote.send(ToServer::Text(text)),
             ["call"] => talk(remote.clone()),
+            ["quality"] => remote.send(ToServer::AskForQuality),
             ["listen"] => remote.send(ToServer::Listen(true)),
             ["no-av1"] => remote.send(ToServer::DecodesAv1(false)),
             ["screen", _] => remote.send(ToServer::ScreenRate(number(1) as u16)),
