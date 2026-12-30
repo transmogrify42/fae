@@ -22,17 +22,6 @@ pub fn check() -> Result<(), String> {
     Ok(())
 }
 
-/// Has the system take back every large piece of memory as soon as nothing needs it. Otherwise the C
-/// library keeps them for others. x264 asks for far more than it uses, and what it got from there
-/// counted as used.
-pub fn give_memory_back() {
-    // SAFETY: this only changes a setting. If it fails, everything still works.
-    #[cfg(target_env = "gnu")]
-    unsafe {
-        libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20);
-    }
-}
-
 /// Finds a program the way a shell does.
 pub fn find(name: &str) -> Option<PathBuf> {
     let folders = std::env::var_os("PATH")?;

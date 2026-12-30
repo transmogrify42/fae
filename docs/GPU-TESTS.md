@@ -213,7 +213,7 @@ so it can't be compared with older numbers.
 | Scrolling, viewer's CPU | 30% | 70% | 40% | 52% | 20% |
 | A key, median, ms | 10 | 14 | 22, 19 with it | 38, 44 with it | 19, 29 with it |
 | Memory of the server, MB | 428 | 430 | 402 to 517 | 127 to 199 | 77 to 169 |
-| Memory of the viewer, MB | 270 | 530 | 573 to 693 | 578 to 878 | 16 to 22 |
+| Memory of the viewer, MB | 258 | 530 | 573 to 693 | 578 to 878 | 16 to 22 |
 
 Fae was measured again on December 30, after its video for fast connections on NVIDIA GPUs became quicker to decode (CAVLC, no smoothing
 of edges). The viewer's CPU before: 63% and 108% for the video, 41% and 82% for scrolling, and 54% and 90% for `gpuvideo`. The picture
@@ -244,7 +244,14 @@ screen (`--use-angle=vulkan`), but has to copy each picture back there, and both
 
 Where the memory goes with `gpuvideo`: of the 286 MB of the desktop's process, 80 MB are NVIDIA's driver, about 40 MB its libraries and others, and
 134 MB the heap and other memory of its own, which isn't sorted yet. In the app without a GPU, the imitated one takes 47 MB, and
-the libraries of all graphics drivers about 60 MB. Asking `wgpu` for small blocks of memory saved 8 MB of it.
+the libraries of all graphics drivers about 60 MB. Asking `wgpu` for small blocks of memory saved 8 MB of it, and
+giving large pieces back to the system at once, as the server did before, 13 MB more.
+
+The desktop's process has 242 MB before anybody connects, 293 MB with a viewer, and keeps them after the viewer has left. 98 MB of the 242 are
+already the heap and other memory of its own. How much of that the driver asks for isn't known.
+
+Tried and left out: one old picture for the decoder instead of three. It saves 14 MB in the app and about 60 MB on the server's GPU, and a film
+stays the same, but scrolling needed more data in one session with each viewer. The data for scrolling differs a lot between sessions, so that isn't certain.
 
 Tried without a gain: blending the colors in the page with fewer steps. It took 20% less time by itself, but in the desktop Chrome needed as
 much of the CPU as before.

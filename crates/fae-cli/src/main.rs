@@ -122,6 +122,8 @@ enum Command {
 fn main() -> ExitCode {
     #[cfg(windows)]
     leave_console();
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    give_memory_back();
     if let Some(answer) = fae_client::answer_ssh(std::env::args_os()) {
         return finish(answer.ok_or_else(|| "Nobody has answered".into()));
     }
@@ -182,6 +184,17 @@ fn leave_console() {
         if GetConsoleProcessList(programs.as_mut_ptr(), programs.len() as u32) == 1 {
             FreeConsole();
         }
+    }
+}
+
+/// Has the system take back every large piece of memory as soon as nothing needs it. Otherwise the C
+/// library keeps them for others. x264 asks for far more than it uses, and what it got from there
+/// counted as used. In the app, pictures come and go like that.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn give_memory_back() {
+    // SAFETY: this only changes a setting. If it fails, everything still works.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20);
     }
 }
 
