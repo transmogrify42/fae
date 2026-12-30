@@ -2,7 +2,7 @@
 
 use super::Size;
 use super::converting::{Converted, Later};
-use super::encoders::{DataEncoder, Pixels};
+use super::encoders::{Connection, DataEncoder, Pixels};
 use super::gpu::OnGpu;
 use super::shader::Shaders;
 use fae_nvenc::{Context, Encoder, Memory, Settings, Texture};
@@ -206,5 +206,9 @@ impl DataEncoder for Nvenc {
 
     fn improve(&mut self, rows: Range<u16>, quantizer: u8) -> Result<&[u8], String> {
         self.started()?.improve(rows, quantizer)
+    }
+
+    fn suit(&mut self, connection: Connection) -> Result<(), String> {
+        self.started()?.be_quick(connection == Connection::Fast)
     }
 }

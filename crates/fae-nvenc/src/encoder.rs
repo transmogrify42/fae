@@ -11,7 +11,9 @@ use std::sync::Arc;
 const QUALITY: u8 = 23;
 /// No picture is made finer than this. With a limit for each picture, the encoder ignores `QUALITY`
 /// and uses all that the limit allows: 39 Mbit/s for a film that looks as good with 6.
-const FINEST: u32 = 10;
+const FINEST: u32 = 19;
+/// The same where there is enough data for more, even for the grain of a film.
+const FINEST_IF_QUICK: u32 = 11;
 /// How much finer colors are than light. Four pixels share one, so its mistakes are larger, and it
 /// doesn't take much more data.
 const FINER_COLORS: i8 = -3;
@@ -48,6 +50,15 @@ struct Input(NV_ENC_REGISTERED_PTR);
 
 // SAFETY: the pointers only mean something to the session, which can move between threads.
 unsafe impl Send for Encoder {}
+
+/// This quality for all kinds of frames.
+fn same(quantizer: u32) -> NV_ENC_QP {
+    NV_ENC_QP {
+        qpInterP: quantizer,
+        qpInterB: quantizer,
+        qpIntra: quantizer,
+    }
+}
 
 fn blocks(pixels: u16) -> usize {
     usize::from(pixels).div_ceil(16)
@@ -167,11 +178,7 @@ impl Encoder {
             // rows, whatever their offset.
             config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CONSTQP;
             config.rcParams.set_enableMinQP(0);
-            config.rcParams.constQP = NV_ENC_QP {
-                qpInterP: quantizer.into(),
-                qpInterB: quantizer.into(),
-                qpIntra: quantizer.into(),
-            };
+            config.rcParams.constQP = same(quantizer.into());
         })?;
         self.encode(false)
     }
@@ -192,18 +199,40 @@ impl Encoder {
         if limits(&self.config) == before {
             return Ok(());
         }
+        self.reconfigure(false)
+    }
+
+    /// Makes fine video that is quick to decode, or one that needs less data. The next frame must be whole.
+    pub fn be_quick(&mut self, is_quick: bool) -> Result<(), String> {
+        // SAFETY: `configure` has filled in this part.
+        let h264 = unsafe { &mut self.config.encodeCodecConfig.h264Config };
+        // Decoding takes half as long. At the same quality, a film needs a quarter more data.
+        h264.entropyCodingMode = if is_quick {
+            NV_ENC_H264_ENTROPY_CODING_MODE_CAVLC
+        } else {
+            NV_ENC_H264_ENTROPY_CODING_MODE_CABAC
+        };
+        // There are hardly any edges to smooth with enough data.
+        h264.disableDeblockingFilterIDC = is_quick.into();
+        self.config.rcParams.minQP = same(if is_quick { FINEST_IF_QUICK } else { FINEST });
+        self.reconfigure(true)
+    }
+
+    fn reconfigure(&mut self, starts_over: bool) -> Result<(), String> {
         let session = &self.session;
         let mut params = NV_ENC_RECONFIGURE_PARAMS {
             version: sys::RECONFIGURE_PARAMS_VER,
             reInitEncodeParams: initial(self.settings, &mut self.config),
             ..Default::default()
         };
-        // SAFETY: the encoder has started with the same settings except for the limits.
+        params.set_resetEncoder(starts_over.into());
+        params.set_forceIDR(starts_over.into());
+        // SAFETY: the encoder has started with the same settings except for what can change.
         session.context.with(|| unsafe {
             call!(
                 session,
                 nvEncReconfigureEncoder(&mut params),
-                "change its limits"
+                "change its settings"
             )
         })
     }
@@ -341,11 +370,7 @@ fn configure(config: &mut NV_ENC_CONFIG) {
     rate.set_zeroReorderDelay(1);
     rate.cbQPIndexOffset = FINER_COLORS;
     rate.crQPIndexOffset = FINER_COLORS;
-    rate.minQP = NV_ENC_QP {
-        qpInterP: FINEST,
-        qpInterB: FINEST,
-        qpIntra: FINEST,
-    };
+    rate.minQP = same(FINEST);
 
     let mut h264 = NV_ENC_CONFIG_H264::default();
     // SAFETY: the preset is for H.264, so that is what the driver has filled in.
@@ -436,6 +461,25 @@ mod tests {
             });
             self.memory.upload(&noise.collect::<Vec<_>>()).unwrap();
             self.encoder.load(&self.memory).unwrap();
+        }
+    }
+
+    #[test]
+    #[ignore = "needs an NVIDIA GPU"]
+    fn it_can_become_quick_and_back() {
+        let mut test = Tester::new();
+        for is_quick in [false, true, false] {
+            test.encoder.be_quick(is_quick).unwrap();
+            for whole in [true, false] {
+                test.load_noise();
+                let frame = test.encoder.show(whole, 500_000).unwrap();
+                // Says how the pictures are packed, after two numbers that are 0 and take a bit each.
+                let settings = frame.windows(5).find(|part| part[..4] == [0, 0, 1, 0x68]);
+                assert_eq!(settings.is_some(), whole);
+                if let Some(settings) = settings {
+                    assert_eq!(settings[4] & 0x20 == 0, is_quick);
+                }
+            }
         }
     }
 
