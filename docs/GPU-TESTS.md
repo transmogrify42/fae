@@ -67,9 +67,11 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     Looked at: letters, scrolled text and both videos in the app with GNOME 46, and LibreOffice before and after scrolling with the others.
     KDE Plasma 5.27 on X11 (Ubuntu 24.04 in a container) doesn't work well on this GPU yet: its window manager crashes at the start and
     after that again, because Xwayland has no GLX_EXT_texture_from_pixmap with NVIDIA's driver. GNOME had the same problem. The numbers
-    from that test don't count, because it was crashing meanwhile. During the test, the driver reported Xid 32 for KDE's crash reporter,
-    and 44 seconds later GNOME crashed in another desktop on the same GPU, which couldn't make textures any more. Whether one led to
-    the other isn't proven. Not tested: Cinnamon on X11.
+    from that test don't count, because it was crashing meanwhile. Another desktop on the same GPU broke in that time: a build that
+    was a day older, in which GNOME couldn't open the GPU at its start. Containers with systemd announce all devices of the computer
+    again, GNOME then tried to add the GPU, and couldn't draw any more. That is what the log says; it couldn't be repeated in a
+    container. A newer build opens the GPU at its start, and went on after the same announcement. `scripts/compare/run.sh` turns the
+    announcement off. Not tested: Cinnamon on X11.
 
     On Wayland:
     - GNOME leaves out a picture that comes a bit sooner than the stream's rate allows, so Fae asks for twice the rate, and all 60 come.

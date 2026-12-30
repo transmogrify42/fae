@@ -28,8 +28,9 @@ gpu=
 trap 'bash $here/view.sh; for p in $(pgrep -u $(id -u) -f "^Xvfb :98 "); do kill $p; done; docker rm -f $name >/dev/null 2>&1' EXIT
 fresh() { # A new container, because some products don't start well a second time.
     docker rm -f $name >/dev/null 2>&1
-    # GNOME needs systemd, which needs this much in a container.
-    docker run -d --name $name --privileged --tmpfs /run --tmpfs /run/lock --shm-size 1g -v $T:/tests:ro $gpu $name >/dev/null || exit 1
+    # GNOME needs systemd, which needs this much in a container. Without the last file, it announces all devices of this computer
+    # again when it starts, to every desktop that runs here.
+    docker run -d --name $name --privileged --tmpfs /run --tmpfs /run/lock --shm-size 1g -v $T:/tests:ro -v /dev/null:/etc/systemd/system/systemd-udev-trigger.service:ro $gpu $name >/dev/null || exit 1
     # A computer without a GPU has no devices for one. Privileged containers see those of this computer.
     [ "$mode" = cpu ] && docker exec $name mount -t tmpfs none /dev/dri
     id=$(docker inspect -f '{{.Id}}' $name)
