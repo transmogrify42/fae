@@ -101,8 +101,8 @@ impl GnomeDesktop {
         let mut wireplumber = own.command("wireplumber");
         // What it remembers about this desktop isn't for the person's own sound.
         wireplumber.env("XDG_STATE_HOME", &record.folder);
-        // It has nothing to do with the computer's own sound.
-        wireplumber.args(["--profile", "video-only"]);
+        // It only connects the picture, and has nothing to do with the computer's own sound.
+        wireplumber.args(connects_only(&shown("wireplumber")));
 
         let session = gnome_session::Session::default();
         let connection = Builder::address(own.address.as_str())?
@@ -325,6 +325,25 @@ fn service(name: &str) -> Option<String> {
     Some(run.to_owned())
 }
 
+/// What a program says about its version. Empty if it can't.
+fn shown(program: &str) -> String {
+    let answer = Command::new(program).arg("--version").output();
+    answer.map_or_else(
+        |_| String::new(),
+        |answer| String::from_utf8_lossy(&answer.stdout).into(),
+    )
+}
+
+/// Has WirePlumber connect programs and leave devices alone. Version 0.4, as in Ubuntu 24.04, knows no
+/// profiles and ends, but has a file for this.
+fn connects_only(version: &str) -> [&'static str; 2] {
+    if version.contains("libwireplumber 0.4.") {
+        ["--config-file", "policy.conf"]
+    } else {
+        ["--profile", "video-only"]
+    }
+}
+
 /// What the person and the system want to run in every desktop of this kind.
 fn started_by_themselves(shell: &Command) -> Vec<String> {
     let own = super::settings_folder();
@@ -420,6 +439,18 @@ mod tests {
             fae_mode(own_panel)["panel"]["right"],
             serde_json::json!(["clock"])
         );
+    }
+
+    #[test]
+    fn older_versions_of_wireplumber_have_a_file_instead_of_profiles() {
+        let of = |number| {
+            format!(
+                "wireplumber\nCompiled with libwireplumber {number}\nLinked with libwireplumber {number}\n"
+            )
+        };
+        assert_eq!(connects_only(&of("0.4.17"))[0], "--config-file");
+        assert_eq!(connects_only(&of("0.5.13"))[0], "--profile");
+        assert_eq!(connects_only("")[0], "--profile");
     }
 
     #[test]
