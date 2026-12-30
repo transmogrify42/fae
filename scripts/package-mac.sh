@@ -39,10 +39,16 @@ done
 
 icons=$work/fae.iconset
 mkdir "$icons"
+# Small icons have a simpler drawing.
 for size in 16 32 128 256 512; do
-    sips -z $size $size packaging/fae.png --out "$icons/icon_${size}x$size.png" >/dev/null
-    sips -z $((2 * size)) $((2 * size)) packaging/fae.png \
-        --out "$icons/icon_${size}x$size@2x.png" >/dev/null
+    for scale in 1 2; do
+        pixels=$((scale * size))
+        drawing=fae
+        [ $pixels -gt 32 ] || drawing=fae-small
+        name=icon_${size}x$size
+        [ $scale = 1 ] || name=$name@2x
+        sips -z $pixels $pixels packaging/$drawing.png --out "$icons/$name.png" >/dev/null
+    done
 done
 iconutil --convert icns "$icons" --output "$app/Resources/fae.icns"
 cargo about generate --locked --fail -m crates/fae-cli/Cargo.toml packaging/licenses.hbs \

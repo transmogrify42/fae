@@ -51,7 +51,7 @@ nav {
   gap: 0.25rem;
   padding-block: 0.875rem;
 
-  svg {
+  img {
     height: 2rem;
     margin-right: 0.75rem;
   }
@@ -72,14 +72,6 @@ nav {
       background: #2b4d3e;
     }
   }
-}
-
-.flower {
-  fill: #dc9bea;
-}
-
-.leaf {
-  fill: #6db894;
 }
 
 #you {

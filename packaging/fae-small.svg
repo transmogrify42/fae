@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="frame" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#ffe3a3"/><stop offset="0.5" stop-color="#f7b13a"/><stop offset="1" stop-color="#dc7414"/></linearGradient>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#03303c"/><stop offset="0.65" stop-color="#ffd98a"/></linearGradient>
+<clipPath id="screen"><path d="M396 308C396 288 412 275 431 279L827 356C843 359 856 375 856 392L856 632C856 649 843 665 827 668L431 745C412 749 396 736 396 716Z"/></clipPath>
+</defs>
+<rect x="12" y="12" width="1000" height="1000" rx="222" fill="#00222d" stroke="#0c6b76" stroke-width="24"/>
+<path d="M112 340C112 290 151 256 201 265L541 320C574 326 600 356 600 390L600 634C600 668 574 698 541 704L201 759C151 768 112 734 112 684Z" fill="#0f8288"/>
+<path d="M300 250C300 194 343 159 398 170L862 264C906 273 940 315 940 360L940 664C940 709 906 751 862 760L398 854C343 865 300 830 300 774Z" fill="url(#frame)" stroke="#00222d" stroke-width="44" paint-order="stroke"/>
+<g clip-path="url(#screen)"><path d="M380 250H870V780H380Z" fill="url(#sky)"/><path d="M380 600C520 500 680 610 870 500V780H380Z" fill="#0a7680"/></g>
+</svg>
