@@ -644,8 +644,6 @@ impl Strip {
             if response.clicked() {
                 self.stop_searching();
             }
-        } else if round(ui, area, Icon::Search, "Search", colors).clicked() {
-            self.is_searching = true;
         }
         // It has the keyboard all the time, and only shows once someone searches.
         let mut child = ui.new_child(UiBuilder::new().max_rect(field));
@@ -665,6 +663,10 @@ impl Strip {
             .interactive(is_searching || self.menu.is_none())
             .desired_width(field.width());
         let sense = child.add(edit);
+        // After the field, which would take its clicks otherwise.
+        if !is_searching && round(ui, area, Icon::Search, "Search", colors).clicked() {
+            self.is_searching = true;
+        }
         let (query, chosen) = (self.query.clone(), self.chosen.clone());
         crate::ui::name_field(&sense, &query, "Search the clipboard history");
         // A screen reader says which card is chosen, although the keyboard stays here.
@@ -1968,6 +1970,49 @@ mod tests {
         assert_eq!(ids(None), ["1", "2"]);
         assert_eq!(ids(Some(card(NOW, "cherry"))), [NOW, "1", "2"]);
         assert_eq!(ids(Some(card(NOW, "banana"))), ["2", "1"]);
+    }
+
+    #[test]
+    fn a_click_on_the_button_opens_the_search() {
+        let context = crate::ui::plain_context();
+        let mut strip = Strip::default();
+        strip.open();
+        let size = vec2(1000.0, 700.0);
+        let mut time = 0.0;
+        let mut show = |strip: &mut Strip, events: Vec<egui::Event>| {
+            time += 1.0;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut draw = |ui: &mut Ui| assert!(strip.draw(ui.ctx()));
+            context.run_ui(input, &mut draw).textures_delta.clear();
+        };
+        show(&mut strip, vec![]);
+        show(&mut strip, vec![]);
+        // It is left of the middle.
+        let y = size.y - HEIGHT + NAV - ROUND;
+        for x in (300..500).step_by(10) {
+            let pos = pos2(x as f32, y);
+            let press = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            let events = vec![egui::Event::PointerMoved(pos), press(true), press(false)];
+            show(&mut strip, events);
+            if strip.is_searching {
+                break;
+            }
+        }
+        assert!(strip.is_searching);
+        // Letters still arrive there.
+        show(&mut strip, vec![]);
+        show(&mut strip, vec![egui::Event::Text("a".into())]);
+        assert_eq!(strip.query, "a");
     }
 
     #[test]
