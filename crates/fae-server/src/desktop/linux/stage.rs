@@ -38,7 +38,7 @@ impl Stage {
         let apps: Display<Compositor> = Display::new()?;
         let clients = apps.handle();
         let streams = Streams::start(gpu, viewers.clone())?;
-        let compositor = Compositor::new(&clients, streams, size)?;
+        let compositor = Compositor::new(&clients, events.handle(), streams, size)?;
         events.handle().insert_source(
             Generic::new(apps, Interest::READ, Mode::Level),
             |_, apps, compositor| {

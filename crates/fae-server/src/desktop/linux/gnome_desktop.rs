@@ -2,7 +2,7 @@
 //! to run. Nothing of it touches the person's own files, or a GNOME that they run elsewhere.
 
 use super::gnome_session::{self, Presence};
-use super::nvidia_apps::wait_for_drawing;
+use super::nvidia_apps::put_fences;
 use super::own_pipewire::{self, OwnPipeWire};
 use super::own_session::{OwnSession, copy_variables, need, wait_for};
 use super::programs::{self, Program};
@@ -32,18 +32,6 @@ const NEEDED: [(&str, &str); 2] = [
     ("gnome-shell", "gnome-shell"),
     ("Xwayland", "xwayland or xorg-x11-server-Xwayland"),
 ];
-
-/// The first version that looks for fences on the pictures of programs, and waits for them.
-const WAITS_FOR_FENCES: u32 = 44;
-
-/// The first version that Xwayland can tell when a picture is drawn.
-const KNOWS_WHEN_DRAWN: u32 = 47;
-
-/// From an answer such as `GNOME Shell 46.0`.
-fn version(answer: &str) -> Option<u32> {
-    let number = answer.split_whitespace().last()?;
-    number.split('.').next()?.parse().ok()
-}
 
 /// Whether the desktop will draw with NVIDIA's own driver. GNOME on Wayland chooses its GPU itself.
 fn draws_with_nvidia() -> bool {
@@ -127,14 +115,8 @@ impl GnomeDesktop {
             .arg(format!("wayland-{}", 1000 + display))
             // Then the X server for its apps takes a number that nobody expects to be free.
             .env("RUNNING_UNDER_GDM", "yes");
-        let version = version(&programs::version("gnome-shell"));
-        if let Some(version) = version.filter(|version| *version < KNOWS_WHEN_DRAWN)
-            && draws_with_nvidia()
-        {
-            wait_for_drawing(&mut shell, &record.folder)?;
-            if version >= WAITS_FOR_FENCES {
-                shell.env(fae_xwayland::FENCES, "1");
-            }
+        if draws_with_nvidia() {
+            put_fences(&mut shell, &record.folder)?;
         }
         let session = gnome_session::Session::default();
         let connection = Builder::address(own.address.as_str())?
@@ -443,13 +425,6 @@ mod tests {
             fae_mode(own_panel)["panel"]["right"],
             serde_json::json!(["clock"])
         );
-    }
-
-    #[test]
-    fn reads_the_version_of_gnome() {
-        assert_eq!(version("GNOME Shell 46.0\n"), Some(46));
-        assert_eq!(version("GNOME Shell 3.32.2\n"), Some(3));
-        assert_eq!(version(""), None);
     }
 
     #[test]

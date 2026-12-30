@@ -6,7 +6,7 @@ use super::clipboard::Clipboard;
 use super::container::Running;
 use super::in_front;
 use super::monitors::{Monitors, Need, Wish};
-use super::nvidia_apps::{self, wait_for_drawing};
+use super::nvidia_apps::{self, put_fences};
 use super::own_pipewire::{self, OwnPipeWire};
 use super::programs::{self, Program};
 use super::records::Record;
@@ -60,7 +60,7 @@ impl VirtualScreen {
     ) -> Result<Started> {
         let mut stage = Stage::new(options, viewers, events)?;
         let gpu = &stage.compositor.streams.gpu;
-        let waits_in = gpu.is_nvidia.then_some(&*record.folder);
+        let fences_in = gpu.is_nvidia.then_some(&*record.folder);
         let nvidia = gpu.render_node.clone().filter(|_| gpu.is_nvidia);
         // The rest of the driver's programs are in the container, if there is one.
         let nvidia = nvidia.filter(|_| options.container.is_none());
@@ -69,7 +69,7 @@ impl VirtualScreen {
         stage.add_client(ours)?;
 
         let key = Key::create(display, record)?;
-        let mut xwayland = start_xwayland(display, &key.file, theirs, options.size, waits_in)?;
+        let mut xwayland = start_xwayland(display, &key.file, theirs, options.size, fences_in)?;
         let ready = when_ready(&mut xwayland);
         let (program, mut command) = match &options.container {
             Some(container) => container.choose_program(&options.command),
@@ -221,7 +221,7 @@ fn start_xwayland(
     key: &Path,
     connection: UnixStream,
     size: super::Size,
-    waits_in: Option<&Path>,
+    fences_in: Option<&Path>,
 ) -> Result<Program> {
     let mut command = Command::new("Xwayland");
     command
@@ -240,8 +240,8 @@ fn start_xwayland(
     if takes_size() {
         command.args(["-geometry", &format!("{}x{}", size.width, size.height)]);
     }
-    if let Some(folder) = waits_in {
-        wait_for_drawing(&mut command, folder)?;
+    if let Some(folder) = fences_in {
+        put_fences(&mut command, folder)?;
     }
     Ok(Program::start(&mut command)?)
 }

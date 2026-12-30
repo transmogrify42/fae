@@ -53,7 +53,7 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
 
     | p90 of the readings, the worse end | Typing | Scrolling | Video drawn by the GPU | Video through the main memory |
     |---|---|---|---|---|
-    | Delay of a key | 10.9 ms | | | |
+    | Delay of a key | 10.6 ms | | | |
     | Frames per second | | 60.0 | 60.0 | 60.2 |
     | Steps back | | | 0 | 0 |
     | Data | 0.1 Mbit/s | 7.6 Mbit/s | 31.3 Mbit/s | 31.1 Mbit/s |
@@ -70,11 +70,12 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     On Wayland:
     - GNOME leaves out a picture that comes a bit sooner than the stream's rate allows, so Fae asks for twice the rate, and all 60 come.
     - About 1 in 100 was older than the one before, because Xwayland 23.2 gives a picture to GNOME before the GPU has drawn it.
-      GNOME waits for a fence on the picture since version 44, but NVIDIA's driver puts none there. `crates/fae-xwayland` does that now for
-      GNOME 44 to 46. In five readings each, a video went back 0 times with it and 16 times without. 60 frames per second, 11.1 ms for a
-      key (p90). GNOME 48 with Xwayland 24.1 needs none of this: no step back in five readings, and 11.6 ms.
-      GNOME older than 44 can't wait, so Xwayland waits there, which is a workaround. That isn't tested. They start on X11 by themselves
-      where they have both.
+      NVIDIA's driver puts no fence on the picture that GNOME could wait for. `crates/fae-xwayland` does that now, for every version and on
+      X11 too. In five readings each, a video went back 0 times on X11 and on Wayland with GNOME 46, and on Wayland with 48. Without the
+      fences, it went back 16 times on Wayland with 46, but only
+      once on X11, so five readings there prove less. All had 60 frames per second, and a key took 10.6, 10.8 and 11.9 ms (p90).
+    - GNOME 40 and 42 showed nothing in Fae on Wayland, in containers. 40 lacks a call that Fae needs, and 42 found no GPU. They run on X11, which Fae takes
+      by itself where there are both. GNOME 43 to 45 and 47 aren't tested on Wayland.
     - Without the GPU's entries in `/run/udev`, `tags` included, as in a container, GNOME finds no GPU. The pictures then come through the
       main memory: 48% CPU instead of 35%, and 14 ms for a key.
 

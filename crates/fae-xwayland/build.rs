@@ -8,7 +8,7 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "linux" {
         return;
     }
-    build("wait");
+    build("fences");
     build("pixmaps");
 }
 

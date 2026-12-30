@@ -15,20 +15,17 @@ copied. It only does something in `gnome-shell`. If a part is missing, GNOME cop
 It also has GNOME's own pictures shown at once. If Xwayland shows a whole desktop, it knows no screen to follow, and makes up a beat of 60
 per second. A picture would wait for the next one, about 18 milliseconds from GNOME's drawing to Fae. Now it is 3.
 
-## `wait.c`: Xwayland
+## `fences.c`: Xwayland
 
-Xwayland tells GNOME that a window has a new picture before the GPU has drawn it. Most drivers put a fence on the picture's memory, and
-GNOME waits for that since version 44. NVIDIA's driver doesn't put one there, so GNOME shows the picture before now and then, and a video
-jumps back.
+Xwayland hands over a window's new picture before the GPU has drawn it. Most drivers put a fence on the picture's memory, and whoever
+shows it waits for that. NVIDIA's driver puts none there, so the picture before is shown now and then, and a video jumps back.
 
-For GNOME 44 to 46 on Wayland, the library puts the GPU's fence there itself, each time Xwayland hands over a picture
-(`EGL_ANDROID_native_fence_sync` and `DMA_BUF_IOCTL_IMPORT_SYNC_FILE`, in Linux 6.0 and newer). GNOME then waits as it does with other
-drivers, and Xwayland doesn't. From Xwayland 24.1 and GNOME 47 on, they tell each other, and the library isn't used.
+The library puts the GPU's fence there, each time Xwayland hands over a picture (`EGL_ANDROID_native_fence_sync` and
+`DMA_BUF_IOCTL_IMPORT_SYNC_FILE`). GNOME waits for it since version 44, and Fae's own compositor for X11 desktops does too. Before Linux
+6.0, or if the driver has no such fences, Xwayland waits until the GPU is done instead.
 
-Elsewhere it makes Xwayland itself wait, which is only a workaround: for GNOME older than 44 on Wayland, if the driver or Linux has no
-such fences, and on X11, where Fae gives the library to Xwayland.
+On X11, Fae gives the library to Xwayland itself. On Wayland, GNOME loads it, passes it on to Xwayland and to no other program, and it
+takes itself out of the environment. From GNOME 47 on, Xwayland 24.1 also tells GNOME in another way, and then this does no harm.
 
-On Wayland, GNOME loads the library, passes it on to Xwayland and to no other program, and it takes itself out of the environment.
-
-With GNOME 46 and Xwayland 23.2 on an RTX 3060, a video with 60 frames per second went back 16 times in five readings of 5 seconds
-without a fence, and never with it.
+With an RTX 3060, a video with 60 frames per second went back 16 times in five readings of 5 seconds without it (GNOME 46 on Wayland),
+and never with it in 15: GNOME 46 on X11 and on Wayland, and GNOME 48 on Wayland.

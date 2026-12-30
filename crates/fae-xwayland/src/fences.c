@@ -1,4 +1,4 @@
-// Lets GNOME know when the GPU has drawn a picture of Xwayland, or makes Xwayland wait for that. See README.md.
+// Puts the GPU's fences on the pictures of Xwayland, which say when they are drawn. See README.md.
 
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -14,8 +14,6 @@
 #include <unistd.h>
 
 #define PRELOAD "LD_PRELOAD"
-// Fae sets it if the desktop waits for the fences of pictures.
-#define FENCES "FAE_XWAYLAND_FENCES"
 
 // Xwayland calls OpenGL through these. Other programs may not have them.
 extern __attribute__((weak)) void (*epoxy_glFlush)(void);
@@ -24,11 +22,7 @@ extern __attribute__((weak)) void (*epoxy_glFinish)(void);
 extern __attribute__((weak)) void *epoxy_eglGetProcAddress;
 
 static char own_path[4096];
-static int uses_fences;
-
-static void wait_for_gpu(void) {
-    epoxy_glFinish();
-}
+static int is_in_xwayland;
 
 // What the GPU still has to do, as a file. -1 if the driver can't say.
 static int fence_of_gpu(void) {
@@ -106,8 +100,9 @@ static void hand_over(void *buffer) {
     }
     if (fence.fd >= 0)
         close(fence.fd);
+    // Older versions of Linux and of the driver have none.
     if (!is_done)
-        wait_for_gpu();
+        epoxy_glFinish();
 }
 
 struct wl_proxy;
@@ -131,7 +126,7 @@ wl_proxy_marshal_flags(struct wl_proxy *proxy, uint32_t request, const struct wl
         a[i] = va_arg(all, void *);
     va_end(all);
 
-    const char *kind = uses_fences ? wl_proxy_get_class(proxy) : "";
+    const char *kind = is_in_xwayland ? wl_proxy_get_class(proxy) : "";
     int is_params = strcmp(kind, "zwp_linux_buffer_params_v1") == 0;
     enum { DESTROY = 0, ADD = 1, CREATE_IMMED = 3, ATTACH = 1 };
     // The parts of a picture share their memory with NVIDIA's driver, so the first is enough.
@@ -177,12 +172,11 @@ __attribute__((constructor)) static void start(void) {
         return;
     strcpy(own_path, info.dli_fname);
     leave_environment();
-    if (is_xwayland(program_invocation_name) && &epoxy_glFlush && &epoxy_glFinish) {
+    if (is_xwayland(program_invocation_name) && &epoxy_glFlush && &epoxy_glFinish &&
+        &wl_proxy_get_class) {
         // The driver sleeps while it waits. Otherwise it keeps a CPU core busy.
         setenv("__GL_YIELD", "USLEEP", 0);
-        uses_fences = getenv(FENCES) && &wl_proxy_get_class;
-        if (!uses_fences)
-            epoxy_glFlush = wait_for_gpu;
+        is_in_xwayland = 1;
     }
 }
 

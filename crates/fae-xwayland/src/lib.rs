@@ -2,12 +2,9 @@
 
 #![cfg(target_os = "linux")]
 
-/// Makes Xwayland wait until the GPU has drawn a picture, or put the GPU's fence on it with [`FENCES`]. It
-/// has to come first. GNOME on Wayland passes it on to Xwayland only.
-pub const WAIT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/wait.so"));
-
-/// The variable that says that the desktop waits for the fences of pictures, so Xwayland doesn't have to.
-pub const FENCES: &str = "FAE_XWAYLAND_FENCES";
+/// Puts the GPU's fences on the pictures of Xwayland. It has to come first. GNOME on Wayland passes it on
+/// to Xwayland only.
+pub const FENCES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/fences.so"));
 
 /// Lets GNOME on X11 draw with the pictures of its windows. Other programs don't notice it.
 pub const PIXMAPS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pixmaps.so"));
@@ -16,7 +13,7 @@ pub const PIXMAPS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pixmaps.so"
 mod tests {
     use std::process::Command;
 
-    const LIBRARY: &str = concat!(env!("OUT_DIR"), "/wait.so");
+    const LIBRARY: &str = concat!(env!("OUT_DIR"), "/fences.so");
 
     /// What a program that loads it passes on to those that it starts.
     fn passes_on(preload: &str) -> String {

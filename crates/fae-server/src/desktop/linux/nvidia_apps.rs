@@ -85,10 +85,10 @@ pub fn prepare(command: &mut Command, folder: &Path, render_node: &Path) -> Resu
     Ok(())
 }
 
-/// Has Xwayland wait until the GPU has drawn a picture. GNOME would show the one before now and then.
+/// Has Xwayland's pictures say when the GPU has drawn them. The one before would be shown now and then.
 /// `command` starts Xwayland, or GNOME, which starts it.
-pub fn wait_for_drawing(command: &mut Command, folder: &Path) -> io::Result<()> {
-    preload(command, &folder.join("xwayland.so"), fae_xwayland::WAIT)
+pub fn put_fences(command: &mut Command, folder: &Path) -> io::Result<()> {
+    preload(command, &folder.join("xwayland.so"), fae_xwayland::FENCES)
 }
 
 /// Where Linux looks for apps when XDG_DATA_DIRS isn't set.

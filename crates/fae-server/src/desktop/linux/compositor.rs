@@ -9,6 +9,7 @@ use super::outputs::Outputs;
 use super::streams::Streams;
 use super::touching::Touching;
 use super::windows::Windows;
+use calloop::{Interest, LoopHandle};
 use fae_protocol::{Cursor, ToClient};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::ImportDma;
@@ -21,15 +22,15 @@ use smithay::reexports::wayland_server::backend::ClientData;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::reexports::wayland_server::{Client, DisplayHandle};
+use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
 use smithay::utils::{Physical, SERIAL_COUNTER, Serial, Size};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
-    CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes, TraversalAction,
-    with_states, with_surface_tree_downward,
+    BufferAssignment, CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
+    TraversalAction, add_blocker, add_pre_commit_hook, with_states, with_surface_tree_downward,
 };
 use smithay::wayland::dmabuf::{
-    DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier,
+    DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier, get_dmabuf,
 };
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::shell::xdg::{
@@ -75,6 +76,7 @@ pub struct Compositor {
     /// Those of the app, if there is no desktop around it.
     pub(super) windows: Option<Windows>,
     pub(super) clients: DisplayHandle,
+    events: LoopHandle<'static, Self>,
     /// None for programs that use the keymap of their window, as they should.
     pub(super) layouts: Option<Box<dyn Layouts>>,
     /// What only other compositors need. Xwayland would do things differently with it.
@@ -87,6 +89,7 @@ pub struct Compositor {
 impl Compositor {
     pub fn new(
         display: &DisplayHandle,
+        events: LoopHandle<'static, Self>,
         streams: Streams,
         size: Size<i32, Physical>,
     ) -> Result<Self, Box<dyn Error>> {
@@ -126,10 +129,41 @@ impl Compositor {
             hosting: None,
             layouts: None,
             clients: display.clone(),
+            events,
             _viewporter: ViewporterState::new::<Self>(display),
         };
         compositor.add_pen(display);
         Ok(compositor)
+    }
+
+    /// Apps hand over pictures that the GPU still draws, with a fence that says when it is done. The one before
+    /// stays until then.
+    fn wait_until_drawn(&mut self, _: &DisplayHandle, surface: &WlSurface) {
+        let picture = with_states(surface, |states| {
+            let mut attributes = states.cached_state.get::<SurfaceAttributes>();
+            match &attributes.pending().buffer {
+                Some(BufferAssignment::NewBuffer(buffer)) => get_dmabuf(buffer).ok().cloned(),
+                _ => None,
+            }
+        });
+        // There is nothing to wait for if this fails.
+        let Some(Ok((blocker, drawn))) = picture.map(|it| it.generate_blocker(Interest::READ))
+        else {
+            return;
+        };
+        let Some(client) = surface.client() else {
+            return;
+        };
+        let waits = self.events.insert_source(drawn, move |(), _, compositor| {
+            let clients = compositor.clients.clone();
+            let state = client.get_data::<ClientState>();
+            let state = &state.expect("every client is added with this state").0;
+            state.blocker_cleared(compositor, &clients);
+            Ok(())
+        });
+        if waits.is_ok() {
+            add_blocker(surface, blocker);
+        }
     }
 
     /// Does what is due, and returns how long to wait before calling this again if nothing
@@ -326,6 +360,10 @@ impl CompositorHandler for Compositor {
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
         let state = client.get_data::<ClientState>();
         &state.expect("every client is added with this state").0
+    }
+
+    fn new_surface(&mut self, surface: &WlSurface) {
+        add_pre_commit_hook(surface, Self::wait_until_drawn);
     }
 
     fn commit(&mut self, surface: &WlSurface) {
