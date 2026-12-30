@@ -103,6 +103,9 @@ Why it is slow at 4K isn't known. The test screen may be the reason, as it was f
   | Typing, median delay | 9.9 ms, 4% | 10.1 ms, 4% |
 
   The video and the scrolling looked good to the person at the screen. Not tested there: full screen.
+- Clipboard, with GNOME 50 on Wayland on both sides: someone copied text in both directions with the app. Pictures were tested with the
+  scripted viewer instead: one of 640x400 arrived in the desktop with every pixel right, and one came out with all its bytes. Not
+  tested: pictures with the app itself, and formatted text.
 - Sound, with the app on the same real screen and a film in mpv: as loud as without Fae, no gaps in 10 seconds, and clean to the
   person who listened. With a flash and a beep every two seconds, the sound comes 85 ms after the picture at first, less than 40
   after 20 seconds, and then stays at about 25. Three runs. That compares the picture that the app gives to GNOME with the sound
@@ -114,7 +117,7 @@ Why it is slow at 4K isn't known. The test screen may be the reason, as it was f
 its own viewer on the same computer, over a test screen that nobody sees. It needs from the administrator: Docker for this account
 (which is as much as root), and the NVIDIA Container Toolkit for a GPU. Besides that:
 
-1. Run `scripts/gpu/prepare.sh`. Install `xtigervncviewer` and Google Chrome for the viewers.
+1. Run `scripts/gpu/prepare.sh`. Install `tigervnc-viewer` and Google Chrome for the viewers.
 2. Put these in `~/fae-tests/bin`: the program `selkies` 2.3.1, and the packages for Ubuntu 24.04 of KasmVNC 1.5.0 and of VirtualGL.
    Selkies and KasmVNC need VirtualGL to use a GPU. TigerVNC comes from Ubuntu.
 3. Run it for everything, or for one part at a time:
