@@ -24,32 +24,35 @@ use std::time::Duration;
 
 /// How high the strip is, and what is above the cards. On a low screen, some of the desktop is
 /// still there to see.
-const HEIGHT: f32 = 404.0;
-const NAV: f32 = 62.0;
+const HEIGHT: f32 = 276.0;
+const NAV: f32 = 48.0;
 /// While there is only a code to see.
-const CODE_HEIGHT: f32 = 168.0;
-const LOW_SCREEN: f32 = 560.0;
-const LOW_HEIGHT: f32 = 312.0;
-const LOW_NAV: f32 = 52.0;
+const CODE_HEIGHT: f32 = 152.0;
+const LOW_SCREEN: f32 = 480.0;
+const LOW_HEIGHT: f32 = 220.0;
+const LOW_NAV: f32 = 42.0;
 
-const EDGE: f32 = 32.0;
-const CARD: Vec2 = vec2(276.0, 288.0);
-const BAND: f32 = 72.0;
-const GAP: f32 = 22.0;
-const RADIUS: u8 = 24;
+const EDGE: f32 = 20.0;
+const CARD: Vec2 = vec2(204.0, 192.0);
+const BAND: f32 = 50.0;
+const GAP: f32 = 16.0;
+const RADIUS: u8 = 18;
+/// From the edge of a card to what is on it.
+const PAD: f32 = 15.0;
 
 /// Of a button above the cards, and of the place to search.
-const BUTTON: f32 = 44.0;
-const SEARCH: f32 = 420.0;
-const LONGEST_NAME: f32 = 192.0;
+const BUTTON: f32 = 34.0;
+const ROUND: f32 = BUTTON / 2.0;
+const SEARCH: f32 = 340.0;
+const LONGEST_NAME: f32 = 170.0;
 
 const EDITOR: Vec2 = vec2(620.0, 400.0);
 /// How far it covers the strip, which has nothing there then.
-const OVERLAP: f32 = 42.0;
+const OVERLAP: f32 = 32.0;
 const ARROW: Vec2 = vec2(36.0, 15.0);
 
-const MENU: f32 = 220.0;
-const ITEM: f32 = 40.0;
+const MENU: f32 = 200.0;
+const ITEM: f32 = 34.0;
 
 /// More than fits on a card.
 const SHOWN: usize = 900;
@@ -490,7 +493,7 @@ impl Strip {
     fn nav(&mut self, ui: &mut Ui, room: Rect, colors: &Colors) {
         let is_searching = self.is_searching || !self.query.is_empty();
         let name = |text: &str| {
-            let mut job = LayoutJob::simple_singleline(text.into(), bold(17.0), colors.text);
+            let mut job = LayoutJob::simple_singleline(text.into(), bold(15.0), colors.text);
             job.wrap = TextWrapping::truncate_at_width(LONGEST_NAME);
             ui.painter().layout_job(job)
         };
@@ -509,13 +512,13 @@ impl Strip {
                 return LONGEST_NAME + 24.0;
             }
             // Before the name is an icon or a dot, and after it an arrow for what it can do.
-            let before = if id.is_empty() { 32.0 } else { 23.0 };
+            let before = if id.is_empty() { 25.0 } else { 19.0 };
             let after = if is_on(id) && !id.is_empty() {
-                22.0
+                18.0
             } else {
                 0.0
             };
-            36.0 + before + galley.size().x + after
+            28.0 + before + galley.size().x + after
         };
         let gap = 6.0;
         let ends = if is_searching {
@@ -565,34 +568,34 @@ impl Strip {
                             WidgetInfo::selected(Role::Tab, true, is_on(id), label)
                         });
                         if is_on(id) || response.hovered() {
-                            ui.painter().rect_filled(area, 22.0, colors.fill);
+                            ui.painter().rect_filled(area, ROUND, colors.fill);
                         }
-                        let line = Stroke::new(1.9, colors.text);
+                        let line = Stroke::new(1.6, colors.text);
                         let start = if is_searching {
                             area.center().x
                         } else {
-                            area.left() + if id.is_empty() { 29.0 } else { 24.5 }
+                            area.left() + if id.is_empty() { 22.5 } else { 19.0 }
                         };
                         let start = pos2(start, area.center().y);
                         match dot {
                             Some(color) => {
-                                ui.painter().circle_filled(start, 6.5, color);
+                                ui.painter().circle_filled(start, 5.0, color);
                             }
-                            None => Icon::Clock.paint(ui.painter(), start, 22.0, line),
+                            None => Icon::Clock.paint(ui.painter(), start, 18.0, line),
                         }
                         if !is_searching {
-                            let left = area.left() + if id.is_empty() { 50.0 } else { 41.0 };
+                            let left = area.left() + if id.is_empty() { 39.0 } else { 33.0 };
                             let top = area.center().y - galley.size().y / 2.0;
                             let text = pos2(left, top);
                             ui.painter().galley(text, Arc::clone(galley), colors.text);
                         }
                         if is_on(id) && !id.is_empty() {
-                            let end = area.right_center() - vec2(22.0, 0.0);
+                            let end = area.right_center() - vec2(17.0, 0.0);
                             let points = [(-4.0, -2.0), (0.0, 2.5), (4.0, -2.0)];
                             let points = points.map(|(x, y)| end + vec2(x, y));
                             ui.painter().line(points.to_vec(), line);
                         }
-                        ring(ui, &response, 22.0, colors);
+                        ring(ui, &response, ROUND, colors);
                         response.on_hover_text(if is_searching { label } else { "" })
                     };
                     if tab(ui, "", &everything, None).clicked() {
@@ -624,18 +627,18 @@ impl Strip {
         let id = Id::unique("search the clipboard");
         let mut field = area;
         if is_searching {
-            ui.painter().rect_filled(area, 22.0, colors.fill);
+            ui.painter().rect_filled(area, ROUND, colors.fill);
             let line = Stroke::new(3.0, colors.focus);
-            (ui.painter()).rect_stroke(area, 22.0, line, StrokeKind::Outside);
-            let middle = pos2(area.left() + 27.0, area.center().y);
-            Icon::Search.paint(ui.painter(), middle, 22.0, Stroke::new(1.9, colors.text));
+            (ui.painter()).rect_stroke(area, ROUND, line, StrokeKind::Outside);
+            let middle = pos2(area.left() + 21.0, area.center().y);
+            Icon::Search.paint(ui.painter(), middle, 18.0, Stroke::new(1.6, colors.text));
             field = Rect::from_min_max(
-                pos2(area.left() + 48.0, area.top()),
-                area.max - vec2(44.0, 0.0),
+                pos2(area.left() + 38.0, area.top()),
+                area.max - vec2(34.0, 0.0),
             );
             let cross = Rect::from_center_size(
-                pos2(area.right() - 24.0, area.center().y),
-                Vec2::splat(28.0),
+                pos2(area.right() - 18.0, area.center().y),
+                Vec2::splat(24.0),
             );
             let response = round(ui, cross, Icon::Cross, "Clear the search", colors);
             if response.clicked() {
@@ -654,7 +657,7 @@ impl Strip {
         let edit = TextEdit::singleline(&mut self.query)
             .id(id)
             .hint_text(hint)
-            .font(FontId::proportional(18.0))
+            .font(FontId::proportional(15.0))
             .text_color(colors.text)
             .align(Align2::LEFT_CENTER)
             .min_size(field.size())
@@ -686,16 +689,16 @@ impl Strip {
             return;
         };
         let (area, _) = ui.allocate_exact_size(size, Sense::hover());
-        ui.painter().rect_filled(area, 22.0, colors.fill);
+        ui.painter().rect_filled(area, ROUND, colors.fill);
         let line = Stroke::new(3.0, colors.focus);
-        (ui.painter()).rect_stroke(area, 22.0, line, StrokeKind::Inside);
-        (ui.painter()).circle_filled(area.left_center() + vec2(22.5, 0.0), 6.5, dot);
-        let field = Rect::from_min_max(area.min + vec2(39.0, 0.0), area.max - vec2(16.0, 0.0));
+        (ui.painter()).rect_stroke(area, ROUND, line, StrokeKind::Inside);
+        (ui.painter()).circle_filled(area.left_center() + vec2(18.0, 0.0), 5.0, dot);
+        let field = Rect::from_min_max(area.min + vec2(31.0, 0.0), area.max - vec2(16.0, 0.0));
         let edit_id = Id::unique("name of the group");
         let edit = TextEdit::singleline(&mut name)
             .id(edit_id)
             .char_limit(40)
-            .font(bold(17.0))
+            .font(bold(15.0))
             .text_color(colors.text)
             .align(Align2::LEFT_CENTER)
             .min_size(field.size())
@@ -742,8 +745,8 @@ impl Strip {
                 job.halign = Align::Center;
                 ui.painter().layout_job(job)
             };
-            let how_text = layout(how, FontId::proportional(20.0));
-            let code_text = layout(code, FontId::monospace(28.0));
+            let how_text = layout(how, FontId::proportional(17.0));
+            let code_text = layout(code, FontId::monospace(26.0));
             let gap = 24.0;
             let whole = how_text.size().y + gap + code_text.size().y;
             let top = room.center_top() + vec2(0.0, (room.height() - whole) / 2.0);
@@ -771,7 +774,7 @@ impl Strip {
             } else {
                 "The history is off. You can turn it on in Settings"
             };
-            let font = FontId::proportional(20.0);
+            let font = FontId::proportional(17.0);
             let middle = room.center() - vec2(0.0, 12.0);
             (ui.painter()).text(middle, Align2::CENTER_CENTER, text, font, colors.dim);
             let area = Rect::from_center_size(middle, vec2(400.0, 30.0));
@@ -836,14 +839,14 @@ impl Strip {
         let painter = ui.painter().clone();
         let radius = CornerRadius::same(RADIUS);
         let shadow = Shadow {
-            offset: [0, if is_chosen { 14 } else { 8 }],
-            blur: if is_chosen { 40 } else { 28 },
+            offset: [0, if is_chosen { 10 } else { 6 }],
+            blur: if is_chosen { 30 } else { 20 },
             spread: 0,
             color: Color32::from_rgba_unmultiplied(20, 0, 40, if is_chosen { 87 } else { 56 }),
         };
         painter.add(shadow.as_shape(area, radius));
         if is_chosen {
-            painter.rect_filled(area.expand(5.0), RADIUS + 5, colors.focus);
+            painter.rect_filled(area.expand(3.0), RADIUS + 3, colors.focus);
         }
         let split = area.bottom() - BAND;
         let (paper, band) = area.split_top_bottom_at_y(split);
@@ -867,23 +870,23 @@ impl Strip {
             let name = card.clipping.icon.clone();
             self.texture(ui, name, 0, || Some((*icon).clone()))
         });
-        let room = band.width() - 22.0 - if icon.is_some() { 92.0 } else { 22.0 };
+        let room = band.width() - PAD - if icon.is_some() { 60.0 } else { PAD };
         let line = |text: String, font: FontId| {
             let mut job = LayoutJob::simple_singleline(text, font, Color32::WHITE);
             job.wrap = TextWrapping::truncate_at_width(room);
             painter.layout_job(job)
         };
-        let name = line(where_from(&card.face).into(), bold(17.0));
+        let name = line(where_from(&card.face).into(), bold(15.0));
         let time = ago(card.clipping.at, fae_clippings::now());
-        let time = line(time, FontId::proportional(14.0));
-        let left = band.left() + 22.0;
+        let time = line(time, FontId::proportional(12.5));
+        let left = band.left() + PAD;
         let middle = |y: f32, galley: &Galley| pos2(left, band.top() + y - galley.size().y / 2.0);
-        painter.galley(middle(25.0, &name), name, Color32::WHITE);
-        painter.galley(middle(48.0, &time), time, Color32::WHITE);
+        painter.galley(middle(17.0, &name), name, Color32::WHITE);
+        painter.galley(middle(34.0, &time), time, Color32::WHITE);
         if let Some(icon) = icon {
             let size = icon.resolution_vec2();
-            let size = size * (66.0 / size.max_elem().max(1.0));
-            let middle = band.right_bottom() - vec2(14.0 + 33.0, 12.0 + 33.0);
+            let size = size * (44.0 / size.max_elem().max(1.0));
+            let middle = band.right_bottom() - vec2(10.0 + 22.0, 9.0 + 22.0);
             let place = Rect::from_center_size(middle, size);
             paint(&painter, place, CornerRadius::ZERO, &icon, whole());
         }
@@ -894,23 +897,22 @@ impl Strip {
         let mut opens = response.secondary_clicked();
         let mut corner = response.interact_pointer_pos().unwrap_or(area.center());
         if response.hovered() || response.contains_pointer() {
-            let place =
-                Rect::from_min_size(area.right_top() + vec2(-46.0, 10.0), Vec2::splat(36.0));
+            let place = Rect::from_min_size(area.right_top() + vec2(-36.0, 8.0), Vec2::splat(28.0));
             let shadow = Shadow {
                 offset: [0, 1],
                 blur: 6,
                 spread: 0,
                 color: Color32::from_black_alpha(76),
             };
-            painter.add(shadow.as_shape(place, 18));
-            painter.circle_filled(place.center(), 18.0, colors.paper);
+            painter.add(shadow.as_shape(place, 14));
+            painter.circle_filled(place.center(), 14.0, colors.paper);
             let more = ui.interact(place, id.with("more"), Sense::click());
             more.widget_info(|| WidgetInfo::labeled(Role::Button, true, "More"));
             if more.hovered() {
-                painter.circle_filled(place.center(), 18.0, colors.fill);
+                painter.circle_filled(place.center(), 14.0, colors.fill);
             }
-            for x in [-6.0, 0.0, 6.0] {
-                painter.circle_filled(place.center() + vec2(x, 0.0), 1.7, colors.text);
+            for x in [-5.0, 0.0, 5.0] {
+                painter.circle_filled(place.center() + vec2(x, 0.0), 1.4, colors.text);
             }
             if more.clicked() {
                 opens = true;
@@ -979,12 +981,12 @@ impl Strip {
             );
             return;
         }
-        let inside = Rect::from_min_max(area.min + vec2(22.0, 20.0), area.max - vec2(22.0, 0.0));
+        let inside = Rect::from_min_max(area.min + vec2(PAD, 14.0), area.max - vec2(PAD, 0.0));
         if let Some(link) = &face.link {
-            let title = Text::new(bold(22.0), colors.text).line(27.0);
+            let title = Text::new(bold(18.0), colors.text).line(22.0);
             let title = title.job(&link.title, ink, inside.width(), 5);
             let title = painter.layout_job(title);
-            let host = Text::new(FontId::proportional(15.0), colors.dim);
+            let host = Text::new(FontId::proportional(13.0), colors.dim);
             let host = painter.layout_job(host.job(&link.host, ink, inside.width(), 1));
             let height = title.size().y + 6.0 + host.size().y;
             let top = area.center().y - height / 2.0 + 2.0;
@@ -1009,7 +1011,7 @@ impl Strip {
             .map_or(rest.len(), |(at, _)| at);
         let mut text = String::from(if far.is_some() { "…" } else { "" });
         text += rest[..cut].trim_start();
-        let mono = FontId::monospace(14.5);
+        let mono = FontId::monospace(13.0);
         let width = inside.width();
         if is_terminal {
             let job = shell(&text, &mono, ink, width);
@@ -1034,7 +1036,7 @@ impl Strip {
                 let plain = if is_code {
                     Text::new(mono, colors.ink)
                 } else {
-                    Text::new(FontId::proportional(16.0), colors.ink)
+                    Text::new(FontId::proportional(14.0), colors.ink)
                 };
                 let text = plain.job(&text, ink, width, usize::MAX);
                 painter.galley(inside.min, painter.layout_job(text), colors.ink);
@@ -1130,10 +1132,10 @@ impl Strip {
                 spread: 0,
                 color: Color32::from_rgba_unmultiplied(10, 0, 30, 100),
             };
-            ui.painter().add(shadow.as_shape(area, 22));
-            ui.painter().rect_filled(area, 22.0, colors.solid);
+            ui.painter().add(shadow.as_shape(area, ROUND as u8));
+            ui.painter().rect_filled(area, ROUND, colors.solid);
             let rim = Stroke::new(1.0, colors.fill);
-            (ui.painter()).rect_stroke(area, 22.0, rim, StrokeKind::Outside);
+            (ui.painter()).rect_stroke(area, ROUND, rim, StrokeKind::Outside);
             let mut top = area.top() + 8.0;
             for (index, item) in menu.items.iter().enumerate() {
                 if item.is_first {
@@ -1178,7 +1180,7 @@ impl Strip {
                     ui.painter().circle_filled(dot, 6.5, color);
                     left += 23.0;
                 }
-                let font = FontId::proportional(17.0);
+                let font = FontId::proportional(15.0);
                 let text = item.text.clone();
                 let mut job = LayoutJob::simple_singleline(text, font, colors.text);
                 job.wrap = TextWrapping::truncate_at_width(place.right() - 40.0 - left);
@@ -1321,7 +1323,7 @@ impl Strip {
                 let is_on = style[which];
                 response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
                 if is_on || response.hovered() {
-                    ui.painter().rect_filled(place, 22.0, colors.fill);
+                    ui.painter().rect_filled(place, ROUND, colors.fill);
                 }
                 let line = Stroke::new(1.5, colors.text);
                 let none = Stroke::NONE;
@@ -1341,7 +1343,7 @@ impl Strip {
                 let galley = ui.painter().layout_job(job);
                 let corner = place.center() - galley.size() / 2.0;
                 ui.painter().galley(corner, galley, colors.text);
-                ring(ui, &response, 22.0, colors);
+                ring(ui, &response, ROUND, colors);
                 let response = response.on_hover_text(name);
                 let is_pressed = key.is_some_and(|key| {
                     ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, key))
@@ -1487,17 +1489,17 @@ fn pill(
     } else {
         (colors.fill, colors.text)
     };
-    let galley = (ui.painter()).layout_no_wrap(text.to_owned(), bold(17.0), letters);
+    let galley = (ui.painter()).layout_no_wrap(text.to_owned(), bold(15.0), letters);
     let area = align.anchor_size(corner, vec2(galley.size().x + 36.0, BUTTON));
     let response = ui.interact(area, ui.scope_id().with(text), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, text));
-    ui.painter().rect_filled(area, 22.0, fill);
+    ui.painter().rect_filled(area, ROUND, fill);
     if response.hovered() {
-        ui.painter().rect_filled(area, 22.0, colors.fill);
+        ui.painter().rect_filled(area, ROUND, colors.fill);
     }
     let place = area.center() - galley.size() / 2.0;
     ui.painter().galley(place, galley, letters);
-    ring(ui, &response, 22.0, colors);
+    ring(ui, &response, ROUND, colors);
     response
 }
 
@@ -1621,7 +1623,7 @@ struct Sizes {
 
 impl Sizes {
     fn of(is_code: bool, is_editor: bool) -> Self {
-        let scale = if is_editor { 1.2 } else { 1.0 };
+        let scale = if is_editor { 1.2 } else { 0.875 };
         Self {
             is_code,
             text: scale * if is_code { 14.5 } else { 16.0 },
@@ -1770,7 +1772,7 @@ fn draw_block(
             );
             let mut format = sizes.format(mark, own, ink.colors);
             if is_first {
-                format.font_id.size = 15.0;
+                format.font_id.size = 13.0;
             }
             add(&mut job, &run.text, &format, ink);
         }

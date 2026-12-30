@@ -4026,7 +4026,7 @@ main fieldset {
   max-height: none;
   padding: 0;
   overflow: hidden;
-  font-size: 1.0625rem;
+  font-size: 0.9375rem;
   line-height: 1.45;
   background: none;
   border-radius: 0;
@@ -4035,8 +4035,8 @@ main fieldset {
 
   svg {
     flex: none;
-    width: 1.375rem;
-    height: 1.375rem;
+    width: 1.125rem;
+    height: 1.125rem;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.7;
@@ -4049,15 +4049,15 @@ main fieldset {
     flex: none;
     align-items: center;
     justify-content: center;
-    gap: 0.625rem;
-    height: 2.75rem;
-    padding: 0 1.125rem;
-    font: 600 1.0625rem / 1 atkinson, sans-serif;
+    gap: 0.5rem;
+    height: 2.125rem;
+    padding: 0 0.875rem;
+    font: 600 0.9375rem / 1 atkinson, sans-serif;
     color: inherit;
     white-space: nowrap;
     background: none;
     border: 0;
-    border-radius: 1.375rem;
+    border-radius: 1.0625rem;
     cursor: pointer;
 
     &:hover {
@@ -4084,7 +4084,7 @@ main fieldset {
     position: absolute;
     inset: auto 0 0;
     display: block;
-    height: 25.25rem;
+    height: 17.25rem;
     box-shadow:
       inset 0 1px 0 var(--rim),
       0 -0.25rem 1.5rem rgb(10 0 30 / 0.1);
@@ -4101,8 +4101,8 @@ main fieldset {
     justify-content: safe center;
     gap: 0.375rem;
     box-sizing: border-box;
-    height: 3.875rem;
-    padding: 1.125rem 2rem 0;
+    height: 3rem;
+    padding: 0.875rem 1.25rem 0;
 
     > div {
       display: flex;
@@ -4120,13 +4120,13 @@ main fieldset {
     }
 
     :is(.find, .new) {
-      width: 2.75rem;
+      width: 2.125rem;
       padding: 0;
     }
 
     [aria-pressed] span {
       overflow: hidden;
-      max-width: 12rem;
+      max-width: 10.625rem;
       line-height: 1.3;
       text-overflow: ellipsis;
     }
@@ -4134,8 +4134,8 @@ main fieldset {
 
   i:empty {
     flex: none;
-    width: 0.8125rem;
-    height: 0.8125rem;
+    width: 0.625rem;
+    height: 0.625rem;
     border-radius: 50%;
   }
 
@@ -4149,16 +4149,16 @@ main fieldset {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 0.625rem;
+    gap: 0.5rem;
     box-sizing: border-box;
-    height: 2.75rem;
-    padding: 0 1rem;
-    border-radius: 1.375rem;
+    height: 2.125rem;
+    padding: 0 0.75rem;
+    border-radius: 1.0625rem;
 
     input {
       min-width: 0;
       padding: 0;
-      font: 600 1.0625rem / 1.3 atkinson, sans-serif;
+      font: 600 0.9375rem / 1.3 atkinson, sans-serif;
       color: inherit;
       background: none;
       border: 0;
@@ -4187,7 +4187,7 @@ main fieldset {
 
   /* It has the keyboard all the time, and only shows once someone searches. */
   nav > label {
-    width: 26.25rem;
+    width: 21.25rem;
     max-width: 60vw;
     margin-right: 0.875rem;
     background: var(--fill);
@@ -4195,20 +4195,20 @@ main fieldset {
 
     input {
       flex: 1;
-      font-size: 1.125rem;
+      font-size: 0.9375rem;
       font-weight: 450;
     }
 
     .clear {
-      width: 1.75rem;
-      height: 1.75rem;
+      width: 1.5rem;
+      height: 1.5rem;
       padding: 0;
       margin-right: -0.375rem;
     }
 
     .clear svg {
-      width: 1.125rem;
-      height: 1.125rem;
+      width: 0.875rem;
+      height: 0.875rem;
     }
   }
 
@@ -4229,17 +4229,17 @@ main fieldset {
     }
 
     [aria-pressed] {
-      min-width: 2.75rem;
+      min-width: 2.125rem;
       padding: 0 0.5rem;
     }
   }
 
   .cards {
     display: flex;
-    gap: 1.375rem;
+    gap: 1rem;
     box-sizing: border-box;
-    height: 21.375rem;
-    padding: 1.375rem 2rem;
+    height: 14.25rem;
+    padding: 1rem 1.25rem;
     overflow: auto hidden;
     scrollbar-width: none;
     outline: 0;
@@ -4252,9 +4252,9 @@ main fieldset {
   .empty {
     display: grid;
     place-items: center;
-    height: 18rem;
+    height: 13rem;
     margin: 0;
-    font-size: 1.25rem;
+    font-size: 1.0625rem;
     color: var(--dim);
 
     &[hidden] {
@@ -4267,31 +4267,31 @@ main fieldset {
     display: flex;
     flex: none;
     flex-direction: column;
-    width: 17.25rem;
-    height: 18rem;
-    scroll-margin: 0 2rem;
+    width: 12.75rem;
+    height: 12rem;
+    scroll-margin: 0 1.25rem;
     background: var(--paper);
-    border-radius: 1.5rem;
-    box-shadow: 0 0.5rem 1.75rem rgb(20 0 40 / 0.22);
+    border-radius: 1.125rem;
+    box-shadow: 0 0.375rem 1.25rem rgb(20 0 40 / 0.22);
     cursor: pointer;
 
     &[aria-selected="true"] {
       box-shadow:
-        0 0 0 5px var(--focus),
-        0 0.875rem 2.5rem rgb(20 0 40 / 0.34);
+        0 0 0 3px var(--focus),
+        0 0.625rem 1.875rem rgb(20 0 40 / 0.34);
     }
 
     > div {
       flex: 1;
       min-height: 0;
       box-sizing: border-box;
-      padding: 1.25rem 1.375rem 0;
-      font-size: 1rem;
+      padding: 0.875rem 0.9375rem 0;
+      font-size: 0.875rem;
       line-height: 1.5;
       color: var(--ink);
       overflow: hidden;
       overflow-wrap: anywhere;
-      border-radius: 1.5rem 1.5rem 0 0;
+      border-radius: 1.125rem 1.125rem 0 0;
       mask-image: linear-gradient(#000 80%, transparent);
     }
 
@@ -4300,7 +4300,7 @@ main fieldset {
     }
 
     > .terminal {
-      font: 450 0.90625rem / 1.65 atkinson-mono, monospace;
+      font: 450 0.8125rem / 1.6 atkinson-mono, monospace;
       color: #eceef2;
       background: #17181c;
       mask-image: none;
@@ -4337,7 +4337,7 @@ main fieldset {
       b {
         display: -webkit-box;
         overflow: hidden;
-        font-size: 1.375rem;
+        font-size: 1.125rem;
         font-weight: 620;
         line-height: 1.2;
         letter-spacing: -0.018em;
@@ -4348,7 +4348,7 @@ main fieldset {
 
       span {
         overflow: hidden;
-        font-size: 0.9375rem;
+        font-size: 0.8125rem;
         color: var(--dim);
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -4378,11 +4378,11 @@ main fieldset {
       position: relative;
       flex: none;
       box-sizing: border-box;
-      height: 4.5rem;
-      padding: 0.75rem 5.75rem 0 1.375rem;
+      height: 3.125rem;
+      padding: 0.5rem 3.75rem 0 0.9375rem;
       color: #fff;
       background: var(--band, #3d4048);
-      border-radius: 0 0 1.5rem 1.5rem;
+      border-radius: 0 0 1.125rem 1.125rem;
 
       :is(b, time) {
         display: block;
@@ -4392,22 +4392,22 @@ main fieldset {
       }
 
       b {
-        font-size: 1.0625rem;
+        font-size: 0.9375rem;
         font-weight: 620;
-        line-height: 1.6rem;
+        line-height: 1.125rem;
       }
 
       time {
-        font-size: 0.875rem;
-        line-height: 1.35rem;
+        font-size: 0.78125rem;
+        line-height: 1rem;
       }
 
       img {
         position: absolute;
-        right: 0.875rem;
-        bottom: 0.75rem;
-        width: 4.125rem;
-        height: 4.125rem;
+        right: 0.625rem;
+        bottom: 0.5625rem;
+        width: 2.75rem;
+        height: 2.75rem;
         object-fit: contain;
         filter: drop-shadow(0 3px 6px rgb(0 0 0 / 0.35));
       }
@@ -4416,10 +4416,10 @@ main fieldset {
 
   article > .more {
     position: absolute;
-    top: 0.625rem;
-    right: 0.625rem;
-    width: 2.25rem;
-    height: 2.25rem;
+    top: 0.5rem;
+    right: 0.5rem;
+    width: 1.75rem;
+    height: 1.75rem;
     padding: 0;
     color: var(--text);
     background: var(--paper);
@@ -4518,7 +4518,7 @@ main fieldset {
     }
 
     &.code {
-      font-size: 0.90625rem;
+      font-size: 0.8125rem;
     }
 
     &:is(.code, .terminal) pre {
@@ -4535,7 +4535,7 @@ main fieldset {
     --glass: light-dark(rgb(250 246 252 / 0.86), rgb(28 22 38 / 0.86));
 
     position: absolute;
-    bottom: 22.625rem;
+    bottom: 15.25rem;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -4543,7 +4543,7 @@ main fieldset {
     width: 38.75rem;
     max-width: calc(100vw - 2rem);
     height: 25rem;
-    max-height: calc(100dvh - 23.5rem);
+    max-height: calc(100dvh - 16.125rem);
     padding: 0.875rem;
     border-radius: 1.875rem;
 
@@ -4628,7 +4628,7 @@ main fieldset {
 
     inset: auto;
     box-sizing: border-box;
-    min-width: 13rem;
+    min-width: 12.5rem;
     max-width: 22rem;
     max-height: 80vh;
     padding: 0.5rem;
@@ -4636,13 +4636,13 @@ main fieldset {
     overflow: auto;
     color: inherit;
     border: 0;
-    border-radius: 1.375rem;
+    border-radius: 1.0625rem;
 
     button {
       justify-content: start;
       width: 100%;
-      height: 2.5rem;
-      padding: 0 2.5rem 0 0.875rem;
+      height: 2.125rem;
+      padding: 0 2.25rem 0 0.75rem;
       font-weight: 500;
       border-radius: 0.875rem;
     }
@@ -4666,29 +4666,29 @@ main fieldset {
   }
 
   /* On a low screen, some of the desktop is still there to see. */
-  @media (max-height: 35rem) {
+  @media (max-height: 30rem) {
     > section {
-      height: 19.5rem;
+      height: 13.75rem;
     }
 
     nav {
       padding-top: 0.5rem;
-      height: 3.25rem;
+      height: 2.625rem;
     }
 
     .cards {
-      height: 16.25rem;
-      padding-block: 0.75rem;
+      height: 11.125rem;
+      padding-block: 0.625rem;
     }
 
     article {
-      height: 14.5rem;
+      height: 9.875rem;
     }
 
     > form {
       inset: 0.5rem 0.5rem auto;
       bottom: auto;
-      height: 15rem;
+      height: 14rem;
       max-height: calc(100dvh - 1rem);
       z-index: 1;
     }
@@ -4736,7 +4736,7 @@ main fieldset {
 /* While nothing here has the key. */
 #strip.closed {
   > section {
-    height: 10.5rem;
+    height: 9.5rem;
   }
 
   nav {
