@@ -62,6 +62,8 @@ pub struct Picture {
     /// is less than its pixels.
     pub place: (i32, i32),
     pub size: Option<(i32, i32)>,
+    /// GNOME 40 and 41 crash if they have to go on with the picture of a monitor that Fae has added.
+    pub can_pause: bool,
 }
 
 /// A place in one of the pictures.

@@ -260,6 +260,7 @@ pub struct Stream {
     /// None if the pictures have to come through the main memory.
     takes: Option<Takes>,
     is_active: bool,
+    pub can_pause: bool,
     /// When it was told to go on, if no picture has come since.
     asked: Option<Instant>,
 }
@@ -346,6 +347,7 @@ impl Stream {
                 wanted,
                 takes,
                 is_active: true,
+                can_pause: true,
                 asked: None,
             };
             if made.context.is_null() {
@@ -423,7 +425,7 @@ impl Stream {
     /// Lets the desktop rest while nobody needs its picture. A stream that is told so before its
     /// first picture ends.
     pub fn set_active(&mut self, is_active: bool) {
-        if self.is_active != is_active && self.state_now().has_begun {
+        if self.can_pause && self.is_active != is_active && self.state_now().has_begun {
             self.is_active = is_active;
             self.asked = is_active.then(Instant::now);
             // SAFETY: the stream is there.

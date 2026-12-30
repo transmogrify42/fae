@@ -51,6 +51,8 @@ struct Inner {
     wish: Wish,
     /// What each monitor was last asked to be.
     asked: Vec<Wanted>,
+    /// The numbers of the monitors, in the order in which GNOME made them.
+    made: Vec<usize>,
     /// Whether they are where they should be.
     is_arranged: bool,
     /// GNOME has changed one, or someone has in its settings.
@@ -111,7 +113,7 @@ impl GnomeScreen {
             changed.store(true, Ordering::Relaxed);
             on_change.ping();
         })?;
-        let shared = gnome.open_empty(wake)?;
+        let shared = gnome.open_empty(wake, desktop.version >= 42)?;
         // GNOME has no keyboard and no mouse before they are used, and programs miss what comes first.
         for down in [true, false] {
             shared.press_key(UNKNOWN, down)?;
@@ -132,6 +134,7 @@ impl GnomeScreen {
                 monitors: Vec::new(),
             },
             asked: Vec::new(),
+            made: Vec::new(),
             is_arranged: false,
             have_changed,
             events: events.handle(),
@@ -229,26 +232,41 @@ impl Inner {
                 monitor.close(&self.events);
             }
             self.asked.pop();
+            let count = self.asked.len();
+            self.made.retain(|&index| index < count);
             self.cast.session.remove_monitor()?;
             self.is_arranged = false;
         }
         for (index, wanted) in wanted.iter().enumerate() {
             let Some(monitor) = self.cast.monitors.get_mut(index) else {
                 // GNOME numbers them as they come, so one waits for the other.
-                let picture = self.cast.session.add_monitor()?;
+                let (picture, ask) = self.cast.session.add_monitor(*wanted)?;
                 let takes = self.canvas.streams.gpu.takes();
-                let monitor = Monitor::open(picture, Some(*wanted), takes, &self.events)?;
+                let monitor = Monitor::open(picture, Some(ask), takes, &self.events)?;
                 self.cast.monitors.push(monitor);
                 self.asked.push(*wanted);
+                self.made.push(index);
                 self.is_arranged = false;
                 return Ok(());
             };
             let asked = &mut self.asked[index];
             if monitor.stream.size() != asked.size {
-                if asked.size != wanted.size && monitor.stream.size().0 > 0 {
+                let can_change = self.cast.session.can_change();
+                if can_change && asked.size != wanted.size && monitor.stream.size().0 > 0 {
                     *asked = *wanted;
                     monitor.stream.ask_for(*wanted);
                 }
+                return Ok(());
+            }
+            if asked != wanted && !self.cast.session.can_change() {
+                let (picture, ask) = self.cast.session.replace_monitor(index, *wanted)?;
+                let takes = self.canvas.streams.gpu.takes();
+                let new = Monitor::open(picture, Some(ask), takes, &self.events)?;
+                std::mem::replace(&mut self.cast.monitors[index], new).close(&self.events);
+                *asked = *wanted;
+                self.made.retain(|&other| other != index);
+                self.made.push(index);
+                self.is_arranged = false;
                 return Ok(());
             }
             if asked != wanted {
@@ -269,7 +287,7 @@ impl Inner {
             self.take_all();
         }
         if self.have_changed.swap(false, Ordering::Relaxed) {
-            let known = self.cast.session.gnome.own_monitors()?;
+            let known = self.cast.session.gnome.own_monitors(&self.made)?;
             self.cast
                 .place(known.iter().map(|one| (one.place, one.size)));
         }
@@ -279,6 +297,10 @@ impl Inner {
     /// GNOME leaves out a picture that comes a bit sooner after the last one than the rate says, so
     /// a video with 60 pictures per second had 52. The monitors keep their rate if only this changes.
     fn take_all(&mut self) {
+        // `wanted` has done it already.
+        if !self.cast.session.can_change() {
+            return;
+        }
         for (monitor, asked) in self.cast.monitors.iter_mut().zip(&self.asked) {
             let rate = asked.rate.saturating_mul(2);
             monitor.stream.ask_for(Wanted { rate, ..*asked });
@@ -286,6 +308,12 @@ impl Inner {
     }
 
     fn wanted(&self, rate: u16) -> Vec<Wanted> {
+        let changes = self.cast.session.can_change();
+        let rate = if changes {
+            rate
+        } else {
+            rate.saturating_mul(2)
+        };
         let like = |width: u16, height: u16| Wanted {
             size: (width.into(), height.into()),
             rate,
@@ -304,7 +332,7 @@ impl Inner {
         let places = self.wish.monitors.iter();
         let places: Vec<_> = places.map(|one| (one.x.into(), one.y.into())).collect();
         // It doesn't take gaps, for example. They are next to each other then.
-        if let Err(reason) = self.cast.session.gnome.arrange(&places) {
+        if let Err(reason) = self.cast.session.gnome.arrange(&places, &self.made) {
             log!("GNOME can't put the monitors where they should be: {reason}");
         }
     }
@@ -312,6 +340,7 @@ impl Inner {
     fn handle(&mut self, input: Input) -> Result<()> {
         if let Some(wish) = Wish::of(&input) {
             self.wish = wish;
+            self.is_arranged = false;
             return Ok(());
         }
         let session = &mut *self.cast.session;

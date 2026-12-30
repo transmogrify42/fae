@@ -2,6 +2,7 @@
 //! sits in front of the monitor, so that a desktop can also be shared from far away.
 
 use super::keyboard::Keyboard;
+use super::pipewire::Wanted;
 use super::sharing::{Picture, Problem, Session, Spot, Told, Way};
 use calloop::ping::Ping;
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
@@ -26,6 +27,8 @@ type Options<'a> = HashMap<&'a str, Value<'a>>;
 const INPUT: &str = "org.gnome.Mutter.RemoteDesktop";
 const PICTURE: &str = "org.gnome.Mutter.ScreenCast";
 const MONITORS: &str = "org.gnome.Mutter.DisplayConfig";
+/// As many as Fae's messages can ask for.
+const MOST_MONITORS: usize = 16;
 
 /// How long GNOME gets to answer.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -60,6 +63,8 @@ pub struct Shared {
     cast: Proxy<'static>,
     streams: Vec<Stream>,
     pictures: Vec<Picture>,
+    /// What is left for more monitors, if they had to be made before the start.
+    prepared: Option<Vec<Stream>>,
     /// Whether all monitors are Fae's.
     is_own: bool,
     has_ended: Arc<AtomicBool>,
@@ -148,16 +153,16 @@ impl Gnome {
     }
 
     /// Those of a desktop that only has Fae's, in the order in which they came.
-    pub fn own_monitors(&self) -> zbus::Result<Vec<Monitor>> {
-        Ok(in_order(self.monitors()?))
+    pub fn own_monitors(&self, made: &[usize]) -> zbus::Result<Vec<Monitor>> {
+        Ok(in_order(self.monitors()?, made))
     }
 
     /// Puts them at these places, until the desktop ends. The first one gets the panel.
-    pub fn arrange(&self, places: &[(i32, i32)]) -> zbus::Result<()> {
+    pub fn arrange(&self, places: &[(i32, i32)], made: &[usize]) -> zbus::Result<()> {
         const FOR_NOW: u32 = 1;
         const UPRIGHT: u32 = 0;
         let (number, monitors) = self.look_at_monitors()?;
-        let monitors = in_order(monitors).into_iter().zip(places).enumerate();
+        let monitors = in_order(monitors, made).into_iter().zip(places).enumerate();
         let monitors = monitors.map(|(index, (monitor, (x, y)))| {
             let shown = vec![(monitor.connector, monitor.mode, Options::new())];
             (*x, *y, monitor.scale, UPRIGHT, index == 0, shown)
@@ -198,6 +203,7 @@ impl Gnome {
             cast,
             streams: Vec::new(),
             pictures: Vec::new(),
+            prepared: None,
             is_own: false,
             has_ended: Arc::clone(&has_ended),
         };
@@ -213,18 +219,27 @@ impl Gnome {
     fn stream(&self, name: OwnedObjectPath) -> zbus::Result<Stream> {
         let stream = self.proxy(PICTURE, name.clone(), ".Stream")?;
         let mut added = stream.receive_signal("PipeWireStreamAdded")?;
-        let (send, node) = channel();
+        let (send, told) = channel();
         std::thread::spawn(move || {
             let node = added
                 .next()
                 .map(|signal| signal.body().deserialize::<u32>());
             let _ = send.send(node);
         });
-        Ok(Stream { name, stream, node })
+        Ok(Stream {
+            name,
+            stream,
+            told,
+            node: None,
+            asked: None,
+        })
     }
 
-    fn picture(&self, stream: &Stream, monitor: Option<Monitor>) -> Result<Picture, Problem> {
-        let node = stream.node.recv_timeout(PATIENCE).ok().flatten();
+    fn picture(&self, stream: &mut Stream, monitor: Option<Monitor>) -> Result<Picture, Problem> {
+        if stream.node.is_none() {
+            let told = stream.told.recv_timeout(PATIENCE).ok().flatten();
+            stream.node = told.transpose()?;
+        }
         let none = || Problem::Other("GNOME gave no picture".into());
         let socket = UnixStream::connect(&self.pipewire).map_err(|reason| {
             Problem::Other(format!(
@@ -233,24 +248,33 @@ impl Gnome {
         })?;
         Ok(Picture {
             socket,
-            node: node.ok_or_else(none)??,
+            node: stream.node.ok_or_else(none)?,
             place: monitor.as_ref().map_or((0, 0), |monitor| monitor.place),
             size: monitor.map(|monitor| monitor.size),
+            can_pause: true,
         })
     }
 
     /// Lets Fae add monitors, in a desktop that has none of its own.
-    pub fn open_empty(&self, changed: Ping) -> Result<Shared, Problem> {
+    /// GNOME 40 and 41 can't make streams `later`. Those that nobody uses are no monitors yet.
+    pub fn open_empty(&self, changed: Ping, later: bool) -> Result<Shared, Problem> {
         let mut session = self.begin(changed)?;
         session.is_own = true;
+        if !later {
+            let streams = (0..MOST_MONITORS).map(|_| session.record_own());
+            session.prepared = Some(streams.collect::<Result<_, _>>()?);
+        }
         session.input.call::<_, _, ()>("Start", &())?;
         Ok(session)
     }
 }
 
-fn in_order(mut monitors: Vec<Monitor>) -> Vec<Monitor> {
+/// GNOME numbers monitors as they come. `made` says which ones of Fae's these are.
+fn in_order(mut monitors: Vec<Monitor>, made: &[usize]) -> Vec<Monitor> {
     monitors.sort_by(|one, other| one.serial.cmp(&other.serial));
-    monitors
+    let mut monitors: Vec<_> = made.iter().zip(monitors).collect();
+    monitors.sort_by_key(|(index, _)| **index);
+    monitors.into_iter().map(|(_, monitor)| monitor).collect()
 }
 
 /// The picture of a monitor, before it comes.
@@ -258,7 +282,10 @@ struct Stream {
     name: OwnedObjectPath,
     stream: Proxy<'static>,
     /// PipeWire's number for it, when GNOME has told it.
-    node: Receiver<Option<zbus::Result<u32>>>,
+    told: Receiver<Option<zbus::Result<u32>>>,
+    node: Option<u32>,
+    /// What Fae has asked of it.
+    asked: Option<Wanted>,
 }
 
 impl Way for Gnome {
@@ -271,7 +298,7 @@ impl Way for Gnome {
             session.streams.push(self.stream(name)?);
         }
         session.input.call::<_, _, ()>("Start", &())?;
-        for (monitor, stream) in monitors.into_iter().zip(&session.streams) {
+        for (monitor, stream) in monitors.into_iter().zip(&mut session.streams) {
             let picture = self.picture(stream, Some(monitor))?;
             session.pictures.push(picture);
         }
@@ -286,13 +313,36 @@ fn beside() -> Options<'static> {
 /// For a desktop whose monitors are all Fae's.
 impl Shared {
     /// It is as large as the picture that Fae takes of it.
-    pub fn add_monitor(&mut self) -> Result<Picture, Problem> {
-        let name = self.cast.call("RecordVirtual", &(beside(),))?;
-        let stream = self.gnome.stream(name)?;
-        stream.stream.call::<_, _, ()>("Start", &())?;
-        let picture = self.gnome.picture(&stream, None)?;
+    /// Returns what to ask of it, too.
+    pub fn add_monitor(&mut self, mut wanted: Wanted) -> Result<(Picture, Wanted), Problem> {
+        let (mut stream, can_pause) = match &mut self.prepared {
+            Some(prepared) => {
+                let none = || Problem::Other("GNOME can't have more monitors".into());
+                (prepared.pop().ok_or_else(none)?, false)
+            }
+            None => {
+                let stream = self.record_own()?;
+                stream.stream.call::<_, _, ()>("Start", &())?;
+                (stream, true)
+            }
+        };
+        // GNOME 41 crashes if a stream is used again and nothing about it is new.
+        if stream.asked == Some(wanted) {
+            wanted.rate += 1;
+        }
+        stream.asked = Some(wanted);
+        let picture = self.gnome.picture(&mut stream, None)?;
         self.streams.push(stream);
-        Ok(picture)
+        let picture = Picture {
+            can_pause,
+            ..picture
+        };
+        Ok((picture, wanted))
+    }
+
+    fn record_own(&self) -> Result<Stream, Problem> {
+        let name = self.cast.call("RecordVirtual", &(beside(),))?;
+        Ok(self.gnome.stream(name)?)
     }
 
     /// Moves the mouse by nothing.
@@ -301,12 +351,35 @@ impl Shared {
             .call("NotifyPointerMotionRelative", &(0.0_f64, 0.0_f64))
     }
 
+    /// GNOME 40 and 41 can crash when a monitor gets another size or rate.
+    pub fn can_change(&self) -> bool {
+        self.prepared.is_none()
+    }
+
+    /// Another monitor instead of this one, which is gone when Fae no longer takes its picture.
+    pub fn replace_monitor(
+        &mut self,
+        index: usize,
+        wanted: Wanted,
+    ) -> Result<(Picture, Wanted), Problem> {
+        let new = self.add_monitor(wanted)?;
+        let old = self.streams.swap_remove(index);
+        if let Some(prepared) = &mut self.prepared {
+            // It is the last to be used again, because GNOME may not be done with it yet.
+            prepared.insert(0, old);
+        }
+        Ok(new)
+    }
+
     /// Takes away the last one.
     pub fn remove_monitor(&mut self) -> zbus::Result<()> {
-        match self.streams.pop() {
-            Some(last) => last.stream.call("Stop", &()),
-            None => Ok(()),
+        match (self.streams.pop(), &mut self.prepared) {
+            // It is gone when Fae no longer takes its picture.
+            (Some(last), Some(prepared)) => prepared.insert(0, last),
+            (Some(last), None) => last.stream.call("Stop", &())?,
+            (None, _) => {}
         }
+        Ok(())
     }
 
     /// GNOME can do that since version 50.

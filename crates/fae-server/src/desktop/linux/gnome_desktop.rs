@@ -33,8 +33,8 @@ const NEEDED: [(&str, &str); 2] = [
     ("Xwayland", "xwayland or xorg-x11-server-Xwayland"),
 ];
 
-/// 40 and 41 can't add monitors to a session that has started, and 40 crashes when someone connects.
-const OLDEST: u32 = 42;
+/// The first version that runs without a monitor.
+const OLDEST: u32 = 40;
 
 /// `answer` is what GNOME says about its version, such as `GNOME Shell 46.0`.
 fn check_version(answer: &str) -> Result<u32> {
@@ -106,6 +106,7 @@ pub struct GnomeDesktop {
     pub connection: Connection,
     pub session: gnome_session::Session,
     pub own: OwnSession,
+    pub version: u32,
 }
 
 impl GnomeDesktop {
@@ -136,6 +137,8 @@ impl GnomeDesktop {
         if draws_with_nvidia() {
             put_fences(&mut shell, &record.folder)?;
             // Older versions don't tell programs how NVIDIA lays out pictures, and Xwayland ends without it.
+            // 40 and 41 only know the first name.
+            shell.env("MUTTER_DEBUG_USE_KMS_MODIFIERS", "1");
             shell.env("MUTTER_DEBUG_SEND_KMS_MODIFIERS", "1");
         }
         let session = gnome_session::Session::default();
@@ -155,6 +158,7 @@ impl GnomeDesktop {
             connection,
             session,
             own,
+            version,
         };
         desktop.wait_for_shell()?;
         desktop.start_others(&shell);
@@ -470,7 +474,7 @@ mod tests {
     fn says_what_to_do_with_an_older_version() {
         assert_eq!(check_version("GNOME Shell 46.0\n").unwrap(), 46);
         assert_eq!(check_version("GNOME Shell 50.1\n").unwrap(), 50);
-        let problem = check_version("GNOME Shell 40.10\n")
+        let problem = check_version("GNOME Shell 3.32.2\n")
             .unwrap_err()
             .to_string();
         assert!(problem.contains("GNOME on X11"), "{problem}");

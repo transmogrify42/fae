@@ -82,8 +82,16 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
       and scrolled before the mouse had moved, which crashes GNOME itself (45, and 44 also ended).
     - The containers of 42 to 44 needed a newer `libnvidia-egl-wayland` than their systems have: NVIDIA's own 1.1.24. Without one that fits
       the driver, programs draw on the CPU or not at all.
-    - GNOME 40 crashes in its own code when someone connects, and 40 and 41 can't add monitors to a session that has started. Fae says that
-      it needs 42 on Wayland, and that X11 is there for older ones. 40 works on X11 on this GPU. 41 wasn't tried.
+    - GNOME 40 (Rocky Linux 9) and 41 (Fedora 35) can't add monitors to a session that has started, and crash in their own code when a
+      stream goes on after a pause, gets another size, or is used again without anything new. So Fae makes their streams before the start,
+      never pauses them, and takes another one for another size.
+      Both came through 40 changes of size, 8 connections, and two monitors that were moved, resized and removed. 40 showed 60 frames per
+      second with no step back in five readings, but before the last of these changes. The speed of the final code wasn't measured with
+      either, and that of 41 never.
+    - GNOME 3.32 (Rocky Linux 8) on X11, in a container: it didn't start, because it looks for `libGLESv2.so`, which only packages for
+      developers have. Fae gives it `libGLESv2.so.2` now. 60 frames per second and no step back in five readings, scrolling at 58 to 60, and
+      a key takes 11.0 ms (p90). It went through 200 changes of a window's size and four restarts of LibreOffice. Not tested: Rocky Linux 8's
+      own kernel, because a container has that of the computer.
     - Without the driver's fences, as with an older one, Xwayland waits for the GPU: 60 frames per second and no step back in five readings
       each on X11 and on Wayland with GNOME 46. Older versions of Linux take the same way, but weren't tried.
     - Without the GPU's entries in `/run/udev`, `tags` included, as in a container, GNOME finds no GPU. The pictures then come through the

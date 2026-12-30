@@ -204,6 +204,7 @@ impl Way for Portal {
                 node,
                 place: pair("position").unwrap_or_default(),
                 size: pair("size"),
+                can_pause: true,
             });
         }
         if session.pictures.is_empty() {

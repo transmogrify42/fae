@@ -63,7 +63,8 @@ impl Monitor {
         takes: Option<Takes>,
         handle: &LoopHandle<'static, T>,
     ) -> Result<Self> {
-        let stream = Stream::open(picture.socket, picture.node, wanted, takes)?;
+        let mut stream = Stream::open(picture.socket, picture.node, wanted, takes)?;
+        stream.can_pause = picture.can_pause;
         // `Cast::hear` takes in what it says.
         let socket = stream.socket().try_clone_to_owned()?;
         let source = Generic::new(socket, Interest::READ, Mode::Level);
