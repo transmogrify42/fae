@@ -9,6 +9,9 @@ use std::sync::Arc;
 
 /// The quality where a frame doesn't need less, from 0 (best) to 51. x264's default.
 const QUALITY: u8 = 23;
+/// No picture is made finer than this. With a limit for each picture, the encoder ignores `QUALITY`
+/// and uses all that the limit allows: 39 Mbit/s for a film that looks as good with 6.
+const FINEST: u32 = 19;
 
 /// The worst quality. Small differences to the last frame are then left out.
 const WORST: u8 = 51;
@@ -160,6 +163,7 @@ impl Encoder {
             // Setting the lowest and highest quality instead would also hold for the other
             // rows, whatever their offset.
             config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CONSTQP;
+            config.rcParams.set_enableMinQP(0);
             config.rcParams.constQP = NV_ENC_QP {
                 qpInterP: quantizer.into(),
                 qpInterB: quantizer.into(),
@@ -332,6 +336,11 @@ fn configure(config: &mut NV_ENC_CONFIG) {
     rate.qpMapMode = NV_ENC_QP_MAP_DELTA;
     rate.set_enableAQ(0);
     rate.set_zeroReorderDelay(1);
+    rate.minQP = NV_ENC_QP {
+        qpInterP: FINEST,
+        qpInterB: FINEST,
+        qpIntra: FINEST,
+    };
 
     let mut h264 = NV_ENC_CONFIG_H264::default();
     // SAFETY: the preset is for H.264, so that is what the driver has filled in.
@@ -356,6 +365,7 @@ fn configure(config: &mut NV_ENC_CONFIG) {
 /// Sets the bits per second, and the bits that one frame may have.
 fn limit(config: &mut NV_ENC_CONFIG, rate: u32, frame: u32) {
     config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_VBR;
+    config.rcParams.set_enableMinQP(1);
     config.rcParams.maxBitRate = rate;
     config.rcParams.vbvBufferSize = frame;
     config.rcParams.vbvInitialDelay = frame;
@@ -478,6 +488,28 @@ mod tests {
                 "{size} of {limit}"
             );
         }
+    }
+
+    #[test]
+    #[ignore = "needs an NVIDIA GPU"]
+    fn faint_grain_doesnt_use_all_that_it_may() {
+        let mut test = Tester::new();
+        let mut last = 0;
+        for frame in 0..5 {
+            let size = usize::from(SETTINGS.width) * usize::from(SETTINGS.height) * 3 / 2;
+            let grain = (0..size).map(|_| {
+                test.seed = (test.seed)
+                    .wrapping_mul(1_664_525)
+                    .wrapping_add(1_013_904_223);
+                (test.seed >> 30) as u8 + 126
+            });
+            let grain: Vec<_> = grain.collect();
+            test.memory.upload(&grain).unwrap();
+            test.encoder.load(&test.memory).unwrap();
+            last = test.encoder.show(frame == 0, 200_000).unwrap().len();
+        }
+        println!("{last}");
+        assert!(last < 50_000, "{last}");
     }
 
     #[test]
