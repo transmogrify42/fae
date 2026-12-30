@@ -102,7 +102,7 @@ Why it is slow at 4K isn't known. The test screen may be the reason, as it was f
   | Scrolling | 59.9 fps, 10% | 59.9 fps, 11% |
   | Typing, median delay | 9.9 ms, 4% | 10.1 ms, 4% |
 
-  Not tested there: full screen, and whether pictures tear.
+  The video and the scrolling looked good to the person at the screen. Not tested there: full screen.
 
 ## On AMD and on Intel
 
