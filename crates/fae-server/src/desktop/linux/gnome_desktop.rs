@@ -133,7 +133,9 @@ impl GnomeDesktop {
             .arg("--wayland-display")
             .arg(format!("wayland-{}", 1000 + display))
             // Then the X server for its apps takes a number that nobody expects to be free.
-            .env("RUNNING_UNDER_GDM", "yes");
+            .env("RUNNING_UNDER_GDM", "yes")
+            // Some people set this for their own monitor. Without a monitor, GNOME then can't open the GPU.
+            .env_remove("MUTTER_DEBUG_FORCE_KMS_MODE");
         if draws_with_nvidia() {
             put_fences(&mut shell, &record.folder)?;
             // Older versions don't tell programs how NVIDIA lays out pictures, and Xwayland ends without it.

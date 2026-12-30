@@ -35,6 +35,7 @@ mod open_screen;
 mod outputs;
 mod own_pipewire;
 mod own_session;
+mod own_systemd;
 mod pasting;
 mod pipewire;
 mod plasma;
