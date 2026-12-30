@@ -1,6 +1,8 @@
 //! How busy this computer and its GPUs are.
 
 use std::path::Path;
+#[cfg(any(target_os = "linux", windows))]
+use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -113,7 +115,15 @@ fn amd_gpus(cards: &Path) -> Vec<Gpu> {
 
 #[cfg(any(target_os = "linux", windows))]
 fn nvidia_gpus() -> Option<Vec<Gpu>> {
-    let library = nvml_wrapper::Nvml::init().ok()?;
+    // The driver leaves a file open each time that it is started, and a program may only have so many.
+    static LIBRARY: OnceLock<nvml_wrapper::Nvml> = OnceLock::new();
+    let library = match LIBRARY.get() {
+        Some(library) => library,
+        None => {
+            let new = nvml_wrapper::Nvml::init().ok()?;
+            LIBRARY.get_or_init(|| new)
+        }
+    };
     let count = library.device_count().ok()?;
     let gpus = (0..count).filter_map(|index| {
         let device = library.device_by_index(index).ok()?;
@@ -168,6 +178,17 @@ mod tests {
             encoder: 0.2,
         };
         assert_eq!(gpus, [gpu]);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn asking_again_leaves_no_files_open() {
+        let count = || std::fs::read_dir("/proc/self/fd").unwrap().count();
+        gpus();
+        let before = count();
+        (0..50).for_each(|_| drop(gpus()));
+        // Other tests may open a few meanwhile.
+        assert!(count() < before + 25);
     }
 
     #[test]
