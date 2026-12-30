@@ -33,6 +33,23 @@ const NEEDED: [(&str, &str); 2] = [
     ("Xwayland", "xwayland or xorg-x11-server-Xwayland"),
 ];
 
+/// The first version whose picture Fae gets reliably without a monitor. Older ones show nothing or crash.
+const OLDEST: u32 = 46;
+
+/// `answer` is what GNOME says about its version, such as `GNOME Shell 46.0`.
+fn check_version(answer: &str) -> Result<u32> {
+    let number = answer.split_whitespace().next_back().unwrap_or_default();
+    let version = number.split('.').next().unwrap_or_default().parse()?;
+    if version < OLDEST {
+        let instead = "Choose GNOME on X11 instead, which may be called GNOME on Xorg";
+        return Err(format!(
+            "On Wayland, Fae needs GNOME {OLDEST}, and this is {number}. {instead}"
+        )
+        .into());
+    }
+    Ok(version)
+}
+
 /// Whether the desktop will draw with NVIDIA's own driver. GNOME on Wayland chooses its GPU itself.
 fn draws_with_nvidia() -> bool {
     let files = std::fs::read_dir("/dev/dri")
@@ -102,10 +119,11 @@ impl GnomeDesktop {
         for (program, package) in NEEDED.into_iter().chain(own_pipewire::NEEDED) {
             need(program, package)?;
         }
+        let version = check_version(&programs::version("gnome-shell"))?;
         check_x_sockets()?;
         let (own, controllers) =
             OwnSession::start(wanted, display, record, viewers, |command, folder| {
-                prepare(command, wanted, folder, record)
+                prepare(command, wanted, folder, record, version)
             })?;
         let mut shell = own.command("gnome-shell");
         shell
@@ -208,12 +226,16 @@ fn prepare(
     wanted: &Session,
     folder: &RunFolder,
     record: &Record,
+    version: u32,
 ) -> Result<()> {
     command.env(own_pipewire::PLACE, folder.path());
     // Many apps still come through Xwayland.
     draw_on_the_cpu(command);
     let data = record.folder.join("data");
-    write_extension(&data.join("gnome-shell/extensions").join(EXTENSION))?;
+    write_extension(
+        &data.join("gnome-shell/extensions").join(EXTENSION),
+        version,
+    )?;
     write_mode(&data.join("gnome-shell/modes"), &wanted.shell_mode())?;
     let others = std::env::var_os("XDG_DATA_DIRS").filter(|others| !others.is_empty());
     let others = others.unwrap_or_else(|| "/usr/local/share:/usr/share".into());
@@ -228,18 +250,13 @@ fn prepare(
     Ok(())
 }
 
-fn write_extension(folder: &Path) -> Result<()> {
+fn write_extension(folder: &Path, version: u32) -> Result<()> {
     std::fs::create_dir_all(folder)?;
-    // Such as `GNOME Shell 50.1`.
-    let version = Command::new("gnome-shell").arg("--version").output()?;
-    let version = String::from_utf8_lossy(&version.stdout).into_owned();
-    let version = version.split_whitespace().next_back().unwrap_or_default();
-    let version = version.split('.').next().unwrap_or_default();
     let about = serde_json::json!({
         "uuid": EXTENSION,
         "name": "Fae",
         "description": "Tells Fae which window someone uses",
-        "shell-version": [version],
+        "shell-version": [version.to_string()],
     });
     std::fs::write(folder.join("metadata.json"), about.to_string())?;
     Ok(std::fs::write(folder.join("extension.js"), EXTENSION_CODE)?)
@@ -445,5 +462,14 @@ mod tests {
         ] {
             assert_eq!(run(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn says_what_to_do_with_an_older_version() {
+        assert_eq!(check_version("GNOME Shell 46.0\n").unwrap(), 46);
+        assert_eq!(check_version("GNOME Shell 50.1\n").unwrap(), 50);
+        let problem = check_version("GNOME Shell 43.9\n").unwrap_err().to_string();
+        assert!(problem.contains("GNOME on X11"), "{problem}");
+        assert!(check_version("").is_err());
     }
 }

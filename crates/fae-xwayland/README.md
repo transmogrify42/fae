@@ -21,11 +21,11 @@ Xwayland hands over a window's new picture before the GPU has drawn it. Most dri
 shows it waits for that. NVIDIA's driver puts none there, so the picture before is shown now and then, and a video jumps back.
 
 The library puts the GPU's fence there, each time Xwayland hands over a picture (`EGL_ANDROID_native_fence_sync` and
-`DMA_BUF_IOCTL_IMPORT_SYNC_FILE`). GNOME waits for it since version 44, and Fae's own compositor for X11 desktops does too. Before Linux
+`DMA_BUF_IOCTL_IMPORT_SYNC_FILE`). GNOME waits for it, and Fae's own compositor for X11 desktops does too. Before Linux
 6.0, or if the driver has no such fences, Xwayland waits until the GPU is done instead.
 
 On X11, Fae gives the library to Xwayland itself. On Wayland, GNOME loads it, passes it on to Xwayland and to no other program, and it
 takes itself out of the environment. From GNOME 47 on, Xwayland 24.1 also tells GNOME in another way, and then this does no harm.
 
 With an RTX 3060, a video with 60 frames per second went back 16 times in five readings of 5 seconds without it (GNOME 46 on Wayland),
-and never with it in 15: GNOME 46 on X11 and on Wayland, and GNOME 48 on Wayland.
+and never with it in 20: GNOME 46 on X11 and on Wayland, and GNOME 47 and 48 on Wayland.
