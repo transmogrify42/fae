@@ -934,7 +934,7 @@ mod tests {
             forbid (principal, action == Fae::Action::"fileDownload", resource)
             when { context has file && context.file.path like "*/secret/*" };
             forbid (principal, action == Fae::Action::"fileUpload", resource)
-            when { context has file && context.file.path like "*/private/*" };
+            when { context has file && context.file.path like "*/sealed/*" };
             forbid (principal, action == Fae::Action::"fileUpload", resource)
             when { context.sizeBytes > 5 || context has file && context.file.type == "exe" };"#;
         let viewers = nobody_with(policies("files", text));
@@ -964,11 +964,11 @@ mod tests {
         assert_eq!(test.send(2, "a", 6, b"123456").await, refused);
         assert_eq!(test.send(3, "a.EXE", 1, b"1").await, refused);
         assert_eq!(test.send(4, "a.txt", 1, b"1").await, "a.txt");
-        assert_eq!(test.make_folder(5, "private").await, refused);
+        assert_eq!(test.make_folder(5, "sealed").await, refused);
         assert_eq!(test.make_folder(6, "public").await, "public");
         // Going around it with another way to the same place doesn't help.
-        fs::create_dir(test.folder.join("private")).unwrap();
-        let around = test.folder.join("public/../private");
+        fs::create_dir(test.folder.join("sealed")).unwrap();
+        let around = test.folder.join("public/../sealed");
         let folder = FileInfo {
             path: system::written(&around).into(),
             ..test.info(7, "a", 0)
