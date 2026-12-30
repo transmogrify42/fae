@@ -78,12 +78,21 @@ The view `decode` got 59.9 pictures per second of the 1080p video. Fae's server 
 
 - `decode` says nothing about `scroll` and `letter`, because only the app's window passes on the wheel and the keys.
 - A new GNOME desktop lost the first key, and the first click and movement of the mouse. Fixed. The first key takes 31 ms at 1080p and
-  97 ms at 4K. The first swipe with a finger may be lost for the same reason. That isn't fixed.
+  97 ms at 4K.
+  The first swipe with a finger was lost too. Fixed: the first one now arrives 100 ms later, and the next ones at once.
 - Pictures of the test screen while it scrolls can show parts of two frames: 2 of 4 before and none of 4 now at 1080p, but 2 of 4 now
   at 4K. They are whole when it stops at 1080p.
-- On the real screen (GNOME on Wayland, 60 Hz) the app draws with the GPU: 60 pictures per second of the 1080p video, with desktops of
-  1920x1080 and 3840x2160, for 11 and 12% of a core. Its window had 2592x1377 pixels, so it wasn't full screen. Counted from what the
-  app gave to GNOME, one run each. Not tested there: scrolling, typing, and whether pictures tear.
+- `one.sh` doesn't measure the app on a real screen. That was done by hand, in a window of 2592x1377 pixels on GNOME on Wayland at
+  60 Hz. The app draws with the GPU there. One run each, counted from what the app gave to GNOME. Someone else in the same desktop
+  scrolled and typed, so the keyboard, GNOME's own drawing and the monitor aren't in the delay:
+
+  | App on a real screen | Desktop of 1920x1080 | Desktop of 3840x2160 |
+  | --- | --- | --- |
+  | Video in 1080p60 | 60.0 fps, 11% | 60.1 fps, 12% |
+  | Scrolling | 59.9 fps, 10% | 59.9 fps, 11% |
+  | Typing, median delay | 9.9 ms, 4% | 10.1 ms, 4% |
+
+  Not tested there: full screen, and whether pictures tear.
 
 ## On AMD and on Intel
 
