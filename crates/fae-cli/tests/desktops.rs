@@ -35,7 +35,8 @@ fn wrong_requests_are_refused() {
         &["start", "work", "--name", "play"],
         &["start", "--name", "jdf/work"],
         &["start", "--size", "0x0"],
-        &["start", "--gpu", "/no/such/gpu"],
+        // The others are refused before Fae would start a service, and that would go on after the test.
+        &["start", "--local", "--gpu", "/no/such/gpu"],
     ] {
         let (worked, text) = fae(arguments);
         assert!(!worked && !text.is_empty(), "{arguments:?}: {text}");
