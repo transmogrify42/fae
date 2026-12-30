@@ -75,6 +75,7 @@ pub struct Choices {
     /// Keeps the frame rate and the like in view.
     pub shows_numbers: bool,
     pub metrics: Metrics,
+    pub scrolling: Scrolling,
     /// Doesn't want to hear the desktop.
     pub is_muted: bool,
     pub full_screen: bool,
@@ -88,6 +89,47 @@ pub struct Choices {
     pub corner: Corner,
     /// How others see this person's pointer.
     pub look: Look,
+}
+
+/// How fast the desktop scrolls.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Scrolling {
+    Slowest,
+    Slow,
+    #[default]
+    Normal,
+    Fast,
+    Fastest,
+}
+
+impl Scrolling {
+    pub const ALL: [Self; 5] = [
+        Self::Slowest,
+        Self::Slow,
+        Self::Normal,
+        Self::Fast,
+        Self::Fastest,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Slowest => "Slowest",
+            Self::Slow => "Slow",
+            Self::Normal => "Normal",
+            Self::Fast => "Fast",
+            Self::Fastest => "Fastest",
+        }
+    }
+
+    pub fn factor(self) -> f64 {
+        match self {
+            Self::Slowest => 0.25,
+            Self::Slow => 0.5,
+            Self::Normal => 1.0,
+            Self::Fast => 2.0,
+            Self::Fastest => 4.0,
+        }
+    }
 }
 
 /// Which corner of the window.
@@ -483,6 +525,9 @@ impl Settings {
                 choices.one_monitor = one_monitor;
             }
         }
+        let all = Scrolling::ALL.into_iter();
+        let name = |speed: Scrolling| speed.name().to_owned();
+        choice(ui, "Scroll speed", "", &mut choices.scrolling, all, name);
         if self.may_listen {
             let mut plays = !choices.is_muted;
             let about = "Hear what the desktop plays";

@@ -18,6 +18,10 @@ Press the same keys again to go back to the smaller window.
 In full screen on Linux, press <kbd>Alt</kbd> <kbd>Tab</kbd> to switch between programs in the virtual desktop. In a browser, you can fill only one monitor, and <kbd>Alt</kbd> <kbd>Tab</kbd> switches
 between programs on your own computer.
 
+## Scroll speed
+
+If the virtual desktop scrolls too fast or too slowly in the Fae app, choose **Settings** in the toolbar and pick another **Scroll speed**.
+
 ## Resolution
 
 Normally, the resolution is the same as the size of the window. On a large monitor, you get a lot of room but small text. With a lower resolution, everything is larger

@@ -52,6 +52,11 @@ const HELLO: Duration = Duration::from_secs(4);
 /// of someone who only passes.
 const REST: Duration = Duration::from_millis(400);
 
+/// How far down that can be. In full screen the mouse stops at the edge by itself. In a window it goes
+/// on into the title bar, and what is right at the edge is hard to hit.
+const TOP: f32 = 1.0;
+const TOP_OF_WINDOW: f32 = 8.0;
+
 /// How far from it that can be, and how far down the mouse is gone again.
 const REACH: f32 = 100.0;
 const GONE: f32 = 90.0;
@@ -678,6 +683,7 @@ impl Panel {
             Choice::Settings(None),
             Choice::Disconnect,
             Choice::Mute,
+            Choice::ShowPanel,
             Choice::FullScreen,
             Choice::OneMonitor,
             Choice::Numbers,
@@ -736,6 +742,11 @@ impl Panel {
             // It can be turned on there.
             Choice::Past => self.open_settings_at(window, Page::Recording),
             Choice::Files => self.show(window, Some(Open::Files)),
+            Choice::ShowPanel => {
+                self.pen.put_down();
+                self.show(window, None);
+                self.come_out();
+            }
             Choice::Chat => self.open_chat(window),
             Choice::Board => self.draw_on(window, Surface::Board),
             Choice::Draw => self.draw_on(window, Surface::Desktop),
@@ -764,6 +775,10 @@ impl Panel {
     pub fn call_up(&mut self, window: &Window) {
         self.pen.put_down();
         self.show(window, self.has_others().then_some(Open::List));
+        self.come_out();
+    }
+
+    fn come_out(&mut self) {
         self.is_called = self.open.is_none();
         self.focuses = true;
         self.is_stale = true;
@@ -868,7 +883,7 @@ impl Panel {
         let had_pointer = self.has_pointer();
         match event {
             WindowEvent::CursorMoved { position, .. } => self.moved(window, *position),
-            WindowEvent::CursorLeft { .. } => (self.is_near, self.resting) = (false, None),
+            WindowEvent::CursorLeft { .. } => self.left(window),
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 ..
@@ -930,12 +945,28 @@ impl Panel {
         let place = position.to_logical::<f32>(window.scale_factor());
         self.pointer = pos2(place.x, place.y);
         let is_there = self.is_beside(window, place.x);
-        if place.y > 1.0 || !is_there {
+        let is_at_top = place.y <= TOP || place.y <= TOP_OF_WINDOW && window.fullscreen().is_none();
+        if !is_at_top || !is_there {
             self.resting = None;
         } else if !self.is_near {
             self.resting.get_or_insert_with(|| Instant::now() + REST);
         }
+        // It has shown itself for a moment, and stays for a mouse that comes to it.
+        self.is_near |= self.until.is_some() && self.has_pointer();
         self.is_near &= is_there && place.y < GONE;
+    }
+
+    /// The mouse isn't in the window any more. Whoever overshoots the top edge wants the panel too.
+    fn left(&mut self, window: &Window) {
+        let is_above = self.pointer.y < GONE
+            && self.is_beside(window, self.pointer.x)
+            && window.fullscreen().is_none();
+        if is_above {
+            // Nobody hears where the mouse goes from here, so it can't stay until that is far away.
+            self.until = self.until.max(Some(Instant::now() + HELLO));
+            self.is_stale = true;
+        }
+        (self.is_near, self.resting) = (false, None);
     }
 
     /// Where its middle is, from the left. It always stays inside.
@@ -1575,6 +1606,9 @@ fn draw_notice(context: &egui::Context, notice: &str, top: f32, free: Rect) -> f
         .height()
 }
 
+/// How far what lights up in the toolbar stays from its border.
+const INSET: f32 = 4.0;
+
 fn labeled_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
     let colors = Colors::of(ui.ctx());
     let galley = (ui.painter()).layout_no_wrap(label.to_owned(), bold(15.0), colors.text);
@@ -1583,7 +1617,7 @@ fn labeled_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     let painter = ui.painter();
     if response.hovered() {
-        painter.rect_filled(area, 18.0, colors.fill);
+        painter.rect_filled(area.shrink(INSET), 18.0 - INSET, colors.fill);
     }
     let middle = pos2(area.left() + 23.0, area.center().y);
     icon.paint(painter, middle, 20.0, Stroke::new(1.5, colors.text));

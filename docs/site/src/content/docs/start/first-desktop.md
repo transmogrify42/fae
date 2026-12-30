@@ -70,7 +70,7 @@ The most common reason is a firewall on the Linux computer. [Allow port 8032](/f
 
 You can now use the virtual desktop just as if you were sitting in front of the Linux computer, with the same programs and files.
 
-Fae's own controls stay hidden until you need them. Move the pointer to the top edge of the window to bring up the toolbar, where you can change settings, transfer files or open a whiteboard:
+Fae's own controls stay hidden until you need them. Move the pointer to the middle of the window's top edge to bring up the toolbar, where you can change settings, transfer files or open a whiteboard. On a Mac, you can also choose **View > Show Panel** in the menu bar:
 
 ![The toolbar at the top of the window, with the buttons Settings, Whiteboard and Files.](../../../assets/toolbar.webp)
 

@@ -5,7 +5,7 @@
 
 use crate::keychain;
 use crate::numbers::Metrics;
-use crate::settings::{ChatPlace, Choices, Corner, Place};
+use crate::settings::{ChatPlace, Choices, Corner, Place, Scrolling};
 use crate::themes::Theme;
 use aws_lc_rs::digest::{SHA256, digest};
 use fae_clippings::Shelf;
@@ -246,6 +246,10 @@ fn parse_choices(text: &str) -> Choices {
             Some(("less-data", "yes")) => choices.less_data = true,
             Some(("numbers", "show")) => choices.shows_numbers = true,
             Some(("metrics", chosen)) => choices.metrics = Metrics::parse(chosen),
+            Some(("scrolling", speed)) => {
+                let mut all = Scrolling::ALL.into_iter();
+                choices.scrolling = all.find(|one| one.name() == speed).unwrap_or_default();
+            }
             Some(("sound", "off")) => choices.is_muted = true,
             Some(("panel", "dock")) => choices.place = Place::Dock,
             Some(("panel", "hide")) => choices.place = Place::Hide,
@@ -290,6 +294,9 @@ fn print_choices(choices: &Choices) -> String {
     }
     if choices.metrics != Metrics::default() {
         text += &format!("metrics {}\n", choices.metrics.print());
+    }
+    if choices.scrolling != Scrolling::default() {
+        text += &format!("scrolling {}\n", choices.scrolling.name());
     }
     if choices.is_muted {
         text += "sound off\n";
@@ -386,6 +393,7 @@ mod tests {
             less_data: true,
             shows_numbers: true,
             metrics: Metrics::parse("delay,cpu"),
+            scrolling: Scrolling::Slow,
             is_muted: true,
             full_screen: false,
             one_monitor: false,

@@ -1756,11 +1756,17 @@ impl App {
         if !self.can_control {
             return;
         }
+        let Some(shown) = &self.shown else { return };
         let (x, y) = match delta {
             MouseScrollDelta::LineDelta(x, y) => (f64::from(x) * 120.0, f64::from(y) * 120.0),
-            // A step of a wheel is about 15 pixels.
-            MouseScrollDelta::PixelDelta(by) => (by.x * 8.0, by.y * 8.0),
+            // As many as in browsers, on any screen: sharp ones have more pixels for the same way.
+            MouseScrollDelta::PixelDelta(by) => {
+                let by = by.to_logical::<f64>(shown.window.scale_factor());
+                (by.x * 3.0, by.y * 3.0)
+            }
         };
+        let factor = shown.panel.choices.scrolling.factor();
+        let (x, y) = (x * factor, y * factor);
         // Here positive means that the content moves right or down. The protocol counts
         // which way the view moves.
         self.scrolled.0 -= x;

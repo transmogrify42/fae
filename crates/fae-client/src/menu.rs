@@ -27,6 +27,8 @@ pub enum Choice {
     Leave,
     MuteCall,
     Camera,
+    ShowPanel,
+    /// Where it is while others are there.
     Panel(Place),
     FullScreen,
     /// In full screen, but without the other monitors.
@@ -168,10 +170,11 @@ impl Menus {
         let one = "Full Screen on One Monitor";
         items.plain(&view, one, Choice::OneMonitor, Some(Code::KeyF))?;
         view.append(&line())?;
+        items.plain(&view, "Show Panel", Choice::ShowPanel, None)?;
         for (name, place) in [
             ("Float Panel", Place::Float),
             ("Dock Panel", Place::Dock),
-            ("Hide Panel", Place::Hide),
+            ("Hide Panel Until Needed", Place::Hide),
         ] {
             items.checked(&view, name, Choice::Panel(place))?;
         }
