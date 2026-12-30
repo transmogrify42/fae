@@ -24,7 +24,7 @@ show(){ local n=; clean_view; [ $1 = web ] && n=--browser; link=$(fae url 41 $n 
   app) v setsid fae connect "$link" > app.log 2>&1 & w=$!; sleep 5; v wmctrl -r ":ACTIVE:" -b add,fullscreen ;;
   web) local h=${link#*//}; h=${h%%/*}; pin=$(openssl s_client -connect $h -servername ${h%:*} </dev/null 2>/dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)
     P=$(mktemp -d $T/chrome.XXXX); mkdir $P/Default; echo '{"profile":{"default_content_setting_values":{"clipboard":1,"notifications":2,"media_stream_mic":2,"media_stream_camera":2,"local_fonts":2}}}' > $P/Default/Preferences
-    v setsid google-chrome --user-data-dir=$P --no-first-run --no-default-browser-check --disable-infobars --no-proxy-server --ignore-certificate-errors-spki-list=$pin --kiosk --window-size=${size/x/,} --window-position=0,0 "$link" > chrome.log 2>&1 & w=$!; sleep 5 ;;
+    v setsid google-chrome --user-data-dir=$P --no-first-run --no-default-browser-check --disable-infobars --no-proxy-server --ignore-certificate-errors-spki-list=$pin --ozone-platform=x11 --kiosk --window-size=${size/x/,} --window-position=0,0 "$link" > chrome.log 2>&1 & w=$!; sleep 5 ;;
   esac; sleep 3; v xdotool mousemove 960 700; }
 clean_view(){ rm -f scrolling; end $(with '^DISPLAY=:97$' 'fae|chrome|viewer'); sleep 1; rm -rf $T/chrome.????; }
 play(){ end $(inside 'mpv|soffice|oosplash'); end $(inside python3); sleep 1; case $1 in

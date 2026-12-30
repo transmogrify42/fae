@@ -60,7 +60,7 @@ virtual desktop and its viewer on the same computer and measures the frame rate,
 The results are in `~/fae-tests/results.txt`, with a picture of each test beside it. Look at the pictures before trusting a
 number. It takes over nothing on the real screen, and only stops programs that it started. The viewer shows its picture on a test
 screen without a GPU, so its own load is higher than on a real one. This was tried with GNOME and KDE without a GPU, and
-with GNOME 50 on an RTX 3060. The view `web` and KDE on a GPU haven't run yet.
+with GNOME 50 on an RTX 3060. KDE on a GPU hasn't run yet.
 
 The test screen can't show the GPU's memory (it has no DRI3), so the driver copied each picture back. The app now draws on the CPU on
 such X11 screens. GNOME, RTX 3060 and 24 cores, one run each. The load is the app's, in percent of a core:
@@ -75,6 +75,16 @@ such X11 screens. GNOME, RTX 3060 and 24 cores, one run each. The load is the ap
 | Typing, 3840x2160, median delay | not measured | 26.8 ms, 6% |
 
 The view `decode` got 59.9 pictures per second of the 1080p video. Fae's server took 12% of a core for it.
+
+The view `web`, in Chrome 159 on the same test screen, one run each. The load is all of Chrome's:
+
+| Chrome on a test screen | 1920x1080 | 3840x2160 |
+| --- | --- | --- |
+| Video in 1080p60 | 60.0 fps, 110% | 22.8 fps, 130% |
+| Scrolling | 58.5 fps, 123% | 13.1 fps, 131% |
+| Typing, median delay | 18.3 ms, 14% | 44.2 ms, 22% |
+
+Why it is slow at 4K isn't known. The test screen may be the reason, as it was for the app. Chrome on a real screen wasn't measured.
 
 - `decode` says nothing about `scroll` and `letter`, because only the app's window passes on the wheel and the keys.
 - A new GNOME desktop lost the first key, and the first click and movement of the mouse. Fixed. The first key takes 31 ms at 1080p and
