@@ -586,7 +586,8 @@ fn details(is_on_gpu: bool, takes_turns: bool) -> Vec<Object> {
         let values = [(1, Values::Id(kind)), (2, Values::Ints(sizes))];
         pods::object(DETAILS, CHOSEN_DETAILS, &values)
     };
-    let place = if is_on_gpu { 1 << ON_GPU } else { MEMORY };
+    // Some desktops offer the GPU's memory, and only find out later that they can't get any.
+    let place = MEMORY | if is_on_gpu { 1 << ON_GPU } else { 0 };
     let count = || (1, Values::Ints([4, 2, 8]));
     let place = || (6, Values::IntFlags(place));
     let mut all = vec![
@@ -687,7 +688,11 @@ unsafe extern "C" fn process(state: *mut State) {
                 return;
             }
             // Sometimes only the cursor is new.
-            let has_picture = !pixels(new).0.is_empty() || is_on_gpu(new);
+            let is_on_gpu = is_on_gpu(new);
+            let has_picture = is_on_gpu || !pixels(new).0.is_empty();
+            if has_picture && !is_on_gpu {
+                state.on_gpu = None;
+            }
             state.look_at_details(&*(*new).buffer, has_picture);
             state.has_begun |= has_picture;
             let old = if has_picture {

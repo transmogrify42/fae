@@ -33,7 +33,7 @@ const NEEDED: [(&str, &str); 2] = [
     ("Xwayland", "xwayland or xorg-x11-server-Xwayland"),
 ];
 
-/// The first version whose picture Fae gets reliably without a monitor. Older ones show nothing or crash.
+/// The first version that works well without a monitor. Older ones crash, show nothing or draw slowly.
 const OLDEST: u32 = 46;
 
 /// `answer` is what GNOME says about its version, such as `GNOME Shell 46.0`.

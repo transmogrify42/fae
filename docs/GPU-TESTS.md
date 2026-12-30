@@ -75,9 +75,10 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
       fences, it went back 16 times on Wayland with 46, but only
       once on X11, so five readings there prove less. All had 60 frames per second, and a key took 10.6, 10.8 and 11.9 ms (p90).
     - The same with GNOME 47: 60 frames per second, no step back in five readings.
-    - GNOME 40 to 45 don't work in Fae on Wayland, each tried in a container. 40 lacks a call that Fae needs, 42 and 43 give no picture with a
-      GPU, 44 and 45 end when the picture starts, and 45 does so in its own code for the mouse and keyboard. Fae says now that it needs 46, and
-      that X11 is there for older ones. 40 and 42 to 45 work on X11 on this GPU.
+    - GNOME 40 to 45 don't work well in Fae on Wayland with this GPU, each tried in a container. 40 lacks a call that Fae needs, 42 gives no
+      monitor, 44 and 45 end when the picture starts, and 45 does so in its own code for the mouse and keyboard. 43 gave no picture because
+      Fae didn't take one in the main memory after the GPU's had been agreed on. It does now, but its Xwayland draws on the CPU: 17 frames
+      per second. Fae says that it needs 46, and that X11 is there for older ones. 40 and 42 to 45 work on X11 on this GPU.
     - Without the driver's fences, as with an older one, Xwayland waits for the GPU: 60 frames per second and no step back in five readings
       each on X11 and on Wayland with GNOME 46. Older versions of Linux take the same way, but weren't tried.
     - Without the GPU's entries in `/run/udev`, `tags` included, as in a container, GNOME finds no GPU. The pictures then come through the
