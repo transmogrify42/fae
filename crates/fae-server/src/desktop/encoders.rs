@@ -119,6 +119,10 @@ impl Connection {
     }
 }
 
+/// So many threads encode at most. Each has its own memory, and there is little to do for the color.
+const THREADS: usize = 8;
+const THREADS_FOR_COLOR: usize = 2;
+
 /// More pixels than this take too long with more effort.
 const MOST_PIXELS: usize = 2560 * 1600;
 
@@ -127,6 +131,7 @@ fn open(
     frames_per_second: u16,
     quality: u8,
     connection: Connection,
+    most_threads: usize,
 ) -> Result<fae_x264::Encoder, String> {
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let pixels = usize::from(size.width) * usize::from(size.height);
@@ -135,7 +140,7 @@ fn open(
         height: size.height,
         full_color: false,
         frames_per_second,
-        threads: threads.min(8) as u16,
+        threads: threads.min(most_threads) as u16,
         quality,
         is_fast: connection == Connection::Fast,
         more_effort: connection == Connection::Slow && threads >= 4 && pixels <= MOST_PIXELS,
@@ -167,7 +172,7 @@ impl X264 {
         let encoder = Self {
             size,
             picture: Converted::new(size),
-            encoder: open(size, frames_per_second, QUALITY, connection)?,
+            encoder: open(size, frames_per_second, QUALITY, connection, THREADS)?,
             changed: Vec::new(),
             frames_per_second,
         };
@@ -218,7 +223,13 @@ impl DataEncoder for X264 {
     }
 
     fn suit(&mut self, connection: Connection) -> Result<(), String> {
-        self.encoder = open(self.size, self.frames_per_second, QUALITY, connection)?;
+        self.encoder = open(
+            self.size,
+            self.frames_per_second,
+            QUALITY,
+            connection,
+            THREADS,
+        )?;
         self.changed.clear();
         Ok(())
     }
@@ -321,7 +332,13 @@ impl Encoder {
         data: impl DataEncoder + 'static,
         connection: Connection,
     ) -> Result<Self, String> {
-        let color = open(size, frames_per_second, COLOR_QUALITY, Connection::Usual)?;
+        let color = open(
+            size,
+            frames_per_second,
+            COLOR_QUALITY,
+            Connection::Usual,
+            THREADS_FOR_COLOR,
+        )?;
         let (data, color) = (Box::new(data), Some(color));
         let mut encoder = Self::with(size, data, Format::H264, color, frames_per_second);
         (encoder.connection, encoder.connection_now) = (connection, connection);
@@ -376,7 +393,13 @@ impl Encoder {
             Connection::Fast => now,
             _ => Connection::Usual,
         };
-        *color = open(self.size, self.frames_per_second, COLOR_QUALITY, for_color)?;
+        *color = open(
+            self.size,
+            self.frames_per_second,
+            COLOR_QUALITY,
+            for_color,
+            THREADS_FOR_COLOR,
+        )?;
         self.data.suit(now)?;
         self.connection_now = now;
         Ok(true)

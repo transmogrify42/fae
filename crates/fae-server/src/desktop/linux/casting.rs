@@ -285,6 +285,7 @@ impl<S: Session + ?Sized> Cast<S> {
 /// Puts the pictures of all monitors together, and gives them to the encoders.
 pub struct Canvas {
     pub streams: Streams,
+    /// Empty while the pictures stay on the GPU.
     picture: Vec<u8>,
     /// The desktop's pictures stay on the GPU.
     is_on_gpu: bool,
@@ -309,9 +310,8 @@ impl Canvas {
     /// Shows nothing, because the last picture is out of date.
     pub fn go_black(&mut self) {
         let size = self.streams.viewers.size();
-        self.picture.clear();
-        let bytes = usize::from(size.width) * usize::from(size.height) * 4;
-        self.picture.resize(bytes, 0);
+        let pixels = usize::from(size.width) * usize::from(size.height);
+        self.picture = vec![0; if self.is_on_gpu { 0 } else { pixels * 4 }];
         self.streams.gpu.clear();
         self.streams.picture_changed();
     }
