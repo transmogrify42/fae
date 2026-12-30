@@ -70,8 +70,11 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     On Wayland:
     - GNOME leaves out a picture that comes a bit sooner than the stream's rate allows, so Fae asks for twice the rate, and all 60 come.
     - About 1 in 100 was older than the one before, because Xwayland 23.2 gives a picture to GNOME before the GPU has drawn it.
-      `crates/fae-xwayland` makes Xwayland wait for that, for GNOME older than 47. That is a way around it, not a
-      repair. GNOME 48 with Xwayland 24.1 does without: 60 frames per second, no step back in five readings, and 11.6 ms for a key (p90).
+      GNOME waits for a fence on the picture since version 44, but NVIDIA's driver puts none there. `crates/fae-xwayland` does that now for
+      GNOME 44 to 46. In five readings each, a video went back 0 times with it and 16 times without. 60 frames per second, 11.1 ms for a
+      key (p90). GNOME 48 with Xwayland 24.1 needs none of this: no step back in five readings, and 11.6 ms.
+      GNOME older than 44 can't wait, so Xwayland waits there, which is a workaround. That isn't tested. They start on X11 by themselves
+      where they have both.
     - Without the GPU's entries in `/run/udev`, `tags` included, as in a container, GNOME finds no GPU. The pictures then come through the
       main memory: 48% CPU instead of 35%, and 14 ms for a key.
 

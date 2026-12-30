@@ -17,12 +17,18 @@ per second. A picture would wait for the next one, about 18 milliseconds from GN
 
 ## `wait.c`: Xwayland
 
-Xwayland tells GNOME that a window has a new picture before the GPU has drawn it. Most drivers make GNOME wait for that by
-themselves, but NVIDIA's doesn't. GNOME then shows the picture before now and then, and a video jumps back. This library makes Xwayland
-wait. It is a workaround. On X11, Fae gives it to Xwayland itself. On Wayland, GNOME loads it, passes it on to Xwayland and to no other
-program, and it takes itself out of the environment.
+Xwayland tells GNOME that a window has a new picture before the GPU has drawn it. Most drivers put a fence on the picture's memory, and
+GNOME waits for that since version 44. NVIDIA's driver doesn't put one there, so GNOME shows the picture before now and then, and a video
+jumps back.
 
-On Wayland, Xwayland 24.1 and GNOME 47 tell each other when a picture is drawn, so it is only for older ones there.
+For GNOME 44 to 46 on Wayland, the library puts the GPU's fence there itself, each time Xwayland hands over a picture
+(`EGL_ANDROID_native_fence_sync` and `DMA_BUF_IOCTL_IMPORT_SYNC_FILE`, in Linux 6.0 and newer). GNOME then waits as it does with other
+drivers, and Xwayland doesn't. From Xwayland 24.1 and GNOME 47 on, they tell each other, and the library isn't used.
 
-With GNOME 46 and Xwayland 23.2 on an RTX 3060, a video with 60 frames per second had about 1 in 100 pictures that was older than the
-one before. With the library it was none in 20 readings of 5 seconds. Xwayland needs about 3% more of a CPU core.
+Elsewhere it makes Xwayland itself wait, which is only a workaround: for GNOME older than 44 on Wayland, if the driver or Linux has no
+such fences, and on X11, where Fae gives the library to Xwayland.
+
+On Wayland, GNOME loads the library, passes it on to Xwayland and to no other program, and it takes itself out of the environment.
+
+With GNOME 46 and Xwayland 23.2 on an RTX 3060, a video with 60 frames per second went back 16 times in five readings of 5 seconds
+without a fence, and never with it.

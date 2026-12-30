@@ -33,6 +33,9 @@ const NEEDED: [(&str, &str); 2] = [
     ("Xwayland", "xwayland or xorg-x11-server-Xwayland"),
 ];
 
+/// The first version that looks for fences on the pictures of programs, and waits for them.
+const WAITS_FOR_FENCES: u32 = 44;
+
 /// The first version that Xwayland can tell when a picture is drawn.
 const KNOWS_WHEN_DRAWN: u32 = 47;
 
@@ -124,11 +127,14 @@ impl GnomeDesktop {
             .arg(format!("wayland-{}", 1000 + display))
             // Then the X server for its apps takes a number that nobody expects to be free.
             .env("RUNNING_UNDER_GDM", "yes");
-        if draws_with_nvidia()
-            && version(&programs::version("gnome-shell"))
-                .is_some_and(|version| version < KNOWS_WHEN_DRAWN)
+        let version = version(&programs::version("gnome-shell"));
+        if let Some(version) = version.filter(|version| *version < KNOWS_WHEN_DRAWN)
+            && draws_with_nvidia()
         {
             wait_for_drawing(&mut shell, &record.folder)?;
+            if version >= WAITS_FOR_FENCES {
+                shell.env(fae_xwayland::FENCES, "1");
+            }
         }
         let session = gnome_session::Session::default();
         let connection = Builder::address(own.address.as_str())?
