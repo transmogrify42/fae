@@ -167,7 +167,7 @@ These goals are in `PLAN.md`, but `scripts/compare` can't test them yet. In this
 | Office work at 500 kbit/s | Typing and scrolling in LibreOffice Writer and Calc, and opening menus. It has to stay smooth, and text readable | A table for Calc, and menus in `desk.sh` |
 | Sunshine with Moonlight | All tests above, on the GPU, with its key delay | `/dev/uinput` in the container for its keys, and a build of Moonlight |
 | Apollo, RustDesk and Parsec | The same | First check which of them can share a Linux desktop without an account |
-| A viewer on another computer | The good link again, for the load of each side without the other | A second computer with a GPU on the same network |
+| A viewer on another computer | The good link again, for the load of each side without the other. A Mac will do: all products have a viewer for it, or use Chrome | A program for macOS that does what `probe.c` does on X11: it counts the pictures on the screen and presses keys. macOS asks the person to allow both. The container's ports have to be open to the local network, and both computers should be on a cable |
 
 A product that can't do a test gets a line that says so, and isn't left out.
 
