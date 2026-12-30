@@ -2358,12 +2358,12 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wgpu",
+ "wide 1.8.0",
  "windows-sys 0.61.2",
  "winit",
  "x11-dl",
  "x11rb",
  "x509-parser",
- "yuv",
  "zune-jpeg",
 ]
 

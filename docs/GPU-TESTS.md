@@ -204,7 +204,7 @@ so it can't be compared with older numbers.
 |---|---|---|---|---|---|
 | Video, frames per second | 60 | 60 | 60 | 52 | 39 |
 | Video, Mbit/s | 29 | 29 | 13 to 73 | 74 | 156 |
-| Picture, brightness and all colors, dB | 47.9, 44.9 | 48.6, 45.1 | 47.1, 39.1 | 42.9, 40.6 | 48.2, 46.0 |
+| Picture, brightness and all colors, dB | 48.6, 45.2 | 48.6, 45.1 | 47.1, 39.1 | 42.9, 40.6 | 48.2, 46.0 |
 | Video, server's CPU | 35% | 36% | 25% | 334% | 93% |
 | Video, viewer's CPU | 48% | 76% | 52% | 146% | 77% |
 | Scrolling, frames per second | 55 | 58 | 13, or black without VirtualGL | 27 | 33, or GNOME crashes with it |
@@ -219,7 +219,7 @@ Fae was measured again on December 30, after its video for fast connections on N
 of edges). The viewer's CPU before: 63% and 108% for the video, 41% and 82% for scrolling, and 54% and 90% for `gpuvideo`. The picture
 measured 0.2 to 0.7 dB better before.
 
-Behind the best: the picture in the app a little, all colors, the server's CPU with the video, the viewer's CPU except for the video in the app,
+Behind the best: brightness with `gpuvideo` a little, all colors, the server's CPU with the video, the viewer's CPU except for the video in the app,
 and memory. The CPU of the server is what the desktop's
 display and the product need, without GNOME and the programs. The screen of the viewer has no GPU, so all viewers decode and draw on the CPU.
 
@@ -229,7 +229,7 @@ With `gpuvideo`, mpv draws the same video with OpenGL, as players usually do. On
 |---|---|---|---|---|---|
 | Frames per second | 60 | 60 | 60 | 51, 15 without VirtualGL | 31, 13 without it |
 | Mbit/s | 29 | 29 | 23 to 75, 13 to 73 with it | 69 | 147 |
-| Picture, brightness and all colors, dB | 47.8, 45.2 | 48.4, 45.3 | 47.1, 39.2 | 42.6, 40.2 | 48.8, 46.0 |
+| Picture, brightness and all colors, dB | 48.4, 45.5 | 48.4, 45.3 | 47.1, 39.2 | 42.6, 40.2 | 48.8, 46.0 |
 | Server's CPU | 12% | 13% | 6%, 21% with it | 304% | 75% |
 | Viewer's CPU | 42% | 67% | 50% | 132% | 73% |
 
@@ -249,6 +249,13 @@ giving large pieces back to the system at once, as the server did before, 13 MB 
 
 The desktop's process has 242 MB before anybody connects, 293 MB with a viewer, and keeps them after the viewer has left. 98 MB of the 242 are
 already the heap and other memory of its own. How much of that the driver asks for isn't known.
+
+The app works out the colors itself since then, exactly instead of roughly. That gave it 0.6 dB in brightness and 0.3 dB for all colors with the
+same data, for about 1 point of the CPU.
+
+Tried and left out: finer video on fast connections, with a quantizer of 9 instead of 11 and colors 5 finer instead of 3. It reaches
+TigerVNC's picture, with 48.5 and 46.1 dB in the app for `gpuvideo` and 48.9 and 45.8 dB for the other video. But it takes 39 Mbit/s instead
+of 29, and the viewer's CPU goes from 43% to 48% and from 48% to 56%.
 
 Tried and left out: one old picture for the decoder instead of three. It saves 14 MB in the app and about 60 MB on the server's GPU, and a film
 stays the same, but scrolling needed more data in one session with each viewer. The data for scrolling differs a lot between sessions, so that isn't certain.
