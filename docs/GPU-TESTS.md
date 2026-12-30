@@ -189,6 +189,24 @@ To keep it fair:
 Results are in `~/fae-tests/compare.txt`. Tried without a GPU, on the good link: Fae's app, Selkies, KasmVNC
 and TigerVNC. Not tried yet: a GPU, Fae in Chrome in this form, and the other links, which need the kernel module `sch_netem`.
 
+### On an NVIDIA GPU
+
+RTX 3060, December 29 and 30, 1080p, Ubuntu 24.04 with GNOME 46 in a container, viewer on the same computer, a good link. **One session
+for each**, so small differences mean nothing. The others ran with and without VirtualGL, and this shows both where they differ.
+Readings with the pause at the document's end are left out.
+
+| | App | Chrome | Selkies | KasmVNC | TigerVNC |
+|---|---|---|---|---|---|
+| Video, frames per second | 52 | 53 | 60 | 52 | 39 |
+| Video, Mbit/s | 10 | 9 | 13 to 71 | 74 | 156 |
+| Picture, brightness and all colors, dB | 42.1, 39.9 | 42.3, 40.0 | 42.1, 37.5 | 40.8, 38.8 | 43.4, 41.0 |
+| Video, server's CPU | 35% | 36% | 25% | 334% | 93% |
+| Video, viewer's CPU | 30% | 64% | 52% | 146% | 77% |
+| Scrolling, frames per second | 55 | 55 | 13, or black without VirtualGL | 31, 26 with it | 33, or GNOME crashes with it |
+| A key, median, ms | 10 | 14 | 22, 19 with it | 38, 44 with it | 19, 29 with it |
+
+Not known: why the data of Selkies differs so much between readings of the same video, and whether GNOME's crash is what makes it black.
+
 ### Still to add to the comparison
 
 These goals are in `PLAN.md`, but `scripts/compare` can't test them yet. In this order:
