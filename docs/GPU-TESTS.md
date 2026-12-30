@@ -152,8 +152,23 @@ To keep it fair:
 
 Results are in `~/fae-tests/compare.txt`. Tried without a GPU, on the good link: Fae's app, Selkies, KasmVNC
 and TigerVNC. Not tried yet: a GPU, Fae in Chrome in this form, and the other links, which need the kernel module `sch_netem`.
-Sunshine, 4K, 120 frames per second, and a
-viewer on another computer aren't in the script.
+
+### Still to add to the comparison
+
+These goals are in `PLAN.md`, but `scripts/compare` can't test them yet. In this order:
+
+| Test | What is measured, and the goal | What it needs first |
+|---|---|---|
+| 4K at 60 frames per second | Video, scrolling and typing as above, for the same products. 60 frames per second | A size other than 1920x1080 in `view.sh`, `video4k.mp4`, and a screen that shows the GPU's memory. On the test screen, Chrome only reached 22.8 frames per second at 4K |
+| The whole delay | From a key, a click and a movement of the mouse until the screen changes, on the good link. Less than 20 ms | Clicks and movements in `probe.c`. What the keyboard and the monitor add needs a camera or a light sensor, so say that it is missing |
+| 120 frames per second | Frames, dropped frames and delay on a fast local network, where KasmVNC uses QOI | A film with 120 frames per second, and products that are set to that rate |
+| Trouble one at a time | 1% and 5% loss, 30 ms of uneven delay, and round trips of 150 and 250 ms, each alone and then together: freezes, delay of a key, frames, and how readable text is | More steps in `link.sh`. `bad` only has them in turns |
+| Office work at 500 kbit/s | Typing and scrolling in LibreOffice Writer and Calc, and opening menus. It has to stay smooth, and text readable | A table for Calc, and menus in `desk.sh` |
+| Sunshine with Moonlight | All tests above, on the GPU, with its key delay | `/dev/uinput` in the container for its keys, and a build of Moonlight |
+| Apollo, RustDesk and Parsec | The same | First check which of them can share a Linux desktop without an account |
+| A viewer on another computer | The good link again, for the load of each side without the other | A second computer with a GPU on the same network |
+
+A product that can't do a test gets a line that says so, and isn't left out.
 
 ## On AMD and on Intel
 
