@@ -60,15 +60,18 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     | A key (median) | 31 ms | 10 ms |
     | Server's CPU, video | 37% | 35% |
 
+    Fixed since then: 60 fps on Wayland. GNOME leaves out a picture that comes a bit sooner than the stream's rate allows, so Fae asks for
+    twice the rate. All 60 come then, but about 1 in 100 was older than the one before: Xwayland 23.2 gives a picture to GNOME before the
+    GPU has drawn it. The workaround for that is `crates/fae-xwayland`, which makes Xwayland wait, for GNOME older than 47. Not tested: GNOME 47
+    and newer with an NVIDIA GPU.
+
     What is left on Wayland:
-    - GNOME leaves out a picture that comes a bit sooner than the stream's rate allows, so a video with 60 fps gets 52. With a higher rate,
-      all 60 come, but about 1 in 100 is the picture before, not 1 in 2000. Probably, Xwayland 23.2 gives it to GNOME before the GPU has drawn
-      it: it doesn't happen if Xwayland draws without the GPU. Xwayland 24.1 can say when a picture is drawn: not tried.
     - Without the GPU's entries in `/run/udev`, `tags` included, as in a container, GNOME finds no GPU. The pictures then come through the
       main memory: 48% CPU instead of 35%, and 14 ms for a key.
     - Programs that only know PipeWire find no speakers with GNOME 46 on Ubuntu 24.04. Those that know PulseAudio play.
 24. Done: why NVENC used all 50 Mbit/s for a 1080p video. With a limit for the data, it ignores the quality that it was asked for, and makes
-    the picture finer until the limit is reached. A floor for the quantizer (19) stops that: about 10 Mbit/s with 42.1 dB, not 50 with 44.3.
+    the picture finer until the limit is reached. A floor for the quantizer stops that. It was 19 at first, and is 10 now, with colors
+    3 finer: 28 Mbit/s instead of 10, for 3 dB of brightness and 4 dB of all colors.
 25. How much data NVENC needs while text is scrolled, and whether it finds where the text came from. x264 didn't until December 28.
 
 ## On one computer with an NVIDIA GPU
@@ -193,17 +196,27 @@ and TigerVNC. Not tried yet: a GPU, Fae in Chrome in this form, and the other li
 
 RTX 3060, December 29 and 30, 1080p, Ubuntu 24.04 with GNOME 46 in a container, viewer on the same computer, a good link. **One session
 for each**, so small differences mean nothing. The others ran with and without VirtualGL, and this shows both where they differ.
-Readings with the pause at the document's end are left out.
+Readings with the pause at the document's end are left out. Scrolling starts at the top each
+time since December 30, so that it doesn't happen anymore. The quality is measured with better scaling of the colors than before that,
+so it can't be compared with older numbers.
 
 | | App | Chrome | Selkies | KasmVNC | TigerVNC |
 |---|---|---|---|---|---|
-| Video, frames per second | 52 | 53 | 60 | 52 | 39 |
-| Video, Mbit/s | 10 | 9 | 13 to 71 | 74 | 156 |
-| Picture, brightness and all colors, dB | 42.1, 39.9 | 42.3, 40.0 | 42.1, 37.5 | 40.8, 38.8 | 43.4, 41.0 |
-| Video, server's CPU | 35% | 36% | 25% | 334% | 93% |
-| Video, viewer's CPU | 30% | 64% | 52% | 146% | 77% |
-| Scrolling, frames per second | 55 | 55 | 13, or black without VirtualGL | 31, 26 with it | 33, or GNOME crashes with it |
+| Video, frames per second | 60 | 59 | 60 | 52 | 39 |
+| Video, Mbit/s | 29 | 28 | 13 to 73 | 74 | 156 |
+| Picture, brightness and all colors, dB | 48.4, 45.2 | 49.3, 45.6 | 47.1, 39.1 | 42.9, 40.6 | 48.2, 46.0 |
+| Video, server's CPU | 35% | 41% | 25% | 334% | 93% |
+| Video, viewer's CPU | 63% | 108% | 52% | 146% | 77% |
+| Scrolling, frames per second | 54 | 59 | 13, or black without VirtualGL | 27 | 33, or GNOME crashes with it |
+| Scrolling, Mbit/s | 32 | 9 | 66 to 81 | 24 | 77 |
+| Scrolling, server's CPU | 28% | 29% | 103% | 118% | 77% |
+| Scrolling, viewer's CPU | 59% | 82% | 40% | 52% | 20% |
 | A key, median, ms | 10 | 14 | 22, 19 with it | 38, 44 with it | 19, 29 with it |
+| Memory of the server, MB | 429 | 431 | 402 to 517 | 127 to 199 | 77 to 169 |
+| Memory of the viewer, MB | 272 | 530 | 573 to 693 | 578 to 878 | 16 to 22 |
+
+Behind the best: all colors, the server's CPU with the video, the viewer's CPU, and memory. The CPU of the server is what the desktop's
+display and the product need, without GNOME and the programs. The screen of the viewer has no GPU, so all viewers decode and draw on the CPU.
 
 Not known: why the data of Selkies differs so much between readings of the same video, and whether GNOME's crash is what makes it black.
 

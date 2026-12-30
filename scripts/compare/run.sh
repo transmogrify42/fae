@@ -69,8 +69,9 @@ one() { # PRODUCT WHAT LINK...: in one session
                 root link.sh check || return
                 if [ $link = bad ]; then docker exec -d $name bash /usr/local/bin/link.sh bad; else root link.sh $link; sleep 6; fi
             fi
+            # From the top each time. Otherwise the text ends after a few times, and nothing moves.
             # At the viewer, as a person does. GNOME on Wayland also ignores a wheel that a program in the desktop turns.
-            wheel=; [ $what = scroll ] && { v xdotool mousemove 900 700; v bash -c 'while :; do for b in 5 4; do xdotool click --repeat 240 --delay 16 $b; done; done' 9>&- & wheel=$!; sleep 1; }
+            wheel=; [ $what = scroll ] && { v xdotool mousemove 900 700 click --repeat 600 --delay 5 4; sleep 1; v bash -c 'while :; do for b in 5 4; do xdotool click --repeat 240 --delay 16 $b; done; done' 9>&- & wheel=$!; sleep 1; }
             sent=$(bytes) since=$(date +%s.%N)
             python3 use.py $seconds $id >$T/use &
             if [ $what = letter ]; then m=$(v timeout 400 $T/probe keys $keys | sed -E 's/slow key [0-9]+: [0-9]+ ms, //g'); else m=$(v $T/probe $what $seconds); fi
