@@ -148,7 +148,7 @@ its own viewer on the same computer, over a test screen that nobody sees. It nee
    Selkies and KasmVNC need VirtualGL to use a GPU. TigerVNC comes from Ubuntu.
 3. Run it for everything, or for one part at a time:
 
-       scripts/compare/run.sh gpu "app fae selkies kasm tiger" "video scroll letter" "good bad bandwidth delay"
+       scripts/compare/run.sh gpu "app fae selkies kasm tiger" "video gpuvideo scroll letter" "good bad bandwidth delay"
 
 | Test | What is measured |
 |---|---|
@@ -217,6 +217,21 @@ so it can't be compared with older numbers.
 
 Behind the best: all colors, the server's CPU with the video, the viewer's CPU, and memory. The CPU of the server is what the desktop's
 display and the product need, without GNOME and the programs. The screen of the viewer has no GPU, so all viewers decode and draw on the CPU.
+
+With `gpuvideo`, mpv draws the same video with OpenGL, as players usually do. One session each, December 30:
+
+| | App | Chrome | Selkies | KasmVNC | TigerVNC |
+|---|---|---|---|---|---|
+| Frames per second | 60 | 60 | 60 | 51, 15 without VirtualGL | 31, 13 without it |
+| Mbit/s | 29 | 29 | 23 to 75, 13 to 73 with it | 69 | 147 |
+| Picture, brightness and all colors, dB | 48.3, 45.6 | 49.1, 45.8 | 47.1, 39.2 | 42.6, 40.2 | 48.8, 46.0 |
+| Server's CPU | 11% | 13% | 6%, 21% with it | 304% | 75% |
+| Viewer's CPU | 54% | 90% | 50% | 132% | 73% |
+
+Where the server's CPU goes there, in two to six sessions of 20 seconds: Fae 8.4%, Xwayland 1.6% and GNOME 2.7%, and for Selkies without VirtualGL
+4.1%, Xvfb 1.7% and GNOME 0.3%. Fae's part is spread over many small ones. Two of them were tried without a gain that can be measured: giving
+CUDA all three textures at once, and less arithmetic with the time of each block. In the other video, a loop in Xwayland that
+sets the alpha of each pixel takes most of the difference. It only runs for windows that have a frame from GNOME.
 
 Scrolling in the app was measured with `scripts/compare/wheel.sh`. Before, the wheel scrolled twice as far in the app as elsewhere: 32 Mbit/s and
 59%. winit 0.30 takes both the press and the release of a wheel's button for a step. A mouse isn't affected, but the app is where

@@ -7,6 +7,7 @@ T = [0, 12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2
 # Decided before measuring, so that nobody picks what looks best afterwards.
 WANTED = {
     'video': [('fps', r'\bfps ([\d.]+)'), ('hitches/s', r'hitches_per_s ([\d.]+)'), ('frozen s', r'frozen_s ([\d.]+)')],
+    'gpuvideo': [('fps', r'\bfps ([\d.]+)'), ('hitches/s', r'hitches_per_s ([\d.]+)'), ('frozen s', r'frozen_s ([\d.]+)')],
     'scroll': [('fps', r'\bfps ([\d.]+)'), ('frozen s', r'frozen_s ([\d.]+)')],
     'letter': [('median ms', r'\bmedian ([\d.]+)'), ('p99 ms', r'\bp99 ([\d.]+)'), ('lost keys', r'\blost (\d+)')],
 }

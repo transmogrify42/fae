@@ -1,5 +1,5 @@
 #!/bin/bash
-# desk.sh start fae|selkies|kasm|tiger cpu|gpu; desk.sh play video|scroll|letter: runs in the container, as the person
+# desk.sh start fae|selkies|kasm|tiger cpu|gpu; desk.sh play video|gpuvideo|scroll|letter: runs in the container, as the person
 # who owns the virtual desktop. Every product gets the same GNOME.
 B=/tests; export PATH=$B/bin:/usr/bin:/bin XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus; cd; mkdir -p ~/.vnc
 size=${SIZE:-1920x1080}
@@ -28,6 +28,7 @@ start)
 play)
   into; pkill -u $USER -x mpv; pkill -u $USER -f letter.py; pkill -u $USER soffice.bin; sleep .5
   case $2 in
+  gpuvideo) (setsid mpv --fs --loop --no-audio --no-osc --osd-level=0 --vo=gpu $B/video.mp4 > ~/mpv.log 2>&1 &) ;;
   video) # mpv takes a display above :9 for a remote one, and then sends each picture in strips. So the display gets a low number too.
      N=${DISPLAY#:}; N=${N%%.*}
      if [ $N -gt 9 ]; then L=$((N%10)); ln -sfn X$N /tmp/.X11-unix/X$L

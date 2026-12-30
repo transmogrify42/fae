@@ -3,6 +3,7 @@
 #
 #   scripts/compare/run.sh cpu|gpu "app fae selkies kasm tiger" "video scroll letter" ["good bad bandwidth delay"]
 #
+# In "video", mpv hands each picture over through the main memory. In "gpuvideo", it draws them with OpenGL, as players usually do.
 # The link "good" has no limits. "bad" goes wrong every few seconds, see link.sh, and lasts a minute for each test. "bandwidth"
 # goes from 250 kbit/s to 100 Mbit/s with a round trip of 40 ms, and "delay" from 5 to 400 ms with 20 Mbit/s.
 # "app" is Fae's app, and "fae" is Fae in Chrome. "selkies-plain", "kasm-plain" and "tiger-plain" go
@@ -45,7 +46,7 @@ fresh() { # A new container, because some products don't start well a second tim
     sleep 3
 }
 one() { # PRODUCT WHAT LINK...: in one session
-    local p=$1 base=${1%-plain} plain= what=$2 crf=20 options=$SELKIES link url times seconds keys k sent since data m
+    local p=$1 base=${1%-plain} plain= work=$2 what=${2#gpu} crf=20 options=$SELKIES link url times seconds keys k sent since data m
     shift 2
     # The same quality for all where the link has room for it. Selkies sends less by default, and its text is smeared while it
     # moves. On the other links, everything adapts as it does on its own.
@@ -54,7 +55,7 @@ one() { # PRODUCT WHAT LINK...: in one session
     [ $p = $base ] || plain=1
     fresh
     b env SELKIES="$options" KASM="$KASM" PLAIN=$plain timeout 60 bash /usr/local/bin/desk.sh start ${base/app/fae} $mode >$T/desk.log 2>&1
-    say "# $p, $what: $(grep -a "OpenGL renderer" $T/desk.log || echo "no OpenGL")"
+    say "# $p, $work: $(grep -a "OpenGL renderer" $T/desk.log || echo "no OpenGL")"
     url=$(b cat /home/ubuntu/$([ $p = app ] && echo link-app || echo link) 2>/dev/null | sed "s,//[^:/]*:,//$address:,")
     bash view.sh $base $address "$url" 9>&- # The test screen lives on, and must not keep the lock.
     for link in "$@"; do
@@ -62,7 +63,7 @@ one() { # PRODUCT WHAT LINK...: in one session
         [ $link = bad ] && times=1 seconds=60 keys=150
         case $link in [0-9]*) times=1 seconds=10 keys=30 ;; esac
         for k in $(seq $times); do
-            [ $what != video ] && [ -n "$played" ] || b timeout 60 bash /usr/local/bin/desk.sh play $what 2>/dev/null
+            [ $what != video ] && [ -n "$played" ] || b timeout 60 bash /usr/local/bin/desk.sh play $work 2>/dev/null
             played=1
             [ $what = letter ] && { v xdotool mousemove 960 700 click 1; sleep 1; }
             if [ $link != good ]; then
@@ -80,8 +81,8 @@ one() { # PRODUCT WHAT LINK...: in one session
             [ -z "$wheel" ] || { pkill -u $(id -u) -f '^(bash wheel.sh|xdotool) '; wait $wheel; } 2>/dev/null
             data=$(echo "$sent $(bytes) $since $(date +%s.%N)" | awk '{ printf "%.2f Mbit/s", ($2 - $1) * 8 / 1e6 / ($4 - $3) }')
             [ $link = bad ] && [ $what != letter ] && m=$(python3 recovery.py <<<"$m")
-            say "$mode|$link|$p|$what|$m|$data|$(cat $T/use)"
-            v import -window root -resize 960x -quality 60 $T/compare-$mode-$link-$p-$what.jpg
+            say "$mode|$link|$p|$work|$m|$data|$(cat $T/use)"
+            v import -window root -resize 960x -quality 60 $T/compare-$mode-$link-$p-$work.jpg
             [ $what = video ] && [ $k = 1 ] && [ $link != bad ] && {
                 v $T/probe pictures 6 >$T/pics
                 say "$mode|$link|$p|quality|$(cd $T && python3 quality.py pics)"
