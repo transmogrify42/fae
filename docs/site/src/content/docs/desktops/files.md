@@ -31,11 +31,11 @@ Fae manages copy and paste between your computer and the virtual desktop. If you
 
 Text keeps its formatting and links, and images can be up to 32 MB. Files aren't copied this way, so upload or download them instead.
 
-In a browser, use <kbd>Ctrl</kbd> <kbd>V</kbd> to paste something from the local computer, or <kbd>Command</kbd> <kbd>V</kbd> on a Mac. Browsers only share the clipboard when these keys are pressed.
+In a browser, use <kbd>Ctrl</kbd> <kbd>V</kbd> to paste something from the local computer, or <kbd>Command</kbd> <kbd>V</kbd> on a Mac.
 
 Copying something new normally replaces whatever was copied before. Fae keeps the earlier copies as well, in a clipboard history that opens with <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd>, or <kbd>Ctrl</kbd> <kbd>Command</kbd> <kbd>V</kbd> on a Mac. **Clipboard** in the toolbar opens it too:
 
-![The clipboard history at the bottom of the window, with cards for a paragraph, a command, a table, a link and a picture.](../../../assets/clipboard.webp)
+![The clipboard history at the bottom of the window, with cards for a paragraph, a table, a command and a link.](../../../assets/clipboard.webp)
 
 The first card is what is on the clipboard now, even if it was copied on the local computer. A browser asks for permission to show that one. Firefox and Safari leave it out, because they don't allow it. The other cards are earlier copies, with the newest first. Clicking a card pastes it into the program in front, and typing searches for an older one. All virtual desktops on the same server share the history, so a table copied in one can be pasted into another.
 
