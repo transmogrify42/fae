@@ -27,6 +27,9 @@ const STEP: i32 = 120;
 
 const LEFT: u16 = 0x110;
 
+/// How long programs may take to notice that the desktop has a touch screen now.
+const NEW_TOUCH_SCREEN: Duration = Duration::from_millis(100);
+
 /// The pictures of all monitors, for as long as the desktop allows it.
 pub struct Cast<S: Session + ?Sized> {
     pub session: Box<S>,
@@ -34,6 +37,9 @@ pub struct Cast<S: Session + ?Sized> {
     /// Where the desktop has the fingers that touch it.
     fingers: BTreeMap<u32, u32>,
     pen_is_down: bool,
+    has_touch_screen: bool,
+    /// What the first fingers did, and when to pass it on.
+    early: Option<(Instant, Vec<Touch>)>,
 }
 
 pub struct Monitor {
@@ -94,6 +100,8 @@ impl<S: Session + ?Sized> Cast<S> {
             monitors,
             fingers: BTreeMap::new(),
             pen_is_down: false,
+            has_touch_screen: false,
+            early: None,
         }
     }
 
@@ -191,10 +199,51 @@ impl<S: Session + ?Sized> Cast<S> {
                 let steps = |amount: i32| f64::from(amount) / f64::from(STEP);
                 session.scroll(steps(x), steps(y))?;
             }
-            Input::Touch(touch) => self.touch(touch)?,
+            Input::Touch(touch) => {
+                if !self.has_touch_screen && matches!(touch, Touch::Finger(..)) {
+                    self.has_touch_screen = true;
+                    // It isn't there from the start, because websites change with one.
+                    if let Some(corner) = self.corner()
+                        && session.make_touch_screen(corner)?
+                    {
+                        self.early = Some((Instant::now() + NEW_TOUCH_SCREEN, Vec::new()));
+                    }
+                }
+                match &mut self.early {
+                    Some((_, touches)) => touches.push(touch),
+                    None => self.touch(touch)?,
+                }
+            }
             _ => {}
         }
         Ok(())
+    }
+
+    /// The last pixel of the first monitor.
+    fn corner(&self) -> Option<Spot> {
+        let monitor = self.monitors.first()?;
+        let at = |place: u32, size: u32| Some(f64::from(place + size.checked_sub(1)?));
+        let (x, y) = (
+            at(monitor.at.0, monitor.pixels.0),
+            at(monitor.at.1, monitor.pixels.1),
+        );
+        self.spot(x?, y?)
+    }
+
+    /// Passes on what the first fingers did once programs know the touch screen. Returns how long that
+    /// still takes.
+    fn catch_up(&mut self) -> Result<Duration> {
+        let Some((due, _)) = &self.early else {
+            return Ok(REST);
+        };
+        let left = due.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            for touch in self.early.take().into_iter().flat_map(|(_, all)| all) {
+                self.touch(touch)?;
+            }
+            return Ok(REST);
+        }
+        Ok(left)
     }
 
     fn touch(&mut self, touch: Touch) -> Result<()> {
@@ -270,6 +319,11 @@ impl Canvas {
     /// Takes over what the desktop has drawn, and returns how long to wait for the next time. Fails
     /// if the desktop gives out no pictures any more.
     pub fn draw<S: Session + ?Sized>(&mut self, cast: &mut Cast<S>) -> Result<Duration> {
+        let wait = cast.catch_up()?;
+        Ok(self.draw_monitors(cast)?.min(wait))
+    }
+
+    fn draw_monitors<S: Session + ?Sized>(&mut self, cast: &mut Cast<S>) -> Result<Duration> {
         let is_wanted = self.streams.are_wanted();
         if is_wanted {
             self.last_wanted = Instant::now();

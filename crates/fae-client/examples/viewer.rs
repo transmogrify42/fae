@@ -1,6 +1,6 @@
 //! Connects to a desktop without a window, for tests. Reads commands from standard input:
 //! `wait MS`, `settle MS`, `move X Y`, `click`, `right-click`, `resize WIDTH HEIGHT`, `size`, `key CODE`, `hold CODE`, `delay CODE TIMES`, `save FILE`,
-//! `text TEXT`, `call`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`,
+//! `scroll X Y`, `swipe X Y ACROSS DOWN`, `text TEXT`, `call`, `control PERSON`, `watch PERSON`, `own PERSON`, `remove PERSON`,
 //! `no-av1`, `screen RATE`, `record on`, `record off`, `remember MINUTES`, `ask`, `draw X Y X Y...`, `clear`, `offer TEXT`, `offer-bytes COUNT`, `offer-image FILE`, `silent-offer`. Prints what it measured.
 //!
 //! viewer SOCKET-OR-ADDRESS < commands
@@ -486,6 +486,20 @@ fn main() {
                 x: number(1),
                 y: number(2),
             }),
+            // One finger, for a fifth of a second.
+            ["swipe", _, _, _, _] => {
+                const STEPS: i32 = 12;
+                for step in 0..=STEPS {
+                    let at = |from: i32, way: i32| (from + way * step / STEPS) * 256;
+                    remote.send(ToServer::Finger {
+                        number: 0,
+                        x: at(number(1), number(3)),
+                        y: at(number(2), number(4)),
+                        is_down: step < STEPS,
+                    });
+                    seen.wait(Duration::from_millis(16));
+                }
+            }
             ["key", _] => {
                 seen.wait(Duration::from_millis(20));
                 seen.frames.clear();
