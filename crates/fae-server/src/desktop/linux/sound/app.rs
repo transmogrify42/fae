@@ -15,6 +15,7 @@ use std::cell::Cell;
 use std::ffi::CStr;
 use std::io::{self, Cursor};
 use std::rc::Rc;
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -164,12 +165,14 @@ impl App {
     }
 }
 
-pub async fn accept(listener: UnixListener, mixer: Mixer) {
+/// Each app gets its first answer after `delay`.
+pub async fn accept(listener: UnixListener, mixer: Mixer, delay: Duration) {
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
                 let mixer = mixer.clone();
                 tokio::task::spawn_local(async move {
+                    tokio::time::sleep(delay).await;
                     let number = mixer.all().number();
                     if let Err(reason) = serve(stream, number, &mixer).await
                         && reason.kind() == io::ErrorKind::InvalidData
@@ -181,7 +184,7 @@ pub async fn accept(listener: UnixListener, mixer: Mixer) {
             }
             Err(reason) => {
                 log!("An app can't play sound: {reason}");
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }
     }

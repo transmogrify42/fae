@@ -48,11 +48,27 @@ watermarks, Vulkan Video and H.265 ran on December 25. Next:
     copies each window with `XShmGetImage`, gets `BadMatch`, probably because the window changes its size meanwhile, and quits. The driver
     fails in the same way in Selkies' X server, where GNOME hasn't crashed in the few sessions so far. With VirtualGL, which doesn't offer
     the extension, GNOME crashed with the same error in TigerVNC. Tried without success:
-    - GNOME 46 on Wayland: it lives, but Fae gets no picture ("GNOME shows nothing yet"). That is a problem of its own.
     - `COGL_DRIVER=gles2`: it crashes as before.
     - Mesa's Zink for GNOME: it lives and uses the GPU, but shows no windows.
-24. Why NVENC used all 50 Mbit/s for a 1080p video, when x264 needs about 12 for the same quality setting. Compare the data and
-    the picture's quality with a constant quantizer, with `targetQuality` 23, 26 and 29, and without the second pass.
+    A workaround: with an NVIDIA GPU, Fae starts GNOME 46 and newer on Wayland, also if the account's session is for X11. One session
+    or more of each test with Fae's app in 1080p on December 29, viewer and server on the same computer:
+
+    | | X11 | Wayland |
+    |---|---|---|
+    | Video | 60 fps | 52 fps |
+    | Scrolling | GNOME often crashes | 54 fps |
+    | A key (median) | 31 ms | 10 ms |
+    | Server's CPU, video | 37% | 35% |
+
+    What is left on Wayland:
+    - GNOME leaves out a picture that comes a bit sooner than the stream's rate allows, so a video with 60 fps gets 52. With a higher rate,
+      all 60 come, but about 1 in 100 is the picture before, not 1 in 2000. Probably, Xwayland 23.2 gives it to GNOME before the GPU has drawn
+      it: it doesn't happen if Xwayland draws without the GPU. Xwayland 24.1 can say when a picture is drawn: not tried.
+    - Without the GPU's entries in `/run/udev`, `tags` included, as in a container, GNOME finds no GPU. The pictures then come through the
+      main memory: 48% CPU instead of 35%, and 14 ms for a key.
+    - Programs that only know PipeWire find no speakers with GNOME 46 on Ubuntu 24.04. Those that know PulseAudio play.
+24. Done: why NVENC used all 50 Mbit/s for a 1080p video. With a limit for the data, it ignores the quality that it was asked for, and makes
+    the picture finer until the limit is reached. A floor for the quantizer (19) stops that: about 10 Mbit/s with 42.1 dB, not 50 with 44.3.
 25. How much data NVENC needs while text is scrolled, and whether it finds where the text came from. x264 didn't until December 28.
 
 ## On one computer with an NVIDIA GPU

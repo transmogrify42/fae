@@ -7,7 +7,9 @@ use super::programs::{self, Program};
 use super::records::Record;
 use super::sessions::{Session, entry, without_codes};
 use super::sockets::RunFolder;
+use super::sound::server_for_pipewire;
 use super::viewers::Viewers;
+use super::virtual_screen::draw_on_the_cpu;
 use super::x_display::XDisplay;
 use super::{Wake, connections};
 use connections::Controllers;
@@ -32,6 +34,62 @@ const NEEDED: [(&str, &str); 4] = [
     ("wireplumber", "wireplumber"),
     ("Xwayland", "xwayland or xorg-x11-server-Xwayland"),
 ];
+
+/// The oldest version of GNOME that Fae has started on Wayland.
+const OLDEST: u32 = 46;
+
+/// GNOME for Wayland, if someone has GNOME for X11 and an NVIDIA GPU. NVIDIA's driver says that it can
+/// use a window's picture in Xwayland, but fails. GNOME then copies each window itself, and crashes when
+/// one changes its size meanwhile, as LibreOffice's does when it opens.
+pub fn instead_of_x11(session: &Session, gpu: Option<&Path>) -> Option<Session> {
+    if session.is_wayland || !session.is_gnome() || !draws_with_nvidia(gpu) {
+        return None;
+    }
+    let other = session.for_wayland()?;
+    let missing = NEEDED
+        .iter()
+        .find_map(|(program, package)| need(program, package).err());
+    if let Some(missing) = missing {
+        log!(
+            "GNOME on X11 can crash with NVIDIA's driver, and on Wayland it can't start: {missing}"
+        );
+        return None;
+    }
+    if version(&shown("gnome-shell"))? < OLDEST {
+        return None;
+    }
+    log!("GNOME runs on Wayland, because it can crash on X11 with NVIDIA's driver");
+    Some(other)
+}
+
+/// From an answer such as `GNOME Shell 46.0`.
+fn version(answer: &str) -> Option<u32> {
+    let number = answer.split_whitespace().last()?;
+    number.split('.').next()?.parse().ok()
+}
+
+/// Whether the desktop will draw with NVIDIA's own driver. GNOME on Wayland chooses its GPU itself, so
+/// this says no if someone wants a certain one of several.
+fn draws_with_nvidia(wanted: Option<&Path>) -> bool {
+    let files = std::fs::read_dir("/dev/dri")
+        .into_iter()
+        .flatten()
+        .flatten();
+    let mut nodes: Vec<_> = (files.map(|file| file.file_name()))
+        .filter(|name| name.to_string_lossy().starts_with("renderD"))
+        .collect();
+    nodes.sort();
+    let Some(first) = nodes
+        .first()
+        .filter(|_| wanted.is_none() || nodes.len() == 1)
+    else {
+        return false;
+    };
+    let driver = Path::new("/sys/class/drm")
+        .join(first)
+        .join("device/driver");
+    std::fs::read_link(driver).is_ok_and(|driver| driver.ends_with("nvidia"))
+}
 
 /// GNOME's services that make sense without a monitor. The others are about the computer's power,
 /// radios and plugs.
@@ -121,6 +179,7 @@ impl GnomeDesktop {
         std::fs::write(&config, SPEAKERS)?;
         let mut speakers = own.command("pipewire");
         speakers.arg("--config").arg(&config);
+        speakers.env("PULSE_SERVER", server_for_pipewire(&record.folder));
         let others = vec![
             Program::start(&mut speakers)?,
             Program::start(&mut wireplumber)?,
@@ -207,6 +266,8 @@ fn prepare(
     record: &Record,
 ) -> Result<()> {
     command.env("PIPEWIRE_RUNTIME_DIR", folder.path());
+    // Many apps still come through Xwayland.
+    draw_on_the_cpu(command);
     let data = record.folder.join("data");
     write_extension(&data.join("gnome-shell/extensions").join(EXTENSION))?;
     write_mode(&data.join("gnome-shell/modes"), &wanted.shell_mode())?;
@@ -451,6 +512,13 @@ mod tests {
         assert_eq!(connects_only(&of("0.4.17"))[0], "--config-file");
         assert_eq!(connects_only(&of("0.5.13"))[0], "--profile");
         assert_eq!(connects_only("")[0], "--profile");
+    }
+
+    #[test]
+    fn reads_the_version_of_gnome() {
+        assert_eq!(version("GNOME Shell 46.0\n"), Some(46));
+        assert_eq!(version("GNOME Shell 3.32.2\n"), Some(3));
+        assert_eq!(version(""), None);
     }
 
     #[test]

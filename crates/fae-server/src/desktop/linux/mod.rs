@@ -216,6 +216,8 @@ pub fn start(
         Some(Open::Wayland(open)) => WaylandScreen::start(*open, options, record, viewers, events),
         None if options.command.is_empty() && options.container.is_none() => {
             let session = Session::preferred()?;
+            let session =
+                gnome_desktop::instead_of_x11(&session, options.gpu.as_deref()).unwrap_or(session);
             if session.is_wayland && session.is_gnome() {
                 GnomeScreen::start(&session, options, display, record, viewers, events)
             } else if session.is_wayland {
