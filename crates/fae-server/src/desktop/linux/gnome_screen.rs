@@ -8,7 +8,7 @@ use super::gnome_desktop::GnomeDesktop;
 use super::gpu::Gpu;
 use super::in_front::Look;
 use super::input::Input;
-use super::keyboard::Keys;
+use super::keyboard::{Keys, UNKNOWN};
 use super::kinds::Kinds;
 use super::meanings::Meanings;
 use super::monitors::Wish;
@@ -112,6 +112,11 @@ impl GnomeScreen {
             on_change.ping();
         })?;
         let shared = gnome.open_empty(wake)?;
+        // GNOME has no keyboard and no mouse before they are used, and programs miss what comes first.
+        for down in [true, false] {
+            shared.press_key(UNKNOWN, down)?;
+        }
+        shared.scroll(0.0, 0.0)?;
         let typist = if shared.takes_keymaps() {
             Typist::Keys(Box::default())
         } else {

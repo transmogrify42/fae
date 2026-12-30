@@ -1,7 +1,7 @@
 //! Draws the desktop's picture in a window, on this computer's GPU.
 
 use crate::decoder;
-use crate::direct::Direct;
+use crate::direct::{Direct, is_far_from_gpu};
 use crate::exact::{Row, SIDE};
 use crate::glass::Glass;
 use crate::overlay::{Brush, Overlay, Stroke, View, page};
@@ -154,11 +154,18 @@ impl Painter {
         let surface = instance
             .create_surface(Arc::clone(&window))
             .map_err(|reason| format!("Can't draw in a window: {reason}"))?;
-        let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        });
-        let adapter = pollster::block_on(adapter)
+        let adapter = |is_imitated| {
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                compatible_surface: Some(&surface),
+                force_fallback_adapter: is_imitated,
+                ..Default::default()
+            }))
+        };
+        // Not every computer has a driver that imitates a GPU.
+        let imitated = is_far_from_gpu(&window).then(|| adapter(true).ok());
+        let adapter = imitated
+            .flatten()
+            .map_or_else(|| adapter(false), Ok)
             .map_err(|reason| format!("Found nothing to draw with: {reason}"))?;
         let limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
         let decoder = decoder::Gpu::open(&adapter, &limits);

@@ -2410,7 +2410,6 @@ Results so far:
     GNOME draws with OpenGL on the CPU, on both. At 1280x720, GNOME 50 has 59 frames/s.
   - Not working:
     - KDE has one monitor. Its own settings for keyboard layouts do nothing, because the layout comes from whoever types.
-    - The first swipe with a finger in GNOME is ignored. The next ones work.
     - Ubuntu's terminal, Ptyxis, doesn't open in a container without systemd, because it asks systemd to start its shell.
     - GNOME needs `/tmp/.X11-unix` to belong to root or to the person. In a container for several people it may belong to the first.
       Fae says so.

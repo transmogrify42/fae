@@ -59,8 +59,50 @@ virtual desktop and its viewer on the same computer and measures the frame rate,
 
 The results are in `~/fae-tests/results.txt`, with a picture of each test beside it. Look at the pictures before trusting a
 number. It takes over nothing on the real screen, and only stops programs that it started. The viewer shows its picture on a test
-screen without a GPU, so its own load is higher than on a real one. This was tried with GNOME and KDE without a GPU. The view `web`,
-4K and `prepare.sh` haven't run yet.
+screen without a GPU, so its own load is higher than on a real one. This was tried with GNOME and KDE without a GPU, and
+with GNOME 50 on an RTX 3060. KDE on a GPU hasn't run yet.
+
+The test screen can't show the GPU's memory (it has no DRI3), so the driver copied each picture back. The app now draws on the CPU on
+such X11 screens. GNOME, RTX 3060 and 24 cores, one run each. The load is the app's, in percent of a core:
+
+| App on a test screen | Before | Now |
+| --- | --- | --- |
+| Video, 1920x1080 | 19.2 fps, 103% | 59.8 fps, 64% |
+| Scrolling, 1920x1080 | 33.5 fps, 103% | 59.8 fps, 62% |
+| Typing, median delay | 61.2 ms, 24% | 11.9 ms, 2% |
+| Video, 3840x2160 | 4.9 fps, 104% | 29.2 fps, 92% |
+| Scrolling, 3840x2160 | not measured | 49.8 fps, 131% |
+| Typing, 3840x2160, median delay | not measured | 26.8 ms, 6% |
+
+The view `decode` got 59.9 pictures per second of the 1080p video. Fae's server took 12% of a core for it.
+
+The view `web`, in Chrome 159 on the same test screen, one run each. The load is all of Chrome's:
+
+| Chrome on a test screen | 1920x1080 | 3840x2160 |
+| --- | --- | --- |
+| Video in 1080p60 | 60.0 fps, 110% | 22.8 fps, 130% |
+| Scrolling | 58.5 fps, 123% | 13.1 fps, 131% |
+| Typing, median delay | 18.3 ms, 14% | 44.2 ms, 22% |
+
+Why it is slow at 4K isn't known. The test screen may be the reason, as it was for the app. Chrome on a real screen wasn't measured.
+
+- `decode` says nothing about `scroll` and `letter`, because only the app's window passes on the wheel and the keys.
+- A new GNOME desktop lost the first key, and the first click and movement of the mouse. Fixed. The first key takes 31 ms at 1080p and
+  97 ms at 4K.
+  The first swipe with a finger was lost too. Fixed: the first one now arrives 100 ms later, and the next ones at once.
+- Pictures of the test screen while it scrolls can show parts of two frames: 2 of 4 before and none of 4 now at 1080p, but 2 of 4 now
+  at 4K. They are whole when it stops at 1080p.
+- `one.sh` doesn't measure the app on a real screen. That was done by hand, in a window of 2592x1377 pixels on GNOME on Wayland at
+  60 Hz. The app draws with the GPU there. One run each, counted from what the app gave to GNOME. Someone else in the same desktop
+  scrolled and typed, so the keyboard, GNOME's own drawing and the monitor aren't in the delay:
+
+  | App on a real screen | Desktop of 1920x1080 | Desktop of 3840x2160 |
+  | --- | --- | --- |
+  | Video in 1080p60 | 60.0 fps, 11% | 60.1 fps, 12% |
+  | Scrolling | 59.9 fps, 10% | 59.9 fps, 11% |
+  | Typing, median delay | 9.9 ms, 4% | 10.1 ms, 4% |
+
+  The video and the scrolling looked good to the person at the screen. Not tested there: full screen.
 
 ## Fae next to Selkies, KasmVNC and TigerVNC
 
@@ -102,7 +144,8 @@ To keep it fair:
 - The goal is 20% better than Selkies in everything. In Chrome, count only what comes on top of Chrome with an empty page.
 
 Results are in `~/fae-tests/compare.txt`. Tried without a GPU, on the good link: Fae's app, Selkies, KasmVNC
-and TigerVNC. Not tried yet: a GPU, Fae in Chrome in this form, and the other links, which need the kernel module `sch_netem`. Sunshine, 4K, 120 frames per second, and a
+and TigerVNC. Not tried yet: a GPU, Fae in Chrome in this form, and the other links, which need the kernel module `sch_netem`.
+Sunshine, 4K, 120 frames per second, and a
 viewer on another computer aren't in the script.
 
 ## On AMD and on Intel

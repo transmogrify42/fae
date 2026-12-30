@@ -18,13 +18,13 @@ env ${NV:-} fae start 41 --size $size 2>&1 | tail -3; for i in $(seq 40); do g=$
 for i in $(seq 40); do for q in $(inside 'gsd-|gjs|plasmashell|xdg-desktop-por'); do tr '\0' '\n' </proc/$q/environ | grep -E '^(WAYLAND_DISPLAY|DISPLAY|DBUS_SESSION_BUS_ADDRESS|XDG_RUNTIME_DIR|XAUTHORITY|XDG_CURRENT_DESKTOP|GDK_[A-Z_]*)=' > env; grep -q ^WAYLAND_DISPLAY env && grep -q ^DISPLAY env && break 2; done; sleep .5; done
 grep -q ^WAYLAND_DISPLAY env || { echo "the desktop has no programs yet"; exit 1; }
 i(){ env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY $(cat env) "$@"; }
-sleep 4; f=$(pgrep -u $(id -u) -f 'fae serve-desktop.* 41( |$)|fae serve-desktop$' | head -1); [ -n "$f" ] || f=$(pgrep -u $(id -u) -f 'fae serve-desktop' | tail -1); [ $k = gnome ] && i gsettings set org.gnome.desktop.session idle-delay 0
+sleep 4; f=$(pgrep -u $(id -u) -f 'fae serve-desktop.* 41( |$)|fae serve-desktop$' | head -1); [ -n "$f" ] || f=$(pgrep -u $(id -u) -f 'fae serve-desktop' | tail -1)
 echo "$label $size compositor $g fae $f $(tr '\n' ' ' < env | grep -o '[A-Z_]*DISPLAY=[^ ]*' | tr '\n' ' ')"
 show(){ local n=; clean_view; [ $1 = web ] && n=--browser; link=$(fae url 41 $n | tail -1); case $1 in
   app) v setsid fae connect "$link" > app.log 2>&1 & w=$!; for i in $(seq 40); do id=$(v wmctrl -l | awk '{print $1; exit}'); [ -n "$id" ] && break; sleep .25; done; sleep 1; v wmctrl -i -r "$id" -b add,fullscreen ;;
   web) local h=${link#*//}; h=${h%%/*}; pin=$(openssl s_client -connect $h -servername ${h%:*} </dev/null 2>/dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)
     P=$(mktemp -d $T/chrome.XXXX); mkdir $P/Default; echo '{"profile":{"default_content_setting_values":{"clipboard":1,"notifications":2,"media_stream_mic":2,"media_stream_camera":2,"local_fonts":2}}}' > $P/Default/Preferences
-    v setsid google-chrome --user-data-dir=$P --no-first-run --no-default-browser-check --disable-infobars --no-proxy-server --ignore-certificate-errors-spki-list=$pin --kiosk --window-size=${size/x/,} --window-position=0,0 "$link" > chrome.log 2>&1 & w=$!; sleep 5 ;;
+    v setsid google-chrome --user-data-dir=$P --no-first-run --no-default-browser-check --disable-infobars --no-proxy-server --ignore-certificate-errors-spki-list=$pin --ozone-platform=x11 --kiosk --window-size=${size/x/,} --window-position=0,0 "$link" > chrome.log 2>&1 & w=$!; sleep 5 ;;
   esac; sleep 3; v xdotool mousemove 960 700; }
 clean_view(){ rm -f scrolling; end $(with '^DISPLAY=:97$' 'fae|chrome|viewer'); sleep 1; rm -rf $T/chrome.????; }
 play(){ end $(inside 'mpv|soffice|oosplash'); end $(inside python3); sleep 1; case $1 in

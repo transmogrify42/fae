@@ -410,6 +410,14 @@ impl Session for Shared {
     fn lift_finger(&self, finger: u32) -> Told {
         self.tell("NotifyTouchUp", &(finger,))
     }
+
+    /// GNOME only makes one when a finger touches, and programs miss that touch. So this is one that
+    /// nobody needs, in a corner where nothing is.
+    fn make_touch_screen(&self, corner: Spot) -> zbus::Result<bool> {
+        self.put_finger(0, corner)?;
+        self.lift_finger(0)?;
+        Ok(true)
+    }
 }
 
 impl Drop for Shared {

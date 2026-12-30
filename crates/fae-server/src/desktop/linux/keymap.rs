@@ -145,12 +145,32 @@ pub fn compile(keymap: String) -> Option<Keymap> {
     Keymap::new_from_string(&context, keymap, KEYMAP_FORMAT_TEXT_V1, COMPILE_NO_FLAGS)
 }
 
+/// The kind of key that has capital letters and AltGr. XKB's library, at least version 1.13, leaves out
+/// what no key uses yet. Without it, such a key would only type its small letter.
+const SEMIALPHABETIC: &str = r#"
+type "FOUR_LEVEL_SEMIALPHABETIC" {
+    modifiers= Shift+Lock+LevelThree;
+    map[Shift]= 2;
+    map[Lock]= 2;
+    map[LevelThree]= 3;
+    map[Lock+LevelThree]= 3;
+    preserve[Lock+LevelThree]= Lock;
+    map[Shift+LevelThree]= 4;
+    map[Shift+Lock+LevelThree]= 4;
+    preserve[Shift+Lock+LevelThree]= Lock;
+};"#;
+
 /// Adds these to the symbols.
 fn with_lines(keymap: &Keymap, lines: &str) -> Option<String> {
     // What comes last counts, and the symbols are the last section.
     let mut text = keymap.get_as_string(KEYMAP_FORMAT_TEXT_V1);
     let last_section = text.rfind("};").and_then(|end| text[..end].rfind("};"))?;
     text.insert_str(last_section, lines);
+    if !text.contains("type \"FOUR_LEVEL_SEMIALPHABETIC\"") {
+        let types = text.find("\nxkb_types ")?;
+        let end = types + text[types..].find("\n};")?;
+        text.insert_str(end, SEMIALPHABETIC);
+    }
     Some(text)
 }
 

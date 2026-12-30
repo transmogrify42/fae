@@ -46,6 +46,11 @@ pub trait Session: Send {
     fn move_finger(&self, finger: u32, spot: Spot) -> Told;
 
     fn lift_finger(&self, finger: u32) -> Told;
+
+    /// Before the first finger. Returns whether programs need a moment to notice the touch screen.
+    fn make_touch_screen(&self, _corner: Spot) -> zbus::Result<bool> {
+        Ok(false)
+    }
 }
 
 pub struct Picture {
