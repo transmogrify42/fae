@@ -213,7 +213,7 @@ so it can't be compared with older numbers.
 | Scrolling, viewer's CPU | 30% | 70% | 40% | 52% | 20% |
 | A key, median, ms | 10 | 14 | 22, 19 with it | 38, 44 with it | 19, 29 with it |
 | Memory of the server, MB | 428 | 430 | 402 to 517 | 127 to 199 | 77 to 169 |
-| Memory of the viewer, MB | 281 | 530 | 573 to 693 | 578 to 878 | 16 to 22 |
+| Memory of the viewer, MB | 270 | 530 | 573 to 693 | 578 to 878 | 16 to 22 |
 
 Fae was measured again on December 30, after its video for fast connections on NVIDIA GPUs became quicker to decode (CAVLC, no smoothing
 of edges). The viewer's CPU before: 63% and 108% for the video, 41% and 82% for scrolling, and 54% and 90% for `gpuvideo`. The picture
@@ -241,6 +241,13 @@ sets the alpha of each pixel takes most of the difference. It only runs for wind
 The viewer's CPU in Chrome with `gpuvideo`, by part, before that change, for Fae and Selkies: decoding 38% and 25%, the page's own work 33% and 2%, putting the window together 10% and
 8%. Without a GPU, Fae's page works out the colors itself. Letting Chrome draw the video instead took twice as much of the CPU in a small test. How it is with one isn't known. Chrome can use the GPU on the test
 screen (`--use-angle=vulkan`), but has to copy each picture back there, and both get only 18 frames per second. It needs a real screen.
+
+Where the memory goes with `gpuvideo`: of the 286 MB of the desktop's process, 80 MB are NVIDIA's driver, about 40 MB its libraries and others, and
+134 MB the heap and other memory of its own, which isn't sorted yet. In the app without a GPU, the imitated one takes 47 MB, and
+the libraries of all graphics drivers about 60 MB. Asking `wgpu` for small blocks of memory saved 8 MB of it.
+
+Tried without a gain: blending the colors in the page with fewer steps. It took 20% less time by itself, but in the desktop Chrome needed as
+much of the CPU as before.
 
 Scrolling in the app was measured with `scripts/compare/wheel.sh`. Before, the wheel scrolled twice as far in the app as elsewhere: 32 Mbit/s and
 59%. winit 0.30 takes both the press and the release of a wheel's button for a step. A mouse isn't affected, but the app is where

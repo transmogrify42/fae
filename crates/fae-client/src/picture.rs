@@ -175,6 +175,8 @@ impl Painter {
         } else {
             let device = adapter.request_device(&wgpu::DeviceDescriptor {
                 required_limits: limits,
+                // There are few textures, so large blocks for more of them would only stay empty.
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
                 ..Default::default()
             });
             pollster::block_on(device)
