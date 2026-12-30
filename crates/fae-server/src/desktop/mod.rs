@@ -355,7 +355,7 @@ fn find(which: Option<&Which>) -> Result<Desktop, String> {
         (Some(_), false, _) => {
             Err("You have several desktops. Say which one. `fae list` shows them".into())
         }
-        (None, _, Some(which)) => Err(format!("You have no desktop {which} on this computer")),
+        (None, _, Some(which)) => Err(format!("Desktop {which} isn't running on this computer")),
         (None, _, None) => Err("You have no desktops on this computer".into()),
     }
 }

@@ -480,10 +480,12 @@ fn choose(
                 if let Some(text) = about_missing(missing) {
                     text
                 } else if desktops.is_empty() {
-                    format!("You have no desktop {wanted} there")
+                    format!(
+                        "Desktop {wanted} isn't running. Start it there with `fae start {wanted}`"
+                    )
                 } else {
                     format!(
-                        "You have no desktop {wanted} there, but these: {}",
+                        "Desktop {wanted} isn't running there, but these are: {}",
                         titles(desktops)
                     )
                 }

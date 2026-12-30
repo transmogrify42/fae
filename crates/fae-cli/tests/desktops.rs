@@ -20,9 +20,13 @@ fn fae(arguments: &[&str]) -> (bool, String) {
 fn someone_without_desktops_is_told_so() {
     let (worked, text) = fae(&["list"]);
     assert!(worked && text.contains("no desktops"), "{text}");
-    for arguments in [&["stop"][..], &["stop", ":32"], &["stop", "work"]] {
+    for (arguments, answer) in [
+        (&["stop"][..], "You have no desktops"),
+        (&["stop", ":32"], "Desktop :32 isn't running"),
+        (&["stop", "work"], "Desktop work isn't running"),
+    ] {
         let (worked, text) = fae(arguments);
-        assert!(!worked && text.contains("You have no desktop"), "{text}");
+        assert!(!worked && text.contains(answer), "{text}");
     }
 }
 
