@@ -103,6 +103,10 @@ Why it is slow at 4K isn't known. The test screen may be the reason, as it was f
   | Typing, median delay | 9.9 ms, 4% | 10.1 ms, 4% |
 
   The video and the scrolling looked good to the person at the screen. Not tested there: full screen.
+- Sound, with the app on the same real screen and a film in mpv: as loud as without Fae, no gaps in 10 seconds, and clean to the
+  person who listened. With a flash and a beep every two seconds, the sound comes 85 ms after the picture at first, less than 40
+  after 20 seconds, and then stays at about 25. Three runs. That compares the picture that the app gives to GNOME with the sound
+  that it gives to PipeWire, so the monitor and the speakers aren't in it. Why it starts later isn't known.
 
 ## Fae next to Selkies, KasmVNC and TigerVNC
 
